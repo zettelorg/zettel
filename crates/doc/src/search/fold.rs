@@ -17,6 +17,9 @@ pub(super) fn fold(raw: &str) -> String {
             .map(|c| c.to_ascii_lowercase())
             .collect();
     }
+    if let Some(folded) = raw.chars().map(fold_basic_letter).collect() {
+        return folded;
+    }
     let mut out = String::with_capacity(raw.len());
     for c in raw.nfkc().flat_map(char::to_lowercase) {
         if has_removable_accents(c) {
@@ -27,6 +30,18 @@ pub(super) fn fold(raw: &str) -> String {
     }
     // Dropping a mark can leave neighbours that compose.
     out.nfc().collect()
+}
+
+/// Folds letters that need no normalization, as long as no mark follows them. This is only a
+/// shortcut, for the most common letters outside ASCII.
+fn fold_basic_letter(c: char) -> Option<char> {
+    match c {
+        '0'..='9' | 'a'..='z' | 'а'..='я' => Some(c),
+        'A'..='Z' => Some(c.to_ascii_lowercase()),
+        'А'..='Я' => char::from_u32(u32::from(c) + 0x20),
+        'ё' | 'Ё' => Some('е'),
+        _ => None,
+    }
 }
 
 /// Whether `c` continues a word without being a letter or digit: combining marks, and invisible
@@ -138,6 +153,16 @@ mod tests {
             ("\u{1112}\u{1161}\u{11AB}", "한"),
         ] {
             assert_eq!(fold(raw), folded, "{raw}");
+        }
+    }
+
+    #[test]
+    fn the_shortcut_for_basic_letters_changes_nothing() {
+        for c in '\0'..='\u{FFFF}' {
+            if let Some(basic) = fold_basic_letter(c) {
+                // The invisible hyphen is dropped, but keeps the text off the shortcut.
+                assert_eq!(fold(&format!("{c}\u{AD}")), basic.to_string());
+            }
         }
     }
 
