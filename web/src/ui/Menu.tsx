@@ -1,0 +1,180 @@
+import { Menu as BaseMenu } from "@base-ui/react/menu";
+import { Check, ChevronRight } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
+
+import { cx } from "./cx";
+import { Icon } from "./Icon";
+import {
+  menuLabel,
+  menuRow,
+  menuSeparator,
+  popupMotion,
+  popupSurface,
+  type PopupAlign,
+  type PopupSide,
+} from "./recipes";
+
+export const menuPopup = cx(
+  popupSurface,
+  popupMotion,
+  "max-h-(--available-height) min-w-44 overflow-y-auto p-1",
+);
+
+export interface MenuProps {
+  /** The element that opens the menu, usually a `Button` or an `IconButton`. */
+  trigger: ReactElement;
+  /** `MenuItem`, `MenuSub`, `MenuGroup`, `MenuSeparator`, `MenuCheckboxItem`. */
+  children: ReactNode;
+  side?: PopupSide;
+  align?: PopupAlign;
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
+
+/**
+ * A list of actions behind a button. Arrow keys move, typing a letter jumps to an item, Enter
+ * runs it, and Escape closes the menu and returns focus to the trigger.
+ */
+export function Menu({
+  trigger,
+  children,
+  side = "bottom",
+  align = "start",
+  open,
+  defaultOpen,
+  onOpenChange,
+}: MenuProps) {
+  return (
+    <BaseMenu.Root
+      open={open}
+      defaultOpen={defaultOpen}
+      onOpenChange={(next) => onOpenChange?.(next)}
+    >
+      <BaseMenu.Trigger render={trigger} />
+      <BaseMenu.Portal>
+        <BaseMenu.Positioner side={side} align={align} sideOffset={4} className="z-50 outline-none">
+          <BaseMenu.Popup className={menuPopup}>{children}</BaseMenu.Popup>
+        </BaseMenu.Positioner>
+      </BaseMenu.Portal>
+    </BaseMenu.Root>
+  );
+}
+
+export type MenuItemTone = "default" | "danger";
+
+export interface MenuItemProps extends Omit<BaseMenu.Item.Props, "className"> {
+  icon?: LucideIcon;
+  /**
+   * The key combination, as shown: "Ctrl D". It is decoration for the eye; where the shortcut
+   * really works, also pass `aria-keyshortcuts` ("Control+D").
+   */
+  shortcut?: string;
+  tone?: MenuItemTone;
+  className?: string | undefined;
+}
+
+interface RowContentProps {
+  icon?: LucideIcon | undefined;
+  shortcut?: string | undefined;
+  children: ReactNode;
+}
+
+function RowContent({ icon, shortcut, children }: RowContentProps) {
+  return (
+    <>
+      {icon && <Icon icon={icon} className="text-ink-muted in-data-[tone=danger]:text-danger" />}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {shortcut !== undefined && (
+        <span aria-hidden="true" className="pl-4 font-mono text-2xs text-ink-muted">
+          {shortcut}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function MenuItem({
+  icon,
+  shortcut,
+  tone = "default",
+  className,
+  children,
+  ...props
+}: MenuItemProps) {
+  return (
+    <BaseMenu.Item
+      {...props}
+      data-tone={tone}
+      className={cx(menuRow, tone === "danger" && "text-danger", className)}
+    >
+      <RowContent icon={icon} shortcut={shortcut}>
+        {children}
+      </RowContent>
+    </BaseMenu.Item>
+  );
+}
+
+export interface MenuCheckboxItemProps extends Omit<BaseMenu.CheckboxItem.Props, "className"> {
+  shortcut?: string;
+  className?: string | undefined;
+}
+
+/** An item that toggles a setting and keeps the menu open. */
+export function MenuCheckboxItem({
+  shortcut,
+  className,
+  children,
+  ...props
+}: MenuCheckboxItemProps) {
+  return (
+    <BaseMenu.CheckboxItem {...props} className={cx(menuRow, className)}>
+      <span className="grid size-4 shrink-0 place-items-center text-accent-text">
+        <BaseMenu.CheckboxItemIndicator>
+          <Icon icon={Check} size="sm" />
+        </BaseMenu.CheckboxItemIndicator>
+      </span>
+      <RowContent shortcut={shortcut}>{children}</RowContent>
+    </BaseMenu.CheckboxItem>
+  );
+}
+
+export interface MenuSubProps {
+  /** The text of the item that opens the submenu. */
+  label: ReactNode;
+  icon?: LucideIcon;
+  disabled?: boolean;
+  /** The submenu's items. */
+  children: ReactNode;
+}
+
+/** An item that opens a nested menu, on hover, on Enter and on the right arrow key. */
+export function MenuSub({ label, icon, disabled = false, children }: MenuSubProps) {
+  return (
+    <BaseMenu.SubmenuRoot disabled={disabled}>
+      <BaseMenu.SubmenuTrigger className={cx(menuRow, "data-popup-open:bg-hover")}>
+        <RowContent icon={icon}>{label}</RowContent>
+        <Icon icon={ChevronRight} size="sm" className="text-ink-muted" />
+      </BaseMenu.SubmenuTrigger>
+      <BaseMenu.Portal>
+        <BaseMenu.Positioner sideOffset={-2} alignOffset={-5} className="z-50 outline-none">
+          <BaseMenu.Popup className={menuPopup}>{children}</BaseMenu.Popup>
+        </BaseMenu.Positioner>
+      </BaseMenu.Portal>
+    </BaseMenu.SubmenuRoot>
+  );
+}
+
+export function MenuGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <BaseMenu.Group>
+      <BaseMenu.GroupLabel className={menuLabel}>{label}</BaseMenu.GroupLabel>
+      {children}
+    </BaseMenu.Group>
+  );
+}
+
+export function MenuSeparator() {
+  return <BaseMenu.Separator className={menuSeparator} />;
+}
