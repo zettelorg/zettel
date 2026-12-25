@@ -1,0 +1,152 @@
+//! Case, accent and compatibility folding.
+
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::{decompose_canonical, is_combining_mark};
+
+/// Folds a run of word characters. The result contains only letters, digits and marks, and is
+/// empty if nothing of the input survives. Folding twice changes nothing.
+pub(super) fn fold(raw: &str) -> String {
+    if raw.is_ascii() {
+        return raw
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+    }
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.nfkc().flat_map(char::to_lowercase) {
+        if has_removable_accents(c) {
+            decompose_canonical(c, |part| push_folded(part, &mut out));
+        } else {
+            push_folded(c, &mut out);
+        }
+    }
+    // Dropping a mark can leave neighbours that compose.
+    out.nfc().collect()
+}
+
+/// Whether `c` continues a word without being a letter or digit: combining marks, and invisible
+/// characters such as the soft hyphen and the zero-width joiners.
+pub(super) fn extends_word(c: char) -> bool {
+    is_invisible(c) || is_combining_mark(c)
+}
+
+pub(super) fn is_apostrophe(c: char) -> bool {
+    matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{02BC}' | '\u{FF07}')
+}
+
+fn push_folded(c: char, out: &mut String) {
+    if is_accent(c) {
+        return;
+    }
+    if let Some(replacement) = replacement(c) {
+        out.push_str(replacement);
+    } else if c.is_alphanumeric() || (is_combining_mark(c) && !is_invisible(c)) {
+        out.push(c);
+    }
+}
+
+/// Precomposed Latin and Greek letters, whose marks are accents.
+fn has_removable_accents(c: char) -> bool {
+    matches!(c,
+        '\u{00C0}'..='\u{024F}' | '\u{0370}'..='\u{03FF}' | '\u{1E00}'..='\u{1FFF}')
+}
+
+/// Marks that are dropped: accents, stress marks, Hebrew points and Arabic vowel signs. Marks
+/// outside these blocks are part of the letter (Indic and Thai vowel signs, kana voicing).
+fn is_accent(c: char) -> bool {
+    is_combining_mark(c)
+        && matches!(c,
+            '\u{0300}'..='\u{06FF}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
+}
+
+fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}'
+        | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+/// Letters that decomposition does not reduce to their base letter.
+fn replacement(c: char) -> Option<&'static str> {
+    Some(match c {
+        'ß' => "ss",
+        'æ' => "ae",
+        'œ' => "oe",
+        'þ' => "th",
+        'ø' => "o",
+        'đ' | 'ð' => "d",
+        'ł' => "l",
+        'ħ' => "h",
+        'ŧ' => "t",
+        'ı' => "i",
+        'ς' => "σ",
+        'ё' | 'ѐ' => "е",
+        'ѝ' => "и",
+        // Arabic: alef with hamza, madda or wasla, and final yeh written without dots.
+        'أ' | 'إ' | 'آ' | 'ٱ' => "ا",
+        'ى' => "ي",
+        // The Arabic stretching stroke, and modifier letters used as apostrophes.
+        'ـ' | '\u{02B9}'..='\u{02BF}' => "",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folds_case_and_accents() {
+        for (raw, folded) in [
+            ("Café", "cafe"),
+            ("CAFE\u{301}", "cafe"),
+            ("Straße", "strasse"),
+            ("STRASSE", "strasse"),
+            ("Ærøskøbing", "aeroskobing"),
+            ("İstanbul", "istanbul"),
+            ("ısı", "isi"),
+            ("Łódź", "lodz"),
+            ("Việt", "viet"),
+            ("ﬁle", "file"),
+            ("Ｆｕｌｌ１", "full1"),
+            ("Hawaiʻi", "hawaii"),
+            ("co\u{AD}operate", "cooperate"),
+        ] {
+            assert_eq!(fold(raw), folded, "{raw}");
+        }
+    }
+
+    #[test]
+    fn folds_other_scripts() {
+        for (raw, folded) in [
+            ("ΌΔΟΣ", "οδοσ"),
+            ("όδος", "οδοσ"),
+            ("Ёлка", "елка"),
+            ("за\u{301}мок", "замок"),
+            ("Йод", "йод"),
+            ("Їжак", "їжак"),
+            ("שָׁלוֹם", "שלום"),
+            ("مُحَمَّد", "محمد"),
+            ("أحمد", "احمد"),
+            ("हिन्दी", "हिन्दी"),
+            ("ｶﾞｷﾞ", "ガギ"),
+            ("\u{1112}\u{1161}\u{11AB}", "한"),
+        ] {
+            assert_eq!(fold(raw), folded, "{raw}");
+        }
+    }
+
+    #[test]
+    fn every_character_folds_to_a_fixed_point_of_word_characters() {
+        for c in '\0'..=char::MAX {
+            let once = fold(&c.to_string());
+            assert_eq!(fold(&once), once, "{c:?}");
+            assert!(
+                once.chars()
+                    .all(|c| c.is_alphanumeric() || is_combining_mark(c)),
+                "{c:?} -> {once:?}"
+            );
+        }
+    }
+}

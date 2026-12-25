@@ -83,6 +83,13 @@ serde_json = "1.0.157"
 anyhow = "1.0.105"
 thiserror = "2.0.21"
 
+# --- text analysis (search) ---
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
+# Exact on purpose: stems are stored in the search index, so a release that changes any stem must
+# arrive together with a bump of `ANALYZER_VERSION` in crates/doc.
+rust-stemmers = "=1.2.0"
+
 # --- database ---
 # Runtime queries only (`sqlx::query`/`query_as`), never the compile-time-checked `query!`
 # macros, so no build ever needs a DATABASE_URL or a `.sqlx` offline cache. `macros` is still
@@ -114,6 +121,7 @@ testcontainers-modules = { version = "0.16.0", default-features = false, feature
   "ring",
   "watchdog",
 ] }
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # The e2e tests talk plain HTTP to 127.0.0.1, so no TLS backend at all. `brotli` and `gzip` let
 # them decode what the server compressed.
 reqwest = { version = "0.13.5", default-features = false, features = ["brotli", "gzip", "json"] }

@@ -11,7 +11,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 ## Layout
 
 - `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs).
-- `crates/doc` (`zettel-doc`): the document model. Pure: no I/O and no async. Empty so far.
+- `crates/doc` (`zettel-doc`): page content. Pure: no I/O and no async. So far it holds `search`, the
+  text analyzer, whose output is stored: bump `ANALYZER_VERSION` with any change to that output.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` pool handle and `DbError`. It is the
   only app crate that uses `sqlx`.
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
