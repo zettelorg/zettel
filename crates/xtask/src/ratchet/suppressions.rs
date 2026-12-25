@@ -17,8 +17,8 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::frozen::{self, Frozen, Measured, Wording};
-use super::is_generated;
+use super::frozen::{Frozen, Limit, Measured, Wording};
+use super::lang::Lang;
 use super::lines::{count, scan_floor};
 use crate::repo;
 use crate::report::Report;
@@ -44,8 +44,6 @@ const SCRIPT_PATTERNS: &[&str] = &[
     concat!("@ts", "-nocheck"),
 ];
 
-const SCRIPT_EXTS: &[&str] = &["ts", "tsx", "js", "jsx", "mjs", "cjs"];
-
 /// Vacuous-pass guard, same meaning as in `lines.rs`. Raise as the repo grows.
 const MIN_SCANNED: usize = 15;
 
@@ -68,16 +66,10 @@ const WORDING: Wording = Wording {
 
 /// The patterns that apply to `path`, or `None` when the file is not governed.
 pub(crate) fn patterns_for(path: &str) -> Option<&'static [&'static str]> {
-    if is_generated(path) {
-        return None;
-    }
-    let ext = repo::extension(path)?;
-    if ext == "rs" {
-        Some(RUST_PATTERNS)
-    } else if SCRIPT_EXTS.contains(&ext.as_str()) {
-        Some(SCRIPT_PATTERNS)
-    } else {
-        None
+    match Lang::of(path)? {
+        Lang::Rust => Some(RUST_PATTERNS),
+        Lang::Script => Some(SCRIPT_PATTERNS),
+        Lang::Style => None,
     }
 }
 
@@ -145,11 +137,12 @@ pub(crate) fn evaluate(measured: &[Measured], baseline: &[Frozen], min_scanned: 
         ),
     );
     report.push(scan_floor(measured.len(), min_scanned, WORDING.file));
-    frozen::render(
-        &frozen::evaluate(measured, baseline, 0),
-        &WORDING,
-        &mut report,
-    );
+    Limit {
+        cap: 0,
+        exceptions: baseline,
+        wording: WORDING,
+    }
+    .check(measured, &mut report);
     report
 }
 
@@ -176,7 +169,7 @@ mod tests {
 
     #[test]
     fn baseline_reasons_are_substantive() {
-        assert!(frozen::unjustified(BASELINE).is_empty());
+        assert!(crate::ratchet::frozen::unjustified(BASELINE).is_empty());
     }
 
     #[test]
@@ -185,6 +178,7 @@ mod tests {
         assert_eq!(patterns_for("web/src/App.tsx"), Some(SCRIPT_PATTERNS));
         assert_eq!(patterns_for("web/eslint.config.mjs"), Some(SCRIPT_PATTERNS));
         assert_eq!(patterns_for("web/src/api/generated/Info.ts"), None);
+        assert_eq!(patterns_for("web/tool.mts"), Some(SCRIPT_PATTERNS));
         assert_eq!(patterns_for("web/src/index.css"), None);
         assert_eq!(patterns_for("README.md"), None);
     }
