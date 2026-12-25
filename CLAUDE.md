@@ -54,8 +54,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - Use sqlx's runtime API (`sqlx::query`, `query_as`, `query_scalar`), never the `query!` macros:
   no build may need a database or a `.sqlx` cache. SQL is a string literal and every value is
   bound: `ratchet:sql` allows `AssertSqlSafe` in listed files only, and clippy bans
-  `sqlx::QueryBuilder`. Only `zettel-db` and `zettel-test-support` may depend on `sqlx`
-  (`check:deny`). A new migration is a new file in
+  `sqlx::QueryBuilder`. Only `zettel-db` and `zettel-test-support` may depend on `sqlx`,
+  and nothing on its parts such as `sqlx-core` (`check:deny`). A new migration is a new file in
   `migrations/`; never edit one that has shipped.
 - `test:rust` needs Docker (or `ZETTEL_TEST_DATABASE_URL` pointing at a Postgres you provide). A
   nextest setup script starts one container per run, migrates the `zettel_template` database, and

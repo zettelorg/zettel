@@ -77,7 +77,7 @@ const RUST: Gate = Gate {
             fix: FILE_FIX,
         },
     },
-    min_scanned: 30,
+    min_scanned: 47,
 };
 
 const SCRIPT: Gate = Gate {
@@ -106,7 +106,7 @@ const SCRIPT: Gate = Gate {
             fix: FILE_FIX,
         },
     },
-    min_scanned: 14,
+    min_scanned: 17,
 };
 
 /// The measured functions of one file.

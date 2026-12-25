@@ -51,6 +51,24 @@ deny = [
     "zettel-db",
     "zettel-test-support",
   ], reason = "all SQL lives in zettel-db; call it instead" },
+  # sqlx's own parts, so nobody goes around the rule above by naming one. The wrappers are the
+  # crates inside sqlx that use each part; a sqlx release that rearranges them fails here.
+  { name = "sqlx-core", wrappers = [
+    "sqlx",
+    "sqlx-macros",
+    "sqlx-macros-core",
+    "sqlx-postgres",
+  ], reason = "a part of sqlx; see sqlx" },
+  { name = "sqlx-postgres", wrappers = [
+    "sqlx",
+    "sqlx-macros-core",
+  ], reason = "a part of sqlx; see sqlx" },
+  { name = "sqlx-macros", wrappers = [
+    "sqlx",
+  ], reason = "a part of sqlx; see sqlx" },
+  { name = "sqlx-macros-core", wrappers = [
+    "sqlx-macros",
+  ], reason = "a part of sqlx; see sqlx" },
 ]
 
 [sources]

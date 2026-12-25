@@ -24,7 +24,7 @@ const WRAPPER: &str = concat!("Assert", "SqlSafe");
 const THIS_FILE: &str = "crates/xtask/src/ratchet/sql.rs";
 
 /// Vacuous-pass guard, same meaning as in `lines.rs`. Raise as the repo grows.
-const MIN_SCANNED: usize = 25;
+const MIN_SCANNED: usize = 55;
 
 /// A file that may build SQL at run time, and why that is safe there.
 #[derive(Debug, Clone, Copy)]
