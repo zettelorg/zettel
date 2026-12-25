@@ -32,7 +32,7 @@ describe("branded ids", () => {
     ["a plain string", `openItem("0190b2f0-7c3a-7e4b-9a51-0242ac120002");`, WRONG_ARGUMENT],
     ["a parsed id not checked for null", `openItem(parseId("ItemId", "x"));`, WRONG_ARGUMENT],
     ["another brand in a variable", "export const id: ItemId = user;", NOT_ASSIGNABLE],
-    ["a brand no id has", `parseId("UserId", "x");`, WRONG_ARGUMENT],
+    ["a brand no id has", `parseId("NobodyId", "x");`, WRONG_ARGUMENT],
   ])("refuse %s", (_what, code, error) => {
     expect(compileErrors(prelude + code)).toEqual([error]);
   });

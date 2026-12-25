@@ -124,6 +124,116 @@
   },
   "components": {
     "schemas": {
+      "AcceptInvite": {
+        "type": "object",
+        "required": [
+          "token",
+          "account"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/InviteeAccount"
+          },
+          "token": {
+            "$ref": "#/components/schemas/InviteToken"
+          }
+        }
+      },
+      "AccessLevel": {
+        "type": "string",
+        "description": "What someone may do with a page, from least to most. Each level includes the ones before it.",
+        "enum": [
+          "view",
+          "comment",
+          "edit",
+          "full"
+        ]
+      },
+      "AccessListId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "An access list."
+      },
+      "AccountStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "enabled"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "at",
+              "status"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "disabled"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Whether an account can sign in."
+      },
+      "AdminUser": {
+        "type": "object",
+        "description": "An account as an instance admin sees it.",
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "instance_role",
+          "account",
+          "created_at"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountStatus"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "instance_role": {
+            "$ref": "#/components/schemas/InstanceRole"
+          },
+          "last_seen_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "The latest use of any of the account's sessions that still exist."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ApiErrorBody": {
         "type": "object",
         "description": "The JSON body of every non-2xx API response.\n\nClients branch on `code`; `message` is for humans and logs and may change\nwithout notice.",
@@ -145,9 +255,348 @@
         "description": "Machine-readable reason for a failed request. Each code maps to exactly one\nHTTP status. Add variants as new failure modes appear; the UI handles every\ncode exhaustively, so a new variant breaks `tsc` until it does.",
         "enum": [
           "bad_request",
+          "unauthenticated",
+          "invalid_credentials",
+          "forbidden",
+          "cross_origin",
           "not_found",
+          "conflict",
+          "email_taken",
+          "slug_taken",
+          "last_owner",
+          "last_admin",
+          "last_full_access",
+          "inherited_access_is_wider",
+          "access_would_change",
+          "page_trashed",
+          "parent_trashed",
+          "link_invalid",
+          "payload_too_large",
+          "rate_limited",
           "internal",
           "unavailable"
+        ]
+      },
+      "ApiToken": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "last_four",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApiTokenId"
+          },
+          "last_four": {
+            "type": "string",
+            "description": "The end of the secret, to tell tokens apart."
+          },
+          "last_used_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/TokenName"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/TokenScope"
+          }
+        }
+      },
+      "ApiTokenId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "An API token (not its secret)."
+      },
+      "ApiTokenSecret": {
+        "type": "string",
+        "format": "secret",
+        "description": "What a program sends as `Authorization: Bearer …`: `ztl_pat_`, 64 hexadecimal digits, and the\nfirst 8 digits of their SHA-256, by which a mistyped token is refused without a query.",
+        "maxLength": 80,
+        "minLength": 80
+      },
+      "AuditAction": {
+        "type": "string",
+        "description": "Everything that is logged. Sharing of single pages is not: the line itself would tell an admin\nthat a private page exists.",
+        "enum": [
+          "instance_claimed",
+          "workspace_created",
+          "workspace_deleted",
+          "user_disabled",
+          "user_enabled",
+          "user_made_admin",
+          "user_admin_removed",
+          "reset_link_created",
+          "password_reset",
+          "workspace_renamed",
+          "member_joined",
+          "member_role_changed",
+          "member_removed",
+          "member_left",
+          "owner_recovered",
+          "group_created",
+          "group_renamed",
+          "group_deleted",
+          "group_member_added",
+          "group_member_removed",
+          "invite_created",
+          "invite_link_renewed",
+          "invite_revoked",
+          "token_created",
+          "token_revoked",
+          "space_created",
+          "space_deleted",
+          "space_access_changed",
+          "access_taken_over"
+        ]
+      },
+      "AuditEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AuditAction"
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` for the command line, or once the account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Never holds a page title."
+          },
+          "id": {
+            "$ref": "#/components/schemas/AuditEntryId"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own."
+          }
+        }
+      },
+      "AuditEntryId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "One line of an audit log."
+      },
+      "AuditPage": {
+        "type": "object",
+        "description": "Up to 100 entries, newest first.",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            }
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditEntryId",
+                "description": "Where the next page starts; `null` on the last one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ChangePassword": {
+        "type": "object",
+        "required": [
+          "current",
+          "new"
+        ],
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/PasswordInput"
+          },
+          "new": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        }
+      },
+      "ClaimInstance": {
+        "type": "object",
+        "description": "Makes the first account, an admin, and its first workspace.",
+        "required": [
+          "token",
+          "email",
+          "display_name",
+          "password",
+          "workspace_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          },
+          "token": {
+            "$ref": "#/components/schemas/SetupToken"
+          },
+          "workspace_name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        }
+      },
+      "CopyableLink": {
+        "type": "object",
+        "description": "A link that is shown once. Its secret is in the fragment, as in\n`https://notes.example.org/reset#…`, which browsers do not send to servers.",
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "CreatedApiToken": {
+        "type": "object",
+        "description": "The only answer that ever holds the secret.",
+        "required": [
+          "token",
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "$ref": "#/components/schemas/ApiTokenSecret"
+          },
+          "token": {
+            "$ref": "#/components/schemas/ApiToken"
+          }
+        }
+      },
+      "CreatedInvite": {
+        "type": "object",
+        "required": [
+          "invite",
+          "link"
+        ],
+        "properties": {
+          "invite": {
+            "$ref": "#/components/schemas/Invite"
+          },
+          "link": {
+            "$ref": "#/components/schemas/CopyableLink"
+          }
+        }
+      },
+      "DisplayName": {
+        "type": "string",
+        "description": "What a person is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
+      },
+      "EmailAddress": {
+        "type": "string",
+        "format": "email",
+        "description": "An email address, in lower case: ASCII, one `@` with text on both sides, no spaces.",
+        "maxLength": 254,
+        "minLength": 3
+      },
+      "Group": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "member_ids"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/GroupId"
+          },
+          "member_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          },
+          "name": {
+            "$ref": "#/components/schemas/GroupName"
+          }
+        }
+      },
+      "GroupId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A group of members."
+      },
+      "GroupInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/GroupName"
+          }
+        }
+      },
+      "GroupName": {
+        "type": "string",
+        "description": "What a group is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
+      },
+      "GuestLevel": {
+        "type": "string",
+        "description": "What a guest may do with the page they are invited to.",
+        "enum": [
+          "view",
+          "comment",
+          "edit"
         ]
       },
       "Health": {
@@ -170,6 +619,13 @@
           "degraded"
         ]
       },
+      "Icon": {
+        "type": "string",
+        "format": "emoji",
+        "description": "The emoji in front of a page or a space.",
+        "maxLength": 16,
+        "minLength": 1
+      },
       "Info": {
         "type": "object",
         "description": "Build metadata for the running server.",
@@ -185,6 +641,318 @@
             "type": "string"
           }
         }
+      },
+      "InstanceRole": {
+        "type": "string",
+        "description": "What an account may do on the whole server.",
+        "enum": [
+          "user",
+          "admin"
+        ]
+      },
+      "Invite": {
+        "type": "object",
+        "description": "An invite as the workspace's admins see it. The link itself is shown only when it is made.",
+        "required": [
+          "id",
+          "role",
+          "label",
+          "created_at",
+          "expires_at",
+          "status"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/InviteId"
+          },
+          "label": {
+            "$ref": "#/components/schemas/InviteLabel"
+          },
+          "page": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InvitePage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/InviteRole"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InviteStatus"
+          }
+        }
+      },
+      "InviteId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "An invite (not its secret)."
+      },
+      "InviteLabel": {
+        "type": "string",
+        "format": "single-line",
+        "description": "A note that tells invites apart in the admins' list, such as \"Ana\". May be empty. White\nspace around it is removed.",
+        "maxLength": 100,
+        "minLength": 0
+      },
+      "InviteLifetime": {
+        "type": "string",
+        "description": "How long an invite stays valid.",
+        "enum": [
+          "day",
+          "week",
+          "month"
+        ]
+      },
+      "InvitePage": {
+        "type": "object",
+        "description": "The page a guest invite opens.",
+        "required": [
+          "page_id",
+          "level"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/GuestLevel"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          }
+        }
+      },
+      "InvitePreview": {
+        "type": "object",
+        "description": "What an invite link shows before it is accepted.",
+        "required": [
+          "workspace_name",
+          "role",
+          "expires_at",
+          "viewer"
+        ],
+        "properties": {
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "invited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/InviteRole"
+          },
+          "viewer": {
+            "$ref": "#/components/schemas/InviteViewer"
+          },
+          "workspace_name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        }
+      },
+      "InviteRole": {
+        "type": "string",
+        "description": "The role an invite gives. An owner is promoted, never invited.",
+        "enum": [
+          "admin",
+          "member",
+          "guest"
+        ]
+      },
+      "InviteStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "expired"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "at",
+              "status"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Person",
+                    "description": "`null` once that account is deleted."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "accepted"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "InviteToken": {
+        "type": "string",
+        "format": "secret",
+        "description": "Proves that its holder was invited to a workspace.",
+        "maxLength": 64,
+        "minLength": 64
+      },
+      "InviteTokenInput": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/InviteToken"
+          }
+        }
+      },
+      "InviteViewer": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "viewer"
+            ],
+            "properties": {
+              "viewer": {
+                "type": "string",
+                "enum": [
+                  "anonymous"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "display_name",
+              "viewer"
+            ],
+            "properties": {
+              "display_name": {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              "viewer": {
+                "type": "string",
+                "enum": [
+                  "signed_in"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Already in the workspace.",
+            "required": [
+              "slug",
+              "viewer"
+            ],
+            "properties": {
+              "slug": {
+                "$ref": "#/components/schemas/WorkspaceSlug"
+              },
+              "viewer": {
+                "type": "string",
+                "enum": [
+                  "member"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Who opened an invite link."
+      },
+      "InviteeAccount": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The one that is signed in.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "current"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A new one, which is signed in afterwards.",
+            "required": [
+              "email",
+              "display_name",
+              "password",
+              "kind"
+            ],
+            "properties": {
+              "display_name": {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              "email": {
+                "$ref": "#/components/schemas/EmailAddress"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "new"
+                ]
+              },
+              "password": {
+                "$ref": "#/components/schemas/NewPassword"
+              }
+            }
+          }
+        ],
+        "description": "The account that joins."
       },
       "Item": {
         "type": "object",
@@ -214,6 +982,118 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
       },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "password": {
+            "$ref": "#/components/schemas/PasswordInput"
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "description": "The signed-in account.",
+        "required": [
+          "user_id",
+          "email",
+          "display_name",
+          "instance_role",
+          "workspaces"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "instance_role": {
+            "$ref": "#/components/schemas/InstanceRole"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceSummary"
+            },
+            "description": "Every workspace the account is a member of, by name."
+          }
+        }
+      },
+      "Member": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "display_name",
+          "email",
+          "role",
+          "joined_at"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "joined_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
+      "NewApiToken": {
+        "type": "object",
+        "required": [
+          "name",
+          "scope",
+          "lifetime"
+        ],
+        "properties": {
+          "lifetime": {
+            "$ref": "#/components/schemas/TokenLifetime"
+          },
+          "name": {
+            "$ref": "#/components/schemas/TokenName"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/TokenScope"
+          }
+        }
+      },
+      "NewInvite": {
+        "type": "object",
+        "required": [
+          "role",
+          "label",
+          "lifetime"
+        ],
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/InviteLabel"
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/InviteLifetime"
+          },
+          "role": {
+            "$ref": "#/components/schemas/InviteRole"
+          }
+        }
+      },
       "NewItem": {
         "type": "object",
         "description": "Request body of `POST /api/items`.",
@@ -223,6 +1103,363 @@
         "properties": {
           "name": {
             "$ref": "#/components/schemas/ItemName"
+          }
+        }
+      },
+      "NewPassword": {
+        "type": "string",
+        "format": "password",
+        "description": "A password somebody chose, taken exactly as typed.",
+        "maxLength": 200,
+        "minLength": 10
+      },
+      "NewWorkspace": {
+        "type": "object",
+        "required": [
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
+          }
+        }
+      },
+      "PageId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A page."
+      },
+      "PageTitle": {
+        "type": "string",
+        "format": "single-line",
+        "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
+        "maxLength": 500,
+        "minLength": 0
+      },
+      "PasswordInput": {
+        "type": "string",
+        "format": "password",
+        "description": "What somebody typed as their current password. Only its length is checked, so that signing\nin does not explain the rules for passwords.",
+        "maxLength": 1000,
+        "minLength": 0
+      },
+      "Person": {
+        "type": "object",
+        "description": "A name to show next to something. Never an email address.",
+        "required": [
+          "user_id",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
+      "Position": {
+        "type": "string",
+        "format": "position",
+        "description": "Where something stands among its siblings: compare as text, byte by byte. The server makes\nevery position.",
+        "maxLength": 200,
+        "minLength": 2
+      },
+      "ResetPassword": {
+        "type": "object",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          },
+          "token": {
+            "$ref": "#/components/schemas/ResetToken"
+          }
+        }
+      },
+      "ResetToken": {
+        "type": "string",
+        "format": "secret",
+        "description": "Lets its holder choose a new password for one account.",
+        "maxLength": 64,
+        "minLength": 64
+      },
+      "SessionDevice": {
+        "type": "string",
+        "description": "Whether a session is the one that asks.",
+        "enum": [
+          "this",
+          "other"
+        ]
+      },
+      "SessionId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A signed-in browser."
+      },
+      "SessionInfo": {
+        "type": "object",
+        "description": "A browser that is signed in to the account.",
+        "required": [
+          "id",
+          "device",
+          "created_at",
+          "last_seen_at"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "device": {
+            "$ref": "#/components/schemas/SessionDevice"
+          },
+          "id": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SessionState": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Nobody has claimed this server yet.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "setup_required"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Nobody is signed in.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "anonymous"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "me",
+              "state"
+            ],
+            "properties": {
+              "me": {
+                "$ref": "#/components/schemas/Me"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "authenticated"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Who is using this browser. The UI asks for it first."
+      },
+      "SetupToken": {
+        "type": "string",
+        "format": "secret",
+        "description": "Printed by a server that nobody has claimed yet; whoever holds it becomes its first admin.",
+        "maxLength": 64,
+        "minLength": 64
+      },
+      "SpaceId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A space."
+      },
+      "SpaceName": {
+        "type": "string",
+        "description": "What a space is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
+      },
+      "TakeoverReason": {
+        "type": "string",
+        "description": "Why an admin took over content that nobody had full access to: a single line.",
+        "maxLength": 500,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
+      },
+      "Timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "description": "A point in time: RFC 3339 in UTC, such as `2026-12-25T15:00:00.5Z`."
+      },
+      "TokenLifetime": {
+        "type": "string",
+        "description": "How long a token stays valid. Every token expires.",
+        "enum": [
+          "week",
+          "month",
+          "quarter",
+          "year"
+        ]
+      },
+      "TokenName": {
+        "type": "string",
+        "description": "What an API token is for: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
+      },
+      "TokenScope": {
+        "type": "string",
+        "description": "What a token may do, from least to most, within what its owner may do.",
+        "enum": [
+          "read",
+          "write",
+          "admin"
+        ]
+      },
+      "UpdateMember": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          }
+        }
+      },
+      "UpdateProfile": {
+        "type": "object",
+        "required": [
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          }
+        }
+      },
+      "UpdateUser": {
+        "type": "object",
+        "required": [
+          "change"
+        ],
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/UserChange"
+          }
+        }
+      },
+      "UpdateWorkspace": {
+        "type": "object",
+        "description": "The address of a workspace never changes, so links to it stay valid.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        }
+      },
+      "UserChange": {
+        "type": "string",
+        "enum": [
+          "disable",
+          "enable",
+          "make_admin",
+          "remove_admin"
+        ]
+      },
+      "UserId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "An account."
+      },
+      "WorkspaceId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "A workspace."
+      },
+      "WorkspaceName": {
+        "type": "string",
+        "description": "What a workspace is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
+      },
+      "WorkspaceRole": {
+        "type": "string",
+        "description": "What a member may do in a workspace, from least to most. A role never opens a page: page access\nis granted page by page and space by space.",
+        "enum": [
+          "guest",
+          "member",
+          "admin",
+          "owner"
+        ]
+      },
+      "WorkspaceSlug": {
+        "type": "string",
+        "format": "slug",
+        "description": "A workspace's part of a URL: lower-case ASCII letters, digits and inner hyphens.",
+        "maxLength": 48,
+        "minLength": 1
+      },
+      "WorkspaceSummary": {
+        "type": "object",
+        "description": "A workspace, and the caller's role in it.",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
           }
         }
       }

@@ -1,5 +1,17 @@
 import type { GetPath, GetRoutes } from "./routes";
-import type { ItemId } from "./types";
+import type {
+  AccessListId,
+  ApiTokenId,
+  AuditEntryId,
+  GroupId,
+  InviteId,
+  ItemId,
+  PageId,
+  SessionId,
+  SpaceId,
+  UserId,
+  WorkspaceId,
+} from "./types";
 
 /**
  * Where untyped input becomes a wire type. This is the only module eslint lets assert a type, so
@@ -11,7 +23,17 @@ import type { ItemId } from "./types";
  * under another name.
  */
 export interface WireIds {
+  AccessListId: AccessListId;
+  ApiTokenId: ApiTokenId;
+  AuditEntryId: AuditEntryId;
+  GroupId: GroupId;
+  InviteId: InviteId;
   ItemId: ItemId;
+  PageId: PageId;
+  SessionId: SessionId;
+  SpaceId: SpaceId;
+  UserId: UserId;
+  WorkspaceId: WorkspaceId;
 }
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;

@@ -55,7 +55,24 @@ impl ApiError {
     pub fn status(&self) -> StatusCode {
         match self.code {
             ApiErrorCode::BadRequest => StatusCode::BAD_REQUEST,
+            ApiErrorCode::Unauthenticated | ApiErrorCode::InvalidCredentials => {
+                StatusCode::UNAUTHORIZED
+            }
+            ApiErrorCode::Forbidden | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
             ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
+            ApiErrorCode::Conflict
+            | ApiErrorCode::EmailTaken
+            | ApiErrorCode::SlugTaken
+            | ApiErrorCode::LastOwner
+            | ApiErrorCode::LastAdmin
+            | ApiErrorCode::LastFullAccess
+            | ApiErrorCode::InheritedAccessIsWider
+            | ApiErrorCode::AccessWouldChange
+            | ApiErrorCode::PageTrashed
+            | ApiErrorCode::ParentTrashed => StatusCode::CONFLICT,
+            ApiErrorCode::LinkInvalid => StatusCode::GONE,
+            ApiErrorCode::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            ApiErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }

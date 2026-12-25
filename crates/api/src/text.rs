@@ -1,0 +1,286 @@
+//! Validated text. Names are one line each through `wire_name!`; `wire_text!` below is for text
+//! with a rule of its own.
+
+use ts_rs::TS as _;
+
+use crate::newtypes::{is_forbidden, is_invisible, redacted_debug, wire_name};
+
+wire_name! {
+    /// What a person is called: a single line. White space around it is removed.
+    DisplayName, "name", max = 100
+}
+wire_name! {
+    /// What a workspace is called: a single line. White space around it is removed.
+    WorkspaceName, "workspace name", max = 100
+}
+wire_name! {
+    /// What a group is called: a single line. White space around it is removed.
+    GroupName, "group name", max = 100
+}
+wire_name! {
+    /// What an API token is for: a single line. White space around it is removed.
+    TokenName, "token name", max = 100
+}
+wire_name! {
+    /// What a space is called: a single line. White space around it is removed.
+    SpaceName, "space name", max = 100
+}
+wire_name! {
+    /// Why an admin took over content that nobody had full access to: a single line.
+    TakeoverReason, "reason", max = 500
+}
+
+/// Why text was refused. It never repeats the text, which may be a password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{what} must be {rule}")]
+pub struct TextError {
+    what: &'static str,
+    rule: &'static str,
+}
+
+/// Declares text with a rule of its own. The length limits, in characters, are the ones in the
+/// OpenAPI component. `format` stands for the rest of the rule there, `rule` in error messages.
+/// `$read` shows the text to callers: `as_str`, or `expose` where it is a secret. `Debug` is up to
+/// the declaration.
+macro_rules! wire_text {
+    ($(#[$meta:meta])* $name:ident {
+        what: $what:literal,
+        rule: $rule:literal,
+        format: $format:tt,
+        chars: $min:tt..=$max:tt,
+        normalize: $normalize:expr,
+        accept: $accept:expr,
+        read: $read:ident $(,)?
+    }) => {
+        $(#[$meta])*
+        #[derive(
+            Clone, PartialEq, Eq, Hash,
+            serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS,
+        )]
+        #[serde(try_from = "String", into = "String")]
+        #[schema(value_type = String, min_length = $min, max_length = $max, format = $format)]
+        #[ts(type = "string")]
+        pub struct $name(String);
+
+        impl $name {
+            /// The validated text.
+            #[must_use]
+            pub fn $read(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = TextError;
+
+            fn try_from(raw: String) -> Result<Self, Self::Error> {
+                let normalize: fn(String) -> String = $normalize;
+                let accept: fn(&str) -> bool = $accept;
+                let text = normalize(raw);
+                if ($min..=$max).contains(&text.chars().count()) && accept(&text) {
+                    Ok(Self(text))
+                } else {
+                    Err(TextError { what: $what, rule: $rule })
+                }
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(text: $name) -> Self {
+                text.0
+            }
+        }
+    };
+}
+
+wire_text! {
+    /// An email address, in lower case: ASCII, one `@` with text on both sides, no spaces.
+    #[derive(Debug)]
+    EmailAddress {
+        what: "email address",
+        rule: "3 to 254 ASCII characters like name@example.org, without spaces",
+        format: "email",
+        chars: 3..=254,
+        normalize: |raw| raw.to_ascii_lowercase(),
+        accept: is_email,
+        read: as_str,
+    }
+}
+
+wire_text! {
+    /// A workspace's part of a URL: lower-case ASCII letters, digits and inner hyphens.
+    #[derive(Debug)]
+    WorkspaceSlug {
+        what: "workspace address",
+        rule: "1 to 48 lower-case letters, digits and hyphens, with no hyphen at either end",
+        format: "slug",
+        chars: 1..=48,
+        normalize: |raw| raw,
+        accept: is_slug,
+        read: as_str,
+    }
+}
+
+wire_text! {
+    /// The title of a page: a single line. White space around it is removed. Empty means that the
+    /// page has no title yet.
+    #[derive(Debug)]
+    PageTitle {
+        what: "page title",
+        rule: "one line of at most 500 characters",
+        format: "single-line",
+        chars: 0..=500,
+        normalize: trimmed,
+        accept: is_single_line,
+        read: as_str,
+    }
+}
+
+wire_text! {
+    /// A note that tells invites apart in the admins' list, such as "Ana". May be empty. White
+    /// space around it is removed.
+    #[derive(Debug)]
+    InviteLabel {
+        what: "invite label",
+        rule: "one line of at most 100 characters",
+        format: "single-line",
+        chars: 0..=100,
+        normalize: trimmed,
+        accept: is_single_line,
+        read: as_str,
+    }
+}
+
+wire_text! {
+    /// The emoji in front of a page or a space.
+    #[derive(Debug)]
+    Icon {
+        what: "icon",
+        rule: "an emoji of at most 16 characters",
+        format: "emoji",
+        chars: 1..=16,
+        normalize: |raw| raw,
+        accept: is_icon,
+        read: as_str,
+    }
+}
+
+wire_text! {
+    /// Where something stands among its siblings: compare as text, byte by byte. The server makes
+    /// every position.
+    #[derive(Debug, PartialOrd, Ord)]
+    Position {
+        what: "position",
+        rule: "2 to 200 ASCII letters and digits",
+        format: "position",
+        chars: 2..=200,
+        normalize: |raw| raw,
+        accept: |text| text.bytes().all(|b| b.is_ascii_alphanumeric()),
+        read: as_str,
+    }
+}
+
+wire_text! {
+    /// A password somebody chose, taken exactly as typed.
+    NewPassword {
+        what: "password",
+        rule: "10 to 200 characters long",
+        format: "password",
+        chars: 10..=200,
+        normalize: |raw| raw,
+        accept: |_| true,
+        read: expose,
+    }
+}
+redacted_debug!(NewPassword);
+
+wire_text! {
+    /// What somebody typed as their current password. Only its length is checked, so that signing
+    /// in does not explain the rules for passwords.
+    PasswordInput {
+        what: "password",
+        rule: "at most 1000 characters long",
+        format: "password",
+        chars: 0..=1000,
+        normalize: |raw| raw,
+        accept: |_| true,
+        read: expose,
+    }
+}
+redacted_debug!(PasswordInput);
+
+fn trimmed(raw: String) -> String {
+    raw.trim().to_owned()
+}
+
+fn is_single_line(text: &str) -> bool {
+    !text.chars().any(is_forbidden)
+}
+
+/// Deliberately simple: whether an address works only shows when mail to it arrives.
+fn is_email(text: &str) -> bool {
+    let sides = text.split_once('@');
+    text.bytes().all(|b| b.is_ascii_graphic())
+        && sides
+            .is_some_and(|(name, host)| !name.is_empty() && !host.is_empty() && !host.contains('@'))
+}
+
+fn is_slug(text: &str) -> bool {
+    text.bytes()
+        .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        && !text.starts_with('-')
+        && !text.ends_with('-')
+}
+
+/// No white space, and something to see that is not plain ASCII text.
+fn is_icon(text: &str) -> bool {
+    is_single_line(text)
+        && !text.chars().any(char::is_whitespace)
+        && text.chars().any(|c| !c.is_ascii() && !is_invisible(c))
+}
+
+impl WorkspaceSlug {
+    const MAX_CHARS: usize = 48;
+
+    /// An address made from a name: every run of other characters becomes one hyphen. A name
+    /// without an ASCII letter or digit gives `workspace`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        let mut slug = String::new();
+        for word in name
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+        {
+            if !slug.is_empty() {
+                slug.push('-');
+            }
+            slug.push_str(&word.to_ascii_lowercase());
+        }
+        // ASCII only, so this is a character boundary.
+        slug.truncate(Self::MAX_CHARS);
+        let slug = slug.trim_end_matches('-');
+        Self(if slug.is_empty() { "workspace" } else { slug }.to_owned())
+    }
+}
+
+/// Every text type, whether or not a DTO holds one yet.
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    DisplayName::export_all(config)?;
+    WorkspaceName::export_all(config)?;
+    GroupName::export_all(config)?;
+    TokenName::export_all(config)?;
+    SpaceName::export_all(config)?;
+    TakeoverReason::export_all(config)?;
+    EmailAddress::export_all(config)?;
+    WorkspaceSlug::export_all(config)?;
+    PageTitle::export_all(config)?;
+    InviteLabel::export_all(config)?;
+    Icon::export_all(config)?;
+    Position::export_all(config)?;
+    NewPassword::export_all(config)?;
+    PasswordInput::export_all(config)
+}
+
+#[cfg(test)]
+#[path = "text_tests.rs"]
+mod tests;

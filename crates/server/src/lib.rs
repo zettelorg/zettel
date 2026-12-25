@@ -35,7 +35,29 @@ pub const DEFAULT_BIND: &str = "127.0.0.1:8080";
 #[openapi(
     info(title = "zettel", description = "The HTTP API of the Zettel server."),
     paths(routes::health, routes::info, items::list_items, items::create_item),
-    components(schemas(ApiErrorBody), responses(ApiError))
+    components(
+        schemas(
+            ApiErrorBody,
+            // Not in any route yet. Each brings the types it contains.
+            zettel_api::AccessLevel, zettel_api::AccessListId, zettel_api::ApiTokenId,
+            zettel_api::AuditEntryId, zettel_api::GroupId, zettel_api::InviteId,
+            zettel_api::PageId, zettel_api::SessionId, zettel_api::SpaceId, zettel_api::UserId,
+            zettel_api::WorkspaceId,
+            zettel_api::Icon, zettel_api::PageTitle, zettel_api::Position, zettel_api::SpaceName,
+            zettel_api::TakeoverReason,
+            zettel_api::ChangePassword, zettel_api::ClaimInstance, zettel_api::LoginRequest,
+            zettel_api::ResetPassword, zettel_api::SessionInfo, zettel_api::SessionState,
+            zettel_api::UpdateProfile,
+            zettel_api::AdminUser, zettel_api::UpdateUser,
+            zettel_api::NewWorkspace, zettel_api::UpdateWorkspace,
+            zettel_api::Group, zettel_api::GroupInput, zettel_api::Member, zettel_api::UpdateMember,
+            zettel_api::AcceptInvite, zettel_api::CreatedInvite, zettel_api::InvitePreview,
+            zettel_api::InviteTokenInput, zettel_api::NewInvite,
+            zettel_api::CreatedApiToken, zettel_api::NewApiToken,
+            zettel_api::AuditPage,
+        ),
+        responses(ApiError)
+    )
 )]
 pub struct ApiDoc;
 

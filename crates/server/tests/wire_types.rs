@@ -215,13 +215,17 @@ fn weak_ids(node: &Value, at: &str, ids: &BTreeSet<String>) -> Vec<String> {
     problems
 }
 
-/// Components with a `pattern`: only `wire_name!` writes one.
+/// Text components that say what they accept: `wire_name!` writes a `pattern`, and the other text
+/// types in `crates/api` a `format`.
 fn wire_names(doc: &Value) -> BTreeSet<String> {
     doc["components"]["schemas"]
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(_, schema)| schema["pattern"].is_string())
+        .filter(|(_, schema)| {
+            let format = schema["format"].as_str();
+            schema["pattern"].is_string() || format.is_some_and(|format| format != "uuid")
+        })
         .map(|(name, _)| name.clone())
         .collect()
 }

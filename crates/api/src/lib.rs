@@ -46,10 +46,25 @@
 //!
 //! Declare them with the macros in `newtypes.rs`, one line each: `wire_id!` for an id, which
 //! becomes a branded string in TypeScript, and `wire_name!` for short text that is trimmed,
-//! bounded, visible and free of control characters.
+//! bounded, visible and free of control characters. `wire_secret!` is for secrets and hides the value
+//! from `Debug`. Text with other rules is in `text.rs`.
 
+mod account;
+mod admin;
+mod audit;
+mod error;
+mod ids;
+mod invite;
 mod items;
+mod member;
 mod newtypes;
+mod secret;
+mod sharing;
+mod text;
+mod time;
+mod token;
+mod words;
+mod workspace;
 
 use std::path::Path;
 
@@ -57,8 +72,34 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+pub use account::{
+    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, ResetPassword, SessionDevice,
+    SessionInfo, SessionState, UpdateProfile,
+};
+pub use admin::{AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
+pub use audit::{AuditAction, AuditEntry, AuditPage};
+pub use error::{ApiErrorBody, ApiErrorCode};
+pub use ids::{
+    AccessListId, ApiTokenId, AuditEntryId, GroupId, InviteId, PageId, SessionId, SpaceId, UserId,
+    WorkspaceId,
+};
+pub use invite::{
+    AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteLifetime, InvitePage, InvitePreview,
+    InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
+};
 pub use items::{Item, ItemId, ItemName, NewItem};
-pub use newtypes::{NameError, WireId};
+pub use member::{Group, GroupInput, Member, Person, UpdateMember};
+pub use newtypes::{NameError, SecretError, WireId};
+pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SetupToken};
+pub use sharing::AccessLevel;
+pub use text::{
+    DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, PageTitle, PasswordInput,
+    Position, SpaceName, TakeoverReason, TextError, TokenName, WorkspaceName, WorkspaceSlug,
+};
+pub use time::Timestamp;
+pub use token::{ApiToken, CreatedApiToken, NewApiToken, TokenLifetime, TokenScope};
+pub use words::UnknownWord;
+pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
 
 /// Liveness of the server, plus the state of its dependencies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -84,37 +125,11 @@ pub struct Info {
     pub version: String,
 }
 
-/// The JSON body of every non-2xx API response.
-///
-/// Clients branch on `code`; `message` is for humans and logs and may change
-/// without notice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ApiErrorBody {
-    pub code: ApiErrorCode,
-    pub message: String,
-}
-
-/// Machine-readable reason for a failed request. Each code maps to exactly one
-/// HTTP status. Add variants as new failure modes appear; the UI handles every
-/// code exhaustively, so a new variant breaks `tsc` until it does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum ApiErrorCode {
-    /// 400: the request was malformed or failed validation.
-    BadRequest,
-    /// 404: no such route or resource.
-    NotFound,
-    /// 500: the server failed; the details are in the server log, not here.
-    Internal,
-    /// 503: a dependency (the database) is unreachable; retrying later can
-    /// succeed.
-    Unavailable,
-}
-
 /// Writes one `.ts` file per API type into `dir`.
 ///
 /// This is an explicit function rather than `#[ts(export)]`, which would emit
-/// the bindings as a side effect of `cargo test`. List every root type here;
+/// the bindings as a side effect of `cargo test`. Each module lists its own
+/// root types in an `export` function, called here;
 /// `export_all` also writes the types each one references. The
 /// `crates/server/tests/wire_types.rs` test fails if this list and the OpenAPI
 /// document disagree.
@@ -130,7 +145,18 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
         .with_large_int("bigint");
     Health::export_all(&config)?;
     Info::export_all(&config)?;
-    ApiErrorBody::export_all(&config)?;
+    error::export(&config)?;
+    ids::export(&config)?;
+    text::export(&config)?;
+    secret::export(&config)?;
+    account::export(&config)?;
+    admin::export(&config)?;
+    workspace::export(&config)?;
+    member::export(&config)?;
+    invite::export(&config)?;
+    token::export(&config)?;
+    audit::export(&config)?;
+    sharing::export(&config)?;
     Item::export_all(&config)?;
     NewItem::export_all(&config)?;
     Ok(())

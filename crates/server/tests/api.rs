@@ -239,26 +239,35 @@ fn every_error_code_round_trips_through_its_status() {
     use zettel_server::ApiError;
 
     for (code, status, wire) in [
+        (ApiErrorCode::BadRequest, 400, "bad_request"),
+        (ApiErrorCode::Unauthenticated, 401, "unauthenticated"),
+        (ApiErrorCode::InvalidCredentials, 401, "invalid_credentials"),
+        (ApiErrorCode::Forbidden, 403, "forbidden"),
+        (ApiErrorCode::CrossOrigin, 403, "cross_origin"),
+        (ApiErrorCode::NotFound, 404, "not_found"),
+        (ApiErrorCode::Conflict, 409, "conflict"),
+        (ApiErrorCode::EmailTaken, 409, "email_taken"),
+        (ApiErrorCode::SlugTaken, 409, "slug_taken"),
+        (ApiErrorCode::LastOwner, 409, "last_owner"),
+        (ApiErrorCode::LastAdmin, 409, "last_admin"),
+        (ApiErrorCode::LastFullAccess, 409, "last_full_access"),
         (
-            ApiErrorCode::BadRequest,
-            StatusCode::BAD_REQUEST,
-            "bad_request",
+            ApiErrorCode::InheritedAccessIsWider,
+            409,
+            "inherited_access_is_wider",
         ),
-        (ApiErrorCode::NotFound, StatusCode::NOT_FOUND, "not_found"),
-        (
-            ApiErrorCode::Internal,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal",
-        ),
-        (
-            ApiErrorCode::Unavailable,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "unavailable",
-        ),
+        (ApiErrorCode::AccessWouldChange, 409, "access_would_change"),
+        (ApiErrorCode::PageTrashed, 409, "page_trashed"),
+        (ApiErrorCode::ParentTrashed, 409, "parent_trashed"),
+        (ApiErrorCode::LinkInvalid, 410, "link_invalid"),
+        (ApiErrorCode::PayloadTooLarge, 413, "payload_too_large"),
+        (ApiErrorCode::RateLimited, 429, "rate_limited"),
+        (ApiErrorCode::Internal, 500, "internal"),
+        (ApiErrorCode::Unavailable, 503, "unavailable"),
     ] {
         let error = ApiError::new(code, "x");
         assert_eq!(error.code(), code);
-        assert_eq!(error.status(), status);
+        assert_eq!(error.status().as_u16(), status, "{wire}");
         assert_eq!(
             serde_json::to_value(code).ok(),
             Some(serde_json::Value::from(wire))
@@ -275,8 +284,10 @@ fn openapi_documents_the_error_body_and_response() -> Result<()> {
     let components = &doc["components"];
     assert!(components["schemas"]["ApiErrorBody"].is_object());
     assert_eq!(
-        components["schemas"]["ApiErrorCode"]["enum"],
-        serde_json::json!(["bad_request", "not_found", "internal", "unavailable"])
+        components["schemas"]["ApiErrorCode"]["enum"]
+            .as_array()
+            .map(Vec::len),
+        Some(21)
     );
     assert_eq!(
         components["responses"]["ApiError"]["content"]["application/json"]["schema"]["$ref"],

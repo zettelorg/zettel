@@ -1,6 +1,7 @@
-//! The two ways to declare a wire newtype: `wire_id!` for identifiers and `wire_name!` for
-//! short validated text. Each takes one line per type and always derives serde, utoipa and ts-rs
-//! together, so no id or name can leave one of them, or its validation, out.
+//! The ways to declare a wire newtype: `wire_id!` for identifiers, `wire_name!` for short
+//! validated text and `wire_secret!` for secrets. Each takes one line per type and always derives
+//! serde, utoipa and ts-rs together, so no such type can leave one of them, or its validation, out.
+//! Text with rules of its own is in `text.rs`.
 
 use serde::de::{Deserialize as _, Deserializer, Error as _};
 use ts_rs::TS;
@@ -23,14 +24,14 @@ pub enum NameError {
 /// Characters no name may contain. Postgres cannot store a NUL in `text` at all; the other control
 /// characters and separators break anything that shows a name on one line, and the direction
 /// embeddings, overrides and isolates let a name reorder the text around it.
-fn is_forbidden(c: char) -> bool {
+pub(crate) fn is_forbidden(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Characters that show nothing by themselves: white space, the blank Braille cell, and Unicode's
 /// `Default_Ignorable_Code_Point`. Allowed next to visible ones, since emoji and several scripts
 /// need joiners and variation selectors.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     c.is_whitespace()
         || matches!(
             c,
@@ -114,6 +115,21 @@ macro_rules! wire_id {
             #[serde(deserialize_with = "crate::newtypes::hyphenated_uuid")] pub uuid::Uuid,
         );
 
+        impl $name {
+            /// A fresh id: a UUIDv7, so ids sort by the time they were made.
+            #[must_use]
+            pub fn new() -> Self {
+                Self(uuid::Uuid::now_v7())
+            }
+        }
+
+        impl Default for $name {
+            /// The same as [`Self::new`]: there is no neutral id.
+            fn default() -> Self {
+                Self::new()
+            }
+        }
+
         const _: () = {
             #[derive(Debug, ts_rs::TS)]
             #[ts(tag = "__brand")]
@@ -188,7 +204,89 @@ macro_rules! wire_name {
     };
 }
 
-pub(crate) use {wire_id, wire_name};
+/// Why a string is not a valid secret. It never repeats the string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("this is not a valid token")]
+pub struct SecretError;
+
+/// Declares a secret made by the server: 32 random bytes, 64 lower-case hex digits on the wire.
+///
+/// ```ignore
+/// wire_secret! {
+///     /// Proves that its holder was invited.
+///     InviteToken
+/// }
+/// ```
+///
+/// `Debug` hides the value, so a DTO that holds one can be logged. `expose` is the only way to
+/// read it, which makes each place that does easy to find. Declare one type per use: a reset token
+/// cannot be passed where an invite token is expected. Compare hashes of secrets, never two of
+/// these: `==` stops at the first difference, so its duration depends on the value.
+macro_rules! wire_secret {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        #[derive(
+            Clone, PartialEq, Eq,
+            serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS,
+        )]
+        #[serde(try_from = "String", into = "String")]
+        #[schema(value_type = String, min_length = 64, max_length = 64, format = "secret")]
+        #[ts(type = "string")]
+        pub struct $name(String);
+
+        impl $name {
+            /// Writes `random` the way it travels.
+            #[must_use]
+            pub fn from_bytes(random: &[u8; 32]) -> Self {
+                Self(hex::encode(random))
+            }
+
+            /// The secret itself, to put in a link or to hash.
+            #[must_use]
+            pub fn expose(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = crate::newtypes::SecretError;
+
+            fn try_from(raw: String) -> Result<Self, Self::Error> {
+                if crate::newtypes::is_hex_secret(&raw) {
+                    Ok(Self(raw))
+                } else {
+                    Err(crate::newtypes::SecretError)
+                }
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(secret: $name) -> Self {
+                secret.0
+            }
+        }
+
+        crate::newtypes::redacted_debug!($name);
+    };
+}
+
+/// Implements a `Debug` that names the type and hides its value.
+macro_rules! redacted_debug {
+    ($name:ident) => {
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(concat!(stringify!($name), "(..)"))
+            }
+        }
+    };
+}
+
+/// Whether `raw` is what `wire_secret!` types look like on the wire.
+pub(crate) fn is_hex_secret(raw: &str) -> bool {
+    raw.len() == 64 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub(crate) use {redacted_debug, wire_id, wire_name, wire_secret};
 
 #[cfg(test)]
 mod tests {

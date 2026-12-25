@@ -1,0 +1,154 @@
+use std::fmt::Debug;
+
+use super::*;
+
+/// `accepted` as it is stored, or the message.
+fn read<T>(raw: &str) -> Result<String, String>
+where
+    T: TryFrom<String> + Into<String>,
+    T::Error: ToString,
+{
+    T::try_from(raw.to_owned())
+        .map(Into::into)
+        .map_err(|error| error.to_string())
+}
+
+/// Checks the length limits of `T` with copies of `unit`, and that `T` refuses each of `bad`.
+fn assert_limits<T>(unit: &str, min: usize, max: usize, bad: &[&str])
+where
+    T: TryFrom<String> + Into<String> + Debug,
+    T::Error: ToString,
+{
+    for length in [min, max] {
+        let text = unit.repeat(length);
+        assert_eq!(read::<T>(&text).as_ref(), Ok(&text), "{length}");
+    }
+    let past_max = unit.repeat(max + 1);
+    assert!(read::<T>(&past_max).is_err(), "one past the maximum");
+    if let Some(below) = min.checked_sub(1) {
+        assert!(read::<T>(&unit.repeat(below)).is_err(), "one below");
+    }
+    for text in bad {
+        let refused = read::<T>(text).unwrap_err();
+        assert!(!refused.contains("SECRET"), "{refused}");
+    }
+}
+
+#[test]
+fn names_keep_their_limits() {
+    let bad = [" ", "a\0b", "a\nb"];
+    assert_limits::<DisplayName>("é", 1, 100, &bad);
+    assert_limits::<WorkspaceName>("é", 1, 100, &bad);
+    assert_limits::<GroupName>("é", 1, 100, &bad);
+    assert_limits::<TokenName>("é", 1, 100, &bad);
+    assert_limits::<SpaceName>("é", 1, 100, &bad);
+    assert_limits::<TakeoverReason>("é", 1, 500, &bad);
+}
+
+#[test]
+fn titles_and_labels_may_be_empty_and_are_trimmed() {
+    let bad = ["a\0b", "a\nb", "a\u{202e}b"];
+    assert_limits::<PageTitle>("é", 0, 500, &bad);
+    assert_limits::<InviteLabel>("é", 0, 100, &bad);
+    assert_eq!(read::<PageTitle>("  a b \n").as_deref(), Ok("a b"));
+    assert_eq!(read::<InviteLabel>("  ").as_deref(), Ok(""));
+}
+
+#[test]
+fn an_email_address_is_lower_case_ascii_with_one_at() {
+    assert_eq!(
+        read::<EmailAddress>("Ana.B+x@Example.ORG").as_deref(),
+        Ok("ana.b+x@example.org")
+    );
+    assert!(read::<EmailAddress>("a@b").is_ok());
+    let longest = format!("{}@example.org", "a".repeat(254 - 12));
+    assert!(read::<EmailAddress>(&longest).is_ok());
+    assert!(read::<EmailAddress>(&format!("a{longest}")).is_err());
+    for bad in [
+        "",
+        "@",
+        "a@",
+        "@b",
+        "ab",
+        "abc",
+        "a@@b",
+        "a@b@c",
+        "a b@c",
+        " a@b",
+        "a@b ",
+        "a@b\n",
+        "a\0@b",
+        "é@b.org",
+        "a@bücher.de",
+    ] {
+        assert!(read::<EmailAddress>(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_slug_has_letters_digits_and_inner_hyphens() {
+    assert_limits::<WorkspaceSlug>(
+        "a",
+        1,
+        48,
+        &["-a", "a-", "-", "A", "a_b", "a b", "é", "a\0"],
+    );
+    assert_eq!(read::<WorkspaceSlug>("a--9").as_deref(), Ok("a--9"));
+}
+
+#[test]
+fn a_slug_made_from_a_name_is_always_valid() {
+    let at_the_cut = format!("{} b", "a".repeat(47));
+    for (name, want) in [
+        ("Smith Family!", "smith-family"),
+        ("  Q&A -- 2026 ", "q-a-2026"),
+        ("日本", "workspace"),
+        ("", "workspace"),
+        (at_the_cut.as_str(), &"a".repeat(47)),
+        (&"x".repeat(200), &"x".repeat(48)),
+    ] {
+        let slug = WorkspaceSlug::from_name(name);
+        assert_eq!(slug.as_str(), want, "{name}");
+        assert!(read::<WorkspaceSlug>(slug.as_str()).is_ok(), "{name}");
+    }
+}
+
+#[test]
+fn an_icon_is_an_emoji() {
+    let bad = ["a", "7", "!", "📄 ", "\u{200d}", "\u{fe0f}", "📄\0", "📄\n"];
+    assert_limits::<Icon>("📄", 1, 16, &bad);
+    for good in ["❤\u{fe0f}", "👩\u{200d}💻", "🇳🇱", "1\u{fe0f}\u{20e3}"] {
+        assert!(read::<Icon>(good).is_ok(), "{good}");
+    }
+}
+
+#[test]
+fn positions_sort_by_byte() {
+    assert_limits::<Position>("a", 2, 200, &["a ", "a-", "aé", "a\0"]);
+    let position = |raw: &str| Position::try_from(raw.to_owned()).unwrap();
+    assert!(position("Zz") < position("a0"));
+    assert!(position("a0") < position("a0V"));
+    assert!(position("a0V") < position("aA"));
+}
+
+#[test]
+fn a_new_password_is_taken_as_typed() {
+    assert_limits::<NewPassword>("é", 10, 200, &["SECRET"]);
+    assert_eq!(
+        read::<NewPassword>("  ten chars").as_deref(),
+        Ok("  ten chars")
+    );
+    assert_limits::<PasswordInput>("é", 0, 1000, &[]);
+}
+
+#[test]
+fn passwords_are_not_shown_by_debug() {
+    let text = "correct horse battery".to_owned();
+    let new = NewPassword::try_from(text.clone()).unwrap();
+    let typed = PasswordInput::try_from(text.clone()).unwrap();
+    assert_eq!(
+        format!("{new:?} {typed:?}"),
+        "NewPassword(..) PasswordInput(..)"
+    );
+    assert_eq!((new.expose(), typed.expose()), (&*text, &*text));
+}
