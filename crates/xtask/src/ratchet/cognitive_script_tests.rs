@@ -50,19 +50,119 @@ fn wrapped_components_take_the_variable_name() {
 }
 
 #[test]
-fn hooks_and_nested_callbacks_count_toward_the_component() {
+fn functions_in_a_component_are_measured_apart() {
     let source = "
         export function List({ items }: Props) {
           useEffect(() => {
-            if (items) { track(); }                          // 1 + 1
+            if (items) { track(); }                          // 1
           }, [items]);
           const onClick = useCallback(() => {
-            items.forEach((item) => { if (item) { go(); } }); // 1 + 2
+            items.forEach((item) => { if (item) { go(); } }); // 1 + 1
           }, [items]);
-          function onKey(e: Event) { if (e) { go(); } }      // 1 + 1
+          function onKey(e: Event) { if (e) { go(); } }      // 1
+          if (!items) { return null; }                       // 1
           return <button onClick={onClick} onKeyDown={onKey} />;
         }";
-    assert_eq!(pairs(&tsx(source)), [("List", 7)]);
+    assert_eq!(
+        pairs(&tsx(source)),
+        [
+            ("List", 1),
+            ("List.useEffect()", 1),
+            ("List.onClick", 2),
+            ("List.onKey", 1),
+        ]
+    );
+}
+
+/// The reason for the rule: every function here is easy, and together they pass 15.
+#[test]
+fn an_ordinary_component_with_mutations_is_under_the_cap() {
+    let callback = "(e) => { if (e instanceof ApiError) { show(e); } else { retry(); } }";
+    let mutation =
+        format!("useMutation({{ mutationFn: save, onSuccess: {callback}, onError: {callback} }})");
+    let body = format!(
+        "const [open, setOpen] = useState(false);
+         const add = {mutation};
+         const rename = {mutation};
+         const remove = {mutation};
+         return open ? <Form onSubmit={{{callback}}} /> : <Rows />;"
+    );
+    let component = tsx(&format!("export const Editor = () => {{ {body} }};"));
+    assert_eq!(component.len(), 8, "{component:?}");
+    assert_eq!(pairs(&component)[0], ("Editor", 1));
+    assert!(
+        component.iter().all(|(_, score)| *score <= 2),
+        "{component:?}"
+    );
+    let hook = tsx(&format!("export function useEditor() {{ {body} }}"));
+    assert_eq!(hook.len(), 8, "{hook:?}");
+    // The same code under any other name is one function.
+    let plain = tsx(&format!("export function editor() {{ {body} }}"));
+    assert_eq!(plain.len(), 1, "{plain:?}");
+    assert!(plain[0].1 > 15, "{plain:?}");
+}
+
+/// A handler is capped like any function, and the closures in it count toward it.
+#[test]
+fn a_complex_handler_is_not_hidden_in_a_component() {
+    let source = "
+        const Panel = () => {
+          const save = () => {
+            const useInner = () => { if (a) { if (b) { if (c) { go(); } } } };
+            const Other = () => { if (a) { if (b) { if (c) { go(); } } } return <i />; };
+          };
+          return <button onClick={save} />;
+        };";
+    assert_eq!(pairs(&tsx(source)), [("Panel", 0), ("Panel.save", 18)]);
+}
+
+/// The component's own score does not depend on where its callbacks stand, and nothing counts twice.
+#[test]
+fn an_own_score_leaves_out_inner_functions_wherever_they_are() {
+    let source = "
+        function Rows({ a, b }) {
+          if (a) { b.forEach((x) => { if (x) { go(); } }); }
+          return a ? <ul onClick={() => a && go()}>{b.map((x) => (x ? <li /> : null))}</ul> : null;
+        }";
+    let found = tsx(source);
+    let scores: Vec<u64> = found.iter().map(|(_, score)| *score).collect();
+    assert_eq!(scores, [2, 1, 1, 1], "{found:?}");
+}
+
+#[test]
+fn only_components_and_hooks_are_split() {
+    let body = "const a = () => { if (x) { go(); } }; const b = () => { if (x) { go(); } };";
+    for source in [
+        // No JSX.
+        format!("function Parse() {{ {body} }}"),
+        // Not PascalCase.
+        format!("function parse() {{ {body} return <i />; }}"),
+        // Not hook names.
+        format!("function user() {{ {body} }}"),
+        format!("function use() {{ {body} }}"),
+        // Not declared under the name.
+        format!("const o = {{ useThing() {{ {body} }} }};"),
+        format!("const o = {{ useThing: () => {{ {body} }} }};"),
+        format!("class C {{ Render() {{ {body} return <i />; }} }}"),
+        format!("const Rows = compute(() => {{ {body} return <i />; }});"),
+        format!("useThing(() => {{ {body} }});"),
+    ] {
+        let found = tsx(&source);
+        assert_eq!(found.len(), 1, "{source}: {found:?}");
+        assert_eq!(found[0].1, 4, "{source}: {found:?}");
+    }
+    for source in [
+        format!("function useThing() {{ {body} }}"),
+        format!("const Row = () => {{ {body} return <i />; }};"),
+        format!(
+            "const Row = memo(React.forwardRef<A, B>((p, ref) => {{ {body} return <i />; }}));"
+        ),
+        format!("export default memo(function Row() {{ {body} return <i />; }});"),
+    ] {
+        let found = tsx(&source);
+        assert_eq!(found.len(), 3, "{source}: {found:?}");
+        assert!(found.iter().map(|(_, s)| s).eq(&[0, 1, 1]), "{found:?}");
+    }
 }
 
 #[test]
@@ -74,11 +174,11 @@ fn jsx_conditionals_are_scored_and_nesting_costs_more() {
     let nested = "const A = ({ a, b }) => <p>{a ? <i>{b ? <b /> : null}</i> : null}</p>;";
     assert_eq!(pairs(&tsx(nested)), [("A", 3)]);
     let mapped = "const A = ({ a }) => <ul>{a.map((x) => (x ? <li /> : null))}</ul>;";
-    assert_eq!(pairs(&tsx(mapped)), [("A", 2)]);
+    assert_eq!(pairs(&tsx(mapped)), [("A", 0), ("A.a.map()", 1)]);
 }
 
 #[test]
-fn a_component_past_the_cap_scores_past_the_cap() {
+fn nested_conditionals_add_up_in_the_callback_that_holds_them() {
     let source = "
         export const Panel = ({ q }) => {
           if (q.isPending) { return <p>loading</p>; }
@@ -87,8 +187,9 @@ fn a_component_past_the_cap_scores_past_the_cap() {
             <li>{row.a ? <b>{row.b ? <i /> : null}</b> : row.c ? <u /> : null}{row.d && <s />}</li>
           ) : null)}</ul>;
         };";
-    // Two guards, 2 + 3 + 4 + 4 for the ternaries inside the `.map` callback, 1 for the `&&`.
-    assert_eq!(pairs(&tsx(source)), [("Panel", 16)]);
+    // Two guards; then 1 + 2 + 3 + 3 for the ternaries in the `.map` callback and 1 for the `&&`.
+    let want = [("Panel", 2), ("Panel.q.data.map()", 10)];
+    assert_eq!(pairs(&tsx(source)), want);
 }
 
 #[test]
@@ -103,8 +204,7 @@ fn describe_groups_and_its_tests_are_measured_alone() {
     assert_eq!(
         pairs(&measure("src/rows.test.tsx", source).unwrap()),
         [
-            // The loop, plus the level it adds to the test inside it.
-            (r#"describe("rows")"#, 2),
+            (r#"describe("rows")"#, 1),
             ("it(`adds ${n}`)", 1),
             (r#"it("removes")"#, 1),
             (r#"it("sorts")"#, 0),

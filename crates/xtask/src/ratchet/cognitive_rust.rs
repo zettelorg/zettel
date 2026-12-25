@@ -5,7 +5,7 @@ use arborist::LanguageProfile as _;
 use arborist::languages::rust::RustProfile;
 use tree_sitter::Node;
 
-use super::cognitive::{Profile, Rules, Scores, parse, score, text};
+use super::cognitive::{Inner, Profile, Rules, Scores, parse, score, text};
 
 const FUNCTIONS: &[&str] = &["function_item", "closure_expression"];
 
@@ -27,9 +27,10 @@ pub(crate) fn scores(source: &str) -> Result<Scores> {
             grammar,
             functions: FUNCTIONS,
             nesting: NESTING,
+            skip_nested: false,
         },
         name,
-        is_group: |_, _| false,
+        inner: |_, _| Inner::Counted,
     };
     Ok(score(&tree, source, &rules))
 }

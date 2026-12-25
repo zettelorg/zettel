@@ -7,13 +7,18 @@
 //!   definition. This is what prices a conditional nested inside JSX.
 //! - In a test file, the callback of a `describe` call groups tests, it is not a function: each test
 //!   in it is measured alone.
+//! - A React component or custom hook ([`is_component`], [`is_hook`]) is measured apart from the
+//!   functions written directly in it: each handler, effect or `.map` callback is a function of its
+//!   own, since a component is one function only because its handlers need its state. SonarSource's
+//!   JavaScript rule (S3776) goes further: it caps every function on its own score, in a component
+//!   or not. Inside such a function everything counts as usual, so the split goes one level deep.
 
 use anyhow::Result;
 use arborist::LanguageProfile as _;
 use arborist::languages::typescript::TypeScriptProfile;
 use tree_sitter::{Language, Node, Tree};
 
-use super::cognitive::{Profile, Rules, Scores, parse, score, text};
+use super::cognitive::{Inner, Profile, Rules, Scores, parse, score, text};
 use crate::repo;
 
 const FUNCTIONS: &[&str] = &[
@@ -57,12 +62,13 @@ pub(crate) fn scores(path: &str, source: &str, tree: &Tree) -> Scores {
             grammar: grammar(path),
             functions: FUNCTIONS,
             nesting: NESTING,
+            skip_nested: false,
         },
         name,
-        is_group: if is_test_file(path) {
-            is_describe_callback
+        inner: if is_test_file(path) {
+            inner_in_a_test_file
         } else {
-            |_, _| false
+            inner
         },
     };
     score(tree, source, &rules)
@@ -73,6 +79,74 @@ fn is_test_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     let mut parts = name.rsplit('.').skip(1);
     matches!(parts.next(), Some("test" | "spec")) && parts.next().is_some()
+}
+
+fn inner_in_a_test_file(function: Node, source: &str) -> Inner {
+    if is_describe_callback(function, source) {
+        Inner::Group
+    } else {
+        inner(function, source)
+    }
+}
+
+fn inner(function: Node, source: &str) -> Inner {
+    match declared_name(function, source) {
+        Some(name) if is_hook(&name) || is_component(&name, function) => Inner::Apart,
+        Some(_) | None => Inner::Counted,
+    }
+}
+
+/// `useThing`: the names React's own lint rule takes for hooks.
+fn is_hook(name: &str) -> bool {
+    name.strip_prefix("use")
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+/// A capitalized function with JSX in it. The name alone would let any function be split.
+fn is_component(name: &str, function: Node) -> bool {
+    name.starts_with(|c: char| c.is_ascii_uppercase()) && contains_jsx(function)
+}
+
+fn contains_jsx(node: Node) -> bool {
+    let mut cursor = node.walk();
+    matches!(node.kind(), "jsx_element" | "jsx_self_closing_element")
+        || node.children(&mut cursor).any(contains_jsx)
+}
+
+/// The name `function` is declared with: `function Name() {}`, or `const Name = …` with nothing
+/// between the two but React's `memo` and `forwardRef`. A method, a property or a callback of any
+/// other call has none.
+fn declared_name(function: Node, source: &str) -> Option<String> {
+    if function.kind() == "method_definition" {
+        return None;
+    }
+    if let Some(name) = function.child_by_field_name("name") {
+        return Some(text(name, source));
+    }
+    let mut parent = function.parent()?;
+    loop {
+        match parent.kind() {
+            "variable_declarator" => {
+                return parent
+                    .child_by_field_name("name")
+                    .map(|name| text(name, source));
+            }
+            "arguments" | "parenthesized_expression" | "as_expression" | "satisfies_expression" => {
+            }
+            "call_expression" if is_react_wrapper(parent, source) => {}
+            _ => return None,
+        }
+        parent = parent.parent()?;
+    }
+}
+
+fn is_react_wrapper(call: Node, source: &str) -> bool {
+    call.child_by_field_name("function").is_some_and(|callee| {
+        let callee = text(callee, source);
+        let name = callee.strip_prefix("React.").unwrap_or(&callee);
+        matches!(name.split('<').next(), Some("memo" | "forwardRef"))
+    })
 }
 
 /// Whether `function` is passed to `describe(…)`, `describe.skip(…)`, `describe.each(…)(…)` and the
