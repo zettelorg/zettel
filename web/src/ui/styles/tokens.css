@@ -1,0 +1,151 @@
+/* Still: soft, rounded and quiet. Warm stone greys, tinted fills instead of lines, one iris accent.
+   Semantic names only. Components use these through the Tailwind theme in theme.css and never a
+   raw palette value. The light values sit on :root, so a page without the theme script is light. */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #ffffff;
+  --sidebar: #f7f6f3;
+  --surface: #ffffff;
+  --sunken: #f3f2ee;
+  --ink: #201f1c;
+  --ink-muted: #5a5852;
+  --ink-faint: #6e6b64;
+  --line: #e8e6e0;
+  --line-strong: #d0cdc5;
+  /* The edge of a form control. 3:1 against every surface, which --line-strong is not. */
+  --line-control: #8d8a82;
+  --hover: rgb(32 31 28 / 0.06);
+  --pressed: rgb(32 31 28 / 0.1);
+  --selected: #e9e7fb;
+  --selected-ink: #201f1c;
+  --accent: #4b44c4;
+  --accent-hover: #403aa9;
+  --on-accent: #ffffff;
+  --accent-text: #453eb8;
+  --accent-soft: #eeecfc;
+  --mark: #ffe58f;
+  --mark-ink: #201f1c;
+  --comment: #fff1c2;
+  --danger: #b3261e;
+  --danger-hover: #98201a;
+  --on-danger: #ffffff;
+  --danger-soft: #fbe9e7;
+  --ok: #1e7a4c;
+  --ok-soft: #e2f3ea;
+  --warn: #8a5a00;
+  --warn-soft: #fbeccb;
+  --cursor-1: #c2410c;
+  --cursor-2: #0f766e;
+  --on-cursor: #ffffff;
+  --scrim: rgb(20 19 17 / 0.4);
+  --tag-grey-bg: #eceae6;
+  --tag-grey-ink: #4a4843;
+  --tag-blue-bg: #e1ecfb;
+  --tag-blue-ink: #1d4f91;
+  --tag-green-bg: #def0e5;
+  --tag-green-ink: #1a5c3c;
+  --tag-amber-bg: #fbeccb;
+  --tag-amber-ink: #734800;
+  --tag-rose-bg: #fbe3e6;
+  --tag-rose-ink: #962240;
+  --tag-violet-bg: #ece6fb;
+  --tag-violet-ink: #5636a3;
+  --elevation-sm: 0 1px 2px rgb(32 31 28 / 0.07), 0 1px 1px rgb(32 31 28 / 0.04);
+  --elevation-md: 0 6px 16px -4px rgb(32 31 28 / 0.12), 0 2px 4px -2px rgb(32 31 28 / 0.06);
+  --elevation-lg: 0 28px 56px -16px rgb(32 31 28 / 0.26), 0 8px 16px -8px rgb(32 31 28 / 0.1);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #1c1b1a;
+  --sidebar: #171615;
+  --surface: #262523;
+  --sunken: #232220;
+  --ink: #edebe6;
+  --ink-muted: #b0ada5;
+  --ink-faint: #96938b;
+  --line: #302f2c;
+  --line-strong: #4a4844;
+  --line-control: #7d7a73;
+  --hover: rgb(237 235 230 / 0.07);
+  --pressed: rgb(237 235 230 / 0.12);
+  --selected: #2e2b57;
+  --selected-ink: #edebe6;
+  --accent: #958ef4;
+  --accent-hover: #a7a1f6;
+  --on-accent: #14122b;
+  --accent-text: #aea8f8;
+  --accent-soft: #2b2950;
+  --mark: #5c4a0a;
+  --mark-ink: #fff3c4;
+  --comment: #4a3d10;
+  --danger: #f28b82;
+  --danger-hover: #f5a19a;
+  --on-danger: #2b0f0c;
+  --danger-soft: #45211e;
+  --ok: #6fcf97;
+  --ok-soft: #1d3a2a;
+  --warn: #e6b450;
+  --warn-soft: #43330f;
+  --cursor-1: #fb923c;
+  --cursor-2: #2dd4bf;
+  --on-cursor: #171615;
+  --scrim: rgb(0 0 0 / 0.56);
+  --tag-grey-bg: #33322f;
+  --tag-grey-ink: #d0cdc6;
+  --tag-blue-bg: #1e3250;
+  --tag-blue-ink: #a9c9f5;
+  --tag-green-bg: #1d3a2a;
+  --tag-green-ink: #9fdcb6;
+  --tag-amber-bg: #43330f;
+  --tag-amber-ink: #f0cf85;
+  --tag-rose-bg: #4a2029;
+  --tag-rose-ink: #f5b3c0;
+  --tag-violet-bg: #33285a;
+  --tag-violet-ink: #cdbcf7;
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --elevation-md: 0 8px 20px -4px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.3);
+  --elevation-lg: 0 28px 56px -12px rgb(0 0 0 / 0.7), 0 8px 16px -8px rgb(0 0 0 / 0.4);
+}
+
+/* Type, space and shape. The same in both themes. */
+:root {
+  --font-ui:
+    "Figtree Variable", "Figtree", "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-code:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --measure: 44rem;
+  --page-gutter: 4rem;
+  --row-h: 30px;
+  --control-h: 30px;
+  --db-row-h: 38px;
+  --topbar-h: 46px;
+  --sidebar-w: 264px;
+  --panel-w: 340px;
+  --indent: 16px;
+  --easing: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+}
+
+/* Narrow screens and touch: taller rows and controls, so every target is at least 40px. */
+@media (max-width: 759.98px), (pointer: coarse) {
+  :root {
+    --row-h: 40px;
+    --control-h: 40px;
+    --topbar-h: 48px;
+  }
+}
+
+@media (max-width: 759.98px) {
+  :root {
+    --page-gutter: 1.5rem;
+  }
+}
+
+@media (max-width: 999.98px) {
+  :root {
+    --panel-w: 300px;
+  }
+}

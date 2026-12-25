@@ -1,5 +1,8 @@
 import { useHealth, useInfo } from "./api/client";
 import type { HealthStatus } from "./api/types";
+import { Button } from "./ui/Button";
+import { cx } from "./ui/cx";
+import { Skeleton } from "./ui/Skeleton";
 
 type BadgeTone = "ok" | "degraded" | "pending" | "down";
 
@@ -14,17 +17,10 @@ const healthTone: Record<HealthStatus, BadgeTone> = {
 };
 
 const toneClasses: Record<BadgeTone, string> = {
-  ok: "bg-emerald-500/10 text-emerald-700 ring-emerald-600/20 dark:text-emerald-400",
-  degraded: "bg-amber-500/10 text-amber-700 ring-amber-600/20 dark:text-amber-400",
-  pending: "bg-zinc-500/10 text-zinc-600 ring-zinc-500/20 dark:text-zinc-400",
-  down: "bg-red-500/10 text-red-700 ring-red-600/20 dark:text-red-400",
-};
-
-const dotClasses: Record<BadgeTone, string> = {
-  ok: "bg-emerald-500",
-  degraded: "bg-amber-500",
-  pending: "bg-zinc-400 animate-pulse",
-  down: "bg-red-500",
+  ok: "bg-ok-soft text-ok",
+  degraded: "bg-warn-soft text-warn",
+  pending: "bg-tag-grey-bg text-tag-grey-ink",
+  down: "bg-danger-soft text-danger",
 };
 
 function HealthBadge() {
@@ -44,9 +40,15 @@ function HealthBadge() {
     <span
       role="status"
       aria-label={`health: ${label}`}
-      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 font-mono text-xs font-medium ring-1 ring-inset ${toneClasses[tone]}`}
+      className={cx(
+        "inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium",
+        toneClasses[tone],
+      )}
     >
-      <span aria-hidden className={`size-2 rounded-full ${dotClasses[tone]}`} />
+      <span
+        aria-hidden="true"
+        className={cx("size-1.5 rounded-full bg-current", tone === "pending" && "animate-skeleton")}
+      />
       {label}
     </span>
   );
@@ -57,52 +59,46 @@ function InfoPanel() {
 
   if (info.isPending) {
     return (
-      <div aria-busy="true" className="space-y-3" data-testid="info-loading">
-        <div className="h-7 w-40 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
-        <div className="h-4 w-24 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
+      <div aria-busy="true" className="space-y-2.5" data-testid="info-loading">
+        <Skeleton shape="block" className="h-7 w-40" />
+        <Skeleton className="w-24" />
       </div>
     );
   }
 
   if (info.isError) {
     return (
-      <div role="alert" className="space-y-2">
-        <p className="font-medium text-red-700 dark:text-red-400">Could not reach the API.</p>
-        <p className="font-mono text-xs break-all text-zinc-500">{info.error.message}</p>
-        <button
-          type="button"
-          onClick={() => void info.refetch()}
-          className="mt-2 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 dark:border-zinc-700 dark:hover:bg-zinc-800"
-        >
+      <div role="alert" className="space-y-1.5">
+        <p className="font-semibold text-danger">Could not reach the API.</p>
+        <p className="font-mono text-xs break-all text-ink-muted">{info.error.message}</p>
+        <Button className="mt-2" onClick={() => void info.refetch()}>
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
 
   return (
     <div className="space-y-1">
-      <h1 className="text-2xl font-semibold tracking-tight">{info.data.name}</h1>
-      <p className="font-mono text-sm text-zinc-500 tabular-nums">v{info.data.version}</p>
+      <h1 className="text-h2 leading-tight font-bold tracking-title">{info.data.name}</h1>
+      <p className="font-mono text-xs text-ink-muted tabular-nums">v{info.data.version}</p>
     </div>
   );
 }
 
 export function App() {
   return (
-    <main className="flex min-h-full items-center justify-center bg-zinc-50 p-6 font-sans text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
-      <section className="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <main className="flex min-h-full items-center justify-center bg-sidebar p-6">
+      <section className="w-full max-w-sm rounded-lg bg-surface p-6 shadow-md">
         <header className="mb-6 flex items-center justify-between">
-          <span className="text-xs font-medium tracking-widest text-zinc-500 uppercase">
-            Status
-          </span>
+          <span className="text-xs font-semibold text-ink-muted">Status</span>
           <HealthBadge />
         </header>
         <InfoPanel />
-        <footer className="mt-6 border-t border-zinc-200 pt-4 text-xs text-zinc-500 dark:border-zinc-800">
+        <footer className="mt-6 text-xs">
           <a
             href="/api/docs"
-            className="underline decoration-zinc-300 underline-offset-4 hover:text-zinc-900 dark:decoration-zinc-700 dark:hover:text-zinc-100"
+            className="rounded-xs font-medium text-ink-muted underline decoration-line-strong decoration-[1.5px] underline-offset-[3px] hover:text-ink hover:decoration-accent-text"
           >
             API docs
           </a>

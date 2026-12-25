@@ -1,0 +1,30 @@
+import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
+import type { ReactNode } from "react";
+
+import { menuPopup } from "./Menu";
+
+export interface ContextMenuProps {
+  /** The menu's items: the same `MenuItem`, `MenuSub` and so on that `Menu` takes. */
+  menu: ReactNode;
+  /** The area that opens the menu on right click, on Shift+F10 and on a long press. */
+  children: ReactNode;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+}
+
+/**
+ * A menu at the pointer. Everything in it must also be reachable another way, such as a "more"
+ * button on the row, because a context menu is hard to discover.
+ */
+export function ContextMenu({ menu, children, onOpenChange, className }: ContextMenuProps) {
+  return (
+    <BaseContextMenu.Root onOpenChange={(next) => onOpenChange?.(next)}>
+      <BaseContextMenu.Trigger className={className}>{children}</BaseContextMenu.Trigger>
+      <BaseContextMenu.Portal>
+        <BaseContextMenu.Positioner className="z-50 outline-none">
+          <BaseContextMenu.Popup className={menuPopup}>{menu}</BaseContextMenu.Popup>
+        </BaseContextMenu.Positioner>
+      </BaseContextMenu.Portal>
+    </BaseContextMenu.Root>
+  );
+}
