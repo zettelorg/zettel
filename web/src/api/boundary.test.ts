@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { parseId, type WireIds } from "./boundary";
 import source from "./boundary.ts?raw";
-import type { Item, ItemId } from "./types";
+import type { WorkspaceId, WorkspaceSummary } from "./types";
 
 const ids = Object.keys(import.meta.glob("./generated/*Id.ts")).map((path) =>
   path.replace(/^\.\/generated\//, "").replace(/\.ts$/, ""),
@@ -26,8 +26,8 @@ describe("parseId", () => {
   const id = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
 
   it("accepts a UUID and normalizes its case", () => {
-    expect(parseId("ItemId", id)).toBe(id);
-    expect(parseId("ItemId", id.toUpperCase())).toBe(id);
+    expect(parseId("WorkspaceId", id)).toBe(id);
+    expect(parseId("WorkspaceId", id.toUpperCase())).toBe(id);
   });
 
   // The same cases as `an_id_has_exactly_one_form` in `crates/api/src/newtypes.rs`.
@@ -42,11 +42,11 @@ describe("parseId", () => {
     `{${id}}`,
     `urn:uuid:${id}`,
   ])("refuses %j", (raw) => {
-    expect(parseId("ItemId", raw)).toBeNull();
+    expect(parseId("WorkspaceId", raw)).toBeNull();
   });
 
   it("returns the brand it was asked for, the one responses carry", () => {
-    expectTypeOf(parseId("ItemId", id)).toEqualTypeOf<ItemId | null>();
-    expectTypeOf<Item["id"]>().toEqualTypeOf<ItemId>();
+    expectTypeOf(parseId("WorkspaceId", id)).toEqualTypeOf<WorkspaceId | null>();
+    expectTypeOf<WorkspaceSummary["id"]>().toEqualTypeOf<WorkspaceId>();
   });
 });

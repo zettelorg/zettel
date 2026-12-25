@@ -60,7 +60,7 @@ describe("eslint refuses", () => {
       "react-hooks/rules-of-hooks",
       `import { useState } from "react"; export function A({ b }: { b: boolean }) { if (b) useState(0); return null; }`,
     ],
-    ["no-restricted-imports", `export type { Item } from "./api/generated/Item";`],
+    ["no-restricted-imports", `export type { Info } from "./api/generated/Info";`],
     ["complexity", `export function f(a: number) { ${"if (a > 1) a++; ".repeat(15)} return a; }`],
   ])("%s", async (rule, code) => {
     const rules = await broken(UI, code);
@@ -113,9 +113,9 @@ describe("eslint refuses", () => {
 
   it("a type predicate that makes up an id, outside src/api/", async () => {
     const predicate = (type: string) =>
-      `import type { ItemId } from "./api/types"; export function isId(raw: string): ${type} { return raw !== ""; }`;
-    expect(await broken(UI, predicate("raw is ItemId"))).toEqual(["no-restricted-syntax"]);
-    expect(await broken(UI, predicate("asserts raw is ItemId"))).toContain("no-restricted-syntax");
+      `import type { PageId } from "./api/types"; export function isId(raw: string): ${type} { return raw !== ""; }`;
+    expect(await broken(UI, predicate("raw is PageId"))).toEqual(["no-restricted-syntax"]);
+    expect(await broken(UI, predicate("asserts raw is PageId"))).toContain("no-restricted-syntax");
   });
 
   it("nothing less because of a comment", async () => {
@@ -135,7 +135,7 @@ describe("eslint allows", () => {
   });
 
   it("parseId and a type predicate that no brand needs, where they belong", async () => {
-    const parse = `import { parseId } from "./api/boundary"; export const id = parseId("ItemId", "x");`;
+    const parse = `import { parseId } from "./api/boundary"; export const id = parseId("PageId", "x");`;
     expect(await broken(UI, parse)).toEqual([]);
     const predicate = `export const isText = (a: unknown): a is string => typeof a === "string";`;
     expect(await broken("src/api/client.ts", predicate)).toEqual([]);
@@ -153,8 +153,8 @@ describe("eslint allows", () => {
   it("a branded id and a number in a template, and a short event handler", async () => {
     const code = `
       import { useState } from "react";
-      import type { ItemId } from "./api/types";
-      export function A({ id, n }: { id: ItemId; n: number }) {
+      import type { PageId } from "./api/types";
+      export function A({ id, n }: { id: PageId; n: number }) {
         const [open, setOpen] = useState(false);
         return <button type="button" onClick={() => setOpen(!open)}>{\`\${id} \${n}\`}</button>;
       }`;

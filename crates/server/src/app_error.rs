@@ -7,7 +7,7 @@
 use axum::extract::rejection::JsonRejection;
 use axum::response::{IntoResponse, Response};
 use zettel_api::ApiErrorCode;
-use zettel_db::DbError;
+use zettel_db::{DbError, Refusal};
 
 use crate::ApiError;
 
@@ -15,19 +15,34 @@ use crate::ApiError;
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AppError {
     /// The client sent something unacceptable: a body that is not JSON, or
-    /// JSON that fails validation (e.g. an empty item name). Always 400.
+    /// JSON that fails validation (e.g. an empty name). Always 400.
     #[error("{0}")]
     BadRequest(String),
     /// A database operation failed. The status depends on how: see the
     /// conversion to [`ApiError`].
     #[error(transparent)]
     Database(#[from] DbError),
+    /// A failure that only a bug or a broken machine can cause.
+    #[error("request failed")]
+    Internal(#[source] anyhow::Error),
+}
+
+impl AppError {
+    /// 401: nobody is signed in, or the credentials are not valid.
+    pub(crate) fn unauthenticated() -> Self {
+        Self::refused(ApiErrorCode::Unauthenticated, "sign in first")
+    }
+
+    /// A refusal with fixed text.
+    pub(crate) fn refused(code: ApiErrorCode, message: &'static str) -> Self {
+        Self::Database(Refusal::new(code, message).into())
+    }
 }
 
 impl From<JsonRejection> for AppError {
     fn from(rejection: JsonRejection) -> Self {
         // `body_text` names the offending field and the validation message,
-        // e.g. "...: name: item name must not be empty at line 1 column 12".
+        // e.g. "...: name: name must not be empty at line 1 column 12".
         Self::BadRequest(rejection.body_text())
     }
 }
@@ -44,14 +59,16 @@ impl From<AppError> for ApiError {
                 tracing::error!(error = ?cause, "database unavailable");
                 Self::new(ApiErrorCode::Unavailable, "database unavailable")
             }
-            // The DTO validation should make these unreachable; if one fires
-            // anyway, the input was still the client's. `%cause`, not
-            // `?cause`: only `Display` is sure to leave the rejected row out.
+            // `%cause`, not `?cause`: only `Display` is sure to leave the
+            // rejected row out.
             AppError::Database(DbError::Constraint { constraint, cause }) => {
-                tracing::warn!(?constraint, error = %cause, "a constraint rejected the request");
-                Self::bad_request(constraint.message())
+                tracing::info!(?constraint, error = %cause, "a constraint rejected the request");
+                Self::new(constraint.code(), constraint.message())
             }
-            AppError::Database(DbError::Internal(cause)) => {
+            AppError::Database(DbError::Refused(refusal)) => {
+                Self::new(refusal.code, refusal.message)
+            }
+            AppError::Database(DbError::Internal(cause)) | AppError::Internal(cause) => {
                 tracing::error!(error = ?cause, "request failed");
                 Self::internal()
             }
@@ -80,7 +97,7 @@ mod tests {
 
     /// Like a Postgres error: `Debug` holds the rejected row, `Display` does not.
     #[derive(Debug, thiserror::Error)]
-    #[error("violates check constraint \"items_name_check\"")]
+    #[error("violates unique constraint \"workspaces_slug_key\"")]
     struct Rejected {
         detail: &'static str,
     }
@@ -98,10 +115,10 @@ mod tests {
     }
 
     #[test]
-    fn a_constraint_violation_is_a_logged_400_with_its_fixed_message() {
-        let constraint = Constraint::ItemName;
+    fn a_constraint_violation_has_its_own_code_and_a_fixed_message() {
+        let constraint = Constraint::SlugTaken;
         let cause = Rejected {
-            detail: "Failing row contains (secret).",
+            detail: "Key (slug)=(secret) already exists.",
         };
         assert!(format!("{cause:?}").contains(cause.detail));
         let log = logged(|| {
@@ -109,10 +126,11 @@ mod tests {
                 constraint,
                 cause: cause.into(),
             };
-            assert_eq!(sent(error), ApiError::bad_request(constraint.message()));
+            let want = ApiError::new(ApiErrorCode::SlugTaken, constraint.message());
+            assert_eq!(sent(error), want);
         });
-        assert!(log.contains("WARN"), "{log}");
-        assert!(log.contains("violates check constraint"), "{log}");
+        assert!(log.contains("INFO"), "{log}");
+        assert!(log.contains("violates unique constraint"), "{log}");
         assert!(!log.contains("secret"), "{log}");
     }
 
@@ -120,6 +138,8 @@ mod tests {
     fn database_causes_are_never_sent() {
         let cause = || anyhow::anyhow!("relation \"secret\" does not exist");
         assert_eq!(sent(DbError::Internal(cause())), ApiError::internal());
+        let internal = ApiError::from(AppError::Internal(cause()));
+        assert_eq!(internal, ApiError::internal());
         assert_eq!(
             sent(DbError::Unavailable(cause())),
             ApiError::new(ApiErrorCode::Unavailable, "database unavailable")

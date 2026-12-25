@@ -2793,6 +2793,7 @@ dependencies = [
  "sha2 0.11.3",
  "smallvec",
  "thiserror",
+ "time",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -2862,6 +2863,7 @@ dependencies = [
  "sha2 0.11.3",
  "sqlx-core",
  "thiserror",
+ "time",
  "tracing",
  "uuid",
 ]
@@ -2897,6 +2899,7 @@ dependencies = [
  "sqlx-core",
  "stringprep",
  "thiserror",
+ "time",
  "tracing",
  "uuid",
  "whoami",
@@ -2922,6 +2925,7 @@ dependencies = [
  "serde",
  "sqlx-core",
  "thiserror",
+ "time",
  "tracing",
  "url",
  "uuid",
@@ -3220,6 +3224,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",
@@ -4138,9 +4143,14 @@ name = "zettel-db"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "sha2 0.11.3",
  "sqlx",
+ "subtle",
  "thiserror",
+ "time",
  "tokio",
+ "tokio-util",
+ "tracing",
  "uuid",
  "zettel-api",
  "zettel-test-support",
@@ -4162,8 +4172,10 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "ipnet",
  "reqwest",
  "rust-embed",
+ "serde",
  "serde_json",
  "thiserror",
  "tokio",
@@ -4171,6 +4183,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "url",
  "utoipa",
  "utoipa-swagger-ui",
  "zettel-api",
@@ -4183,9 +4196,12 @@ name = "zettel-test-support"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "hex",
+ "sha2 0.11.3",
  "sqlx",
  "testcontainers-modules",
  "tokio",
+ "zettel-api",
 ]
 
 [[package]]

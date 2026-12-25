@@ -5,7 +5,6 @@ import type {
   AuditEntryId,
   GroupId,
   InviteId,
-  ItemId,
   PageId,
   SessionId,
   SpaceId,
@@ -28,7 +27,6 @@ export interface WireIds {
   AuditEntryId: AuditEntryId;
   GroupId: GroupId;
   InviteId: InviteId;
-  ItemId: ItemId;
   PageId: PageId;
   SessionId: SessionId;
   SpaceId: SpaceId;
@@ -39,7 +37,7 @@ export interface WireIds {
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 /**
- * Reads an id from text the user controls, such as a URL parameter: `parseId("ItemId", params.id)`.
+ * Reads an id from text the user controls, such as a URL parameter: `parseId("PageId", params.id)`.
  * `null` when it is not a UUID with hyphens, in either case: the one form the server reads. An id
  * in a response is branded already and needs no parsing.
  *

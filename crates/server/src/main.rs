@@ -4,12 +4,17 @@
 //!   `postgres://zettel:secret@localhost:5432/zettel`. Pending migrations are applied
 //!   on startup.
 //! - `ZETTEL_BIND` — listen address (default `127.0.0.1:8080`).
+//! - `ZETTEL_PUBLIC_URL` — how browsers reach the server, e.g. `https://notes.example.org`
+//!   (default: `http://` and the listen address). Links and the cross-site check use it.
+//! - `ZETTEL_TRUSTED_PROXIES` — comma-separated ranges, e.g. `10.0.0.0/8`, of the proxies whose
+//!   `X-Forwarded-For` is believed (default: none).
 //! - `RUST_LOG` — tracing filter (default `info`).
 
 use std::net::SocketAddr;
 
 use anyhow::Context as _;
 use tracing_subscriber::EnvFilter;
+use zettel_server::{AppState, Config};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -17,16 +22,9 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let bind =
-        std::env::var("ZETTEL_BIND").unwrap_or_else(|_| zettel_server::DEFAULT_BIND.to_owned());
-    let addr: SocketAddr = bind
-        .parse()
-        .with_context(|| format!("ZETTEL_BIND={bind:?} is not a socket address"))?;
-
-    let database_url = std::env::var("DATABASE_URL").context(
-        "DATABASE_URL must be set to a Postgres URL, e.g. postgres://user:pass@localhost/zettel",
-    )?;
-    let db = zettel_db::connect_and_migrate(&database_url).await?;
+    let config = Config::from_env()?;
+    let addr = config.bind;
+    let db = zettel_db::connect_and_migrate(config.database_url.expose()).await?;
     tracing::info!("database connected and migrated");
 
     let listener = tokio::net::TcpListener::bind(addr)
@@ -34,13 +32,17 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("binding {addr}"))?;
     tracing::info!(%addr, "listening");
 
+    let app = zettel_server::router(AppState::new(db.clone(), config));
     axum::serve(
         listener,
-        zettel_server::router(zettel_server::AppState::new(db)),
+        // The address of whoever connects, for sessions and limits.
+        app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await
-    .context("server error")
+    .context("server error")?;
+    db.close().await;
+    Ok(())
 }
 
 /// Resolves on Ctrl-C or, on Unix, SIGTERM (what container runtimes send).

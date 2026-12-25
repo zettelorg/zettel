@@ -6,27 +6,45 @@
 //! `query!` macros, so building never needs a live database or an offline
 //! query cache. The tests in `tests/` are what check the SQL.
 
+mod audit;
+mod codec;
+mod connect;
 mod error;
-pub mod items;
+mod identity;
+mod principal;
+mod scope;
+mod secret;
+mod signal;
+mod tenancy;
+mod write;
 
-pub use error::{Constraint, DbError};
+pub use connect::connect_and_migrate;
+pub use error::{Constraint, DbError, Refusal};
+pub use identity::{NewSession, SetupState};
+pub use principal::{ClientInfo, Credential, InstanceAdmin, Principal, SessionPrincipal};
+pub use scope::{Scope, Via};
+pub use secret::SecretHash;
+pub use signal::{Committed, PageSet, Signal};
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
 use sqlx::PgPool;
-use sqlx::migrate::Migrator;
-use sqlx::postgres::PgPoolOptions;
+use tokio::sync::broadcast;
+use tokio_util::task::TaskTracker;
 
-/// The SQL migrations in the workspace's top-level `migrations/`, embedded at
-/// compile time. The test harness (`zettel-test-support`) applies the same
-/// folder to its template database.
-static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
+use crate::signal::Hub;
 
-/// A handle to the database. Cheap to clone: the pool inside is an `Arc`.
+/// How long [`Db::close`] waits for commits that are still running. More than one may take.
+const CLOSE_LIMIT: Duration = Duration::from_secs(15);
+
+/// A handle to the database. Cheap to clone, and every clone announces to the same subscribers.
 #[derive(Debug, Clone)]
 pub struct Db {
     pool: PgPool,
+    hub: Hub,
+    /// Running commits. They finish even if the request that started them does not.
+    commits: TaskTracker,
 }
 
 impl Db {
@@ -35,7 +53,11 @@ impl Db {
     /// the intended caller. The server uses [`connect_and_migrate`].
     #[must_use]
     pub fn from_pool(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            hub: Hub::new(),
+            commits: TaskTracker::new(),
+        }
     }
 
     /// Asks the database to answer a trivial query. It can take as long as
@@ -48,21 +70,23 @@ impl Db {
         sqlx::query("SELECT 1").execute(&self.pool).await?;
         Ok(())
     }
-}
 
-/// Connects to `database_url` and applies every pending migration.
-///
-/// # Errors
-///
-/// Fails if the database is unreachable or a migration fails.
-pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
-    let pool = PgPoolOptions::new()
-        // Fail requests fast while the database is down instead of queueing
-        // them behind sqlx's 30 s default.
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(database_url)
-        .await
-        .context("connecting to DATABASE_URL")?;
-    MIGRATOR.run(&pool).await.context("applying migrations")?;
-    Ok(Db { pool })
+    /// Everything committed from now on, in the order it was committed within each workspace. A
+    /// subscriber that falls 1024 commits behind is told that it missed some.
+    #[must_use]
+    pub fn signals(&self) -> broadcast::Receiver<Arc<Committed>> {
+        self.hub.subscribe()
+    }
+
+    /// Waits for running commits, up to a limit, then closes every connection. Call it last.
+    pub async fn close(&self) {
+        self.commits.close();
+        if tokio::time::timeout(CLOSE_LIMIT, self.commits.wait())
+            .await
+            .is_err()
+        {
+            tracing::warn!("closing the database while a commit is still running");
+        }
+        self.pool.close().await;
+    }
 }

@@ -69,7 +69,10 @@ zettel-test-support = { path = "crates/test-support" }
 
 # --- runtime + http ---
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
 axum = "0.8.9"
+ipnet = "2.12.3"
+url = "2.5.9"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "trace"] }
 
@@ -100,6 +103,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
   "runtime-tokio",
   "migrate",
   "macros",
+  "time",
   "uuid",
 ] }
 # Ids are UUIDv7, made in Rust (`wire_id!` in crates/api).
@@ -109,6 +113,7 @@ time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
 # --- secrets ---
 sha2 = "0.11.3"
 hex = "0.4.3"
+subtle = "2.6.1"
 
 # --- tests (dev-dependencies only) ---
 # The Postgres module re-exports the `testcontainers` version it was built against

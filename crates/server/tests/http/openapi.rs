@@ -1,0 +1,88 @@
+//! The OpenAPI document and the page that shows it.
+
+use anyhow::Result;
+use axum::http::StatusCode;
+use zettel_test_support::TestDb;
+
+use crate::support::App;
+
+#[tokio::test]
+async fn the_document_is_served_and_matches_codegen() -> Result<()> {
+    let db = TestDb::new().await?;
+    let served: serde_json::Value = App::new(&db).get("/api/openapi.json").await?.json()?;
+    let generated: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    assert_eq!(served, generated);
+    for path in ["/api/health", "/api/info", "/api/session"] {
+        assert!(served["paths"][path]["get"].is_object(), "{path}");
+    }
+    db.close().await
+}
+
+/// utoipa keeps the extensions of an operation in a map without an order, so written directly the
+/// document would differ from run to run and `check:gen` would fail at random.
+#[test]
+fn the_document_is_the_same_every_time() -> Result<()> {
+    let first = zettel_server::openapi_json()?;
+    for _ in 0..20 {
+        assert_eq!(zettel_server::openapi_json()?, first);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn swagger_ui_is_served() -> Result<()> {
+    let db = TestDb::new().await?;
+    let page = App::new(&db).get("/api/docs/").await?;
+    assert_eq!(page.status, StatusCode::OK);
+    db.close().await
+}
+
+#[test]
+fn openapi_documents_the_error_body_and_response() -> Result<()> {
+    let doc: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let components = &doc["components"];
+    assert!(components["schemas"]["ApiErrorBody"].is_object());
+    assert_eq!(
+        components["schemas"]["ApiErrorCode"]["enum"]
+            .as_array()
+            .map(Vec::len),
+        Some(21)
+    );
+    assert_eq!(
+        components["responses"]["ApiError"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ApiErrorBody"
+    );
+    Ok(())
+}
+
+/// `(status = 4xx, response = ApiError)` on every route, so clients can rely
+/// on one error shape and no route repeats it.
+#[test]
+fn every_documented_failure_is_the_shared_error_response() -> Result<()> {
+    let doc: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let operations = doc["paths"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .into_iter()
+                .flatten()
+                .map(move |op| (path, op))
+        });
+    let mut failures = 0;
+    for (path, (method, operation)) in operations {
+        for (status, response) in operation["responses"].as_object().into_iter().flatten() {
+            if status.starts_with('2') {
+                continue;
+            }
+            failures += 1;
+            assert_eq!(
+                response["$ref"], "#/components/responses/ApiError",
+                "{method} {path} {status}"
+            );
+        }
+    }
+    assert!(failures > 0, "no documented failure was checked");
+    Ok(())
+}

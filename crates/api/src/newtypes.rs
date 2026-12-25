@@ -251,9 +251,9 @@ macro_rules! wire_secret {
         impl TryFrom<String> for $name {
             type Error = crate::newtypes::SecretError;
 
-            fn try_from(raw: String) -> Result<Self, Self::Error> {
-                if crate::newtypes::is_hex_secret(&raw) {
-                    Ok(Self(raw))
+            fn try_from(secret: String) -> Result<Self, Self::Error> {
+                if crate::newtypes::is_hex_secret(&secret) {
+                    Ok(Self(secret))
                 } else {
                     Err(crate::newtypes::SecretError)
                 }
@@ -294,32 +294,32 @@ mod tests {
     use utoipa::PartialSchema as _;
 
     use super::*;
-    use crate::{ItemId, ItemName};
+    use crate::{PageId, SpaceName};
 
-    const WHAT: &str = "item name";
+    const WHAT: &str = "space name";
 
     fn name(raw: &str) -> Result<String, NameError> {
-        ItemName::try_from(raw.to_owned()).map(String::from)
+        SpaceName::try_from(raw.to_owned()).map(String::from)
     }
 
-    fn id(raw: &str) -> serde_json::Result<ItemId> {
+    fn id(raw: &str) -> serde_json::Result<PageId> {
         serde_json::from_value(raw.into())
     }
 
     #[test]
     fn an_id_is_branded_with_its_own_name() {
         assert_eq!(
-            ItemId::decl(&Config::new()),
-            r#"type ItemId = { "__brand": "ItemId" } & string;"#
+            PageId::decl(&Config::new()),
+            r#"type PageId = { "__brand": "PageId" } & string;"#
         );
     }
 
     #[test]
     fn an_id_is_a_uuid_string_in_json_and_openapi() {
         let json = r#""00000000-0000-0000-0000-000000000000""#;
-        let id: ItemId = serde_json::from_str(json).unwrap();
+        let id: PageId = serde_json::from_str(json).unwrap();
         assert_eq!(serde_json::to_string(&id).unwrap(), json);
-        let schema = serde_json::to_value(ItemId::schema()).unwrap();
+        let schema = serde_json::to_value(PageId::schema()).unwrap();
         assert_eq!(schema["type"], "string", "{schema}");
         assert_eq!(schema["format"], "uuid", "{schema}");
     }
@@ -329,7 +329,7 @@ mod tests {
         for bad in ["", "42", "../../etc", "é90b2f0-7c3a-7e4b-9a51-0242ac120002"] {
             assert!(id(bad).is_err(), "{bad}");
         }
-        assert!(serde_json::from_str::<ItemId>("42").is_err());
+        assert!(serde_json::from_str::<PageId>("42").is_err());
     }
 
     /// The same cases as `parseId` in `web/src/api/boundary.test.ts`.
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn a_name_is_trimmed_and_bounded() {
-        let max = ItemName::MAX_CHARS;
+        let max = SpaceName::MAX_CHARS;
         assert_eq!(name("  a b \n").as_deref(), Ok("a b"));
         assert!(name(&"é".repeat(max)).is_ok());
         assert_eq!(
@@ -420,17 +420,17 @@ mod tests {
 
     #[test]
     fn a_name_is_documented_with_its_own_limits() {
-        let schema = serde_json::to_value(ItemName::schema()).unwrap();
+        let schema = serde_json::to_value(SpaceName::schema()).unwrap();
         assert_eq!(schema["type"], "string", "{schema}");
         assert_eq!(schema["minLength"], 1, "{schema}");
-        assert_eq!(schema["maxLength"], ItemName::MAX_CHARS, "{schema}");
-        assert_eq!(ItemName::decl(&Config::new()), "type ItemName = string;");
+        assert_eq!(schema["maxLength"], SpaceName::MAX_CHARS, "{schema}");
+        assert_eq!(SpaceName::decl(&Config::new()), "type SpaceName = string;");
     }
 
     /// Every character, alone and between two letters, so the document cannot go stale.
     #[test]
     fn the_documented_pattern_accepts_what_the_server_accepts() {
-        let schema = serde_json::to_value(ItemName::schema()).unwrap();
+        let schema = serde_json::to_value(SpaceName::schema()).unwrap();
         let pattern = regex::Regex::new(schema["pattern"].as_str().unwrap()).unwrap();
         for c in char::MIN..=char::MAX {
             let alone = c.to_string();

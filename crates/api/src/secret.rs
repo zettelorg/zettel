@@ -73,9 +73,9 @@ impl ApiTokenSecret {
 impl TryFrom<String> for ApiTokenSecret {
     type Error = SecretError;
 
-    fn try_from(raw: String) -> Result<Self, Self::Error> {
-        if Self::is_valid(&raw) {
-            Ok(Self(raw))
+    fn try_from(secret: String) -> Result<Self, Self::Error> {
+        if Self::is_valid(&secret) {
+            Ok(Self(secret))
         } else {
             Err(SecretError)
         }

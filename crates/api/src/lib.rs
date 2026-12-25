@@ -55,7 +55,6 @@ mod audit;
 mod error;
 mod ids;
 mod invite;
-mod items;
 mod member;
 mod newtypes;
 mod secret;
@@ -87,7 +86,6 @@ pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteLifetime, InvitePage, InvitePreview,
     InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
 };
-pub use items::{Item, ItemId, ItemName, NewItem};
 pub use member::{Group, GroupInput, Member, Person, UpdateMember};
 pub use newtypes::{NameError, SecretError, WireId};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SetupToken};
@@ -156,8 +154,5 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     invite::export(&config)?;
     token::export(&config)?;
     audit::export(&config)?;
-    sharing::export(&config)?;
-    Item::export_all(&config)?;
-    NewItem::export_all(&config)?;
-    Ok(())
+    sharing::export(&config)
 }

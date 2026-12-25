@@ -12,12 +12,19 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
+subtle = { workspace = true }
 thiserror = { workspace = true }
+time = { workspace = true }
+# `rt`, `sync`, `time`: a commit runs as a task of its own, is waited for with a limit, and is then
+# announced on a broadcast channel.
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
 uuid = { workspace = true }
 zettel-api = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true }
 # Postgres for the query tests; see crates/test-support and .config/nextest.toml.
 zettel-test-support = { workspace = true }

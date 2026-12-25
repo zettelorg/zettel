@@ -17,6 +17,9 @@ path = "src/bin/nextest_postgres.rs"
 
 [dependencies]
 anyhow = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
 testcontainers-modules = { workspace = true }
 tokio = { workspace = true, features = ["time", "io-util", "process"] }
+zettel-api = { workspace = true }

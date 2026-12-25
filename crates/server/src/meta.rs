@@ -1,34 +1,27 @@
-//! JSON API handlers, mounted under `/api`.
+//! What the server says about itself.
 
 use std::time::Duration;
 
-use axum::extract::{OriginalUri, State};
+use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
+use utoipa::OpenApi;
 use zettel_api::{Health, HealthStatus, Info};
 
-use crate::{ApiError, AppState, items};
+use crate::AppState;
 
 /// Upper bound on the health check's database probe, so a hung database
 /// degrades the health answer instead of hanging it.
 const HEALTH_DB_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Routes relative to `/api`. Unknown API paths get a JSON 404 instead of
-/// falling through to the SPA, so a typo in a client URL is not answered with
-/// HTML.
-pub(crate) fn api() -> Router<AppState> {
+#[derive(Debug, OpenApi)]
+#[openapi(paths(health, info))]
+pub(crate) struct Doc;
+
+pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .route("/info", get(info))
-        .route("/items", get(items::list_items).post(items::create_item))
-        .fallback(no_such_route)
-}
-
-/// `/api` fallback: a typed `not_found` error naming the path.
-/// `OriginalUri`, not `Uri`: inside `nest("/api", ..)` the latter has the
-/// prefix stripped.
-async fn no_such_route(OriginalUri(uri): OriginalUri) -> ApiError {
-    ApiError::not_found(format!("no such API route: {}", uri.path()))
 }
 
 /// Liveness probe.
@@ -40,6 +33,7 @@ async fn no_such_route(OriginalUri(uri): OriginalUri) -> ApiError {
     get,
     path = "/api/health",
     tag = "meta",
+    extensions(("x-audience" = json!("public"))),
     responses((status = 200, description = "The server is up; `status` says whether the database is", body = Health))
 )]
 pub(crate) async fn health(State(state): State<AppState>) -> Json<Health> {
@@ -63,6 +57,7 @@ pub(crate) async fn health(State(state): State<AppState>) -> Json<Health> {
     get,
     path = "/api/info",
     tag = "meta",
+    extensions(("x-audience" = json!("public"))),
     responses((status = 200, description = "Build metadata", body = Info))
 )]
 pub(crate) async fn info() -> Json<Info> {

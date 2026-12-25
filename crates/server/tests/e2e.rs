@@ -1,18 +1,21 @@
 //! End-to-end tests: the real router served by `axum::serve` on a real socket
 //! (127.0.0.1, an ephemeral port), driven over HTTP by `reqwest`, backed by a
-//! per-test Postgres clone. Unlike `tests/api.rs` this goes through hyper's
+//! per-test Postgres clone. Unlike `tests/http/` this goes through hyper's
 //! HTTP/1 stack, content-type negotiation and connection handling.
+
+use std::net::SocketAddr;
 
 use anyhow::{Context as _, Result};
 use reqwest::StatusCode;
-use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING};
+use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, COOKIE};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinSet;
-use zettel_api::{Health, HealthStatus, Item, NewItem};
+use zettel_api::{Health, HealthStatus, InstanceRole, SessionState};
 use zettel_db::Db;
-use zettel_server::AppState;
+use zettel_server::{AppState, Config};
 use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::Actor;
 
 /// A running server plus everything needed to shut it down cleanly.
 struct Server {
@@ -29,10 +32,14 @@ impl Server {
         let db = TestDb::new().await?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let base = format!("http://{}", listener.local_addr()?);
-        let app = zettel_server::router(AppState::new(Db::from_pool(db.pool().clone())));
+        let app = zettel_server::router(AppState::new(
+            Db::from_pool(db.pool().clone()),
+            Config::for_tests(),
+        ));
         let (shutdown, signal) = oneshot::channel::<()>();
         let mut tasks = JoinSet::new();
         tasks.spawn(async move {
+            let app = app.into_make_service_with_connect_info::<SocketAddr>();
             axum::serve(listener, app)
                 .with_graceful_shutdown(async {
                     // A dropped sender also means "stop".
@@ -81,43 +88,37 @@ async fn health_is_ok_over_http() -> Result<()> {
 }
 
 #[tokio::test]
-async fn items_round_trip_over_http() -> Result<()> {
+async fn a_session_is_recognized_over_http_and_its_address_kept() -> Result<()> {
     let server = Server::start().await?;
-    let items = server.url("/api/items");
+    let ana = Actor::create(server.db.pool(), "Ana", InstanceRole::User).await?;
+    let idle = "UPDATE sessions SET last_seen_at = now() - interval '1 hour'";
+    server.db.run(idle, &[]).await?;
+    let session = server.client.get(server.url("/api/session"));
+    let response = session
+        .header(COOKIE, format!("zettel_session={}", ana.session_token))
+        .header("x-forwarded-for", "203.0.113.7")
+        .send()
+        .await?;
+    let state: SessionState = response.json().await?;
+    assert!(
+        matches!(state, SessionState::Authenticated { .. }),
+        "{state:?}"
+    );
+    let ips = server
+        .db
+        .texts("SELECT host(ip) FROM sessions", &[])
+        .await?;
+    assert_eq!(ips, [Some("127.0.0.1".to_owned())], "no proxy is trusted");
 
-    let listed: Vec<Item> = server.client.get(&items).send().await?.json().await?;
-    assert!(listed.is_empty());
-
-    let new = NewItem {
-        name: "  over the wire ".to_owned().try_into()?,
-    };
-    let response = server.client.post(&items).json(&new).send().await?;
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let created: Item = response.json().await?;
-    assert_eq!(created.name.as_str(), "over the wire");
-
-    let listed: Vec<Item> = server.client.get(&items).send().await?.json().await?;
-    assert_eq!(listed, vec![created]);
-
+    // A body without the JSON content type is a client error.
     let response = server
         .client
-        .post(&items)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(r#"{"name":""}"#)
+        .patch(server.url("/api/me"))
+        .header(COOKIE, format!("zettel_session={}", ana.session_token))
+        .body(r#"{"display_name":"x"}"#)
         .send()
         .await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert!(response.text().await?.contains("must not be empty"));
-
-    // A body without the JSON content type is a client error too.
-    let response = server
-        .client
-        .post(&items)
-        .body(r#"{"name":"x"}"#)
-        .send()
-        .await?;
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-
     server.stop().await
 }
 
