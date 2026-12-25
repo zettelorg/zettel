@@ -5,6 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <title>Zettel</title>
+    <!-- Sets the theme before the first paint: the saved choice, or else the system's. Kept in
+         step with src/ui/theme.ts by tooling/theme.test.ts. -->
+    <script>
+      (function () {
+        var theme = "light";
+        try {
+          var saved = localStorage.getItem("zettel.theme");
+          var dark = matchMedia("(prefers-color-scheme: dark)").matches;
+          theme = saved === "dark" || (saved !== "light" && dark) ? "dark" : "light";
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
   </head>
   <body class="h-full">
     <div id="root" class="h-full"></div>

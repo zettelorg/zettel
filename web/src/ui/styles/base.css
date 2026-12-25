@@ -1,0 +1,103 @@
+/* What the browser draws itself, set from the tokens: page, selection, caret, scrollbars, focus. */
+@layer base {
+  html {
+    height: 100%;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-color: var(--line-strong) transparent;
+    caret-color: var(--accent-text);
+    accent-color: var(--accent);
+  }
+
+  body {
+    height: 100%;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  #root {
+    height: 100%;
+    /* Popups are portalled to <body>; this keeps them above everything the app draws. */
+    isolation: isolate;
+  }
+
+  ::selection {
+    background: var(--selected);
+    color: var(--selected-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+  }
+
+  ::placeholder {
+    color: var(--ink-faint);
+    opacity: 1;
+  }
+
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  [role="checkbox"],
+  label,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  mark {
+    background: var(--mark);
+    color: var(--mark-ink);
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+
+  /* Motion is brief everywhere; here it is removed. The spinner turns into a slow pulse, since a
+     frozen spinner reads as a hang. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+
+    .animate-spin {
+      animation: ui-pulse 1.6s ease-in-out infinite !important;
+    }
+  }
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ui-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@keyframes ui-appear {
+  from {
+    visibility: hidden;
+  }
+}
+@keyframes ui-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}

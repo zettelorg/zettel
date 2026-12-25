@@ -1,0 +1,15 @@
+/* Bundled fonts. Nothing is requested from another origin: Vite copies the woff2 files into
+   dist/assets, where the server caches them for good.
+
+   Figtree (variable, 300 to 900, upright and italic): SIL Open Font License 1.1,
+   Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree).
+   JetBrains Mono (variable, 100 to 800, upright): SIL Open Font License 1.1,
+   Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono).
+
+   Both come from the @fontsource-variable packages, which split each face by script and give every
+   file a `unicode-range`. A browser fetches a file only once a page uses a character in its range,
+   so an English page loads Figtree Latin (20 kB) and, where code is shown, JetBrains Mono Latin
+   (40 kB). The italic of JetBrains Mono is left out; browsers slant the upright face. */
+@import "@fontsource-variable/figtree/wght.css";
+@import "@fontsource-variable/figtree/wght-italic.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
