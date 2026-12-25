@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::fold::{extends_word, fold, is_apostrophe};
+use super::fold::{ZERO_WIDTH_SPACE, extends_word, fold, is_apostrophe};
 
 /// A folded title for trigram matching: folded words with one space between them.
 ///
@@ -34,11 +34,15 @@ impl fmt::Display for TitleKey {
 #[must_use]
 pub fn title_key(title: &str) -> TitleKey {
     let words: Vec<String> = title
-        .split(|c: char| !(c.is_alphanumeric() || extends_word(c) || is_apostrophe(c)))
+        .split(separates_words)
         .map(fold)
         .filter(|word| !word.is_empty())
         .collect();
     TitleKey(words.join(" "))
+}
+
+fn separates_words(c: char) -> bool {
+    !(c.is_alphanumeric() || extends_word(c) || is_apostrophe(c) || c == ZERO_WIDTH_SPACE)
 }
 
 #[cfg(test)]
@@ -51,6 +55,7 @@ mod tests {
             ("  Q3 Roadmap: Größe & Café!  ", "q3 roadmap grosse cafe"),
             ("Jon's 100%_done", "jons 100 done"),
             ("東京 — 旅行メモ", "東京 旅行メモ"),
+            ("ที่\u{200B}นี่", "ที่นี่"),
             ("🎉", ""),
         ] {
             assert_eq!(title_key(title).as_str(), key, "{title}");

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::lexeme::push_quoted;
+use super::lexeme::{push_quoted, volume_prefix};
 use super::query::{Operand, Phrase, SearchQuery, Step};
 
 /// Which part of a page must match.
@@ -38,58 +38,118 @@ impl fmt::Display for TsQueryLiteral {
 }
 
 impl SearchQuery {
+    /// The query, exact for every page whose [`Coverage`](super::Coverage) is `Full`. For other
+    /// pages see [`Self::candidates`].
     #[must_use]
     pub fn to_tsquery(&self, search_in: SearchIn) -> TsQueryLiteral {
-        let required = self
-            .required
-            .iter()
-            .map(|phrase| format!("({})", render_phrase(phrase, search_in)));
-        let excluded = self
-            .excluded
-            .iter()
-            .map(|phrase| format!("!({})", render_phrase(phrase, search_in)));
-        TsQueryLiteral(required.chain(excluded).collect::<Vec<_>>().join(" & "))
+        let render = |phrase: &Phrase| render_phrase(phrase, search_in);
+        TsQueryLiteral(render_conditions(&self.required, &self.excluded, render))
+    }
+
+    /// The query without regard to the order of words. It finds every page the index allows to
+    /// find, and some that do not match.
+    pub(super) fn render_relaxed(&self) -> String {
+        // Whether a page contains an excluded sequence is not known until it is read.
+        let words = self.excluded.iter().filter(|phrase| !phrase.is_sequence());
+        render_conditions(&self.required, words, render_words)
     }
 }
 
+fn render_conditions<'q>(
+    required: impl IntoIterator<Item = &'q Phrase>,
+    excluded: impl IntoIterator<Item = &'q Phrase>,
+    render: impl Fn(&Phrase) -> String,
+) -> String {
+    let required = required
+        .into_iter()
+        .map(|phrase| format!("({})", render(phrase)));
+    let excluded = excluded
+        .into_iter()
+        .map(|phrase| format!("!({})", render(phrase)));
+    required.chain(excluded).collect::<Vec<_>>().join(" & ")
+}
+
+/// The phrase as a sequence, or as one word if it is a compound.
 fn render_phrase(phrase: &Phrase, search_in: SearchIn) -> String {
-    let mut out = String::new();
+    let mut sequence = String::new();
     let mut previous = None;
     for step in &phrase.steps {
         if let Some(previous) = previous {
             let distance = step.offset - previous;
-            out.push_str(&format!(" <{distance}> "));
+            sequence.push_str(&format!(" <{distance}> "));
         }
-        out.push_str(&render_step(step, search_in));
+        let mut operands = render_operands(step, search_in);
+        if phrase.is_sequence() {
+            let volumes = |operand| render_further_positions(operand, search_in);
+            operands.extend(step.operands.iter().filter_map(volumes));
+        }
+        sequence.push_str(&any_of(&operands));
         previous = Some(step.offset);
     }
-    out
+    or_joined(phrase, sequence, search_in)
 }
 
-fn render_step(step: &Step, search_in: SearchIn) -> String {
-    let operands: Vec<String> = step
-        .operands
+/// All words of the phrase, or the phrase as one word if it is a compound.
+fn render_words(phrase: &Phrase) -> String {
+    let words: Vec<String> = phrase
+        .steps
+        .iter()
+        .map(|step| any_of(&render_operands(step, SearchIn::WholePage)))
+        .collect();
+    or_joined(phrase, words.join(" & "), SearchIn::WholePage)
+}
+
+fn or_joined(phrase: &Phrase, steps: String, search_in: SearchIn) -> String {
+    match &phrase.joined {
+        Some(joined) => format!(
+            "{} | ({steps})",
+            any_of(&render_operands(joined, search_in))
+        ),
+        None => steps,
+    }
+}
+
+/// Matches the positions of a lexeme beyond those that fit in it. Only sequences need them.
+fn render_further_positions(operand: &Operand, search_in: SearchIn) -> Option<String> {
+    match operand {
+        Operand::Whole(lexeme) => Some(render_prefix(&volume_prefix(&lexeme.stored()), search_in)),
+        // A prefix includes them.
+        Operand::Prefix(_) => None,
+    }
+}
+
+fn render_operands(step: &Step, search_in: SearchIn) -> Vec<String> {
+    step.operands
         .iter()
         .map(|operand| render_operand(operand, search_in))
-        .collect();
-    match operands.as_slice() {
+        .collect()
+}
+
+fn any_of(operands: &[String]) -> String {
+    match operands {
         [operand] => operand.clone(),
         operands => format!("({})", operands.join(" | ")),
     }
 }
 
 fn render_operand(operand: &Operand, search_in: SearchIn) -> String {
-    let mut out = String::new();
-    let flags = match (operand, search_in) {
-        (Operand::Whole(_), SearchIn::WholePage) => "",
-        (Operand::Whole(_), SearchIn::Titles) => ":A",
-        (Operand::Prefix(_), SearchIn::WholePage) => ":*",
-        (Operand::Prefix(_), SearchIn::Titles) => ":*A",
-    };
-    match operand {
-        Operand::Whole(lexeme) => push_quoted(&lexeme.stored(), &mut out),
-        Operand::Prefix(prefix) => push_quoted(prefix, &mut out),
+    match (operand, search_in) {
+        (Operand::Whole(lexeme), SearchIn::WholePage) => quoted(&lexeme.stored(), ""),
+        (Operand::Whole(lexeme), SearchIn::Titles) => quoted(&lexeme.stored(), ":A"),
+        (Operand::Prefix(lexeme), _) => render_prefix(&lexeme.stored(), search_in),
     }
+}
+
+fn render_prefix(stored: &str, search_in: SearchIn) -> String {
+    match search_in {
+        SearchIn::WholePage => quoted(stored, ":*"),
+        SearchIn::Titles => quoted(stored, ":*A"),
+    }
+}
+
+fn quoted(stored: &str, flags: &str) -> String {
+    let mut out = String::new();
+    push_quoted(stored, &mut out);
     out.push_str(flags);
     out
 }
