@@ -7,9 +7,89 @@ import tseslint from "typescript-eslint";
 
 /** The one module that may assert a type. It turns untyped input into wire types. */
 const BOUNDARY = "src/api/boundary.ts";
+/** The one module that may use the network, and the boundary's `responseBody`. */
+const CLIENT = "src/api/client.ts";
+/** The one module that may import the generated files, to re-export them. */
+const BARREL = "src/api/types.ts";
 
-const USE_API_CLIENT = "Talk to the server through src/api/client.ts only.";
-const networkGlobals = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"];
+const USE_API_CLIENT = `Talk to the server through ${CLIENT} only.`;
+const networkApis = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport"];
+
+/** Packages that send requests. A list can only name the known ones. */
+const httpClients = [
+  "@apollo/client",
+  "@microsoft/fetch-event-source",
+  "@trpc/client",
+  "axios",
+  "cross-fetch",
+  "eventsource",
+  "got",
+  "graphql-request",
+  "http",
+  "https",
+  "isomorphic-fetch",
+  "isomorphic-unfetch",
+  "isomorphic-ws",
+  "jquery",
+  "ky",
+  "needle",
+  "node-fetch",
+  "node:http",
+  "node:https",
+  "ofetch",
+  "openapi-fetch",
+  "openapi-react-query",
+  "partysocket",
+  "reconnecting-websocket",
+  "redaxios",
+  "request",
+  "socket.io-client",
+  "superagent",
+  "undici",
+  "unfetch",
+  "urql",
+  "whatwg-fetch",
+  "wretch",
+  "ws",
+];
+/** Each package, and whatever it exports below its name. */
+const httpClient = `^(?:${httpClients.join("|").replaceAll(".", "\\.")})(?:$|/)`;
+
+const httpClientImports = { regex: httpClient, message: USE_API_CLIENT };
+const generatedImports = {
+  regex: "(?:^|/)generated/",
+  message: `Import API types from ${BARREL}, not from generated/ directly.`,
+};
+const responseBodyImports = {
+  regex: "(?:^|/)boundary(?:\\.\\w+)?$",
+  importNames: ["responseBody"],
+  message: `It trusts any value to be a response, so only ${CLIENT} may call it.`,
+};
+/**
+ * @param {object[]} patterns
+ * @returns {import("eslint").Linter.RulesRecord}
+ */
+const restrictImports = (...patterns) => ({ "no-restricted-imports": ["error", { patterns }] });
+
+/** The same for `import()`, which `no-restricted-imports` does not look at. */
+const dynamicImports = [
+  {
+    selector: "ImportExpression[source.type!='Literal']",
+    message: "Write the module's name as a string, so that this configuration can check it.",
+  },
+  {
+    selector: `ImportExpression[source.value=/${httpClient.replaceAll("/", "\\/")}/]`,
+    message: USE_API_CLIENT,
+  },
+  {
+    selector: "ImportExpression[source.value=/(?:^|\\/)(?:boundary(?:\\.\\w+)?$|generated\\/)/]",
+    message: "Import this module with an `import` declaration, which shows what is used.",
+  },
+];
+const typePredicates = {
+  selector: "TSTypePredicate",
+  message: "A type predicate is an unchecked claim. Narrow in place, or put the check in src/api/.",
+};
 
 /**
  * Type-aware flat config: the project service type-checks each file through the tsconfig that
@@ -24,6 +104,8 @@ export default defineConfig(
   {
     ignores: ["dist/**", "coverage/**", "node_modules/**", "src/api/generated/**"],
   },
+  // Comments in the code cannot turn a rule off, or on.
+  { linterOptions: { noInlineConfig: true } },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
@@ -67,39 +149,36 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended, jsxA11y.configs.strict],
     languageOptions: { globals: globals.browser },
     rules: {
-      // Wire types come from one place: the ts-rs barrel. See src/api/types.ts.
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["**/api/generated/*", "./generated/*"],
-              message: "Import API types from src/api/types.ts, not from generated/ directly.",
-            },
-          ],
-        },
-      ],
+      ...restrictImports(httpClientImports, generatedImports, responseBodyImports),
       "no-restricted-globals": [
         "error",
-        ...networkGlobals.map((name) => ({ name, message: USE_API_CLIENT })),
+        ...networkApis.map((name) => ({ name, message: USE_API_CLIENT })),
       ],
+      // On any object, so that `const w = window` changes nothing.
       "no-restricted-properties": [
         "error",
-        ...["window", "globalThis", "self"].flatMap((object) =>
-          networkGlobals.map((property) => ({ object, property, message: USE_API_CLIENT })),
-        ),
-        { object: "navigator", property: "sendBeacon", message: USE_API_CLIENT },
+        ...[...networkApis, "sendBeacon"].map((property) => ({
+          property,
+          message: USE_API_CLIENT,
+        })),
       ],
+      "no-restricted-syntax": ["error", ...dynamicImports, typePredicates],
     },
   },
   {
     files: ["src/api/**/*.ts"],
-    rules: { "no-restricted-globals": "off" },
+    rules: { "no-restricted-syntax": ["error", ...dynamicImports] },
   },
   {
-    // The barrel is the one module that re-exports the generated files.
-    files: ["src/api/types.ts"],
-    rules: { "no-restricted-imports": "off" },
+    files: [CLIENT],
+    rules: {
+      ...restrictImports(httpClientImports, generatedImports),
+      "no-restricted-globals": "off",
+    },
+  },
+  {
+    files: [BARREL],
+    rules: restrictImports(httpClientImports, responseBodyImports),
   },
   {
     files: [BOUNDARY],

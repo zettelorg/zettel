@@ -23,7 +23,7 @@ fn src_root(path: &str) -> Option<String> {
 
 /// Joins `relative` onto the directory holding `file` and folds `.` and `..`.
 /// `None` when the result climbs above the repository root.
-fn resolve(file: &str, relative: &str) -> Option<String> {
+pub(super) fn resolve(file: &str, relative: &str) -> Option<String> {
     let mut parts: Vec<&str> = file.split('/').collect();
     parts.pop();
     for part in relative.split('/') {
