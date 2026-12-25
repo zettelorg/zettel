@@ -3,11 +3,11 @@
 //! per-test Postgres clone. Unlike `tests/api.rs` this goes through hyper's
 //! HTTP/1 stack, content-type negotiation and connection handling.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use reqwest::StatusCode;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 use zettel_api::{Health, HealthStatus, Item, NewItem};
 use zettel_db::Db;
 use zettel_server::AppState;
@@ -18,7 +18,8 @@ struct Server {
     base: String,
     client: reqwest::Client,
     shutdown: oneshot::Sender<()>,
-    task: JoinHandle<std::io::Result<()>>,
+    /// Holds the one task that serves; dropping it (a failed test) aborts it.
+    tasks: JoinSet<std::io::Result<()>>,
     db: TestDb,
 }
 
@@ -29,7 +30,8 @@ impl Server {
         let base = format!("http://{}", listener.local_addr()?);
         let app = zettel_server::router(AppState::new(Db::from_pool(db.pool().clone())));
         let (shutdown, signal) = oneshot::channel::<()>();
-        let task = tokio::spawn(async move {
+        let mut tasks = JoinSet::new();
+        tasks.spawn(async move {
             axum::serve(listener, app)
                 .with_graceful_shutdown(async {
                     // A dropped sender also means "stop".
@@ -41,7 +43,7 @@ impl Server {
             base,
             client: reqwest::Client::new(),
             shutdown,
-            task,
+            tasks,
             db,
         })
     }
@@ -51,9 +53,12 @@ impl Server {
     }
 
     /// Graceful shutdown, then drop the database.
-    async fn stop(self) -> Result<()> {
+    async fn stop(mut self) -> Result<()> {
         let _ = self.shutdown.send(());
-        self.task.await??;
+        self.tasks
+            .join_next()
+            .await
+            .context("the server task is missing")???;
         self.db.close().await
     }
 }

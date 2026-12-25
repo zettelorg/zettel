@@ -117,9 +117,13 @@ run = "mkdir -p web/dist"
 # ── Lint ──────────────────────────────────────────────────────────────────────────────────────
 
 [tasks."lint:rust"]
-description = "clippy on every target and feature, warnings are errors (CI gate)"
+description = "clippy on every target, with every feature and with none, warnings are errors (CI gate)"
 depends = ["web:dist:ensure"]
-run = "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"
+# The second pass sees the code that `embed-ui` compiles out.
+run = [
+  "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+]
 
 [tasks."lint:ui"]
 description = "eslint the web UI (CI gate)"

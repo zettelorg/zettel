@@ -5,11 +5,19 @@
 # in Cargo.toml). Prefer extracting a helper or an early return over raising it.
 excessive-nesting-threshold = 8
 
-# Add project-specific bans here, e.g.
-#   { path = "std::time::SystemTime::now", reason = "inject a clock instead" }
-disallowed-methods = []
+disallowed-methods = [
+  { path = "tokio::spawn", reason = "a detached task is lost at shutdown and nobody sees its panic; use a `JoinSet` or a `TaskTracker`" },
+  { path = "tokio::task::spawn_local", reason = "detached; see tokio::spawn" },
+  { path = "tokio::runtime::Handle::spawn", reason = "detached; see tokio::spawn" },
+  { path = "tokio::runtime::Runtime::spawn", reason = "detached; see tokio::spawn" },
+  { path = "tokio::sync::mpsc::unbounded_channel", reason = "a slow receiver makes it grow without limit; use `mpsc::channel` with a capacity" },
+  { path = "std::sync::mpsc::channel", reason = "unbounded; use `sync_channel` with a capacity" },
+  { path = "std::string::String::leak", reason = "sqlx accepts any `&'static str` as safe SQL, so a leaked string gets past its injection check" },
+  { path = "std::boxed::Box::leak", reason = "see String::leak" },
+]
 
 disallowed-types = [
+  { path = "sqlx::QueryBuilder", reason = "it builds SQL from runtime strings; keep statements static and bind the values" },
   { path = "std::collections::hash_map::DefaultHasher", reason = "its output is not stable across Rust releases; use a fixed hash (e.g. FNV, SipHash with fixed keys) for anything persisted or compared across processes" },
 ]
 
