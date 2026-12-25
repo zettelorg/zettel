@@ -4,10 +4,11 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
 import "./index.css";
+import { shouldRetryQuery } from "./query-retry";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false },
+    queries: { retry: shouldRetryQuery, refetchOnWindowFocus: false },
   },
 });
 

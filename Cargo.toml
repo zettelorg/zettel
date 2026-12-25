@@ -8,7 +8,8 @@ members = ["crates/*"]
 # so crate versions stay frozen; releases are tagged in git (see cliff.toml).
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.99"
+# The pinned toolchain exactly (`ratchet:pins`): no older compiler is ever tested.
+rust-version = "1.100.1"
 license = "MIT"
 publish = false
 
@@ -18,18 +19,42 @@ unsafe_code = "forbid"
 missing_debug_implementations = "warn"
 unreachable_pub = "warn"
 
+# Cargo's own lints. Denied by name because clippy's `-D warnings` does not reach them.
+[workspace.lints.cargo]
+missing_lints_inheritance = "deny"
+unused_dependencies = "deny"
+unused_workspace_dependencies = "deny"
+unused_workspace_package_fields = "deny"
+
 [workspace.lints.clippy]
 # Panics belong in tests (clippy.toml allows them there), not in shipped code.
 unwrap_used = "deny"
 expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
 todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
 # Write to `std::io::stdout()` explicitly; stray `println!` debugging never ships.
 print_stdout = "deny"
+print_stderr = "deny"
 # A new enum variant must not compile until every match handles it.
 wildcard_enum_match_arm = "deny"
 await_holding_lock = "deny"
+# `map_err(|_| ..)` throws away the cause; keep it as the new error's source.
+map_err_ignore = "deny"
+# `.ok();` as a statement hides a failure; handle it, or write `let _ =` where ignoring is right.
+unused_result_ok = "deny"
+# `as` between integers truncates or changes sign silently; use `try_from`.
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
+allow_attributes_without_reason = "deny"
+# Both skip destructors, so connections and files are not closed. Return from `main` instead.
+exit = "deny"
+mem_forget = "deny"
+# A future this big (16 KiB) can overflow a worker's stack; box it.
+large_futures = "deny"
 # Threshold in clippy.toml; the nesting half of the complexity budget.
 excessive_nesting = "deny"
 # Configured in clippy.toml.
@@ -38,14 +63,15 @@ disallowed_types = "deny"
 
 [workspace.dependencies]
 # Bump versions here, never in a member crate. Renovate keeps them current.
-app-api = { path = "crates/api" }
-app-test-support = { path = "crates/test-support" }
+zettel-api = { path = "crates/api" }
+zettel-db = { path = "crates/db" }
+zettel-test-support = { path = "crates/test-support" }
 
 # --- runtime + http ---
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "signal"] }
 axum = "0.8.9"
 tower = "0.5.3"
-tower-http = { version = "0.7.1", features = ["trace"] }
+tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "trace"] }
 
 # --- observability ---
 tracing = "0.1.45"
@@ -96,8 +122,9 @@ testcontainers-modules = { version = "0.16.0", default-features = false, feature
   "watchdog",
 ] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
-# The e2e tests talk plain HTTP to 127.0.0.1, so no TLS backend at all.
-reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+# The e2e tests talk plain HTTP to 127.0.0.1, so no TLS backend at all. `brotli` and `gzip` let
+# them decode what the server compressed.
+reqwest = { version = "0.13.5", default-features = false, features = ["brotli", "gzip", "json"] }
 
 # --- API contract (OpenAPI + TypeScript codegen) ---
 utoipa = "6.0.0"
@@ -116,4 +143,7 @@ toml = "1.2.3"
 [profile.release]
 lto = "thin"
 codegen-units = 1
-strip = "symbols"
+# Keeps the symbol table, so a panic's backtrace names its functions.
+strip = "debuginfo"
+# Release builds wrap silently by default; a wrong number is worse than a failed request.
+overflow-checks = true

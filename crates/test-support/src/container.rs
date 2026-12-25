@@ -28,7 +28,7 @@
 //!
 //! Residual risk: if the owner itself is SIGKILLed or the machine dies, the
 //! container survives. It carries the label [`LABEL_KEY`]`=`[`LABEL_VALUE`],
-//! so `docker rm -f $(docker ps -aq --filter label=app.test-support=nextest-postgres)`
+//! so `docker rm -f $(docker ps -aq --filter label=zettel.test-support=nextest-postgres)`
 //! cleans up. SIGTERM/SIGINT sent to the owner directly are handled by
 //! testcontainers' `watchdog`, which removes the container before exiting.
 
@@ -44,7 +44,7 @@ use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt as _};
 pub const POSTGRES_TAG: &str = "18-alpine";
 
 /// Label on every container this crate starts, for manual cleanup.
-pub const LABEL_KEY: &str = "app.test-support";
+pub const LABEL_KEY: &str = "zettel.test-support";
 /// Value of [`LABEL_KEY`].
 pub const LABEL_VALUE: &str = "nextest-postgres";
 
@@ -108,8 +108,8 @@ impl TestPostgres {
         &self.admin_url
     }
 
-    /// Blocks until `pid` has exited (or [`MAX_LIFETIME`] passes), then
-    /// removes the container.
+    /// Blocks until `pid` has exited (or six hours pass, in case the PID
+    /// was reused), then removes the container.
     ///
     /// # Errors
     ///

@@ -3,7 +3,9 @@ use super::*;
 fn good() -> Pins {
     Pins {
         mise_rust: "1.98.1".into(),
+        locked_rust: vec!["1.98.1".into()],
         toolchain_channel: "1.98.1".into(),
+        cargo_rust_version: "1.98.1".into(),
         docker_rust: vec!["1.98.1".into()],
         mise_node: "24.19.0".into(),
         docker_node: vec!["24.19.0".into(), "24.19.0".into()],
@@ -66,6 +68,23 @@ fn toolchain_channel_cases() {
     let text = "[toolchain]\nchannel = \"1.98.1\"\ncomponents = [\"clippy\"]\n";
     assert_eq!(toolchain_channel(text).ok().as_deref(), Some("1.98.1"));
     assert!(toolchain_channel("[toolchain]\n").is_err());
+}
+
+#[test]
+fn locked_rust_cases() {
+    let text = "[[tools.node]]\nversion = \"24.19.0\"\n[[tools.rust]]\nversion = \"1.98.1\"\n\
+                [tools.rust.options]\ncomponents = \"clippy\"\n[[tools.rust]]\nversion = \"1.97.0\"\n";
+    assert_eq!(locked_rust(text).unwrap(), vec!["1.98.1", "1.97.0"]);
+    assert!(locked_rust("[[tools.node]]\nversion = \"24.19.0\"\n").is_err());
+    assert!(locked_rust("[[tools.rust]]\nbackend = \"core:rust\"\n").is_err());
+}
+
+#[test]
+fn cargo_rust_version_cases() {
+    let text = "[workspace.package]\nedition = \"2024\"\nrust-version = \"1.98.1\"\n";
+    assert_eq!(cargo_rust_version(text).unwrap(), "1.98.1");
+    assert!(cargo_rust_version("[workspace.package]\nedition = \"2024\"\n").is_err());
+    assert!(cargo_rust_version("[package]\nrust-version = \"1.98.1\"\n").is_err());
 }
 
 #[test]
@@ -200,6 +219,9 @@ fn every_mismatch_is_reported() {
     let cases: &[(&str, Mutation)] = &[
         ("rust pin", |p| p.toolchain_channel = "1.97.0".into()),
         ("rust pin", |p| p.docker_rust.push("1.90.0".into())),
+        ("rust pin", |p| p.locked_rust = vec!["1.97.0".into()]),
+        ("rust pin", |p| p.locked_rust.push("1.97.0".into())),
+        ("rust pin", |p| p.cargo_rust_version = "1.98".into()),
         ("node pin", |p| p.docker_node[1] = "22.0.0".into()),
         ("node engine", |p| p.engines_node = ">=25.0.0".into()),
         ("node engine", |p| p.engines_node = "^24".into()),

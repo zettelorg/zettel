@@ -1,9 +1,9 @@
 //! Regenerates the committed API artifacts from the Rust types:
 //!
 //! - `api/openapi.json` — the OpenAPI document the server serves;
-//! - `web/src/api/generated/*.ts` — TypeScript twins of the `app-api` types.
+//! - `web/src/api/generated/*.ts` — TypeScript twins of the `zettel-api` types.
 //!
-//! `cargo run -p app-server --bin gen` rewrites them. With `--check` nothing is
+//! `cargo run -p zettel-server --bin gen` rewrites them. With `--check` nothing is
 //! written; it exits 1 and lists the stale files if the committed copies differ
 //! from what the code would generate (the CI drift guard).
 //!
@@ -74,12 +74,12 @@ fn run() -> anyhow::Result<ExitCode> {
 /// Every generated file, keyed by its path relative to the workspace root.
 fn render() -> anyhow::Result<BTreeMap<PathBuf, String>> {
     let mut files = BTreeMap::new();
-    files.insert(PathBuf::from(OPENAPI_PATH), app_server::openapi_json()?);
+    files.insert(PathBuf::from(OPENAPI_PATH), zettel_server::openapi_json()?);
 
     // ts-rs writes to a directory, so export into a scratch one and read back.
-    let scratch = std::env::temp_dir().join(format!("app-gen-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("zettel-gen-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
-    app_api::export_typescript(&scratch).context("exporting TypeScript types")?;
+    zettel_api::export_typescript(&scratch).context("exporting TypeScript types")?;
     for entry in fs::read_dir(&scratch)? {
         let entry = entry?;
         let contents = fs::read_to_string(entry.path())?;

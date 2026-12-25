@@ -1,5 +1,5 @@
 [package]
-name = "app-test-support"
+name = "zettel-test-support"
 description = "Test-only Postgres harness: the nextest setup script and the per-test TestDb clone."
 version.workspace = true
 edition.workspace = true

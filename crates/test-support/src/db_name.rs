@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn accepts_only_safe_identifiers() {
-        assert!(DbName::new("app_template").is_some());
+        assert!(DbName::new("zettel_template").is_some());
         assert!(DbName::new("").is_none());
         assert!(DbName::new("1abc").is_none());
         assert!(DbName::new("Abc").is_none());

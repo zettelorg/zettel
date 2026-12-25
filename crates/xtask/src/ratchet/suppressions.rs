@@ -5,7 +5,8 @@
 //!   inside a `cfg_attr(…)`, over every line it spans (a suppression applied only under a
 //!   condition).
 //! - TypeScript / JavaScript: `eslint-disable` (any form, including `-next-line` / `-line`),
-//!   `oxlint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`.
+//!   `oxlint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, and comments that configure
+//!   a rule for the file (`eslint` followed by rule settings).
 //!
 //! Every suppression is a place a lint stopped protecting the code. The cap is zero; files that
 //! legitimately need some are frozen in [`BASELINE`] at their exact count, with a reason.
@@ -17,8 +18,8 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::frozen::{self, Frozen, Measured, Wording};
-use super::is_generated;
+use super::frozen::{Frozen, Limit, Measured, Wording};
+use super::lang::Lang;
 use super::lines::{count, scan_floor};
 use crate::repo;
 use crate::report::Report;
@@ -44,10 +45,8 @@ const SCRIPT_PATTERNS: &[&str] = &[
     concat!("@ts", "-nocheck"),
 ];
 
-const SCRIPT_EXTS: &[&str] = &["ts", "tsx", "js", "jsx", "mjs", "cjs"];
-
 /// Vacuous-pass guard, same meaning as in `lines.rs`. Raise as the repo grows.
-const MIN_SCANNED: usize = 15;
+const MIN_SCANNED: usize = 73;
 
 /// Files permitted to carry suppressions, frozen at their exact current count.
 ///
@@ -68,16 +67,10 @@ const WORDING: Wording = Wording {
 
 /// The patterns that apply to `path`, or `None` when the file is not governed.
 pub(crate) fn patterns_for(path: &str) -> Option<&'static [&'static str]> {
-    if is_generated(path) {
-        return None;
-    }
-    let ext = repo::extension(path)?;
-    if ext == "rs" {
-        Some(RUST_PATTERNS)
-    } else if SCRIPT_EXTS.contains(&ext.as_str()) {
-        Some(SCRIPT_PATTERNS)
-    } else {
-        None
+    match Lang::of(path)? {
+        Lang::Rust => Some(RUST_PATTERNS),
+        Lang::Script => Some(SCRIPT_PATTERNS),
+        Lang::Style => None,
     }
 }
 
@@ -124,14 +117,38 @@ fn closing_paren(body: &str) -> usize {
     body.len()
 }
 
+/// Comments that configure rules in place: `eslint`, then a rule name and a colon. ESLint reads
+/// them only from block comments; a line comment written that way is counted too. Pure.
+pub(crate) fn config_comments(content: &str) -> u64 {
+    let opened = ["/*", "//"]
+        .iter()
+        .flat_map(|open| content.split(open).skip(1))
+        .filter(|comment| configures_a_rule(comment))
+        .count();
+    count(opened)
+}
+
+/// Whether the text after a comment's opening is `eslint <rule>:`.
+fn configures_a_rule(comment: &str) -> bool {
+    let body = comment.trim_start_matches(|c: char| c == '*' || c.is_whitespace());
+    let Some(settings) = body.strip_prefix("eslint") else {
+        return false;
+    };
+    let rule = settings.trim_start();
+    let end = rule
+        .find(|c: char| !(c.is_alphanumeric() || "\"'@/_-".contains(c)))
+        .unwrap_or(rule.len());
+    rule.len() < settings.len() && end > 0 && rule[end..].trim_start().starts_with(':')
+}
+
 /// Every suppression in one governed file. Pure.
 pub(crate) fn count_file(path: &str, content: &str, patterns: &[&str]) -> u64 {
-    let conditional = if repo::extension(path).as_deref() == Some("rs") {
-        conditional_hatches(content)
-    } else {
-        0
+    let in_context = match Lang::of(path) {
+        Some(Lang::Rust) => conditional_hatches(content),
+        Some(Lang::Script) => config_comments(content),
+        Some(Lang::Style) | None => 0,
     };
-    count_suppressions(content, patterns) + conditional
+    count_suppressions(content, patterns) + in_context
 }
 
 /// Decides the outcome. Pure.
@@ -145,11 +162,12 @@ pub(crate) fn evaluate(measured: &[Measured], baseline: &[Frozen], min_scanned: 
         ),
     );
     report.push(scan_floor(measured.len(), min_scanned, WORDING.file));
-    frozen::render(
-        &frozen::evaluate(measured, baseline, 0),
-        &WORDING,
-        &mut report,
-    );
+    Limit {
+        cap: 0,
+        exceptions: baseline,
+        wording: WORDING,
+    }
+    .check(measured, &mut report);
     report
 }
 
@@ -176,7 +194,7 @@ mod tests {
 
     #[test]
     fn baseline_reasons_are_substantive() {
-        assert!(frozen::unjustified(BASELINE).is_empty());
+        assert!(crate::ratchet::frozen::unjustified(BASELINE).is_empty());
     }
 
     #[test]
@@ -185,6 +203,7 @@ mod tests {
         assert_eq!(patterns_for("web/src/App.tsx"), Some(SCRIPT_PATTERNS));
         assert_eq!(patterns_for("web/eslint.config.mjs"), Some(SCRIPT_PATTERNS));
         assert_eq!(patterns_for("web/src/api/generated/Info.ts"), None);
+        assert_eq!(patterns_for("web/tool.mts"), Some(SCRIPT_PATTERNS));
         assert_eq!(patterns_for("web/src/index.css"), None);
         assert_eq!(patterns_for("README.md"), None);
     }
@@ -280,6 +299,35 @@ mod tests {
         for (content, want) in cases {
             assert_eq!(
                 count_suppressions(content, SCRIPT_PATTERNS),
+                *want,
+                "{content}"
+            );
+        }
+    }
+
+    #[test]
+    fn eslint_configuration_comments_are_counted() {
+        let cases: &[(&str, u64)] = &[
+            (concat!("/* esl", "int \"no-var\": \"off\" */"), 1),
+            (concat!("/*esl", "int eqeqeq:0, curly: 2*/"), 1),
+            (concat!("/*\n * esl", "int\n * no-var: off */"), 0),
+            (
+                concat!(
+                    "/*\n   esl",
+                    "int\n   @typescript-esl",
+                    "int/no-explicit-any: off\n*/"
+                ),
+                1,
+            ),
+            (concat!("// esl", "int 'no-var': 'off'"), 1),
+            (concat!("f(); /** esl", "int no-var : 0 */ g();"), 1),
+            ("// eslint counts paths: see the docs", 0),
+            ("import x from \"eslint/config\"; // eslint", 0),
+            ("const a = { eslint: 1 };", 0),
+        ];
+        for (content, want) in cases {
+            assert_eq!(
+                count_file("web/src/a.ts", content, SCRIPT_PATTERNS),
                 *want,
                 "{content}"
             );

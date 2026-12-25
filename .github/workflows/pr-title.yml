@@ -67,6 +67,6 @@ jobs:
           Types:     ${types//|/, }
           Examples:  feat(api): add /api/version
                      fix(ui): stop refetching info on window focus
-                     refactor(server)!: rename APP_BIND to APP_LISTEN
+                     refactor(server)!: rename ZETTEL_BIND to ZETTEL_LISTEN
           MSG
           exit 1

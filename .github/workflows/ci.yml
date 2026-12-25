@@ -8,12 +8,13 @@
 # (itself a gate below) fails the build if they drift in either direction. Adding a gate means
 # adding the task, one step here, and one entry in `[tasks.ci].depends`. (Comments in this file
 # avoid spelling out the step syntax, because the parity check greps for it.) The same check
-# requires every job holding such a step to be in the `ci` job's `needs`, and refuses
-# continue-on-error anywhere here: either would let a gate fail without failing the required check.
+# requires every job holding such a step to be in the `ci` job's `needs` and in its result loop, and
+# refuses continue-on-error anywhere here: each would let a gate fail without failing the required
+# check.
 #
 # Jobs split by what they need to warm up, not by topic:
 #   static  cheap checks; builds only xtask (ratchets, parity), never the workspace
-#   rust    compiles the workspace: lock/deny/codegen drift, clippy, tests
+#   rust    compiles the workspace: lock/deny/codegen drift, docs, clippy, tests
 #   ui      node only: eslint, tsc, vitest, vite build
 #   image   docker only: the Dockerfile built as a release builds it, then smoke-tested (never pushed)
 #   ci      one stable name to mark as the required status check in branch protection
@@ -74,6 +75,7 @@ jobs:
       - run: mise run ratchet:suppressions
       - run: mise run ratchet:complexity
       - run: mise run ratchet:pins
+      - run: mise run ratchet:sql
       - run: mise run ci:parity
 
   rust:
@@ -93,6 +95,7 @@ jobs:
       - run: mise run check:lock
       - run: mise run check:deny
       - run: mise run check:gen
+      - run: mise run check:docs
       - run: mise run lint:rust
       - run: mise run ratchet:test
       - run: mise run test:rust

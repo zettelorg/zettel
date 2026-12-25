@@ -1,19 +1,25 @@
-//! Forward-only ratchet gates. Each submodule but `frozen` and `seams` (helpers the others share)
-//! is one `cargo xtask ratchet <name>` subcommand and follows the same shape: collect (I/O) → pure
-//! `evaluate` → [`crate::report::Report`].
+//! Forward-only ratchet gates. `lines`, `complexity`, `suppressions` and `pins` are each one
+//! `cargo xtask ratchet <name>` subcommand and follow the same shape: collect (I/O) → pure
+//! `evaluate` → [`crate::report::Report`]. The other submodules are helpers they share.
 //!
 //! The caps hold only where the workspace lints do, so a test here also requires every crate to
 //! inherit them (`[lints] workspace = true`).
 
+mod cognitive;
+mod cognitive_rust;
+mod cognitive_script;
 pub(crate) mod complexity;
 pub(crate) mod frozen;
+mod lang;
 pub(crate) mod lines;
 pub(crate) mod pins;
+mod script_seams;
 pub(crate) mod seams;
+pub(crate) mod sql;
 pub(crate) mod suppressions;
 
-/// Generated artifacts: emitted by `cargo run -p app-server --bin gen`, not written by hand, so no
-/// human can act on a complaint about them. Entries ending in `/` are directory prefixes.
+/// Generated artifacts: emitted by `cargo run -p zettel-server --bin gen`, not written by hand, so
+/// no human can act on a complaint about them. Entries ending in `/` are directory prefixes.
 const GENERATED: &[&str] = &["web/src/api/generated/"];
 
 /// Whether `path` is generated output (see [`GENERATED`]).
@@ -67,7 +73,7 @@ mod tests {
             );
             checked += 1;
         }
-        // Vacuous-pass guard: the template ships four crates. Raise as the workspace grows.
-        assert!(checked >= 4, "only {checked} crate manifests found");
+        // Vacuous-pass guard: the workspace has six crates. Raise as the workspace grows.
+        assert!(checked >= 6, "only {checked} crate manifests found");
     }
 }

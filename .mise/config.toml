@@ -14,12 +14,13 @@
 # Exact pins everywhere. Renovate (.renovaterc.json5) bumps them, `mise lock` records the
 # resolved URL + checksum per platform in .mise/mise.lock, and CI installs with `--locked`.
 #
-# rust must equal rust-toolchain.toml's `channel` and the Dockerfile's `ARG RUST_VERSION`;
+# rust must equal rust-toolchain.toml's `channel`, Cargo.toml's `rust-version`, the Dockerfile's
+# `ARG RUST_VERSION` and the version in .mise/mise.lock;
 # node must equal the Dockerfile's `ARG NODE_VERSION` and satisfy web/package.json `engines.node`;
 # pnpm must equal web/package.json `packageManager` and `devEngines.packageManager` and the
 # Dockerfile's `ARG PNPM_VERSION` (pnpm re-execs the packageManager version anyway, so a split
 # pin means the one here never runs). `mise run ratchet:pins` enforces all three.
-rust = { version = "1.99.0", components = "rustfmt,clippy" }
+rust = { version = "1.100.1", components = "rustfmt,clippy" }
 node = "24.21.0"
 pnpm = "12.14.0"
 # Prebuilt release binaries via aqua, never `cargo install`: onboarding should not spend minutes
@@ -116,9 +117,13 @@ run = "mkdir -p web/dist"
 # ── Lint ──────────────────────────────────────────────────────────────────────────────────────
 
 [tasks."lint:rust"]
-description = "clippy on every target and feature, warnings are errors (CI gate)"
+description = "clippy on every target, with every feature and with none, warnings are errors (CI gate)"
 depends = ["web:dist:ensure"]
-run = "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"
+# The second pass sees the code that `embed-ui` compiles out.
+run = [
+  "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+]
 
 [tasks."lint:ui"]
 description = "eslint the web UI (CI gate)"
@@ -182,19 +187,37 @@ run = "mise x aqua:EmbarkStudios/cargo-deny -- cargo-deny check"
 
 [tasks."check:gen"]
 description = "Fail if api/openapi.json or web/src/api/generated/ drifted from the Rust types (CI gate)"
-run = "cargo run -q --locked -p app-server --bin gen -- --check"
+run = "cargo run -q --locked -p zettel-server --bin gen -- --check"
+
+[tasks."check:docs"]
+description = "rustdoc with warnings denied, private items included, then the doc examples (CI gate)"
+depends = ["web:dist:ensure"]
+env = { RUSTDOCFLAGS = "-D warnings" }
+# nextest does not run doctests, so `cargo test --doc` is the only place the examples are compiled.
+# It needs no database: an example that would touch one is marked `no_run`.
+run = [
+  "cargo doc --workspace --no-deps --all-features --document-private-items --locked",
+  "cargo test --doc --workspace --all-features --locked",
+]
 
 # ── Tests ─────────────────────────────────────────────────────────────────────────────────────
 
 [tasks."test:rust"]
-description = "Rust tests via nextest, every feature (CI gate). Needs Docker, or APP_TEST_DATABASE_URL"
+description = "Rust tests via nextest: every feature, then the server without the UI (CI gate). Needs Docker, or ZETTEL_TEST_DATABASE_URL"
 depends = ["web:dist:ensure"]
 # The database tests get Postgres from nextest's setup script (.config/nextest.toml): one
 # testcontainers Postgres per run, removed when the run ends, or the server named by
-# APP_TEST_DATABASE_URL if that is set. See crates/test-support.
+# ZETTEL_TEST_DATABASE_URL if that is set. See crates/test-support.
 # xtask is excluded here because `ratchet:test` runs it as its own gate; running it twice in one
 # `mise run ci` buys nothing.
-run = "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --all-features --locked --exclude xtask"
+#
+# The second run is the server's tests alone in the build without `embed-ui`, for the ones that
+# feature compiles out. `--workspace` plus a filter, not `-p`, so that cargo resolves the same
+# dependency features and rebuilds only the server.
+run = [
+  "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --all-features --locked --exclude xtask",
+  "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --locked --exclude xtask -E 'package(zettel-server)'",
+]
 
 [tasks."test:ui"]
 description = "vitest for the web UI (CI gate)"
@@ -211,11 +234,11 @@ depends = ["test:rust", "test:ui", "ratchet:test"]
 # number that improved without being lowered ("slack") fails just like a regression.
 
 [tasks."ratchet:lines"]
-description = "Ratchet: no source file over 1000 lines (CI gate)"
+description = "Ratchet: no source file over 600 lines (Rust) or 400 (TS, JS, CSS) (CI gate)"
 run = "cargo xtask ratchet lines"
 
 [tasks."ratchet:complexity"]
-description = "Ratchet: cognitive complexity via arborist — fn <= 25, file SUM <= 200 (CI gate)"
+description = "Ratchet: cognitive complexity via arborist — fn <= 15, file SUM <= 150 (Rust) or 100 (TS, JS) (CI gate)"
 # arborist (tree-sitter, SonarSource cognitive complexity) inside xtask — NOT clippy's
 # cognitive_complexity lint, which scores a flat match dispatch far above its real difficulty.
 # Builds only xtask, never the workspace, so it is cheap enough for the static CI job.
@@ -229,6 +252,10 @@ run = "cargo xtask ratchet suppressions"
 description = "Ratchet: rust/node/pnpm pins and the 3-day supply-chain soak agree across files (CI gate)"
 run = "cargo xtask ratchet pins"
 
+[tasks."ratchet:sql"]
+description = "Ratchet: runtime strings become SQL (sqlx's AssertSqlSafe) in named files only (CI gate)"
+run = "cargo xtask ratchet sql"
+
 [tasks."ratchet:test"]
 description = "Unit tests for the ratchets themselves (CI gate)"
 # Pinned-binary invocation for the same ~/.cargo/bin shadowing reason as check:deny.
@@ -236,14 +263,20 @@ run = "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run
 
 [tasks.ratchet]
 description = "Run every ratchet"
-depends = ["ratchet:lines", "ratchet:complexity", "ratchet:suppressions", "ratchet:pins"]
+depends = [
+  "ratchet:lines",
+  "ratchet:complexity",
+  "ratchet:suppressions",
+  "ratchet:pins",
+  "ratchet:sql",
+]
 
 # ── Codegen ───────────────────────────────────────────────────────────────────────────────────
 
 [tasks.gen]
 description = "Regenerate api/openapi.json and web/src/api/generated/ from the Rust types"
 # Never hand-edit the outputs; change the Rust types and re-run this. `check:gen` fails CI on drift.
-run = "cargo run -q -p app-server --bin gen"
+run = "cargo run -q -p zettel-server --bin gen"
 
 # ── Build & dev ───────────────────────────────────────────────────────────────────────────────
 
@@ -254,25 +287,25 @@ dir = "web"
 run = "pnpm build"
 
 [tasks.build]
-description = "Release build of the `app` binary with the UI embedded"
+description = "Release build of the `zettel` binary with the UI embedded"
 depends = ["build:ui"]
-run = "cargo build --locked --release -p app-server --features embed-ui"
+run = "cargo build --locked --release -p zettel-server --features embed-ui"
 
 [tasks."build:image"]
 description = "Build the container image (docker buildx build --load, never pushed) and smoke-test it (CI gate). Needs Docker"
-# APP_IMAGE names the result (default app:dev). The work is in scripts/ci/image-build.sh: the smoke
-# test runs the image against a throwaway Postgres on a private docker network, with no published
+# ZETTEL_IMAGE names the result (default zettel:dev). The work is in scripts/ci/image-build.sh: the
+# smoke test runs the image against a throwaway Postgres on a private docker network, with no published
 # port and no mount, so it works against a remote Docker-in-Docker daemon too.
 run = "bash scripts/ci/image-build.sh"
 
 [tasks."dev:db"]
 description = "Run a throwaway Postgres for dev:server on 127.0.0.1:5432 (Docker; Ctrl-C removes it)"
-run = "docker run --rm --name app-dev-postgres -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app -e POSTGRES_DB=app -p 127.0.0.1:5432:5432 postgres:18-alpine"
+run = "docker run --rm --name zettel-dev-postgres -e POSTGRES_USER=zettel -e POSTGRES_PASSWORD=zettel -e POSTGRES_DB=zettel -p 127.0.0.1:5432:5432 postgres:18-alpine"
 
 [tasks."dev:server"]
-description = "Run the API server on APP_BIND (default 127.0.0.1:8080) against DATABASE_URL (default: dev:db)"
+description = "Run the API server on ZETTEL_BIND (default 127.0.0.1:8080) against DATABASE_URL (default: dev:db)"
 # DATABASE_URL from the environment wins; the default matches `mise run dev:db`.
-run = 'DATABASE_URL="${DATABASE_URL:-postgres://app:app@127.0.0.1:5432/app}" cargo run -p app-server --bin app'
+run = 'DATABASE_URL="${DATABASE_URL:-postgres://zettel:zettel@127.0.0.1:5432/zettel}" cargo run -p zettel-server --bin zettel'
 
 
 [tasks."dev:ui"]
@@ -288,7 +321,7 @@ run = "git-cliff --output CHANGELOG.md"
 # ── The gate list ─────────────────────────────────────────────────────────────────────────────
 
 [tasks."ci:parity"]
-description = "Fail if ci.yml's `mise run` steps and [tasks.ci].depends differ, a gated job is outside the ci job's needs, or a step may fail (CI gate)"
+description = "Fail if ci.yml's `mise run` steps and [tasks.ci].depends differ, a gated job is outside the ci job's needs or its result loop, or a step may fail (CI gate)"
 run = "cargo xtask ci-parity"
 
 [tasks.ci]
@@ -311,10 +344,12 @@ depends = [
   "ratchet:suppressions",
   "ratchet:complexity",
   "ratchet:pins",
+  "ratchet:sql",
   "ci:parity",
   "check:lock",
   "check:deny",
   "check:gen",
+  "check:docs",
   "lint:rust",
   "ratchet:test",
   "lint:ui",

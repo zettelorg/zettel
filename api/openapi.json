@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "app",
-    "description": "Example API served by the app template.",
+    "title": "zettel",
+    "description": "The HTTP API of the Zettel server.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -75,24 +75,10 @@
             }
           },
           "500": {
-            "description": "Unexpected server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           },
           "503": {
-            "description": "The database is unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           }
         }
       },
@@ -124,34 +110,13 @@
             }
           },
           "400": {
-            "description": "The body is not a valid `NewItem`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           },
           "500": {
-            "description": "Unexpected server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           },
           "503": {
-            "description": "The database is unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           }
         }
       }
@@ -230,15 +195,24 @@
         ],
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "$ref": "#/components/schemas/ItemId"
           },
           "name": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1
+            "$ref": "#/components/schemas/ItemName"
           }
         }
+      },
+      "ItemId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identity of an item: a UUID, assigned by the server."
+      },
+      "ItemName": {
+        "type": "string",
+        "description": "What an item is called: a single line. White space around it is removed.",
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
       },
       "NewItem": {
         "type": "object",
@@ -248,10 +222,7 @@
         ],
         "properties": {
           "name": {
-            "type": "string",
-            "description": "Trimmed, then 1 to 200 characters.",
-            "maxLength": 200,
-            "minLength": 1
+            "$ref": "#/components/schemas/ItemName"
           }
         }
       }

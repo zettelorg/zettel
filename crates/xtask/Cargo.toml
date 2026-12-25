@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Repo automation: ratchet gates (lines, complexity, suppressions, pins) and CI parity."
+description = "Repo automation: ratchet gates (lines, complexity, suppressions, pins, sql) and CI parity."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,7 +14,15 @@ anyhow = { workspace = true }
 # `ratchet complexity`: cognitive complexity via tree-sitter (no workspace compile, no clippy).
 # Library name is `arborist`. Declared here rather than in [workspace.dependencies] because only
 # xtask uses it.
-arborist-metrics = { version = "0.1.3", default-features = false, features = ["rust"] }
+arborist-metrics = { version = "0.1.3", default-features = false, features = [
+  "rust",
+  "typescript",
+] }
 clap = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
+# The parser arborist runs on. Direct dependencies because arborist neither reports parse errors nor
+# uses the TSX grammar. Both must stay on the minor versions arborist-metrics depends on: its types
+# are in arborist's public API, so a split version does not compile.
+tree-sitter = "0.25.10"
+tree-sitter-typescript = "0.23.2"

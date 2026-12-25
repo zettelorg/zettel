@@ -1,5 +1,9 @@
 # cargo-deny configuration. Run via `mise run check:deny`.
 
+[graph]
+# Audit what the image ships: `rust-embed` is only in the graph with `embed-ui`.
+all-features = true
+
 [advisories]
 version = 2
 # Add entries as `{ id = "RUSTSEC-XXXX-YYYY", reason = "..." }`. An ignore
@@ -33,7 +37,7 @@ unused-allowed-license = "allow"
 # failure; denying them makes routine dependency updates unmergeable.
 multiple-versions = "warn"
 wildcards = "warn"
-# Workspace path dependencies (e.g. `app-api = { path = ... }`) carry no version;
+# Workspace path dependencies (e.g. `zettel-api = { path = ... }`) carry no version;
 # that is fine for crates that are never published.
 allow-wildcard-paths = true
 deny = [
@@ -42,6 +46,29 @@ deny = [
   { name = "native-tls", reason = "rustls only; see openssl-sys" },
   { name = "aws-lc-sys", reason = "one rustls crypto provider (ring); aws-lc needs a C toolchain in the image build" },
   { name = "aws-lc-rs", reason = "one rustls crypto provider (ring); see aws-lc-sys" },
+  # All SQL lives in crates/db; the test harness creates and drops databases.
+  { name = "sqlx", wrappers = [
+    "zettel-db",
+    "zettel-test-support",
+  ], reason = "all SQL lives in zettel-db; call it instead" },
+  # sqlx's own parts, so nobody goes around the rule above by naming one. The wrappers are the
+  # crates inside sqlx that use each part; a sqlx release that rearranges them fails here.
+  { name = "sqlx-core", wrappers = [
+    "sqlx",
+    "sqlx-macros",
+    "sqlx-macros-core",
+    "sqlx-postgres",
+  ], reason = "a part of sqlx; see sqlx" },
+  { name = "sqlx-postgres", wrappers = [
+    "sqlx",
+    "sqlx-macros-core",
+  ], reason = "a part of sqlx; see sqlx" },
+  { name = "sqlx-macros", wrappers = [
+    "sqlx",
+  ], reason = "a part of sqlx; see sqlx" },
+  { name = "sqlx-macros-core", wrappers = [
+    "sqlx-macros",
+  ], reason = "a part of sqlx; see sqlx" },
 ]
 
 [sources]

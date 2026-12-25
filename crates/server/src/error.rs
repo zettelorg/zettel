@@ -1,17 +1,17 @@
 //! The server's error type. A failing handler returns [`ApiError`], which is
 //! sent as an [`ApiErrorBody`] with the status its code implies.
 //!
-//! To extend it: add an [`ApiErrorCode`] variant in `app-api` (then
+//! To extend it: add an [`ApiErrorCode`] variant in `zettel-api` (then
 //! [`ApiError::status`] fails to compile until the variant has a status), add
 //! a constructor here, or add `impl From<SourceError> for ApiError` next to the
 //! error's source so handlers can use `?`.
 
-use app_api::{ApiErrorBody, ApiErrorCode};
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{ToResponse, ToSchema as _};
+use zettel_api::{ApiErrorBody, ApiErrorCode};
 
 /// A failed API request: a machine-readable code plus a human message.
 #[derive(Debug, Clone, PartialEq, Eq)]

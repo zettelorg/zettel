@@ -8,7 +8,7 @@
 //! - `ts_rs::TS` — its TypeScript twin in `web/src/api/generated/`.
 //!
 //! Because all three come from one definition they cannot drift apart, and
-//! `cargo run -p app-server --bin gen -- --check` fails CI if the committed
+//! `cargo run -p zettel-server --bin gen -- --check` fails CI if the committed
 //! generated files are stale.
 //!
 //! # The rule for wire types
@@ -41,8 +41,15 @@
 //!   Do not put `i64`/`u64` on the wire: use `i32`/`u32` (or `f64`) when the
 //!   value fits in a JS number, or a string newtype (an id, a decimal) when it
 //!   does not.
+//!
+//! # Ids and names
+//!
+//! Declare them with the macros in `newtypes.rs`, one line each: `wire_id!` for an id, which
+//! becomes a branded string in TypeScript, and `wire_name!` for short text that is trimmed,
+//! bounded, visible and free of control characters.
 
 mod items;
+mod newtypes;
 
 use std::path::Path;
 
@@ -50,7 +57,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-pub use items::{Item, ItemId, ItemName, ItemNameError, NewItem};
+pub use items::{Item, ItemId, ItemName, NewItem};
+pub use newtypes::{NameError, WireId};
 
 /// Liveness of the server, plus the state of its dependencies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]

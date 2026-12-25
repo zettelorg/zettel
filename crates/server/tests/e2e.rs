@@ -3,21 +3,24 @@
 //! per-test Postgres clone. Unlike `tests/api.rs` this goes through hyper's
 //! HTTP/1 stack, content-type negotiation and connection handling.
 
-use anyhow::Result;
-use app_api::{Health, HealthStatus, Item, NewItem};
-use app_server::AppState;
-use app_test_support::TestDb;
+use anyhow::{Context as _, Result};
 use reqwest::StatusCode;
+use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
+use zettel_api::{Health, HealthStatus, Item, NewItem};
+use zettel_db::Db;
+use zettel_server::AppState;
+use zettel_test_support::TestDb;
 
 /// A running server plus everything needed to shut it down cleanly.
 struct Server {
     base: String,
     client: reqwest::Client,
     shutdown: oneshot::Sender<()>,
-    task: JoinHandle<std::io::Result<()>>,
+    /// Holds the one task that serves; dropping it (a failed test) aborts it.
+    tasks: JoinSet<std::io::Result<()>>,
     db: TestDb,
 }
 
@@ -26,9 +29,10 @@ impl Server {
         let db = TestDb::new().await?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let base = format!("http://{}", listener.local_addr()?);
-        let app = app_server::router(AppState::new(db.pool().clone()));
+        let app = zettel_server::router(AppState::new(Db::from_pool(db.pool().clone())));
         let (shutdown, signal) = oneshot::channel::<()>();
-        let task = tokio::spawn(async move {
+        let mut tasks = JoinSet::new();
+        tasks.spawn(async move {
             axum::serve(listener, app)
                 .with_graceful_shutdown(async {
                     // A dropped sender also means "stop".
@@ -40,7 +44,7 @@ impl Server {
             base,
             client: reqwest::Client::new(),
             shutdown,
-            task,
+            tasks,
             db,
         })
     }
@@ -50,9 +54,12 @@ impl Server {
     }
 
     /// Graceful shutdown, then drop the database.
-    async fn stop(self) -> Result<()> {
+    async fn stop(mut self) -> Result<()> {
         let _ = self.shutdown.send(());
-        self.task.await??;
+        self.tasks
+            .join_next()
+            .await
+            .context("the server task is missing")???;
         self.db.close().await
     }
 }
@@ -115,6 +122,39 @@ async fn items_round_trip_over_http() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_compressed_response_decodes_to_the_same_document() -> Result<()> {
+    let server = Server::start().await?;
+    let url = server.url("/api/openapi.json");
+    let builder = || reqwest::Client::builder().no_brotli().no_gzip();
+
+    let plain = builder().build()?.get(&url).send().await?;
+    assert_eq!(plain.headers().get(CONTENT_ENCODING), None);
+    let plain = plain.bytes().await?;
+
+    // reqwest asks for the one encoding it is allowed, checks and decodes it.
+    for client in [builder().brotli(true), builder().gzip(true)] {
+        let decoded = client.build()?.get(&url).send().await?.bytes().await?;
+        assert_eq!(decoded, plain);
+    }
+
+    // Asking by hand turns the decoding off and shows what was sent.
+    for encoding in ["br", "gzip"] {
+        let sent = builder()
+            .build()?
+            .get(&url)
+            .header(ACCEPT_ENCODING, encoding)
+            .send()
+            .await?;
+        assert_eq!(
+            sent.headers().get(CONTENT_ENCODING).map(|v| v.as_bytes()),
+            Some(encoding.as_bytes())
+        );
+        assert!(sent.bytes().await?.len() < plain.len() / 2, "{encoding}");
+    }
+    server.stop().await
+}
+
+#[tokio::test]
 async fn openapi_document_is_served_over_http() -> Result<()> {
     let server = Server::start().await?;
     let response = server
@@ -124,7 +164,7 @@ async fn openapi_document_is_served_over_http() -> Result<()> {
         .await?;
     assert_eq!(response.status(), StatusCode::OK);
     let served: serde_json::Value = response.json().await?;
-    let generated: serde_json::Value = serde_json::from_str(&app_server::openapi_json()?)?;
+    let generated: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
     assert_eq!(served, generated);
 
     let docs = server.client.get(server.url("/api/docs/")).send().await?;

@@ -8,13 +8,22 @@ All of them live in `crates/xtask` and run through mise:
 
 | Task                            | What it checks                                              |
 | ------------------------------- | ----------------------------------------------------------- |
-| `mise run ratchet:lines`        | no source file over 1000 lines                              |
-| `mise run ratchet:complexity`   | cognitive complexity: function <= 25, file **sum** <= 200   |
+| `mise run ratchet:lines`        | file length, per language                                   |
+| `mise run ratchet:complexity`   | cognitive complexity per function and per file (**sum**)    |
 | `mise run ratchet:suppressions` | per-file lint-suppression count may only fall               |
 | `mise run ratchet:pins`         | toolchain pins and the supply-chain soak agree across files |
-| `mise run ratchet`              | all four                                                    |
+| `mise run ratchet:sql`          | runtime strings become SQL in named files only              |
+| `mise run ratchet`              | all five                                                    |
 | `mise run ratchet:test`         | the ratchets' own unit tests                                |
 | `mise run ci:parity`            | `ci.yml` and `[tasks.ci].depends` run the same set of tasks |
+
+The caps, all inclusive:
+
+| Cap                                         | Rust | TypeScript, JavaScript | CSS |
+| ------------------------------------------- | ---- | ---------------------- | --- |
+| lines per file                              | 600  | 400                    | 400 |
+| cognitive complexity per function           | 15   | 15                     | —   |
+| cognitive complexity per file, as a **sum** | 150  | 100                    | —   |
 
 Exit codes are the same for all of them: `0` pass, `1` violation, `2` layout or tool error (a
 missing file, an unparseable config). A layout error is never treated as a pass.
@@ -35,8 +44,8 @@ An entry is `Frozen { key, value, reason }`, and **the only passing state for a 
 | duplicate   | the same key frozen twice                           | merge them                           |
 | unjustified | the reason is 20 characters or fewer                | say why, and what would remove it    |
 
-**Why slack fails.** If a file shrinks from 1200 lines to 1100 and the entry still says 1200,
-there are now 100 lines of headroom that anyone can grow back into without the gate noticing. The
+**Why slack fails.** If a file shrinks from 900 lines to 800 and the entry still says 900, there
+are now 100 lines of headroom that anyone can grow back into without the gate noticing. The
 improvement is only kept if the number moves with it. Failing on slack forces that edit into the
 same commit as the improvement. That is the "ratchet" part: every improvement becomes the new
 ceiling.
@@ -47,27 +56,33 @@ over the cap without anyone noticing.
 All exception lists **ship empty**. Keep them that way where you can. Adding an entry should be
 rare enough that a reviewer asks about it.
 
-Each ratchet also has a `MIN_SCANNED` floor. A scan that finds fewer files than that is treated as
-broken (wrong root, broken git listing), not as clean. That stops the gate passing when it has
-checked nothing. Raise the floor as the repo grows.
+Each scan also has a floor. A scan that finds fewer files than that is treated as broken (wrong
+root, broken git listing), not as clean. That stops the gate passing when it has checked nothing.
+`lines` and `complexity` keep one floor per language, so losing all of `web/` fails even while every
+Rust file is still found. Raise the floors as the repo grows.
 
 ## `ratchet:lines`
 
 - **Measures:** physical lines (comments and blanks included) of every file that is tracked or
   untracked-but-not-ignored (`git ls-files --cached --others --exclude-standard`) with extension
-  `rs ts tsx js jsx mjs cjs css`. Generated code under `web/src/api/generated/` is skipped. Any
-  governed file that contains a NUL byte also fails, and that cannot be excepted: git would treat
-  the file as binary and drop it from every diff.
-- **Cap:** 1000 lines, inclusive.
-- **Exception list:** `EXCEPTIONS` in `crates/xtask/src/ratchet/lines.rs`.
-- **Updating:** split the file along a seam that already exists. Only freeze it if splitting is
-  genuinely wrong. When a frozen file shrinks, lower its number in the same commit.
+  `rs`, `ts tsx mts cts js jsx mjs cjs` or `css`. Generated code under `web/src/api/generated/` is
+  skipped. Any governed file that contains a NUL byte also fails, and that cannot be excepted: git
+  would treat the file as binary and drop it from every diff.
+- **Caps:** 600 lines for Rust, 400 for the rest. Rust gets more because its unit tests sit in the
+  same file.
+- **The only length limit.** eslint's `max-lines` is not enabled. It counts differently (it can skip
+  blanks and comments), so the two would disagree about the same file, and it does not see CSS.
+- **Exception lists:** `RUST.limit.exceptions` and `WEB.limit.exceptions` in
+  `crates/xtask/src/ratchet/lines.rs`.
+- **Updating:** split the file along a seam that already exists; a long Rust test module moves to a
+  `<name>_tests.rs` sibling. Only freeze a file if splitting is genuinely wrong. When a frozen file
+  shrinks, lower its number in the same commit.
 
 ## `ratchet:complexity`
 
-- **Measures:** cognitive complexity (SonarSource's definition) of every function in every
-  `crates/*/src/**/*.rs`. Crates are discovered from the git listing, not from a hand-kept list,
-  because a hand-kept list goes out of date and quietly skips new crates. It uses the
+- **Measures:** cognitive complexity (SonarSource's definition) in every `crates/*/src/**/*.rs`, and
+  in every hand-written script in the repository, wherever it is (tests and configuration included). Files are discovered from the git listing, not from a hand-kept list, because a
+  hand-kept list goes out of date and quietly skips new crates. It uses the
   [`arborist-metrics`](https://crates.io/crates/arborist-metrics) crate, which parses with
   tree-sitter. This gate therefore builds only xtask, never the workspace, so it runs in the
   cheap `static` CI job.
@@ -75,14 +90,50 @@ checked nothing. Raise the floor as the repo grows.
   dispatch scores 112 in clippy and 3 in arborist, and clippy's score followed raw line count more
   than branching. Do not enable that lint as a gate. The `cognitive-complexity-threshold` in
   `clippy.toml` does nothing unless someone opts into the lint.
-- **Caps:** each function <= 25. Each file: the **sum** of its functions' scores <= 200.
+- **Next to eslint's `complexity`.** That rule stays on at 15. It counts paths through a function
+  (cyclomatic), which is a different number: a flat chain of conditions costs more there, deep
+  nesting costs more here.
 - **The file cap is a sum.** Moving code into a helper function in the same file does not lower it,
   because the helper's score still counts toward the same file. To bring a file under the cap,
   move code into a sibling module. To bring a function under its cap, extracting a helper does
   work.
-- **Exception lists:** `FUNCTION_EXCEPTIONS` (key `"crates/x/src/file.rs::fn_name"`, with a `#N`
-  suffix when one file has several functions of the same name) and `FILE_EXCEPTIONS` (key: path).
-  Both are in `crates/xtask/src/ratchet/complexity.rs`. Tolerance is +0.
+- **What a function is.** Each outermost function. In Rust that is a `fn`, or a closure outside
+  every `fn` (`LazyLock::new(|| …)` in a `static`, under the static's name). In TypeScript it is a
+  declaration, an arrow or function expression, or a method, named after itself, its variable, its
+  property, or the call it is passed to (`it("adds a row")`). Everything inside it counts toward it,
+  one nesting level deeper: a nested `fn`, closures, `.map` callbacks.
+- **React components and custom hooks** are measured apart from the functions written directly in
+  them. Each handler, effect or `.map` callback is a function of its own, such as `List.onClick`,
+  capped at 15 with nesting starting at zero; functions inside it count toward it. What is left is the
+  component's own score. The file sum still counts everything, once. A component is a function
+  declared under a capitalized name (directly, or through `memo` or `forwardRef`) with JSX in it; a
+  hook is one declared as `use` and a capital letter or digit. Neither counts as one when it is itself
+  inside a function. Everything else, an object of closures for example, is one function.
+  SonarSource's JavaScript rule (S3776) goes further and caps every function on its own score, in a
+  component or not. Here the closures of an ordinary function stay in its score.
+- **Measured apart:** code outside every function, as `<module>`, and in `*.test.*` and `*.spec.*`
+  files each test in a `describe` callback.
+- **Not measured: what a macro is given.** The body of `tokio::select!` or of a `macro_rules!` is
+  only tokens to the parser, so branches in it score 0. Keep such bodies to calls, and put the
+  branching in functions.
+- **Conditionals in JSX** count. `a && <X />` costs 1. A ternary costs 1 plus its nesting level, so
+  one nested in another, or inside a `.map` callback, costs more.
+- **`else if` costs more than in SonarSource's definition**, in both languages: arborist charges the
+  `else` and the nested `if`. Prefer a `match`, a `switch` or a lookup in a `Record`.
+- **A file that does not parse fails.** tree-sitter recovers from errors and arborist does not
+  report them, so a broken file would score near 0. The gate parses first and refuses any error, in
+  both languages. The TypeScript grammar does not know two valid forms: `export type * from "…"`
+  (name the types instead) and `in`/`out` variance annotations. The Rust grammar does not know one:
+  a borrow of a variable called `raw`, as in `f(&raw)` (use another name).
+- **Exception lists:** `function.exceptions` (key `"path/to/file.rs::fn_name"`, with a `#N`
+  suffix when one file has several functions of the same name) and `file.exceptions` (key: path),
+  one pair in `RUST` and one in `SCRIPT`, in `crates/xtask/src/ratchet/complexity.rs`. Tolerance is
+  +0.
+- **No scripts outside the rules for `web/`.** The same scan fails when `web/src/` loads a
+  script from outside `web/src/`, or the rest of `web/` one from outside `web/`: through `import`,
+  `export … from`, `import()`, `require`, `import.meta.glob`, `vi.importActual`, a
+  `<reference path>`, a worker, or `new URL("….ts", import.meta.url)`. It also fails on a file under `web/src/` that is not `.ts` or `.tsx`,
+  and on a second `eslint.config.*`, which eslint would prefer for the files near it.
 - **No code from outside `src/`.** The same scan fails on an `include!` of code, and on a
   `#[path]` module that resolves outside its crate's `src/`: either compiles code these caps never
   measure. A `#[path]` to a sibling inside `src/` (a `*_tests.rs` file) is fine, and so are
@@ -93,7 +144,11 @@ checked nothing. Raise the floor as the repo grows.
 - **Measures:** the number of lint escape hatches in each file. In Rust that is `#[allow(`,
   `#![allow(`, `#[expect(` and `#![expect(`, plus each `allow(` or `expect(` inside a
   `cfg_attr(…)` (a suppression applied under a condition), however many lines it spans. In TS/JS it is `eslint-disable` (in any form),
-  `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck`. Generated code is skipped.
+  `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck`, plus a comment that sets a
+  rule (`eslint` followed by a rule name and a colon). Generated code is skipped.
+- **eslint ignores its comments anyway.** `noInlineConfig` is on, so no comment in a script turns a
+  rule off, and one that tries is a warning, which fails `lint:ui`. An exception belongs in
+  `web/eslint.config.js`.
 - **Cap:** zero per file.
 - **Exception list:** `BASELINE` in `crates/xtask/src/ratchet/suppressions.rs`, which records each
   file's exact count.
@@ -107,7 +162,8 @@ checked nothing. Raise the floor as the repo grows.
 This one has no exception list. It is an equality check between files that each hold a copy of
 the same pin:
 
-- **rust:** `.mise/config.toml` `[tools].rust` = `rust-toolchain.toml` `channel` = `Dockerfile`
+- **rust:** `.mise/config.toml` `[tools].rust` = `.mise/mise.lock` `[[tools.rust]]` =
+  `rust-toolchain.toml` `channel` = `Cargo.toml` `[workspace.package].rust-version` = `Dockerfile`
   `ARG RUST_VERSION`
 - **pnpm:** `.mise/config.toml` `[tools].pnpm` = `web/package.json` `packageManager` =
   `web/package.json` `devEngines.packageManager.version` = `Dockerfile` `ARG PNPM_VERSION`. The
@@ -122,15 +178,92 @@ the same pin:
 ("rust toolchain", "node", "pnpm") for this reason. If a pin turns up in a new file, add it to
 `crates/xtask/src/ratchet/pins.rs` and to the matching group in `.renovaterc.json5`.
 
+## `ratchet:sql`
+
+- **Measures:** every use of sqlx's `AssertSqlSafe` in any `.rs` file, tests included. Lines that
+  start with `//` are skipped. sqlx accepts a string literal as a statement and refuses a runtime
+  string unless it is wrapped in that type, so each use is a place where an injection is possible.
+- **Allowed files:** `ALLOWED` in `crates/xtask/src/ratchet/sql.rs`, each with the reason it is
+  safe there. A use in any other file fails, and so does an entry whose file no longer uses it.
+- **Updating:** write the statement as a literal and `.bind(..)` the values. Add a file only when
+  Postgres takes no parameter in that position (`CREATE DATABASE`) or the file is the one place
+  that assembles statements from literal parts.
+- **Banned in `clippy.toml`:** the other ways to run a runtime string. `sqlx::QueryBuilder` builds
+  one; `copy_in_raw` and `copy_out_raw`, on a connection or a pool, take a plain `&str`; and a leaked
+  `String`, `Box` or `Vec` passes for a literal.
+- **For reviewers:** a string built at run time and kept in a `static` `OnceLock` or `LazyLock` is a
+  `&'static str` as well, and no gate sees it. Look for one that ends up in a query.
+
 ## `ci:parity`
 
 - **Checks:** the set of tasks that `.github/workflows/ci.yml` runs as `mise run` steps equals
   `[tasks.ci].depends` in `.mise/config.toml`, in both directions. If either set is empty, the
   check fails.
 - **Also checks:** the workflow's job shape. Every job with a `mise run` step must be in the
-  `needs:` of the `ci` job (the required status check), and `continue-on-error` may not appear
-  anywhere in the file. Either would let a gate go red without turning the required check red.
+  `needs:` of the `ci` job (the required status check), the `ci` job must go over the result of
+  every job it needs in a `for result in …` loop that starts with
+  `if [ "$result" != "success" ]; then` and runs `exit 1` in that branch, and `continue-on-error`
+  may not appear anywhere in the file. Each would let a gate go red without turning the required
+  check red.
 - **Why:** `mise run ci` promises "if this passes locally it passes in CI". A gate added to only one
   side breaks that promise without anyone noticing.
 - **Updating:** a new gate is a new task, one step in `ci.yml`, and one entry in `depends`, all
-  added together. A new job goes in the `ci` job's `needs:` and its result in that job's check.
+  added together. A new job goes in the `ci` job's `needs:` and its result in that job's loop.
+
+## Best practices the tooling enforces
+
+Only what fails a gate is listed. The gate is in brackets.
+
+**Rust**
+
+- No `unwrap`, `expect`, `panic!`, `dbg!` or `print*!` outside tests, and no `unreachable!`,
+  `todo!` or `unsafe` anywhere (`lint:rust`).
+- No integer `as` cast that can lose data, and no error dropped with `map_err(|_| …)` or a bare
+  `.ok();` (`lint:rust`).
+- No detached task and no unbounded channel (`lint:rust`; the bans are in `clippy.toml`).
+- SQL is a string literal (`ratchet:sql`), and only the database crates depend on `sqlx`
+  (`check:deny`).
+- No unused dependency (`lint:rust`).
+- Docs build without warnings and doc examples run (`check:docs`).
+- Every `match` on an enum names its variants; no wildcard arm (`lint:rust`).
+- Every crate inherits the workspace lints (`ratchet:test`), and none is silenced
+  (`ratchet:suppressions`).
+- Functions stay at or under 15 and files at or under 150 cognitive complexity, and files at or under
+  600 lines (`ratchet:complexity`, `ratchet:lines`).
+- Every type in the OpenAPI document has a ts-rs export and the reverse, and `bigint` and `any` never
+  appear in one (`test:rust`, in `crates/server/tests/wire_types.rs`).
+- Anything on the wire that is named like an id (`id`, `ids`, `*_id`, `*_ids`, `*Id`, `*Ids`) or has
+  `format: uuid` is a `wire_id!` type, and an alias of a plain type is a `wire_name!` type
+  (`test:rust`, same file).
+- The documented length and `pattern` of a `wire_name!` type accept what the server accepts
+  (`test:rust`, for every character there is).
+
+**TypeScript**
+
+- `strict`, plus unchecked index access, exact optional properties, bracket access for index
+  signatures, erasable syntax only (no `enum`, `namespace` or parameter properties), and no unused or
+  unreachable code (`check:types`; the options are in `web/tsconfig.base.json`).
+- No type assertion but `as const`, no `!`, no `any`, explicit or implied. `src/api/boundary.ts`
+  is the one module that may assert or name `__brand`, and only it and `client.ts` may declare a
+  type predicate (`lint:ui`). Two ways to claim an id remain: an overload signature that the
+  implementation does not keep, and `Object.assign` of an existing id onto another string.
+- A `switch` over a union has a case for each member and no `default` (`lint:ui`).
+- No promise is left unhandled or passed where `void` is expected (`lint:ui`).
+- Hooks follow the rules of hooks, and JSX passes the strict accessibility rules (`lint:ui`).
+- Outside `src/api/client.ts`, UI code does not name `fetch`, `XMLHttpRequest`, `WebSocket`,
+  `EventSource`, `WebTransport` or `sendBeacon`, as a global or as a property of any object, and no UI
+  code imports one of the HTTP client packages listed in `web/eslint.config.js` (`lint:ui`). This
+  stops the usual ways, not every way: a package that is not on the list, a computed property name or
+  a URL in markup gets through.
+- `getJson` accepts only the paths in `src/api/routes.ts` (`check:types`), and each of those has the
+  type the OpenAPI document gives it (`test:ui`).
+- API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
+- A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
+  (`lint:ui`).
+- `web/src/` loads scripts only from `web/src/`, the rest of `web/` only from `web/`, and `web/src/`
+  holds only `.ts` and `.tsx` (`ratchet:complexity`).
+- Functions stay at or under 15 and files at or under 100 cognitive complexity, and files at or under
+  400 lines (`ratchet:complexity`, `ratchet:lines`).
+
+`web/tooling/` holds the tests that show the eslint and compiler settings failing on bad code. Add a
+case there with each new rule.

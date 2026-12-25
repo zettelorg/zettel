@@ -1,6 +1,6 @@
-# rust-ui-template
+# Zettel
 
-A template for a Rust HTTP API with a TypeScript web UI. It ships with:
+A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. The repository has:
 
 - **API**: [axum](https://github.com/tokio-rs/axum) with `GET /api/health`, `GET /api/info` and an
   example `GET`/`POST /api/items` resource, OpenAPI via utoipa, and Swagger UI at `/api/docs`.
@@ -21,8 +21,8 @@ A template for a Rust HTTP API with a TypeScript web UI. It ships with:
   local runs and CI run the same commands.
 - **Quality gates**: clippy with strict workspace lints, cargo-deny, nextest, eslint, tsc, vitest,
   oxfmt, actionlint, zizmor, shellcheck, the Renovate config validator, and forward-only
-  [ratchets](docs/ratchets.md) for file length, cognitive complexity, lint suppressions and
-  toolchain pin agreement.
+  [ratchets](docs/ratchets.md) for file length, cognitive complexity, lint suppressions,
+  toolchain pin agreement and SQL built at run time.
 - **Automation**: [Renovate](.renovaterc.json5) waits 3 days before adopting any release, groups
   toolchain bumps, and automerges only after CI is green. [git-cliff](cliff.toml) builds the
   changelog. [lefthook](.lefthook.toml) formats on pre-commit. CI runs on GitHub Actions and on
@@ -38,7 +38,7 @@ tests.
 ```sh
 mise trust && mise install   # tools, git hooks, web dependencies
 mise run dev:db              # throwaway Postgres on 127.0.0.1:5432 (Ctrl-C removes it)
-mise run dev:server          # API on http://127.0.0.1:8080 (APP_BIND, DATABASE_URL to change)
+mise run dev:server          # API on http://127.0.0.1:8080 (ZETTEL_BIND, DATABASE_URL to change)
 mise run dev:ui              # Vite on http://localhost:5173, proxies /api to :8080
 ```
 
@@ -57,60 +57,63 @@ against a throwaway Postgres; CI runs that on every pull request.
 
 ## Database & tests
 
-The server reads `DATABASE_URL` (required) at startup, connects a sqlx `PgPool`, and applies the
-migrations in `migrations/` (embedded with `sqlx::migrate!`). Add a migration as a new
-`migrations/<timestamp>_<name>.sql`. Queries use the runtime API (`sqlx::query_as`), so no build
-needs a database or a `.sqlx` cache; the tests are what check the SQL. `GET /api/health` reports
-`degraded` (still 200) when the database does not answer `SELECT 1`.
+The server reads `DATABASE_URL` (required) at startup, connects a pool, and applies the migrations
+in `migrations/` (embedded with `sqlx::migrate!`). All of that, and all SQL, is in `crates/db`.
+Add a migration as a new `migrations/<timestamp>_<name>.sql`. Queries use the runtime API
+(`sqlx::query_as`), so no build needs a database or a `.sqlx` cache; the tests are what check the
+SQL. `GET /api/health` reports `degraded` (still 200) when the database does not answer `SELECT 1`.
 
 `mise run test:rust` needs Docker and no other setup:
 
 1. nextest runs a **setup script** (`[scripts.setup.postgres]` in `.config/nextest.toml`, the
    `nextest-postgres` binary in `crates/test-support`) once per run, before the first database
-   test. It starts one Postgres container, builds and migrates the database `app_template`, marks
-   it a template, and exports `APP_TEST_DATABASE_URL` to the tests.
-2. Each test calls `app_test_support::TestDb::new()`, which runs
-   `CREATE DATABASE test_<unique> TEMPLATE app_template` (about 5 ms) and returns a pool for it.
+   test. It starts one Postgres container, builds and migrates the database `zettel_template`,
+   marks it a template, and exports `ZETTEL_TEST_DATABASE_URL` to the tests.
+2. Each test calls `zettel_test_support::TestDb::new()`, which runs
+   `CREATE DATABASE test_<unique> TEMPLATE zettel_template` (about 5 ms) and returns a pool for it.
    `db.close().await` drops it again. Tests never share rows.
 3. The container is removed when the nextest process exits, however it exits. nextest has no
    teardown hook, so a detached owner process watches the nextest PID. See
    `crates/test-support/src/container.rs` for the reasons behind that design.
 
-`tests/api.rs` drives the router in process. `tests/e2e.rs` serves it on a real socket and talks to
-it with `reqwest`. Plain `cargo test` does not run nextest setup scripts, so the database tests fail
-there with a message that says so.
+`crates/db/tests` checks the SQL. In `crates/server/tests`, `api.rs` drives the router in process
+and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. Plain `cargo test` does not
+run nextest setup scripts, so the database tests fail there with a message that says so.
 
 **CI and other environments.** GitHub's `ubuntu-latest` runners have Docker, so CI needs nothing
 extra. Forgejo/Gitea act runners need the Docker socket available to the job container. The
-alternative is a Postgres `services:` container with `APP_TEST_DATABASE_URL` set to its admin URL
-(for example `postgres://postgres:postgres@postgres:5432/postgres`). When that variable is set, no
-container is started and only the template is rebuilt. Two runs must not share one external
-server at the same time, because each rebuilds `app_template`.
+alternative is a Postgres `services:` container with `ZETTEL_TEST_DATABASE_URL` set to its admin
+URL (for example `postgres://postgres:postgres@postgres:5432/postgres`). When that variable is set,
+no container is started and only the template is rebuilt. Two runs must not share one external
+server at the same time, because each rebuilds `zettel_template`.
 
 If a container is ever left behind (the owner process was SIGKILLed, or the machine crashed),
-`docker rm -f $(docker ps -aq --filter label=app.test-support=nextest-postgres)` removes it.
+`docker rm -f $(docker ps -aq --filter label=zettel.test-support=nextest-postgres)` removes it.
 
-## Using this template
+## Repository setup
 
-- [ ] Rename the `app-*` crates, the `app` binary and `app-web`. `CLAUDE.md` lists the steps.
-- [ ] Check `license` (MIT by default) in the root `Cargo.toml` and add a matching `LICENSE` file.
 - [ ] Review `deny.toml`: the allowed licenses, and any advisory ignores.
 - [ ] `cliff.toml`: set the tag pattern, and add your repository URL if you want commit links.
 - [ ] `.renovaterc.json5`: decide the automerge policy and the labels (`type/*` must exist on your
       forge). Enable Renovate for the repository.
 - [ ] Make the `CI` job (the aggregate job in `.github/workflows/ci.yml`) a required status check
       on your default branch.
-- [ ] Replace this README.
 
 ## Layout
 
 ```text
-crates/api           app-api           DTOs (serde, utoipa, ts-rs)
-crates/server        app-server        axum router, Swagger UI, SPA embedding, `gen` binary
-crates/test-support  app-test-support  test Postgres: nextest setup script, per-test TestDb
-crates/xtask         xtask             ratchets and ci-parity (see docs/ratchets.md)
-migrations/                            SQL migrations, embedded into the server
-web/                 app-web           React + Vite UI
-api/openapi.json                       generated, committed
-.mise/config.toml                      tool pins and all tasks
+crates/api           zettel-api           DTOs (serde, utoipa, ts-rs)
+crates/doc           zettel-doc           page content, pure: the search text analyzer so far
+crates/db            zettel-db            all SQL, the migrator, the `Db` handle and `DbError`
+crates/server        zettel-server        axum router, Swagger UI, SPA embedding, `gen` binary
+crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb
+crates/xtask         xtask                ratchets and ci-parity (see docs/ratchets.md)
+migrations/                               SQL migrations, embedded into `zettel-db`
+web/                 zettel-web           React + Vite UI
+api/openapi.json                          generated, committed
+.mise/config.toml                         tool pins and all tasks
 ```
+
+## License
+
+[MIT](LICENSE).
