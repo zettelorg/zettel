@@ -5,11 +5,11 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
-use zettel_api::{ApiErrorBody, Item, NewItem};
+use zettel_api::{Item, NewItem};
 use zettel_db::items;
 
-use crate::AppState;
 use crate::app_error::AppError;
+use crate::{ApiError, AppState};
 
 /// Every stored item, oldest first.
 #[utoipa::path(
@@ -18,8 +18,8 @@ use crate::app_error::AppError;
     tag = "items",
     responses(
         (status = 200, description = "All items, oldest first", body = [Item]),
-        (status = 500, description = "Unexpected server error", body = ApiErrorBody),
-        (status = 503, description = "The database is unavailable", body = ApiErrorBody),
+        (status = 500, response = ApiError),
+        (status = 503, response = ApiError),
     )
 )]
 pub(crate) async fn list_items(State(state): State<AppState>) -> Result<Json<Vec<Item>>, AppError> {
@@ -34,9 +34,9 @@ pub(crate) async fn list_items(State(state): State<AppState>) -> Result<Json<Vec
     request_body = NewItem,
     responses(
         (status = 201, description = "The created item", body = Item),
-        (status = 400, description = "The body is not a valid `NewItem`", body = ApiErrorBody),
-        (status = 500, description = "Unexpected server error", body = ApiErrorBody),
-        (status = 503, description = "The database is unavailable", body = ApiErrorBody),
+        (status = 400, response = ApiError),
+        (status = 500, response = ApiError),
+        (status = 503, response = ApiError),
     )
 )]
 pub(crate) async fn create_item(

@@ -264,6 +264,38 @@ fn openapi_documents_the_error_body_and_response() -> Result<()> {
     Ok(())
 }
 
+/// `(status = 4xx, response = ApiError)` on every route, so clients can rely
+/// on one error shape and no route repeats it.
+#[test]
+fn every_documented_failure_is_the_shared_error_response() -> Result<()> {
+    let doc: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let operations = doc["paths"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .into_iter()
+                .flatten()
+                .map(move |op| (path, op))
+        });
+    let mut failures = 0;
+    for (path, (method, operation)) in operations {
+        for (status, response) in operation["responses"].as_object().into_iter().flatten() {
+            if status.starts_with('2') {
+                continue;
+            }
+            failures += 1;
+            assert_eq!(
+                response["$ref"], "#/components/responses/ApiError",
+                "{method} {path} {status}"
+            );
+        }
+    }
+    assert!(failures > 0, "no documented failure was checked");
+    Ok(())
+}
+
 #[cfg(not(feature = "embed-ui"))]
 #[tokio::test]
 async fn without_embedded_ui_non_api_paths_explain_themselves() -> Result<()> {

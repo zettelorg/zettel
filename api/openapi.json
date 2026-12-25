@@ -75,24 +75,10 @@
             }
           },
           "500": {
-            "description": "Unexpected server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           },
           "503": {
-            "description": "The database is unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           }
         }
       },
@@ -124,34 +110,13 @@
             }
           },
           "400": {
-            "description": "The body is not a valid `NewItem`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           },
           "500": {
-            "description": "Unexpected server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           },
           "503": {
-            "description": "The database is unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ApiError"
           }
         }
       }

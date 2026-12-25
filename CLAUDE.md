@@ -76,8 +76,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   over the file cap needs code moved to another module; a helper in the same file does not help.
   Details are in `docs/ratchets.md`.
 - **Strong types.** Model states with enums and newtypes, not strings and bools. The workspace
-  lints deny `unwrap`/`expect` outside tests, wildcard enum arms, `todo!`, `dbg!` and `print*!`
-  (write to `std::io::stdout()` explicitly). Do not add `#[allow]` to silence a lint. Fix the code.
+  lints deny `unwrap`/`expect`/`panic!` outside tests, and everywhere wildcard enum arms, integer
+  `as` casts that can lose data (use `try_from`), `map_err(|_| …)`, `unreachable!` and `todo!`.
+  `dbg!` and `print*!` are for tests only (write to `std::io::stdout()` explicitly). Do not add `#[allow]` to silence a lint. Fix the code.
 - **No detached tasks, no unbounded channels.** Spawn into a `JoinSet` or a `TaskTracker` that
   shutdown waits for, and give every channel a capacity. `clippy.toml` bans the rest.
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
@@ -99,7 +100,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   a variant and a fixed message in `zettel_db::Constraint`, looked up by table and constraint name.
   Any other database error is a logged 500 (or 503 when the database is unreachable).
   Add a code in `crates/api` and its status in `ApiError::status`; document failing routes with
-  `(status = 4xx, response = ApiError)`.
+  `(status = 4xx, response = ApiError)`, never with `body = ApiErrorBody` (a test checks this).
 - **Pins move together.** rust, node and pnpm are each pinned in several files (see
   `ratchet:pins`). Change every copy in one commit.
 - Task bodies run under POSIX `sh`, not bash. Anything longer goes in a bash script under
