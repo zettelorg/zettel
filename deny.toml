@@ -1,5 +1,9 @@
 # cargo-deny configuration. Run via `mise run check:deny`.
 
+[graph]
+# Audit what the image ships: `rust-embed` is only in the graph with `embed-ui`.
+all-features = true
+
 [advisories]
 version = 2
 # Add entries as `{ id = "RUSTSEC-XXXX-YYYY", reason = "..." }`. An ignore
@@ -42,6 +46,11 @@ deny = [
   { name = "native-tls", reason = "rustls only; see openssl-sys" },
   { name = "aws-lc-sys", reason = "one rustls crypto provider (ring); aws-lc needs a C toolchain in the image build" },
   { name = "aws-lc-rs", reason = "one rustls crypto provider (ring); see aws-lc-sys" },
+  # All SQL lives in crates/db; the test harness creates and drops databases.
+  { name = "sqlx", wrappers = [
+    "zettel-db",
+    "zettel-test-support",
+  ], reason = "all SQL lives in zettel-db; call it instead" },
 ]
 
 [sources]
