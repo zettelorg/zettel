@@ -11,6 +11,7 @@ mod spa;
 pub use error::ApiError;
 
 use axum::Router;
+use axum::middleware::map_request;
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
@@ -66,8 +67,10 @@ pub fn router(state: AppState) -> Router {
         // Everything outside /api is the single-page app (or a hint that it
         // was not embedded).
         .fallback(spa::serve)
-        // The last layer added is the outermost, so the trace covers it all.
+        // The last layer added is the outermost: `accept_identity` rewrites the
+        // request before `compression::layer` reads it, and the trace covers all.
         .layer(compression::layer())
+        .layer(map_request(compression::accept_identity))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

@@ -3,7 +3,8 @@
 //! It covers everything the router serves, the JSON API and the embedded UI
 //! alike.
 
-use axum::http::{Extensions, HeaderMap, StatusCode, Version, header};
+use axum::extract::Request;
+use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, Version, header};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{Predicate, SizeAbove};
 
@@ -14,6 +15,55 @@ const MIN_BYTES: u64 = 1024;
 /// shrink. The features of `tower-http` decide the encodings.
 pub(crate) fn layer() -> CompressionLayer<impl Predicate> {
     CompressionLayer::new().compress_when(SizeAbove::new(MIN_BYTES).and(has_compressible_type))
+}
+
+/// Request middleware, to run before [`layer`]: a client that refuses an
+/// unencoded response (`identity;q=0` or `*;q=0`) and offers nothing the
+/// server has gets one anyway.
+///
+/// `tower-http` would answer 406, but only once the handler has run, so a
+/// write would be committed and reported as failed. HTTP lets a server
+/// disregard the header instead (RFC 9110, section 12.4.1).
+pub(crate) async fn accept_identity(mut request: Request) -> Request {
+    drop_identity_refusals(request.headers_mut());
+    request
+}
+
+/// Rewrites `Accept-Encoding` without the entries that refuse `identity`. What
+/// is left still says which encodings the client wants and which it refuses.
+fn drop_identity_refusals(headers: &mut HeaderMap) {
+    let kept: Vec<HeaderValue> = headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .map(|list| {
+            let kept: Vec<&str> = list
+                .split(',')
+                .filter(|entry| !refuses_identity(entry))
+                .collect();
+            kept.join(",")
+        })
+        .filter_map(|list| HeaderValue::from_str(&list).ok())
+        .collect();
+    headers.remove(header::ACCEPT_ENCODING);
+    for value in kept {
+        headers.append(header::ACCEPT_ENCODING, value);
+    }
+}
+
+/// Whether one `Accept-Encoding` entry is `identity` or `*` with a quality of
+/// zero, however many decimals that is written with.
+fn refuses_identity(entry: &str) -> bool {
+    let Some((coding, quality)) = entry.split_once(';') else {
+        return false;
+    };
+    let coding = coding.trim();
+    let is_zero = quality
+        .trim()
+        .to_ascii_lowercase()
+        .strip_prefix("q=")
+        .is_some_and(|digits| digits.chars().all(|c| matches!(c, '0' | '.')));
+    is_zero && (coding == "*" || coding.eq_ignore_ascii_case("identity"))
 }
 
 fn has_compressible_type(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
@@ -46,7 +96,7 @@ fn is_compressible(content_type: &str) -> bool {
 mod tests {
     use axum::Router;
     use axum::body::{Body, to_bytes};
-    use axum::http::{HeaderValue, Request};
+    use axum::middleware::map_request;
     use axum::response::Response;
     use axum::routing::get;
     use tower::ServiceExt as _;
@@ -61,7 +111,10 @@ mod tests {
             .header(header::ACCEPT_ENCODING, accept)
             .body(Body::empty())
             .unwrap();
-        let app = Router::new().route("/", get(handler)).layer(layer());
+        let app = Router::new()
+            .route("/", get(handler))
+            .layer(layer())
+            .layer(map_request(accept_identity));
         app.oneshot(request).await.unwrap()
     }
 
@@ -108,8 +161,19 @@ mod tests {
             ("br;q=0.1, gzip", Some("gzip")),
             ("zstd", None),
             ("identity", None),
+            // Refusals. What the client does accept still decides.
+            ("*;q=0", None),
+            ("*; Q=0.000", None),
+            ("identity;q=0", None),
+            ("identity;q=0, *;q=0", None),
+            ("br;q=0, gzip;q=0, identity;q=0, *;q=0", None),
+            ("br;q=0, gzip;q=0, *", None),
+            ("br, *;q=0", Some("br")),
+            ("gzip;q=0.5, identity;q=0", Some("gzip")),
+            ("gzip;q=0, *;q=0.5", Some("br")),
         ] {
             let response = respond("text/css", 4096, accept).await;
+            assert_eq!(response.status(), StatusCode::OK, "{accept}");
             let got = encoding(&response).map(|value| value.to_str().unwrap());
             assert_eq!(got, want, "{accept}");
             assert_eq!(

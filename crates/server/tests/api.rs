@@ -121,6 +121,27 @@ async fn created_items_are_listed_in_order() -> Result<()> {
     db.close().await
 }
 
+/// The response is encoded after the handler has run, so an encoding the
+/// server cannot offer must not turn a stored item into an error.
+#[tokio::test]
+async fn a_write_succeeds_when_the_client_refuses_every_encoding() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = app(&db);
+    for (refusal, name) in [("*;q=0", "one"), ("identity;q=0", "two")] {
+        let request = Request::post("/api/items")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT_ENCODING, refusal)
+            .body(Body::from(format!(r#"{{"name":"{name}"}}"#)))?;
+        let (status, body) = send(&app, request).await?;
+        assert_eq!(status, StatusCode::CREATED, "{refusal}");
+        let created: Item = serde_json::from_slice(&body)?;
+        assert_eq!(created.name.as_str(), name);
+    }
+    let (_, body) = get(&app, "/api/items").await?;
+    assert_eq!(serde_json::from_slice::<Vec<Item>>(&body)?.len(), 2);
+    db.close().await
+}
+
 #[tokio::test]
 async fn invalid_item_bodies_are_400() -> Result<()> {
     let db = TestDb::new().await?;
