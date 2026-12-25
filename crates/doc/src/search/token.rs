@@ -185,16 +185,16 @@ fn word_token(text: &str, range: Range<usize>) -> Option<Token> {
     })
 }
 
-/// The words of a `camelCase` name, or nothing if `raw` is not one. Single letters are left out.
-fn name_parts(raw: &str) -> Vec<String> {
+/// The words of a `camelCase` name, or nothing if `name` is not one. Single letters are left out.
+fn name_parts(name: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut start = 0;
     let mut before = None;
-    let mut chars = raw.char_indices().peekable();
+    let mut chars = name.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         let next = chars.peek().map(|(_, next)| *next);
         if before.is_some_and(|before| starts_part(before, c, next)) {
-            parts.push(&raw[start..at]);
+            parts.push(&name[start..at]);
             start = at;
         }
         before = Some(c);
@@ -202,7 +202,7 @@ fn name_parts(raw: &str) -> Vec<String> {
     if parts.is_empty() {
         return Vec::new();
     }
-    parts.push(&raw[start..]);
+    parts.push(&name[start..]);
     let mut parts: Vec<String> = parts.into_iter().map(fold_capped).collect();
     parts.retain(|part| part.chars().nth(1).is_some());
     parts
