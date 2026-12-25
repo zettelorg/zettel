@@ -9,7 +9,7 @@ import { defineConfig } from "vitest/config";
  *
  * In dev, `/api` is proxied to the Rust server (`mise run dev:server`).
  */
-const apiTarget = process.env.ZETTEL_API_URL ?? "http://127.0.0.1:8080";
+const apiTarget = process.env["ZETTEL_API_URL"] ?? "http://127.0.0.1:8080";
 
 export default defineConfig({
   base: "/",
@@ -25,9 +25,28 @@ export default defineConfig({
     sourcemap: false,
   },
   test: {
-    environment: "jsdom",
-    setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.{test,spec}.{ts,tsx}"],
-    css: false,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "ui",
+          environment: "jsdom",
+          setupFiles: ["./src/test/setup.ts"],
+          include: ["src/**/*.{test,spec}.{ts,tsx}"],
+          css: false,
+        },
+      },
+      {
+        // Tests of the lint and compiler configuration, and of files outside web/.
+        extends: true,
+        test: {
+          name: "tooling",
+          environment: "node",
+          include: ["tooling/**/*.test.ts"],
+          // Each case type-checks a module; the first one also loads the project.
+          testTimeout: 30_000,
+        },
+      },
+    ],
   },
 });
