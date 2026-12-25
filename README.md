@@ -92,7 +92,6 @@ If a container is ever left behind (the owner process was SIGKILLed, or the mach
 
 ## Repository setup
 
-- [ ] Check `license` (MIT by default) in the root `Cargo.toml` and add a matching `LICENSE` file.
 - [ ] Review `deny.toml`: the allowed licenses, and any advisory ignores.
 - [ ] `cliff.toml`: set the tag pattern, and add your repository URL if you want commit links.
 - [ ] `.renovaterc.json5`: decide the automerge policy and the labels (`type/*` must exist on your
@@ -114,3 +113,7 @@ web/                 zettel-web           React + Vite UI
 api/openapi.json                          generated, committed
 .mise/config.toml                         tool pins and all tasks
 ```
+
+## License
+
+[MIT](LICENSE).
