@@ -21,8 +21,8 @@ A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. T
   local runs and CI run the same commands.
 - **Quality gates**: clippy with strict workspace lints, cargo-deny, nextest, eslint, tsc, vitest,
   oxfmt, actionlint, zizmor, shellcheck, the Renovate config validator, and forward-only
-  [ratchets](docs/ratchets.md) for file length, cognitive complexity, lint suppressions and
-  toolchain pin agreement.
+  [ratchets](docs/ratchets.md) for file length, cognitive complexity, lint suppressions,
+  toolchain pin agreement and SQL built at run time.
 - **Automation**: [Renovate](.renovaterc.json5) waits 3 days before adopting any release, groups
   toolchain bumps, and automerges only after CI is green. [git-cliff](cliff.toml) builds the
   changelog. [lefthook](.lefthook.toml) formats on pre-commit. CI runs on GitHub Actions and on

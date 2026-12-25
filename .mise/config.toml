@@ -234,6 +234,10 @@ run = "cargo xtask ratchet suppressions"
 description = "Ratchet: rust/node/pnpm pins and the 3-day supply-chain soak agree across files (CI gate)"
 run = "cargo xtask ratchet pins"
 
+[tasks."ratchet:sql"]
+description = "Ratchet: runtime strings become SQL (sqlx's AssertSqlSafe) in named files only (CI gate)"
+run = "cargo xtask ratchet sql"
+
 [tasks."ratchet:test"]
 description = "Unit tests for the ratchets themselves (CI gate)"
 # Pinned-binary invocation for the same ~/.cargo/bin shadowing reason as check:deny.
@@ -241,7 +245,13 @@ run = "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run
 
 [tasks.ratchet]
 description = "Run every ratchet"
-depends = ["ratchet:lines", "ratchet:complexity", "ratchet:suppressions", "ratchet:pins"]
+depends = [
+  "ratchet:lines",
+  "ratchet:complexity",
+  "ratchet:suppressions",
+  "ratchet:pins",
+  "ratchet:sql",
+]
 
 # ── Codegen ───────────────────────────────────────────────────────────────────────────────────
 
@@ -316,6 +326,7 @@ depends = [
   "ratchet:suppressions",
   "ratchet:complexity",
   "ratchet:pins",
+  "ratchet:sql",
   "ci:parity",
   "check:lock",
   "check:deny",

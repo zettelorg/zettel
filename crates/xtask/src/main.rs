@@ -48,6 +48,8 @@ enum Ratchet {
     Suppressions,
     /// Toolchain and supply-chain pins must agree across every file that repeats them.
     Pins,
+    /// Runtime strings may become SQL in named files only.
+    Sql,
 }
 
 fn run_gate(command: &Command, root: &Path) -> Result<Report> {
@@ -56,6 +58,7 @@ fn run_gate(command: &Command, root: &Path) -> Result<Report> {
         Command::Ratchet(Ratchet::Complexity) => ratchet::complexity::run(root),
         Command::Ratchet(Ratchet::Suppressions) => ratchet::suppressions::run(root),
         Command::Ratchet(Ratchet::Pins) => ratchet::pins::run(root),
+        Command::Ratchet(Ratchet::Sql) => ratchet::sql::run(root),
         Command::CiParity => ci_parity::run(root),
     }
 }

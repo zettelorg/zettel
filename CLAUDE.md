@@ -36,7 +36,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                        |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift |
 | `test`, `test:rust`, `test:ui`                                          | nextest / vitest                               |
-| `ratchet`, `ratchet:{lines,complexity,suppressions,pins,test}`          | forward-only gates (docs/ratchets.md)          |
+| `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
 | `changelog`                                                             | git-cliff -> CHANGELOG.md                      |
@@ -49,7 +49,10 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - SQL goes in `crates/db`, with a test in `crates/db/tests`. A test elsewhere gets its handle with
   `Db::from_pool(db.pool().clone())`.
 - Use sqlx's runtime API (`sqlx::query`, `query_as`, `query_scalar`), never the `query!` macros:
-  no build may need a database or a `.sqlx` cache. A new migration is a new file in
+  no build may need a database or a `.sqlx` cache. SQL is a string literal and every value is
+  bound: `ratchet:sql` allows `AssertSqlSafe` in listed files only, and clippy bans
+  `sqlx::QueryBuilder`. Only `zettel-db` and `zettel-test-support` may depend on `sqlx`
+  (`check:deny`). A new migration is a new file in
   `migrations/`; never edit one that has shipped.
 - `test:rust` needs Docker (or `ZETTEL_TEST_DATABASE_URL` pointing at a Postgres you provide). A
   nextest setup script starts one container per run, migrates the `zettel_template` database, and
@@ -74,6 +77,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - **Strong types.** Model states with enums and newtypes, not strings and bools. The workspace
   lints deny `unwrap`/`expect` outside tests, wildcard enum arms, `todo!`, `dbg!` and `print*!`
   (write to `std::io::stdout()` explicitly). Do not add `#[allow]` to silence a lint. Fix the code.
+- **No detached tasks, no unbounded channels.** Spawn into a `JoinSet` or a `TaskTracker` that
+  shutdown waits for, and give every channel a capacity. `clippy.toml` bans the rest.
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
   output. Never hand-edit `api/openapi.json` or `web/src/api/generated/**`; `check:gen` fails on
   any drift.

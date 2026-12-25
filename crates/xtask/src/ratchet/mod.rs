@@ -10,6 +10,7 @@ pub(crate) mod frozen;
 pub(crate) mod lines;
 pub(crate) mod pins;
 pub(crate) mod seams;
+pub(crate) mod sql;
 pub(crate) mod suppressions;
 
 /// Generated artifacts: emitted by `cargo run -p zettel-server --bin gen`, not written by hand, so
