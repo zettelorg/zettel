@@ -113,6 +113,9 @@ time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
 # --- secrets ---
 sha2 = "0.11.3"
 hex = "0.4.3"
+getrandom = "0.4.4"
+# argon2id with the crate's default parameters.
+password-auth = "2.0.0"
 subtle = "2.6.1"
 
 # --- tests (dev-dependencies only) ---

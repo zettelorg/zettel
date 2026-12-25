@@ -3,9 +3,11 @@
 mod client_ip;
 mod extract;
 mod headers;
+mod rate_limit;
 
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::Body;
+pub(crate) use rate_limit::Limits;
 
 use axum::Router;
 use axum::middleware::{from_fn, map_request};

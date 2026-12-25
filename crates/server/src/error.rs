@@ -6,8 +6,10 @@
 //! a constructor here, or add `impl From<SourceError> for ApiError` next to the
 //! error's source so handlers can use `?`.
 
+use std::time::Duration;
+
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{ToResponse, ToSchema as _};
@@ -18,6 +20,8 @@ use zettel_api::{ApiErrorBody, ApiErrorCode};
 pub struct ApiError {
     code: ApiErrorCode,
     message: String,
+    /// Seconds, for the `Retry-After` header.
+    retry_after: Option<u64>,
 }
 
 impl ApiError {
@@ -26,6 +30,20 @@ impl ApiError {
         Self {
             code,
             message: message.into(),
+            retry_after: None,
+        }
+    }
+
+    /// 429: too many attempts. `Retry-After` is `wait` in whole seconds,
+    /// rounded up, and at least one.
+    pub fn rate_limited(wait: Duration) -> Self {
+        let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+        Self {
+            retry_after: Some(seconds.max(1)),
+            ..Self::new(
+                ApiErrorCode::RateLimited,
+                "too many attempts, try again later",
+            )
         }
     }
 
@@ -101,6 +119,9 @@ impl IntoResponse for ApiError {
             code: self.code,
             message: self.message,
         };
-        (status, Json(body)).into_response()
+        let retry_after = self
+            .retry_after
+            .map(|seconds| [(header::RETRY_AFTER, HeaderValue::from(seconds))]);
+        (status, retry_after, Json(body)).into_response()
     }
 }

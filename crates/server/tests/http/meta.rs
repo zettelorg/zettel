@@ -26,6 +26,17 @@ async fn health_reports_degraded_without_a_database() -> Result<()> {
 }
 
 #[tokio::test]
+async fn ready_is_503_until_the_database_answers() -> Result<()> {
+    let db = TestDb::new().await?;
+    let ready = App::new(&db).get("/api/ready").await?;
+    assert_eq!(ready.status, StatusCode::OK);
+    assert_eq!(&ready.body[..], br#"{"status":"ok"}"#);
+    let waiting = App::without_database()?.get("/api/ready").await?;
+    assert_eq!(waiting.refused_as()?, (503, ApiErrorCode::Unavailable));
+    db.close().await
+}
+
+#[tokio::test]
 async fn info_reports_name_and_version() -> Result<()> {
     let db = TestDb::new().await?;
     let info: Info = App::new(&db).get("/api/info").await?.json()?;

@@ -4,12 +4,15 @@
 //! conversion to [`ApiError`] below), so the wire format can change in one
 //! place without touching any handler.
 
+use std::time::Duration;
+
 use axum::extract::rejection::JsonRejection;
 use axum::response::{IntoResponse, Response};
 use zettel_api::ApiErrorCode;
 use zettel_db::{DbError, Refusal};
 
 use crate::ApiError;
+use crate::auth::HashError;
 
 /// Why a request failed.
 #[derive(Debug, thiserror::Error)]
@@ -22,6 +25,12 @@ pub(crate) enum AppError {
     /// conversion to [`ApiError`].
     #[error(transparent)]
     Database(#[from] DbError),
+    /// The caller, or everyone together, tries too often. Always 429.
+    #[error("too many attempts")]
+    RateLimited {
+        /// How long to wait before the next attempt can succeed.
+        wait: Duration,
+    },
     /// A failure that only a bug or a broken machine can cause.
     #[error("request failed")]
     Internal(#[source] anyhow::Error),
@@ -36,6 +45,24 @@ impl AppError {
     /// A refusal with fixed text.
     pub(crate) fn refused(code: ApiErrorCode, message: &'static str) -> Self {
         Self::Database(Refusal::new(code, message).into())
+    }
+}
+
+impl From<HashError> for AppError {
+    fn from(error: HashError) -> Self {
+        match error {
+            // The queue is empty again in about this time.
+            HashError::Busy => Self::RateLimited {
+                wait: Duration::from_secs(2),
+            },
+            HashError::Failed(cause) => Self::Internal(cause),
+        }
+    }
+}
+
+impl From<getrandom::Error> for AppError {
+    fn from(error: getrandom::Error) -> Self {
+        Self::Internal(error.into())
     }
 }
 
@@ -55,6 +82,7 @@ impl From<AppError> for ApiError {
     fn from(error: AppError) -> Self {
         match error {
             AppError::BadRequest(message) => Self::bad_request(message),
+            AppError::RateLimited { wait } => Self::rate_limited(wait),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
                 Self::new(ApiErrorCode::Unavailable, "database unavailable")

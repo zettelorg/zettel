@@ -1,5 +1,9 @@
 //! The codes, their statuses and their names on the wire.
 
+use std::time::Duration;
+
+use axum::http::header;
+use axum::response::IntoResponse as _;
 use zettel_api::ApiErrorCode;
 use zettel_server::ApiError;
 
@@ -43,4 +47,17 @@ fn every_error_code_round_trips_through_its_status() {
     assert_eq!(ApiError::bad_request("x").code(), ApiErrorCode::BadRequest);
     assert_eq!(ApiError::not_found("x").code(), ApiErrorCode::NotFound);
     assert_eq!(ApiError::internal().code(), ApiErrorCode::Internal);
+}
+
+#[test]
+fn a_rate_limit_says_how_long_to_wait() {
+    for (wait, seconds) in [(0, "1"), (1, "1"), (1000, "1"), (1001, "2"), (90_000, "90")] {
+        let limited = ApiError::rate_limited(Duration::from_millis(wait));
+        assert_eq!(limited.code(), ApiErrorCode::RateLimited);
+        let response = limited.into_response();
+        let sent = response.headers().get(header::RETRY_AFTER);
+        assert_eq!(sent.map(|value| value.as_bytes()), Some(seconds.as_bytes()));
+    }
+    let other = ApiError::internal().into_response();
+    assert!(!other.headers().contains_key(header::RETRY_AFTER));
 }

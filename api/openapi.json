@@ -1424,6 +1424,32 @@
         "x-token": "none"
       }
     },
+    "/api/ready": {
+      "get": {
+        "description": "503 while the database does not answer, so that a proxy sends requests\nelsewhere, or holds them back, until it does.",
+        "operationId": "ready",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "The server and its database answer"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Readiness probe: whether requests can be served now.",
+        "tags": [
+          "meta"
+        ],
+        "x-audience": "public"
+      }
+    },
     "/api/session": {
       "get": {
         "description": "Being signed out is an answer here, not a failure. An API token does not\ncount as being signed in.",

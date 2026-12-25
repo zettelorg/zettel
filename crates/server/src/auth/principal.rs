@@ -4,23 +4,22 @@ use axum::extract::FromRequestParts;
 use axum::http::{HeaderMap, header, request::Parts};
 use zettel_db::{SecretHash, SessionPrincipal};
 
-use super::cookie::session_secret;
+use super::SessionCookie;
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::http::client_info;
 
 /// The session cookie, unless the request has an `Authorization` header. The cross-site rule lets
 /// such a request pass, so if its cookie counted too, any junk header would switch that rule off.
-fn session_cookie(headers: &HeaderMap, https: bool) -> Option<SecretHash> {
+fn session_cookie(headers: &HeaderMap, cookie: SessionCookie) -> Option<SecretHash> {
     if headers.contains_key(header::AUTHORIZATION) {
         return None;
     }
-    session_secret(headers, https).map(SecretHash::of)
+    cookie.read(headers).map(SecretHash::of)
 }
 
 async fn session(parts: &Parts, state: &AppState) -> Result<Option<SessionPrincipal>, AppError> {
-    let https = state.config().public_url.is_https();
-    match session_cookie(&parts.headers, https) {
+    match session_cookie(&parts.headers, state.session_cookie()) {
         Some(secret) => {
             let client = client_info(parts, &state.config().trusted_proxies);
             Ok(state.db().principal_by_session(&secret, client).await?)

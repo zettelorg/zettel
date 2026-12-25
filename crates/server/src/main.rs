@@ -32,13 +32,18 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("binding {addr}"))?;
     tracing::info!(%addr, "listening");
 
-    let app = zettel_server::router(AppState::new(db.clone(), config));
+    let state = AppState::new(db.clone(), config);
+    let stopping = state.shutdown().clone();
+    let app = zettel_server::router(state);
     axum::serve(
         listener,
         // The address of whoever connects, for sessions and limits.
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        stopping.cancel();
+    })
     .await
     .context("server error")?;
     db.close().await;
