@@ -47,7 +47,7 @@ fn governed_cases() {
         ("web/eslint.config.js", Some(Lang::Script)),
         ("web/src/api/generated/Item.ts", None),
         ("web/src/index.css", None),
-        ("scripts/tool.ts", None),
+        ("scripts/tool.ts", Some(Lang::Script)),
     ];
     for (path, want) in cases {
         assert_eq!(governed(path), *want, "{path}");
@@ -137,6 +137,21 @@ fn a_file_with_a_syntax_error_fails_the_gate() {
         assert_eq!(report.problem_count(), 1, "{text}");
         assert!(text.contains(bad), "{text}");
     }
+}
+
+#[test]
+fn a_script_that_leaves_the_rules_for_web_is_reported() {
+    let mut found = Found::default();
+    found.add(Lang::Script, "web/src/a.jsx".into(), "export {};");
+    found.add(
+        Lang::Script,
+        "web/src/b.ts".into(),
+        "import '../../shared/c';",
+    );
+    assert_eq!(found.script_escapes.len(), 2, "{:?}", found.script_escapes);
+    let mut report = Report::new("ratchet complexity", "");
+    report.push(script_seams::section(found.script_escapes));
+    assert!(!report.ok());
 }
 
 /// Losing all of one language fails even while the other is scanned in full.

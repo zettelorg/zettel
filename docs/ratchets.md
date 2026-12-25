@@ -79,9 +79,8 @@ Rust file is still found. Raise the floors as the repo grows.
 
 ## `ratchet:complexity`
 
-- **Measures:** cognitive complexity (SonarSource's definition) of every function in every
-  `crates/*/src/**/*.rs`, and in every hand-written script under `web/` (tests and configuration
-  included). Files are discovered from the git listing, not from a hand-kept list, because a
+- **Measures:** cognitive complexity (SonarSource's definition) in every `crates/*/src/**/*.rs`, and
+  in every hand-written script in the repository, wherever it is (tests and configuration included). Files are discovered from the git listing, not from a hand-kept list, because a
   hand-kept list goes out of date and quietly skips new crates. It uses the
   [`arborist-metrics`](https://crates.io/crates/arborist-metrics) crate, which parses with
   tree-sitter. This gate therefore builds only xtask, never the workspace, so it runs in the
@@ -97,12 +96,18 @@ Rust file is still found. Raise the floors as the repo grows.
   because the helper's score still counts toward the same file. To bring a file under the cap,
   move code into a sibling module. To bring a function under its cap, extracting a helper does
   work.
-- **What a function is in TypeScript.** Each outermost function: a declaration, an arrow or function
-  expression, or a method. It is named after itself, its variable, its property, or the call it is
-  passed to (`it("adds a row")`). Everything inside it counts toward it, one nesting level deeper:
-  hook callbacks, event handlers, `.map` callbacks. So a component pays for its handlers until they
-  move into a custom hook or to module level. Two things are measured apart: the tests in a
-  `describe` callback, each alone, and code outside every function, as `<module>`.
+- **What a function is.** Each outermost function. In Rust that is a `fn`, or a closure outside
+  every `fn` (`LazyLock::new(|| …)` in a `static`, under the static's name). In TypeScript it is a
+  declaration, an arrow or function expression, or a method, named after itself, its variable, its
+  property, or the call it is passed to (`it("adds a row")`). Everything inside it counts toward it,
+  one nesting level deeper: a nested `fn`, closures, hook callbacks, event handlers, `.map`
+  callbacks. So a component pays for its handlers until they move into a custom hook or to module
+  level.
+- **Measured apart:** code outside every function, as `<module>`, and in `*.test.*` and `*.spec.*`
+  files each test in a `describe` callback.
+- **Not measured: what a macro is given.** The body of `tokio::select!` or of a `macro_rules!` is
+  only tokens to the parser, so branches in it score 0. Keep such bodies to calls, and put the
+  branching in functions.
 - **Conditionals in JSX** count. `a && <X />` costs 1. A ternary costs 1 plus its nesting level, so
   one nested in another, or inside a `.map` callback, costs more.
 - **`else if` costs more than in SonarSource's definition**, in both languages: arborist charges the
@@ -110,11 +115,16 @@ Rust file is still found. Raise the floors as the repo grows.
 - **A file that does not parse fails.** tree-sitter recovers from errors and arborist does not
   report them, so a broken file would score near 0. The gate parses first and refuses any error, in
   both languages. The TypeScript grammar does not know two valid forms: `export type * from "…"`
-  (name the types instead) and `in`/`out` variance annotations.
+  (name the types instead) and `in`/`out` variance annotations. The Rust grammar does not know one:
+  a borrow of a variable called `raw`, as in `f(&raw)` (use another name).
 - **Exception lists:** `function.exceptions` (key `"path/to/file.rs::fn_name"`, with a `#N`
   suffix when one file has several functions of the same name) and `file.exceptions` (key: path),
   one pair in `RUST` and one in `SCRIPT`, in `crates/xtask/src/ratchet/complexity.rs`. Tolerance is
   +0.
+- **No scripts outside the rules for `web/`.** The same scan fails on an import in `web/` that
+  resolves outside `web/` (`import`, `export … from`, `import()`, `require`, `import.meta.glob`,
+  `vi.importActual`, a `<reference path>`), on a file under `web/src/` that is not `.ts` or `.tsx`,
+  and on a second `eslint.config.*`, which eslint would prefer for the files near it.
 - **No code from outside `src/`.** The same scan fails on an `include!` of code, and on a
   `#[path]` module that resolves outside its crate's `src/`: either compiles code these caps never
   measure. A `#[path]` to a sibling inside `src/` (a `*_tests.rs` file) is fine, and so are
@@ -125,7 +135,11 @@ Rust file is still found. Raise the floors as the repo grows.
 - **Measures:** the number of lint escape hatches in each file. In Rust that is `#[allow(`,
   `#![allow(`, `#[expect(` and `#![expect(`, plus each `allow(` or `expect(` inside a
   `cfg_attr(…)` (a suppression applied under a condition), however many lines it spans. In TS/JS it is `eslint-disable` (in any form),
-  `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck`. Generated code is skipped.
+  `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck`, plus a comment that sets a
+  rule (`eslint` followed by a rule name and a colon). Generated code is skipped.
+- **eslint ignores its comments anyway.** `noInlineConfig` is on, so no comment in a script turns a
+  rule off, and one that tries is a warning, which fails `lint:ui`. An exception belongs in
+  `web/eslint.config.js`.
 - **Cap:** zero per file.
 - **Exception list:** `BASELINE` in `crates/xtask/src/ratchet/suppressions.rs`, which records each
   file's exact count.
@@ -179,9 +193,13 @@ Only what fails a gate is listed. The gate is in brackets.
   (`ratchet:suppressions`).
 - Functions stay at or under 15 and files at or under 150 cognitive complexity, and files at or under
   600 lines (`ratchet:complexity`, `ratchet:lines`).
-- Every type in the OpenAPI document has a ts-rs export and the reverse; an exported `*Id` type is
-  branded, an `id` or `*_id` field is not a plain string, and `bigint` and `any` never appear
-  (`test:rust`, in `crates/server/tests/wire_types.rs`).
+- Every type in the OpenAPI document has a ts-rs export and the reverse, and `bigint` and `any` never
+  appear in one (`test:rust`, in `crates/server/tests/wire_types.rs`).
+- Anything on the wire that is named like an id (`id`, `ids`, `*_id`, `*_ids`, `*Id`, `*Ids`) or has
+  `format: uuid` is a `wire_id!` type, and an alias of a plain type is a `wire_name!` type
+  (`test:rust`, same file).
+- The documented length and `pattern` of a `wire_name!` type accept what the server accepts
+  (`test:rust`, for every character there is).
 
 **TypeScript**
 
@@ -189,14 +207,23 @@ Only what fails a gate is listed. The gate is in brackets.
   signatures, erasable syntax only (no `enum`, `namespace` or parameter properties), and no unused or
   unreachable code (`check:types`; the options are in `web/tsconfig.base.json`).
 - No type assertion but `as const`, no `!`, no `any`, explicit or implied. `src/api/boundary.ts`
-  is the one module that may assert (`lint:ui`).
+  is the one module that may assert, and type predicates are allowed only in `src/api/`
+  (`lint:ui`).
 - A `switch` over a union has a case for each member and no `default` (`lint:ui`).
 - No promise is left unhandled or passed where `void` is expected (`lint:ui`).
 - Hooks follow the rules of hooks, and JSX passes the strict accessibility rules (`lint:ui`).
-- The network is reached only from `src/api/` (`lint:ui`). `getJson` accepts only the paths in
-  `src/api/routes.ts` (`check:types`), and each of those has the type the OpenAPI document gives it
-  (`test:ui`).
+- Outside `src/api/client.ts`, UI code does not name `fetch`, `XMLHttpRequest`, `WebSocket`,
+  `EventSource`, `WebTransport` or `sendBeacon`, as a global or as a property of any object, and no UI
+  code imports one of the HTTP client packages listed in `web/eslint.config.js` (`lint:ui`). This
+  stops the usual ways, not every way: a package that is not on the list, a computed property name or
+  a URL in markup gets through.
+- `getJson` accepts only the paths in `src/api/routes.ts` (`check:types`), and each of those has the
+  type the OpenAPI document gives it (`test:ui`).
 - API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
+- A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
+  (`lint:ui`).
+- Scripts under `web/` import nothing from outside it, and `web/src/` holds only `.ts` and `.tsx`
+  (`ratchet:complexity`).
 - Functions stay at or under 15 and files at or under 100 cognitive complexity, and files at or under
   400 lines (`ratchet:complexity`, `ratchet:lines`).
 

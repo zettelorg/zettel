@@ -1,0 +1,21 @@
+import { readFileSync } from "node:fs";
+
+import { expect, it } from "vitest";
+
+const openapi = readFileSync(new URL("../../api/openapi.json", import.meta.url), "utf8");
+
+/** Each `pattern` in the document, read as a JSON Schema validator does: as a Unicode RegExp. */
+const patterns = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)].map(([, quoted]) => {
+  const pattern: unknown = JSON.parse(quoted ?? "");
+  return new RegExp(String(pattern), "u");
+});
+
+it("documents names with patterns that JavaScript reads as the server means them", () => {
+  expect(patterns.length).toBeGreaterThan(0);
+  for (const pattern of patterns) {
+    for (const good of ["a", " a b ", "\u{1f469}\u200d\u{1f4bb}"]) expect(good).toMatch(pattern);
+    for (const bad of ["", " ", "\u200b", "a\0", "a\u202eb", "a\u2028b"]) {
+      expect(bad).not.toMatch(pattern);
+    }
+  }
+});

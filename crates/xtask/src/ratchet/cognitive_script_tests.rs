@@ -1,7 +1,11 @@
 use super::*;
 
-fn tsx(source: &str) -> Vec<(String, u64)> {
-    scores("a.tsx", source).unwrap_or_else(|e| panic!("{e:#}\n{source}"))
+fn measure(path: &str, source: &str) -> Result<Scores> {
+    Ok(scores(path, source, &parse_script(path, source)?))
+}
+
+fn tsx(source: &str) -> Scores {
+    measure("a.tsx", source).unwrap_or_else(|e| panic!("{e:#}\n{source}"))
 }
 
 fn pairs(scores: &[(String, u64)]) -> Vec<(&str, u64)> {
@@ -94,17 +98,41 @@ fn describe_groups_and_its_tests_are_measured_alone() {
           for (const n of [1, 2]) { it(`adds ${n}`, () => { if (n) { go(); } }); }
           it("removes", async () => { if (a) { go(); } });
           describe("nested", () => { it("sorts", () => {}); });
+          describe.each([1])("each %i", () => { it("runs", () => {}); });
         });"#;
     assert_eq!(
-        pairs(&tsx(source)),
+        pairs(&measure("src/rows.test.tsx", source).unwrap()),
         [
             // The loop, plus the level it adds to the test inside it.
             (r#"describe("rows")"#, 2),
             ("it(`adds ${n}`)", 1),
             (r#"it("removes")"#, 1),
             (r#"it("sorts")"#, 0),
+            (r#"it("runs")"#, 0),
         ]
     );
+}
+
+/// Production code gets no such split: not for its own `describe`, and in no file for a name that
+/// only starts like it.
+#[test]
+fn nothing_else_splits_into_its_inner_functions() {
+    let body =
+        "() => { const a = () => { if (x) { go(); } }; const b = () => { if (x) { go(); } }; }";
+    for (path, source) in [
+        ("src/a.ts", format!("describe({body});")),
+        ("src/test.ts", format!("describe({body});")),
+        ("src/a.test.ts", format!("describeRow({body});")),
+        (
+            "src/a.test.ts",
+            format!("export const describeRow = memo({body});"),
+        ),
+        ("src/a.test.ts", format!("rows.describe({body});")),
+    ] {
+        let found = measure(path, &source).unwrap();
+        assert_eq!(found.len(), 1, "{path}: {source}: {found:?}");
+        assert_eq!(found[0].1, 4, "{path}: {source}: {found:?}");
+    }
 }
 
 #[test]
@@ -125,10 +153,10 @@ fn modern_syntax_parses() {
               type I<T> = T extends [infer U extends string, ...rest: number[]] ? `a${U}` : never;\n\
               const files = import.meta.glob('./*.ts');\nusing u = b();\nexport default m;";
     for path in ["a.ts", "a.mts", "a.tsx"] {
-        scores(path, ts).unwrap_or_else(|e| panic!("{path}: {e}"));
+        measure(path, ts).unwrap_or_else(|e| panic!("{path}: {e}"));
     }
     // A cast that only the plain grammar accepts.
-    assert!(scores("a.ts", "const x = <number>y;").is_ok());
+    assert!(measure("a.ts", "const x = <number>y;").is_ok());
 }
 
 /// Valid TypeScript this grammar cannot parse, named in docs/ratchets.md. When a grammar upgrade
@@ -136,7 +164,7 @@ fn modern_syntax_parses() {
 #[test]
 fn known_grammar_gaps() {
     for source in ["export type * from './b';", "type T<in out A> = A;"] {
-        assert!(scores("a.ts", source).is_err(), "{source}");
+        assert!(measure("a.ts", source).is_err(), "{source}");
     }
 }
 
@@ -150,7 +178,7 @@ fn a_syntax_error_is_refused_not_scored() {
         ),
         ("a.js", "const ok = 1;\nconst f = () => { if (a { g(); } };"),
     ] {
-        let err = scores(path, source).unwrap_err().to_string();
+        let err = measure(path, source).unwrap_err().to_string();
         assert!(err.contains("syntax error at line 2"), "{path}: {err}");
     }
 }

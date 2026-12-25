@@ -6,12 +6,14 @@
 //! inherit them (`[lints] workspace = true`).
 
 mod cognitive;
+mod cognitive_rust;
 mod cognitive_script;
 pub(crate) mod complexity;
 pub(crate) mod frozen;
 mod lang;
 pub(crate) mod lines;
 pub(crate) mod pins;
+mod script_seams;
 pub(crate) mod seams;
 pub(crate) mod suppressions;
 

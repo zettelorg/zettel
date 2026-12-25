@@ -4,15 +4,18 @@
 //! this makes ts-rs the single source of every TypeScript type the UI sees on
 //! the wire.
 //!
-//! It also reads the exported text and refuses what would weaken those types:
-//! ids that are plain strings, `bigint` (which `JSON.parse` never produces) and
-//! `any`.
+//! It also reads both and refuses what would weaken those types: an id that is
+//! not one of the branded `wire_id!` types, an alias of a plain type that no
+//! `wire_name!` declares, `bigint` (which `JSON.parse` never produces) and `any`.
+//! A name decides what an id is: `id`, `ids`, and anything ending in `_id`,
+//! `_ids`, `Id` or `Ids`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
+use serde_json::Value;
 use utoipa::OpenApi as _;
 
 /// What `zettel_api::export_typescript` writes, as type name (from the
@@ -64,21 +67,57 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Fields named `id` or `*_id` whose type is a plain `string`.
-fn plain_string_ids(code: &str) -> Vec<&str> {
-    code.match_indices(": string")
-        .filter_map(|(at, _)| {
-            code.get(..at)?
-                .trim_end_matches('?')
-                .rsplit(|c| !is_word(c))
-                .next()
-        })
-        .filter(|field| *field == "id" || field.ends_with("_id"))
+fn is_id_name(name: &str) -> bool {
+    matches!(name, "id" | "ids")
+        || ["_id", "_ids", "Id", "Ids"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
+}
+
+/// The declaration ts-rs writes for a `wire_id!` type.
+fn branded(name: &str) -> String {
+    format!("export type {name} = {{ \"__brand\": \"{name}\" }} & string;")
+}
+
+/// Exported types that are branded with their own name.
+fn branded_names(files: &BTreeMap<String, String>) -> BTreeSet<String> {
+    files
+        .iter()
+        .filter(|(name, source)| without_comments(source).contains(&branded(name)))
+        .map(|(name, _)| name.clone())
         .collect()
 }
 
-/// Everything wrong with one exported file.
-fn weak_types(name: &str, source: &str) -> Vec<String> {
+/// `(name, type)` of every field in `code`, the type cut at the comma that ends it.
+fn fields(code: &str) -> Vec<(&str, &str)> {
+    code.match_indices(": ")
+        .filter_map(|(at, _)| {
+            let before = code.get(..at)?.trim_end_matches(['?', '"']);
+            let name = before.rsplit(|c| !is_word(c)).next()?;
+            let after = code.get(at + 2..)?;
+            let mut depth = 0_u32;
+            let end = after.find(|c| {
+                match c {
+                    '{' | '<' | '[' | '(' => depth += 1,
+                    '}' | '>' | ']' | ')' if depth > 0 => depth -= 1,
+                    ',' | ';' | '}' if depth == 0 => return true,
+                    _ => {}
+                }
+                false
+            });
+            Some((name, after.get(..end.unwrap_or(after.len()))?))
+        })
+        .collect()
+}
+
+/// Everything wrong with one exported file. `ids` are the branded types,
+/// `names` the ones `wire_name!` declares.
+fn weak_types(
+    name: &str,
+    source: &str,
+    ids: &BTreeSet<String>,
+    names: &BTreeSet<String>,
+) -> Vec<String> {
     let code = without_comments(source);
     let mut problems = Vec::new();
     // Quotes stay attached, so the string literal `"any"` is not the type `any`.
@@ -91,19 +130,100 @@ fn weak_types(name: &str, source: &str) -> Vec<String> {
     if words.contains("any") {
         problems.push(format!("{name}: `any` (give the field a real type)"));
     }
-    let branded = format!("export type {name} = {{ \"__brand\": \"{name}\" }} & string;");
-    if name.ends_with("Id") && !code.contains(&branded) {
+    if is_id_name(name) && !code.contains(&branded(name)) {
         problems.push(format!(
             "{name}: an id that is not branded (declare it with `wire_id!` in crates/api)"
         ));
-    }
-    for field in plain_string_ids(&code) {
+    } else if ["string", "number"]
+        .iter()
+        .any(|plain| code.contains(&format!("export type {name} = {plain};")))
+        && !names.contains(name)
+    {
         problems.push(format!(
-            "{name}.{field}: an id typed as a plain string (use a `wire_id!` type, without a \
-             `#[ts(type)]` override)"
+            "{name}: an alias of a plain type (declare it with `wire_id!` or `wire_name!`)"
         ));
     }
+    for (field, ty) in fields(&code) {
+        let is_branded = |word: &str| matches!(word, "Array" | "null") || ids.contains(word);
+        let mut parts = ty.split(|c| !is_word(c)).filter(|word| !word.is_empty());
+        if is_id_name(field) && !parts.all(is_branded) {
+            problems.push(format!(
+                "{name}.{field}: an id typed `{ty}` (use a `wire_id!` type, without a \
+                 `#[ts(type)]` override)"
+            ));
+        }
+    }
     problems
+}
+
+/// Whether every value `schema` allows is a branded id, a list of them or null.
+fn is_id_schema(schema: &Value, ids: &BTreeSet<String>) -> bool {
+    if let Some(target) = schema["$ref"].as_str() {
+        return target
+            .strip_prefix("#/components/schemas/")
+            .is_some_and(|name| ids.contains(name));
+    }
+    let any_of = ["oneOf", "anyOf", "allOf"]
+        .iter()
+        .find_map(|key| schema[key].as_array());
+    if let Some(options) = any_of {
+        return options
+            .iter()
+            .all(|option| option["type"] == "null" || is_id_schema(option, ids));
+    }
+    let is_list = schema["type"] == "array"
+        || schema["type"]
+            .as_array()
+            .is_some_and(|types| types.iter().all(|ty| ty == "array" || ty == "null"));
+    is_list && is_id_schema(&schema["items"], ids)
+}
+
+/// Every id in an OpenAPI document that is not a reference to a branded one:
+/// properties and parameters by their name, and any other schema with
+/// `format: uuid`. `at` is the JSON path of `node`.
+fn weak_ids(node: &Value, at: &str, ids: &BTreeSet<String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    let component = at.strip_prefix("/components/schemas/");
+    if node["format"] == "uuid" && !component.is_some_and(|name| ids.contains(name)) {
+        problems.push(format!("{at}: an inline UUID (refer to a `wire_id!` type)"));
+    }
+    let named = node["properties"].as_object().into_iter().flatten();
+    let parameter = node["name"].as_str().zip(node.get("schema"));
+    for (name, schema) in named
+        .map(|(name, schema)| (name.as_str(), schema))
+        .chain(parameter)
+    {
+        if is_id_name(name) && !is_id_schema(schema, ids) {
+            problems.push(format!("{at}: `{name}` is not a `wire_id!` type"));
+        }
+    }
+    let children: Vec<(String, &Value)> = match node {
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| (key.clone(), value))
+            .collect(),
+        Value::Array(list) => list
+            .iter()
+            .enumerate()
+            .map(|(index, value)| (index.to_string(), value))
+            .collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Vec::new(),
+    };
+    for (key, value) in children {
+        problems.extend(weak_ids(value, &format!("{at}/{key}"), ids));
+    }
+    problems
+}
+
+/// Components with a `pattern`: only `wire_name!` writes one.
+fn wire_names(doc: &Value) -> BTreeSet<String> {
+    doc["components"]["schemas"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, schema)| schema["pattern"].is_string())
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 fn openapi_schema_names() -> BTreeSet<String> {
@@ -164,42 +284,69 @@ fn every_openapi_schema_has_a_typescript_export_and_vice_versa() -> Result<()> {
 #[test]
 fn exported_types_are_strong() -> Result<()> {
     let files = exported_typescript("strong")?;
+    let doc: Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let (ids, names) = (branded_names(&files), wire_names(&doc));
     assert!(
-        files.keys().any(|name| name.ends_with("Id")),
-        "no id type is exported; the check would prove nothing"
+        !ids.is_empty() && !names.is_empty(),
+        "no id or no name is exported; the check would prove nothing"
     );
-    let problems: Vec<String> = files
+    let mut problems: Vec<String> = files
         .iter()
-        .flat_map(|(name, source)| weak_types(name, source))
+        .flat_map(|(name, source)| weak_types(name, source, &ids, &names))
         .collect();
+    problems.extend(weak_ids(&doc, "", &ids));
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     Ok(())
 }
 
+fn set(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// `weak_types` in a world with the id `PageId` and the name `PageName`.
+fn weak(name: &str, source: &str) -> Vec<String> {
+    weak_types(name, source, &set(&["PageId"]), &set(&["PageName"]))
+}
+
 #[test]
 fn weak_types_are_found() {
-    let cases = [
-        ("PageId", "export type PageId = string;", "not branded"),
+    let types = [
+        ("PageId", "string", "not branded"),
+        ("PageId", "number", "not branded"),
         (
             "PageId",
-            r#"export type PageId = { "__brand": "UserId" } & string;"#,
+            r#"{ "__brand": "UserId" } & string"#,
             "not branded",
         ),
-        ("Page", "export type Page = { size: bigint, };", "`bigint`"),
-        ("Page", "export type Page = { meta: Array<any>, };", "`any`"),
-        ("Page", "export type Page = { id: string, };", "Page.id"),
+        ("PageRef", "string", "alias"),
+        ("PageNumber", "number", "alias"),
+        ("Page", "{ size: bigint, }", "`bigint`"),
+        ("Page", "{ meta: Array<any>, }", "`any`"),
+        ("Page", "{ id: string, }", "Page.id"),
+        ("Page", "{ id: number, }", "Page.id"),
+        ("Page", "{ owner_id?: string | null, }", "Page.owner_id"),
         (
             "Page",
-            "export type Page = { owner_id?: string | null, };",
-            "Page.owner_id",
+            "{ title: PageName, parentId: string, }",
+            "Page.parentId",
         ),
+        ("Page", "{ ids: Array<string>, }", "Page.ids"),
+        (
+            "Page",
+            "{ child_ids: Array<string>, n: number, }",
+            "Page.child_ids",
+        ),
+        ("Page", "{ childIds: Array<number>, }", "Page.childIds"),
+        ("Page", "{ parent_id: PageRef, }", "Page.parent_id"),
+        ("Page", "{ parent_id: PageId | string, }", "Page.parent_id"),
+        ("Page", "{ meta: { page_id: string, }, }", "Page.page_id"),
     ];
-    for (name, source, want) in cases {
-        let problems = weak_types(name, source);
-        assert_eq!(problems.len(), 1, "{source}: {problems:?}");
+    for (name, ty, want) in types {
+        let problems = weak(name, &format!("export type {name} = {ty};"));
+        assert_eq!(problems.len(), 1, "{ty}: {problems:?}");
         assert!(
             problems.iter().all(|p| p.contains(want)),
-            "{source}: {problems:?}"
+            "{ty}: {problems:?}"
         );
     }
 }
@@ -208,9 +355,51 @@ fn weak_types_are_found() {
 fn strong_types_are_not_flagged() {
     let source = "// any bigint in the header\nimport type { PageId } from \"./PageId\";\n\n\
                   /**\n * Holds any bigint, with id: string.\n */\n\
-                  export type Page = { id: PageId, title: string, kind: \"any\" | \"one\", \
-                  paid: string, };";
-    assert_eq!(weak_types("Page", source), Vec::<String>::new());
+                  export type Page = { id: PageId, parent_id: PageId | null, \
+                  child_ids: Array<PageId>, title: string, kind: \"any\" | \"one\", paid: string, };";
+    assert_eq!(weak("Page", source), Vec::<String>::new());
     let id = "export type PageId = { \"__brand\": \"PageId\" } & string;";
-    assert_eq!(weak_types("PageId", id), Vec::<String>::new());
+    assert_eq!(weak("PageId", id), Vec::<String>::new());
+    let name = "export type PageName = string;";
+    assert_eq!(weak("PageName", name), Vec::<String>::new());
+}
+
+#[test]
+fn weak_ids_are_found_in_the_openapi_document() {
+    let reference =
+        |name: &str| serde_json::json!({ "$ref": format!("#/components/schemas/{name}") });
+    let text = serde_json::json!({ "type": "string" });
+    let number = serde_json::json!({ "type": "integer", "format": "int32" });
+    let uuid = serde_json::json!({ "type": "string", "format": "uuid" });
+    let list = |items: &Value| serde_json::json!({ "type": "array", "items": items });
+    let nullable = |schema: &Value| serde_json::json!({ "oneOf": [{ "type": "null" }, schema] });
+    let page = reference("PageId");
+    let cases = [
+        ("id", page.clone(), 0),
+        ("parent_id", nullable(&page), 0),
+        ("child_ids", list(&page), 0),
+        ("title", text.clone(), 0),
+        ("id", text.clone(), 1),
+        ("parentId", number, 1),
+        ("child_ids", list(&text), 1),
+        ("parent_id", nullable(&text), 1),
+        ("parent_id", reference("PageRef"), 1),
+        ("owner", uuid.clone(), 1),
+        ("owners", list(&uuid), 1),
+    ];
+    for (name, schema, want) in cases {
+        let doc = serde_json::json!({ "components": { "schemas": {
+            "PageId": uuid,
+            "Page": { "type": "object", "properties": { name: schema } },
+        } } });
+        let found = weak_ids(&doc, "", &set(&["PageId"]));
+        assert_eq!(found.len(), want, "property {name}: {schema}: {found:?}");
+        let doc = serde_json::json!({ "paths": { "/api/pages/{id}": { "get": {
+            "parameters": [{ "name": name, "in": "path", "schema": schema }],
+        } } } });
+        let found = weak_ids(&doc, "", &set(&["PageId"]));
+        assert_eq!(found.len(), want, "parameter {name}: {schema}: {found:?}");
+    }
+    let unbranded = serde_json::json!({ "components": { "schemas": { "PageRef": uuid } } });
+    assert_eq!(weak_ids(&unbranded, "", &set(&["PageId"])).len(), 1);
 }

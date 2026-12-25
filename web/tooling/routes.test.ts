@@ -30,9 +30,12 @@ function documented(doc: unknown, path: string): string | undefined {
 
 /** Every way `routes` differs from the OpenAPI document. */
 function problems(routes: string, doc: unknown): string[] {
-  const imported = /import type \{([^}]*)\} from "\.\/types";/.exec(routes)?.[1] ?? "";
+  const imported = /import type \{([^}]*)\} from "\.\/types";/.exec(routes)?.[1];
+  const body = /interface GetRoutes \{\n([^]*?)\n\}/.exec(routes)?.[1];
+  // Without these the check would pass by finding nothing to check.
+  if (imported === undefined) return [`no import of type names from "./types"`];
+  if (body === undefined || body.trim() === "") return ["no routes in `interface GetRoutes`"];
   const names = new Set(imported.split(",").map((name) => name.trim()));
-  const body = /interface GetRoutes \{\n([^]*?)\n\}/.exec(routes)?.[1] ?? "";
   return body
     .split("\n")
     .filter((line) => line.trim() !== "")
@@ -62,6 +65,22 @@ describe("GetRoutes", () => {
     ['"/api/info": { name: string };', 'not a route: "/api/info": { name: string };'],
   ])("refuses %s", (line, problem) => {
     const routes = `import type { Health, Info, Item } from "./types";\nexport interface GetRoutes {\n  ${line}\n}\n`;
+    expect(problems(routes, doc)).toEqual([problem]);
+  });
+
+  it.each([
+    ["an empty file", "", `no import of type names from "./types"`],
+    [
+      "another declaration",
+      `import type { Info } from "./types";\nexport type GetRoutes = {\n  "/api/info": Mine;\n};\n`,
+      "no routes in `interface GetRoutes`",
+    ],
+    [
+      "an empty interface",
+      `import type { Info } from "./types";\nexport interface GetRoutes {\n\n}\n`,
+      "no routes in `interface GetRoutes`",
+    ],
+  ])("refuses %s", (_what, routes, problem) => {
     expect(problems(routes, doc)).toEqual([problem]);
   });
 });
