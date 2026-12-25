@@ -1,10 +1,10 @@
 //! The shape of the CI workflow's jobs, read line by line as `ci_parity` reads its steps: which
-//! jobs run a `mise run` step, which jobs the `ci` job (the required status check) `needs`, and
-//! every `continue-on-error` key.
+//! jobs run a `mise run` step, which jobs the `ci` job (the required status check) `needs`, which of
+//! those it checks the result of, and every `continue-on-error` key.
 //!
-//! A gate in a job the `ci` job does not need, or a step allowed to fail, runs without ever
-//! turning the required check red, so the task-set comparison alone would pass while CI no
-//! longer enforces the gate.
+//! A gate in a job the `ci` job does not need or does not check, or a step allowed to fail, runs
+//! without ever turning the required check red, so the task-set comparison alone would pass while
+//! CI no longer enforces the gate.
 
 use std::collections::BTreeSet;
 
@@ -18,6 +18,10 @@ pub(crate) struct Jobs {
     pub(crate) gated: BTreeSet<String>,
     /// The `needs:` of [`CI_JOB`]; `None` when there is no such job or it needs nothing.
     pub(crate) needs: Option<BTreeSet<String>>,
+    /// Jobs whose result [`CI_JOB`] tests: `needs.<job>.result` is put in a variable, and a
+    /// `for` loop goes over that variable. `needs:` alone is not enough, because the job runs with
+    /// `if: always()`.
+    pub(crate) checked: BTreeSet<String>,
     /// Every `continue-on-error` key, as `line N: <text>`.
     pub(crate) continue_on_error: Vec<String>,
 }
@@ -73,6 +77,41 @@ fn ci_needs<'a>(lines: impl Iterator<Item = &'a str>) -> Option<BTreeSet<String>
     (!block.is_empty()).then_some(block)
 }
 
+/// `(variable, job)` when `line` is `VARIABLE: ${{ needs.<job>.result }}`.
+fn result_variable(line: &str) -> Option<(&str, &str)> {
+    let (variable, value) = line.trim().split_once(':')?;
+    let expression = value.trim().strip_prefix("${{")?.strip_suffix("}}")?;
+    let job = expression
+        .trim()
+        .strip_prefix("needs.")?
+        .strip_suffix(".result")?;
+    Some((variable, job))
+}
+
+/// The variables a shell `for … in "$A" "$B"; do` line goes over; empty for any other line.
+fn loop_variables(line: &str) -> impl Iterator<Item = &str> {
+    let words = line
+        .trim()
+        .strip_prefix("for ")
+        .and_then(|rest| rest.split_once(" in "))
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .map_or("", |(words, _)| words);
+    words
+        .split_whitespace()
+        .filter_map(|word| word.trim_matches('"').strip_prefix('$'))
+}
+
+/// Reads which jobs' results [`CI_JOB`] tests from the lines of that job.
+fn checked_results(body: &[&str]) -> BTreeSet<String> {
+    let code = || body.iter().copied().filter(|line| !is_comment(line));
+    let looped: BTreeSet<&str> = code().flat_map(loop_variables).collect();
+    code()
+        .filter_map(result_variable)
+        .filter(|(variable, _)| looped.contains(variable))
+        .map(|(_, job)| job.to_owned())
+        .collect()
+}
+
 /// Splits the workflow's `jobs:` mapping into `(id, lines)` per job.
 fn job_bodies(text: &str) -> Vec<(&str, Vec<&str>)> {
     let mut jobs: Vec<(&str, Vec<&str>)> = Vec::new();
@@ -100,6 +139,7 @@ pub(crate) fn read(text: &str) -> Jobs {
     for (id, body) in job_bodies(text) {
         if id == CI_JOB {
             jobs.needs = ci_needs(body.iter().copied());
+            jobs.checked = checked_results(&body);
         } else if body
             .iter()
             .any(|line| !is_comment(line) && line.contains("mise run "))
@@ -151,6 +191,19 @@ mod tests {
     fn a_missing_ci_job_or_needs_is_none() {
         assert_eq!(read("jobs:\n  a:\n    steps:\n").needs, None);
         assert_eq!(read("jobs:\n  ci:\n    steps:\n").needs, None);
+    }
+
+    #[test]
+    fn a_result_counts_only_when_the_loop_goes_over_it() {
+        let text = "jobs:\n  ci:\n    needs: [a, b, c, d]\n    steps:\n      - env:\n\
+                    \x20         A: ${{ needs.a.result }}\n          B_2: ${{needs.b.result}}\n\
+                    \x20         C: ${{ needs.c.result }}\n          # D: ${{ needs.d.result }}\n\
+                    \x20       run: |\n          echo \"c=$C\"\n\
+                    \x20         for result in \"$A\" $B_2 \"$D\"; do\n            test\n";
+        assert_eq!(read(text).checked, set(&["a", "b"]));
+        let elsewhere = "jobs:\n  a:\n    steps:\n      - env:\n          B: ${{ needs.b.result }}\n\
+                         \x20       run: for r in $B; do x; done\n  ci:\n    needs: [a]\n";
+        assert!(read(elsewhere).checked.is_empty());
     }
 
     #[test]

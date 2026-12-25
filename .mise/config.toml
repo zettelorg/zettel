@@ -321,7 +321,7 @@ run = "git-cliff --output CHANGELOG.md"
 # ── The gate list ─────────────────────────────────────────────────────────────────────────────
 
 [tasks."ci:parity"]
-description = "Fail if ci.yml's `mise run` steps and [tasks.ci].depends differ, a gated job is outside the ci job's needs, or a step may fail (CI gate)"
+description = "Fail if ci.yml's `mise run` steps and [tasks.ci].depends differ, a gated job is outside the ci job's needs or its result loop, or a step may fail (CI gate)"
 run = "cargo xtask ci-parity"
 
 [tasks.ci]

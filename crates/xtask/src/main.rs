@@ -34,7 +34,7 @@ enum Command {
     #[command(subcommand)]
     Ratchet(Ratchet),
     /// Fail if `.github/workflows/ci.yml` and `[tasks.ci].depends` run different tasks, a gated job
-    /// is outside the `ci` job's `needs`, or a step may fail.
+    /// is outside the `ci` job's `needs` or its result loop, or a step may fail.
     CiParity,
 }
 
