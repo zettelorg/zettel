@@ -1,0 +1,84 @@
+/**
+ * The parts of a browser that jsdom leaves out and the UI uses: media queries, resize observation,
+ * pointer capture and element scrolling. `setup.ts` installs them before every test file.
+ */
+
+const matching = new Set<string>();
+const queryLists = new Map<string, Set<EventTarget>>();
+const resizeCallbacks = new Set<() => void>();
+
+function mediaQueryList(query: string): MediaQueryList {
+  const target = new EventTarget();
+  const lists = queryLists.get(query) ?? new Set<EventTarget>();
+  queryLists.set(query, lists.add(target));
+  return {
+    get matches() {
+      return matching.has(query);
+    },
+    media: query,
+    onchange: null,
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+    dispatchEvent: target.dispatchEvent.bind(target),
+    addListener: () => undefined,
+    removeListener: () => undefined,
+  };
+}
+
+/** Makes a media query match or not, and tells whoever listens. No query matches by default. */
+export function setMediaQuery(query: string, matches: boolean): void {
+  if (matches) matching.add(query);
+  else matching.delete(query);
+  for (const target of queryLists.get(query) ?? []) target.dispatchEvent(new Event("change"));
+}
+
+export function resetDom(): void {
+  matching.clear();
+  queryLists.clear();
+  resizeCallbacks.clear();
+}
+
+class ResizeObserverStub {
+  readonly #notify: () => void;
+
+  constructor(callback: ResizeObserverCallback) {
+    this.#notify = () => {
+      callback([], this);
+    };
+  }
+
+  observe(): void {
+    resizeCallbacks.add(this.#notify);
+  }
+
+  unobserve(): void {
+    resizeCallbacks.delete(this.#notify);
+  }
+
+  disconnect(): void {
+    resizeCallbacks.delete(this.#notify);
+  }
+}
+
+/** Gives an element a height, which jsdom never computes, and reports it as a resize. */
+export function setClientHeight(element: Element, height: number): void {
+  Object.defineProperty(element, "clientHeight", { configurable: true, value: height });
+  for (const notify of resizeCallbacks) notify();
+}
+
+function scrollTo(this: Element, options: ScrollToOptions): void {
+  this.scrollTop = options.top ?? this.scrollTop;
+  this.dispatchEvent(new Event("scroll"));
+}
+
+export function installDom(): void {
+  const define = (target: object, name: string, value: unknown) => {
+    Object.defineProperty(target, name, { configurable: true, writable: true, value });
+  };
+  define(window, "matchMedia", mediaQueryList);
+  define(globalThis, "ResizeObserver", ResizeObserverStub);
+  define(Element.prototype, "scrollTo", scrollTo);
+  define(Element.prototype, "setPointerCapture", () => undefined);
+  define(Element.prototype, "releasePointerCapture", () => undefined);
+  define(Element.prototype, "hasPointerCapture", () => false);
+}

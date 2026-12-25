@@ -133,15 +133,17 @@ function withPinned(range: RowRange, pinned: number | null, count: number): numb
 
 /**
  * ```tsx
- * const list = useRowWindow({ count: rows.length, rowHeight: 30, pinnedIndex: active });
- * <div ref={list.scrollRef} className="overflow-y-auto">
- *   <div style={{ height: list.totalHeight }} className="relative">
- *     {list.rows.map(({ index, top }) => (
- *       <Row key={rows[index].id} style={{ top, height: 30 }} className="absolute inset-x-0" />
+ * const { scrollRef, totalHeight, rows } = useRowWindow({ count: pages.length, rowHeight: 30 });
+ * <div ref={scrollRef} className="overflow-y-auto">
+ *   <div style={{ height: totalHeight }} className="relative">
+ *     {rows.map(({ index, top }) => (
+ *       <Row key={pages[index].id} style={{ top, height: 30 }} className="absolute inset-x-0" />
  *     ))}
  *   </div>
  * </div>
  * ```
+ *
+ * Destructure the result as above: the hooks lint takes an object with a ref in it for a ref.
  *
  * The component re-renders when the first visible row or the number of rows in view changes, not
  * on every scrolled pixel.
