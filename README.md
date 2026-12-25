@@ -104,6 +104,7 @@ If a container is ever left behind (the owner process was SIGKILLed, or the mach
 
 ```text
 crates/api           zettel-api           DTOs (serde, utoipa, ts-rs)
+crates/doc           zettel-doc           document model, pure (empty so far)
 crates/db            zettel-db            all SQL, the migrator, the `Db` handle and `DbError`
 crates/server        zettel-server        axum router, Swagger UI, SPA embedding, `gen` binary
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb

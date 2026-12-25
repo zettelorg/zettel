@@ -67,7 +67,7 @@ mod tests {
             );
             checked += 1;
         }
-        // Vacuous-pass guard: the workspace has five crates. Raise as the workspace grows.
-        assert!(checked >= 5, "only {checked} crate manifests found");
+        // Vacuous-pass guard: the workspace has six crates. Raise as the workspace grows.
+        assert!(checked >= 6, "only {checked} crate manifests found");
     }
 }

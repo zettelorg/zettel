@@ -1,0 +1,11 @@
+[package]
+name = "zettel-doc"
+description = "The document model: pure functions over document data, with no I/O and no async."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
