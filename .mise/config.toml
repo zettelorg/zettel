@@ -189,17 +189,35 @@ run = "mise x aqua:EmbarkStudios/cargo-deny -- cargo-deny check"
 description = "Fail if api/openapi.json or web/src/api/generated/ drifted from the Rust types (CI gate)"
 run = "cargo run -q --locked -p zettel-server --bin gen -- --check"
 
+[tasks."check:docs"]
+description = "rustdoc with warnings denied, private items included, then the doc examples (CI gate)"
+depends = ["web:dist:ensure"]
+env = { RUSTDOCFLAGS = "-D warnings" }
+# nextest does not run doctests, so `cargo test --doc` is the only place the examples are compiled.
+# It needs no database: an example that would touch one is marked `no_run`.
+run = [
+  "cargo doc --workspace --no-deps --all-features --document-private-items --locked",
+  "cargo test --doc --workspace --all-features --locked",
+]
+
 # ── Tests ─────────────────────────────────────────────────────────────────────────────────────
 
 [tasks."test:rust"]
-description = "Rust tests via nextest, every feature (CI gate). Needs Docker, or ZETTEL_TEST_DATABASE_URL"
+description = "Rust tests via nextest: every feature, then the server without the UI (CI gate). Needs Docker, or ZETTEL_TEST_DATABASE_URL"
 depends = ["web:dist:ensure"]
 # The database tests get Postgres from nextest's setup script (.config/nextest.toml): one
 # testcontainers Postgres per run, removed when the run ends, or the server named by
 # ZETTEL_TEST_DATABASE_URL if that is set. See crates/test-support.
 # xtask is excluded here because `ratchet:test` runs it as its own gate; running it twice in one
 # `mise run ci` buys nothing.
-run = "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --all-features --locked --exclude xtask"
+#
+# The second run is the server's tests alone in the build without `embed-ui`, for the ones that
+# feature compiles out. `--workspace` plus a filter, not `-p`, so that cargo resolves the same
+# dependency features and rebuilds only the server.
+run = [
+  "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --all-features --locked --exclude xtask",
+  "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --locked --exclude xtask -E 'package(zettel-server)'",
+]
 
 [tasks."test:ui"]
 description = "vitest for the web UI (CI gate)"
@@ -331,6 +349,7 @@ depends = [
   "check:lock",
   "check:deny",
   "check:gen",
+  "check:docs",
   "lint:rust",
   "ratchet:test",
   "lint:ui",

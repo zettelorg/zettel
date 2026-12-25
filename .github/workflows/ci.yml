@@ -13,7 +13,7 @@
 #
 # Jobs split by what they need to warm up, not by topic:
 #   static  cheap checks; builds only xtask (ratchets, parity), never the workspace
-#   rust    compiles the workspace: lock/deny/codegen drift, clippy, tests
+#   rust    compiles the workspace: lock/deny/codegen drift, docs, clippy, tests
 #   ui      node only: eslint, tsc, vitest, vite build
 #   image   docker only: the Dockerfile built as a release builds it, then smoke-tested (never pushed)
 #   ci      one stable name to mark as the required status check in branch protection
@@ -94,6 +94,7 @@ jobs:
       - run: mise run check:lock
       - run: mise run check:deny
       - run: mise run check:gen
+      - run: mise run check:docs
       - run: mise run lint:rust
       - run: mise run ratchet:test
       - run: mise run test:rust

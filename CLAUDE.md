@@ -35,6 +35,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `fmt`, `fmt:check`                                                      | cargo fmt + oxfmt                              |
 | `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                        |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift |
+| `check:docs`                                                            | rustdoc without warnings, doc examples         |
 | `test`, `test:rust`, `test:ui`                                          | nextest / vitest                               |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
