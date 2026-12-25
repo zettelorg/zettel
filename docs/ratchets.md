@@ -165,8 +165,12 @@ the same pin:
   safe there. A use in any other file fails, and so does an entry whose file no longer uses it.
 - **Updating:** write the statement as a literal and `.bind(..)` the values. Add a file only when
   Postgres takes no parameter in that position (`CREATE DATABASE`) or the file is the one place
-  that assembles statements from literal parts. `clippy.toml` bans the other ways around the
-  check: `sqlx::QueryBuilder`, `String::leak` and `Box::leak`.
+  that assembles statements from literal parts.
+- **Banned in `clippy.toml`:** the other ways to run a runtime string. `sqlx::QueryBuilder` builds
+  one; `copy_in_raw` and `copy_out_raw`, on a connection or a pool, take a plain `&str`; and a leaked
+  `String`, `Box` or `Vec` passes for a literal.
+- **For reviewers:** a string built at run time and kept in a `static` `OnceLock` or `LazyLock` is a
+  `&'static str` as well, and no gate sees it. Look for one that ends up in a query.
 
 ## `ci:parity`
 

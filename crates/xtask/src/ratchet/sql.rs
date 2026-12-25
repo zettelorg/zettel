@@ -1,13 +1,18 @@
 //! `ratchet sql`: runtime strings may become SQL in named files only.
 //!
-//! sqlx takes a `&'static str` as a statement and nothing else, unless the caller wraps the string
-//! in `AssertSqlSafe`, which switches that check off. Each use is therefore a place where an
-//! injection is possible and a reviewer must look, so the files that may use it are listed in
-//! [`ALLOWED`], and a use anywhere else fails. So does an entry whose file no longer uses it.
+//! sqlx's query functions take a `&'static str` as a statement and nothing else, unless the caller
+//! wraps the string in `AssertSqlSafe`, which switches that check off. Each use is therefore a
+//! place where an injection is possible and a reviewer must look, so the files that may use it are
+//! listed in [`ALLOWED`], and a use anywhere else fails. So does an entry whose file no longer uses
+//! it.
 //!
 //! The scan covers every `.rs` file, tests included, and reads code only: a line that starts with
-//! `//` may name the wrapper. The other ways around sqlx's check, `QueryBuilder` and a leaked
-//! `String`, are banned in `clippy.toml`.
+//! `//` may name the wrapper. `clippy.toml` bans the other ways to run a runtime string:
+//! `QueryBuilder`, the `COPY` methods (`copy_in_raw`, `copy_out_raw`), which take a plain `&str`,
+//! and leaking a `String`, `Box` or `Vec`.
+//!
+//! One way is left to reviewers: a string built once into a `static` `OnceLock` or `LazyLock` is a
+//! `&'static str` too.
 //!
 //! The name is assembled with `concat!` so this file does not flag itself.
 

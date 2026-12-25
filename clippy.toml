@@ -12,8 +12,13 @@ disallowed-methods = [
   { path = "tokio::runtime::Runtime::spawn", reason = "detached; see tokio::spawn" },
   { path = "tokio::sync::mpsc::unbounded_channel", reason = "a slow receiver makes it grow without limit; use `mpsc::channel` with a capacity" },
   { path = "std::sync::mpsc::channel", reason = "unbounded; use `sync_channel` with a capacity" },
+  { path = "sqlx::PgConnection::copy_in_raw", reason = "it takes the statement as a plain `&str`, with none of sqlx's injection check" },
+  { path = "sqlx::PgConnection::copy_out_raw", reason = "see copy_in_raw" },
+  { path = "sqlx::postgres::PgPoolCopyExt::copy_in_raw", reason = "see PgConnection::copy_in_raw" },
+  { path = "sqlx::postgres::PgPoolCopyExt::copy_out_raw", reason = "see PgConnection::copy_in_raw" },
   { path = "std::string::String::leak", reason = "sqlx accepts any `&'static str` as safe SQL, so a leaked string gets past its injection check" },
   { path = "std::boxed::Box::leak", reason = "see String::leak" },
+  { path = "std::vec::Vec::leak", reason = "see String::leak" },
 ]
 
 disallowed-types = [
