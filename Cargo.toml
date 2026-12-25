@@ -71,7 +71,7 @@ zettel-test-support = { path = "crates/test-support" }
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "signal"] }
 axum = "0.8.9"
 tower = "0.5.3"
-tower-http = { version = "0.7.1", features = ["trace"] }
+tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "trace"] }
 
 # --- observability ---
 tracing = "0.1.45"
@@ -114,8 +114,9 @@ testcontainers-modules = { version = "0.16.0", default-features = false, feature
   "ring",
   "watchdog",
 ] }
-# The e2e tests talk plain HTTP to 127.0.0.1, so no TLS backend at all.
-reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+# The e2e tests talk plain HTTP to 127.0.0.1, so no TLS backend at all. `brotli` and `gzip` let
+# them decode what the server compressed.
+reqwest = { version = "0.13.5", default-features = false, features = ["brotli", "gzip", "json"] }
 
 # --- API contract (OpenAPI + TypeScript codegen) ---
 utoipa = "6.0.0"

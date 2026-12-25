@@ -5,6 +5,7 @@
 
 use anyhow::{Context as _, Result};
 use reqwest::StatusCode;
+use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinSet;
@@ -117,6 +118,39 @@ async fn items_round_trip_over_http() -> Result<()> {
         .await?;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
+    server.stop().await
+}
+
+#[tokio::test]
+async fn a_compressed_response_decodes_to_the_same_document() -> Result<()> {
+    let server = Server::start().await?;
+    let url = server.url("/api/openapi.json");
+    let builder = || reqwest::Client::builder().no_brotli().no_gzip();
+
+    let plain = builder().build()?.get(&url).send().await?;
+    assert_eq!(plain.headers().get(CONTENT_ENCODING), None);
+    let plain = plain.bytes().await?;
+
+    // reqwest asks for the one encoding it is allowed, checks and decodes it.
+    for client in [builder().brotli(true), builder().gzip(true)] {
+        let decoded = client.build()?.get(&url).send().await?.bytes().await?;
+        assert_eq!(decoded, plain);
+    }
+
+    // Asking by hand turns the decoding off and shows what was sent.
+    for encoding in ["br", "gzip"] {
+        let sent = builder()
+            .build()?
+            .get(&url)
+            .header(ACCEPT_ENCODING, encoding)
+            .send()
+            .await?;
+        assert_eq!(
+            sent.headers().get(CONTENT_ENCODING).map(|v| v.as_bytes()),
+            Some(encoding.as_bytes())
+        );
+        assert!(sent.bytes().await?.len() < plain.len() / 2, "{encoding}");
+    }
     server.stop().await
 }
 

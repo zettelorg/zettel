@@ -2,6 +2,7 @@
 //! build the exact router and OpenAPI document the `zettel` binary serves.
 
 mod app_error;
+mod compression;
 pub mod error;
 mod items;
 mod routes;
@@ -65,6 +66,8 @@ pub fn router(state: AppState) -> Router {
         // Everything outside /api is the single-page app (or a hint that it
         // was not embedded).
         .fallback(spa::serve)
+        // The last layer added is the outermost, so the trace covers it all.
+        .layer(compression::layer())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
