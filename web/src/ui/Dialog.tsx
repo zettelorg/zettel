@@ -19,7 +19,7 @@ export const overlayViewport =
   "fixed inset-0 grid items-end justify-items-center p-2 shell:items-start shell:px-4 shell:pt-[11vh] shell:pb-4";
 
 export const overlayPopup =
-  "flex max-h-full w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink shadow-lg outline-none transition-[opacity,translate,scale] duration-(--dur-base) data-starting-style:translate-y-1.5 data-starting-style:scale-[0.985] data-starting-style:opacity-0 data-ending-style:translate-y-1.5 data-ending-style:scale-[0.985] data-ending-style:opacity-0";
+  "relative flex max-h-full w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink shadow-lg outline-none transition-[opacity,translate,scale] duration-(--dur-base) data-starting-style:translate-y-1.5 data-starting-style:scale-[0.985] data-starting-style:opacity-0 data-ending-style:translate-y-1.5 data-ending-style:scale-[0.985] data-ending-style:opacity-0";
 
 export interface DialogProps {
   /** The heading, and the dialog's accessible name. */
@@ -35,7 +35,7 @@ export interface DialogProps {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   size?: DialogSize;
-  /** What gets focus on opening. The default is the first focusable element. */
+  /** What gets focus on opening. The default is the first focusable element of the content. */
   initialFocus?: RefObject<HTMLElement | null>;
   className?: string;
   ref?: Ref<HTMLDivElement>;
@@ -74,27 +74,28 @@ export function Dialog({
             initialFocus={initialFocus}
             className={cx(overlayPopup, widths[size], className)}
           >
-            <header className="flex items-start gap-2 py-3 pr-3 pl-4.5">
-              <div className="min-w-0 flex-1 pt-1">
-                <BaseDialog.Title className="text-lg leading-tight font-semibold text-balance">
-                  {title}
-                </BaseDialog.Title>
-                {description != null && (
-                  <BaseDialog.Description className="mt-1 text-sm text-ink-muted">
-                    {description}
-                  </BaseDialog.Description>
-                )}
-              </div>
-              <BaseDialog.Close render={<IconButton icon={X} label="Close" />} />
+            <header className="pt-4 pr-13 pb-3 pl-4.5">
+              <BaseDialog.Title className="text-lg leading-tight font-semibold text-balance">
+                {title}
+              </BaseDialog.Title>
+              {description != null && (
+                <BaseDialog.Description className="mt-1 text-sm text-ink-muted">
+                  {description}
+                </BaseDialog.Description>
+              )}
             </header>
             {children != null && (
-              <div className="min-h-0 overflow-y-auto px-4.5 pb-4 text-sm">{children}</div>
+              <div className="min-h-0 overflow-y-auto px-4.5 pt-0.5 pb-4 text-sm">{children}</div>
             )}
             {footer != null && (
               <footer className="flex flex-wrap items-center justify-end gap-2 bg-sunken px-4.5 py-2.5">
                 {footer}
               </footer>
             )}
+            {/* Last in the DOM, so focus starts on the content and not on the way out. */}
+            <div className="absolute top-2.5 right-2.5">
+              <BaseDialog.Close render={<IconButton icon={X} label="Close" />} />
+            </div>
           </BaseDialog.Popup>
         </BaseDialog.Viewport>
       </BaseDialog.Portal>

@@ -100,14 +100,14 @@ export function AvatarGroup({ people, max = 3, size = "sm", label, className }: 
           tone={person.tone ?? "neutral"}
           size={size}
           decorative
-          className={cx("ring-2 ring-canvas", index > 0 && "-ml-1.5")}
+          className={cx("ring-2 ring-canvas", index > 0 && "-ml-0.5")}
         />
       ))}
       {hidden > 0 && (
         <span
           aria-hidden="true"
           className={cx(
-            "-ml-1.5 inline-grid shrink-0 place-items-center rounded-full bg-sunken leading-none font-semibold text-ink-muted ring-2 ring-canvas tabular-nums",
+            "-ml-0.5 inline-grid shrink-0 place-items-center rounded-full bg-sunken leading-none font-semibold text-ink-muted ring-2 ring-canvas tabular-nums",
             sizes[size],
           )}
         >
