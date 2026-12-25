@@ -48,14 +48,14 @@ pub(super) fn stem(word: &str) -> Option<String> {
     (!stem.is_empty()).then_some(stem)
 }
 
-/// Whether the stem of `word` is `stem`.
-pub(super) fn has_stem(word: &str, stem: &str) -> bool {
-    // The English stemmer never changes the first letter, so most words need no stemming here.
-    let first = word.as_bytes().first();
-    if first.is_some_and(u8::is_ascii) && first != stem.as_bytes().first() {
-        return false;
+/// The first letter the stem of `word` will have, if that is certain: the English and Russian
+/// stemmers only change endings. Lets callers skip words that cannot have the stem they look for.
+pub(super) fn stem_initial(word: &str) -> Option<char> {
+    let first = word.chars().next()?;
+    match Script::of(first)? {
+        Script::Latin | Script::Cyrillic => Some(first),
+        Script::Greek | Script::Arabic => None,
     }
-    self::stem(word).as_deref() == Some(stem)
 }
 
 #[cfg(test)]
@@ -96,9 +96,8 @@ mod tests {
         }
 
         #[test]
-        fn english_stems_keep_the_first_letter(word in "[a-z]{3,16}") {
-            let stem = stem(&word).unwrap();
-            prop_assert!(has_stem(&word, &stem));
+        fn stems_begin_as_announced(word in "[a-z]{3,16}|[а-яіїєґ]{3,16}") {
+            prop_assert_eq!(stem(&word).unwrap().chars().next(), stem_initial(&word));
         }
     }
 }

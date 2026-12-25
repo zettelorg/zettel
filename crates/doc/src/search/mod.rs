@@ -4,24 +4,35 @@
 //! Postgres only stores and matches the result: nothing here uses its dictionaries, and nothing
 //! here runs SQL.
 //!
-//! | Need                                 | Entry point       |
-//! | ------------------------------------ | ----------------- |
-//! | the `tsvector` of a page             | [`index_page`]    |
-//! | the `tsquery` of what a user typed   | [`parse_query`]   |
-//! | the text shown under a result        | [`build_snippet`] |
-//! | highlights in a short text (a title) | [`highlight`]     |
-//! | the trigram key of a title           | [`title_key`]     |
+//! | Need                                 | Entry point         |
+//! | ------------------------------------ | ------------------- |
+//! | the `tsvector` of a page             | [`index_page`]      |
+//! | the `tsquery` of what a user typed   | [`parse_query`]     |
+//! | the text shown under a result        | [`build_snippet`]   |
+//! | a title with highlights              | [`highlight_title`] |
+//! | the trigram key of a title           | [`title_key`]       |
+//! | very long pages                      | [`confirm_match`]   |
 //!
 //! # Words
 //!
 //! A word is a run of letters, digits and the marks attached to them. Every other character
 //! separates words, which is stricter than Unicode's own word boundaries (UAX #29): those keep
-//! `example.com` and `user_name` whole and would hide the parts from search. In a query such a
-//! compound becomes a phrase, so `example.com` still finds only `example` directly followed by
-//! `com`.
+//! `example.com` and `user_name` whole and would hide the parts from search.
 //!
 //! An apostrophe separates too (`l'avion` contains `avion`), except in English contractions: `n't`
 //! joins its word (`dont`), and `'s 'd 'm 'll 're 've` are dropped (`Jon's` is `jon`).
+//!
+//! # Compounds and names
+//!
+//! Words joined by single dots, dashes or underscores (`wi-fi`, `user_name`, `wiki.example.com`),
+//! and numbers joined as dates, times and hardware addresses are, are also indexed as one word:
+//! `wifi`, `username`. So all spellings of a compound find each other. Where digits meet, a dot
+//! stays between them (`192.168.1.20`, `2026.12.25`), or different numbers would become equal.
+//!
+//! A query for a compound looks for that one word, or for its parts in sequence. In quotes, only
+//! the parts in sequence count, unless digits make the one word unambiguous.
+//!
+//! The words inside `getUserName` are indexed at the position of the whole.
 //!
 //! # Folding
 //!
@@ -35,17 +46,19 @@
 //! short to detect a language from. If the page and the query guessed differently, the page could
 //! not be found. So the **script of each word** alone chooses its treatment:
 //!
-//! | Script                                              | Treatment                      |
-//! | --------------------------------------------------- | ------------------------------ |
-//! | Latin                                               | English stemmer                |
-//! | Cyrillic                                            | Russian stemmer                |
-//! | Greek, Arabic                                       | their own stemmers             |
+//! | Script                                               | Treatment                        |
+//! | ---------------------------------------------------- | -------------------------------- |
+//! | Latin                                                | English stemmer                  |
+//! | Cyrillic                                             | Russian stemmer                  |
+//! | Greek, Arabic                                        | their own stemmers               |
 //! | Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese | overlapping two-character tokens |
-//! | everything else                                     | the folded word                |
+//! | everything else                                      | the folded word                  |
 //!
-//! The cost is that inflections of, say, German or French words are mostly not unified. Such words
-//! are still found as written, without accents, and by prefix. The gain is that the same word
-//! always gets the same treatment, with no per-page or per-workspace setting that can go stale.
+//! **Word forms in Latin-script languages other than English are matched less well.** A German
+//! `Häuser` does not find `Haus`, and a French `chevaux` does not find `cheval`. Such words are
+//! still found as written, without accents, and by prefix. The same goes for Cyrillic languages
+//! other than Russian. The gain is that the same word always gets the same treatment, with no
+//! per-page or per-workspace setting that can go stale.
 //!
 //! # Exact and stemmed lexemes
 //!
@@ -62,20 +75,37 @@
 //! Text without spaces between words is indexed as overlapping pairs, one position per character:
 //! `東京都` is `東京`, `京都`, `都`. The last character stands alone so that a one-character query,
 //! which is a prefix match, finds it at the end of a run too.
+//!
+//! # Limits of Postgres
+//!
+//! A lexeme holds 256 positions. The next ones go to another lexeme, `the~1`, then `the~2`, and
+//! sequences look there too, so repetition costs nothing. A `tsvector` holds about 16,000
+//! positions. Words after that are found, but sequences of them are not. [`Coverage`] marks such
+//! pages, and they need a second look:
+//!
+//! 1. Find candidates with [`SearchQuery::to_relaxed_tsquery`], which ignores the order of words.
+//! 2. Check those to be shown with [`confirm_match`], which reads the text.
 
+mod clause;
+mod excerpt;
 mod fold;
 mod lexeme;
+mod matcher;
 mod query;
 mod render;
+mod runs;
 mod snippet;
 mod stem;
 mod title;
 mod token;
 mod tsvector;
+mod window;
 
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query};
 pub use render::{SearchIn, TsQueryLiteral};
-pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight};
+pub use snippet::{
+    Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, confirm_match, highlight_title,
+};
 pub use title::{TitleKey, title_key};
 pub use tsvector::{Block, BlockKind, Coverage, IndexedPage, TsVectorLiteral, index_page};
 
@@ -86,7 +116,7 @@ pub use tsvector::{Block, BlockKind, Coverage, IndexedPage, TsVectorLiteral, ind
 /// Unicode or stemmer dependency. Store it with each indexed page. A page whose stored version
 /// differs was built by another analyzer and must be re-indexed, or queries may miss it. Changes
 /// to query parsing or snippets alone need no bump.
-pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(1);
+pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(2);
 
 /// See [`ANALYZER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

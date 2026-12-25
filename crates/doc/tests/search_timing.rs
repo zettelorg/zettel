@@ -4,11 +4,20 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use zettel_doc::search::{
-    Block, BlockKind, LastWord, ParsedQuery, SearchIn, SnippetWidth, build_snippet, index_page,
-    parse_query,
+    Block, BlockKind, LastWord, ParsedQuery, SearchIn, SnippetWidth, build_snippet, confirm_match,
+    index_page, parse_query,
 };
 
 const INPUT: &str = "roadmap \"running costs\" 会議 pipel";
+
+const RUSSIAN_INPUT: &str =
+    "квартальные отчёты встречи проекта заметки решения бюджета команды сроки отсутствующее";
+
+fn russian_page(bytes: usize) -> String {
+    let line = "На встрече команда обсуждала квартальный отчёт, бюджет проекта и новые сроки. \
+                Заметки о решениях хранятся здесь; путешествия планируются отдельно.\n";
+    line.repeat(bytes / line.len())
+}
 
 fn time(what: &str, run: impl Fn()) -> String {
     let mut times: Vec<_> = (0..100)
@@ -60,8 +69,37 @@ fn timings() {
             black_box(index_page("Roadmap", [block]));
         });
         let snippet = time(&format!("build_snippet, {kilobytes} KB"), || {
-            black_box(build_snippet(&page, &query, SnippetWidth::default()));
+            black_box(build_snippet(&[block], &query, SnippetWidth::default()));
         });
         println!("{indexing}\n{snippet}");
     }
+    // The worst case for results: many words with costly stems, one of them missing, so that
+    // reading never stops early.
+    let ParsedQuery::Search(query) = parse_query(RUSSIAN_INPUT, LastWord::Complete) else {
+        panic!("a query");
+    };
+    let pages: Vec<String> = (0..20).map(|_| russian_page(256 * 1024)).collect();
+    let bodies: Vec<[Block<'_>; 1]> = pages
+        .iter()
+        .map(|text| {
+            [Block {
+                kind: BlockKind::Text,
+                text,
+            }]
+        })
+        .collect();
+    let snippets = time("20 snippets, 256 KB Russian pages, 10 words", || {
+        for body in &bodies {
+            black_box(build_snippet(body, &query, SnippetWidth::default()));
+        }
+    });
+    let confirmed = time("1 confirm_match, same page and query", || {
+        black_box(confirm_match(
+            "",
+            &bodies[0],
+            &query,
+            SnippetWidth::default(),
+        ));
+    });
+    println!("{snippets}\n{confirmed}");
 }

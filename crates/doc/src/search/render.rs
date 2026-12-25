@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::lexeme::push_quoted;
+use super::lexeme::{push_quoted, volume_prefix};
 use super::query::{Operand, Phrase, SearchQuery, Step};
 
 /// Which part of a page must match.
@@ -38,6 +38,7 @@ impl fmt::Display for TsQueryLiteral {
 }
 
 impl SearchQuery {
+    /// The query, exact for every page whose [`Coverage`](super::Coverage) is `Full`.
     #[must_use]
     pub fn to_tsquery(&self, search_in: SearchIn) -> TsQueryLiteral {
         let required = self
@@ -50,29 +51,94 @@ impl SearchQuery {
             .map(|phrase| format!("!({})", render_phrase(phrase, search_in)));
         TsQueryLiteral(required.chain(excluded).collect::<Vec<_>>().join(" & "))
     }
+
+    /// The query without regard to the order of words, for whole pages whose coverage is not
+    /// `Full`. It finds every such page that matches, and some that do not, so check each result
+    /// with [`confirm_match`](super::confirm_match).
+    ///
+    /// `None` if the query asks for no sequence of words. Then [`Self::to_tsquery`] is exact for
+    /// these pages too and nothing needs checking.
+    #[must_use]
+    pub fn to_relaxed_tsquery(&self) -> Option<TsQueryLiteral> {
+        let mut phrases = self.required.iter().chain(&self.excluded);
+        if phrases.all(|phrase| phrase.steps.len() == 1) {
+            return None;
+        }
+        let required = self
+            .required
+            .iter()
+            .map(|phrase| format!("({})", render_words(phrase)));
+        // Whether a page contains an excluded sequence is not known until it is checked.
+        let excluded = self
+            .excluded
+            .iter()
+            .filter(|phrase| phrase.steps.len() == 1)
+            .map(|phrase| format!("!({})", render_words(phrase)));
+        let conditions: Vec<String> = required.chain(excluded).collect();
+        Some(TsQueryLiteral(conditions.join(" & ")))
+    }
 }
 
+/// The phrase as a sequence, or as one word if it is a compound.
 fn render_phrase(phrase: &Phrase, search_in: SearchIn) -> String {
-    let mut out = String::new();
+    let is_sequence = phrase.steps.len() > 1;
+    let mut sequence = String::new();
     let mut previous = None;
     for step in &phrase.steps {
         if let Some(previous) = previous {
             let distance = step.offset - previous;
-            out.push_str(&format!(" <{distance}> "));
+            sequence.push_str(&format!(" <{distance}> "));
         }
-        out.push_str(&render_step(step, search_in));
+        let mut operands = render_operands(step, search_in);
+        if is_sequence {
+            operands.extend(step.operands.iter().filter_map(|operand| {
+                further_positions(operand).map(|prefix| render_operand(&prefix, search_in))
+            }));
+        }
+        sequence.push_str(&any_of(&operands));
         previous = Some(step.offset);
     }
-    out
+    or_joined(phrase, sequence, search_in)
 }
 
-fn render_step(step: &Step, search_in: SearchIn) -> String {
-    let operands: Vec<String> = step
-        .operands
+/// All words of the phrase, or the phrase as one word if it is a compound.
+fn render_words(phrase: &Phrase) -> String {
+    let words: Vec<String> = phrase
+        .steps
+        .iter()
+        .map(|step| any_of(&render_operands(step, SearchIn::WholePage)))
+        .collect();
+    or_joined(phrase, words.join(" & "), SearchIn::WholePage)
+}
+
+fn or_joined(phrase: &Phrase, steps: String, search_in: SearchIn) -> String {
+    match &phrase.joined {
+        Some(joined) => format!(
+            "{} | ({steps})",
+            any_of(&render_operands(joined, search_in))
+        ),
+        None => steps,
+    }
+}
+
+/// Matches the positions of a lexeme beyond those that fit in it. Only sequences need them.
+fn further_positions(operand: &Operand) -> Option<Operand> {
+    match operand {
+        Operand::Whole(lexeme) => Some(Operand::Prefix(volume_prefix(&lexeme.stored()))),
+        // A prefix includes them.
+        Operand::Prefix(_) => None,
+    }
+}
+
+fn render_operands(step: &Step, search_in: SearchIn) -> Vec<String> {
+    step.operands
         .iter()
         .map(|operand| render_operand(operand, search_in))
-        .collect();
-    match operands.as_slice() {
+        .collect()
+}
+
+fn any_of(operands: &[String]) -> String {
+    match operands {
         [operand] => operand.clone(),
         operands => format!("({})", operands.join(" | ")),
     }

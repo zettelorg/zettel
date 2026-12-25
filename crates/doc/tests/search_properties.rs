@@ -5,11 +5,47 @@
 mod support;
 
 use proptest::prelude::*;
-use support::{Query, Vector, finds, search, vector};
+use support::{Query, Vector, block, relaxedly, search, strictly};
 use zettel_doc::search::{
-    Block, BlockKind, Emphasis, LastWord, SearchIn, SnippetWidth, build_snippet, highlight,
-    index_page, title_key,
+    Block, BlockKind, Emphasis, LastWord, SearchIn, Segment, SnippetWidth, build_snippet,
+    confirm_match, index_page, title_key,
 };
+
+/// Few words, so that sequences of them come up by chance.
+const VOCABULARY: &[&str] = &[
+    "run",
+    "running",
+    "runs",
+    "Café",
+    "user_name",
+    "username",
+    "getUserName",
+    "user",
+    "name",
+    "wi-fi",
+    "wifi",
+    "10.0.0.1",
+    "10.0.0.12",
+    "10",
+    "0",
+    "1",
+    "2026-12-25",
+    "12",
+    "東京都",
+    "東京",
+    "都",
+    "학교에서",
+    "학교",
+    "ที่นี่",
+    "the",
+    "to-do",
+    "todo",
+    "a",
+    "don't",
+    "Jon's",
+    "книга",
+    "книги",
+];
 
 /// Any text, with more of what is likely to cause trouble than chance would give.
 fn any_text() -> impl Strategy<Value = String> {
@@ -33,6 +69,8 @@ fn word() -> impl Strategy<Value = String> {
         2 => "[a-zA-ZàâäçéèêëïîôöùûüßñøåæœÀÉÖŁłđ]{2,10}",
         1 => "[a-z]{2,6}(\\.|_|-|/|')[a-z]{2,6}",
         1 => "[a-z]{1,4}[0-9]{1,4}",
+        1 => "[0-9]{1,3}(\\.[0-9]{1,3}){1,3}|20[0-9]{2}(-|/)[0-9]{2}(-|/)[0-9]{2}",
+        1 => "[a-z]{2,5}([A-Z][a-z]{1,5}){1,3}",
         1 => "[А-Яа-яёйії]{2,10}",
         1 => "[Α-ΡΣ-Ωα-ωάέήίόύώ]{2,10}",
         1 => "[ا-غف-ي]{2,8}",
@@ -55,10 +93,27 @@ fn words_and_stretch() -> impl Strategy<Value = (Vec<String>, usize, usize)> {
     })
 }
 
-/// `word` without its last characters, keeping at least two.
+/// The vector of a page titled "A title".
+fn vector(text: &str) -> Vector {
+    Vector::parse(index_page("A title", [block(text)]).tsvector.as_str())
+}
+
+/// Whether searching for `input` finds a page with this text.
+fn finds(input: &str, last_word: LastWord, text: &str) -> bool {
+    search(input, last_word).is_some_and(|query| strictly(&query, &vector(text)))
+}
+
+/// `word` without its last characters, keeping at least two. A single digit after a separator is
+/// left out, since digits are matched as typed.
 fn beginning(word: &str) -> String {
     let count = word.chars().count();
-    word.chars().take((count / 2).max(2)).collect()
+    let beginning: String = word.chars().take((count / 2).max(2)).collect();
+    match beginning.char_indices().nth_back(1) {
+        Some((at, '.' | '-' | '/')) if beginning.ends_with(char::is_numeric) => {
+            beginning[..at].to_owned()
+        }
+        _ => beginning,
+    }
 }
 
 proptest! {
@@ -74,6 +129,9 @@ proptest! {
         Vector::parse(index_page(&title, blocks).tsvector.as_str());
         for last_word in [LastWord::InProgress, LastWord::Complete] {
             if let Some(query) = search(&text, last_word) {
+                if let Some(relaxed) = query.to_relaxed_tsquery() {
+                    Query::parse(relaxed.as_str());
+                }
                 Query::parse(query.to_tsquery(SearchIn::WholePage).as_str());
                 let titles = query.to_tsquery(SearchIn::Titles);
                 Query::parse(&titles.as_str().replace(":*A", ":*").replace(":A", ""));
@@ -83,7 +141,7 @@ proptest! {
 
     #[test]
     fn snippets_of_any_input_are_consistent(
-        text in any_text(),
+        texts in prop::collection::vec(any_text(), 0..4),
         input in any_text(),
         width in 0_usize..300,
     ) {
@@ -91,16 +149,32 @@ proptest! {
             return Ok(());
         };
         let width = width.clamp(SnippetWidth::MIN, SnippetWidth::MAX);
-        let snippet = build_snippet(&text, &query, SnippetWidth::new(width));
-        prop_assert!(text.contains(snippet.text));
-        prop_assert!(snippet.text.chars().count() <= width);
-        prop_assert!(snippet.highlights.iter().all(|range| range.start < range.end));
-        prop_assert!(snippet.highlights.is_sorted_by(|a, b| a.end < b.start));
-        let joined: String = snippet.segments().iter().map(|segment| segment.text).collect();
-        prop_assert_eq!(joined, snippet.text);
-        if !highlight(&text, &query).is_empty() {
-            prop_assert!(!snippet.highlights.is_empty());
-        }
+        let body: Vec<Block<'_>> = texts.iter().map(|text| block(text)).collect();
+        let snippet = build_snippet(&body, &query, SnippetWidth::new(width));
+        let shown: String = snippet.segments.iter().map(|segment| segment.text.as_str()).collect();
+        let page = texts.iter().filter(|text| !text.is_empty()).map(String::as_str).collect::<Vec<_>>().join("\n");
+        prop_assert!(page.contains(&shown));
+        prop_assert!(shown.chars().count() <= width);
+        prop_assert!(snippet.segments.iter().all(|segment| !segment.text.is_empty()));
+        prop_assert!(snippet.segments.is_sorted_by(|a, b| a.emphasis != b.emphasis));
+    }
+
+    #[test]
+    fn reading_a_page_agrees_with_its_index(
+        page in prop::collection::vec(prop::sample::select(VOCABULARY), 1..30),
+        input in prop::collection::vec(prop::sample::select(VOCABULARY), 1..5),
+        marks in prop::collection::vec(prop::sample::select(&["", "", "-", "\"", "-\""][..]), 5),
+        last_word in prop::sample::select(&[LastWord::InProgress, LastWord::Complete][..]),
+    ) {
+        let input: Vec<String> = marks.iter().zip(input).map(|(mark, word)| format!("{mark}{word}")).collect();
+        let Some(query) = search(&input.join(" "), last_word) else {
+            return Ok(());
+        };
+        let text = page.join(" ");
+        let confirmed = confirm_match("A title", &[block(&text)], &query, SnippetWidth::default());
+        let page = vector(&text);
+        prop_assert_eq!(confirmed.is_some(), strictly(&query, &page));
+        prop_assert!(confirmed.is_none() || relaxedly(&query, &page));
     }
 
     #[test]
@@ -144,15 +218,13 @@ proptest! {
     fn what_matches_is_highlighted((words, from, _) in words_and_stretch()) {
         let text = words.join(", ");
         let query = search(&words[from], LastWord::InProgress).expect("a query");
-        let snippet = build_snippet(&text, &query, SnippetWidth::default());
-        let segments = snippet.segments();
-        let highlighted = segments.iter().filter(|s| s.emphasis == Emphasis::Highlighted);
-        let mut count = 0;
+        let snippet = build_snippet(&[block(&text)], &query, SnippetWidth::default());
+        let is_highlighted = |segment: &&Segment| segment.emphasis == Emphasis::Highlighted;
+        let highlighted: Vec<_> = snippet.segments.iter().filter(is_highlighted).collect();
+        prop_assert!(!highlighted.is_empty());
         for segment in highlighted {
-            count += 1;
-            prop_assert!(finds(&words[from], LastWord::InProgress, segment.text));
+            prop_assert!(finds(&words[from], LastWord::InProgress, &segment.text));
         }
-        prop_assert!(count > 0);
     }
 }
 
@@ -165,7 +237,16 @@ fn oversized_pages_stay_within_the_limits() {
         .take(300_000)
         .collect();
     let marks = format!("a{}", "\u{1D165}".repeat(100_000));
-    for text in [distinct, ideographs, "x".repeat(3_000_000), marks] {
+    let compound = "a.".repeat(100_000);
+    let name = "aB".repeat(100_000);
+    for text in [
+        distinct,
+        ideographs,
+        "x".repeat(3_000_000),
+        marks,
+        compound,
+        name,
+    ] {
         vector(&text);
     }
 }

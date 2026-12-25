@@ -1,16 +1,13 @@
 //! Parsing what a user typed into a query.
 
-use std::ops::Range;
-
+use super::clause::{Boundary, Clause, Clauses, Polarity, Spelling};
 use super::fold::is_apostrophe;
-use super::lexeme::{Lexeme, stem_text};
-use super::token::{Token, TokenKind, tokenize};
+use super::lexeme::Lexeme;
+use super::stem::stem;
+use super::token::{Joined, Token, TokenKind, groups};
 
 /// The most words a query can have. Further words are ignored, which can only find more pages.
 const MAX_WORDS: usize = 64;
-/// A shorter unfinished word is not used as a prefix: it would match nearly every page, at the
-/// cost of reading most of the index.
-const MIN_PREFIX_CHARS: usize = 2;
 
 /// Common words that say little about what is wanted, folded. They are only ignored outside
 /// quotes and next to other words, so treating a foreign word as one can only find more pages.
@@ -54,10 +51,14 @@ pub struct SearchQuery {
     pub(super) excluded: Vec<Phrase>,
 }
 
-/// Steps at fixed distances from each other. Never empty; usually a single word.
+/// Something to look for: words at fixed distances from each other, usually just one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Phrase {
+    /// Never empty.
     pub(super) steps: Vec<Step>,
+    /// If the phrase is a compound, its spelling in one word, which is an alternative to the
+    /// steps. It is found regardless of positions, so also at the end of a very long page.
+    pub(super) joined: Option<Step>,
 }
 
 /// What must be found at one position: any of the operands.
@@ -75,30 +76,6 @@ pub(super) enum Operand {
     Prefix(String),
 }
 
-impl Step {
-    /// The bytes of the original text that `token` matches with, if it does.
-    pub(super) fn matched_range(&self, token: &Token) -> Option<Range<usize>> {
-        self.operands
-            .iter()
-            .find_map(|operand| operand.matched_range(token))
-    }
-}
-
-impl Operand {
-    fn matched_range(&self, token: &Token) -> Option<Range<usize>> {
-        let is_match = match self {
-            Self::Whole(lexeme) => lexeme.is_in(token),
-            Self::Prefix(prefix) => token.text.starts_with(prefix.as_str()),
-        };
-        is_match.then(|| match (self, token.kind) {
-            (Self::Prefix(_), TokenKind::Pair { first_end }) => token.range.start..first_end,
-            (Self::Prefix(_), TokenKind::Word | TokenKind::Last) | (Self::Whole(_), _) => {
-                token.range.clone()
-            }
-        })
-    }
-}
-
 /// Parses any input. Words must all match, in any order and inflection; `"quoted words"` must
 /// match as written and in sequence; `-word` and `-"quoted words"` exclude pages containing exactly
 /// that. An unclosed quote extends to the end.
@@ -107,7 +84,7 @@ impl Operand {
 #[must_use]
 pub fn parse_query(input: &str, last_word: LastWord) -> ParsedQuery {
     let mut draft = Draft::default();
-    for clause in (Clauses { rest: input }) {
+    for clause in Clauses::new(input) {
         if draft.add(&clause, last_word) == Capacity::Used {
             break;
         }
@@ -125,15 +102,15 @@ enum Capacity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Content,
-    /// Only common words.
+    /// A common word.
     Filler,
 }
 
-/// What the end of a phrase is, for search as you type.
+/// What the end of an unfinished phrase is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ending {
     Settled,
-    /// The last word is a single letter of an unfinished word.
+    /// The first letter of an unfinished word.
     SingleLetter,
 }
 
@@ -147,29 +124,45 @@ struct Draft {
 
 impl Draft {
     fn add(&mut self, clause: &Clause<'_>, last_word: LastWord) -> Capacity {
-        let capacity = MAX_WORDS - self.words;
-        // One more than fits, to notice a clause that does not.
-        let tokens: Vec<Token> = tokenize(clause.text).take(capacity + 1).collect();
-        let fits = tokens.len() <= capacity;
-        let used = tokens.len().min(capacity);
-        let mut steps = steps(&tokens[..used], clause.wanted_spelling());
-        if steps.is_empty() {
-            return if fits { Capacity::Left } else { Capacity::Used };
+        let is_open = clause.boundary == Boundary::Open && last_word == LastWord::InProgress;
+        let text = if is_open {
+            self.without_unfinished_syllable(clause.text)
+        } else {
+            clause.text
+        };
+        let Some(read) = Read::new(text, MAX_WORDS - self.words) else {
+            return Capacity::Left;
+        };
+        if read.tokens.is_empty() {
+            return Capacity::Used;
         }
-        self.words += used;
-        match clause.polarity {
-            Polarity::Required => {
-                let role = clause.role(&tokens[..used], last_word);
-                if fits && clause.is_in_progress(&tokens, last_word) {
-                    self.ending = Some(extend_last_word(&mut steps));
-                }
-                self.required.push((Phrase { steps }, role));
+        let is_unfinished = is_open && read.capacity == Capacity::Left && read.ends(text);
+        let mut phrase = Phrase::new(&read, clause.wanted_spelling());
+        match (clause.polarity, read.capacity) {
+            (Polarity::Required, _) => {
+                let role = if is_unfinished {
+                    self.ending = Some(phrase.extend_last_word());
+                    Role::Content
+                } else {
+                    role(&read.tokens, clause.spelling)
+                };
+                self.required.push((phrase, role));
             }
+            (Polarity::Excluded, Capacity::Left) => self.excluded.push(phrase),
             // A shortened exclusion would exclude more than was asked.
-            Polarity::Excluded if fits => self.excluded.push(Phrase { steps }),
-            Polarity::Excluded => {}
+            (Polarity::Excluded, Capacity::Used) => {}
         }
-        if fits { Capacity::Left } else { Capacity::Used }
+        self.words += read.tokens.len();
+        read.capacity
+    }
+
+    /// Leaves out a Korean consonant or vowel at the end that is not part of a syllable yet, unless
+    /// there is nothing else to look for.
+    fn without_unfinished_syllable<'a>(&self, text: &'a str) -> &'a str {
+        match text.strip_suffix(is_lone_jamo) {
+            Some(rest) if !(rest.is_empty() && self.required.is_empty()) => rest,
+            Some(_) | None => text,
+        }
     }
 
     fn finish(mut self) -> ParsedQuery {
@@ -212,15 +205,128 @@ impl Draft {
     }
 }
 
+/// Keyboards produce these while a syllable is composed. Finished syllables never contain them.
+fn is_lone_jamo(c: char) -> bool {
+    matches!(c, '\u{3131}'..='\u{318E}' | '\u{FFA1}'..='\u{FFDC}')
+}
+
+/// A word on its own can be filler. In a compound such as `to-do` it means something.
+fn role(tokens: &[Token], spelling: Spelling) -> Role {
+    match (spelling, tokens) {
+        (Spelling::AnyInflection, [token]) if FILLER_WORDS.contains(&token.text.as_str()) => {
+            Role::Filler
+        }
+        _ => Role::Content,
+    }
+}
+
+/// The words of a clause, as far as there is room for them.
+struct Read {
+    /// Never empty, unless there was no room at all.
+    tokens: Vec<Token>,
+    /// Set if the clause is a single compound.
+    joined: Option<Joined>,
+    capacity: Capacity,
+}
+
+impl Read {
+    /// Reads up to `room` words. `None` if there are none in `text`.
+    fn new(text: &str, room: usize) -> Option<Self> {
+        let mut groups = groups(text);
+        let first = groups.next()?;
+        let (mut tokens, mut joined) = (first.tokens, first.joined);
+        for group in groups {
+            joined = None;
+            tokens.extend(group.tokens);
+            if tokens.len() > room {
+                break;
+            }
+        }
+        let capacity = if tokens.len() > room {
+            tokens.truncate(room);
+            joined = None;
+            Capacity::Used
+        } else {
+            Capacity::Left
+        };
+        Some(Self {
+            tokens,
+            joined,
+            capacity,
+        })
+    }
+
+    /// Whether the last word touches the end of `text`.
+    fn ends(&self, text: &str) -> bool {
+        self.tokens
+            .last()
+            .is_some_and(|token| text[token.range.end..].chars().all(is_apostrophe))
+    }
+}
+
+impl Phrase {
+    fn new(read: &Read, spelling: Spelling) -> Self {
+        let joined = read.joined.as_ref().filter(|joined| match spelling {
+            Spelling::AnyInflection => true,
+            // As typed, `wi-fi` is not `wifi`.
+            Spelling::AsTyped => joined.is_unambiguous(),
+        });
+        Self {
+            steps: steps(&read.tokens, spelling),
+            joined: joined.map(|joined| Step {
+                offset: 0,
+                operands: word_operands(&joined.text, spelling),
+            }),
+        }
+    }
+
+    /// Lets the last word match longer words too. Digits are taken as typed: `Milestone 5` is
+    /// complete, and `5` would match too many other numbers.
+    fn extend_last_word(&mut self) -> Ending {
+        if let Some(joined) = &mut self.joined {
+            joined.extend();
+        }
+        let Some(last) = self.steps.last_mut() else {
+            return Ending::Settled;
+        };
+        match last.only_character() {
+            None => last.extend(),
+            Some(c) if c.is_numeric() => {}
+            Some(_) => return Ending::SingleLetter,
+        }
+        Ending::Settled
+    }
+}
+
+impl Step {
+    /// The typed word, if it has one character only.
+    fn only_character(&self) -> Option<char> {
+        let Some(Operand::Whole(Lexeme::Exact(text))) = self.operands.first() else {
+            return None;
+        };
+        let mut characters = text.chars();
+        characters.next().filter(|_| characters.next().is_none())
+    }
+
+    /// Turns the typed word, which is the first operand, into a prefix.
+    fn extend(&mut self) {
+        if let Some(operand) = self.operands.first_mut()
+            && let Operand::Whole(Lexeme::Exact(text)) = operand
+        {
+            *operand = Operand::Prefix(std::mem::take(text));
+        }
+    }
+}
+
 fn steps(tokens: &[Token], spelling: Spelling) -> Vec<Step> {
     let mut steps = Vec::with_capacity(tokens.len());
     let mut previous = None;
     for (offset, token) in tokens.iter().enumerate() {
         let operands = match (token.kind, previous) {
             // The pair before it covers this character already.
-            (TokenKind::Last, Some(TokenKind::Pair { .. })) => Vec::new(),
+            (TokenKind::Last, Some(TokenKind::Pair(_))) => Vec::new(),
             (TokenKind::Last, _) => vec![Operand::Prefix(token.text.clone())],
-            (TokenKind::Pair { .. } | TokenKind::Word, _) => word_operands(token, spelling),
+            (TokenKind::Pair(_) | TokenKind::Word, _) => word_operands(&token.text, spelling),
         };
         previous = Some(token.kind);
         if !operands.is_empty() {
@@ -232,143 +338,19 @@ fn steps(tokens: &[Token], spelling: Spelling) -> Vec<Step> {
 
 /// The word itself, and if inflections are welcome also its stem, both as a word of its own and
 /// as the stem of others.
-fn word_operands(token: &Token, spelling: Spelling) -> Vec<Operand> {
-    let mut lexemes = vec![Lexeme::Exact(token.text.clone())];
+fn word_operands(word: &str, spelling: Spelling) -> Vec<Operand> {
+    let mut lexemes = vec![Lexeme::Exact(word.to_owned())];
     let stem = match spelling {
-        Spelling::AnyInflection => stem_text(token),
+        Spelling::AnyInflection => stem(word),
         Spelling::AsTyped => None,
     };
     if let Some(stem) = stem {
-        if stem != token.text {
+        if stem != word {
             lexemes.push(Lexeme::Exact(stem.clone()));
         }
         lexemes.push(Lexeme::Stem(stem));
     }
     lexemes.into_iter().map(Operand::Whole).collect()
-}
-
-/// Lets the last word match longer words too.
-fn extend_last_word(steps: &mut [Step]) -> Ending {
-    let operand = steps.last_mut().and_then(|step| step.operands.first_mut());
-    if let Some(operand) = operand
-        && let Operand::Whole(Lexeme::Exact(text)) = operand
-    {
-        if text.chars().count() < MIN_PREFIX_CHARS {
-            return Ending::SingleLetter;
-        }
-        *operand = Operand::Prefix(std::mem::take(text));
-    }
-    Ending::Settled
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Polarity {
-    Required,
-    Excluded,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Spelling {
-    AnyInflection,
-    AsTyped,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Boundary {
-    /// Something follows the clause, or its quote was closed.
-    Closed,
-    /// The input ends within the clause.
-    Open,
-}
-
-/// A stretch of input between spaces or between quotes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Clause<'a> {
-    text: &'a str,
-    polarity: Polarity,
-    spelling: Spelling,
-    boundary: Boundary,
-}
-
-impl Clause<'_> {
-    /// An exclusion hides pages, so it never reaches beyond what was typed.
-    fn wanted_spelling(&self) -> Spelling {
-        match self.polarity {
-            Polarity::Required => self.spelling,
-            Polarity::Excluded => Spelling::AsTyped,
-        }
-    }
-
-    /// Whether the user may still be typing the last of `tokens`.
-    fn is_in_progress(&self, tokens: &[Token], last_word: LastWord) -> bool {
-        let is_open = self.boundary == Boundary::Open && last_word == LastWord::InProgress;
-        is_open
-            && tokens.last().is_some_and(|token| {
-                token.kind == TokenKind::Word
-                    && self.text[token.range.end..].chars().all(is_apostrophe)
-            })
-    }
-
-    fn role(&self, tokens: &[Token], last_word: LastWord) -> Role {
-        let is_filler = self.spelling == Spelling::AnyInflection
-            && !self.is_in_progress(tokens, last_word)
-            && tokens
-                .iter()
-                .all(|token| FILLER_WORDS.contains(&token.text.as_str()));
-        if is_filler {
-            Role::Filler
-        } else {
-            Role::Content
-        }
-    }
-}
-
-struct Clauses<'a> {
-    rest: &'a str,
-}
-
-impl<'a> Iterator for Clauses<'a> {
-    type Item = Clause<'a>;
-
-    fn next(&mut self) -> Option<Clause<'a>> {
-        let (polarity, rest) = split_polarity(self.rest.trim_start());
-        let first = rest.chars().next()?;
-        let (spelling, body, end) = if is_quote(first) {
-            let body = &rest[first.len_utf8()..];
-            (Spelling::AsTyped, body, body.find(is_quote))
-        } else {
-            let end = rest.find(|c: char| c.is_whitespace() || is_quote(c));
-            (Spelling::AnyInflection, rest, end)
-        };
-        let (text, after) = body.split_at(end.unwrap_or(body.len()));
-        self.rest = match spelling {
-            Spelling::AsTyped => after.strip_prefix(is_quote).unwrap_or(after),
-            Spelling::AnyInflection => after,
-        };
-        Some(Clause {
-            text,
-            polarity,
-            spelling,
-            boundary: end.map_or(Boundary::Open, |_| Boundary::Closed),
-        })
-    }
-}
-
-/// A single dash directly before a word or quote excludes it. Other dashes are punctuation, which
-/// keeps `--force` and `a - b` searchable.
-fn split_polarity(clause: &str) -> (Polarity, &str) {
-    let rest = clause.trim_start_matches('-');
-    let excludes = clause.len() - rest.len() == 1 && !rest.starts_with(char::is_whitespace);
-    let polarity = if excludes {
-        Polarity::Excluded
-    } else {
-        Polarity::Required
-    };
-    (polarity, rest.trim_start())
-}
-
-fn is_quote(c: char) -> bool {
-    matches!(c, '"' | '\u{201C}'..='\u{201F}' | '«' | '»' | '\u{FF02}')
 }
 
 #[cfg(test)]

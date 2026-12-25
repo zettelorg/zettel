@@ -3,6 +3,10 @@
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 
+/// Marks word boundaries in scripts without spaces. It is invisible and people never type it, so
+/// between such characters it is ignored.
+pub(super) const ZERO_WIDTH_SPACE: char = '\u{200B}';
+
 /// Folds a run of word characters. The result contains only letters, digits and marks, and is
 /// empty if nothing of the input survives. Folding twice changes nothing.
 pub(super) fn fold(raw: &str) -> String {
