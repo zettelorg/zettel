@@ -45,8 +45,10 @@ impl From<AppError> for ApiError {
                 Self::new(ApiErrorCode::Unavailable, "database unavailable")
             }
             // The DTO validation should make these unreachable; if one fires
-            // anyway, the input was still the client's.
-            AppError::Database(DbError::Constraint(constraint)) => {
+            // anyway, the input was still the client's. `%cause`, not
+            // `?cause`: only `Display` is sure to leave the rejected row out.
+            AppError::Database(DbError::Constraint { constraint, cause }) => {
+                tracing::warn!(?constraint, error = %cause, "a constraint rejected the request");
                 Self::bad_request(constraint.message())
             }
             AppError::Database(DbError::Internal(cause)) => {
@@ -65,6 +67,9 @@ impl IntoResponse for AppError {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::sync::Mutex;
+
     use zettel_db::Constraint;
 
     use super::*;
@@ -73,13 +78,42 @@ mod tests {
         AppError::from(error).into()
     }
 
+    /// Like a Postgres error: `Debug` holds the rejected row, `Display` does not.
+    #[derive(Debug, thiserror::Error)]
+    #[error("violates check constraint \"items_name_check\"")]
+    struct Rejected {
+        detail: &'static str,
+    }
+
+    /// Runs `f` and returns what it logged. The pipe's writer goes away with
+    /// the subscriber, so the read ends.
+    fn logged(f: impl FnOnce()) -> String {
+        let (reader, writer) = io::pipe().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(Mutex::new(writer))
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(subscriber, f);
+        io::read_to_string(reader).unwrap()
+    }
+
     #[test]
-    fn a_constraint_violation_is_a_400_with_its_fixed_message() {
+    fn a_constraint_violation_is_a_logged_400_with_its_fixed_message() {
         let constraint = Constraint::ItemName;
-        assert_eq!(
-            sent(DbError::Constraint(constraint)),
-            ApiError::bad_request(constraint.message())
-        );
+        let cause = Rejected {
+            detail: "Failing row contains (secret).",
+        };
+        assert!(format!("{cause:?}").contains(cause.detail));
+        let log = logged(|| {
+            let error = DbError::Constraint {
+                constraint,
+                cause: cause.into(),
+            };
+            assert_eq!(sent(error), ApiError::bad_request(constraint.message()));
+        });
+        assert!(log.contains("WARN"), "{log}");
+        assert!(log.contains("violates check constraint"), "{log}");
+        assert!(!log.contains("secret"), "{log}");
     }
 
     #[test]

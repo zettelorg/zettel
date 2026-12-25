@@ -53,11 +53,28 @@ async fn an_unreachable_database_is_unavailable() -> Result<()> {
 async fn a_known_constraint_is_reported_with_its_fixed_message() -> Result<()> {
     let db = TestDb::new().await?;
     let error = failure_of(&db, "INSERT INTO items (name) VALUES ('  secret  ')").await?;
-    assert!(
-        matches!(error, DbError::Constraint(Constraint::ItemName)),
-        "{error:?}"
-    );
     assert_eq!(error.to_string(), Constraint::ItemName.message());
+    let DbError::Constraint { constraint, cause } = error else {
+        bail!("expected a constraint violation, got {error:?}");
+    };
+    assert_eq!(constraint, Constraint::ItemName);
+    // The cause says what Postgres rejected, but not the row it rejected.
+    let cause = cause.to_string();
+    assert!(cause.contains("items_name_check"), "{cause}");
+    assert!(!cause.contains("secret"), "{cause}");
+    db.close().await
+}
+
+/// Postgres names check and foreign-key constraints per table, so another
+/// table may reuse a listed name.
+#[tokio::test]
+async fn a_listed_constraint_name_on_another_table_is_internal() -> Result<()> {
+    let db = TestDb::new().await?;
+    sqlx::query("CREATE TABLE other (n INT CONSTRAINT items_name_check CHECK (n > 0))")
+        .execute(db.pool())
+        .await?;
+    let error = failure_of(&db, "INSERT INTO other (n) VALUES (0)").await?;
+    assert!(matches!(error, DbError::Internal(_)), "{error:?}");
     db.close().await
 }
 

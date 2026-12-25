@@ -9,8 +9,16 @@ pub enum DbError {
     #[error("database unavailable")]
     Unavailable(#[source] anyhow::Error),
     /// The data broke a rule the schema enforces.
-    #[error("{}", .0.message())]
-    Constraint(Constraint),
+    #[error("{}", .constraint.message())]
+    Constraint {
+        /// Which rule.
+        constraint: Constraint,
+        /// What Postgres said, for the log. Its `Display` names the table and
+        /// the constraint. Its alternate `Debug` (`{:#?}`) also holds the
+        /// rejected row, which is user data, so log it with `Display`.
+        #[source]
+        cause: anyhow::Error,
+    },
     /// Any other failure: a query error, a row that violates an invariant, or
     /// a violated constraint that [`Constraint`] does not list.
     #[error("database operation failed")]
@@ -28,10 +36,12 @@ pub enum Constraint {
 }
 
 impl Constraint {
-    /// Looks a constraint up by its name in the Postgres catalog.
-    fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "items_name_check" => Some(Self::ItemName),
+    /// Looks a constraint up by its table and its name in the Postgres
+    /// catalog. The name alone is not enough: Postgres keeps the names of
+    /// check and foreign-key constraints unique per table only.
+    fn from_catalog(table: &str, name: &str) -> Option<Self> {
+        match (table, name) {
+            ("items", "items_name_check") => Some(Self::ItemName),
             _ => None,
         }
     }
@@ -52,10 +62,12 @@ impl From<sqlx::Error> for DbError {
         }
         let constraint = error
             .as_database_error()
-            .and_then(|db| db.constraint())
-            .and_then(Constraint::from_name);
+            .and_then(|db| Constraint::from_catalog(db.table()?, db.constraint()?));
         match constraint {
-            Some(constraint) => Self::Constraint(constraint),
+            Some(constraint) => Self::Constraint {
+                constraint,
+                cause: error.into(),
+            },
             None => Self::Internal(error.into()),
         }
     }

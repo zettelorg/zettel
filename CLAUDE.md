@@ -90,8 +90,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - **Errors are typed.** Handlers fail with `AppError`, which becomes a `zettel_server::ApiError` and
   renders `ApiErrorBody` (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the
   code maps to. No database text reaches a client: a constraint that client input can violate gets
-  a variant and a fixed message in `zettel_db::Constraint`, looked up by the constraint's name, and
-  any other database error is a logged 500 (or 503 when the database is unreachable).
+  a variant and a fixed message in `zettel_db::Constraint`, looked up by table and constraint name.
+  Any other database error is a logged 500 (or 503 when the database is unreachable).
   Add a code in `crates/api` and its status in `ApiError::status`; document failing routes with
   `(status = 4xx, response = ApiError)`.
 - **Pins move together.** rust, node and pnpm are each pinned in several files (see
