@@ -13,16 +13,26 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@atlaskit/pragmatic-drag-and-drop": "4.0.2",
+    "@atlaskit/pragmatic-drag-and-drop-hitbox": "3.0.1",
     "@base-ui/react": "1.10.0",
+    "@leeoniya/ufuzzy": "1.0.19",
     "@tanstack/react-query": "5.104.2",
+    "@tanstack/react-query-persist-client": "5.104.2",
+    "@tanstack/react-router": "1.171.0",
+    "emojibase-data": "18.0.0",
+    "frimousse": "0.4.0",
+    "idb-keyval": "6.3.0",
     "lucide-react": "1.95.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
     "@fontsource-variable/figtree": "5.3.1",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.3",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",

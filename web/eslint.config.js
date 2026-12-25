@@ -206,7 +206,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["*.config.{js,ts}", "tooling/**/*.ts"],
+    files: ["*.config.{js,ts}", "{tooling,e2e,scripts}/**/*.ts"],
     languageOptions: { globals: globals.node },
   },
 );

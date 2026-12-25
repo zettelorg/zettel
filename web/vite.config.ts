@@ -25,6 +25,8 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: false,
+    // `dist/.vite/manifest.json` says which chunk imports which, for checks on the bundle's size.
+    manifest: true,
   },
   test: {
     projects: [
@@ -39,12 +41,12 @@ export default defineConfig({
         },
       },
       {
-        // Tests of the lint and compiler configuration, and of files outside web/.
+        // Tests of the lint and compiler configuration, of build scripts and of files outside web/.
         extends: true,
         test: {
           name: "tooling",
           environment: "node",
-          include: ["tooling/**/*.test.ts"],
+          include: ["{tooling,scripts}/**/*.test.ts"],
           // Each case type-checks a module; the first one also loads the project.
           testTimeout: 30_000,
         },
