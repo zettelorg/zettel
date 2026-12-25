@@ -8,7 +8,8 @@ members = ["crates/*"]
 # so crate versions stay frozen; releases are tagged in git (see cliff.toml).
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.99"
+# The pinned toolchain exactly (`ratchet:pins`): no older compiler is ever tested.
+rust-version = "1.100.1"
 license = "MIT"
 publish = false
 
@@ -17,6 +18,13 @@ publish = false
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"
 unreachable_pub = "warn"
+
+# Cargo's own lints. Denied by name because clippy's `-D warnings` does not reach them.
+[workspace.lints.cargo]
+missing_lints_inheritance = "deny"
+unused_dependencies = "deny"
+unused_workspace_dependencies = "deny"
+unused_workspace_package_fields = "deny"
 
 [workspace.lints.clippy]
 # Panics belong in tests (clippy.toml allows them there), not in shipped code.

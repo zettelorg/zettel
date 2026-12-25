@@ -348,7 +348,7 @@ url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/643957404"
 provenance = "github-attestations"
 
 [[tools.rust]]
-version = "1.99.0"
+version = "1.100.1"
 backend = "core:rust"
 
 [tools.rust.options]

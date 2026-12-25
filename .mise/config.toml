@@ -14,12 +14,13 @@
 # Exact pins everywhere. Renovate (.renovaterc.json5) bumps them, `mise lock` records the
 # resolved URL + checksum per platform in .mise/mise.lock, and CI installs with `--locked`.
 #
-# rust must equal rust-toolchain.toml's `channel` and the Dockerfile's `ARG RUST_VERSION`;
+# rust must equal rust-toolchain.toml's `channel`, Cargo.toml's `rust-version`, the Dockerfile's
+# `ARG RUST_VERSION` and the version in .mise/mise.lock;
 # node must equal the Dockerfile's `ARG NODE_VERSION` and satisfy web/package.json `engines.node`;
 # pnpm must equal web/package.json `packageManager` and `devEngines.packageManager` and the
 # Dockerfile's `ARG PNPM_VERSION` (pnpm re-execs the packageManager version anyway, so a split
 # pin means the one here never runs). `mise run ratchet:pins` enforces all three.
-rust = { version = "1.99.0", components = "rustfmt,clippy" }
+rust = { version = "1.100.1", components = "rustfmt,clippy" }
 node = "24.21.0"
 pnpm = "12.14.0"
 # Prebuilt release binaries via aqua, never `cargo install`: onboarding should not spend minutes

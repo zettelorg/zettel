@@ -151,9 +151,9 @@
     // ratchet is what tells you the depNames below have drifted.
     {
       // .mise/config.toml `rust` (mise manager), rust-toolchain.toml `channel` (built-in
-      // rust-toolchain manager) and the Dockerfile's `ARG RUST_VERSION` (annotated-ARG
-      // customManager below) — all three report depName "rust".
-      description: "Rust toolchain: mise pin, rust-toolchain.toml and Dockerfile ARG together",
+      // rust-toolchain manager), Cargo.toml `rust-version` and the Dockerfile's
+      // `ARG RUST_VERSION` (customManagers below) — all four report depName "rust".
+      description: "Rust toolchain: mise pin, rust-toolchain.toml, rust-version and Dockerfile ARG together",
       matchDepNames: ["rust"],
       groupName: "rust toolchain",
       automerge: false,
@@ -236,6 +236,17 @@
       ],
       datasourceTemplate: "{{#if datasource}}{{{datasource}}}{{else}}docker{{/if}}",
       versioningTemplate: "{{#if versioning}}{{{versioning}}}{{else}}semver{{/if}}",
+    },
+    {
+      // `rust-version` in the workspace manifest is the pinned toolchain (`ratchet:pins`), which
+      // the cargo manager does not update.
+      customType: "regex",
+      description: "rust-version in the root Cargo.toml",
+      managerFilePatterns: ["/^Cargo\\.toml$/"],
+      matchStrings: ['\\nrust-version = "(?<currentValue>[^"]+)"'],
+      depNameTemplate: "rust",
+      datasourceTemplate: "docker",
+      versioningTemplate: "semver",
     },
     {
       // The pinned validator in the `lint:renovate` task (`pnpm dlx ... --package renovate@X`).
