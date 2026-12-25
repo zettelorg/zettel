@@ -1,0 +1,89 @@
+//! The server's error type. A failing handler returns [`ApiError`], which is
+//! sent as an [`ApiErrorBody`] with the status its code implies.
+//!
+//! To extend it: add an [`ApiErrorCode`] variant in `app-api` (then
+//! [`ApiError::status`] fails to compile until the variant has a status), add
+//! a constructor here, or add `impl From<SourceError> for ApiError` next to the
+//! error's source so handlers can use `?`.
+
+use app_api::{ApiErrorBody, ApiErrorCode};
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
+use utoipa::{ToResponse, ToSchema as _};
+
+/// A failed API request: a machine-readable code plus a human message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiError {
+    code: ApiErrorCode,
+    message: String,
+}
+
+impl ApiError {
+    /// An error with an explicit code.
+    pub fn new(code: ApiErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    /// 400: the request was malformed or failed validation.
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(ApiErrorCode::BadRequest, message)
+    }
+
+    /// 404: no such route or resource.
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ApiErrorCode::NotFound, message)
+    }
+
+    /// 500 with a fixed message. Log the cause before returning this; it is
+    /// deliberately not sent to the client.
+    pub fn internal() -> Self {
+        Self::new(ApiErrorCode::Internal, "internal server error")
+    }
+
+    /// The machine-readable code.
+    pub fn code(&self) -> ApiErrorCode {
+        self.code
+    }
+
+    /// The HTTP status this error is sent with. Exhaustive on purpose: a new
+    /// code must choose its status here.
+    pub fn status(&self) -> StatusCode {
+        match self.code {
+            ApiErrorCode::BadRequest => StatusCode::BAD_REQUEST,
+            ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
+            ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+            ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
+}
+
+/// Documents [`ApiError`] as the reusable OpenAPI response
+/// `#/components/responses/ApiError`, whose body is a `$ref` to the
+/// [`ApiErrorBody`] schema (the derive would inline a copy instead). Routes
+/// that can fail list it as `(status = 404, response = ApiError)`.
+impl<'r> ToResponse<'r> for ApiError {
+    fn response() -> (&'r str, RefOr<openapi::Response>) {
+        let body = Ref::from_schema_name(ApiErrorBody::name());
+        let response = ResponseBuilder::new()
+            .description("The request failed; `code` says why.")
+            .content("application/json", Content::new(Some(body)))
+            .build();
+        ("ApiError", response.into())
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = self.status();
+        let body = ApiErrorBody {
+            code: self.code,
+            message: self.message,
+        };
+        (status, Json(body)).into_response()
+    }
+}

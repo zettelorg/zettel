@@ -1,0 +1,98 @@
+import { useQuery } from "@tanstack/react-query";
+
+import type { ApiErrorBody, ApiErrorCode, Health, Info } from "./types";
+
+/**
+ * Every `ApiErrorCode`, as a runtime set. `satisfies` makes this exhaustive in
+ * both directions: a new Rust variant (after `mise run gen`) fails `tsc` here
+ * until it is listed, and so does a stale one.
+ */
+const apiErrorCodes = {
+  bad_request: true,
+  not_found: true,
+  internal: true,
+  unavailable: true,
+} as const satisfies Record<ApiErrorCode, true>;
+
+function isApiErrorCode(value: unknown): value is ApiErrorCode {
+  return typeof value === "string" && Object.hasOwn(apiErrorCodes, value);
+}
+
+/**
+ * Narrows parsed JSON to the generated `ApiErrorBody`. Anything else (an HTML
+ * page from a proxy, an unknown code from a newer server) is not one.
+ */
+function asApiErrorBody(value: unknown): ApiErrorBody | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { code, message } = value as Record<string, unknown>;
+  return isApiErrorCode(code) && typeof message === "string" ? { code, message } : null;
+}
+
+/** Reads a failed response's body as an `ApiErrorBody`, tolerating non-JSON. */
+async function readErrorBody(res: Response): Promise<ApiErrorBody | null> {
+  try {
+    return asApiErrorBody(JSON.parse(await res.text()));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Non-2xx response from the API. `body` is the server's typed error when the
+ * response carried one, and `null` when it did not (a proxy error page, a
+ * gateway timeout), so callers can branch on `body?.code`.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: ApiErrorBody | null;
+
+  constructor(status: number, message: string, body: ApiErrorBody | null = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+
+  /** The server's error code, if the response carried an `ApiErrorBody`. */
+  get code(): ApiErrorCode | null {
+    return this.body?.code ?? null;
+  }
+}
+
+/**
+ * Typed GET against the app's own API. The type parameter is trusted, not
+ * validated: the DTOs are generated from the Rust types (`mise run gen`), and
+ * `check:gen` fails CI if they drift.
+ */
+export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { Accept: "application/json", ...init?.headers },
+  });
+  if (!res.ok) {
+    const body = await readErrorBody(res);
+    const detail = body ? `${body.code}: ${body.message}` : res.statusText;
+    throw new ApiError(res.status, `GET ${path} failed: ${res.status} ${detail}`.trim(), body);
+  }
+  return (await res.json()) as T;
+}
+
+export const queryKeys = {
+  info: ["api", "info"] as const,
+  health: ["api", "health"] as const,
+};
+
+export function useInfo() {
+  return useQuery({
+    queryKey: queryKeys.info,
+    queryFn: ({ signal }) => getJson<Info>("/api/info", { signal }),
+  });
+}
+
+export function useHealth() {
+  return useQuery({
+    queryKey: queryKeys.health,
+    queryFn: ({ signal }) => getJson<Health>("/api/health", { signal }),
+    refetchInterval: 15_000,
+  });
+}

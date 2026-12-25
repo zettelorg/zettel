@@ -1,0 +1,53 @@
+[package]
+name = "app-server"
+description = "axum HTTP server: JSON API, OpenAPI docs and the (optionally) embedded SPA."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "app"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "app"
+path = "src/main.rs"
+
+# Codegen: `cargo run -p app-server --bin gen -- [--check]`.
+[[bin]]
+name = "gen"
+path = "src/bin/gen.rs"
+
+[features]
+default = []
+# Embeds `web/dist` into the binary. Off by default so `cargo build` works
+# without node: rust-embed resolves the folder at compile time. The Docker
+# image build turns it on.
+embed-ui = ["dep:rust-embed"]
+
+[dependencies]
+app-api = { workspace = true }
+anyhow = { workspace = true }
+axum = { workspace = true }
+rust-embed = { workspace = true, optional = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+# `time`: the health check bounds its database probe with a timeout.
+tokio = { workspace = true, features = ["time"] }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+utoipa = { workspace = true }
+utoipa-swagger-ui = { workspace = true }
+
+[dev-dependencies]
+# Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
+app-test-support = { workspace = true }
+reqwest = { workspace = true }
+# `sync`: the e2e tests stop the server through a oneshot channel.
+tokio = { workspace = true, features = ["sync"] }
+tower = { workspace = true, features = ["util"] }

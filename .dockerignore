@@ -1,0 +1,10 @@
+# Keep the build context small and deterministic: only sources and lockfiles.
+.git
+target
+**/node_modules
+web/dist
+web/coverage
+junit.xml
+*.log
+.env
+.env.*

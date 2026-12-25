@@ -1,0 +1,20 @@
+[package]
+name = "xtask"
+description = "Repo automation: ratchet gates (lines, complexity, suppressions, pins) and CI parity."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+# `ratchet complexity`: cognitive complexity via tree-sitter (no workspace compile, no clippy).
+# Library name is `arborist`. Declared here rather than in [workspace.dependencies] because only
+# xtask uses it.
+arborist-metrics = { version = "0.1.3", default-features = false, features = ["rust"] }
+clap = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }

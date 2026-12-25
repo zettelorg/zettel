@@ -1,0 +1,136 @@
+//! End-to-end tests: the real router served by `axum::serve` on a real socket
+//! (127.0.0.1, an ephemeral port), driven over HTTP by `reqwest`, backed by a
+//! per-test Postgres clone. Unlike `tests/api.rs` this goes through hyper's
+//! HTTP/1 stack, content-type negotiation and connection handling.
+
+use anyhow::Result;
+use app_api::{Health, HealthStatus, Item, NewItem};
+use app_server::AppState;
+use app_test_support::TestDb;
+use reqwest::StatusCode;
+use tokio::net::TcpListener;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+/// A running server plus everything needed to shut it down cleanly.
+struct Server {
+    base: String,
+    client: reqwest::Client,
+    shutdown: oneshot::Sender<()>,
+    task: JoinHandle<std::io::Result<()>>,
+    db: TestDb,
+}
+
+impl Server {
+    async fn start() -> Result<Self> {
+        let db = TestDb::new().await?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let base = format!("http://{}", listener.local_addr()?);
+        let app = app_server::router(AppState::new(db.pool().clone()));
+        let (shutdown, signal) = oneshot::channel::<()>();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    // A dropped sender also means "stop".
+                    let _ = signal.await;
+                })
+                .await
+        });
+        Ok(Self {
+            base,
+            client: reqwest::Client::new(),
+            shutdown,
+            task,
+            db,
+        })
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+
+    /// Graceful shutdown, then drop the database.
+    async fn stop(self) -> Result<()> {
+        let _ = self.shutdown.send(());
+        self.task.await??;
+        self.db.close().await
+    }
+}
+
+#[tokio::test]
+async fn health_is_ok_over_http() -> Result<()> {
+    let server = Server::start().await?;
+    let response = server.client.get(server.url("/api/health")).send().await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .map(|v| v.as_bytes()),
+        Some(&b"application/json"[..])
+    );
+    assert_eq!(response.json::<Health>().await?.status, HealthStatus::Ok);
+    server.stop().await
+}
+
+#[tokio::test]
+async fn items_round_trip_over_http() -> Result<()> {
+    let server = Server::start().await?;
+    let items = server.url("/api/items");
+
+    let listed: Vec<Item> = server.client.get(&items).send().await?.json().await?;
+    assert!(listed.is_empty());
+
+    let new = NewItem {
+        name: "  over the wire ".to_owned().try_into()?,
+    };
+    let response = server.client.post(&items).json(&new).send().await?;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created: Item = response.json().await?;
+    assert_eq!(created.name.as_str(), "over the wire");
+
+    let listed: Vec<Item> = server.client.get(&items).send().await?.json().await?;
+    assert_eq!(listed, vec![created]);
+
+    let response = server
+        .client
+        .post(&items)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(r#"{"name":""}"#)
+        .send()
+        .await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(response.text().await?.contains("must not be empty"));
+
+    // A body without the JSON content type is a client error too.
+    let response = server
+        .client
+        .post(&items)
+        .body(r#"{"name":"x"}"#)
+        .send()
+        .await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    server.stop().await
+}
+
+#[tokio::test]
+async fn openapi_document_is_served_over_http() -> Result<()> {
+    let server = Server::start().await?;
+    let response = server
+        .client
+        .get(server.url("/api/openapi.json"))
+        .send()
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let served: serde_json::Value = response.json().await?;
+    let generated: serde_json::Value = serde_json::from_str(&app_server::openapi_json()?)?;
+    assert_eq!(served, generated);
+
+    let docs = server.client.get(server.url("/api/docs/")).send().await?;
+    assert_eq!(docs.status(), StatusCode::OK);
+
+    let missing = server.client.get(server.url("/api/nope")).send().await?;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    server.stop().await
+}

@@ -1,0 +1,245 @@
+use super::*;
+
+fn good() -> Pins {
+    Pins {
+        mise_rust: "1.98.1".into(),
+        toolchain_channel: "1.98.1".into(),
+        docker_rust: vec!["1.98.1".into()],
+        mise_node: "24.19.0".into(),
+        docker_node: vec!["24.19.0".into(), "24.19.0".into()],
+        engines_node: ">=24.19.0".into(),
+        mise_pnpm: "11.22.0".into(),
+        package_manager: "pnpm@11.22.0+sha512.abc".into(),
+        dev_engines: DevEngine {
+            name: "pnpm".into(),
+            version: "11.22.0".into(),
+            on_fail: Some("error".into()),
+        },
+        docker_pnpm: vec!["11.22.0".into()],
+        renovate_ages: vec!["3 days".into(), "3 days".into()],
+        pnpm_min_age: "4320".into(),
+    }
+}
+
+#[test]
+fn mise_tool_accepts_string_and_table_forms() {
+    let text = r#"
+[tools]
+rust = { version = "1.98.1", components = "rustfmt,clippy" }
+node = "24.19.0"
+"npm:pnpm" = "11.22.0"
+"#;
+    assert_eq!(mise_tool(text, &["rust"]).ok().as_deref(), Some("1.98.1"));
+    assert_eq!(mise_tool(text, &["node"]).ok().as_deref(), Some("24.19.0"));
+    assert_eq!(
+        mise_tool(text, &["pnpm", "npm:pnpm"]).ok().as_deref(),
+        Some("11.22.0")
+    );
+}
+
+#[test]
+fn mise_tool_errors() {
+    let cases: &[(&str, &str)] = &[
+        ("[env]\nX = \"1\"\n", "no [tools] table"),
+        ("[tools]\nnode = \"24\"\n", "does not pin any of: rust"),
+        (
+            "[tools]\nrust = [\"1\", \"2\"]\n",
+            "must be a version string",
+        ),
+        (
+            "[tools]\nrust = { components = \"x\" }\n",
+            "must be a version string",
+        ),
+        ("not = = toml", "cannot parse"),
+    ];
+    for (text, want) in cases {
+        let err = mise_tool(text, &["rust"]).err().map(|e| format!("{e:#}"));
+        assert!(
+            err.as_deref().is_some_and(|e| e.contains(want)),
+            "{text}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn toolchain_channel_cases() {
+    let text = "[toolchain]\nchannel = \"1.98.1\"\ncomponents = [\"clippy\"]\n";
+    assert_eq!(toolchain_channel(text).ok().as_deref(), Some("1.98.1"));
+    assert!(toolchain_channel("[toolchain]\n").is_err());
+}
+
+#[test]
+fn docker_args_cases() {
+    let text = "ARG RUST_VERSION=1.98.1\nFROM rust:${RUST_VERSION}\n  arg NODE_VERSION=\"24.19.0\"\n\
+                ARG RUST_VERSION_EXTRA=9\nARG NODE_VERSION\n# ARG RUST_VERSION=0.0.0\n";
+    assert_eq!(docker_args(text, "RUST_VERSION"), vec!["1.98.1"]);
+    assert_eq!(docker_args(text, "NODE_VERSION"), vec!["24.19.0"]);
+    assert!(docker_args(text, "MISSING").is_empty());
+}
+
+#[test]
+fn yaml_top_scalar_cases() {
+    let text = "packages:\n  - .\n  minimumReleaseAge: 1\nminimumReleaseAge: 4320 # 3 days\n";
+    assert_eq!(
+        yaml_top_scalar(text, "minimumReleaseAge").as_deref(),
+        Some("4320")
+    );
+    assert_eq!(
+        yaml_top_scalar("minimumReleaseAge: '60'\n", "minimumReleaseAge").as_deref(),
+        Some("60")
+    );
+    assert_eq!(yaml_top_scalar("other: 1\n", "minimumReleaseAge"), None);
+}
+
+#[test]
+fn renovate_ages_cases() {
+    let text = r#"{
+  minimumReleaseAge: "3 days",
+  packageRules: [
+    { "minimumReleaseAge": "3 days" },
+    // minimumReleaseAge: "0 days",
+    { minimumReleaseAge: '1 day', },
+  ],
+}"#;
+    assert_eq!(renovate_ages(text), vec!["3 days", "3 days", "1 day"]);
+    assert_eq!(renovate_ages("{ minimumReleaseAge: 3, }"), vec!["3"]);
+}
+
+#[test]
+fn package_json_cases() {
+    let dev =
+        r#""devEngines":{"packageManager":{"name":"pnpm","version":"11.22.0","onFail":"error"}}"#;
+    let text =
+        format!(r#"{{"packageManager":"pnpm@11.22.0","engines":{{"node":">=24.19.0"}},{dev}}}"#);
+    let parsed = package_json(&text).ok();
+    assert_eq!(
+        parsed,
+        Some(PackageJson {
+            package_manager: "pnpm@11.22.0".to_owned(),
+            engines_node: ">=24.19.0".to_owned(),
+            dev_engines: DevEngine {
+                name: "pnpm".to_owned(),
+                version: "11.22.0".to_owned(),
+                on_fail: Some("error".to_owned()),
+            },
+        })
+    );
+    let no_on_fail = r#"{"packageManager":"pnpm@1","engines":{"node":">=1"},
+        "devEngines":{"packageManager":{"name":"pnpm","version":"1"}}}"#;
+    assert_eq!(
+        package_json(no_on_fail).ok().map(|p| p.dev_engines.on_fail),
+        Some(None)
+    );
+    let errors: &[(String, &str)] = &[
+        (
+            format!(r#"{{"engines":{{"node":">=1"}},{dev}}}"#),
+            "packageManager",
+        ),
+        (format!(r#"{{"packageManager":"pnpm@1",{dev}}}"#), "engines"),
+        (
+            r#"{"packageManager":"pnpm@1","engines":{"node":">=1"}}"#.to_owned(),
+            "devEngines",
+        ),
+        (
+            r#"{"packageManager":"pnpm@1","engines":{"node":">=1"},
+               "devEngines":{"packageManager":[{"name":"pnpm","version":"1"}]}}"#
+                .to_owned(),
+            "devEngines",
+        ),
+        (
+            r#"{"packageManager":"pnpm@1","engines":{"node":">=1"},
+               "devEngines":{"packageManager":{"name":"pnpm"}}}"#
+                .to_owned(),
+            "\"version\"",
+        ),
+    ];
+    for (text, want) in errors {
+        let err = package_json(text).err().map(|e| format!("{e:#}"));
+        assert!(
+            err.as_deref().is_some_and(|e| e.contains(want)),
+            "{text}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn small_helpers() {
+    assert_eq!(
+        pnpm_from_package_manager("pnpm@11.22.0+sha512.x"),
+        Some("11.22.0")
+    );
+    assert_eq!(pnpm_from_package_manager("yarn@4.0.0"), None);
+    assert_eq!(parse_version("v24.19.0"), Some(vec![24, 19, 0]));
+    assert_eq!(parse_version("24.x"), None);
+    assert_eq!(lower_bound(">= 24.19.0"), Some(vec![24, 19, 0]));
+    assert_eq!(lower_bound("^24.19.0"), None);
+    let durations: &[(&str, Option<u64>)] = &[
+        ("3 days", Some(4320)),
+        ("1 day", Some(1440)),
+        ("12 hours", Some(720)),
+        ("30 minutes", Some(30)),
+        ("3d", None),
+        ("three days", None),
+        ("3 weeks", None),
+    ];
+    for (value, want) in durations {
+        assert_eq!(duration_minutes(value), *want, "{value}");
+    }
+}
+
+#[test]
+fn consistent_pins_pass() {
+    let report = evaluate(&good());
+    assert!(report.ok(), "{}", report.render_failure());
+}
+
+/// Each mutation must fail exactly the named section.
+#[test]
+fn every_mismatch_is_reported() {
+    type Mutation = fn(&mut Pins);
+    let cases: &[(&str, Mutation)] = &[
+        ("rust pin", |p| p.toolchain_channel = "1.97.0".into()),
+        ("rust pin", |p| p.docker_rust.push("1.90.0".into())),
+        ("node pin", |p| p.docker_node[1] = "22.0.0".into()),
+        ("node engine", |p| p.engines_node = ">=25.0.0".into()),
+        ("node engine", |p| p.engines_node = "^24".into()),
+        ("node engine", |p| {
+            p.mise_node = "lts".into();
+            p.docker_node = vec!["lts".into()];
+        }),
+        ("pnpm pin", |p| p.package_manager = "pnpm@10.0.0".into()),
+        ("pnpm pin", |p| p.package_manager = "npm@10.0.0".into()),
+        ("pnpm pin", |p| p.dev_engines.version = "10.0.0".into()),
+        ("pnpm pin", |p| p.dev_engines.name = "npm".into()),
+        ("pnpm pin", |p| p.docker_pnpm.push("10.0.0".into())),
+        ("npm guard", |p| p.dev_engines.on_fail = None),
+        ("npm guard", |p| p.dev_engines.on_fail = Some("warn".into())),
+        ("soak", |p| p.pnpm_min_age = "1440".into()),
+        ("soak", |p| p.renovate_ages[1] = "1 day".into()),
+        ("soak", |p| p.renovate_ages[0] = "3d".into()),
+        ("soak", |p| p.pnpm_min_age = "three days".into()),
+    ];
+    for (want, mutate) in cases {
+        let mut pins = good();
+        mutate(&mut pins);
+        let report = evaluate(&pins);
+        assert_eq!(
+            report.sections.len(),
+            1,
+            "{want}: {}",
+            report.render_failure()
+        );
+        assert!(
+            report.sections.iter().all(|s| s.heading.contains(want)),
+            "{want}: {}",
+            report.render_failure()
+        );
+    }
+}
+
+#[test]
+fn engine_bound_below_the_pin_passes() {
+    let mut pins = good();
+    pins.engines_node = ">=20.0.0".into();
+    assert!(evaluate(&pins).ok());
+}

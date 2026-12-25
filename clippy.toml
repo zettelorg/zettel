@@ -1,0 +1,21 @@
+# Function complexity is ratcheted by `cargo xtask ratchet complexity`
+# (arborist-metrics), not by clippy's `cognitive_complexity`, which stays off.
+#
+# Nesting depth ceiling for `clippy::excessive_nesting` (denied workspace-wide
+# in Cargo.toml). Prefer extracting a helper or an early return over raising it.
+excessive-nesting-threshold = 8
+
+# Add project-specific bans here, e.g.
+#   { path = "std::time::SystemTime::now", reason = "inject a clock instead" }
+disallowed-methods = []
+
+disallowed-types = [
+  { path = "std::collections::hash_map::DefaultHasher", reason = "its output is not stable across Rust releases; use a fixed hash (e.g. FNV, SipHash with fixed keys) for anything persisted or compared across processes" },
+]
+
+# Tests may panic, unwrap, and print freely.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true

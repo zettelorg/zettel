@@ -1,0 +1,22 @@
+[package]
+name = "app-test-support"
+description = "Test-only Postgres harness: the nextest setup script and the per-test TestDb clone."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The nextest setup script (see .config/nextest.toml): starts Postgres and builds the template.
+[[bin]]
+name = "nextest-postgres"
+path = "src/bin/nextest_postgres.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+sqlx = { workspace = true }
+testcontainers-modules = { workspace = true }
+tokio = { workspace = true, features = ["time", "io-util", "process"] }

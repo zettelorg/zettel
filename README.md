@@ -1,0 +1,116 @@
+# rust-ui-template
+
+A template for a Rust HTTP API with a TypeScript web UI. It ships with:
+
+- **API**: [axum](https://github.com/tokio-rs/axum) with `GET /api/health`, `GET /api/info` and an
+  example `GET`/`POST /api/items` resource, OpenAPI via utoipa, and Swagger UI at `/api/docs`.
+- **Database**: Postgres through [sqlx](https://github.com/launchbadge/sqlx) (runtime queries, no
+  build-time database), with migrations in `migrations/` applied on startup.
+- **Tests**: nextest, with integration and end-to-end tests against a real Postgres that
+  [testcontainers](https://rust.testcontainers.org) starts once per run. Each test gets its own
+  database, cloned from a migrated template in milliseconds.
+- **UI**: React, Vite and TanStack Query in `web/`. In production it is embedded into the binary
+  with rust-embed (the `embed-ui` feature), so the release is a single file.
+- **Shared types**: DTOs are defined once in Rust (`crates/api`). `mise run gen` writes
+  `api/openapi.json` and the TypeScript types in `web/src/api/generated/`. CI fails if either is
+  out of date, if an OpenAPI schema has no TypeScript twin (or the reverse), or if the UI imports a
+  wire type from anywhere but the generated barrel `web/src/api/types.ts`. Errors are typed too:
+  handlers fail with an `ApiErrorBody` (`{ code, message }`), and so do unknown `/api` routes.
+- **Toolchain**: every tool is pinned exactly in `.mise/config.toml` and locked per platform in
+  `.mise/mise.lock`, and every task is defined there. CI steps are only `mise run <task>`, so
+  local runs and CI run the same commands.
+- **Quality gates**: clippy with strict workspace lints, cargo-deny, nextest, eslint, tsc, vitest,
+  oxfmt, actionlint, zizmor, shellcheck, the Renovate config validator, and forward-only
+  [ratchets](docs/ratchets.md) for file length, cognitive complexity, lint suppressions and
+  toolchain pin agreement.
+- **Automation**: [Renovate](.renovaterc.json5) waits 3 days before adopting any release, groups
+  toolchain bumps, and automerges only after CI is green. [git-cliff](cliff.toml) builds the
+  changelog. [lefthook](.lefthook.toml) formats on pre-commit. CI runs on GitHub Actions and on
+  Forgejo/Gitea Actions.
+
+## Quickstart
+
+You need [mise](https://mise.jdx.dev). Everything else is installed by it.
+
+You also need Docker (or Podman with its Docker socket) for the local database and for the Rust
+tests.
+
+```sh
+mise trust && mise install   # tools, git hooks, web dependencies
+mise run dev:db              # throwaway Postgres on 127.0.0.1:5432 (Ctrl-C removes it)
+mise run dev:server          # API on http://127.0.0.1:8080 (APP_BIND, DATABASE_URL to change)
+mise run dev:ui              # Vite on http://localhost:5173, proxies /api to :8080
+```
+
+Skipped `mise install`? With `mise activate` in your shell, entering the repo installs the git
+hooks anyway. Without it (shims only), run `mise x -- lefthook install` once.
+
+Before you push, run the same gates CI runs:
+
+```sh
+mise run ci
+```
+
+`mise tasks` lists every task. `mise run build` produces a release binary with the UI embedded, and
+`docker build .` produces a distroless image. `mise run build:image` builds it and smoke-tests it
+against a throwaway Postgres; CI runs that on every pull request.
+
+## Database & tests
+
+The server reads `DATABASE_URL` (required) at startup, connects a sqlx `PgPool`, and applies the
+migrations in `migrations/` (embedded with `sqlx::migrate!`). Add a migration as a new
+`migrations/<timestamp>_<name>.sql`. Queries use the runtime API (`sqlx::query_as`), so no build
+needs a database or a `.sqlx` cache; the tests are what check the SQL. `GET /api/health` reports
+`degraded` (still 200) when the database does not answer `SELECT 1`.
+
+`mise run test:rust` needs Docker and no other setup:
+
+1. nextest runs a **setup script** (`[scripts.setup.postgres]` in `.config/nextest.toml`, the
+   `nextest-postgres` binary in `crates/test-support`) once per run, before the first database
+   test. It starts one Postgres container, builds and migrates the database `app_template`, marks
+   it a template, and exports `APP_TEST_DATABASE_URL` to the tests.
+2. Each test calls `app_test_support::TestDb::new()`, which runs
+   `CREATE DATABASE test_<unique> TEMPLATE app_template` (about 5 ms) and returns a pool for it.
+   `db.close().await` drops it again. Tests never share rows.
+3. The container is removed when the nextest process exits, however it exits. nextest has no
+   teardown hook, so a detached owner process watches the nextest PID. See
+   `crates/test-support/src/container.rs` for the reasons behind that design.
+
+`tests/api.rs` drives the router in process. `tests/e2e.rs` serves it on a real socket and talks to
+it with `reqwest`. Plain `cargo test` does not run nextest setup scripts, so the database tests fail
+there with a message that says so.
+
+**CI and other environments.** GitHub's `ubuntu-latest` runners have Docker, so CI needs nothing
+extra. Forgejo/Gitea act runners need the Docker socket available to the job container. The
+alternative is a Postgres `services:` container with `APP_TEST_DATABASE_URL` set to its admin URL
+(for example `postgres://postgres:postgres@postgres:5432/postgres`). When that variable is set, no
+container is started and only the template is rebuilt. Two runs must not share one external
+server at the same time, because each rebuilds `app_template`.
+
+If a container is ever left behind (the owner process was SIGKILLed, or the machine crashed),
+`docker rm -f $(docker ps -aq --filter label=app.test-support=nextest-postgres)` removes it.
+
+## Using this template
+
+- [ ] Rename the `app-*` crates, the `app` binary and `app-web`. `CLAUDE.md` lists the steps.
+- [ ] Check `license` (MIT by default) in the root `Cargo.toml` and add a matching `LICENSE` file.
+- [ ] Review `deny.toml`: the allowed licenses, and any advisory ignores.
+- [ ] `cliff.toml`: set the tag pattern, and add your repository URL if you want commit links.
+- [ ] `.renovaterc.json5`: decide the automerge policy and the labels (`type/*` must exist on your
+      forge). Enable Renovate for the repository.
+- [ ] Make the `CI` job (the aggregate job in `.github/workflows/ci.yml`) a required status check
+      on your default branch.
+- [ ] Replace this README.
+
+## Layout
+
+```text
+crates/api           app-api           DTOs (serde, utoipa, ts-rs)
+crates/server        app-server        axum router, Swagger UI, SPA embedding, `gen` binary
+crates/test-support  app-test-support  test Postgres: nextest setup script, per-test TestDb
+crates/xtask         xtask             ratchets and ci-parity (see docs/ratchets.md)
+migrations/                            SQL migrations, embedded into the server
+web/                 app-web           React + Vite UI
+api/openapi.json                       generated, committed
+.mise/config.toml                      tool pins and all tasks
+```

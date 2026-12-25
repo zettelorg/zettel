@@ -1,0 +1,176 @@
+//! A throwaway database per test, cloned from the migrated template.
+
+use std::io::{self, Write as _};
+use std::time::Duration;
+
+use anyhow::Context as _;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{Connection as _, PgConnection, PgPool};
+
+use crate::template::ddl;
+use crate::{ADMIN_URL_ENV, DbName, TEMPLATE_DB};
+
+/// Connections per test pool. Small on purpose: tests run in parallel against
+/// one server, and Postgres' default `max_connections` is 100.
+const POOL_SIZE: u32 = 4;
+
+/// A database cloned from [`TEMPLATE_DB`] for one test.
+///
+/// Clean up with [`TestDb::close`], which is async and reports failures:
+///
+/// ```no_run
+/// # async fn example() -> anyhow::Result<()> {
+/// let db = app_test_support::TestDb::new().await?;
+/// // ... use db.pool() ...
+/// db.close().await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// If a test panics (or forgets) before `close`, `Drop` falls back to dropping
+/// the database from a separate OS thread with its own small runtime. It never
+/// calls into the test's runtime (so it cannot hit tokio's "cannot block
+/// inside a runtime" panic), and it only logs failures, since panicking in
+/// `Drop` during an unwind would abort. Against the per-run container a
+/// leaked database is harmless anyway: the whole container is discarded.
+#[derive(Debug)]
+pub struct TestDb {
+    pool: PgPool,
+    name: DbName,
+    /// `Some` until the database has been dropped.
+    cleanup: Option<Cleanup>,
+}
+
+#[derive(Debug)]
+struct Cleanup {
+    admin: PgConnectOptions,
+    name: DbName,
+}
+
+impl TestDb {
+    /// Clones the template into a new uniquely named database and connects a
+    /// pool to it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if [`ADMIN_URL_ENV`] is unset (the tests were not started through
+    /// nextest's setup script) or the clone cannot be created.
+    pub async fn new() -> anyhow::Result<Self> {
+        let url = std::env::var(ADMIN_URL_ENV).with_context(|| {
+            format!(
+                "{ADMIN_URL_ENV} is not set. Database tests run under cargo-nextest \
+                 (`mise run test:rust`), whose setup script starts Postgres and sets it. \
+                 Plain `cargo test` does not run setup scripts."
+            )
+        })?;
+        let admin: PgConnectOptions = url
+            .parse()
+            .with_context(|| format!("{ADMIN_URL_ENV} is not a Postgres URL"))?;
+        let template = DbName::new(TEMPLATE_DB).context("TEMPLATE_DB is a valid name")?;
+        let name = DbName::unique_test_name();
+
+        let mut conn = PgConnection::connect_with(&admin)
+            .await
+            .context("connecting to the admin database")?;
+        ddl(
+            &mut conn,
+            format!("CREATE DATABASE {name} TEMPLATE {template}"),
+        )
+        .await?;
+        conn.close().await?;
+
+        // From here on a failure must still drop the new database.
+        let cleanup = Cleanup {
+            admin: admin.clone(),
+            name: name.clone(),
+        };
+        let connected = PgPoolOptions::new()
+            .max_connections(POOL_SIZE)
+            .acquire_timeout(Duration::from_secs(10))
+            .connect_with(admin.database(name.as_str()))
+            .await;
+        match connected {
+            Ok(pool) => Ok(Self {
+                pool,
+                name,
+                cleanup: Some(cleanup),
+            }),
+            Err(error) => {
+                cleanup.run().await?;
+                Err(error).context("connecting to the cloned test database")
+            }
+        }
+    }
+
+    /// The pool for this test's database.
+    #[must_use]
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// The database's name.
+    #[must_use]
+    pub fn name(&self) -> &DbName {
+        &self.name
+    }
+
+    /// Closes the pool and drops the database.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the database cannot be dropped.
+    pub async fn close(mut self) -> anyhow::Result<()> {
+        self.pool.close().await;
+        match self.cleanup.take() {
+            Some(cleanup) => cleanup.run().await,
+            None => Ok(()),
+        }
+    }
+}
+
+impl Cleanup {
+    /// `WITH (FORCE)` terminates any connection still open on the database
+    /// (Postgres 13+), so a pool that was not closed cannot block the drop.
+    async fn run(self) -> anyhow::Result<()> {
+        let mut conn = PgConnection::connect_with(&self.admin)
+            .await
+            .context("connecting to the admin database")?;
+        ddl(
+            &mut conn,
+            format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.name),
+        )
+        .await?;
+        conn.close().await?;
+        Ok(())
+    }
+
+    /// The `Drop` path: run the async cleanup on a fresh thread and runtime.
+    fn run_detached_from_runtime(self) -> anyhow::Result<()> {
+        let thread = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .context("building the cleanup runtime")?
+                .block_on(self.run())
+        });
+        match thread.join() {
+            Ok(result) => result,
+            Err(_panic) => Err(anyhow::anyhow!("the cleanup thread panicked")),
+        }
+    }
+}
+
+impl Drop for TestDb {
+    fn drop(&mut self) {
+        let Some(cleanup) = self.cleanup.take() else {
+            return;
+        };
+        let name = cleanup.name.clone();
+        if let Err(error) = cleanup.run_detached_from_runtime() {
+            let _ = writeln!(
+                io::stderr(),
+                "TestDb: could not drop test database {name}: {error:#}"
+            );
+        }
+    }
+}

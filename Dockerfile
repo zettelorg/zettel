@@ -1,0 +1,77 @@
+# syntax=docker/dockerfile:1
+#
+# One image, one binary. The server embeds the built SPA with rust-embed, which
+# reads web/dist at *Rust compile time*, so the web stage must finish (and be
+# copied in) before `cargo build`:
+#
+#     web (pnpm build) ─────────┐
+#                               ├──> builder (cargo build --features embed-ui) ──> runtime
+#     planner (cargo chef) ─────┘
+#
+#   docker build -t app .
+
+# Keep these in lockstep with .mise/config.toml (`cargo xtask ratchet pins`).
+# renovate: datasource=docker depName=rust
+ARG RUST_VERSION=1.99.0
+# renovate: datasource=docker depName=node
+ARG NODE_VERSION=24.21.0
+# renovate: datasource=npm depName=pnpm
+ARG PNPM_VERSION=12.14.0
+# renovate: datasource=crate depName=cargo-chef
+ARG CARGO_CHEF_VERSION=0.1.78
+
+# --- web: build the SPA with the exact pinned pnpm. Installed from the npm
+# registry (sha512-verified by npm), not via corepack: Node stopped bundling
+# corepack in v25, so this keeps working across the next node bump. Scripts are
+# off; pnpm 12 ships as a native binary and needs none.
+FROM node:${NODE_VERSION}-trixie-slim AS web
+ARG PNPM_VERSION
+WORKDIR /web
+RUN npm install --global --ignore-scripts --no-fund --no-audit "pnpm@${PNPM_VERSION}"
+# Manifests first so `pnpm install` is cached across source-only changes.
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN --mount=type=cache,target=/pnpm-store,sharing=locked \
+    pnpm config set store-dir /pnpm-store && \
+    pnpm install --frozen-lockfile
+COPY web/ ./
+RUN pnpm build
+
+# --- chef: shared Rust base with cargo-chef installed once.
+FROM rust:${RUST_VERSION}-slim-trixie AS chef
+ARG CARGO_CHEF_VERSION
+WORKDIR /src
+RUN cargo install cargo-chef --locked --version "${CARGO_CHEF_VERSION}"
+
+# --- planner: reduce the workspace to a dependency-only recipe, which only
+# changes when manifests or the lockfile do.
+FROM chef AS planner
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+RUN cargo chef prepare --recipe-path recipe.json
+
+# --- builder: compile dependencies (cached layer), then the app itself.
+FROM chef AS builder
+COPY --from=planner /src/recipe.json recipe.json
+# Same binary and feature selection as the real build below, so everything
+# cooked here is reused and nothing extra (e.g. xtask's deps) is compiled.
+RUN cargo chef cook --release --locked -p app-server --bin app --features embed-ui --recipe-path recipe.json
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+# `sqlx::migrate!` embeds the SQL migrations at compile time too.
+COPY migrations ./migrations
+# The SPA must be in place before compiling: rust-embed reads it now.
+COPY --from=web /web/dist ./web/dist
+RUN cargo build --release --locked -p app-server --bin app --features embed-ui
+
+# --- runtime: distroless/cc = glibc + CA certificates, no shell, no package
+# manager, runs as uid 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
+COPY --from=builder /src/target/release/app /usr/local/bin/app
+# Listen on all interfaces inside the container (the binary defaults to loopback).
+# DATABASE_URL has no default and must be supplied at run time
+# (`docker run -e DATABASE_URL=postgres://...`); migrations run on startup.
+ENV APP_BIND=0.0.0.0:8080
+# Numeric so Kubernetes' runAsNonRoot check can verify it without /etc/passwd.
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/app"]

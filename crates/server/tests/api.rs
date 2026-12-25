@@ -1,0 +1,280 @@
+//! In-process tests against the real router (`tower::ServiceExt::oneshot`, no
+//! socket), each with its own Postgres database cloned from the migrated
+//! template (`app_test_support::TestDb`).
+//!
+//! Tests return `anyhow::Result` and use `?`: clippy's test allowances cover
+//! `#[test]` bodies, not shared helpers, so helpers propagate errors instead.
+//! Every test ends with `db.close().await?`, which drops its database.
+
+use std::time::Duration;
+
+use anyhow::Result;
+use app_api::{Health, HealthStatus, Info, Item};
+use app_server::AppState;
+use app_test_support::TestDb;
+use axum::Router;
+use axum::body::{Body, Bytes, to_bytes};
+use axum::http::{HeaderValue, Request, StatusCode, header};
+use sqlx::postgres::PgPoolOptions;
+use tower::ServiceExt as _;
+
+/// The router, backed by `db`.
+fn app(db: &TestDb) -> Router {
+    app_server::router(AppState::new(db.pool().clone()))
+}
+
+/// Sends `request` through `app` and returns the status and body.
+async fn send(app: &Router, request: Request<Body>) -> Result<(StatusCode, Bytes)> {
+    let response = app.clone().oneshot(request).await?;
+    let status = response.status();
+    Ok((status, to_bytes(response.into_body(), usize::MAX).await?))
+}
+
+/// Decodes a typed error body and checks its code.
+fn assert_error(body: &Bytes, code: app_api::ApiErrorCode) -> Result<app_api::ApiErrorBody> {
+    let error: app_api::ApiErrorBody = serde_json::from_slice(body)?;
+    assert_eq!(error.code, code, "unexpected error body: {error:?}");
+    Ok(error)
+}
+
+async fn get(app: &Router, uri: &str) -> Result<(StatusCode, Bytes)> {
+    send(app, Request::get(uri).body(Body::empty())?).await
+}
+
+async fn post_json(app: &Router, uri: &str, json: &str) -> Result<(StatusCode, Bytes)> {
+    let request = Request::post(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json.to_owned()))?;
+    send(app, request).await
+}
+
+/// A router whose pool points at a port nothing listens on. sqlx retries a
+/// refused connection until the acquire timeout, so keep that short.
+fn app_without_database() -> Result<Router> {
+    let pool = PgPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(200))
+        .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/unreachable")?;
+    Ok(app_server::router(AppState::new(pool)))
+}
+
+#[tokio::test]
+async fn health_reports_ok() -> Result<()> {
+    let db = TestDb::new().await?;
+    let (status, body) = get(&app(&db), "/api/health").await?;
+    assert_eq!(status, StatusCode::OK);
+    let health: Health = serde_json::from_slice(&body)?;
+    assert_eq!(health.status, HealthStatus::Ok);
+    assert_eq!(&body[..], br#"{"status":"ok"}"#);
+    db.close().await
+}
+
+#[tokio::test]
+async fn health_reports_degraded_without_a_database() -> Result<()> {
+    let (status, body) = get(&app_without_database()?, "/api/health").await?;
+    // Still 200: the process is alive, only its dependency is not.
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(&body[..], br#"{"status":"degraded"}"#);
+    Ok(())
+}
+
+#[tokio::test]
+async fn items_are_503_without_a_database() -> Result<()> {
+    let app = app_without_database()?;
+    let (status, body) = get(&app, "/api/items").await?;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_error(&body, app_api::ApiErrorCode::Unavailable)?;
+    let (status, body) = post_json(&app, "/api/items", r#"{"name":"x"}"#).await?;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_error(&body, app_api::ApiErrorCode::Unavailable)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn info_reports_name_and_version() -> Result<()> {
+    let db = TestDb::new().await?;
+    let (status, body) = get(&app(&db), "/api/info").await?;
+    assert_eq!(status, StatusCode::OK);
+    let info: Info = serde_json::from_slice(&body)?;
+    assert_eq!(info.name, "app");
+    assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+    db.close().await
+}
+
+#[tokio::test]
+async fn created_items_are_listed_in_order() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = app(&db);
+
+    let (status, body) = get(&app, "/api/items").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(&body[..], b"[]", "a fresh clone has no rows");
+
+    let (status, body) = post_json(&app, "/api/items", r#"{"name":"  first  "}"#).await?;
+    assert_eq!(status, StatusCode::CREATED);
+    let first: Item = serde_json::from_slice(&body)?;
+    assert_eq!(first.name.as_str(), "first", "the name is trimmed");
+
+    let (status, body) = post_json(&app, "/api/items", r#"{"name":"second"}"#).await?;
+    assert_eq!(status, StatusCode::CREATED);
+    let second: Item = serde_json::from_slice(&body)?;
+    assert_ne!(first.id, second.id);
+
+    let (status, body) = get(&app, "/api/items").await?;
+    assert_eq!(status, StatusCode::OK);
+    let listed: Vec<Item> = serde_json::from_slice(&body)?;
+    assert_eq!(listed, vec![first, second]);
+    db.close().await
+}
+
+#[tokio::test]
+async fn invalid_item_bodies_are_400() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = app(&db);
+
+    let (status, body) = post_json(&app, "/api/items", r#"{"name":"   "}"#).await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error = assert_error(&body, app_api::ApiErrorCode::BadRequest)?;
+    assert!(
+        error.message.contains("must not be empty"),
+        "{}",
+        error.message
+    );
+
+    let too_long = format!(r#"{{"name":"{}"}}"#, "x".repeat(201));
+    let (status, _) = post_json(&app, "/api/items", &too_long).await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, body) = post_json(&app, "/api/items", "not json").await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_error(&body, app_api::ApiErrorCode::BadRequest)?;
+
+    let (status, _) = post_json(&app, "/api/items", r#"{"title":"x"}"#).await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (_, body) = get(&app, "/api/items").await?;
+    assert_eq!(&body[..], b"[]", "nothing was stored");
+    db.close().await
+}
+
+#[tokio::test]
+async fn test_databases_are_isolated() -> Result<()> {
+    let (a, b) = (TestDb::new().await?, TestDb::new().await?);
+    assert_ne!(a.name(), b.name());
+
+    let (status, _) = post_json(&app(&a), "/api/items", r#"{"name":"only in a"}"#).await?;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (_, body) = get(&app(&b), "/api/items").await?;
+    assert_eq!(&body[..], b"[]", "b must not see a's row");
+    let (_, body) = get(&app(&a), "/api/items").await?;
+    assert_eq!(serde_json::from_slice::<Vec<Item>>(&body)?.len(), 1);
+
+    a.close().await?;
+    b.close().await
+}
+
+#[tokio::test]
+async fn openapi_document_is_served_and_matches_codegen() -> Result<()> {
+    let db = TestDb::new().await?;
+    let (status, body) = get(&app(&db), "/api/openapi.json").await?;
+    assert_eq!(status, StatusCode::OK);
+    let served: serde_json::Value = serde_json::from_slice(&body)?;
+    let generated: serde_json::Value = serde_json::from_str(&app_server::openapi_json()?)?;
+    assert_eq!(served, generated);
+    assert!(served["paths"]["/api/health"].is_object());
+    assert!(served["paths"]["/api/info"].is_object());
+    assert!(served["paths"]["/api/items"]["get"].is_object());
+    assert!(served["paths"]["/api/items"]["post"].is_object());
+    db.close().await
+}
+
+#[tokio::test]
+async fn swagger_ui_is_served() -> Result<()> {
+    let db = TestDb::new().await?;
+    let (status, _) = get(&app(&db), "/api/docs/").await?;
+    assert_eq!(status, StatusCode::OK);
+    db.close().await
+}
+
+#[tokio::test]
+async fn unknown_api_route_is_a_typed_json_404_not_the_spa() -> Result<()> {
+    let db = TestDb::new().await?;
+    let request = Request::get("/api/nope").body(Body::empty())?;
+    let response = app(&db).oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE),
+        Some(&HeaderValue::from_static("application/json"))
+    );
+    let body = to_bytes(response.into_body(), usize::MAX).await?;
+    let error: app_api::ApiErrorBody = serde_json::from_slice(&body)?;
+    assert_eq!(error.code, app_api::ApiErrorCode::NotFound);
+    assert_eq!(error.message, "no such API route: /api/nope");
+    assert_eq!(
+        &body[..],
+        br#"{"code":"not_found","message":"no such API route: /api/nope"}"#
+    );
+    db.close().await
+}
+
+#[test]
+fn every_error_code_round_trips_through_its_status() {
+    use app_api::ApiErrorCode;
+    use app_server::ApiError;
+
+    for (code, status, wire) in [
+        (
+            ApiErrorCode::BadRequest,
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+        ),
+        (ApiErrorCode::NotFound, StatusCode::NOT_FOUND, "not_found"),
+        (
+            ApiErrorCode::Internal,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+        ),
+        (
+            ApiErrorCode::Unavailable,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+        ),
+    ] {
+        let error = ApiError::new(code, "x");
+        assert_eq!(error.code(), code);
+        assert_eq!(error.status(), status);
+        assert_eq!(
+            serde_json::to_value(code).ok(),
+            Some(serde_json::Value::from(wire))
+        );
+    }
+    assert_eq!(ApiError::bad_request("x").code(), ApiErrorCode::BadRequest);
+    assert_eq!(ApiError::not_found("x").code(), ApiErrorCode::NotFound);
+    assert_eq!(ApiError::internal().code(), ApiErrorCode::Internal);
+}
+
+#[test]
+fn openapi_documents_the_error_body_and_response() -> Result<()> {
+    let doc: serde_json::Value = serde_json::from_str(&app_server::openapi_json()?)?;
+    let components = &doc["components"];
+    assert!(components["schemas"]["ApiErrorBody"].is_object());
+    assert_eq!(
+        components["schemas"]["ApiErrorCode"]["enum"],
+        serde_json::json!(["bad_request", "not_found", "internal", "unavailable"])
+    );
+    assert_eq!(
+        components["responses"]["ApiError"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ApiErrorBody"
+    );
+    Ok(())
+}
+
+#[cfg(not(feature = "embed-ui"))]
+#[tokio::test]
+async fn without_embedded_ui_non_api_paths_explain_themselves() -> Result<()> {
+    let db = TestDb::new().await?;
+    let (status, body) = get(&app(&db), "/settings").await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(String::from_utf8_lossy(&body).contains("embed-ui"));
+    db.close().await
+}

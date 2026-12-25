@@ -1,0 +1,68 @@
+# nextest runs each test in its own process, so tests cannot leak global state
+# (tracing subscribers, env vars) into each other.
+
+# Setup scripts are still experimental in nextest (tracking issue #978); this opt-in is required
+# by the pinned cargo-nextest (.mise/config.toml) and harmless once they stabilize.
+experimental = ["setup-scripts"]
+
+# ── Postgres for the database tests ───────────────────────────────────────────────────────────
+#
+# Runs once per `cargo nextest run`, after the build and before the first test that matches a
+# `[[profile.*.scripts]]` filter below. It starts ONE Postgres container (testcontainers), builds
+# the migrated template database `app_template`, and writes APP_TEST_DATABASE_URL into
+# $NEXTEST_ENV, which nextest exports to those tests. Each test then clones the template
+# (`app_test_support::TestDb`). With APP_TEST_DATABASE_URL already set (an external server, e.g.
+# a CI service container) no container is started; only the template is rebuilt.
+#
+# The container outlives this script and is removed when the nextest process exits: see
+# crates/test-support/src/container.rs for the mechanism and why it was chosen.
+#
+# `cargo run` rather than a prebuilt path: nextest only builds test targets, so a path into
+# target/ could be missing or stale. On Unix `cargo run` execs the binary in place, which is what
+# lets it find the nextest process (its parent) to watch.
+[scripts.setup.postgres]
+command = "cargo run --quiet --locked -p app-test-support --bin nextest-postgres"
+# The first run compiles the script and may pull the Postgres image.
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+# Databases per test run in parallel against one server. Each test holds a pool of up to 4
+# connections plus a short-lived admin connection; 16 concurrent tests stay well inside the
+# default `max_connections = 100` of an external server (the container raises it to 300).
+[test-groups]
+postgres = { max-threads = 16 }
+
+[profile.default]
+# No retries: a test that only passes on retry is a bug, not flakiness.
+retries = 0
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 2 }
+status-level = "fail"
+final-status-level = "slow"
+
+# Everything that depends on the test harness needs Postgres. The harness's own unit tests do not.
+[[profile.default.scripts]]
+filter = "rdeps(app-test-support) - package(app-test-support)"
+setup = "postgres"
+
+[[profile.default.overrides]]
+filter = "rdeps(app-test-support) - package(app-test-support)"
+test-group = "postgres"
+
+[profile.ci]
+retries = 0
+fail-fast = false
+# Print failures as they happen and again in the summary: CI logs are read
+# once, after the fact.
+failure-output = "immediate-final"
+status-level = "fail"
+
+[[profile.ci.scripts]]
+filter = "rdeps(app-test-support) - package(app-test-support)"
+setup = "postgres"
+
+[[profile.ci.overrides]]
+filter = "rdeps(app-test-support) - package(app-test-support)"
+test-group = "postgres"
+
+[profile.ci.junit]
+path = "junit.xml"

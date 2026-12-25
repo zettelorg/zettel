@@ -1,0 +1,8 @@
+# mise (.mise/config.toml) is the source of truth for the toolchain version.
+# This file pins the same version for anything that only understands rustup
+# (a bare `cargo`, rust-analyzer). Keep the two in lockstep; `mise run
+# ratchet:pins` fails if they drift.
+[toolchain]
+channel = "1.99.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

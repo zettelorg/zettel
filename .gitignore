@@ -1,0 +1,32 @@
+# Rust build output
+/target/
+
+# Web build output and dependencies (web/dist is embedded by the `embed-ui` feature at build time;
+# `mise run web:dist:ensure` creates an empty one for lint/test builds)
+/web/dist/
+/web/node_modules/
+*.tsbuildinfo
+
+# Test reports (nextest JUnit, etc.)
+junit.xml
+
+# Local environment and per-developer mise overrides
+.env
+.env.*
+!.env.example
+.mise.local.toml
+mise.local.toml
+.mise/config.local.toml
+.mise/mise.local.lock
+
+# Editors and OS cruft
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*~
+.DS_Store
+
+# Claude Code agent worktrees: full checkouts that formatters and ratchets must not scan
+/.claude/worktrees/

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.vite/
+*.local
+*.tsbuildinfo
+
+# npm/yarn lockfiles: this package is pnpm-only (package.json devEngines + packageManager).
+package-lock.json
+npm-shrinkwrap.json
+yarn.lock
