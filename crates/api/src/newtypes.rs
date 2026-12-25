@@ -1,4 +1,4 @@
-//! The two ways to declare a wire newtype: [`wire_id!`] for identifiers and [`wire_name!`] for
+//! The two ways to declare a wire newtype: `wire_id!` for identifiers and `wire_name!` for
 //! short validated text. Each takes one line per type and always derives serde, utoipa and ts-rs
 //! together, so no id or name can leave one of them, or its validation, out.
 
@@ -7,7 +7,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 use uuid::fmt::Hyphenated;
 
-/// Why a string is not a valid [`wire_name!`] type; `what` names the type for the message.
+/// Why a string is not a valid `wire_name!` type; `what` names the type for the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum NameError {
     #[error("{what} must not be empty")]
@@ -55,7 +55,7 @@ fn is_invisible(c: char) -> bool {
 }
 
 /// Trims `raw` and checks it: 1 to `max` characters (Unicode scalar values), at least one of them
-/// visible and none of them forbidden. The `pattern` in [`wire_name!`] says the same.
+/// visible and none of them forbidden. The `pattern` in `wire_name!` says the same.
 pub(crate) fn parse_name(what: &'static str, max: usize, raw: &str) -> Result<String, NameError> {
     let trimmed = raw.trim();
     if trimmed.chars().any(is_forbidden) {
@@ -81,7 +81,7 @@ pub(crate) fn hyphenated_uuid<'de, D: Deserializer<'de>>(json: D) -> Result<Uuid
     Uuid::try_parse(&id).map_err(D::Error::custom)
 }
 
-/// Ties an id declared with [`wire_id!`] to the type ts-rs renders for it. Implemented only by
+/// Ties an id declared with `wire_id!` to the type ts-rs renders for it. Implemented only by
 /// that macro.
 pub trait WireId {
     type Brand: TS;
