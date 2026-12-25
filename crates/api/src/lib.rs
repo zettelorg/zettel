@@ -46,7 +46,7 @@
 //!
 //! Declare them with the macros in `newtypes.rs`, one line each: `wire_id!` for an id, which
 //! becomes a branded string in TypeScript, and `wire_name!` for short text that is trimmed,
-//! bounded and free of control characters.
+//! bounded, visible and free of control characters.
 
 mod items;
 mod newtypes;

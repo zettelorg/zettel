@@ -100,11 +100,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   its output, and keep `i64`/`u64` off the wire (they become `bigint`).
 - **Ids and names are newtypes.** Declare an id with `wire_id! { PageId }` and a short text
   with `wire_name!` (`crates/api/src/newtypes.rs`), register the id in `WireIds` in
-  `web/src/api/boundary.ts`, and never put `#[ts(type = "string")]` on an id field. In the UI an id
+  `web/src/api/boundary.ts`, and use the types in DTO fields without `#[ts]` or `#[schema]`
+  overrides. In the UI an id
   is a branded string: it comes from a response, or from a URL through `parseId("PageId", raw)`.
-- **The UI reaches the server through `web/src/api/` only.** A new GET route is one line in
+- **The UI reaches the server through `web/src/api/client.ts` only.** A new GET route is one line in
   `routes.ts`, checked against `api/openapi.json`. `boundary.ts` is the only module that may use a
-  type assertion other than `as const`.
+  type assertion other than `as const`. eslint ignores comments that change its rules.
 - **Errors are typed.** Handlers fail with `AppError`, which becomes a `zettel_server::ApiError` and
   renders `ApiErrorBody` (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the
   code maps to. No database text reaches a client: a constraint that client input can violate gets

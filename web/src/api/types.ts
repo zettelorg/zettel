@@ -15,4 +15,5 @@ export type { HealthStatus } from "./generated/HealthStatus";
 export type { Info } from "./generated/Info";
 export type { Item } from "./generated/Item";
 export type { ItemId } from "./generated/ItemId";
+export type { ItemName } from "./generated/ItemName";
 export type { NewItem } from "./generated/NewItem";
