@@ -5,6 +5,6 @@
  */
 export type NewItem = { 
 /**
- * Trimmed, then 1 to 200 characters.
+ * Trimmed, then 1 to 200 characters, none of them a control character.
  */
 name: string, };

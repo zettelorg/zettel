@@ -41,8 +41,12 @@
 //!   Do not put `i64`/`u64` on the wire: use `i32`/`u32` (or `f64`) when the
 //!   value fits in a JS number, or a string newtype (an id, a decimal) when it
 //!   does not.
+//!
+//! Declare short text (a name, a title) with `wire_name!` in `newtypes.rs`: it is trimmed, bounded
+//! and free of control characters.
 
 mod items;
+mod newtypes;
 
 use std::path::Path;
 
@@ -50,7 +54,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-pub use items::{Item, ItemId, ItemName, ItemNameError, NewItem};
+pub use items::{Item, ItemId, ItemName, NewItem};
+pub use newtypes::NameError;
 
 /// Liveness of the server, plus the state of its dependencies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]

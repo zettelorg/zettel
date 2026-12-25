@@ -249,7 +249,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Trimmed, then 1 to 200 characters.",
+            "description": "Trimmed, then 1 to 200 characters, none of them a control character.",
             "maxLength": 200,
             "minLength": 1
           }
