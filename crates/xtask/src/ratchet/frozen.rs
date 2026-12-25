@@ -98,7 +98,7 @@ pub(crate) fn unjustified(frozen: &[Frozen]) -> Vec<String> {
 ///
 /// `measured` must cover EVERY scanned key, not only the ones over the cap — that is what makes
 /// `stale` (frozen, present, compliant) distinguishable from `unknown` (frozen, absent).
-pub(crate) fn evaluate(measured: &[Measured], frozen: &[Frozen], cap: u64) -> Outcome {
+fn evaluate(measured: &[Measured], frozen: &[Frozen], cap: u64) -> Outcome {
     let mut outcome = Outcome {
         unjustified: unjustified(frozen),
         ..Outcome::default()
@@ -158,10 +158,27 @@ fn sort(outcome: &mut Outcome) {
     outcome.unjustified.sort();
 }
 
+/// A cap with its frozen exceptions and the words that explain it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limit<'a> {
+    /// Highest allowed value, inclusive.
+    pub(crate) cap: u64,
+    pub(crate) exceptions: &'a [Frozen],
+    pub(crate) wording: Wording,
+}
+
+impl Limit<'_> {
+    /// Holds `measured` (every scanned key, see [`evaluate`]) to this limit.
+    pub(crate) fn check(&self, measured: &[Measured], report: &mut Report) {
+        let outcome = evaluate(measured, self.exceptions, self.cap);
+        render(&outcome, self.cap, &self.wording, report);
+    }
+}
+
 /// Per-ratchet wording used to turn an [`Outcome`] into report sections.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Wording {
-    /// What is measured, e.g. "source file(s) over the 1000-line cap".
+    /// What is over, e.g. "source file(s) too long". The cap is appended when rendered.
     pub(crate) offender_heading: &'static str,
     /// Unit printed after values, e.g. "lines".
     pub(crate) unit: &'static str,
@@ -174,12 +191,12 @@ pub(crate) struct Wording {
 }
 
 /// Renders every non-empty category of `outcome` into `report`.
-pub(crate) fn render(outcome: &Outcome, wording: &Wording, report: &mut Report) {
+fn render(outcome: &Outcome, cap: u64, wording: &Wording, report: &mut Report) {
     let Wording {
         unit, list, file, ..
     } = *wording;
     report.push(Section::new(
-        wording.offender_heading,
+        format!("{} (cap {cap})", wording.offender_heading),
         outcome
             .offenders
             .iter()
@@ -367,17 +384,21 @@ mod tests {
             Measured::new("new.rs", 120),
             Measured::new("shrank.rs", 110),
         ];
-        let outcome = evaluate(&measured, &[frozen("shrank.rs", 115)], 100);
-        let wording = Wording {
-            offender_heading: "file(s) over the cap",
-            unit: "lines",
-            list: "EXCEPTIONS",
-            file: "crates/xtask/src/ratchet/lines.rs",
-            fix: "Extract pure helpers.",
+        let limit = Limit {
+            cap: 100,
+            exceptions: &[frozen("shrank.rs", 115)],
+            wording: Wording {
+                offender_heading: "file(s) too long",
+                unit: "lines",
+                list: "EXCEPTIONS",
+                file: "crates/xtask/src/ratchet/lines.rs",
+                fix: "Extract pure helpers.",
+            },
         };
         let mut report = Report::new("ratchet demo", "2 files");
-        render(&outcome, &wording, &mut report);
+        limit.check(&measured, &mut report);
         let text = report.render_failure();
+        assert!(text.contains("file(s) too long (cap 100)"), "{text}");
         assert!(text.contains("Extract pure helpers."));
         assert!(text.contains("update the frozen number in EXCEPTIONS"));
         assert!(text.contains("   110 lines  shrank.rs  (frozen at 115)"));

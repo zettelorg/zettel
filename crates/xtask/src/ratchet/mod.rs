@@ -1,12 +1,15 @@
-//! Forward-only ratchet gates. Each submodule but `frozen` and `seams` (helpers the others share)
-//! is one `cargo xtask ratchet <name>` subcommand and follows the same shape: collect (I/O) → pure
-//! `evaluate` → [`crate::report::Report`].
+//! Forward-only ratchet gates. `lines`, `complexity`, `suppressions` and `pins` are each one
+//! `cargo xtask ratchet <name>` subcommand and follow the same shape: collect (I/O) → pure
+//! `evaluate` → [`crate::report::Report`]. The other submodules are helpers they share.
 //!
 //! The caps hold only where the workspace lints do, so a test here also requires every crate to
 //! inherit them (`[lints] workspace = true`).
 
+mod cognitive;
+mod cognitive_script;
 pub(crate) mod complexity;
 pub(crate) mod frozen;
+mod lang;
 pub(crate) mod lines;
 pub(crate) mod pins;
 pub(crate) mod seams;

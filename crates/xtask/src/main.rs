@@ -40,9 +40,10 @@ enum Command {
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 enum Ratchet {
-    /// 1000-line cap per source file, plus a NUL-byte check.
+    /// Line cap per source file (600 for Rust, 400 for the rest), plus a NUL-byte check.
     Lines,
-    /// Cognitive complexity caps (arborist): 25 per function, 200 summed per file.
+    /// Cognitive complexity caps (arborist): 15 per function; summed per file, 150 for Rust and 100
+    /// for scripts.
     Complexity,
     /// Lint-suppression escape hatches may only decrease.
     Suppressions,

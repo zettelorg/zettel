@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 
-import type { ApiErrorBody, ApiErrorCode, Health, Info } from "./types";
+import { responseBody } from "./boundary";
+import type { GetPath, GetRoutes } from "./routes";
+import type { ApiErrorBody, ApiErrorCode } from "./types";
 
 /**
  * Every `ApiErrorCode`, as a runtime set. `satisfies` makes this exhaustive in
@@ -24,7 +26,8 @@ function isApiErrorCode(value: unknown): value is ApiErrorCode {
  */
 function asApiErrorBody(value: unknown): ApiErrorBody | null {
   if (typeof value !== "object" || value === null) return null;
-  const { code, message } = value as Record<string, unknown>;
+  if (!("code" in value && "message" in value)) return null;
+  const { code, message } = value;
   return isApiErrorCode(code) && typeof message === "string" ? { code, message } : null;
 }
 
@@ -59,22 +62,20 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Typed GET against the app's own API. The type parameter is trusted, not
- * validated: the DTOs are generated from the Rust types (`mise run gen`), and
- * `check:gen` fails CI if they drift.
- */
-export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: { Accept: "application/json", ...init?.headers },
-  });
+/** Typed GET against the app's own API. The path decides the type: see `GetRoutes`. */
+export async function getJson<Path extends GetPath>(
+  path: Path,
+  init?: RequestInit,
+): Promise<GetRoutes[Path]> {
+  const headers = new Headers(init?.headers);
+  headers.set("Accept", "application/json");
+  const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const body = await readErrorBody(res);
     const detail = body ? `${body.code}: ${body.message}` : res.statusText;
     throw new ApiError(res.status, `GET ${path} failed: ${res.status} ${detail}`.trim(), body);
   }
-  return (await res.json()) as T;
+  return responseBody(path, await res.json());
 }
 
 export const queryKeys = {
@@ -85,14 +86,14 @@ export const queryKeys = {
 export function useInfo() {
   return useQuery({
     queryKey: queryKeys.info,
-    queryFn: ({ signal }) => getJson<Info>("/api/info", { signal }),
+    queryFn: ({ signal }) => getJson("/api/info", { signal }),
   });
 }
 
 export function useHealth() {
   return useQuery({
     queryKey: queryKeys.health,
-    queryFn: ({ signal }) => getJson<Health>("/api/health", { signal }),
+    queryFn: ({ signal }) => getJson("/api/health", { signal }),
     refetchInterval: 15_000,
   });
 }

@@ -24,7 +24,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
   `zettel-test-support`.
 - `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in `crates/db` and in test-support.
-- `web/` (`zettel-web`): React + TanStack Query. It imports types from `web/src/api/generated/`.
+- `web/` (`zettel-web`): React + TanStack Query. `web/src/api/` is the only code that talks to the
+  server. `web/tooling/` tests the lint and compiler settings.
 - `api/openapi.json` and `web/src/api/generated/` are **generated and committed**.
 
 ## Tasks
@@ -72,13 +73,15 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   through. Bring the code under the cap instead: split the file, extract a function, or move code
   to a sibling module. When a frozen number improves, lower it in the same commit, because slack
   fails the gate. Complexity is measured by arborist (tree-sitter, SonarSource cognitive
-  complexity), not clippy. The limits are 25 per function and a **sum** of 200 per file. A file
-  over the file cap needs code moved to another module; a helper in the same file does not help.
-  Details are in `docs/ratchets.md`.
+  complexity), not clippy. The limits are 15 per function and, per file, a **sum** of 150 (Rust) or
+  100 (TypeScript) and 600 lines (Rust) or 400 (the rest). A file over the file cap needs code moved
+  to another module; a helper in the same file does not help. `docs/ratchets.md` has the details
+  and, for both languages, the list of practices the tooling enforces.
 - **Strong types.** Model states with enums and newtypes, not strings and bools. The workspace
   lints deny `unwrap`/`expect`/`panic!` outside tests, and everywhere wildcard enum arms, integer
   `as` casts that can lose data (use `try_from`), `map_err(|_| …)`, `unreachable!` and `todo!`.
-  `dbg!` and `print*!` are for tests only (write to `std::io::stdout()` explicitly). Do not add `#[allow]` to silence a lint. Fix the code.
+  `dbg!` and `print*!` are for tests only (write to `std::io::stdout()` explicitly). Do not add
+  `#[allow]` to silence a lint. Fix the code.
 - **No detached tasks, no unbounded channels.** Spawn into a `JoinSet` or a `TaskTracker` that
   shutdown waits for, and give every channel a capacity. `clippy.toml` bans the rest.
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
@@ -94,6 +97,13 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   generated unions exhaustively (`Record<HealthStatus, …>`, `satisfies Record<ApiErrorCode, …>`) so
   a new Rust variant breaks `tsc`. Configure ts-rs with attributes and `Config`, never by editing
   its output, and keep `i64`/`u64` off the wire (they become `bigint`).
+- **Ids and names are newtypes.** Declare an id with `wire_id! { PageId }` and a short text
+  with `wire_name!` (`crates/api/src/newtypes.rs`), register the id in `WireIds` in
+  `web/src/api/boundary.ts`, and never put `#[ts(type = "string")]` on an id field. In the UI an id
+  is a branded string: it comes from a response, or from a URL through `parseId("PageId", raw)`.
+- **The UI reaches the server through `web/src/api/` only.** A new GET route is one line in
+  `routes.ts`, checked against `api/openapi.json`. `boundary.ts` is the only module that may use a
+  type assertion other than `as const`.
 - **Errors are typed.** Handlers fail with `AppError`, which becomes a `zettel_server::ApiError` and
   renders `ApiErrorBody` (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the
   code maps to. No database text reaches a client: a constraint that client input can violate gets

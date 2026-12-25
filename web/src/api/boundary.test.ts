@@ -1,0 +1,44 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+
+import { parseId, type WireIds } from "./boundary";
+import source from "./boundary.ts?raw";
+import type { Item, ItemId } from "./types";
+
+const ids = Object.keys(import.meta.glob("./generated/*Id.ts")).map((path) =>
+  path.replace(/^\.\/generated\//, "").replace(/\.ts$/, ""),
+);
+
+describe("WireIds", () => {
+  it("lists every generated id under its own name", () => {
+    expect(ids.length).toBeGreaterThan(0);
+    const missing = ids.filter((id) => !source.includes(`\n  ${id}: ${id};\n`));
+    expect(missing, "add these to WireIds in web/src/api/boundary.ts").toEqual([]);
+  });
+
+  it("maps each name to the id with that brand", () => {
+    expectTypeOf<{ [Name in keyof WireIds]: WireIds[Name]["__brand"] }>().toEqualTypeOf<{
+      [Name in keyof WireIds]: Name;
+    }>();
+  });
+});
+
+describe("parseId", () => {
+  const id = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
+
+  it("accepts a UUID and normalizes its case", () => {
+    expect(parseId("ItemId", id)).toBe(id);
+    expect(parseId("ItemId", id.toUpperCase())).toBe(id);
+  });
+
+  it.each([undefined, "", "42", `${id}0`, ` ${id}`, "../../admin", id.replaceAll("-", "")])(
+    "refuses %j",
+    (raw) => {
+      expect(parseId("ItemId", raw)).toBeNull();
+    },
+  );
+
+  it("returns the brand it was asked for, the one responses carry", () => {
+    expectTypeOf(parseId("ItemId", id)).toEqualTypeOf<ItemId | null>();
+    expectTypeOf<Item["id"]>().toEqualTypeOf<ItemId>();
+  });
+});

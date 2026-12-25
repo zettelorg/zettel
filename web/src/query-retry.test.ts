@@ -27,8 +27,7 @@ describe("shouldRetryQuery", () => {
   ])("as the client's policy, a %i is requested %i time(s)", async (status, requests) => {
     const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
     const queryFn = vi.fn().mockRejectedValue(new ApiError(status, "failed"));
-    // `fetchQuery` turns retries off unless told otherwise, so the policy is passed here.
-    const result = client.fetchQuery({ queryKey: ["x"], queryFn, retry: shouldRetryQuery });
+    const result = client.query({ queryKey: ["x"], queryFn, retry: shouldRetryQuery });
     await expect(result).rejects.toThrow("failed");
     expect(queryFn).toHaveBeenCalledTimes(requests);
   });
