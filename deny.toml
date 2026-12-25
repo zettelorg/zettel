@@ -33,7 +33,7 @@ unused-allowed-license = "allow"
 # failure; denying them makes routine dependency updates unmergeable.
 multiple-versions = "warn"
 wildcards = "warn"
-# Workspace path dependencies (e.g. `app-api = { path = ... }`) carry no version;
+# Workspace path dependencies (e.g. `zettel-api = { path = ... }`) carry no version;
 # that is fine for crates that are never published.
 allow-wildcard-paths = true
 deny = [

@@ -2,10 +2,10 @@
 
 use std::time::Duration;
 
-use app_api::{Health, HealthStatus, Info};
 use axum::extract::{OriginalUri, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use zettel_api::{Health, HealthStatus, Info};
 
 use crate::{ApiError, AppState, items};
 
@@ -71,7 +71,7 @@ pub(crate) async fn health(State(state): State<AppState>) -> Json<Health> {
 )]
 pub(crate) async fn info() -> Json<Info> {
     Json(Info {
-        name: "app".to_owned(),
+        name: "zettel".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
     })
 }

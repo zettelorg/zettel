@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-A Rust (axum) API with a React/Vite UI in `web/`, built from a template. Tools and tasks all come
-from mise (`.mise/config.toml`).
+Zettel is a self-hosted, multi-user notes app: a Rust (axum) API with a React/Vite UI in `web/`.
+Tools and tasks all come from mise (`.mise/config.toml`).
 
 ## Definition of done
 
@@ -10,16 +10,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 ## Layout
 
-- `crates/api` (`app-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs).
-- `crates/server` (`app-server`, binary `app`): the axum router, Swagger UI at `/api/docs`, the
-  SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. `router(AppState)`
+- `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs).
+- `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
+  the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. `router(AppState)`
   takes the state (the `PgPool`). Handler errors are `app_error::AppError` (one `IntoResponse`).
-- `crates/test-support` (`app-test-support`): test-only Postgres harness, a dev-dependency of
-  `app-server` only. It holds the nextest setup script (`nextest-postgres`) and `TestDb`.
+- `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
+  `zettel-server` only. It holds the nextest setup script (`nextest-postgres`) and `TestDb`.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
-  `app-test-support`.
+  `zettel-test-support`.
 - `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in the server and in test-support.
-- `web/` (`app-web`): React + TanStack Query. It imports types from `web/src/api/generated/`.
+- `web/` (`zettel-web`): React + TanStack Query. It imports types from `web/src/api/generated/`.
 - `api/openapi.json` and `web/src/api/generated/` are **generated and committed**.
 
 ## Tasks
@@ -44,15 +44,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - Use sqlx's runtime API (`sqlx::query`, `query_as`, `query_scalar`), never the `query!` macros:
   no build may need a database or a `.sqlx` cache. A new migration is a new file in
   `migrations/`; never edit one that has shipped.
-- `test:rust` needs Docker (or `APP_TEST_DATABASE_URL` pointing at a Postgres you provide). A
-  nextest setup script starts one container per run, migrates the `app_template` database, and
+- `test:rust` needs Docker (or `ZETTEL_TEST_DATABASE_URL` pointing at a Postgres you provide). A
+  nextest setup script starts one container per run, migrates the `zettel_template` database, and
   removes the container when nextest exits. Every test that needs a database does
   `let db = TestDb::new().await?;` and ends with `db.close().await`. Its database is a fresh
   clone, so tests never share rows. Plain `cargo test` cannot run these tests.
-- The setup script runs for tests matching `rdeps(app-test-support) - package(app-test-support)`
-  in `.config/nextest.toml`, which also puts them in the `postgres` test group (16 at a time).
+- The setup script runs for tests matching
+  `rdeps(zettel-test-support) - package(zettel-test-support)` in `.config/nextest.toml`, which
+  also puts them in the `postgres` test group (16 at a time).
 - Forgejo/Gitea act runners need Docker access for `test:rust`, or a Postgres service with
-  `APP_TEST_DATABASE_URL` set.
+  `ZETTEL_TEST_DATABASE_URL` set.
 
 ## Principles
 
@@ -71,15 +72,15 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   any drift.
 - **ts-rs is the only source of wire types.** Every type that crosses the HTTP boundary (bodies,
   errors, and everything they contain) lives in `crates/api`, derives serde + `ToSchema` + `TS`,
-  and is reachable from `app_api::export_typescript`. `crates/server/tests/wire_types.rs` fails if
-  the OpenAPI schemas and the ts-rs exports differ in either direction; a type no route mentions
+  and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails
+  if the OpenAPI schemas and the ts-rs exports differ in either direction; a type no route mentions
   goes in `components(schemas(..))` on `ApiDoc`. The UI imports wire types only from
   `web/src/api/types.ts` (eslint forbids importing `generated/` elsewhere; `types.test.ts` fails if
   a generated type is missing from it) and never declares API JSON shapes itself. Branch on
   generated unions exhaustively (`Record<HealthStatus, …>`, `satisfies Record<ApiErrorCode, …>`) so
   a new Rust variant breaks `tsc`. Configure ts-rs with attributes and `Config`, never by editing
   its output, and keep `i64`/`u64` off the wire (they become `bigint`).
-- **Errors are typed.** Handlers fail with `app_server::ApiError`, which renders `ApiErrorBody`
+- **Errors are typed.** Handlers fail with `zettel_server::ApiError`, which renders `ApiErrorBody`
   (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the code maps to. Add a
   code in `crates/api` and its status in `ApiError::status`; document failing routes with
   `(status = 4xx, response = ApiError)`.
@@ -88,15 +89,10 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - Task bodies run under POSIX `sh`, not bash. Anything longer goes in a bash script under
   `scripts/` that the task calls (`lint:shell` shellchecks them).
 
-## Renaming the template's crates
+## Names
 
-The `app-*` names are placeholders. To rename them, for example to `acme`:
-
-1. In `crates/*/Cargo.toml`, rename the packages `app-api` → `acme-api` and `app-server` →
-   `acme-server`, the `[[bin]] name = "app"`, and the `app-api` dependency in the server.
-2. Update the Rust paths: `app_api::` → `acme_api::`, `app_server::` → `acme_server::`.
-3. Update `-p app-server` and `--bin app` in `.mise/config.toml`, the Dockerfile, and
-   `.dockerignore` if needed. Also rename the `APP_BIND` env var if you want to, and the `app`
-   names in `scripts/ci/image-build.sh` (`APP_IMAGE`, `app:dev`).
-4. Rename `app-web` in `web/package.json`.
-5. Run `cargo update -w`, `mise run gen`, then `mise run ci`.
+Crates are `zettel-*` (Rust paths `zettel_*`), the server binary is `zettel`, the UI package is
+`zettel-web`, and the local image is `zettel:dev`. The project's own environment variables start
+with `ZETTEL_` (`ZETTEL_BIND`, `ZETTEL_IMAGE`, `ZETTEL_API_URL`, `ZETTEL_TEST_DATABASE_URL`);
+`DATABASE_URL` and `RUST_LOG` keep their conventional names. The first migration still says
+`app_api` in a comment, because editing a shipped migration changes its checksum.

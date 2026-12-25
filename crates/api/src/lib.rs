@@ -8,7 +8,7 @@
 //! - `ts_rs::TS` — its TypeScript twin in `web/src/api/generated/`.
 //!
 //! Because all three come from one definition they cannot drift apart, and
-//! `cargo run -p app-server --bin gen -- --check` fails CI if the committed
+//! `cargo run -p zettel-server --bin gen -- --check` fails CI if the committed
 //! generated files are stale.
 //!
 //! # The rule for wire types

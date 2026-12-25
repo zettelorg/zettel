@@ -5,12 +5,12 @@
 //! query cache. The integration tests are what check the SQL.
 
 use anyhow::Context as _;
-use app_api::{ApiErrorBody, Item, ItemId, ItemName, NewItem};
 use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use uuid::Uuid;
+use zettel_api::{ApiErrorBody, Item, ItemId, ItemName, NewItem};
 
 use crate::AppState;
 use crate::app_error::AppError;

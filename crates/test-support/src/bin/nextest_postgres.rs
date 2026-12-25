@@ -8,15 +8,15 @@
 //!
 //! Setup mode:
 //!
-//! 1. If `APP_TEST_DATABASE_URL` is set, use that server. Otherwise spawn this
+//! 1. If `ZETTEL_TEST_DATABASE_URL` is set, use that server. Otherwise spawn this
 //!    binary in owner mode, detached, and read the URL it reports.
 //! 2. Rebuild the template database there.
-//! 3. Append `APP_TEST_DATABASE_URL=<url>` to the file named by `$NEXTEST_ENV`,
+//! 3. Append `ZETTEL_TEST_DATABASE_URL=<url>` to the file named by `$NEXTEST_ENV`,
 //!    which nextest exports to every test process.
 //!
 //! Owner mode starts the container, reports `ready <url>` (or `error <msg>`)
 //! as one line on stdout, then removes the container once process `<pid>`
-//! (the nextest run) has exited. See `app_test_support::container`.
+//! (the nextest run) has exited. See `zettel_test_support::container`.
 
 use std::fs::OpenOptions;
 use std::io::{self, BufRead as _, BufReader, Write as _};
@@ -24,8 +24,8 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
 use anyhow::{Context as _, bail};
-use app_test_support::ADMIN_URL_ENV;
-use app_test_support::container::TestPostgres;
+use zettel_test_support::ADMIN_URL_ENV;
+use zettel_test_support::container::TestPostgres;
 
 /// The argument that selects owner mode.
 const OWNER_ARG: &str = "own-container";
@@ -71,18 +71,18 @@ fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 fn setup() -> anyhow::Result<()> {
     let started = Instant::now();
     let (url, source) = match std::env::var(ADMIN_URL_ENV) {
-        Ok(url) => (url, "external server from APP_TEST_DATABASE_URL"),
+        Ok(url) => (url, "external server from ZETTEL_TEST_DATABASE_URL"),
         Err(_) => (spawn_owner()?, "container"),
     };
     let admin = url
         .parse()
         .with_context(|| format!("{ADMIN_URL_ENV} is not a Postgres URL"))?;
-    runtime()?.block_on(app_test_support::build_template(&admin))?;
+    runtime()?.block_on(zettel_test_support::build_template(&admin))?;
     export(&url)?;
     writeln!(
         io::stderr(),
         "nextest-postgres: template `{}` ready on the {source} in {:.1?}",
-        app_test_support::TEMPLATE_DB,
+        zettel_test_support::TEMPLATE_DB,
         started.elapsed()
     )?;
     Ok(())

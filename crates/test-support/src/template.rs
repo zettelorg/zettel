@@ -7,12 +7,12 @@ use sqlx::{AssertSqlSafe, Connection as _, Executor as _, PgConnection};
 
 use crate::DbName;
 
-/// The workspace's `migrations/`, the same folder `app_server::MIGRATOR`
+/// The workspace's `migrations/`, the same folder `zettel_server::MIGRATOR`
 /// embeds. Embedded here too so this crate does not depend on the server.
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
 /// Name of the template database.
-pub const TEMPLATE_DB: &str = "app_template";
+pub const TEMPLATE_DB: &str = "zettel_template";
 
 /// (Re)creates [`TEMPLATE_DB`] from scratch, applies [`MIGRATOR`], and marks it
 /// a template that nobody may connect to.

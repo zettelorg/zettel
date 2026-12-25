@@ -8,7 +8,7 @@
 #                               ├──> builder (cargo build --features embed-ui) ──> runtime
 #     planner (cargo chef) ─────┘
 #
-#   docker build -t app .
+#   docker build -t zettel .
 
 # Keep these in lockstep with .mise/config.toml (`cargo xtask ratchet pins`).
 # renovate: datasource=docker depName=rust
@@ -49,29 +49,29 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 RUN cargo chef prepare --recipe-path recipe.json
 
-# --- builder: compile dependencies (cached layer), then the app itself.
+# --- builder: compile dependencies (cached layer), then the server itself.
 FROM chef AS builder
 COPY --from=planner /src/recipe.json recipe.json
 # Same binary and feature selection as the real build below, so everything
 # cooked here is reused and nothing extra (e.g. xtask's deps) is compiled.
-RUN cargo chef cook --release --locked -p app-server --bin app --features embed-ui --recipe-path recipe.json
+RUN cargo chef cook --release --locked -p zettel-server --bin zettel --features embed-ui --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # `sqlx::migrate!` embeds the SQL migrations at compile time too.
 COPY migrations ./migrations
 # The SPA must be in place before compiling: rust-embed reads it now.
 COPY --from=web /web/dist ./web/dist
-RUN cargo build --release --locked -p app-server --bin app --features embed-ui
+RUN cargo build --release --locked -p zettel-server --bin zettel --features embed-ui
 
 # --- runtime: distroless/cc = glibc + CA certificates, no shell, no package
 # manager, runs as uid 65532.
 FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
-COPY --from=builder /src/target/release/app /usr/local/bin/app
+COPY --from=builder /src/target/release/zettel /usr/local/bin/zettel
 # Listen on all interfaces inside the container (the binary defaults to loopback).
 # DATABASE_URL has no default and must be supplied at run time
 # (`docker run -e DATABASE_URL=postgres://...`); migrations run on startup.
-ENV APP_BIND=0.0.0.0:8080
+ENV ZETTEL_BIND=0.0.0.0:8080
 # Numeric so Kubernetes' runAsNonRoot check can verify it without /etc/passwd.
 USER 65532:65532
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/app"]
+ENTRYPOINT ["/usr/local/bin/zettel"]

@@ -12,8 +12,8 @@ pub(crate) mod pins;
 pub(crate) mod seams;
 pub(crate) mod suppressions;
 
-/// Generated artifacts: emitted by `cargo run -p app-server --bin gen`, not written by hand, so no
-/// human can act on a complaint about them. Entries ending in `/` are directory prefixes.
+/// Generated artifacts: emitted by `cargo run -p zettel-server --bin gen`, not written by hand, so
+/// no human can act on a complaint about them. Entries ending in `/` are directory prefixes.
 const GENERATED: &[&str] = &["web/src/api/generated/"];
 
 /// Whether `path` is generated output (see [`GENERATED`]).

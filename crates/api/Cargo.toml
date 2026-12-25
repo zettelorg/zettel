@@ -1,5 +1,5 @@
 [package]
-name = "app-api"
+name = "zettel-api"
 description = "Wire types shared by the server, the OpenAPI document and the web UI."
 version.workspace = true
 edition.workspace = true

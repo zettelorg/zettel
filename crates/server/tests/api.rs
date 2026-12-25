@@ -1,6 +1,6 @@
 //! In-process tests against the real router (`tower::ServiceExt::oneshot`, no
 //! socket), each with its own Postgres database cloned from the migrated
-//! template (`app_test_support::TestDb`).
+//! template (`zettel_test_support::TestDb`).
 //!
 //! Tests return `anyhow::Result` and use `?`: clippy's test allowances cover
 //! `#[test]` bodies, not shared helpers, so helpers propagate errors instead.
@@ -9,18 +9,18 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use app_api::{Health, HealthStatus, Info, Item};
-use app_server::AppState;
-use app_test_support::TestDb;
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt as _;
+use zettel_api::{Health, HealthStatus, Info, Item};
+use zettel_server::AppState;
+use zettel_test_support::TestDb;
 
 /// The router, backed by `db`.
 fn app(db: &TestDb) -> Router {
-    app_server::router(AppState::new(db.pool().clone()))
+    zettel_server::router(AppState::new(db.pool().clone()))
 }
 
 /// Sends `request` through `app` and returns the status and body.
@@ -31,8 +31,8 @@ async fn send(app: &Router, request: Request<Body>) -> Result<(StatusCode, Bytes
 }
 
 /// Decodes a typed error body and checks its code.
-fn assert_error(body: &Bytes, code: app_api::ApiErrorCode) -> Result<app_api::ApiErrorBody> {
-    let error: app_api::ApiErrorBody = serde_json::from_slice(body)?;
+fn assert_error(body: &Bytes, code: zettel_api::ApiErrorCode) -> Result<zettel_api::ApiErrorBody> {
+    let error: zettel_api::ApiErrorBody = serde_json::from_slice(body)?;
     assert_eq!(error.code, code, "unexpected error body: {error:?}");
     Ok(error)
 }
@@ -54,7 +54,7 @@ fn app_without_database() -> Result<Router> {
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(200))
         .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/unreachable")?;
-    Ok(app_server::router(AppState::new(pool)))
+    Ok(zettel_server::router(AppState::new(pool)))
 }
 
 #[tokio::test]
@@ -82,10 +82,10 @@ async fn items_are_503_without_a_database() -> Result<()> {
     let app = app_without_database()?;
     let (status, body) = get(&app, "/api/items").await?;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_error(&body, app_api::ApiErrorCode::Unavailable)?;
+    assert_error(&body, zettel_api::ApiErrorCode::Unavailable)?;
     let (status, body) = post_json(&app, "/api/items", r#"{"name":"x"}"#).await?;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_error(&body, app_api::ApiErrorCode::Unavailable)?;
+    assert_error(&body, zettel_api::ApiErrorCode::Unavailable)?;
     Ok(())
 }
 
@@ -95,7 +95,7 @@ async fn info_reports_name_and_version() -> Result<()> {
     let (status, body) = get(&app(&db), "/api/info").await?;
     assert_eq!(status, StatusCode::OK);
     let info: Info = serde_json::from_slice(&body)?;
-    assert_eq!(info.name, "app");
+    assert_eq!(info.name, "zettel");
     assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
     db.close().await
 }
@@ -133,7 +133,7 @@ async fn invalid_item_bodies_are_400() -> Result<()> {
 
     let (status, body) = post_json(&app, "/api/items", r#"{"name":"   "}"#).await?;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let error = assert_error(&body, app_api::ApiErrorCode::BadRequest)?;
+    let error = assert_error(&body, zettel_api::ApiErrorCode::BadRequest)?;
     assert!(
         error.message.contains("must not be empty"),
         "{}",
@@ -146,7 +146,7 @@ async fn invalid_item_bodies_are_400() -> Result<()> {
 
     let (status, body) = post_json(&app, "/api/items", "not json").await?;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_error(&body, app_api::ApiErrorCode::BadRequest)?;
+    assert_error(&body, zettel_api::ApiErrorCode::BadRequest)?;
 
     let (status, _) = post_json(&app, "/api/items", r#"{"title":"x"}"#).await?;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -179,7 +179,7 @@ async fn openapi_document_is_served_and_matches_codegen() -> Result<()> {
     let (status, body) = get(&app(&db), "/api/openapi.json").await?;
     assert_eq!(status, StatusCode::OK);
     let served: serde_json::Value = serde_json::from_slice(&body)?;
-    let generated: serde_json::Value = serde_json::from_str(&app_server::openapi_json()?)?;
+    let generated: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
     assert_eq!(served, generated);
     assert!(served["paths"]["/api/health"].is_object());
     assert!(served["paths"]["/api/info"].is_object());
@@ -207,8 +207,8 @@ async fn unknown_api_route_is_a_typed_json_404_not_the_spa() -> Result<()> {
         Some(&HeaderValue::from_static("application/json"))
     );
     let body = to_bytes(response.into_body(), usize::MAX).await?;
-    let error: app_api::ApiErrorBody = serde_json::from_slice(&body)?;
-    assert_eq!(error.code, app_api::ApiErrorCode::NotFound);
+    let error: zettel_api::ApiErrorBody = serde_json::from_slice(&body)?;
+    assert_eq!(error.code, zettel_api::ApiErrorCode::NotFound);
     assert_eq!(error.message, "no such API route: /api/nope");
     assert_eq!(
         &body[..],
@@ -219,8 +219,8 @@ async fn unknown_api_route_is_a_typed_json_404_not_the_spa() -> Result<()> {
 
 #[test]
 fn every_error_code_round_trips_through_its_status() {
-    use app_api::ApiErrorCode;
-    use app_server::ApiError;
+    use zettel_api::ApiErrorCode;
+    use zettel_server::ApiError;
 
     for (code, status, wire) in [
         (
@@ -255,7 +255,7 @@ fn every_error_code_round_trips_through_its_status() {
 
 #[test]
 fn openapi_documents_the_error_body_and_response() -> Result<()> {
-    let doc: serde_json::Value = serde_json::from_str(&app_server::openapi_json()?)?;
+    let doc: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
     let components = &doc["components"];
     assert!(components["schemas"]["ApiErrorBody"].is_object());
     assert_eq!(

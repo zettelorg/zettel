@@ -20,7 +20,7 @@ const POOL_SIZE: u32 = 4;
 ///
 /// ```no_run
 /// # async fn example() -> anyhow::Result<()> {
-/// let db = app_test_support::TestDb::new().await?;
+/// let db = zettel_test_support::TestDb::new().await?;
 /// // ... use db.pool() ...
 /// db.close().await?;
 /// # Ok(())

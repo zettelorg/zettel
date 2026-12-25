@@ -1,5 +1,5 @@
 //! The HTTP server as a library, so integration tests and the `gen` binary can
-//! build the exact router and OpenAPI document the `app` binary serves.
+//! build the exact router and OpenAPI document the `zettel` binary serves.
 
 mod app_error;
 pub mod error;
@@ -11,7 +11,6 @@ pub use error::ApiError;
 
 use std::time::Duration;
 
-use app_api::ApiErrorBody;
 use axum::Router;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
@@ -19,13 +18,14 @@ use sqlx::postgres::PgPoolOptions;
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+use zettel_api::ApiErrorBody;
 
-/// Default listen address when `APP_BIND` is unset.
+/// Default listen address when `ZETTEL_BIND` is unset.
 pub const DEFAULT_BIND: &str = "127.0.0.1:8080";
 
 /// The SQL migrations in the workspace's top-level `migrations/`, embedded at
-/// compile time. The `app` binary applies them on startup; the test harness
-/// (`app-test-support`) applies the same folder to its template database.
+/// compile time. The `zettel` binary applies them on startup; the test harness
+/// (`zettel-test-support`) applies the same folder to its template database.
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
 /// The OpenAPI document. Paths are listed here explicitly; schemas are pulled
@@ -40,7 +40,7 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 /// is what lets `gen` run anywhere.
 #[derive(Debug, OpenApi)]
 #[openapi(
-    info(title = "app", description = "Example API served by the app template."),
+    info(title = "zettel", description = "The HTTP API of the Zettel server."),
     paths(routes::health, routes::info, items::list_items, items::create_item),
     components(schemas(ApiErrorBody), responses(ApiError))
 )]

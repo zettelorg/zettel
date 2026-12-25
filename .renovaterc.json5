@@ -1,5 +1,5 @@
 {
-  // Renovate policy for this template. STANDALONE on purpose: no `local>` / `github>` preset
+  // Renovate policy for this repository. STANDALONE on purpose: no `local>` / `github>` preset
   // extends beyond Renovate's own built-ins, so a fork works on any forge without access to
   // anyone else's shared-config repo. Everything a shared preset would carry is vendored below.
   //

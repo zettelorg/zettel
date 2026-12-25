@@ -11,12 +11,12 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use utoipa::OpenApi as _;
 
-/// Type names `app_api::export_typescript` writes, from the `<Name>.ts` files
+/// Type names `zettel_api::export_typescript` writes, from the `<Name>.ts` files
 /// it produces in a scratch directory.
 fn exported_typescript_names() -> Result<BTreeSet<String>> {
-    let scratch = std::env::temp_dir().join(format!("app-wire-types-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("zettel-wire-types-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
-    app_api::export_typescript(&scratch).context("exporting TypeScript types")?;
+    zettel_api::export_typescript(&scratch).context("exporting TypeScript types")?;
     let names = ts_names_in(&scratch);
     fs::remove_dir_all(&scratch)?;
     names
@@ -41,7 +41,7 @@ fn ts_names_in(dir: &Path) -> Result<BTreeSet<String>> {
 }
 
 fn openapi_schema_names() -> BTreeSet<String> {
-    app_server::ApiDoc::openapi()
+    zettel_server::ApiDoc::openapi()
         .components
         .map(|components| components.schemas.into_keys().collect())
         .unwrap_or_default()
@@ -89,7 +89,7 @@ fn every_openapi_schema_has_a_typescript_export_and_vice_versa() -> Result<()> {
         problems.is_empty(),
         "OpenAPI schemas and ts-rs exports have drifted apart.\n\n{}\n\n\
          Every wire type derives serde + ToSchema + TS and is listed in \
-         app_api::export_typescript (see crates/api/src/lib.rs).",
+         zettel_api::export_typescript (see crates/api/src/lib.rs).",
         problems.join("\n\n")
     );
     Ok(())

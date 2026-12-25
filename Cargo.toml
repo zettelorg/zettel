@@ -38,8 +38,8 @@ disallowed_types = "deny"
 
 [workspace.dependencies]
 # Bump versions here, never in a member crate. Renovate keeps them current.
-app-api = { path = "crates/api" }
-app-test-support = { path = "crates/test-support" }
+zettel-api = { path = "crates/api" }
+zettel-test-support = { path = "crates/test-support" }
 
 # --- runtime + http ---
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "signal"] }

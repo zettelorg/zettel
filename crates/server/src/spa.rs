@@ -66,7 +66,7 @@ fn missing_ui() -> Response {
         [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
         "No UI is bundled in this build. The API is at /api (docs: /api/docs).\n\
          To bundle the UI: build web/ (pnpm build), then \
-         cargo build -p app-server --features embed-ui\n\
+         cargo build -p zettel-server --features embed-ui\n\
          During development run the Vite dev server instead (mise run dev:ui).\n",
     )
         .into_response()

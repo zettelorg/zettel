@@ -4,9 +4,9 @@
 //! `IntoResponse` impl at the bottom), so the wire format can change in one
 //! place without touching any handler.
 
-use app_api::ApiErrorCode;
 use axum::extract::rejection::JsonRejection;
 use axum::response::{IntoResponse, Response};
+use zettel_api::ApiErrorCode;
 
 use crate::ApiError;
 

@@ -39,7 +39,7 @@ function renderApp() {
 
 describe("App", () => {
   it("renders name, version and a healthy badge once loaded", async () => {
-    const info: Info = { name: "app", version: "1.2.3" };
+    const info: Info = { name: "zettel", version: "1.2.3" };
     const health: Health = { status: "ok" };
     const fetchMock = stubFetch({
       "/api/info": () => json(info),
@@ -49,7 +49,7 @@ describe("App", () => {
     renderApp();
 
     expect(screen.getByTestId("info-loading")).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "app" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "zettel" })).toBeInTheDocument();
     expect(screen.getByText("v1.2.3")).toBeInTheDocument();
     expect(await screen.findByRole("status", { name: "health: ok" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/info", expect.anything());
@@ -57,7 +57,7 @@ describe("App", () => {
   });
 
   it("shows a degraded badge when the database is down", async () => {
-    const info: Info = { name: "app", version: "1.2.3" };
+    const info: Info = { name: "zettel", version: "1.2.3" };
     const health: Health = { status: "degraded" };
     stubFetch({
       "/api/info": () => json(info),

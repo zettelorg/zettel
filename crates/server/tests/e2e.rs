@@ -4,13 +4,13 @@
 //! HTTP/1 stack, content-type negotiation and connection handling.
 
 use anyhow::Result;
-use app_api::{Health, HealthStatus, Item, NewItem};
-use app_server::AppState;
-use app_test_support::TestDb;
 use reqwest::StatusCode;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+use zettel_api::{Health, HealthStatus, Item, NewItem};
+use zettel_server::AppState;
+use zettel_test_support::TestDb;
 
 /// A running server plus everything needed to shut it down cleanly.
 struct Server {
@@ -26,7 +26,7 @@ impl Server {
         let db = TestDb::new().await?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let base = format!("http://{}", listener.local_addr()?);
-        let app = app_server::router(AppState::new(db.pool().clone()));
+        let app = zettel_server::router(AppState::new(db.pool().clone()));
         let (shutdown, signal) = oneshot::channel::<()>();
         let task = tokio::spawn(async move {
             axum::serve(listener, app)
@@ -124,7 +124,7 @@ async fn openapi_document_is_served_over_http() -> Result<()> {
         .await?;
     assert_eq!(response.status(), StatusCode::OK);
     let served: serde_json::Value = response.json().await?;
-    let generated: serde_json::Value = serde_json::from_str(&app_server::openapi_json()?)?;
+    let generated: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
     assert_eq!(served, generated);
 
     let docs = server.client.get(server.url("/api/docs/")).send().await?;

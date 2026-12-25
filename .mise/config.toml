@@ -182,16 +182,16 @@ run = "mise x aqua:EmbarkStudios/cargo-deny -- cargo-deny check"
 
 [tasks."check:gen"]
 description = "Fail if api/openapi.json or web/src/api/generated/ drifted from the Rust types (CI gate)"
-run = "cargo run -q --locked -p app-server --bin gen -- --check"
+run = "cargo run -q --locked -p zettel-server --bin gen -- --check"
 
 # ── Tests ─────────────────────────────────────────────────────────────────────────────────────
 
 [tasks."test:rust"]
-description = "Rust tests via nextest, every feature (CI gate). Needs Docker, or APP_TEST_DATABASE_URL"
+description = "Rust tests via nextest, every feature (CI gate). Needs Docker, or ZETTEL_TEST_DATABASE_URL"
 depends = ["web:dist:ensure"]
 # The database tests get Postgres from nextest's setup script (.config/nextest.toml): one
 # testcontainers Postgres per run, removed when the run ends, or the server named by
-# APP_TEST_DATABASE_URL if that is set. See crates/test-support.
+# ZETTEL_TEST_DATABASE_URL if that is set. See crates/test-support.
 # xtask is excluded here because `ratchet:test` runs it as its own gate; running it twice in one
 # `mise run ci` buys nothing.
 run = "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --all-features --locked --exclude xtask"
@@ -243,7 +243,7 @@ depends = ["ratchet:lines", "ratchet:complexity", "ratchet:suppressions", "ratch
 [tasks.gen]
 description = "Regenerate api/openapi.json and web/src/api/generated/ from the Rust types"
 # Never hand-edit the outputs; change the Rust types and re-run this. `check:gen` fails CI on drift.
-run = "cargo run -q -p app-server --bin gen"
+run = "cargo run -q -p zettel-server --bin gen"
 
 # ── Build & dev ───────────────────────────────────────────────────────────────────────────────
 
@@ -254,25 +254,25 @@ dir = "web"
 run = "pnpm build"
 
 [tasks.build]
-description = "Release build of the `app` binary with the UI embedded"
+description = "Release build of the `zettel` binary with the UI embedded"
 depends = ["build:ui"]
-run = "cargo build --locked --release -p app-server --features embed-ui"
+run = "cargo build --locked --release -p zettel-server --features embed-ui"
 
 [tasks."build:image"]
 description = "Build the container image (docker buildx build --load, never pushed) and smoke-test it (CI gate). Needs Docker"
-# APP_IMAGE names the result (default app:dev). The work is in scripts/ci/image-build.sh: the smoke
-# test runs the image against a throwaway Postgres on a private docker network, with no published
+# ZETTEL_IMAGE names the result (default zettel:dev). The work is in scripts/ci/image-build.sh: the
+# smoke test runs the image against a throwaway Postgres on a private docker network, with no published
 # port and no mount, so it works against a remote Docker-in-Docker daemon too.
 run = "bash scripts/ci/image-build.sh"
 
 [tasks."dev:db"]
 description = "Run a throwaway Postgres for dev:server on 127.0.0.1:5432 (Docker; Ctrl-C removes it)"
-run = "docker run --rm --name app-dev-postgres -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app -e POSTGRES_DB=app -p 127.0.0.1:5432:5432 postgres:18-alpine"
+run = "docker run --rm --name zettel-dev-postgres -e POSTGRES_USER=zettel -e POSTGRES_PASSWORD=zettel -e POSTGRES_DB=zettel -p 127.0.0.1:5432:5432 postgres:18-alpine"
 
 [tasks."dev:server"]
-description = "Run the API server on APP_BIND (default 127.0.0.1:8080) against DATABASE_URL (default: dev:db)"
+description = "Run the API server on ZETTEL_BIND (default 127.0.0.1:8080) against DATABASE_URL (default: dev:db)"
 # DATABASE_URL from the environment wins; the default matches `mise run dev:db`.
-run = 'DATABASE_URL="${DATABASE_URL:-postgres://app:app@127.0.0.1:5432/app}" cargo run -p app-server --bin app'
+run = 'DATABASE_URL="${DATABASE_URL:-postgres://zettel:zettel@127.0.0.1:5432/zettel}" cargo run -p zettel-server --bin zettel'
 
 
 [tasks."dev:ui"]

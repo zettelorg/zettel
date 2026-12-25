@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "app",
-    "description": "Example API served by the app template.",
+    "title": "zettel",
+    "description": "The HTTP API of the Zettel server.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
