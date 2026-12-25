@@ -101,9 +101,16 @@ Rust file is still found. Raise the floors as the repo grows.
   every `fn` (`LazyLock::new(|| …)` in a `static`, under the static's name). In TypeScript it is a
   declaration, an arrow or function expression, or a method, named after itself, its variable, its
   property, or the call it is passed to (`it("adds a row")`). Everything inside it counts toward it,
-  one nesting level deeper: a nested `fn`, closures, hook callbacks, event handlers, `.map`
-  callbacks. So a component pays for its handlers until they move into a custom hook or to module
-  level.
+  one nesting level deeper: a nested `fn`, closures, `.map` callbacks.
+- **React components and custom hooks** are measured apart from the functions written directly in
+  them. Each handler, effect or `.map` callback is a function of its own, such as `List.onClick`,
+  capped at 15 with nesting starting at zero; functions inside it count toward it. What is left is the
+  component's own score. The file sum still counts everything, once. A component is a function
+  declared under a capitalized name (directly, or through `memo` or `forwardRef`) with JSX in it; a
+  hook is one declared as `use` and a capital letter or digit. Neither counts as one when it is itself
+  inside a function. Everything else, an object of closures for example, is one function.
+  SonarSource's JavaScript rule (S3776) goes further and caps every function on its own score, in a
+  component or not. Here the closures of an ordinary function stay in its score.
 - **Measured apart:** code outside every function, as `<module>`, and in `*.test.*` and `*.spec.*`
   files each test in a `describe` callback.
 - **Not measured: what a macro is given.** The body of `tokio::select!` or of a `macro_rules!` is
@@ -122,9 +129,10 @@ Rust file is still found. Raise the floors as the repo grows.
   suffix when one file has several functions of the same name) and `file.exceptions` (key: path),
   one pair in `RUST` and one in `SCRIPT`, in `crates/xtask/src/ratchet/complexity.rs`. Tolerance is
   +0.
-- **No scripts outside the rules for `web/`.** The same scan fails on an import in `web/` that
-  resolves outside `web/` (`import`, `export … from`, `import()`, `require`, `import.meta.glob`,
-  `vi.importActual`, a `<reference path>`), on a file under `web/src/` that is not `.ts` or `.tsx`,
+- **No scripts outside the rules for `web/`.** The same scan fails when `web/src/` loads a
+  script from outside `web/src/`, or the rest of `web/` one from outside `web/`: through `import`,
+  `export … from`, `import()`, `require`, `import.meta.glob`, `vi.importActual`, a
+  `<reference path>`, a worker, or `new URL("….ts", import.meta.url)`. It also fails on a file under `web/src/` that is not `.ts` or `.tsx`,
   and on a second `eslint.config.*`, which eslint would prefer for the files near it.
 - **No code from outside `src/`.** The same scan fails on an `include!` of code, and on a
   `#[path]` module that resolves outside its crate's `src/`: either compiles code these caps never
@@ -236,8 +244,9 @@ Only what fails a gate is listed. The gate is in brackets.
   signatures, erasable syntax only (no `enum`, `namespace` or parameter properties), and no unused or
   unreachable code (`check:types`; the options are in `web/tsconfig.base.json`).
 - No type assertion but `as const`, no `!`, no `any`, explicit or implied. `src/api/boundary.ts`
-  is the one module that may assert, and type predicates are allowed only in `src/api/`
-  (`lint:ui`).
+  is the one module that may assert or name `__brand`, and only it and `client.ts` may declare a
+  type predicate (`lint:ui`). Two ways to claim an id remain: an overload signature that the
+  implementation does not keep, and `Object.assign` of an existing id onto another string.
 - A `switch` over a union has a case for each member and no `default` (`lint:ui`).
 - No promise is left unhandled or passed where `void` is expected (`lint:ui`).
 - Hooks follow the rules of hooks, and JSX passes the strict accessibility rules (`lint:ui`).
@@ -251,8 +260,8 @@ Only what fails a gate is listed. The gate is in brackets.
 - API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
 - A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
   (`lint:ui`).
-- Scripts under `web/` import nothing from outside it, and `web/src/` holds only `.ts` and `.tsx`
-  (`ratchet:complexity`).
+- `web/src/` loads scripts only from `web/src/`, the rest of `web/` only from `web/`, and `web/src/`
+  holds only `.ts` and `.tsx` (`ratchet:complexity`).
 - Functions stay at or under 15 and files at or under 100 cognitive complexity, and files at or under
   400 lines (`ratchet:complexity`, `ratchet:lines`).
 
