@@ -78,7 +78,7 @@ const RUST: Gate = Gate {
             fix: FILE_FIX,
         },
     },
-    min_scanned: 30,
+    min_scanned: 47,
 };
 
 const SCRIPT: Gate = Gate {
@@ -91,9 +91,10 @@ const SCRIPT: Gate = Gate {
             unit: "cognitive",
             list: "SCRIPT.function.exceptions",
             file: FILE,
-            fix: "Callbacks and event handlers count toward the function they are written in. Move \
-                  state and effects into a custom hook, split the component, extract pure helpers \
-                  to module level, and replace conditional chains with a `Record` over a union.",
+            fix: "In a component or a custom hook each handler and callback is capped on its own; \
+                  anywhere else, closures count toward the function they are written in. Split the \
+                  component, extract pure helpers to module level, and replace conditional chains \
+                  with a `Record` over a union.",
         },
     },
     file: Limit {
@@ -107,7 +108,7 @@ const SCRIPT: Gate = Gate {
             fix: FILE_FIX,
         },
     },
-    min_scanned: 14,
+    min_scanned: 17,
 };
 
 /// The measured functions of one file.

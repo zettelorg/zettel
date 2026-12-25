@@ -5,8 +5,9 @@
 //! `[tasks.ci].depends` (or the reverse). This gate compares the two sets in both directions.
 //!
 //! It also reads the workflow's job shape (`ci_jobs`): every job with a `mise run` step must be in
-//! the `ci` job's `needs:`, the one required status check, and no `continue-on-error` may appear,
-//! since either lets a gate go red without turning that check red.
+//! the `ci` job's `needs:`, the one required status check, that job must test the result of every job
+//! it needs, and no `continue-on-error` may appear. Each lets a gate go red without turning that
+//! check red.
 //!
 //! Both sets are checked for emptiness first: a renamed workflow or a reshaped `depends` would
 //! otherwise compare nothing to nothing and pass — so an empty set is a layout error (exit 2).
@@ -119,9 +120,19 @@ pub(crate) fn evaluate(
         format!("job(s) with a `mise run` step that the `{CI_JOB}` job does not need"),
         jobs.gated.difference(needs).cloned().collect(),
         format!(
-            "Add each job to `needs:` of the `{CI_JOB}` job in {WORKFLOW} and check its result \
-             there; the `{CI_JOB}` job is the required status check, so a job outside it can \
+            "Add each job to `needs:` of the `{CI_JOB}` job in {WORKFLOW} and to its result loop; \
+             the `{CI_JOB}` job is the required status check, so a job outside it can \
              fail without blocking a merge."
+        ),
+    ));
+    report.push(Section::new(
+        format!("job(s) the `{CI_JOB}` job needs but does not check the result of"),
+        needs.difference(&jobs.checked).cloned().collect(),
+        format!(
+            "The `{CI_JOB}` job runs with `if: always()`, so a needed job that failed does not fail \
+             it. In its step in {WORKFLOW}, set `NAME: ${{{{ needs.<job>.result }}}}` under `env:` \
+             and add \"$NAME\" to the `for result in ...; do` line. The loop counts only if it starts \
+             with `if [ \"$result\" != \"success\" ]; then` and that branch runs `exit 1`."
         ),
     ));
     report.push(Section::new(
@@ -153,6 +164,7 @@ mod tests {
         Jobs {
             gated: set(&["a"]),
             needs: Some(set(&["a"])),
+            checked: set(&["a"]),
             continue_on_error: Vec::new(),
         }
     }
@@ -239,6 +251,23 @@ mod tests {
     }
 
     #[test]
+    fn a_needed_job_whose_result_is_not_checked_fails() {
+        let jobs = Jobs {
+            needs: Some(set(&["a", "forgotten"])),
+            ..needed()
+        };
+        let report = evaluate(&set(&["a"]), &set(&["a"]), &jobs);
+        let text = report
+            .ok()
+            .unwrap_or_else(|| panic!("evaluate errored"))
+            .render_failure();
+        assert!(
+            text.contains("does not check the result of:\n  forgotten"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn continue_on_error_fails() {
         let jobs = Jobs {
             continue_on_error: vec!["line 9: continue-on-error: true".to_owned()],
@@ -253,13 +282,14 @@ mod tests {
     }
 
     #[test]
-    fn the_real_workflow_needs_every_gated_job() {
+    fn the_real_workflow_needs_and_checks_every_gated_job() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let workflow = repo::read(&root, WORKFLOW).unwrap_or_else(|e| panic!("{e}"));
         let jobs = ci_jobs::read(&workflow);
         assert!(!jobs.gated.is_empty(), "{jobs:?}");
         let needs = jobs.needs.clone().unwrap_or_default();
         assert!(jobs.gated.is_subset(&needs), "{jobs:?}");
+        assert_eq!(jobs.checked, needs, "{jobs:?}");
         assert!(jobs.continue_on_error.is_empty(), "{jobs:?}");
     }
 }

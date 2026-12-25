@@ -34,20 +34,23 @@ enum Command {
     #[command(subcommand)]
     Ratchet(Ratchet),
     /// Fail if `.github/workflows/ci.yml` and `[tasks.ci].depends` run different tasks, a gated job
-    /// is outside the `ci` job's `needs`, or a step may fail.
+    /// is outside the `ci` job's `needs` or its result loop, or a step may fail.
     CiParity,
 }
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 enum Ratchet {
-    /// 1000-line cap per source file, plus a NUL-byte check.
+    /// Line cap per source file (600 for Rust, 400 for the rest), plus a NUL-byte check.
     Lines,
-    /// Cognitive complexity caps (arborist): 25 per function, 200 summed per file.
+    /// Cognitive complexity caps (arborist): 15 per function; summed per file, 150 for Rust and 100
+    /// for scripts.
     Complexity,
     /// Lint-suppression escape hatches may only decrease.
     Suppressions,
     /// Toolchain and supply-chain pins must agree across every file that repeats them.
     Pins,
+    /// Runtime strings may become SQL in named files only.
+    Sql,
 }
 
 fn run_gate(command: &Command, root: &Path) -> Result<Report> {
@@ -56,6 +59,7 @@ fn run_gate(command: &Command, root: &Path) -> Result<Report> {
         Command::Ratchet(Ratchet::Complexity) => ratchet::complexity::run(root),
         Command::Ratchet(Ratchet::Suppressions) => ratchet::suppressions::run(root),
         Command::Ratchet(Ratchet::Pins) => ratchet::pins::run(root),
+        Command::Ratchet(Ratchet::Sql) => ratchet::sql::run(root),
         Command::CiParity => ci_parity::run(root),
     }
 }

@@ -6,10 +6,11 @@
 #
 # The smoke test starts a throwaway Postgres and the image on a private docker network, then asks
 # the running container for /api/health (the binary started, reached the database and migrated
-# it) and for / (the web UI was embedded at compile time). The runtime image is distroless and
-# has no shell, so the requests come from the Postgres container, whose Alpine base has wget.
-# Nothing is published on a host port and nothing is mounted, so it also works against a remote
-# (Docker-in-Docker) daemon, as CI runners provide.
+# it), for / (the web UI was embedded at compile time) and for the UI's script in brotli (the
+# embedded files are compressed too). The runtime image is distroless and has no shell, so the
+# requests come from the Postgres container, whose Alpine base has wget. Nothing is published on a
+# host port and nothing is mounted, so it also works against a remote (Docker-in-Docker) daemon, as
+# CI runners provide.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -85,6 +86,14 @@ fetch() {
 retry fetch /api/health || fail "the image did not answer /api/health"
 health=$(fetch /api/health)
 [[ "$health" == *'"status":"ok"'* ]] || fail "/api/health answered ${health}"
-fetch / | grep --quiet --ignore-case '<!doctype html' || fail "/ did not serve the embedded web UI"
+index=$(fetch /)
+grep --quiet --ignore-case '<!doctype html' <<<"$index" || fail "/ did not serve the embedded web UI"
+
+script=$(grep --only-matching --max-count=1 '/assets/[^"]*\.js' <<<"$index") ||
+  fail "/ names no script under /assets/"
+headers=$(docker exec "${run}-pg" wget --server-response --output-document /dev/null \
+  --header 'Accept-Encoding: br' "http://${run}-server:8080${script}" 2>&1)
+grep --quiet --ignore-case 'content-encoding: br' <<<"$headers" ||
+  fail "${script} was not compressed: ${headers}"
 
 echo "built ${image}; it migrated a postgres:${pg_tag} database and serves the API and the web UI"

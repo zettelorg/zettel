@@ -1,0 +1,23 @@
+[package]
+name = "zettel-db"
+description = "Everything that talks to Postgres: the pool handle, the migrations, the SQL and its errors."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+zettel-api = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+# Postgres for the query tests; see crates/test-support and .config/nextest.toml.
+zettel-test-support = { workspace = true }

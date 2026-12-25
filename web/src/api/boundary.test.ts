@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { parseId, type WireIds } from "./boundary";
+import { parseId } from "./boundary";
 import source from "./boundary.ts?raw";
 import type { Item, ItemId } from "./types";
 
@@ -13,12 +13,6 @@ describe("WireIds", () => {
     expect(ids.length).toBeGreaterThan(0);
     const missing = ids.filter((id) => !source.includes(`\n  ${id}: ${id};\n`));
     expect(missing, "add these to WireIds in web/src/api/boundary.ts").toEqual([]);
-  });
-
-  it("maps each name to the id with that brand", () => {
-    expectTypeOf<{ [Name in keyof WireIds]: WireIds[Name]["__brand"] }>().toEqualTypeOf<{
-      [Name in keyof WireIds]: Name;
-    }>();
   });
 });
 

@@ -7,7 +7,7 @@
   // for every key it sets. The layout is therefore:
   //   1. labels + semantic-commit wording (cosmetic, set per update type / manager)
   //   2. automerge policy (broad)
-  //   3. toolchain groups (narrow; they override automerge back to manual)
+  //   3. toolchains, editor and stemmer (narrow; they override automerge back to manual)
   //   4. manager-specific fixes (narrowest)
   // Put a new broad rule above the groups, or it will silently undo them.
   //
@@ -145,15 +145,16 @@
       rangeStrategy: "bump",
     },
 
-    // ── 3. Toolchain groups: every pin of one tool moves in ONE PR, reviewed by a human ───────
+    // ── 3. Groups that a human reviews ───────────────────────────────────────────────────────
+    // Toolchains: every pin of one tool moves in ONE PR.
     // `mise run ratchet:pins` fails CI when these files disagree, so an ungrouped PR that bumps
     // one of them could never go green. A groupName that matches nothing fails silently — the
     // ratchet is what tells you the depNames below have drifted.
     {
       // .mise/config.toml `rust` (mise manager), rust-toolchain.toml `channel` (built-in
-      // rust-toolchain manager) and the Dockerfile's `ARG RUST_VERSION` (annotated-ARG
-      // customManager below) — all three report depName "rust".
-      description: "Rust toolchain: mise pin, rust-toolchain.toml and Dockerfile ARG together",
+      // rust-toolchain manager), Cargo.toml `rust-version` and the Dockerfile's
+      // `ARG RUST_VERSION` (customManagers below) — all four report depName "rust".
+      description: "Rust toolchain: mise pin, rust-toolchain.toml, rust-version and Dockerfile ARG together",
       matchDepNames: ["rust"],
       groupName: "rust toolchain",
       automerge: false,
@@ -186,6 +187,23 @@
       matchManagers: ["npm"],
       matchPackageNames: ["typescript", "@typescript/typescript6", "typescript-eslint"],
       groupName: "typescript",
+      automerge: false,
+    },
+    {
+      // The document engine and the editor read and write the same stored documents, so any bump,
+      // a patch included, can change how existing notes load or merge. No `matchUpdateTypes`: that
+      // is what makes this win over every automerge rule in section 2. `lockFileMaintenance`
+      // refreshes the whole lockfile whatever this says, so pin these exactly in the manifests
+      // (`=x.y.z` for a crate, a bare version for npm), or it moves them inside their range.
+      description: "Document engine and editor: always reviewed by a human",
+      matchPackageNames: ["yrs", "yjs", "y-*", "@tiptap/**"],
+      automerge: false,
+    },
+    {
+      // Stems are stored in the search index, so a release that changes one must arrive together
+      // with a bump of `ANALYZER_VERSION` in crates/doc.
+      description: "Search stemmer: always reviewed by a human",
+      matchPackageNames: ["rust-stemmers"],
       automerge: false,
     },
 
@@ -236,6 +254,17 @@
       ],
       datasourceTemplate: "{{#if datasource}}{{{datasource}}}{{else}}docker{{/if}}",
       versioningTemplate: "{{#if versioning}}{{{versioning}}}{{else}}semver{{/if}}",
+    },
+    {
+      // `rust-version` in the workspace manifest is the pinned toolchain (`ratchet:pins`), which
+      // the cargo manager does not update.
+      customType: "regex",
+      description: "rust-version in the root Cargo.toml",
+      managerFilePatterns: ["/^Cargo\\.toml$/"],
+      matchStrings: ['\\nrust-version = "(?<currentValue>[^"]+)"'],
+      depNameTemplate: "rust",
+      datasourceTemplate: "docker",
+      versioningTemplate: "semver",
     },
     {
       // The pinned validator in the `lint:renovate` task (`pnpm dlx ... --package renovate@X`).

@@ -15,6 +15,7 @@ pub(crate) mod lines;
 pub(crate) mod pins;
 mod script_seams;
 pub(crate) mod seams;
+pub(crate) mod sql;
 pub(crate) mod suppressions;
 
 /// Generated artifacts: emitted by `cargo run -p zettel-server --bin gen`, not written by hand, so
@@ -72,7 +73,7 @@ mod tests {
             );
             checked += 1;
         }
-        // Vacuous-pass guard: the template ships four crates. Raise as the workspace grows.
-        assert!(checked >= 4, "only {checked} crate manifests found");
+        // Vacuous-pass guard: the workspace has six crates. Raise as the workspace grows.
+        assert!(checked >= 6, "only {checked} crate manifests found");
     }
 }

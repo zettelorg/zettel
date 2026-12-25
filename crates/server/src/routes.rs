@@ -43,15 +43,11 @@ async fn no_such_route(OriginalUri(uri): OriginalUri) -> ApiError {
     responses((status = 200, description = "The server is up; `status` says whether the database is", body = Health))
 )]
 pub(crate) async fn health(State(state): State<AppState>) -> Json<Health> {
-    let probe = tokio::time::timeout(
-        HEALTH_DB_TIMEOUT,
-        sqlx::query("SELECT 1").execute(state.db()),
-    )
-    .await;
+    let probe = tokio::time::timeout(HEALTH_DB_TIMEOUT, state.db().ping()).await;
     let status = match probe {
-        Ok(Ok(_)) => HealthStatus::Ok,
+        Ok(Ok(())) => HealthStatus::Ok,
         Ok(Err(error)) => {
-            tracing::warn!(%error, "health: database probe failed");
+            tracing::warn!(error = ?anyhow::Error::from(error), "health: database probe failed");
             HealthStatus::Degraded
         }
         Err(_elapsed) => {

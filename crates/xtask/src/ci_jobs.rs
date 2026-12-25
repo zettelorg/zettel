@@ -1,10 +1,10 @@
 //! The shape of the CI workflow's jobs, read line by line as `ci_parity` reads its steps: which
-//! jobs run a `mise run` step, which jobs the `ci` job (the required status check) `needs`, and
-//! every `continue-on-error` key.
+//! jobs run a `mise run` step, which jobs the `ci` job (the required status check) `needs`, which of
+//! those it checks the result of, and every `continue-on-error` key.
 //!
-//! A gate in a job the `ci` job does not need, or a step allowed to fail, runs without ever
-//! turning the required check red, so the task-set comparison alone would pass while CI no
-//! longer enforces the gate.
+//! A gate in a job the `ci` job does not need or does not check, or a step allowed to fail, runs
+//! without ever turning the required check red, so the task-set comparison alone would pass while
+//! CI no longer enforces the gate.
 
 use std::collections::BTreeSet;
 
@@ -18,6 +18,10 @@ pub(crate) struct Jobs {
     pub(crate) gated: BTreeSet<String>,
     /// The `needs:` of [`CI_JOB`]; `None` when there is no such job or it needs nothing.
     pub(crate) needs: Option<BTreeSet<String>>,
+    /// Jobs whose result [`CI_JOB`] tests: `needs.<job>.result` is put in a variable, and a
+    /// `for` loop goes over that variable and exits 1 unless it is `success`. `needs:` alone is not enough, because the job runs with
+    /// `if: always()`.
+    pub(crate) checked: BTreeSet<String>,
     /// Every `continue-on-error` key, as `line N: <text>`.
     pub(crate) continue_on_error: Vec<String>,
 }
@@ -73,6 +77,72 @@ fn ci_needs<'a>(lines: impl Iterator<Item = &'a str>) -> Option<BTreeSet<String>
     (!block.is_empty()).then_some(block)
 }
 
+/// `(variable, job)` when `line` is `VARIABLE: ${{ needs.<job>.result }}`.
+fn result_variable(line: &str) -> Option<(&str, &str)> {
+    let (variable, value) = line.trim().split_once(':')?;
+    let expression = value.trim().strip_prefix("${{")?.strip_suffix("}}")?;
+    let job = expression
+        .trim()
+        .strip_prefix("needs.")?
+        .strip_suffix(".result")?;
+    Some((variable, job))
+}
+
+/// `(loop variable, words)` of a shell `for <variable> in <words>; do` line.
+fn loop_header(line: &str) -> Option<(&str, &str)> {
+    let (variable, rest) = line.trim().strip_prefix("for ")?.split_once(" in ")?;
+    let (words, tail) = rest.split_once(';')?;
+    (tail.trim() == "do").then_some((variable.trim(), words))
+}
+
+/// Whether the lines after a `for` header fail the step on any value but `success`: the first is
+/// the test, and `exit 1` comes before anything closes or splits its branch.
+fn fails_unless_success(variable: &str, body: &[&str]) -> bool {
+    let test = format!("if [ \"${variable}\" != \"success\" ]; then");
+    let Some((first, branch)) = body.split_first() else {
+        return false;
+    };
+    first.trim() == test
+        && branch
+            .iter()
+            .map(|line| line.trim())
+            .take_while(|line| !matches!(*line, "fi" | "done") && !line.starts_with("el"))
+            .any(|line| line == "exit 1")
+}
+
+/// The variables that go through a loop which fails on any value but `success`.
+fn enforced_variables<'a>(code: &[&'a str]) -> BTreeSet<&'a str> {
+    let mut enforced = BTreeSet::new();
+    for (at, line) in code.iter().enumerate() {
+        let Some((variable, words)) = loop_header(line) else {
+            continue;
+        };
+        if fails_unless_success(variable, &code[at + 1..]) {
+            enforced.extend(
+                words
+                    .split_whitespace()
+                    .filter_map(|word| word.trim_matches('"').strip_prefix('$')),
+            );
+        }
+    }
+    enforced
+}
+
+/// Reads which jobs' results [`CI_JOB`] tests from the lines of that job.
+fn checked_results(body: &[&str]) -> BTreeSet<String> {
+    let code: Vec<&str> = body
+        .iter()
+        .copied()
+        .filter(|line| !is_comment(line))
+        .collect();
+    let enforced = enforced_variables(&code);
+    code.iter()
+        .filter_map(|line| result_variable(line))
+        .filter(|(variable, _)| enforced.contains(variable))
+        .map(|(_, job)| job.to_owned())
+        .collect()
+}
+
 /// Splits the workflow's `jobs:` mapping into `(id, lines)` per job.
 fn job_bodies(text: &str) -> Vec<(&str, Vec<&str>)> {
     let mut jobs: Vec<(&str, Vec<&str>)> = Vec::new();
@@ -100,6 +170,7 @@ pub(crate) fn read(text: &str) -> Jobs {
     for (id, body) in job_bodies(text) {
         if id == CI_JOB {
             jobs.needs = ci_needs(body.iter().copied());
+            jobs.checked = checked_results(&body);
         } else if body
             .iter()
             .any(|line| !is_comment(line) && line.contains("mise run "))
@@ -151,6 +222,62 @@ mod tests {
     fn a_missing_ci_job_or_needs_is_none() {
         assert_eq!(read("jobs:\n  a:\n    steps:\n").needs, None);
         assert_eq!(read("jobs:\n  ci:\n    steps:\n").needs, None);
+    }
+
+    #[test]
+    fn a_result_counts_only_when_the_loop_goes_over_it() {
+        let text = "jobs:\n  ci:\n    needs: [a, b, c, d]\n    steps:\n      - env:\n\
+                    \x20         A: ${{ needs.a.result }}\n          B_2: ${{needs.b.result}}\n\
+                    \x20         C: ${{ needs.c.result }}\n          # D: ${{ needs.d.result }}\n\
+                    \x20       run: |\n          echo \"c=$C\"\n\
+                    \x20         for result in \"$A\" $B_2 \"$D\"; do\n\
+                    \x20           if [ \"$result\" != \"success\" ]; then\n\
+                    \x20             echo failed\n              exit 1\n            fi\n          done\n";
+        assert_eq!(read(text).checked, set(&["a", "b"]));
+        let elsewhere = "jobs:\n  a:\n    steps:\n      - env:\n          B: ${{ needs.b.result }}\n\
+                         \x20       run: for r in $B; do x; done\n  ci:\n    needs: [a]\n";
+        assert!(read(elsewhere).checked.is_empty());
+    }
+
+    #[test]
+    fn a_loop_counts_only_when_it_fails_the_step() {
+        const TEST: &str = "if [ \"$r\" != \"success\" ]; then";
+        let checked = |body: &[&str]| {
+            let lines: String = body
+                .iter()
+                .map(|line| format!("            {line}\n"))
+                .collect();
+            let text = format!(
+                "jobs:\n  ci:\n    needs: [a]\n    steps:\n      - env:\n\
+                 \x20         A: ${{{{ needs.a.result }}}}\n        run: |\n\
+                 \x20         for r in \"$A\"; do\n{lines}          done\n"
+            );
+            !read(&text).checked.is_empty()
+        };
+        assert!(checked(&[TEST, "exit 1", "fi"]));
+        assert!(checked(&[TEST, "echo no", "exit 1", "fi"]));
+
+        assert!(!checked(&["echo \"$r\""]), "no test");
+        assert!(!checked(&["exit 1"]), "no test, only an exit");
+        assert!(!checked(&[TEST, "echo no", "fi"]), "no exit");
+        assert!(!checked(&[TEST, "exit 0", "fi"]), "exit 0 passes the step");
+        assert!(!checked(&[TEST, "# exit 1", "fi"]), "commented out");
+        assert!(
+            !checked(&[TEST, "echo no", "fi", "exit 1"]),
+            "outside the test"
+        );
+        assert!(
+            !checked(&[TEST, "echo no", "else", "exit 1", "fi"]),
+            "fails on success"
+        );
+        assert!(
+            !checked(&["continue", TEST, "exit 1", "fi"]),
+            "never reached"
+        );
+        let other = "if [ \"$r\" = \"failure\" ]; then";
+        assert!(!checked(&[other, "exit 1", "fi"]), "a cancelled job passes");
+        let wrong = "if [ \"$x\" != \"success\" ]; then";
+        assert!(!checked(&[wrong, "exit 1", "fi"]), "tests another variable");
     }
 
     #[test]

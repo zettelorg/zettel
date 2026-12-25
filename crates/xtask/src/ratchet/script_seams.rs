@@ -2,12 +2,15 @@
 //!
 //! - a module outside `web/` that `web/` imports: eslint and the strict compiler options never see
 //!   it as a file of their own;
+//! - a module outside `web/src/` that `web/src/` imports: the UI's lint rules do not apply to it;
+//! - the same two through the address of a worker or of any script, `new URL("…", import.meta.url)`;
 //! - under `web/src/`, an extension other than `.ts` and `.tsx`: the UI's lint rules do not apply;
 //! - a second `eslint.config.*`: eslint uses the one nearest to a file.
 
 use tree_sitter::{Node, Tree};
 
 use super::cognitive::text;
+use super::lang::Lang;
 use super::seams::resolve;
 use crate::repo;
 use crate::report::Section;
@@ -35,36 +38,66 @@ pub(crate) fn misplaced(path: &str) -> Option<String> {
     (path.starts_with(UI) && !typed).then(|| format!("{path}: not a .ts or .tsx file"))
 }
 
-/// Every import in the script at `path` that resolves outside `web/`, as `path:line: <what>`.
-/// Scripts outside `web/` are not checked. Pure.
+/// The directory whose rules the script at `path` is held to, if it is in `web/`.
+fn home(path: &str) -> Option<&'static str> {
+    [UI, WEB].into_iter().find(|dir| path.starts_with(dir))
+}
+
+/// Every script the one at `path` loads from outside its [`home`], as `path:line: <what>`. Scripts
+/// outside `web/` are not checked. Pure.
 pub(crate) fn escapes(path: &str, source: &str, tree: &Tree) -> Vec<String> {
     let mut found = Vec::new();
-    if path.starts_with(WEB) {
+    if let Some(home) = home(path) {
         visit(tree.root_node(), source, &mut |node, specifier| {
-            if leaves_web(path, specifier) {
+            if leaves(home, path, specifier) {
                 let line = node.start_position().row + 1;
-                found.push(format!("{path}:{line}: imports {specifier}"));
+                found.push(format!(
+                    "{path}:{line}: loads {specifier} from outside {home}"
+                ));
             }
         });
     }
     found
 }
 
-/// Calls `found` with every module specifier and glob under `node`.
+/// Calls `found` with every module specifier, glob and script address under `node`.
 fn visit(node: Node, source: &str, found: &mut impl FnMut(Node, &str)) {
-    let specifiers = match node.kind() {
+    let arguments = || node.child_by_field_name("arguments");
+    match node.kind() {
         "import_statement" | "export_statement" | "import_require_clause" => {
-            node.child_by_field_name("source")
+            strings(node.child_by_field_name("source"), source, found);
         }
-        "call_expression" => node
-            .child_by_field_name("function")
-            .filter(|callee| LOADERS.contains(&loader(*callee, source).as_str()))
-            .and_then(|_| node.child_by_field_name("arguments")),
+        "call_expression" if LOADERS.contains(&callee(node, "function", source).as_str()) => {
+            strings(arguments(), source, found);
+        }
+        "new_expression" => match callee(node, "constructor", source).as_str() {
+            // Everything in the arguments is covered, a `new URL` among them too.
+            "Worker" | "SharedWorker" => return strings(arguments(), source, found),
+            // Other files may be read as data.
+            "URL" if text(node, source).contains("import.meta.url") => {
+                strings(arguments(), source, &mut |at, address| {
+                    if Lang::of(without_query(address)) == Some(Lang::Script) {
+                        found(at, address);
+                    }
+                })
+            }
+            _ => {}
+        },
         // `/// <reference path="…" />`
-        "comment" => Some(node).filter(|c| text(*c, source).starts_with("/// <reference path=")),
-        _ => None,
-    };
-    if let Some(node) = specifiers {
+        "comment" if text(node, source).starts_with("/// <reference path=") => {
+            strings(Some(node), source, found);
+        }
+        _ => {}
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        visit(child, source, found);
+    }
+}
+
+/// Calls `found` with everything quoted in the text of `node`.
+fn strings(node: Option<Node>, source: &str, found: &mut impl FnMut(Node, &str)) {
+    if let Some(node) = node {
         for quoted in text(node, source)
             .split(['"', '\'', '`'])
             .skip(1)
@@ -73,26 +106,36 @@ fn visit(node: Node, source: &str, found: &mut impl FnMut(Node, &str)) {
             found(node, quoted);
         }
     }
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        visit(child, source, found);
-    }
 }
 
-/// The callee without its type arguments.
-fn loader(callee: Node, source: &str) -> String {
-    let name = text(callee, source);
+/// What is called or constructed, without type arguments.
+fn callee(node: Node, field: &str, source: &str) -> String {
+    let name = node
+        .child_by_field_name(field)
+        .map(|callee| text(callee, source))
+        .unwrap_or_default();
     name.split('<').next().unwrap_or_default().to_owned()
 }
 
-fn leaves_web(path: &str, specifier: &str) -> bool {
-    let specifier = specifier.trim_start_matches('!');
+/// Vite takes instructions after a `?`, as in `./job.ts?worker`.
+fn without_query(address: &str) -> &str {
+    address.split(['?', '#']).next().unwrap_or(address)
+}
+
+fn leaves(home: &str, path: &str, specifier: &str) -> bool {
+    let specifier = without_query(specifier.trim_start_matches('!'));
     if specifier.starts_with("file:") {
         return true;
     }
-    // `/src/…` is Vite's form for a path from web/ itself.
-    let relative = specifier.starts_with("./") || specifier.starts_with("..");
-    relative && !resolve(path, specifier).is_some_and(|target| target.starts_with(WEB))
+    let target = if let Some(from_web) = specifier.strip_prefix('/') {
+        // Vite's form for a path from web/ itself.
+        resolve(ESLINT_CONFIG, from_web)
+    } else if specifier.starts_with("./") || specifier.starts_with("..") {
+        resolve(path, specifier)
+    } else {
+        return false;
+    };
+    !target.is_some_and(|target| target.starts_with(home))
 }
 
 /// The section listing every escape and misplaced file; empty when there are none.
@@ -100,8 +143,9 @@ pub(crate) fn section(problems: Vec<String>) -> Section {
     Section::new(
         "script(s) outside the rules for web/",
         problems,
-        "Keep modules the UI uses in web/, write everything under web/src/ in .ts or .tsx, and keep \
-         web/eslint.config.js the only eslint configuration.",
+        "Keep every module the UI loads in web/src/, and everything else web/ uses in web/. Write \
+         what is under web/src/ in .ts or .tsx, and keep web/eslint.config.js the only eslint \
+         configuration.",
     )
 }
 
@@ -132,6 +176,17 @@ mod tests {
             "const a = await vi.importActual('../../shared/a');",
             "import a from 'file:///tmp/a.js';",
             "/// <reference path=\"../../shared/a.d.ts\" />",
+            // Into web/, but out of web/src/.
+            "import { a } from '../tooling/a';",
+            "export { responseBody } from '../tooling/a.ts';",
+            "const a = import.meta.glob('/tooling/*.ts');",
+            "import Job from '../tooling/a?worker';",
+            // Script addresses.
+            "new Worker(new URL('../tooling/a.ts', import.meta.url), { type: 'module' });",
+            "new Worker(new URL('../tooling/a', import.meta.url));",
+            "new SharedWorker('/tooling/a.ts');",
+            "const a = new URL('../tooling/a.ts', import.meta.url);",
+            "const a = new URL(`../../shared/a.js?url`, import.meta.url);",
         ] {
             let found = found("web/src/a.ts", source);
             assert_eq!(found.len(), 1, "{source}: {found:?}");
@@ -140,11 +195,18 @@ mod tests {
     }
 
     #[test]
-    fn imports_inside_web_and_other_strings_are_fine() {
+    fn what_stays_inside_and_what_is_no_script_is_fine() {
         let source = "import a from 'react';\nimport b from './b';\nimport c from '../../src/c';\n\
-                      const d = import.meta.glob('./generated/*.ts');\nconst e = '../../../admin';\n\
-                      const f = new URL('../../api/openapi.json', import.meta.url);";
-        assert_eq!(found("web/src/api/a.ts", source), Vec::<String>::new());
+                      import d from '/src/d.ts?worker';\nimport.meta.glob('./generated/*.ts');\n\
+                      new Worker(new URL('./job.ts', import.meta.url), { type: 'module' });\n\
+                      const e = '../../../admin';\nnew URL('../../../logo.svg', import.meta.url);\n\
+                      new URL('/api/x.js', 'https://example.org/../..');";
+        let found_in_ui = found("web/src/api/a.ts", source);
+        assert_eq!(found_in_ui, Vec::<String>::new());
+        let tooling = "import '../src/api/client';\nnew URL('../../api/openapi.json', import.meta.url);\n\
+                       new URL('..', import.meta.url);";
+        assert_eq!(found("web/tooling/a.ts", tooling), Vec::<String>::new());
+        assert_eq!(found("web/tooling/a.ts", "import '../../b';").len(), 1);
         assert!(found("scripts/a.ts", "import '../b';").is_empty());
     }
 

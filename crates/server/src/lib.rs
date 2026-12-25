@@ -2,6 +2,7 @@
 //! build the exact router and OpenAPI document the `zettel` binary serves.
 
 mod app_error;
+mod compression;
 pub mod error;
 mod items;
 mod routes;
@@ -9,24 +10,16 @@ mod spa;
 
 pub use error::ApiError;
 
-use std::time::Duration;
-
 use axum::Router;
-use sqlx::PgPool;
-use sqlx::migrate::Migrator;
-use sqlx::postgres::PgPoolOptions;
+use axum::middleware::map_request;
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 use zettel_api::ApiErrorBody;
+use zettel_db::Db;
 
 /// Default listen address when `ZETTEL_BIND` is unset.
 pub const DEFAULT_BIND: &str = "127.0.0.1:8080";
-
-/// The SQL migrations in the workspace's top-level `migrations/`, embedded at
-/// compile time. The `zettel` binary applies them on startup; the test harness
-/// (`zettel-test-support`) applies the same folder to its template database.
-pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
 /// The OpenAPI document. Paths are listed here explicitly; schemas are pulled
 /// in from the `body = ...` of each `#[utoipa::path]`. [`ApiErrorBody`] and
@@ -46,43 +39,24 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 )]
 pub struct ApiDoc;
 
-/// Everything a handler can reach. Cheap to clone: the pool is an `Arc`.
+/// Everything a handler can reach. Cheap to clone: so is [`Db`].
 #[derive(Debug, Clone)]
 pub struct AppState {
-    db: PgPool,
+    db: Db,
 }
 
 impl AppState {
-    /// Wraps an already-connected (or lazily connecting) pool.
+    /// State backed by `db`.
     #[must_use]
-    pub fn new(db: PgPool) -> Self {
+    pub fn new(db: Db) -> Self {
         Self { db }
     }
 
-    /// The database pool.
+    /// The database handle.
     #[must_use]
-    pub fn db(&self) -> &PgPool {
+    pub fn db(&self) -> &Db {
         &self.db
     }
-}
-
-/// Connects to `database_url` and applies every pending migration.
-///
-/// # Errors
-///
-/// Fails if the database is unreachable or a migration fails.
-pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<PgPool> {
-    use anyhow::Context as _;
-
-    let pool = PgPoolOptions::new()
-        // Fail requests fast while the database is down instead of queueing
-        // them behind sqlx's 30 s default.
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(database_url)
-        .await
-        .context("connecting to DATABASE_URL")?;
-    MIGRATOR.run(&pool).await.context("applying migrations")?;
-    Ok(pool)
 }
 
 /// Builds the full application router.
@@ -93,6 +67,10 @@ pub fn router(state: AppState) -> Router {
         // Everything outside /api is the single-page app (or a hint that it
         // was not embedded).
         .fallback(spa::serve)
+        // The last layer added is the outermost: `accept_identity` rewrites the
+        // request before `compression::layer` reads it, and the trace covers all.
+        .layer(compression::layer())
+        .layer(map_request(compression::accept_identity))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

@@ -4,8 +4,10 @@
 //! Nothing but this gate stops them drifting apart, and a drift is invisible until the one
 //! environment reading the stale copy (the Docker build, a contributor without mise) breaks.
 //!
-//! - rust: `.mise/config.toml` `[tools].rust` ⇔ `rust-toolchain.toml` `toolchain.channel` ⇔
-//!   `Dockerfile` `ARG RUST_VERSION`
+//! - rust: `.mise/config.toml` `[tools].rust` ⇔ `.mise/mise.lock` `[[tools.rust]]` ⇔
+//!   `rust-toolchain.toml` `toolchain.channel` ⇔ `Cargo.toml` `[workspace.package].rust-version`
+//!   (what clippy and cargo take as the oldest supported compiler; nothing older is ever tested)
+//!   ⇔ `Dockerfile` `ARG RUST_VERSION`
 //! - pnpm: `.mise/config.toml` `[tools].pnpm` ⇔ `web/package.json` `packageManager` ⇔
 //!   `web/package.json` `devEngines.packageManager` (which must also say `"onFail": "error"`, so
 //!   npm refuses to run in web/) ⇔ `Dockerfile` `ARG PNPM_VERSION`
@@ -25,6 +27,8 @@ use crate::repo;
 use crate::report::{Report, Section};
 
 const MISE: &str = ".mise/config.toml";
+const MISE_LOCK: &str = ".mise/mise.lock";
+const CARGO: &str = "Cargo.toml";
 const TOOLCHAIN: &str = "rust-toolchain.toml";
 const DOCKERFILE: &str = "Dockerfile";
 const PACKAGE_JSON: &str = "web/package.json";
@@ -35,7 +39,9 @@ const RENOVATE: &str = ".renovaterc.json5";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pins {
     pub(crate) mise_rust: String,
+    pub(crate) locked_rust: Vec<String>,
     pub(crate) toolchain_channel: String,
+    pub(crate) cargo_rust_version: String,
     pub(crate) docker_rust: Vec<String>,
     pub(crate) mise_node: String,
     pub(crate) docker_node: Vec<String>,
@@ -106,6 +112,39 @@ pub(crate) fn toolchain_channel(text: &str) -> Result<String> {
         .and_then(toml::Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| anyhow!("{TOOLCHAIN} has no `[toolchain] channel = \"...\"`"))
+}
+
+/// The version of every `[[tools.rust]]` entry in `.mise/mise.lock` (mise writes one per distinct
+/// set of tool options).
+pub(crate) fn locked_rust(text: &str) -> Result<Vec<String>> {
+    let doc: toml::Table =
+        toml::from_str(text).with_context(|| format!("cannot parse {MISE_LOCK}"))?;
+    let entries = doc
+        .get("tools")
+        .and_then(|tools| tools.get("rust"))
+        .and_then(toml::Value::as_array)
+        .ok_or_else(|| anyhow!("{MISE_LOCK} has no [[tools.rust]]"))?;
+    entries
+        .iter()
+        .map(|entry| {
+            entry
+                .get("version")
+                .and_then(toml::Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| anyhow!("{MISE_LOCK} has a [[tools.rust]] without a version"))
+        })
+        .collect()
+}
+
+/// `workspace.package.rust-version` from the root `Cargo.toml`.
+pub(crate) fn cargo_rust_version(text: &str) -> Result<String> {
+    let doc: toml::Table = toml::from_str(text).with_context(|| format!("cannot parse {CARGO}"))?;
+    doc.get("workspace")
+        .and_then(|workspace| workspace.get("package"))
+        .and_then(|package| package.get("rust-version"))
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| anyhow!("{CARGO} has no `[workspace.package] rust-version = \"...\"`"))
 }
 
 /// Every default value of `ARG <name>=<value>` in a Dockerfile (one per stage that declares it).
@@ -276,7 +315,15 @@ fn rust_section(pins: &Pins) -> Section {
             format!("{TOOLCHAIN} toolchain.channel"),
             pins.toolchain_channel.clone(),
         ),
+        (
+            format!("{CARGO} [workspace.package].rust-version"),
+            pins.cargo_rust_version.clone(),
+        ),
     ];
+    entries.extend(located(
+        &format!("{MISE_LOCK} [[tools.rust]]"),
+        &pins.locked_rust,
+    ));
     entries.extend(located(
         &format!("{DOCKERFILE} ARG RUST_VERSION"),
         &pins.docker_rust,
@@ -285,7 +332,8 @@ fn rust_section(pins: &Pins) -> Section {
         "rust pin(s) disagree",
         &entries,
         "Set every location above to the same Rust version in one commit (mise installs from \
-         .mise/config.toml, rustup reads rust-toolchain.toml, the image build reads the Dockerfile).",
+         .mise/config.toml, rustup reads rust-toolchain.toml, the image build reads the Dockerfile). \
+         `mise lock` rewrites .mise/mise.lock.",
     )
 }
 
@@ -447,7 +495,12 @@ fn collect(root: &Path) -> Result<Pins> {
     let workspace = repo::read(root, PNPM_WORKSPACE)?;
     Ok(Pins {
         mise_rust: mise_tool(&mise, &["rust"])?,
+        locked_rust: non_empty(
+            locked_rust(&repo::read(root, MISE_LOCK)?)?,
+            ".mise/mise.lock `[[tools.rust]]`",
+        )?,
         toolchain_channel: toolchain_channel(&repo::read(root, TOOLCHAIN)?)?,
+        cargo_rust_version: cargo_rust_version(&repo::read(root, CARGO)?)?,
         docker_rust: non_empty(
             docker_args(&dockerfile, "RUST_VERSION"),
             "Dockerfile `ARG RUST_VERSION=...`",

@@ -12,7 +12,7 @@
 
 # Keep these in lockstep with .mise/config.toml (`cargo xtask ratchet pins`).
 # renovate: datasource=docker depName=rust
-ARG RUST_VERSION=1.99.0
+ARG RUST_VERSION=1.100.1
 # renovate: datasource=docker depName=node
 ARG NODE_VERSION=24.21.0
 # renovate: datasource=npm depName=pnpm

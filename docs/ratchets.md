@@ -12,7 +12,8 @@ All of them live in `crates/xtask` and run through mise:
 | `mise run ratchet:complexity`   | cognitive complexity per function and per file (**sum**)    |
 | `mise run ratchet:suppressions` | per-file lint-suppression count may only fall               |
 | `mise run ratchet:pins`         | toolchain pins and the supply-chain soak agree across files |
-| `mise run ratchet`              | all four                                                    |
+| `mise run ratchet:sql`          | runtime strings become SQL in named files only              |
+| `mise run ratchet`              | all five                                                    |
 | `mise run ratchet:test`         | the ratchets' own unit tests                                |
 | `mise run ci:parity`            | `ci.yml` and `[tasks.ci].depends` run the same set of tasks |
 
@@ -100,9 +101,16 @@ Rust file is still found. Raise the floors as the repo grows.
   every `fn` (`LazyLock::new(|| …)` in a `static`, under the static's name). In TypeScript it is a
   declaration, an arrow or function expression, or a method, named after itself, its variable, its
   property, or the call it is passed to (`it("adds a row")`). Everything inside it counts toward it,
-  one nesting level deeper: a nested `fn`, closures, hook callbacks, event handlers, `.map`
-  callbacks. So a component pays for its handlers until they move into a custom hook or to module
-  level.
+  one nesting level deeper: a nested `fn`, closures, `.map` callbacks.
+- **React components and custom hooks** are measured apart from the functions written directly in
+  them. Each handler, effect or `.map` callback is a function of its own, such as `List.onClick`,
+  capped at 15 with nesting starting at zero; functions inside it count toward it. What is left is the
+  component's own score. The file sum still counts everything, once. A component is a function
+  declared under a capitalized name (directly, or through `memo` or `forwardRef`) with JSX in it; a
+  hook is one declared as `use` and a capital letter or digit. Neither counts as one when it is itself
+  inside a function. Everything else, an object of closures for example, is one function.
+  SonarSource's JavaScript rule (S3776) goes further and caps every function on its own score, in a
+  component or not. Here the closures of an ordinary function stay in its score.
 - **Measured apart:** code outside every function, as `<module>`, and in `*.test.*` and `*.spec.*`
   files each test in a `describe` callback.
 - **Not measured: what a macro is given.** The body of `tokio::select!` or of a `macro_rules!` is
@@ -121,9 +129,10 @@ Rust file is still found. Raise the floors as the repo grows.
   suffix when one file has several functions of the same name) and `file.exceptions` (key: path),
   one pair in `RUST` and one in `SCRIPT`, in `crates/xtask/src/ratchet/complexity.rs`. Tolerance is
   +0.
-- **No scripts outside the rules for `web/`.** The same scan fails on an import in `web/` that
-  resolves outside `web/` (`import`, `export … from`, `import()`, `require`, `import.meta.glob`,
-  `vi.importActual`, a `<reference path>`), on a file under `web/src/` that is not `.ts` or `.tsx`,
+- **No scripts outside the rules for `web/`.** The same scan fails when `web/src/` loads a
+  script from outside `web/src/`, or the rest of `web/` one from outside `web/`: through `import`,
+  `export … from`, `import()`, `require`, `import.meta.glob`, `vi.importActual`, a
+  `<reference path>`, a worker, or `new URL("….ts", import.meta.url)`. It also fails on a file under `web/src/` that is not `.ts` or `.tsx`,
   and on a second `eslint.config.*`, which eslint would prefer for the files near it.
 - **No code from outside `src/`.** The same scan fails on an `include!` of code, and on a
   `#[path]` module that resolves outside its crate's `src/`: either compiles code these caps never
@@ -153,7 +162,8 @@ Rust file is still found. Raise the floors as the repo grows.
 This one has no exception list. It is an equality check between files that each hold a copy of
 the same pin:
 
-- **rust:** `.mise/config.toml` `[tools].rust` = `rust-toolchain.toml` `channel` = `Dockerfile`
+- **rust:** `.mise/config.toml` `[tools].rust` = `.mise/mise.lock` `[[tools.rust]]` =
+  `rust-toolchain.toml` `channel` = `Cargo.toml` `[workspace.package].rust-version` = `Dockerfile`
   `ARG RUST_VERSION`
 - **pnpm:** `.mise/config.toml` `[tools].pnpm` = `web/package.json` `packageManager` =
   `web/package.json` `devEngines.packageManager.version` = `Dockerfile` `ARG PNPM_VERSION`. The
@@ -168,18 +178,37 @@ the same pin:
 ("rust toolchain", "node", "pnpm") for this reason. If a pin turns up in a new file, add it to
 `crates/xtask/src/ratchet/pins.rs` and to the matching group in `.renovaterc.json5`.
 
+## `ratchet:sql`
+
+- **Measures:** every use of sqlx's `AssertSqlSafe` in any `.rs` file, tests included. Lines that
+  start with `//` are skipped. sqlx accepts a string literal as a statement and refuses a runtime
+  string unless it is wrapped in that type, so each use is a place where an injection is possible.
+- **Allowed files:** `ALLOWED` in `crates/xtask/src/ratchet/sql.rs`, each with the reason it is
+  safe there. A use in any other file fails, and so does an entry whose file no longer uses it.
+- **Updating:** write the statement as a literal and `.bind(..)` the values. Add a file only when
+  Postgres takes no parameter in that position (`CREATE DATABASE`) or the file is the one place
+  that assembles statements from literal parts.
+- **Banned in `clippy.toml`:** the other ways to run a runtime string. `sqlx::QueryBuilder` builds
+  one; `copy_in_raw` and `copy_out_raw`, on a connection or a pool, take a plain `&str`; and a leaked
+  `String`, `Box` or `Vec` passes for a literal.
+- **For reviewers:** a string built at run time and kept in a `static` `OnceLock` or `LazyLock` is a
+  `&'static str` as well, and no gate sees it. Look for one that ends up in a query.
+
 ## `ci:parity`
 
 - **Checks:** the set of tasks that `.github/workflows/ci.yml` runs as `mise run` steps equals
   `[tasks.ci].depends` in `.mise/config.toml`, in both directions. If either set is empty, the
   check fails.
 - **Also checks:** the workflow's job shape. Every job with a `mise run` step must be in the
-  `needs:` of the `ci` job (the required status check), and `continue-on-error` may not appear
-  anywhere in the file. Either would let a gate go red without turning the required check red.
+  `needs:` of the `ci` job (the required status check), the `ci` job must go over the result of
+  every job it needs in a `for result in …` loop that starts with
+  `if [ "$result" != "success" ]; then` and runs `exit 1` in that branch, and `continue-on-error`
+  may not appear anywhere in the file. Each would let a gate go red without turning the required
+  check red.
 - **Why:** `mise run ci` promises "if this passes locally it passes in CI". A gate added to only one
   side breaks that promise without anyone noticing.
 - **Updating:** a new gate is a new task, one step in `ci.yml`, and one entry in `depends`, all
-  added together. A new job goes in the `ci` job's `needs:` and its result in that job's check.
+  added together. A new job goes in the `ci` job's `needs:` and its result in that job's loop.
 
 ## Best practices the tooling enforces
 
@@ -187,7 +216,15 @@ Only what fails a gate is listed. The gate is in brackets.
 
 **Rust**
 
-- No `unwrap` or `expect` outside tests, no `todo!`, `dbg!` or `print*!`, no `unsafe` (`lint:rust`).
+- No `unwrap`, `expect`, `panic!`, `dbg!` or `print*!` outside tests, and no `unreachable!`,
+  `todo!` or `unsafe` anywhere (`lint:rust`).
+- No integer `as` cast that can lose data, and no error dropped with `map_err(|_| …)` or a bare
+  `.ok();` (`lint:rust`).
+- No detached task and no unbounded channel (`lint:rust`; the bans are in `clippy.toml`).
+- SQL is a string literal (`ratchet:sql`), and only the database crates depend on `sqlx`
+  (`check:deny`).
+- No unused dependency (`lint:rust`).
+- Docs build without warnings and doc examples run (`check:docs`).
 - Every `match` on an enum names its variants; no wildcard arm (`lint:rust`).
 - Every crate inherits the workspace lints (`ratchet:test`), and none is silenced
   (`ratchet:suppressions`).
@@ -207,8 +244,9 @@ Only what fails a gate is listed. The gate is in brackets.
   signatures, erasable syntax only (no `enum`, `namespace` or parameter properties), and no unused or
   unreachable code (`check:types`; the options are in `web/tsconfig.base.json`).
 - No type assertion but `as const`, no `!`, no `any`, explicit or implied. `src/api/boundary.ts`
-  is the one module that may assert, and type predicates are allowed only in `src/api/`
-  (`lint:ui`).
+  is the one module that may assert or name `__brand`, and only it and `client.ts` may declare a
+  type predicate (`lint:ui`). Two ways to claim an id remain: an overload signature that the
+  implementation does not keep, and `Object.assign` of an existing id onto another string.
 - A `switch` over a union has a case for each member and no `default` (`lint:ui`).
 - No promise is left unhandled or passed where `void` is expected (`lint:ui`).
 - Hooks follow the rules of hooks, and JSX passes the strict accessibility rules (`lint:ui`).
@@ -222,8 +260,8 @@ Only what fails a gate is listed. The gate is in brackets.
 - API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
 - A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
   (`lint:ui`).
-- Scripts under `web/` import nothing from outside it, and `web/src/` holds only `.ts` and `.tsx`
-  (`ratchet:complexity`).
+- `web/src/` loads scripts only from `web/src/`, the rest of `web/` only from `web/`, and `web/src/`
+  holds only `.ts` and `.tsx` (`ratchet:complexity`).
 - Functions stay at or under 15 and files at or under 100 cognitive complexity, and files at or under
   400 lines (`ratchet:complexity`, `ratchet:lines`).
 

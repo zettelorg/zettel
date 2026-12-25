@@ -6,21 +6,19 @@
 //! `#[test]` bodies, not shared helpers, so helpers propagate errors instead.
 //! Every test ends with `db.close().await?`, which drops its database.
 
-use std::time::Duration;
-
 use anyhow::Result;
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{HeaderValue, Request, StatusCode, header};
-use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt as _;
 use zettel_api::{Health, HealthStatus, Info, Item};
+use zettel_db::Db;
 use zettel_server::AppState;
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, unreachable_pool};
 
 /// The router, backed by `db`.
 fn app(db: &TestDb) -> Router {
-    zettel_server::router(AppState::new(db.pool().clone()))
+    zettel_server::router(AppState::new(Db::from_pool(db.pool().clone())))
 }
 
 /// Sends `request` through `app` and returns the status and body.
@@ -48,13 +46,10 @@ async fn post_json(app: &Router, uri: &str, json: &str) -> Result<(StatusCode, B
     send(app, request).await
 }
 
-/// A router whose pool points at a port nothing listens on. sqlx retries a
-/// refused connection until the acquire timeout, so keep that short.
+/// A router whose database never answers.
 fn app_without_database() -> Result<Router> {
-    let pool = PgPoolOptions::new()
-        .acquire_timeout(Duration::from_millis(200))
-        .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/unreachable")?;
-    Ok(zettel_server::router(AppState::new(pool)))
+    let db = Db::from_pool(unreachable_pool()?);
+    Ok(zettel_server::router(AppState::new(db)))
 }
 
 #[tokio::test]
@@ -123,6 +118,27 @@ async fn created_items_are_listed_in_order() -> Result<()> {
     assert_eq!(status, StatusCode::OK);
     let listed: Vec<Item> = serde_json::from_slice(&body)?;
     assert_eq!(listed, vec![first, second]);
+    db.close().await
+}
+
+/// The response is encoded after the handler has run, so an encoding the
+/// server cannot offer must not turn a stored item into an error.
+#[tokio::test]
+async fn a_write_succeeds_when_the_client_refuses_every_encoding() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = app(&db);
+    for (refusal, name) in [("*;q=0", "one"), ("identity;q=0", "two")] {
+        let request = Request::post("/api/items")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT_ENCODING, refusal)
+            .body(Body::from(format!(r#"{{"name":"{name}"}}"#)))?;
+        let (status, body) = send(&app, request).await?;
+        assert_eq!(status, StatusCode::CREATED, "{refusal}");
+        let created: Item = serde_json::from_slice(&body)?;
+        assert_eq!(created.name.as_str(), name);
+    }
+    let (_, body) = get(&app, "/api/items").await?;
+    assert_eq!(serde_json::from_slice::<Vec<Item>>(&body)?.len(), 2);
     db.close().await
 }
 
@@ -266,6 +282,38 @@ fn openapi_documents_the_error_body_and_response() -> Result<()> {
         components["responses"]["ApiError"]["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/ApiErrorBody"
     );
+    Ok(())
+}
+
+/// `(status = 4xx, response = ApiError)` on every route, so clients can rely
+/// on one error shape and no route repeats it.
+#[test]
+fn every_documented_failure_is_the_shared_error_response() -> Result<()> {
+    let doc: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let operations = doc["paths"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .into_iter()
+                .flatten()
+                .map(move |op| (path, op))
+        });
+    let mut failures = 0;
+    for (path, (method, operation)) in operations {
+        for (status, response) in operation["responses"].as_object().into_iter().flatten() {
+            if status.starts_with('2') {
+                continue;
+            }
+            failures += 1;
+            assert_eq!(
+                response["$ref"], "#/components/responses/ApiError",
+                "{method} {path} {status}"
+            );
+        }
+    }
+    assert!(failures > 0, "no documented failure was checked");
     Ok(())
 }
 

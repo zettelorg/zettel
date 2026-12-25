@@ -108,8 +108,8 @@ impl TestPostgres {
         &self.admin_url
     }
 
-    /// Blocks until `pid` has exited (or [`MAX_LIFETIME`] passes), then
-    /// removes the container.
+    /// Blocks until `pid` has exited (or six hours pass, in case the PID
+    /// was reused), then removes the container.
     ///
     /// # Errors
     ///

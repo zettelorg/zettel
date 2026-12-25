@@ -16,7 +16,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      "/api": { target: apiTarget, changeOrigin: true },
+      // `ws` forwards WebSocket upgrades. `changeOrigin: false` keeps the browser's `Host`, so
+      // the server sees the same host and `Origin` as it does in production.
+      "/api": { target: apiTarget, changeOrigin: false, ws: true },
     },
   },
   build: {

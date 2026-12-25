@@ -53,7 +53,7 @@ const RUST: Gate = Gate {
                   moves to `<name>_tests.rs`) rather than adding an exception.",
         },
     },
-    min_scanned: 35,
+    min_scanned: 55,
 };
 
 /// TypeScript, JavaScript and CSS.
@@ -71,7 +71,7 @@ const WEB: Gate = Gate {
                   than adding an exception.",
         },
     },
-    min_scanned: 15,
+    min_scanned: 18,
 };
 
 /// One scanned file.

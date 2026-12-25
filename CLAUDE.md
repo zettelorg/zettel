@@ -11,14 +11,20 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 ## Layout
 
 - `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs).
+- `crates/doc` (`zettel-doc`): page content. Pure: no I/O and no async. So far it holds `search`, the
+  text analyzer, whose output is stored: bump `ANALYZER_VERSION` with any change to that output.
+- `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` pool handle and `DbError`. It is the
+  only app crate that uses `sqlx`.
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
-  the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. `router(AppState)`
-  takes the state (the `PgPool`). Handler errors are `app_error::AppError` (one `IntoResponse`).
+  the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL:
+  `router(AppState)` takes the state (the `Db`), and a `DbError` becomes an `app_error::AppError`,
+  the error every handler returns (one `IntoResponse`).
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
-  `zettel-server` only. It holds the nextest setup script (`nextest-postgres`) and `TestDb`.
+  `zettel-db` and `zettel-server` and never a normal dependency. It holds the nextest setup script
+  (`nextest-postgres`) and `TestDb`, and uses `sqlx` directly.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
   `zettel-test-support`.
-- `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in the server and in test-support.
+- `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in `crates/db` and in test-support.
 - `web/` (`zettel-web`): React + TanStack Query. `web/src/api/` is the only code that talks to the
   server. `web/tooling/` tests the lint and compiler settings.
 - `api/openapi.json` and `web/src/api/generated/` are **generated and committed**.
@@ -31,8 +37,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `fmt`, `fmt:check`                                                      | cargo fmt + oxfmt                              |
 | `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                        |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift |
+| `check:docs`                                                            | rustdoc without warnings, doc examples         |
 | `test`, `test:rust`, `test:ui`                                          | nextest / vitest                               |
-| `ratchet`, `ratchet:{lines,complexity,suppressions,pins,test}`          | forward-only gates (docs/ratchets.md)          |
+| `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
 | `changelog`                                                             | git-cliff -> CHANGELOG.md                      |
@@ -42,8 +49,13 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 - The server needs `DATABASE_URL` (Postgres) at startup and applies pending migrations then.
   `dev:server` defaults it to the `dev:db` container. `gen` and `ApiDoc` never touch a database.
+- SQL goes in `crates/db`, with a test in `crates/db/tests`. A test elsewhere gets its handle with
+  `Db::from_pool(db.pool().clone())`.
 - Use sqlx's runtime API (`sqlx::query`, `query_as`, `query_scalar`), never the `query!` macros:
-  no build may need a database or a `.sqlx` cache. A new migration is a new file in
+  no build may need a database or a `.sqlx` cache. SQL is a string literal and every value is
+  bound: `ratchet:sql` allows `AssertSqlSafe` in listed files only, and clippy bans
+  `sqlx::QueryBuilder`. Only `zettel-db` and `zettel-test-support` may depend on `sqlx`,
+  and nothing on its parts such as `sqlx-core` (`check:deny`). A new migration is a new file in
   `migrations/`; never edit one that has shipped.
 - `test:rust` needs Docker (or `ZETTEL_TEST_DATABASE_URL` pointing at a Postgres you provide). A
   nextest setup script starts one container per run, migrates the `zettel_template` database, and
@@ -67,8 +79,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   to another module; a helper in the same file does not help. `docs/ratchets.md` has the details
   and, for both languages, the list of practices the tooling enforces.
 - **Strong types.** Model states with enums and newtypes, not strings and bools. The workspace
-  lints deny `unwrap`/`expect` outside tests, wildcard enum arms, `todo!`, `dbg!` and `print*!`
-  (write to `std::io::stdout()` explicitly). Do not add `#[allow]` to silence a lint. Fix the code.
+  lints deny `unwrap`/`expect`/`panic!` outside tests, and everywhere wildcard enum arms, integer
+  `as` casts that can lose data (use `try_from`), `map_err(|_| …)`, `unreachable!` and `todo!`.
+  `dbg!` and `print*!` are for tests only (write to `std::io::stdout()` explicitly). Do not add
+  `#[allow]` to silence a lint. Fix the code.
+- **No detached tasks, no unbounded channels.** Spawn into a `JoinSet` or a `TaskTracker` that
+  shutdown waits for, and give every channel a capacity. `clippy.toml` bans the rest.
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
   output. Never hand-edit `api/openapi.json` or `web/src/api/generated/**`; `check:gen` fails on
   any drift.
@@ -90,10 +106,13 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - **The UI reaches the server through `web/src/api/client.ts` only.** A new GET route is one line in
   `routes.ts`, checked against `api/openapi.json`. `boundary.ts` is the only module that may use a
   type assertion other than `as const`. eslint ignores comments that change its rules.
-- **Errors are typed.** Handlers fail with `zettel_server::ApiError`, which renders `ApiErrorBody`
-  (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the code maps to. Add a
-  code in `crates/api` and its status in `ApiError::status`; document failing routes with
-  `(status = 4xx, response = ApiError)`.
+- **Errors are typed.** Handlers fail with `AppError`, which becomes a `zettel_server::ApiError` and
+  renders `ApiErrorBody` (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the
+  code maps to. No database text reaches a client: a constraint that client input can violate gets
+  a variant and a fixed message in `zettel_db::Constraint`, looked up by table and constraint name.
+  Any other database error is a logged 500 (or 503 when the database is unreachable).
+  Add a code in `crates/api` and its status in `ApiError::status`; document failing routes with
+  `(status = 4xx, response = ApiError)`, never with `body = ApiErrorBody` (a test checks this).
 - **Pins move together.** rust, node and pnpm are each pinned in several files (see
   `ratchet:pins`). Change every copy in one commit.
 - Task bodies run under POSIX `sh`, not bash. Anything longer goes in a bash script under
