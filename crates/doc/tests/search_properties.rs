@@ -5,10 +5,10 @@
 mod support;
 
 use proptest::prelude::*;
-use support::{Query, Vector, block, relaxedly, search, strictly};
+use support::{Query, Vector, block, confirms, relaxedly, search, strictly};
 use zettel_doc::search::{
     Block, BlockKind, Emphasis, LastWord, SearchIn, Segment, SnippetWidth, build_snippet,
-    confirm_match, index_page, title_key,
+    index_page, title_key,
 };
 
 /// Few words, so that sequences of them come up by chance.
@@ -129,8 +129,8 @@ proptest! {
         Vector::parse(index_page(&title, blocks).tsvector.as_str());
         for last_word in [LastWord::InProgress, LastWord::Complete] {
             if let Some(query) = search(&text, last_word) {
-                if let Some(relaxed) = query.to_relaxed_tsquery() {
-                    Query::parse(relaxed.as_str());
+                if let Some(search) = query.candidates() {
+                    Query::parse(search.tsquery().as_str());
                 }
                 Query::parse(query.to_tsquery(SearchIn::WholePage).as_str());
                 let titles = query.to_tsquery(SearchIn::Titles);
@@ -171,10 +171,12 @@ proptest! {
             return Ok(());
         };
         let text = page.join(" ");
-        let confirmed = confirm_match("A title", &[block(&text)], &query, SnippetWidth::default());
         let page = vector(&text);
-        prop_assert_eq!(confirmed.is_some(), strictly(&query, &page));
-        prop_assert!(confirmed.is_none() || relaxedly(&query, &page));
+        let is_match = strictly(&query, &page);
+        if let Some(is_confirmed) = confirms(&query, &text) {
+            prop_assert_eq!(is_confirmed, is_match);
+        }
+        prop_assert!(!is_match || relaxedly(&query, &page));
     }
 
     #[test]
@@ -212,6 +214,22 @@ proptest! {
         let input = format!("title -\"{excluded}\"");
         let text = format!("{} {excluded}", words.join(" "));
         prop_assert!(!finds(&input, LastWord::Complete, &text));
+    }
+
+    #[test]
+    fn quotes_and_exclusions_do_not_look_inside_names(
+        first in "[a-z]{2,6}",
+        second in "[A-Z][a-z]{1,6}",
+    ) {
+        let name = format!("{first}{second}");
+        for part in [&first, &second] {
+            prop_assert!(finds(part, LastWord::Complete, &name));
+            prop_assert!(finds(&part[..2], LastWord::InProgress, &name));
+            let quoted = format!("\"{part}\"");
+            prop_assert!(!finds(&quoted, LastWord::Complete, &name));
+            let excluded = format!("title -{part}");
+            prop_assert!(finds(&excluded, LastWord::Complete, &name));
+        }
     }
 
     #[test]

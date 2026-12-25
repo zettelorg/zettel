@@ -72,8 +72,8 @@ pub(super) struct Step {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Operand {
     Whole(Lexeme),
-    /// Any word, or pair of characters, that starts with this folded text.
-    Prefix(String),
+    /// Any lexeme of the same kind that starts with this one.
+    Prefix(Lexeme),
 }
 
 /// Parses any input. Words must all match, in any order and inflection; `"quoted words"` must
@@ -141,7 +141,7 @@ impl Draft {
         match (clause.polarity, read.capacity) {
             (Polarity::Required, _) => {
                 let role = if is_unfinished {
-                    self.ending = Some(phrase.extend_last_word());
+                    self.ending = Some(phrase.extend_last_word(clause.spelling));
                     Role::Content
                 } else {
                     role(&read.tokens, clause.spelling)
@@ -280,17 +280,22 @@ impl Phrase {
         }
     }
 
+    /// Whether the phrase asks for words in order, which takes positions.
+    pub(super) fn is_sequence(&self) -> bool {
+        self.steps.len() > 1
+    }
+
     /// Lets the last word match longer words too. Digits are taken as typed: `Milestone 5` is
     /// complete, and `5` would match too many other numbers.
-    fn extend_last_word(&mut self) -> Ending {
+    fn extend_last_word(&mut self, spelling: Spelling) -> Ending {
         if let Some(joined) = &mut self.joined {
-            joined.extend();
+            joined.extend(spelling);
         }
         let Some(last) = self.steps.last_mut() else {
             return Ending::Settled;
         };
         match last.only_character() {
-            None => last.extend(),
+            None => last.extend(spelling),
             Some(c) if c.is_numeric() => {}
             Some(_) => return Ending::SingleLetter,
         }
@@ -308,14 +313,28 @@ impl Step {
         characters.next().filter(|_| characters.next().is_none())
     }
 
-    /// Turns the typed word, which is the first operand, into a prefix.
-    fn extend(&mut self) {
-        if let Some(operand) = self.operands.first_mut()
-            && let Operand::Whole(Lexeme::Exact(text)) = operand
-        {
-            *operand = Operand::Prefix(std::mem::take(text));
+    /// Turns the typed word, which is the first operand, into a prefix, also of parts of names if
+    /// the word may be one.
+    fn extend(&mut self, spelling: Spelling) {
+        let Some(Operand::Whole(Lexeme::Exact(text))) = self.operands.first() else {
+            return;
+        };
+        let text = text.clone();
+        self.operands
+            .retain(|operand| !matches!(operand, Operand::Whole(Lexeme::Part(_))));
+        if let Some(first) = self.operands.first_mut() {
+            *first = Operand::Prefix(Lexeme::Exact(text.clone()));
+        }
+        if spelling == Spelling::AnyInflection && may_be_part(&text) {
+            self.operands.push(Operand::Prefix(Lexeme::Part(text)));
         }
     }
+}
+
+/// Whether `word` could be inside a `camelCase` name. That takes a script with capitals, and no
+/// dot, which only compounds have.
+fn may_be_part(word: &str) -> bool {
+    word.contains(char::is_lowercase) && !word.contains('.') && word.chars().nth(1).is_some()
 }
 
 fn steps(tokens: &[Token], spelling: Spelling) -> Vec<Step> {
@@ -325,7 +344,7 @@ fn steps(tokens: &[Token], spelling: Spelling) -> Vec<Step> {
         let operands = match (token.kind, previous) {
             // The pair before it covers this character already.
             (TokenKind::Last, Some(TokenKind::Pair(_))) => Vec::new(),
-            (TokenKind::Last, _) => vec![Operand::Prefix(token.text.clone())],
+            (TokenKind::Last, _) => vec![Operand::Prefix(Lexeme::Exact(token.text.clone()))],
             (TokenKind::Pair(_) | TokenKind::Word, _) => word_operands(&token.text, spelling),
         };
         previous = Some(token.kind);
@@ -337,18 +356,23 @@ fn steps(tokens: &[Token], spelling: Spelling) -> Vec<Step> {
 }
 
 /// The word itself, and if inflections are welcome also its stem, both as a word of its own and
-/// as the stem of others.
+/// as the stem of others. The stem also covers parts of names; words without one look there
+/// themselves.
 fn word_operands(word: &str, spelling: Spelling) -> Vec<Operand> {
     let mut lexemes = vec![Lexeme::Exact(word.to_owned())];
-    let stem = match spelling {
-        Spelling::AnyInflection => stem(word),
-        Spelling::AsTyped => None,
-    };
-    if let Some(stem) = stem {
-        if stem != word {
-            lexemes.push(Lexeme::Exact(stem.clone()));
+    match (spelling, stem(word)) {
+        (Spelling::AsTyped, _) => {}
+        (Spelling::AnyInflection, Some(stem)) => {
+            if stem != word {
+                lexemes.push(Lexeme::Exact(stem.clone()));
+            }
+            lexemes.push(Lexeme::Stem(stem));
         }
-        lexemes.push(Lexeme::Stem(stem));
+        (Spelling::AnyInflection, None) => {
+            if may_be_part(word) {
+                lexemes.push(Lexeme::Part(word.to_owned()));
+            }
+        }
     }
     lexemes.into_iter().map(Operand::Whole).collect()
 }

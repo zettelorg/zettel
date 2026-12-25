@@ -4,14 +4,14 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use zettel_doc::search::{
-    Block, BlockKind, LastWord, ParsedQuery, SearchIn, SnippetWidth, build_snippet, confirm_match,
-    index_page, parse_query,
+    Block, BlockKind, Candidate, Confirmation, LastWord, ParsedQuery, SearchIn, SnippetWidth,
+    build_snippet, index_page, parse_query,
 };
 
 const INPUT: &str = "roadmap \"running costs\" 会議 pipel";
 
-const RUSSIAN_INPUT: &str =
-    "квартальные отчёты встречи проекта заметки решения бюджета команды сроки отсутствующее";
+const RUSSIAN_INPUT: &str = "квартальные отчёты встречи проекта заметки решения бюджета команды сроки \\
+     отсутствующее -исключение";
 
 fn russian_page(bytes: usize) -> String {
     let line = "На встрече команда обсуждала квартальный отчёт, бюджет проекта и новые сроки. \
@@ -93,13 +93,15 @@ fn timings() {
             black_box(build_snippet(body, &query, SnippetWidth::default()));
         }
     });
-    let confirmed = time("1 confirm_match, same page and query", || {
-        black_box(confirm_match(
-            "",
-            &bodies[0],
-            &query,
-            SnippetWidth::default(),
-        ));
+    let confirmed = time("as many candidates as one search reads", || {
+        let mut search = query.candidates().expect("a query with a sequence");
+        for body in bodies.iter().cycle() {
+            let candidate = Candidate::new(());
+            let confirmation = search.confirm(candidate, "", body, SnippetWidth::default());
+            if matches!(confirmation, Confirmation::Unchecked(_)) {
+                break;
+            }
+        }
     });
     println!("{snippets}\n{confirmed}");
 }

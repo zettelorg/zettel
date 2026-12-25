@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use zettel_doc::search::{
-    Block, BlockKind, LastWord, ParsedQuery, SearchIn, SearchQuery, parse_query,
+    Block, BlockKind, Candidate, Confirmation, LastWord, ParsedQuery, SearchIn, SearchQuery,
+    SnippetWidth, parse_query,
 };
 
 /// A `tsvector`: lexemes with their positions.
@@ -217,10 +218,21 @@ pub(crate) fn strictly(query: &SearchQuery, page: &Vector) -> bool {
     Query::parse(query.to_tsquery(SearchIn::WholePage).as_str()).matches(page)
 }
 
-/// Whether the query for long pages finds this one.
+/// Whether the page is a candidate, or found by a query that needs none.
 pub(crate) fn relaxedly(query: &SearchQuery, page: &Vector) -> bool {
-    match query.to_relaxed_tsquery() {
-        Some(relaxed) => Query::parse(relaxed.as_str()).matches(page),
+    match query.candidates() {
+        Some(search) => Query::parse(search.tsquery().as_str()).matches(page),
         None => strictly(query, page),
+    }
+}
+
+/// Whether reading a page titled "A title" confirms it. `None` if the query needs no confirming.
+pub(crate) fn confirms(query: &SearchQuery, text: &str) -> Option<bool> {
+    let mut search = query.candidates()?;
+    let width = SnippetWidth::default();
+    match search.confirm(Candidate::new(()), "A title", &[block(text)], width) {
+        Confirmation::Confirmed(_) => Some(true),
+        Confirmation::Rejected => Some(false),
+        Confirmation::Unchecked(_) => panic!("a page beyond the limit"),
     }
 }

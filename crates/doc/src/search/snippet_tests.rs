@@ -65,6 +65,11 @@ fn highlights_the_original_text() {
         ("the user_name", "username", "the [user_name]"),
         ("the username", "user_name", "the [username]"),
         ("call getUserName", "name", "call [getUserName]"),
+        (
+            "call getUserName",
+            "\"username\" call",
+            "[call] getUserName",
+        ),
         ("my wifi", "wi-fi", "my [wifi]"),
         ("at 10.0.0.12.", "10.0.0.1", "at [10.0.0.12]."),
         ("วันที่\u{200B}นี่", "ที่นี่", "วัน[ที่\u{200B}นี่]"),
@@ -145,21 +150,4 @@ fn reads_a_bounded_part_of_the_page() {
     assert_eq!(show(&early), "lorem ipsum lorem ipsum lorem ipsum…");
     let late = format!("{filler}needle");
     assert_eq!(snippet(&late, "needle", 40), show(&early));
-}
-
-#[test]
-fn confirmed_matches_show_where_they_are() {
-    let filler = "lorem ipsum ".repeat(50_000);
-    let body = [block(&filler), block("a sharp needle here"), block(&filler)];
-    let confirm = |input| {
-        let width = SnippetWidth::new(40);
-        confirm_match("Haystack", &body, &query(input), width).map(|found| show(&found))
-    };
-    assert_eq!(
-        confirm("haystack \"sharp needle\"").as_deref(),
-        Some("…ipsum \na [sharp needle] here\nlorem ipsum…")
-    );
-    assert_eq!(confirm("\"needle sharp\""), None);
-    assert_eq!(confirm("needle -\"sharp needle\""), None);
-    assert!(confirm("needle -\"needle sharp\"").is_some());
 }

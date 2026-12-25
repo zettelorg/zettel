@@ -22,9 +22,17 @@ pub(super) struct Match {
 #[derive(Debug, Default)]
 pub(super) struct Matcher<'q> {
     sequences: Vec<Sequence<'q>>,
-    words: HashMap<&'q str, Vec<Target>>,
+    words: Wanted<'q>,
+    /// Words wanted inside `camelCase` names.
+    parts: Wanted<'q>,
     stems: HashMap<&'q str, Vec<Target>>,
     stem_initials: HashSet<char>,
+}
+
+/// Texts of one kind to look for.
+#[derive(Debug, Default)]
+struct Wanted<'q> {
+    whole: HashMap<&'q str, Vec<Target>>,
     prefixes: Vec<(&'q str, Target)>,
 }
 
@@ -75,14 +83,14 @@ impl<'q> Matcher<'q> {
 
     fn add_operand(&mut self, operand: &'q Operand, target: Target) {
         match operand {
-            Operand::Whole(Lexeme::Exact(word)) => {
-                self.words.entry(word).or_default().push(target);
-            }
-            Operand::Whole(Lexeme::Stem(stem)) => {
+            Operand::Whole(Lexeme::Exact(word)) => self.words.add_whole(word, target),
+            Operand::Whole(Lexeme::Part(part)) => self.parts.add_whole(part, target),
+            Operand::Whole(Lexeme::Stem(stem)) | Operand::Prefix(Lexeme::Stem(stem)) => {
                 self.stem_initials.extend(stem.chars().next());
                 self.stems.entry(stem).or_default().push(target);
             }
-            Operand::Prefix(prefix) => self.prefixes.push((prefix, target)),
+            Operand::Prefix(Lexeme::Exact(word)) => self.words.prefixes.push((word, target)),
+            Operand::Prefix(Lexeme::Part(part)) => self.parts.prefixes.push((part, target)),
         }
     }
 
@@ -117,7 +125,7 @@ impl<'q> Matcher<'q> {
             let mut hits = Vec::new();
             self.find_token(token, &mut hits);
             if let Some(joined) = joined.take() {
-                self.find_word(&joined.text, &joined.range, &mut hits);
+                self.find_word(&self.words, &joined.text, &joined.range, &mut hits);
             }
             // A token matches a step once, even if it does so in several ways.
             hits.sort_by_key(|(target, _)| *target);
@@ -132,14 +140,15 @@ impl<'q> Matcher<'q> {
     fn find_token(&self, token: &Token, hits: &mut Vec<Hit>) {
         match token.kind {
             TokenKind::Word => {
-                for word in std::iter::once(&token.text).chain(&token.parts) {
-                    self.find_word(word, &token.range, hits);
+                self.find_word(&self.words, &token.text, &token.range, hits);
+                for part in &token.parts {
+                    self.find_word(&self.parts, part, &token.range, hits);
                 }
             }
             TokenKind::Pair(first) => {
-                hits.extend(targets(&self.words, &token.text, &token.range));
+                hits.extend(self.words.equal_to(&token.text, &token.range));
                 let only_first = token.range.start..first.end;
-                hits.extend(self.prefixes_of(&token.text).map(|(prefix, target)| {
+                hits.extend(self.words.prefixes_of(&token.text).map(|(prefix, target)| {
                     let is_one_character = prefix.len() <= first.folded_len;
                     let range = if is_one_character {
                         &only_first
@@ -149,20 +158,12 @@ impl<'q> Matcher<'q> {
                     (target, range.clone())
                 }));
             }
-            TokenKind::Last => {
-                hits.extend(targets(&self.words, &token.text, &token.range));
-                let prefixes = self.prefixes_of(&token.text);
-                hits.extend(prefixes.map(|(_, target)| (target, token.range.clone())));
-            }
+            TokenKind::Last => hits.extend(self.words.matching(&token.text, &token.range)),
         }
     }
 
-    fn find_word(&self, word: &str, range: &Range<usize>, hits: &mut Vec<Hit>) {
-        hits.extend(targets(&self.words, word, range));
-        hits.extend(
-            self.prefixes_of(word)
-                .map(|(_, target)| (target, range.clone())),
-        );
+    fn find_word(&self, among: &Wanted<'q>, word: &str, range: &Range<usize>, hits: &mut Vec<Hit>) {
+        hits.extend(among.matching(word, range));
         let may_match = stem_initial(word).is_none_or(|c| self.stem_initials.contains(&c));
         if self.stems.is_empty() || !may_match {
             return;
@@ -170,13 +171,6 @@ impl<'q> Matcher<'q> {
         if let Some(stem) = stem(word) {
             hits.extend(targets(&self.stems, &stem, range));
         }
-    }
-
-    fn prefixes_of(&self, word: &str) -> impl Iterator<Item = (&'q str, Target)> {
-        self.prefixes
-            .iter()
-            .copied()
-            .filter(move |(prefix, _)| word.starts_with(prefix))
     }
 
     /// Records that a step matched. Returns the match if that completes its sequence.
@@ -207,6 +201,29 @@ impl<'q> Matcher<'q> {
             .expected
             .insert((next_target, next_position), start);
         None
+    }
+}
+
+impl<'q> Wanted<'q> {
+    fn add_whole(&mut self, text: &'q str, target: Target) {
+        self.whole.entry(text).or_default().push(target);
+    }
+
+    fn matching(&self, text: &str, range: &Range<usize>) -> impl Iterator<Item = Hit> {
+        let prefixes = self.prefixes_of(text);
+        self.equal_to(text, range)
+            .chain(prefixes.map(|(_, target)| (target, range.clone())))
+    }
+
+    fn equal_to(&self, text: &str, range: &Range<usize>) -> impl Iterator<Item = Hit> {
+        targets(&self.whole, text, range)
+    }
+
+    fn prefixes_of(&self, text: &str) -> impl Iterator<Item = (&'q str, Target)> {
+        self.prefixes
+            .iter()
+            .copied()
+            .filter(move |(prefix, _)| text.starts_with(prefix))
     }
 }
 

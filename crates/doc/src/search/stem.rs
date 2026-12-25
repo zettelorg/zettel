@@ -1,5 +1,7 @@
 //! Stemming, chosen by script.
 
+use std::panic::catch_unwind;
+
 use rust_stemmers::{Algorithm, Stemmer};
 
 /// Shorter words carry no inflection worth removing.
@@ -38,13 +40,17 @@ impl Script {
 
 /// The stem of a folded word, or `None` if such words are not stemmed. Words that mix scripts, or
 /// letters and digits, are codes and names, and are left alone.
+///
+/// The stemmer panics on a few Greek words, such as `ισαισα`. No text may bring down the caller, so
+/// a word it fails on counts as one without a stem. That is the same for pages and queries, which
+/// therefore still find each other.
 pub(super) fn stem(word: &str) -> Option<String> {
     let script = Script::of(word.chars().next()?)?;
     let is_long_enough = word.chars().nth(MIN_CHARS - 1).is_some();
     if !is_long_enough || word.chars().any(|c| Script::of(c) != Some(script)) {
         return None;
     }
-    let stem = script.stemmer().stem(word).into_owned();
+    let stem = catch_unwind(|| script.stemmer().stem(word).into_owned()).ok()?;
     (!stem.is_empty()).then_some(stem)
 }
 
@@ -83,6 +89,14 @@ mod tests {
         for word in ["as", "abc123s", "aбвs", "שלום", "हिन्दी", ""] {
             assert_eq!(stem(word), None, "{word}");
         }
+    }
+
+    #[test]
+    fn words_the_stemmer_fails_on_have_no_stem() {
+        for word in ["ισαισα", "ισαισε", "αβραινετε"] {
+            assert_eq!(stem(word), None, "{word}");
+        }
+        assert_eq!(stem("παιρνετε").as_deref(), Some("παιρν"));
     }
 
     proptest! {

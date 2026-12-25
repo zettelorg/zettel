@@ -11,7 +11,7 @@
 //! | the text shown under a result        | [`build_snippet`]   |
 //! | a title with highlights              | [`highlight_title`] |
 //! | the trigram key of a title           | [`title_key`]       |
-//! | very long pages                      | [`confirm_match`]   |
+//! | very long pages                      | [`CandidateSearch`] |
 //!
 //! # Words
 //!
@@ -32,7 +32,9 @@
 //! A query for a compound looks for that one word, or for its parts in sequence. In quotes, only
 //! the parts in sequence count, unless digits make the one word unambiguous.
 //!
-//! The words inside `getUserName` are indexed at the position of the whole.
+//! The words inside `getUserName` are indexed at the position of the whole, with a `+` in front.
+//! Only plain words of a query look there. Quotes and exclusions mean what was typed, so
+//! `coffee -java` keeps pages about `JavaScript`.
 //!
 //! # Folding
 //!
@@ -83,9 +85,19 @@
 //! positions. Words after that are found, but sequences of them are not. [`Coverage`] marks such
 //! pages, and they need a second look:
 //!
-//! 1. Find candidates with [`SearchQuery::to_relaxed_tsquery`], which ignores the order of words.
-//! 2. Check those to be shown with [`confirm_match`], which reads the text.
+//! 1. Find candidates with [`CandidateSearch::tsquery`], which ignores the order of words.
+//! 2. Turn them into results with [`CandidateSearch::confirm`], which reads their text, up to a
+//!    limit per search.
+//!
+//! # Searching as you type
+//!
+//! With [`LastWord::InProgress`] the last word also matches longer words, and the first letter of
+//! a further word is ignored. A single digit is different: it stays exact, because `Milestone 5`
+//! is complete. So on the way to `Milestone 12`, `Milestone 1` may find nothing. The same can
+//! happen in the middle of a Korean syllable. The interface is expected to keep showing the
+//! previous results when a keystroke finds nothing, until the typing stops.
 
+mod candidate;
 mod clause;
 mod excerpt;
 mod fold;
@@ -101,11 +113,12 @@ mod token;
 mod tsvector;
 mod window;
 
+pub use candidate::{
+    Candidate, CandidateSearch, CandidateTsQuery, Completeness, Confirmation, Confirmed,
+};
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query};
 pub use render::{SearchIn, TsQueryLiteral};
-pub use snippet::{
-    Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, confirm_match, highlight_title,
-};
+pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};
 pub use title::{TitleKey, title_key};
 pub use tsvector::{Block, BlockKind, Coverage, IndexedPage, TsVectorLiteral, index_page};
 
@@ -116,7 +129,7 @@ pub use tsvector::{Block, BlockKind, Coverage, IndexedPage, TsVectorLiteral, ind
 /// Unicode or stemmer dependency. Store it with each indexed page. A page whose stored version
 /// differs was built by another analyzer and must be re-indexed, or queries may miss it. Changes
 /// to query parsing or snippets alone need no bump.
-pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(2);
+pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(3);
 
 /// See [`ANALYZER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

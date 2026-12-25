@@ -84,7 +84,7 @@ fn cut_start(text: &str, at: usize) -> usize {
 }
 
 /// A place to stop reading at or before `at`, between words if one is near.
-fn cut_end(text: &str, at: usize) -> usize {
+pub(super) fn cut_end(text: &str, at: usize) -> usize {
     if at >= text.len() {
         return text.len();
     }

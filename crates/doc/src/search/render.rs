@@ -38,50 +38,39 @@ impl fmt::Display for TsQueryLiteral {
 }
 
 impl SearchQuery {
-    /// The query, exact for every page whose [`Coverage`](super::Coverage) is `Full`.
+    /// The query, exact for every page whose [`Coverage`](super::Coverage) is `Full`. For other
+    /// pages see [`Self::candidates`].
     #[must_use]
     pub fn to_tsquery(&self, search_in: SearchIn) -> TsQueryLiteral {
-        let required = self
-            .required
-            .iter()
-            .map(|phrase| format!("({})", render_phrase(phrase, search_in)));
-        let excluded = self
-            .excluded
-            .iter()
-            .map(|phrase| format!("!({})", render_phrase(phrase, search_in)));
-        TsQueryLiteral(required.chain(excluded).collect::<Vec<_>>().join(" & "))
+        let render = |phrase: &Phrase| render_phrase(phrase, search_in);
+        TsQueryLiteral(render_conditions(&self.required, &self.excluded, render))
     }
 
-    /// The query without regard to the order of words, for whole pages whose coverage is not
-    /// `Full`. It finds every such page that matches, and some that do not, so check each result
-    /// with [`confirm_match`](super::confirm_match).
-    ///
-    /// `None` if the query asks for no sequence of words. Then [`Self::to_tsquery`] is exact for
-    /// these pages too and nothing needs checking.
-    #[must_use]
-    pub fn to_relaxed_tsquery(&self) -> Option<TsQueryLiteral> {
-        let mut phrases = self.required.iter().chain(&self.excluded);
-        if phrases.all(|phrase| phrase.steps.len() == 1) {
-            return None;
-        }
-        let required = self
-            .required
-            .iter()
-            .map(|phrase| format!("({})", render_words(phrase)));
-        // Whether a page contains an excluded sequence is not known until it is checked.
-        let excluded = self
-            .excluded
-            .iter()
-            .filter(|phrase| phrase.steps.len() == 1)
-            .map(|phrase| format!("!({})", render_words(phrase)));
-        let conditions: Vec<String> = required.chain(excluded).collect();
-        Some(TsQueryLiteral(conditions.join(" & ")))
+    /// The query without regard to the order of words. It finds every page the index allows to
+    /// find, and some that do not match.
+    pub(super) fn render_relaxed(&self) -> String {
+        // Whether a page contains an excluded sequence is not known until it is read.
+        let words = self.excluded.iter().filter(|phrase| !phrase.is_sequence());
+        render_conditions(&self.required, words, render_words)
     }
+}
+
+fn render_conditions<'q>(
+    required: impl IntoIterator<Item = &'q Phrase>,
+    excluded: impl IntoIterator<Item = &'q Phrase>,
+    render: impl Fn(&Phrase) -> String,
+) -> String {
+    let required = required
+        .into_iter()
+        .map(|phrase| format!("({})", render(phrase)));
+    let excluded = excluded
+        .into_iter()
+        .map(|phrase| format!("!({})", render(phrase)));
+    required.chain(excluded).collect::<Vec<_>>().join(" & ")
 }
 
 /// The phrase as a sequence, or as one word if it is a compound.
 fn render_phrase(phrase: &Phrase, search_in: SearchIn) -> String {
-    let is_sequence = phrase.steps.len() > 1;
     let mut sequence = String::new();
     let mut previous = None;
     for step in &phrase.steps {
@@ -90,10 +79,9 @@ fn render_phrase(phrase: &Phrase, search_in: SearchIn) -> String {
             sequence.push_str(&format!(" <{distance}> "));
         }
         let mut operands = render_operands(step, search_in);
-        if is_sequence {
-            operands.extend(step.operands.iter().filter_map(|operand| {
-                further_positions(operand).map(|prefix| render_operand(&prefix, search_in))
-            }));
+        if phrase.is_sequence() {
+            let volumes = |operand| render_further_positions(operand, search_in);
+            operands.extend(step.operands.iter().filter_map(volumes));
         }
         sequence.push_str(&any_of(&operands));
         previous = Some(step.offset);
@@ -122,9 +110,9 @@ fn or_joined(phrase: &Phrase, steps: String, search_in: SearchIn) -> String {
 }
 
 /// Matches the positions of a lexeme beyond those that fit in it. Only sequences need them.
-fn further_positions(operand: &Operand) -> Option<Operand> {
+fn render_further_positions(operand: &Operand, search_in: SearchIn) -> Option<String> {
     match operand {
-        Operand::Whole(lexeme) => Some(Operand::Prefix(volume_prefix(&lexeme.stored()))),
+        Operand::Whole(lexeme) => Some(render_prefix(&volume_prefix(&lexeme.stored()), search_in)),
         // A prefix includes them.
         Operand::Prefix(_) => None,
     }
@@ -145,17 +133,23 @@ fn any_of(operands: &[String]) -> String {
 }
 
 fn render_operand(operand: &Operand, search_in: SearchIn) -> String {
-    let mut out = String::new();
-    let flags = match (operand, search_in) {
-        (Operand::Whole(_), SearchIn::WholePage) => "",
-        (Operand::Whole(_), SearchIn::Titles) => ":A",
-        (Operand::Prefix(_), SearchIn::WholePage) => ":*",
-        (Operand::Prefix(_), SearchIn::Titles) => ":*A",
-    };
-    match operand {
-        Operand::Whole(lexeme) => push_quoted(&lexeme.stored(), &mut out),
-        Operand::Prefix(prefix) => push_quoted(prefix, &mut out),
+    match (operand, search_in) {
+        (Operand::Whole(lexeme), SearchIn::WholePage) => quoted(&lexeme.stored(), ""),
+        (Operand::Whole(lexeme), SearchIn::Titles) => quoted(&lexeme.stored(), ":A"),
+        (Operand::Prefix(lexeme), _) => render_prefix(&lexeme.stored(), search_in),
     }
+}
+
+fn render_prefix(stored: &str, search_in: SearchIn) -> String {
+    match search_in {
+        SearchIn::WholePage => quoted(stored, ":*"),
+        SearchIn::Titles => quoted(stored, ":*A"),
+    }
+}
+
+fn quoted(stored: &str, flags: &str) -> String {
+    let mut out = String::new();
+    push_quoted(stored, &mut out);
     out.push_str(flags);
     out
 }

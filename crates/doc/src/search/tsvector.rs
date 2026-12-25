@@ -5,7 +5,6 @@ use std::fmt::{self, Write as _};
 use std::ops::ControlFlow;
 
 use super::lexeme::{Lexeme, push_quoted, volume};
-use super::stem::stem;
 use super::token::{Group, groups};
 
 /// The highest position a `tsvector` can hold.
@@ -57,12 +56,12 @@ pub enum Coverage {
     /// Every word and every compound such as `192.168.1.20` is found, but not every sequence:
     /// quoted phrases, and three or more characters of Chinese, Japanese or Korean, may be missed
     /// towards the end. The page has more than about 16,000 words, or characters of those
-    /// languages. Find it with
-    /// [`SearchQuery::to_relaxed_tsquery`](super::SearchQuery::to_relaxed_tsquery) and check it
-    /// with [`confirm_match`](super::confirm_match).
+    /// languages. Search it with [`SearchQuery::candidates`](super::SearchQuery::candidates).
     PhrasesLimited,
-    /// Only the beginning of the page is found. The page has more distinct words than fit in the
-    /// 1 MB of a `tsvector`. Treat it like [`Self::PhrasesLimited`] otherwise.
+    /// The page has more distinct words than fit in the 1 MB of a `tsvector`, so words that occur
+    /// only towards its end are not in the index. No query finds the page by them, and an
+    /// exclusion does not see them. Search it like [`Self::PhrasesLimited`], which rejects pages
+    /// with excluded words, but some matching pages stay missing.
     WordsMissing,
 }
 
@@ -192,12 +191,13 @@ impl Lexicon {
                 at: self.take_position(),
                 weight,
             };
-            let compound = joined.take().map(|joined| joined.text);
-            for word in std::iter::once(token.text)
-                .chain(token.parts)
+            let compound = joined.take().map(|joined| Lexeme::Exact(joined.text));
+            let parts = token.parts.into_iter().map(Lexeme::Part);
+            for lexeme in std::iter::once(Lexeme::Exact(token.text))
+                .chain(parts)
                 .chain(compound)
             {
-                self.add_word(word, position)?;
+                self.add_lexeme(&lexeme, position)?;
             }
         }
         Ok(())
@@ -213,26 +213,25 @@ impl Lexicon {
         position
     }
 
-    /// Adds a word under its text and its stem, or not at all.
-    fn add_word(&mut self, word: String, position: Position) -> Result<(), Full> {
-        let id = match self.ids.get(&word) {
+    /// Adds a lexeme and its stem, or neither.
+    fn add_lexeme(&mut self, lexeme: &Lexeme, position: Position) -> Result<(), Full> {
+        let stored = lexeme.stored();
+        let id = match self.ids.get(&stored) {
             Some(id) => *id,
-            None => self.insert_word(word)?,
+            None => self.insert(stored, lexeme.stem())?,
         };
         let stem = self.entries.get(id).and_then(|entry| entry.stem);
         self.add_position(id, position)?;
         stem.map_or(Ok(()), |stem| self.add_position(stem, position))
     }
 
-    fn insert_word(&mut self, word: String) -> Result<usize, Full> {
-        let stem = stem(&word)
-            .filter(|stem| *stem != word)
-            .map(|stem| Lexeme::Stem(stem).stored());
+    fn insert(&mut self, stored: String, stem: Option<Lexeme>) -> Result<usize, Full> {
+        let stem = stem.map(|stem| stem.stored());
         let new_stem = stem.as_ref().filter(|stem| !self.ids.contains_key(*stem));
         let stem_bytes = new_stem.map_or(0, |stem| stem.len() + LEXEME_OVERHEAD);
-        self.reserve(word.len() + LEXEME_OVERHEAD + stem_bytes)?;
+        self.reserve(stored.len() + LEXEME_OVERHEAD + stem_bytes)?;
         let stem = stem.map(|stem| self.entry_id(stem));
-        let id = self.entry_id(word);
+        let id = self.entry_id(stored);
         if let Some(entry) = self.entries.get_mut(id) {
             entry.stem = stem;
         }

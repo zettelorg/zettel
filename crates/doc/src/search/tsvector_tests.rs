@@ -56,7 +56,8 @@ fn compounds_are_indexed_in_one_word_too() {
     let page = index_page("", body("user_name getUserName 10.0.0.1"));
     assert_eq!(
         page.tsvector.as_str(),
-        "'user':1,3 '~usernam':1 'username':1 'name':2,3 '~getusernam':3 'getusername':3 'get':3 \
+        "'user':1 '~usernam':1 'username':1 'name':2 '~getusernam':3 'getusername':3 '~get':3 '+get':3 \
+         '~user':3 '+user':3 '~name':3 '+name':3 \
          '10':4 '10.0.0.1':4 '0':5,6 '1':7"
     );
 }

@@ -1,15 +1,22 @@
 //! The lexemes words are indexed under, and how they are written in Postgres literals.
 
+use super::stem::stem;
+
 /// Marks a stem in front of it, and further positions of a lexeme behind it. No folded word
 /// contains it, so neither collides with words as written.
 const MARK: char = '~';
+/// Marks a part of a name. No folded word contains it either.
+const PART_MARK: char = '+';
 
 /// Something a page can contain and a query can ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Lexeme {
     /// A folded word, a compound in one word, or a pair of characters.
     Exact(String),
-    /// The stem of a word that is not its own stem.
+    /// A folded word inside a `camelCase` name. Kept apart from words as written, so that quotes
+    /// and exclusions do not see `java` in `JavaScript`.
+    Part(String),
+    /// The stem of a word that is not its own stem, or of any part.
     Stem(String),
 }
 
@@ -18,8 +25,20 @@ impl Lexeme {
     pub(super) fn stored(&self) -> String {
         match self {
             Self::Exact(text) => text.clone(),
+            Self::Part(text) => format!("{PART_MARK}{text}"),
             Self::Stem(stem) => format!("{MARK}{stem}"),
         }
+    }
+
+    /// The stem this lexeme is indexed under as well, if any. A word that is its own stem needs
+    /// none, because queries look for the stem as a word too. They do not look for it as a part.
+    pub(super) fn stem(&self) -> Option<Self> {
+        match self {
+            Self::Exact(text) => stem(text).filter(|stem| stem != text),
+            Self::Part(text) => stem(text),
+            Self::Stem(_) => None,
+        }
+        .map(Self::Stem)
     }
 }
 

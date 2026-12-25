@@ -2,7 +2,7 @@
 
 use std::ops::{ControlFlow, Range};
 
-use super::excerpt::{self, Excerpt, offsets};
+use super::excerpt::{self, Excerpt};
 use super::matcher::{Match, Matcher};
 use super::query::SearchQuery;
 use super::tsvector::Block;
@@ -92,55 +92,15 @@ pub fn build_snippet(body: &[Block<'_>], query: &SearchQuery, width: SnippetWidt
     from_excerpt(&excerpt, &Matcher::new(&query.required), query, width)
 }
 
-/// Checks a page against `query` by reading its text, and builds the snippet if it matches. `None`
-/// means that the page is not a result.
-///
-/// Use this for the results of [`SearchQuery::to_relaxed_tsquery`]. Unlike [`build_snippet`] it
-/// may read the whole page, because the match can be anywhere, and it shows the place it found. So
-/// check results in the order they are shown and stop when there are enough.
-#[must_use]
-pub fn confirm_match(
-    title: &str,
+/// Like [`build_snippet`], but around the offset `place` of the body, however far that is.
+pub(super) fn snippet_around(
+    place: usize,
     body: &[Block<'_>],
     query: &SearchQuery,
     width: SnippetWidth,
-) -> Option<Snippet> {
-    let place = find_all(title, body, query)?;
-    let from = place.saturating_sub(excerpt::MAX_BYTES / 2);
-    let excerpt = Excerpt::read(body, from);
-    let matcher = Matcher::new(&query.required);
-    Some(from_excerpt(&excerpt, &matcher, query, width))
-}
-
-/// Where in the body the last of the required phrases is first found, or `None` if one is missing
-/// or an excluded phrase occurs.
-fn find_all(title: &str, body: &[Block<'_>], query: &SearchQuery) -> Option<usize> {
-    let matcher = Matcher::new(query.required.iter().chain(&query.excluded));
-    let mut is_found = vec![false; query.required.len()];
-    let mut is_excluded = false;
-    let mut place = 0;
-    let mut visit = |at: usize, matches: &[Match]| {
-        for found in matches {
-            match is_found.get_mut(found.phrase) {
-                Some(is_found) if !*is_found => {
-                    *is_found = true;
-                    place = at;
-                }
-                Some(_) => {}
-                None => is_excluded = true,
-            }
-        }
-        let is_decided =
-            is_excluded || (query.excluded.is_empty() && is_found.iter().all(|found| *found));
-        if is_decided {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    };
-    matcher.scan([(0, title)], |_, matches| visit(0, matches));
-    matcher.scan(offsets(body), visit);
-    (!is_excluded && is_found.iter().all(|found| *found)).then_some(place)
+) -> Snippet {
+    let excerpt = Excerpt::read(body, place.saturating_sub(excerpt::MAX_BYTES / 2));
+    from_excerpt(&excerpt, &Matcher::new(&query.required), query, width)
 }
 
 fn from_excerpt(

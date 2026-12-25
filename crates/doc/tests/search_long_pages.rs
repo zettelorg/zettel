@@ -4,8 +4,8 @@
 #[cfg(test)]
 mod support;
 
-use support::{Vector, block, relaxedly, search, strictly};
-use zettel_doc::search::{Coverage, LastWord, SnippetWidth, confirm_match, index_page};
+use support::{Vector, block, confirms, relaxedly, search, strictly};
+use zettel_doc::search::{Coverage, LastWord, index_page};
 
 /// Whether each input finds the page, by the procedure in the module docs.
 fn find<'i>(text: &str, inputs: impl IntoIterator<Item = &'i str>) -> Vec<bool> {
@@ -16,9 +16,8 @@ fn find<'i>(text: &str, inputs: impl IntoIterator<Item = &'i str>) -> Vec<bool> 
         if page.coverage == Coverage::Full {
             return Some(strictly(&query, &vector));
         }
-        let body = [block(text)];
-        let confirm = || confirm_match("A title", &body, &query, SnippetWidth::default());
-        Some(relaxedly(&query, &vector) && confirm().is_some())
+        let is_candidate = relaxedly(&query, &vector);
+        Some(is_candidate && confirms(&query, text).unwrap_or(true))
     };
     inputs
         .into_iter()

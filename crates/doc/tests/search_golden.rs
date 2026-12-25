@@ -18,17 +18,74 @@ const TEXTS: &[&str] = &[
     "C++ & C# 🎉 — 100%",
 ];
 
-/// The keys of all characters in one number (FNV-1a), to notice changes in Unicode data, which
-/// also comes with new Rust versions.
+const STEM_WORDS: &str = include_str!("golden/stem_words.txt");
+
+/// FNV-1a, which gives the same number everywhere and always.
+fn checksum(bytes: impl IntoIterator<Item = u8>) -> u64 {
+    bytes.into_iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The keys of all characters, to notice changes in Unicode data, which also comes with new Rust
+/// versions.
 fn checksum_of_every_character() -> u64 {
-    let keys = ('\0'..=char::MAX).flat_map(|c| {
+    checksum(('\0'..=char::MAX).flat_map(|c| {
         let mut buffer = [0; 4];
         let key = title_key(c.encode_utf8(&mut buffer)).as_str().to_owned();
         key.into_bytes().into_iter().chain([0])
-    });
-    keys.fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
+    }))
+}
+
+/// The words of one section of [`STEM_WORDS`].
+fn stem_words(section: &str) -> Vec<String> {
+    let list = |name: &str| -> Vec<&str> {
+        section
+            .lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(": "))
+            .map(|list| list.split(' ').collect())
+            .unwrap_or_default()
+    };
+    let combine = |parts: [&[&str]; 3]| -> Vec<String> {
+        let [first, second, third] = parts;
+        let pairs = first
+            .iter()
+            .flat_map(|a| second.iter().map(move |b| format!("{a}{b}")));
+        pairs
+            .flat_map(|pair| third.iter().map(move |c| format!("{pair}{c}")))
+            .collect()
+    };
+    let optional = |name: &str| [vec![""], list(name)].concat();
+    let mut words = combine([&optional("prefixes"), &list("roots"), &optional("endings")]);
+    words.extend(list("words").iter().map(|word| (*word).to_owned()));
+    words.extend(combine([&[""], &list("endings"), &optional("inflections")]));
+    words
+}
+
+/// One line for each script: how many words it has, and a checksum of how they are indexed.
+fn stem_checksums() -> Vec<String> {
+    let sections = STEM_WORDS.split("\n[").skip(1);
+    sections
+        .map(|section| {
+            let name = section.lines().next().unwrap_or_default();
+            let words = stem_words(section);
+            // Small pages, to stay clear of all limits.
+            let indexed = words.chunks(5_000).flat_map(|words| {
+                let text = words.join(" ");
+                let block = Block {
+                    kind: BlockKind::Text,
+                    text: &text,
+                };
+                let page = index_page("", [block]);
+                page.tsvector.into_string().into_bytes()
+            });
+            format!(
+                "stems [{name}\n  {} words, {:016x}\n",
+                words.len(),
+                checksum(indexed)
+            )
+        })
+        .collect()
 }
 
 fn output() -> String {
@@ -47,6 +104,7 @@ fn output() -> String {
     let repeated = index_page("", [repeated]).tsvector;
     out.push(format!("repetition\n  {repeated}\n"));
     let checksum = checksum_of_every_character();
+    out.extend(stem_checksums());
     out.push(format!("every character\n  {checksum:016x}\n"));
     out.concat()
 }
