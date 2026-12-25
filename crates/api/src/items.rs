@@ -1,8 +1,5 @@
 //! The example `items` resource: the smallest thing that exercises the
 //! database end to end (`GET`/`POST /api/items`).
-//!
-//! [`ItemId`] is a wire type of its own (a branded string in TypeScript). [`ItemName`] is not: on
-//! the wire it is a plain string, so the DTO fields that hold it say so.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -16,7 +13,7 @@ wire_id! {
 }
 
 wire_name! {
-    /// A validated item name. The `items` table's CHECK constraint enforces the same length.
+    /// What an item is called: a single line. White space around it is removed.
     ItemName, "item name", max = 200
 }
 
@@ -24,17 +21,12 @@ wire_name! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Item {
     pub id: ItemId,
-    #[schema(value_type = String, min_length = 1, max_length = 200)]
-    #[ts(type = "string")]
     pub name: ItemName,
 }
 
 /// Request body of `POST /api/items`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewItem {
-    /// Trimmed, then 1 to 200 characters, none of them a control character.
-    #[schema(value_type = String, min_length = 1, max_length = 200)]
-    #[ts(type = "string")]
     pub name: ItemName,
 }
 

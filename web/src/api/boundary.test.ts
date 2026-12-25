@@ -30,12 +30,20 @@ describe("parseId", () => {
     expect(parseId("ItemId", id.toUpperCase())).toBe(id);
   });
 
-  it.each([undefined, "", "42", `${id}0`, ` ${id}`, "../../admin", id.replaceAll("-", "")])(
-    "refuses %j",
-    (raw) => {
-      expect(parseId("ItemId", raw)).toBeNull();
-    },
-  );
+  // The same cases as `an_id_has_exactly_one_form` in `crates/api/src/newtypes.rs`.
+  it.each([
+    undefined,
+    "",
+    "42",
+    `${id}0`,
+    ` ${id}`,
+    "../../admin",
+    id.replaceAll("-", ""),
+    `{${id}}`,
+    `urn:uuid:${id}`,
+  ])("refuses %j", (raw) => {
+    expect(parseId("ItemId", raw)).toBeNull();
+  });
 
   it("returns the brand it was asked for, the one responses carry", () => {
     expectTypeOf(parseId("ItemId", id)).toEqualTypeOf<ItemId | null>();

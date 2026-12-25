@@ -3974,6 +3974,7 @@ dependencies = [
 name = "zettel-api"
 version = "0.0.0"
 dependencies = [
+ "regex",
  "serde",
  "serde_json",
  "thiserror",
