@@ -110,7 +110,7 @@ impl SearchQuery {
 }
 
 impl CandidateSearch<'_> {
-    /// How much text one search reads to check candidates, in bytes. This takes about 50 ms.
+    /// How much text one search reads to check candidates, in bytes. This takes about 60 ms.
     /// Building the snippet of a confirmed page reads up to 64 KB more.
     pub const MAX_BYTES: usize = 2 * 1024 * 1024;
 
