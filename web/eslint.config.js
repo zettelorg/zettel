@@ -88,8 +88,30 @@ const dynamicImports = [
 ];
 const typePredicates = {
   selector: "TSTypePredicate",
-  message: "A type predicate is an unchecked claim. Narrow in place, or put the check in src/api/.",
+  message: `A type predicate is an unchecked claim. Narrow in place, or put the check in ${BOUNDARY}.`,
 };
+/** Naming the brand is how a value could be given one without an assertion. */
+const brands = {
+  selector:
+    ":matches(Identifier[name='__brand'], Literal[value='__brand'], TemplateElement[value.cooked='__brand'])",
+  message: `Get ids from a response, or from parseId in ${BOUNDARY}.`,
+};
+/**
+ * @param {{ selector: string, message: string }[]} rules
+ * @returns {import("eslint").Linter.RulesRecord}
+ */
+const restrictSyntax = (...rules) => ({ "no-restricted-syntax": ["error", ...rules] });
+/**
+ * On any object, so that `const w = window` changes nothing.
+ * @param {string[]} names
+ * @returns {import("eslint").Linter.RulesRecord}
+ */
+const restrictProperties = (names) => ({
+  "no-restricted-properties": [
+    "error",
+    ...names.map((property) => ({ property, message: USE_API_CLIENT })),
+  ],
+});
 
 /**
  * Type-aware flat config: the project service type-checks each file through the tsconfig that
@@ -142,6 +164,7 @@ export default defineConfig(
       complexity: ["error", 15],
       "max-depth": ["error", 4],
       eqeqeq: ["error", "always", { null: "ignore" }],
+      ...restrictSyntax(brands),
     },
   },
   {
@@ -154,26 +177,18 @@ export default defineConfig(
         "error",
         ...networkApis.map((name) => ({ name, message: USE_API_CLIENT })),
       ],
-      // On any object, so that `const w = window` changes nothing.
-      "no-restricted-properties": [
-        "error",
-        ...[...networkApis, "sendBeacon"].map((property) => ({
-          property,
-          message: USE_API_CLIENT,
-        })),
-      ],
-      "no-restricted-syntax": ["error", ...dynamicImports, typePredicates],
+      ...restrictProperties([...networkApis, "sendBeacon"]),
+      ...restrictSyntax(...dynamicImports, typePredicates, brands),
     },
-  },
-  {
-    files: ["src/api/**/*.ts"],
-    rules: { "no-restricted-syntax": ["error", ...dynamicImports] },
   },
   {
     files: [CLIENT],
     rules: {
       ...restrictImports(httpClientImports, generatedImports),
       "no-restricted-globals": "off",
+      // `navigator.sendBeacon` has no global form to use instead.
+      ...restrictProperties(networkApis),
+      ...restrictSyntax(...dynamicImports, brands),
     },
   },
   {
@@ -183,6 +198,7 @@ export default defineConfig(
   {
     files: [BOUNDARY],
     rules: {
+      ...restrictSyntax(...dynamicImports),
       "@typescript-eslint/consistent-type-assertions": [
         "error",
         { assertionStyle: "as", objectLiteralTypeAssertions: "never" },

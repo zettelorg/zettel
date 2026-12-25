@@ -111,11 +111,39 @@ describe("eslint refuses", () => {
     }
   });
 
-  it("a type predicate that makes up an id, outside src/api/", async () => {
+  it.each([
+    [UI, "./api/types"],
+    ["src/api/routes.ts", "./types"],
+    ["src/api/client.test.ts", "./types"],
+  ])("a type predicate that makes up an id in %s", async (path, from) => {
     const predicate = (type: string) =>
-      `import type { ItemId } from "./api/types"; export function isId(raw: string): ${type} { return raw !== ""; }`;
-    expect(await broken(UI, predicate("raw is ItemId"))).toEqual(["no-restricted-syntax"]);
-    expect(await broken(UI, predicate("asserts raw is ItemId"))).toContain("no-restricted-syntax");
+      `import type { ItemId } from "${from}"; export function isId(raw: string): ${type} { return raw !== ""; }`;
+    expect(await broken(path, predicate("raw is ItemId"))).toEqual(["no-restricted-syntax"]);
+    expect(await broken(path, predicate("asserts raw is ItemId"))).toContain(
+      "no-restricted-syntax",
+    );
+  });
+
+  it.each([
+    `Object.assign("x", { __brand: "ItemId" as const })`,
+    `Object.assign("x", { "__brand": "ItemId" as const })`,
+    `Object.assign("x", { ["__brand"]: "ItemId" as const })`,
+    "Object.assign('x', { [`__brand`]: 'ItemId' as const })",
+  ])("an id made by naming its brand: %s", async (made) => {
+    for (const [path, from] of [
+      [UI, "./api/types"],
+      ["src/api/client.ts", "./types"],
+      ["tooling/compile.ts", "../src/api/types"],
+    ] as const) {
+      const code = `import type { ItemId } from "${from}"; export const id: ItemId = ${made};`;
+      expect(await broken(path, code), path).toContain("no-restricted-syntax");
+    }
+  });
+
+  it("a brand of one's own", async () => {
+    const type = `export type Mine = { __brand: "ItemId" } & string;`;
+    expect(await broken(UI, type)).toContain("no-restricted-syntax");
+    expect(await broken("src/api/boundary.ts", type)).not.toContain("no-restricted-syntax");
   });
 
   it("nothing less because of a comment", async () => {
@@ -134,11 +162,19 @@ describe("eslint allows", () => {
     expect(await broken("src/api/client.ts", code)).toEqual([]);
   });
 
+  it("sendBeacon in src/api/client.ts, but no other detour", async () => {
+    const beacon = `navigator.sendBeacon("/api/info"); export {};`;
+    expect(await broken("src/api/client.ts", beacon)).toEqual([]);
+    const detour = `void window.fetch("/api/info"); export {};`;
+    expect(await broken("src/api/client.ts", detour)).toEqual(["no-restricted-properties"]);
+  });
+
   it("parseId and a type predicate that no brand needs, where they belong", async () => {
     const parse = `import { parseId } from "./api/boundary"; export const id = parseId("ItemId", "x");`;
     expect(await broken(UI, parse)).toEqual([]);
     const predicate = `export const isText = (a: unknown): a is string => typeof a === "string";`;
     expect(await broken("src/api/client.ts", predicate)).toEqual([]);
+    expect(await broken("src/api/boundary.ts", predicate)).toEqual([]);
   });
 
   it("`as const` everywhere and other assertions only in the boundary module", async () => {
