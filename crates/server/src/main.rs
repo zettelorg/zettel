@@ -26,7 +26,7 @@ async fn main() -> anyhow::Result<()> {
     let database_url = std::env::var("DATABASE_URL").context(
         "DATABASE_URL must be set to a Postgres URL, e.g. postgres://user:pass@localhost/zettel",
     )?;
-    let db = zettel_server::connect_and_migrate(&database_url).await?;
+    let db = zettel_db::connect_and_migrate(&database_url).await?;
     tracing::info!("database connected and migrated");
 
     let listener = tokio::net::TcpListener::bind(addr)

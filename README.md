@@ -57,11 +57,11 @@ against a throwaway Postgres; CI runs that on every pull request.
 
 ## Database & tests
 
-The server reads `DATABASE_URL` (required) at startup, connects a sqlx `PgPool`, and applies the
-migrations in `migrations/` (embedded with `sqlx::migrate!`). Add a migration as a new
-`migrations/<timestamp>_<name>.sql`. Queries use the runtime API (`sqlx::query_as`), so no build
-needs a database or a `.sqlx` cache; the tests are what check the SQL. `GET /api/health` reports
-`degraded` (still 200) when the database does not answer `SELECT 1`.
+The server reads `DATABASE_URL` (required) at startup, connects a pool, and applies the migrations
+in `migrations/` (embedded with `sqlx::migrate!`). All of that, and all SQL, is in `crates/db`.
+Add a migration as a new `migrations/<timestamp>_<name>.sql`. Queries use the runtime API
+(`sqlx::query_as`), so no build needs a database or a `.sqlx` cache; the tests are what check the
+SQL. `GET /api/health` reports `degraded` (still 200) when the database does not answer `SELECT 1`.
 
 `mise run test:rust` needs Docker and no other setup:
 
@@ -76,9 +76,9 @@ needs a database or a `.sqlx` cache; the tests are what check the SQL. `GET /api
    teardown hook, so a detached owner process watches the nextest PID. See
    `crates/test-support/src/container.rs` for the reasons behind that design.
 
-`tests/api.rs` drives the router in process. `tests/e2e.rs` serves it on a real socket and talks to
-it with `reqwest`. Plain `cargo test` does not run nextest setup scripts, so the database tests fail
-there with a message that says so.
+`crates/db/tests` checks the SQL. In `crates/server/tests`, `api.rs` drives the router in process
+and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. Plain `cargo test` does not
+run nextest setup scripts, so the database tests fail there with a message that says so.
 
 **CI and other environments.** GitHub's `ubuntu-latest` runners have Docker, so CI needs nothing
 extra. Forgejo/Gitea act runners need the Docker socket available to the job container. The
@@ -104,10 +104,11 @@ If a container is ever left behind (the owner process was SIGKILLed, or the mach
 
 ```text
 crates/api           zettel-api           DTOs (serde, utoipa, ts-rs)
+crates/db            zettel-db            all SQL, the migrator, the `Db` handle and `DbError`
 crates/server        zettel-server        axum router, Swagger UI, SPA embedding, `gen` binary
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb
 crates/xtask         xtask                ratchets and ci-parity (see docs/ratchets.md)
-migrations/                               SQL migrations, embedded into the server
+migrations/                               SQL migrations, embedded into `zettel-db`
 web/                 zettel-web           React + Vite UI
 api/openapi.json                          generated, committed
 .mise/config.toml                         tool pins and all tasks

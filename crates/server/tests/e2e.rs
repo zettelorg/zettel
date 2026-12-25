@@ -9,6 +9,7 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use zettel_api::{Health, HealthStatus, Item, NewItem};
+use zettel_db::Db;
 use zettel_server::AppState;
 use zettel_test_support::TestDb;
 
@@ -26,7 +27,7 @@ impl Server {
         let db = TestDb::new().await?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let base = format!("http://{}", listener.local_addr()?);
-        let app = zettel_server::router(AppState::new(db.pool().clone()));
+        let app = zettel_server::router(AppState::new(Db::from_pool(db.pool().clone())));
         let (shutdown, signal) = oneshot::channel::<()>();
         let task = tokio::spawn(async move {
             axum::serve(listener, app)

@@ -1,12 +1,13 @@
 //! The typed error every fallible handler returns.
 //!
 //! Classification (which variant) is separate from presentation (the single
-//! `IntoResponse` impl at the bottom), so the wire format can change in one
+//! conversion to [`ApiError`] below), so the wire format can change in one
 //! place without touching any handler.
 
 use axum::extract::rejection::JsonRejection;
 use axum::response::{IntoResponse, Response};
 use zettel_api::ApiErrorCode;
+use zettel_db::DbError;
 
 use crate::ApiError;
 
@@ -17,14 +18,10 @@ pub(crate) enum AppError {
     /// JSON that fails validation (e.g. an empty item name). Always 400.
     #[error("{0}")]
     BadRequest(String),
-    /// The database could not be reached in time (pool timeout, connection
-    /// refused, connection lost). 503: retrying later can succeed.
-    #[error("database unavailable")]
-    DatabaseUnavailable(#[source] sqlx::Error),
-    /// Any other failure: a query error, a row that violates an invariant.
-    /// 500, and the details are logged rather than sent to the client.
-    #[error("internal error")]
-    Internal(#[source] anyhow::Error),
+    /// A database operation failed. The status depends on how: see the
+    /// conversion to [`ApiError`].
+    #[error(transparent)]
+    Database(#[from] DbError),
 }
 
 impl From<JsonRejection> for AppError {
@@ -35,31 +32,6 @@ impl From<JsonRejection> for AppError {
     }
 }
 
-impl From<sqlx::Error> for AppError {
-    fn from(error: sqlx::Error) -> Self {
-        if is_unavailable(&error) {
-            return Self::DatabaseUnavailable(error);
-        }
-        let violates_constraint = error.as_database_error().is_some_and(|db| {
-            db.is_check_violation() || db.is_unique_violation() || db.is_foreign_key_violation()
-        });
-        if violates_constraint {
-            // The DTO validation should make these unreachable; if one fires
-            // anyway, the input was still the client's.
-            return Self::BadRequest(error.to_string());
-        }
-        Self::Internal(error.into())
-    }
-}
-
-/// Connection-level failures, as opposed to errors returned by a query.
-fn is_unavailable(error: &sqlx::Error) -> bool {
-    matches!(
-        error,
-        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_)
-    )
-}
-
 // The one place that decides what an error looks like on the wire: every
 // variant becomes an `ApiError`, i.e. a typed `ApiErrorBody`. Server-side
 // failures are logged with their cause and sent with a fixed message, so
@@ -68,12 +40,17 @@ impl From<AppError> for ApiError {
     fn from(error: AppError) -> Self {
         match error {
             AppError::BadRequest(message) => Self::bad_request(message),
-            AppError::DatabaseUnavailable(_) => {
-                tracing::error!(error = ?anyhow::Error::from(error), "database unavailable");
+            AppError::Database(DbError::Unavailable(cause)) => {
+                tracing::error!(error = ?cause, "database unavailable");
                 Self::new(ApiErrorCode::Unavailable, "database unavailable")
             }
-            AppError::Internal(_) => {
-                tracing::error!(error = ?anyhow::Error::from(error), "request failed");
+            // The DTO validation should make these unreachable; if one fires
+            // anyway, the input was still the client's.
+            AppError::Database(DbError::Constraint(constraint)) => {
+                Self::bad_request(constraint.message())
+            }
+            AppError::Database(DbError::Internal(cause)) => {
+                tracing::error!(error = ?cause, "request failed");
                 Self::internal()
             }
         }
@@ -83,5 +60,35 @@ impl From<AppError> for ApiError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         ApiError::from(self).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zettel_db::Constraint;
+
+    use super::*;
+
+    fn sent(error: DbError) -> ApiError {
+        AppError::from(error).into()
+    }
+
+    #[test]
+    fn a_constraint_violation_is_a_400_with_its_fixed_message() {
+        let constraint = Constraint::ItemName;
+        assert_eq!(
+            sent(DbError::Constraint(constraint)),
+            ApiError::bad_request(constraint.message())
+        );
+    }
+
+    #[test]
+    fn database_causes_are_never_sent() {
+        let cause = || anyhow::anyhow!("relation \"secret\" does not exist");
+        assert_eq!(sent(DbError::Internal(cause())), ApiError::internal());
+        assert_eq!(
+            sent(DbError::Unavailable(cause())),
+            ApiError::new(ApiErrorCode::Unavailable, "database unavailable")
+        );
     }
 }

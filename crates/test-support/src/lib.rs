@@ -25,7 +25,7 @@ mod test_db;
 
 pub use db_name::DbName;
 pub use template::{MIGRATOR, TEMPLATE_DB, build_template};
-pub use test_db::TestDb;
+pub use test_db::{TestDb, unreachable_pool};
 
 /// Environment variable holding the admin connection URL (a superuser, or a
 /// role with `CREATEDB`, connected to a maintenance database such as

@@ -6,21 +6,19 @@
 //! `#[test]` bodies, not shared helpers, so helpers propagate errors instead.
 //! Every test ends with `db.close().await?`, which drops its database.
 
-use std::time::Duration;
-
 use anyhow::Result;
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{HeaderValue, Request, StatusCode, header};
-use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt as _;
 use zettel_api::{Health, HealthStatus, Info, Item};
+use zettel_db::Db;
 use zettel_server::AppState;
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, unreachable_pool};
 
 /// The router, backed by `db`.
 fn app(db: &TestDb) -> Router {
-    zettel_server::router(AppState::new(db.pool().clone()))
+    zettel_server::router(AppState::new(Db::from_pool(db.pool().clone())))
 }
 
 /// Sends `request` through `app` and returns the status and body.
@@ -48,13 +46,10 @@ async fn post_json(app: &Router, uri: &str, json: &str) -> Result<(StatusCode, B
     send(app, request).await
 }
 
-/// A router whose pool points at a port nothing listens on. sqlx retries a
-/// refused connection until the acquire timeout, so keep that short.
+/// A router whose database never answers.
 fn app_without_database() -> Result<Router> {
-    let pool = PgPoolOptions::new()
-        .acquire_timeout(Duration::from_millis(200))
-        .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/unreachable")?;
-    Ok(zettel_server::router(AppState::new(pool)))
+    let db = Db::from_pool(unreachable_pool()?);
+    Ok(zettel_server::router(AppState::new(db)))
 }
 
 #[tokio::test]

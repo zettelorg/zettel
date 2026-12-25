@@ -3970,6 +3970,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-db"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
+ "zettel-api",
+ "zettel-test-support",
+]
+
+[[package]]
 name = "zettel-server"
 version = "0.0.0"
 dependencies = [
@@ -3978,7 +3991,6 @@ dependencies = [
  "reqwest",
  "rust-embed",
  "serde_json",
- "sqlx",
  "thiserror",
  "tokio",
  "tower",
@@ -3987,8 +3999,8 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "utoipa-swagger-ui",
- "uuid",
  "zettel-api",
+ "zettel-db",
  "zettel-test-support",
 ]
 

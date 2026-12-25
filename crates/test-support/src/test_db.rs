@@ -128,6 +128,21 @@ impl TestDb {
     }
 }
 
+/// A pool whose server does not exist (nothing listens on port 1), for testing
+/// what happens without a database. sqlx retries a refused connection until
+/// the acquire timeout, so that is short.
+///
+/// # Errors
+///
+/// Fails only if the hard-coded URL does not parse. Must run inside a tokio
+/// runtime, like every pool.
+pub fn unreachable_pool() -> anyhow::Result<PgPool> {
+    PgPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(200))
+        .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/unreachable")
+        .context("parsing the unreachable database URL")
+}
+
 impl Cleanup {
     /// `WITH (FORCE)` terminates any connection still open on the database
     /// (Postgres 13+), so a pool that was not closed cannot block the drop.

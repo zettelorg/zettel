@@ -11,14 +11,18 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 ## Layout
 
 - `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs).
+- `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` pool handle and `DbError`. It is the
+  only app crate that uses `sqlx`.
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
-  the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. `router(AppState)`
-  takes the state (the `PgPool`). Handler errors are `app_error::AppError` (one `IntoResponse`).
+  the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL:
+  `router(AppState)` takes the state (the `Db`), and a `DbError` becomes an `app_error::AppError`,
+  the error every handler returns (one `IntoResponse`).
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
-  `zettel-server` only. It holds the nextest setup script (`nextest-postgres`) and `TestDb`.
+  `zettel-db` and `zettel-server` and never a normal dependency. It holds the nextest setup script
+  (`nextest-postgres`) and `TestDb`, and uses `sqlx` directly.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
   `zettel-test-support`.
-- `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in the server and in test-support.
+- `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in `crates/db` and in test-support.
 - `web/` (`zettel-web`): React + TanStack Query. It imports types from `web/src/api/generated/`.
 - `api/openapi.json` and `web/src/api/generated/` are **generated and committed**.
 
@@ -41,6 +45,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 - The server needs `DATABASE_URL` (Postgres) at startup and applies pending migrations then.
   `dev:server` defaults it to the `dev:db` container. `gen` and `ApiDoc` never touch a database.
+- SQL goes in `crates/db`, with a test in `crates/db/tests`. A test elsewhere gets its handle with
+  `Db::from_pool(db.pool().clone())`.
 - Use sqlx's runtime API (`sqlx::query`, `query_as`, `query_scalar`), never the `query!` macros:
   no build may need a database or a `.sqlx` cache. A new migration is a new file in
   `migrations/`; never edit one that has shipped.
@@ -80,9 +86,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   generated unions exhaustively (`Record<HealthStatus, …>`, `satisfies Record<ApiErrorCode, …>`) so
   a new Rust variant breaks `tsc`. Configure ts-rs with attributes and `Config`, never by editing
   its output, and keep `i64`/`u64` off the wire (they become `bigint`).
-- **Errors are typed.** Handlers fail with `zettel_server::ApiError`, which renders `ApiErrorBody`
-  (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the code maps to. Add a
-  code in `crates/api` and its status in `ApiError::status`; document failing routes with
+- **Errors are typed.** Handlers fail with `AppError`, which becomes a `zettel_server::ApiError` and
+  renders `ApiErrorBody` (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the
+  code maps to. No database text reaches a client: a constraint that client input can violate gets
+  a variant and a fixed message in `zettel_db::Constraint`, looked up by the constraint's name, and
+  any other database error is a logged 500 (or 503 when the database is unreachable).
+  Add a code in `crates/api` and its status in `ApiError::status`; document failing routes with
   `(status = 4xx, response = ApiError)`.
 - **Pins move together.** rust, node and pnpm are each pinned in several files (see
   `ratchet:pins`). Change every copy in one commit.
