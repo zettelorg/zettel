@@ -179,8 +179,10 @@ the same pin:
   check fails.
 - **Also checks:** the workflow's job shape. Every job with a `mise run` step must be in the
   `needs:` of the `ci` job (the required status check), the `ci` job must go over the result of
-  every job it needs in its `for result in …` loop, and `continue-on-error` may not appear anywhere
-  in the file. Each would let a gate go red without turning the required check red.
+  every job it needs in a `for result in …` loop that starts with
+  `if [ "$result" != "success" ]; then` and runs `exit 1` in that branch, and `continue-on-error`
+  may not appear anywhere in the file. Each would let a gate go red without turning the required
+  check red.
 - **Why:** `mise run ci` promises "if this passes locally it passes in CI". A gate added to only one
   side breaks that promise without anyone noticing.
 - **Updating:** a new gate is a new task, one step in `ci.yml`, and one entry in `depends`, all

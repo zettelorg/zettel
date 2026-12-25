@@ -131,7 +131,8 @@ pub(crate) fn evaluate(
         format!(
             "The `{CI_JOB}` job runs with `if: always()`, so a needed job that failed does not fail \
              it. In its step in {WORKFLOW}, set `NAME: ${{{{ needs.<job>.result }}}}` under `env:` \
-             and add \"$NAME\" to the `for result in ...; do` line."
+             and add \"$NAME\" to the `for result in ...; do` line. The loop counts only if it starts \
+             with `if [ \"$result\" != \"success\" ]; then` and that branch runs `exit 1`."
         ),
     ));
     report.push(Section::new(
