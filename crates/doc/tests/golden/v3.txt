@@ -48,4 +48,4 @@ stems [greek]
 stems [arabic]
   17185 words, ab1fc82299b325ce
 every character
-  f921dbc44def73b0
+  d9a9f8e8527f7add
