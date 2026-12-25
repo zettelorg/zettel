@@ -1,0 +1,8 @@
+/* The gallery's own utility classes. index.css leaves this folder out of its scan, so nothing the
+   gallery uses is in the production stylesheet; this file is loaded only with the gallery. */
+@reference "../index.css";
+@source "./";
+
+@layer utilities {
+  @tailwind utilities;
+}
