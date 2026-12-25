@@ -230,8 +230,7 @@
         ],
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "$ref": "#/components/schemas/ItemId"
           },
           "name": {
             "type": "string",
@@ -239,6 +238,11 @@
             "minLength": 1
           }
         }
+      },
+      "ItemId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identity of an item: a UUID, assigned by the server."
       },
       "NewItem": {
         "type": "object",

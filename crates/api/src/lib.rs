@@ -42,8 +42,11 @@
 //!   value fits in a JS number, or a string newtype (an id, a decimal) when it
 //!   does not.
 //!
-//! Declare short text (a name, a title) with `wire_name!` in `newtypes.rs`: it is trimmed, bounded
-//! and free of control characters.
+//! # Ids and names
+//!
+//! Declare them with the macros in `newtypes.rs`, one line each: `wire_id!` for an id, which
+//! becomes a branded string in TypeScript, and `wire_name!` for short text that is trimmed,
+//! bounded and free of control characters.
 
 mod items;
 mod newtypes;
@@ -55,7 +58,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use items::{Item, ItemId, ItemName, NewItem};
-pub use newtypes::NameError;
+pub use newtypes::{NameError, WireId};
 
 /// Liveness of the server, plus the state of its dependencies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]

@@ -8,10 +8,11 @@
  * and regenerate. The barrel lives outside `generated/` because the generator
  * owns that directory and deletes anything it did not write.
  */
-export type * from "./generated/ApiErrorBody";
-export type * from "./generated/ApiErrorCode";
-export type * from "./generated/Health";
-export type * from "./generated/HealthStatus";
-export type * from "./generated/Info";
-export type * from "./generated/Item";
-export type * from "./generated/NewItem";
+export type { ApiErrorBody } from "./generated/ApiErrorBody";
+export type { ApiErrorCode } from "./generated/ApiErrorCode";
+export type { Health } from "./generated/Health";
+export type { HealthStatus } from "./generated/HealthStatus";
+export type { Info } from "./generated/Info";
+export type { Item } from "./generated/Item";
+export type { ItemId } from "./generated/ItemId";
+export type { NewItem } from "./generated/NewItem";
