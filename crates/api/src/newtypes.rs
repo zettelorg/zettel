@@ -4,7 +4,7 @@
 
 use ts_rs::TS;
 
-/// Why a string is not a valid [`wire_name!`] type; `what` names the type for the message.
+/// Why a string is not a valid `wire_name!` type; `what` names the type for the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum NameError {
     #[error("{what} must not be empty")]
@@ -32,7 +32,7 @@ pub(crate) fn parse_name(what: &'static str, max: usize, raw: &str) -> Result<St
     Ok(trimmed.to_owned())
 }
 
-/// Ties an id declared with [`wire_id!`] to the type ts-rs renders for it. Implemented only by
+/// Ties an id declared with `wire_id!` to the type ts-rs renders for it. Implemented only by
 /// that macro.
 pub trait WireId {
     type Brand: TS;
