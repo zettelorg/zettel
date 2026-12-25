@@ -7,7 +7,7 @@
   // for every key it sets. The layout is therefore:
   //   1. labels + semantic-commit wording (cosmetic, set per update type / manager)
   //   2. automerge policy (broad)
-  //   3. toolchain groups (narrow; they override automerge back to manual)
+  //   3. toolchain and editor groups (narrow; they override automerge back to manual)
   //   4. manager-specific fixes (narrowest)
   // Put a new broad rule above the groups, or it will silently undo them.
   //
@@ -145,7 +145,8 @@
       rangeStrategy: "bump",
     },
 
-    // ── 3. Toolchain groups: every pin of one tool moves in ONE PR, reviewed by a human ───────
+    // ── 3. Groups that a human reviews ───────────────────────────────────────────────────────
+    // Toolchains: every pin of one tool moves in ONE PR.
     // `mise run ratchet:pins` fails CI when these files disagree, so an ungrouped PR that bumps
     // one of them could never go green. A groupName that matches nothing fails silently — the
     // ratchet is what tells you the depNames below have drifted.
@@ -186,6 +187,16 @@
       matchManagers: ["npm"],
       matchPackageNames: ["typescript", "@typescript/typescript6", "typescript-eslint"],
       groupName: "typescript",
+      automerge: false,
+    },
+    {
+      // The document engine and the editor read and write the same stored documents, so any bump,
+      // a patch included, can change how existing notes load or merge. No `matchUpdateTypes`: that
+      // is what makes this win over every automerge rule in section 2. `lockFileMaintenance`
+      // refreshes the whole lockfile whatever this says, so pin these exactly in the manifests
+      // (`=x.y.z` for a crate, a bare version for npm), or it moves them inside their range.
+      description: "Document engine and editor: always reviewed by a human",
+      matchPackageNames: ["yrs", "yjs", "y-*", "@tiptap/**"],
       automerge: false,
     },
 
