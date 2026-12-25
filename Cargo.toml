@@ -134,4 +134,7 @@ toml = "1.2.3"
 [profile.release]
 lto = "thin"
 codegen-units = 1
-strip = "symbols"
+# Keeps the symbol table, so a panic's backtrace names its functions.
+strip = "debuginfo"
+# Release builds wrap silently by default; a wrong number is worse than a failed request.
+overflow-checks = true
