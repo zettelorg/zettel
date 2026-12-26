@@ -79,8 +79,9 @@ describe("where a path leads", () => {
       "GET /api/workspaces/{workspace_id}/recent": () => [],
     });
     renderApp(path);
-    const main = within(await screen.findByRole("main"));
-    expect(await main.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { level: 1, name: title });
+    // Looked up now: the screen that says "Loading" has a main part of its own.
+    expect(screen.getByRole("main")).toContainElement(heading);
   });
 
   it.each([
