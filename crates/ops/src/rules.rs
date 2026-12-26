@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::effect::{Effect, Exposure, Level, TokenNeed};
-use crate::operation::{Answer, Body, Operation, Parameter, Place};
+use crate::operation::{Answer, Body, Method, Named, Operation, Parameter, Place};
 use crate::problem::{Broken, Problem};
 use crate::schema::{SchemaRef, Schemas};
 
@@ -53,6 +53,9 @@ const SHARING: [&str; 5] = [
 /// The tools that every AI client has in front of it. More of them make it choose worse.
 pub(crate) const MAX_CORE: usize = 20;
 
+/// The one route that no client of ours calls.
+pub(crate) const PROVIDERS_ROUTE: &str = "POST /api/auth/sso/{provider}/logout";
+
 pub(crate) fn name(id: &str) -> Option<Broken> {
     let is_word = |word: &str| {
         let mut letters = word.bytes();
@@ -71,18 +74,15 @@ pub(crate) fn summary(summary: &str) -> Option<Broken> {
 }
 
 /// The rules for a route by itself, once it is read.
-pub(crate) fn alone(
-    operation: &Operation,
-    level: Option<Level>,
-    is_core: bool,
-    schemas: &Schemas,
-) -> Vec<Broken> {
+pub(crate) fn alone(operation: &Operation, is_core: bool, schemas: &Schemas) -> Vec<Broken> {
     let mut broken: Vec<_> = (operation.parameters.iter())
         .filter_map(description)
         .collect();
     broken.extend(shares(operation, schemas));
     broken.extend(answers_after_share(operation));
-    broken.extend(full_level(operation, level));
+    broken.extend(deletes(operation));
+    broken.extend(token_of_a_change(operation));
+    broken.extend(in_space(operation));
     broken.extend(secret(operation, schemas));
     broken.extend((is_core && operation.tool != Exposure::Core).then_some(Broken::Core));
     broken
@@ -93,13 +93,29 @@ fn description(parameter: &Parameter) -> Option<Broken> {
     is_missing.then(|| Broken::NoDescription(parameter.name.clone()))
 }
 
+/// A GET that asks for a role lists whoever has it, and gives nobody anything.
 fn shares(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
-    let Body::Json(body) = &operation.body else {
+    if operation.method == Method::Get || operation.effect >= Effect::Share {
         return None;
+    }
+    let body = match &operation.body {
+        Body::Json(body) => Some(body),
+        Body::None | Body::Bytes => None,
     };
-    let mut reachable = schemas.reachable(body).into_iter();
-    let found = reachable.find(|schema| SHARING.contains(&schema.name()))?;
-    (operation.effect < Effect::Share).then(|| Broken::Shares(found.to_string()))
+    let parameters = operation.parameters.iter().map(|it| match &it.value {
+        Named::One(schema) | Named::List(schema) => schema,
+    });
+    let mut taken = body.into_iter().chain(parameters);
+    let found = taken.find_map(|schema| {
+        let mut reachable = schemas.reachable(schema).into_iter();
+        reachable.find(|schema| SHARING.contains(&schema.name()))
+    })?;
+    Some(Broken::Shares(found.to_string()))
+}
+
+fn deletes(operation: &Operation) -> Option<Broken> {
+    let deletes = operation.id.as_str().starts_with("delete_");
+    (deletes && operation.effect != Effect::Destroy).then_some(Broken::Deletes)
 }
 
 /// Whoever takes away their own access gets no answer about the page any more, though the change was
@@ -110,14 +126,26 @@ fn answers_after_share(operation: &Operation) -> Option<Broken> {
     (changes && operation.answer != Answer::Nothing).then_some(Broken::AnswersAfterShare)
 }
 
-/// Whoever has full access shares and deletes for good, which a token that only writes must not.
-fn full_level(operation: &Operation, level: Option<Level>) -> Option<Broken> {
-    let is_too_low = match operation.token {
-        TokenNeed::NotAsked | TokenNeed::Read | TokenNeed::Write => true,
-        TokenNeed::Refused | TokenNeed::Full | TokenNeed::Admin => false,
-    };
-    let needs_full = level == Some(Level::Full) && operation.effect != Effect::Read;
-    (needs_full && is_too_low).then_some(Broken::FullLevel)
+/// A token that only reads changes nothing. Whoever has full access shares and deletes for good, which a
+/// token that only writes must not.
+fn token_of_a_change(operation: &Operation) -> Option<Broken> {
+    if operation.effect == Effect::Read {
+        return None;
+    }
+    let is_full = operation.level == Some(Level::Full);
+    match operation.token {
+        TokenNeed::NotAsked | TokenNeed::Write => is_full.then_some(Broken::FullLevel),
+        TokenNeed::Read if is_full => Some(Broken::FullLevel),
+        TokenNeed::Read => Some(Broken::WriteToken),
+        TokenNeed::Refused | TokenNeed::Full | TokenNeed::Admin => None,
+    }
+}
+
+/// A token for one space never shares: it cannot see who else reads what it would share.
+fn in_space(operation: &Operation) -> Option<Broken> {
+    let takes_tokens = !matches!(operation.token, TokenNeed::NotAsked | TokenNeed::Refused);
+    let fits = takes_tokens && operation.effect < Effect::Share;
+    (operation.in_space && !fits).then_some(Broken::InSpace)
 }
 
 /// What a tool answers is read by a model, and kept by whoever runs it.

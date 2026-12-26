@@ -63,7 +63,7 @@ impl Schemas {
         if let Some(keywords) = schema.as_object_mut() {
             keywords.retain(|keyword, _| !keyword.starts_with("x-"));
         }
-        for child in children(&mut schema) {
+        for (_, child) in children(&mut schema) {
             *child = self.expanded(child.take(), shared);
         }
         schema

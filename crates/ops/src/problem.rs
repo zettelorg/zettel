@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::rules::PROVIDERS_ROUTE;
+
 /// Everything that is wrong with a document, not only the first thing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problems(pub(crate) Vec<Problem>);
@@ -71,6 +73,14 @@ pub enum Broken {
     Nameless(String),
     #[error("{place}: {location} is not a schema of the document")]
     UnknownSchema { place: String, location: String },
+    #[error("has an object inside another; make it a type in crates/api")]
+    InlineObject,
+    #[error("has an id without a type of its own; declare it with `wire_id!`")]
+    InlineId,
+    #[error("the format {0:?} is not in `FORMATS` in crates/ops/src/schema/mod.rs")]
+    Format(String),
+    #[error("{0} is there twice")]
+    Twice(String),
     #[error("{0} is not in the path or the query, so no client sends it")]
     ParameterPlace(String),
     #[error("{{{0}}} is not documented")]
@@ -89,10 +99,16 @@ pub enum Broken {
     TokenAndAudience,
     #[error("`{key}` cannot be {value}")]
     Word { key: &'static str, value: String },
+    #[error("only `{PROVIDERS_ROUTE}` is for the server of a sign-in provider")]
+    Provider,
     #[error("`{0}` means nothing here; is it misspelt?")]
     Extension(String),
     #[error("needs an `x-effect`")]
     NoEffect,
+    #[error("only a POST may have the `x-effect` `read`: every other method changes something")]
+    ReadsByPost,
+    #[error("deletes, so its `x-effect` is `destroy`")]
+    Deletes,
     #[error("is a GET, which only reads, and must not have an `x-effect`")]
     EffectOfGet,
 
@@ -109,12 +125,20 @@ pub enum Broken {
     SameCommand(String),
 
     // What a route does.
-    #[error("its body has the type {0}, so its effect is `share`")]
+    #[error("it takes the type {0}, so its effect is `share`")]
     Shares(String),
     #[error("changes who has access, so it answers with 204: the caller may have lost theirs")]
     AnswersAfterShare,
     #[error("`x-level: full` on a change needs `x-token: full`, `admin` or `none`")]
     FullLevel,
+    #[error("changes something, so `x-token` is `write` or more, or `none`")]
+    WriteToken,
+    #[error("`x-in-space` is for a route that takes API tokens and neither shares nor destroys")]
+    InSpace,
+    #[error(
+        "its answer has a `next`: it needs one list beside it, and `before` or `after` in the query, of the same type"
+    )]
+    Next,
     #[error("API tokens may call it, and its answer has the secret {0}")]
     Secret(String),
     #[error("`x-mcp: core` is for a route that is a tool and neither shares nor destroys")]

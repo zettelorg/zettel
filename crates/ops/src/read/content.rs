@@ -20,24 +20,36 @@ const BYTES: &str = "application/octet-stream";
 
 /// The status of a range of bytes, which is no answer of its own.
 const RANGE: &str = "206";
+/// "What you have is still right". It goes with any answer.
+const NOT_MODIFIED: &str = "304";
 
-pub(super) fn answer(operation: &path::Operation, schemas: &Schemas) -> Result<Answer, Broken> {
+/// The successful answer, with its status.
+pub(super) fn answer(
+    operation: &path::Operation,
+    schemas: &Schemas,
+) -> Result<(u16, Answer), Broken> {
     let all = &operation.responses.responses;
-    let mut successes =
-        (all.iter()).filter(|(status, _)| status.starts_with('2') && *status != RANGE);
-    let answer = match (successes.next(), successes.next()) {
-        (Some((one, _)), Some((other, _))) => {
-            return Err(Broken::TwoAnswers(one.clone(), other.clone()));
+    let successes = all.iter().filter(|(status, _)| {
+        status.starts_with(['1', '2', '3']) && ![RANGE, NOT_MODIFIED].contains(&status.as_str())
+    });
+    let (status, response) = match successes.collect::<Vec<_>>().as_slice() {
+        [only] => *only,
+        [(one, _), (other, _), ..] => {
+            return Err(Broken::TwoAnswers((*one).clone(), (*other).clone()));
         }
-        (Some((status, response)), None) => success(status, response, schemas)?,
-        (None, _) if all.contains_key(RANGE) => return Err(Broken::Range),
-        (None, _) if all.contains_key("101") => Answer::Socket,
-        (None, _) if all.keys().any(|status| status.starts_with('3')) => Answer::Redirect,
-        (None, _) => return Err(Broken::NoAnswer),
+        [] if all.contains_key(RANGE) => return Err(Broken::Range),
+        [] => return Err(Broken::NoAnswer),
+    };
+    let code = status.parse().ok().ok_or(Broken::NoAnswer)?;
+    let answer = match code {
+        101 => Answer::Socket,
+        200..=299 => success(status, response, schemas)?,
+        300..=399 => Answer::Redirect,
+        _ => return Err(Broken::NoAnswer),
     };
     match all.get(RANGE) {
-        None => Ok(answer),
-        Some(range) if is_range(&answer, range) => Ok(Answer::Bytes(Extent::WholeOrRange)),
+        None => Ok((code, answer)),
+        Some(range) if is_range(&answer, range) => Ok((code, Answer::Bytes(Extent::WholeOrRange))),
         Some(_) => Err(Broken::Range),
     }
 }
@@ -67,37 +79,37 @@ fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Resul
     })
 }
 
-/// An object with one list and a `next`, on a route with a parameter to go on with, is a part of a
-/// longer list.
-pub(super) fn in_parts(answer: Answer, parameters: &[Parameter], schemas: &Schemas) -> Answer {
-    let part = match &answer {
-        Answer::Json(Shape::One(whole)) => {
-            let fields = schemas.fields(whole).unwrap_or_default();
-            let mut lists = fields
-                .iter()
-                .filter(|field| matches!(field.kind, Kind::List(_)));
-            let list = lists.next().filter(|_| lists.next().is_none());
-            let next = fields.iter().find(|field| field.name == "next");
-            let parameter = parameters.iter().find(|parameter| {
-                parameter.place == Place::Query
-                    && matches!(parameter.name.as_str(), "before" | "after")
-            });
-            list.zip(next)
-                .zip(parameter)
-                .map(|((list, next), parameter)| Shape::Part {
-                    whole: whole.clone(),
-                    items: list.name.clone(),
-                    next: next.name.clone(),
-                    parameter: parameter.name.clone(),
-                })
-        }
-        Answer::Json(Shape::List(_) | Shape::Part { .. })
-        | Answer::Nothing
-        | Answer::Bytes(_)
-        | Answer::Socket
-        | Answer::Redirect => None,
+/// An object with a `next` is a part of a longer list: it has one list, and the route has a parameter to
+/// go on with.
+pub(super) fn in_parts(
+    answer: Answer,
+    parameters: &[Parameter],
+    schemas: &Schemas,
+) -> Result<Answer, Broken> {
+    let Answer::Json(Shape::One(whole)) = answer else {
+        return Ok(answer);
     };
-    part.map_or(answer, Answer::Json)
+    let fields = schemas.fields(&whole).map(|fields| fields.all);
+    let fields = fields.unwrap_or_default();
+    let Some(next) = fields.iter().find(|field| field.name == "next") else {
+        return Ok(Answer::Json(Shape::One(whole)));
+    };
+    let mut lists = (fields.iter()).filter(|field| matches!(field.kind, Kind::List(_)));
+    let (Some(list), None) = (lists.next(), lists.next()) else {
+        return Err(Broken::Next);
+    };
+    let goes_on = |parameter: &&Parameter| {
+        parameter.place == Place::Query
+            && matches!(parameter.name.as_str(), "before" | "after")
+            && matches!(&parameter.value, Named::One(schema) if schemas.kind(schema) == next.kind)
+    };
+    let parameter = parameters.iter().find(goes_on).ok_or(Broken::Next)?;
+    Ok(Answer::Json(Shape::Part {
+        whole,
+        items: list.name.clone(),
+        next: next.name.clone(),
+        parameter: parameter.name.clone(),
+    }))
 }
 
 pub(super) fn body(operation: &path::Operation, schemas: &Schemas) -> Result<Body, Broken> {
@@ -145,9 +157,18 @@ pub(super) fn parameters<'a>(
     for documented in documented {
         match parameter(documented, schemas) {
             Ok(parameter) if parameter.place == Place::Path => {
-                in_path.insert(parameter.name.clone(), parameter);
+                let before = in_path.insert(parameter.name.clone(), parameter);
+                broken.extend(before.map(|it| Broken::Twice(it.name)));
             }
-            Ok(parameter) => in_query.push(parameter),
+            Ok(parameter) => {
+                if in_query
+                    .iter()
+                    .any(|it: &Parameter| it.name == parameter.name)
+                {
+                    broken.push(Broken::Twice(parameter.name.clone()));
+                }
+                in_query.push(parameter);
+            }
             Err(problem) => broken.push(problem),
         }
     }

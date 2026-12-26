@@ -17,13 +17,15 @@ fn at(schemas: &Schemas, name: &str) -> SchemaRef {
 
 fn fields(types: &Value, name: &str) -> Vec<Field> {
     let schemas = schemas(types);
-    schemas.fields(&at(&schemas, name)).expect("fields")
+    schemas.fields(&at(&schemas, name)).expect("fields").all
 }
 
 fn field(types: &Value, name: &str, field: &str) -> Field {
     let mut fields = fields(types, name).into_iter();
     fields.find(|it| it.name == field).expect("the field")
 }
+
+const JSON: Kind = Kind::Json { has_secret: false };
 
 fn words(words: &[&str]) -> Kind {
     Kind::Words(words.iter().map(|word| (*word).to_owned()).collect())
@@ -87,8 +89,9 @@ fn types() -> Value {
 fn a_field_says_what_it_takes() {
     let types = types();
     let place = at(&schemas(&types), "Place");
+    let id = at(&schemas(&types), "PageId");
     for (name, kind) in [
-        ("id", Kind::Id),
+        ("id", Kind::Id(id.clone())),
         ("name", Kind::Text),
         ("age", Kind::Integer),
         ("weight", Kind::Number),
@@ -96,8 +99,8 @@ fn a_field_says_what_it_takes() {
         ("password", Kind::Secret),
         ("color", words(&["red", "blue"])),
         ("place", Kind::Fields(place)),
-        ("friends", Kind::List(Box::new(Kind::Id))),
-        ("notes", Kind::Json),
+        ("friends", Kind::List(Box::new(Kind::Id(id)))),
+        ("notes", Kind::Json { has_secret: false }),
     ] {
         let found = field(&types, "Pet", name);
         assert_eq!(found.kind, kind, "{name}");
@@ -173,7 +176,7 @@ fn a_field_of_several_variants_fits_all_of_them() {
     assert_eq!(size.need, Need::ValueOrNull);
     assert_eq!(size.asked, with("kind", &["a", "b", "c"]));
     // An id in one variant and a number in another: no flag can say which.
-    assert_eq!(field(&types, "Box", "id").kind, Kind::Json);
+    assert_eq!(field(&types, "Box", "id").kind, JSON);
 }
 
 #[test]
@@ -226,11 +229,12 @@ fn what_has_no_fields_is_given_as_a_whole() {
         assert_eq!(schemas.fields(&at(&schemas, name)), None, "{name}");
     }
     let kind = |name| schemas.kind(&at(&schemas, name));
-    assert_eq!(kind("Untagged"), Kind::Json);
-    assert_eq!(kind("Nested"), Kind::Json);
-    assert_eq!(kind("List"), Kind::List(Box::new(Kind::Id)));
-    assert_eq!(kind("Itself"), Kind::Json);
-    assert_eq!(kind("PageId"), Kind::Id);
+    let id = Kind::Id(at(&schemas, "PageId"));
+    assert_eq!(kind("Untagged"), JSON);
+    assert_eq!(kind("Nested"), JSON);
+    assert_eq!(kind("List"), Kind::List(Box::new(id.clone())));
+    assert_eq!(kind("Itself"), JSON);
+    assert_eq!(kind("PageId"), id);
 }
 
 /// `Block` has blocks in it, and `Body` has a block.
@@ -249,9 +253,9 @@ fn tree() -> Value {
 fn a_type_that_contains_itself_is_given_as_a_whole() {
     assert_eq!(
         field(&tree(), "Block", "children").kind,
-        Kind::List(Box::new(Kind::Json))
+        Kind::List(Box::new(JSON))
     );
-    assert_eq!(field(&tree(), "Body", "root").kind, Kind::Json);
+    assert_eq!(field(&tree(), "Body", "root").kind, JSON);
 }
 
 #[test]
@@ -345,7 +349,7 @@ fn moving_a_page_can_be_asked_for_and_accepted() {
     let Body::Json(body) = &catalog.find("move_page").unwrap().body else {
         panic!("a body");
     };
-    let fields = catalog.schemas().fields(body).unwrap();
+    let fields = catalog.schemas().fields(body).unwrap().all;
     let consent = fields.iter().find(|it| it.name == "access_change");
     assert_eq!(consent.unwrap().kind, words(&["ask", "accept"]));
     let written = catalog.schemas().written_out(body);
@@ -353,4 +357,102 @@ fn moving_a_page_can_be_asked_for_and_accepted() {
         written.schema["properties"]["access_change"]["enum"],
         json!(["ask", "accept"])
     );
+}
+
+#[test]
+fn a_union_says_which_field_is_its_tag() {
+    let schemas = schemas(&types());
+    let tag = |name| schemas.fields(&at(&schemas, name)).unwrap().tag;
+    assert_eq!(tag("Edit").unwrap(), "edit");
+    assert_eq!(tag("Pet"), None);
+}
+
+/// Two variants say `a`, so nobody could tell which of them is meant.
+#[test]
+fn a_tag_has_another_word_in_every_variant() {
+    let twice = json!({ "Pet": { "oneOf": [
+        object(&json!({ "kind": word("a"), "name": { "type": "string" } })),
+        object(&json!({ "kind": word("a"), "id": reference("PageId") })),
+    ] } });
+    let schemas = schemas(&twice);
+    assert_eq!(schemas.fields(&at(&schemas, "Pet")), None);
+}
+
+/// Nobody asks for these on a command line, where a secret would be seen.
+#[test]
+fn what_is_given_as_a_whole_says_that_it_has_a_secret() {
+    let either = |one: Value, other: Value| {
+        let variant =
+            |kind: &str, value: Value| object(&json!({ "kind": word(kind), "value": value }));
+        json!({ "oneOf": [variant("a", one), variant("b", other)] })
+    };
+    let text = json!({ "type": "string" });
+    let secret = json!({ "type": "string", "format": "secret" });
+    let types = json!({
+        "Password": secret,
+        "Holder": object(&json!({ "password": reference("Password") })),
+        "Untagged": { "oneOf": [reference("Holder"), reference("PageId")] },
+        "Map": { "type": "object", "additionalProperties": reference("Password") },
+        "Tree": object(&json!({
+            "password": reference("Password"),
+            "below": { "type": "array", "items": reference("Tree") },
+        })),
+        "Mixed": either(text.clone(), secret),
+        "MixedList": either(
+            json!({ "type": "array", "items": reference("Password") }),
+            reference("PageId"),
+        ),
+        "MixedObject": either(reference("Holder"), text),
+        "Plain": { "type": "object", "additionalProperties": reference("PageId") },
+    });
+    let hidden = Kind::Json { has_secret: true };
+    let all = schemas(&types);
+    for name in ["Untagged", "Map", "Tree"] {
+        assert_eq!(all.kind(&at(&all, name)), hidden, "{name}");
+    }
+    assert_eq!(all.kind(&at(&all, "Plain")), JSON);
+    for name in ["Mixed", "MixedList", "MixedObject"] {
+        assert_eq!(field(&types, name, "value").kind, hidden, "{name}");
+    }
+}
+
+#[test]
+fn a_type_that_hides_something_is_refused() {
+    let problems = |schema: Value| {
+        let types = json!({ "Pet": schema });
+        let (_, problems) = Schemas::read(document(&[], &types).components.as_ref());
+        problems.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let inner = object(&json!({ "password": { "type": "string", "format": "password" } }));
+    let inline = "Pet: has an object inside another";
+    for (schema, want) in [
+        (object(&json!({ "with": inner })), inline),
+        (json!({ "type": "array", "items": inner }), inline),
+        (
+            json!({ "oneOf": [object(&json!({ "with": inner }))] }),
+            inline,
+        ),
+        (
+            object(&json!({ "with": { "oneOf": [inner, { "type": "null" }] } })),
+            inline,
+        ),
+        (
+            object(&json!({ "id": { "type": "string", "format": "uuid" } })),
+            "Pet: has an id without a type",
+        ),
+        (
+            json!({ "type": "string", "format": "secrets" }),
+            "Pet: the format \"secrets\" is not in",
+        ),
+        (
+            object(&json!({ "it": { "type": "string", "format": "passwd" } })),
+            "Pet: the format \"passwd\" is not in",
+        ),
+    ] {
+        let found = problems(schema.clone());
+        assert_eq!(found.len(), 1, "{schema}: {found:?}");
+        assert!(found[0].starts_with(want), "wanted {want:?} in {found:?}");
+    }
+    assert_eq!(problems(json!({ "oneOf": [inner.clone()] })), [""; 0]);
+    assert_eq!(problems(json!({ "allOf": [inner] })), [""; 0]);
 }

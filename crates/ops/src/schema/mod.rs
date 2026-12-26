@@ -10,11 +10,27 @@ use std::fmt;
 use serde_json::Value;
 use utoipa::openapi::Components;
 
-pub use self::fields::{Asked, Field, Kind, Need};
+pub use self::fields::{Asked, Field, Fields, Kind, Need};
 pub use self::written::Written;
 use crate::problem::{Broken, Problem};
 
 const PREFIX: &str = "#/components/schemas/";
+
+/// The formats that a type may have. A misspelt `secret` would show what it should hide.
+const FORMATS: [&str; 12] = [
+    "date-time",
+    "email",
+    "emoji",
+    "int32",
+    "password",
+    "position",
+    "provider-key",
+    "return-path",
+    "secret",
+    "single-line",
+    "slug",
+    "uuid",
+];
 
 /// The name of a type that is in the document.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -58,6 +74,8 @@ impl Schemas {
         for (name, schema) in components.into_iter().flat_map(|all| &all.schemas) {
             match serde_json::to_value(schema) {
                 Ok(json) => {
+                    let faults = faults(&mut json.clone(), Depth::Top).into_iter();
+                    problems.extend(faults.map(|broken| Problem::new(name, broken)));
                     schemas.by_name.insert(name.clone(), Definition::new(json));
                 }
                 Err(error) => problems.push(Problem::new(name, Broken::Json(error.to_string()))),
@@ -129,8 +147,9 @@ impl Definition {
     fn new(mut json: Value) -> Self {
         let mut contains = Vec::new();
         let has_secret = look_into(&mut json, &mut contains);
+        let is_composed = children(&mut json).next().is_some();
         Self {
-            is_composed: !children(&mut json).is_empty(),
+            is_composed,
             contains,
             has_secret,
             json,
@@ -144,10 +163,46 @@ fn look_into(schema: &mut Value, references: &mut Vec<String>) -> bool {
         references.push(reference(schema).unwrap_or(location).to_owned());
     }
     let mut has_secret = matches!(schema["format"].as_str(), Some("secret" | "password"));
-    for child in children(schema) {
+    for (_, child) in children(schema) {
         has_secret |= look_into(child, references);
     }
     has_secret
+}
+
+/// Where a schema is in the definition of a type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    /// The definition itself.
+    Top,
+    /// One of its variants or parts.
+    Variant,
+    /// In a field or a list.
+    Inside,
+}
+
+/// What programs could not make sense of. An object inside another has no name to ask for its fields by,
+/// and neither the command line nor its tests would see a secret in it.
+fn faults(schema: &mut Value, depth: Depth) -> Vec<Broken> {
+    let mut found = Vec::new();
+    if depth == Depth::Inside && schema["properties"].is_object() {
+        found.push(Broken::InlineObject);
+    }
+    if let Some(format) = schema["format"].as_str() {
+        if !FORMATS.contains(&format) {
+            found.push(Broken::Format(format.to_owned()));
+        }
+        if format == "uuid" && depth != Depth::Top {
+            found.push(Broken::InlineId);
+        }
+    }
+    for (holds, child) in children(schema) {
+        let depth = match (holds, depth) {
+            (Holds::Variant, Depth::Top | Depth::Variant) => Depth::Variant,
+            (Holds::Variant, Depth::Inside) | (Holds::Value, _) => Depth::Inside,
+        };
+        found.extend(faults(child, depth));
+    }
+    found
 }
 
 /// The name in a `$ref` to one of the document's types.
@@ -155,30 +210,37 @@ fn reference(schema: &Value) -> Option<&str> {
     schema["$ref"].as_str()?.strip_prefix(PREFIX)
 }
 
+/// How a schema is in another one.
+#[derive(Clone, Copy)]
+enum Holds {
+    /// It describes the same value, or a part of it.
+    Variant,
+    /// It describes something in the value.
+    Value,
+}
+
 /// The schemas directly in this one. Everything else in it is about the values, and is never a schema
 /// even if it looks like one: a property may be called `items`.
-fn children(schema: &mut Value) -> Vec<&mut Value> {
-    let mut found = Vec::new();
-    for (keyword, value) in schema.as_object_mut().into_iter().flatten() {
-        match keyword.as_str() {
-            "properties" | "patternProperties" => {
-                found.extend(
-                    value
-                        .as_object_mut()
-                        .into_iter()
-                        .flat_map(|all| all.values_mut()),
-                );
+fn children(schema: &mut Value) -> impl Iterator<Item = (Holds, &mut Value)> {
+    let keywords = schema.as_object_mut().into_iter().flatten();
+    keywords.flat_map(|(keyword, value)| {
+        let found: Vec<(Holds, &mut Value)> = match (keyword.as_str(), value) {
+            ("properties" | "patternProperties", Value::Object(all)) => {
+                all.values_mut().map(|it| (Holds::Value, it)).collect()
             }
-            "oneOf" | "anyOf" | "allOf" | "prefixItems" => {
-                found.extend(value.as_array_mut().into_iter().flatten());
+            ("oneOf" | "anyOf" | "allOf", Value::Array(all)) => {
+                all.iter_mut().map(|it| (Holds::Variant, it)).collect()
             }
-            "items" | "additionalProperties" | "propertyNames" | "contentSchema" => {
-                found.push(value);
+            ("prefixItems", Value::Array(all)) => {
+                all.iter_mut().map(|it| (Holds::Value, it)).collect()
             }
-            _ => {}
-        }
-    }
-    found
+            ("items" | "additionalProperties" | "propertyNames" | "contentSchema", value) => {
+                vec![(Holds::Value, value)]
+            }
+            _ => Vec::new(),
+        };
+        found
+    })
 }
 
 /// What is said where a type is used, and then what is said about the type.

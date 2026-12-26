@@ -4,9 +4,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::{SchemaRef, Schemas, both};
+use super::{SchemaRef, Schemas, both, look_into};
 
-/// One field of an object, or of a union, whose variants are put together.
+/// The fields of an object, or of a union, whose variants are put together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fields {
+    /// By name.
+    pub all: Vec<Field>,
+    /// For a union: the field whose word says which variant it is.
+    pub tag: Option<String>,
+}
+
+/// One field of an object or of a union.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
     pub name: String,
@@ -51,8 +60,8 @@ pub enum Need {
 pub enum Kind {
     /// One of these.
     Words(Vec<String>),
-    /// A UUID.
-    Id,
+    /// A UUID, of what this type is the id of.
+    Id(SchemaRef),
     /// Text that must not be shown: a password or a token.
     Secret,
     Text,
@@ -63,7 +72,10 @@ pub enum Kind {
     Fields(SchemaRef),
     List(Box<Kind>),
     /// Whatever cannot be said in fields: a map, a type that contains itself, a union without a tag.
-    Json,
+    Json {
+        /// Whether a value in it, at any depth, must not be shown.
+        has_secret: bool,
+    },
 }
 
 impl Kind {
@@ -79,7 +91,13 @@ impl Kind {
     }
 }
 
-type Fields = BTreeMap<String, Field>;
+type ByName = BTreeMap<String, Field>;
+
+/// [`Fields`] while they are put together.
+struct Collected {
+    fields: ByName,
+    tag: Option<String>,
+}
 
 /// One use of a type.
 struct Use {
@@ -92,10 +110,13 @@ impl Schemas {
     /// The fields of an object or of a tagged union, by name. `None` for anything else, which can only
     /// be given as a whole.
     #[must_use]
-    pub fn fields(&self, schema: &SchemaRef) -> Option<Vec<Field>> {
+    pub fn fields(&self, schema: &SchemaRef) -> Option<Fields> {
         let definition = self.by_name.get(schema.name())?;
-        let fields = self.collected(&definition.json, &mut vec![schema.name()])?;
-        Some(fields.into_values().collect())
+        let found = self.collected(&definition.json, &mut vec![schema.name()])?;
+        Some(Fields {
+            all: found.fields.into_values().collect(),
+            tag: found.tag,
+        })
     }
 
     /// What a single value of this type looks like.
@@ -105,7 +126,7 @@ impl Schemas {
     }
 
     /// `open` are the types whose fields are being collected.
-    fn collected<'a>(&'a self, schema: &Value, open: &mut Vec<&'a str>) -> Option<Fields> {
+    fn collected<'a>(&'a self, schema: &Value, open: &mut Vec<&'a str>) -> Option<Collected> {
         if let Some((name, target)) = self.target(schema) {
             if open.contains(&name) {
                 return None;
@@ -117,17 +138,19 @@ impl Schemas {
         }
         if let Some(variants) = schema["oneOf"].as_array() {
             let variants = variants.iter().map(|variant| self.collected(variant, open));
-            return union(&variants.collect::<Option<Vec<_>>>()?);
+            return self.union(&variants.collect::<Option<Vec<_>>>()?);
         }
         if let Some(parts) = schema["allOf"].as_array() {
             let parts = parts.iter().map(|part| self.collected(part, open));
-            return Some(
-                parts
-                    .collect::<Option<Vec<_>>>()?
-                    .into_iter()
-                    .flatten()
-                    .collect(),
-            );
+            let mut whole = Collected {
+                fields: ByName::new(),
+                tag: None,
+            };
+            for part in parts.collect::<Option<Vec<_>>>()? {
+                whole.fields.extend(part.fields);
+                whole.tag = whole.tag.or(part.tag);
+            }
+            return Some(whole);
         }
         let required: Vec<&str> = (schema["required"].as_array().into_iter().flatten())
             .filter_map(Value::as_str)
@@ -137,7 +160,10 @@ impl Schemas {
             let field = self.field(name, schema, required.contains(&name.as_str()));
             (name.clone(), field)
         };
-        Some(properties.map(field).collect())
+        Some(Collected {
+            fields: properties.map(field).collect(),
+            tag: None,
+        })
     }
 
     fn field(&self, name: &str, schema: &Value, is_required: bool) -> Field {
@@ -183,16 +209,46 @@ impl Schemas {
     }
 
     fn kind_of(&self, name: &str) -> Kind {
-        let Some(definition) = self
-            .by_name
-            .get(name)
-            .filter(|_| !self.endless.contains(name))
-        else {
-            return Kind::Json;
+        let schema = SchemaRef(name.to_owned());
+        let Some(definition) = self.by_name.get(name) else {
+            return Kind::Json { has_secret: false };
         };
+        if self.endless.contains(name) {
+            let has_secret = self.secret_in(&schema).is_some();
+            return Kind::Json { has_secret };
+        }
+        if definition.json["format"] == "uuid" {
+            return Kind::Id(schema);
+        }
         match self.collected(&definition.json, &mut vec![]) {
-            Some(_) => Kind::Fields(SchemaRef(name.to_owned())),
+            Some(_) => Kind::Fields(schema),
             None => self.used(&definition.json).kind,
+        }
+    }
+
+    /// Something that can only be given as a whole.
+    fn whole(&self, schema: &Value) -> Kind {
+        let mut references = Vec::new();
+        let has_secret = look_into(&mut schema.clone(), &mut references);
+        let in_types =
+            (references.into_iter()).any(|name| self.secret_in(&SchemaRef(name)).is_some());
+        Kind::Json {
+            has_secret: has_secret || in_types,
+        }
+    }
+
+    fn has_secret(&self, kind: &Kind) -> bool {
+        match kind {
+            Kind::Secret => true,
+            Kind::Json { has_secret } => *has_secret,
+            Kind::Fields(schema) => self.secret_in(schema).is_some(),
+            Kind::List(items) => self.has_secret(items),
+            Kind::Words(_)
+            | Kind::Id(_)
+            | Kind::Text
+            | Kind::Integer
+            | Kind::Number
+            | Kind::Boolean => false,
         }
     }
 
@@ -200,11 +256,13 @@ impl Schemas {
     fn plain(&self, schema: &Value) -> Kind {
         if let Some(words) = schema["enum"].as_array() {
             let words = words.iter().map(|word| word.as_str().map(str::to_owned));
-            return words.collect::<Option<_>>().map_or(Kind::Json, Kind::Words);
+            let words = words.collect::<Option<_>>().map(Kind::Words);
+            return words.unwrap_or_else(|| self.whole(schema));
         }
         if let Some(variants) = schema["oneOf"].as_array() {
             let kinds = variants.iter().map(|variant| self.used(variant).kind);
-            return kinds.reduce(joined).unwrap_or(Kind::Json);
+            let kind = kinds.reduce(|one, other| self.joined(one, other));
+            return kind.unwrap_or_else(|| self.whole(schema));
         }
         let types = &schema["type"];
         let types = types
@@ -220,7 +278,73 @@ impl Schemas {
             ["array"] if schema["items"].is_object() && schema["prefixItems"].is_null() => {
                 Kind::List(Box::new(self.used(&schema["items"]).kind))
             }
-            _ => Kind::Json,
+            _ => self.whole(schema),
+        }
+    }
+
+    /// The variants of a union as one object. `None` if no field tells them apart, or if one of them is a
+    /// union again.
+    fn union(&self, variants: &[Collected]) -> Option<Collected> {
+        if variants.iter().any(|variant| variant.tag.is_some()) {
+            return None;
+        }
+        let variants: Vec<&ByName> = variants.iter().map(|variant| &variant.fields).collect();
+        let tag = tag(&variants)?;
+        let word = |variant: &ByName| variant.get(&tag)?.kind.only_word().cloned();
+        let names: BTreeSet<&String> = variants.iter().flat_map(|variant| variant.keys()).collect();
+        let field = |name: &&String| {
+            let with: Vec<_> = (variants.iter())
+                .filter(|it| it.contains_key(*name))
+                .collect();
+            let found = with
+                .iter()
+                .filter_map(|variant| variant.get(*name).cloned());
+            let mut field = found.reduce(|one, other| self.merged(one, other))?;
+            if with.len() < variants.len() {
+                field.asked = Asked::With {
+                    tag: tag.clone(),
+                    words: with.iter().filter_map(|variant| word(variant)).collect(),
+                };
+            }
+            Some((field.name.clone(), field))
+        };
+        let fields = names.iter().filter_map(field).collect();
+        Some(Collected {
+            fields,
+            tag: Some(tag),
+        })
+    }
+
+    fn merged(&self, one: Field, other: Field) -> Field {
+        Field {
+            need: one.need.max(other.need),
+            kind: self.joined(one.kind, other.kind),
+            help: if one.help == other.help || other.help.is_empty() {
+                one.help
+            } else if one.help.is_empty() {
+                other.help
+            } else {
+                format!("{}\n{}", one.help, other.help)
+            },
+            ..one
+        }
+    }
+
+    /// Words are put together. Anything else has to be the same in both.
+    fn joined(&self, one: Kind, other: Kind) -> Kind {
+        match (one, other) {
+            (Kind::Words(mut words), Kind::Words(more)) => {
+                for word in more {
+                    if !words.contains(&word) {
+                        words.push(word);
+                    }
+                }
+                Kind::Words(words)
+            }
+            (one, other) if one == other => one,
+            (one, other) => Kind::Json {
+                has_secret: self.has_secret(&one) || self.has_secret(&other),
+            },
         }
     }
 }
@@ -238,77 +362,16 @@ fn is_nullable(schema: &Value) -> bool {
 
 fn text(format: Option<&str>) -> Kind {
     match format {
-        Some("uuid") => Kind::Id,
         Some("secret" | "password") => Kind::Secret,
         Some(_) | None => Kind::Text,
     }
 }
 
-/// The variants of a union as one object. `None` if no field tells them apart, or if one of them is a
-/// union again.
-fn union(variants: &[Fields]) -> Option<Fields> {
-    let mut all = variants.iter().flat_map(BTreeMap::values);
-    if all.any(|field| field.asked != Asked::Always) {
-        return None;
-    }
-    let tag = tag(variants)?;
-    let word = |variant: &Fields| variant.get(&tag)?.kind.only_word().cloned();
-    let names: BTreeSet<&String> = variants.iter().flat_map(BTreeMap::keys).collect();
-    let field = |name: &&String| {
-        let with: Vec<_> = (variants.iter())
-            .filter(|it| it.contains_key(*name))
-            .collect();
-        let found = with
-            .iter()
-            .filter_map(|variant| variant.get(*name).cloned());
-        let mut field = found.reduce(merged)?;
-        if with.len() < variants.len() {
-            field.asked = Asked::With {
-                tag: tag.clone(),
-                words: with.iter().filter_map(|variant| word(variant)).collect(),
-            };
-        }
-        Some((field.name.clone(), field))
-    };
-    Some(names.iter().filter_map(field).collect())
-}
-
 /// The field that every variant has with one word of its own.
-fn tag(variants: &[Fields]) -> Option<String> {
+fn tag(variants: &[&ByName]) -> Option<String> {
     let is_tag = |name: &&String| {
         let words = (variants.iter()).filter_map(|variant| variant.get(*name)?.kind.only_word());
         words.collect::<BTreeSet<_>>().len() == variants.len()
     };
     variants.first()?.keys().find(is_tag).cloned()
-}
-
-fn merged(one: Field, other: Field) -> Field {
-    Field {
-        need: one.need.max(other.need),
-        kind: joined(one.kind, other.kind),
-        help: if one.help == other.help || other.help.is_empty() {
-            one.help
-        } else if one.help.is_empty() {
-            other.help
-        } else {
-            format!("{}\n{}", one.help, other.help)
-        },
-        ..one
-    }
-}
-
-/// Words are put together. Anything else has to be the same in both.
-fn joined(one: Kind, other: Kind) -> Kind {
-    match (one, other) {
-        (Kind::Words(mut words), Kind::Words(more)) => {
-            for word in more {
-                if !words.contains(&word) {
-                    words.push(word);
-                }
-            }
-            Kind::Words(words)
-        }
-        (one, other) if one == other => one,
-        _ => Kind::Json,
-    }
 }

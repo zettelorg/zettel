@@ -69,7 +69,7 @@ words! {
 
 words! {
     /// `x-level`: what the caller must be able to do with the page or space.
-    pub(crate) Level {
+    pub Level {
         View = "view",
         Comment = "comment",
         Edit = "edit",

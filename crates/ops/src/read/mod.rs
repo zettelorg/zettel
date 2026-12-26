@@ -100,6 +100,9 @@ impl Route<'_> {
         let effect = self.effect();
         // It is not for us to know what it takes: a form, for example.
         if self.extension("x-audience") == Some(&"provider".into()) {
+            if format!("{} {}", self.method, self.path) != rules::PROVIDERS_ROUTE {
+                self.broken.push(Broken::Provider);
+            }
             return None;
         }
 
@@ -113,7 +116,8 @@ impl Route<'_> {
         let is_core = self.flag("x-mcp", &"core".into());
 
         let answer = self.kept(content::answer(self.operation, self.schemas));
-        let parameters = if answer == Some(Answer::Redirect) {
+        let is_redirect = matches!(answer, Some((_, Answer::Redirect)));
+        let parameters = if is_redirect {
             Vec::new()
         } else {
             let documented = [&self.item.parameters, &self.operation.parameters];
@@ -124,7 +128,8 @@ impl Route<'_> {
 
         let (token, effect, group) = (token?, effect?, group?);
         let body = body?;
-        let answer = content::in_parts(answer?, &parameters, self.schemas);
+        let (status, answer) = answer?;
+        let answer = self.kept(content::in_parts(answer, &parameters, self.schemas))?;
         let id = OperationId::new(id);
         let operation = Operation {
             verb: command(&id, &group),
@@ -136,14 +141,16 @@ impl Route<'_> {
             details: self.operation.description.clone().unwrap_or_default(),
             audience: audience?,
             token,
+            level,
             effect,
             in_space,
             tool: Exposure::of(token, effect, (&body, &answer), is_core),
             parameters,
             body,
+            status,
             answer,
         };
-        let broken = rules::alone(&operation, level, is_core, self.schemas);
+        let broken = rules::alone(&operation, is_core, self.schemas);
         self.broken.extend(broken);
         Some(operation)
     }
@@ -188,7 +195,12 @@ impl Route<'_> {
                 self.broken.extend(is_said.then_some(Broken::EffectOfGet));
                 Some(Effect::Read)
             }
-            (_, true) => said,
+            (method, true) => {
+                if method != "POST" && said == Some(Effect::Read) {
+                    self.broken.push(Broken::ReadsByPost);
+                }
+                said
+            }
             (_, false) => {
                 self.broken.push(Broken::NoEffect);
                 None

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::effect::{Audience, Effect, Exposure, TokenNeed, words};
+use crate::effect::{Audience, Effect, Exposure, Level, TokenNeed, words};
 use crate::names::{Group, OperationId};
 use crate::schema::SchemaRef;
 
@@ -22,6 +22,8 @@ pub struct Operation {
     pub details: String,
     pub audience: Audience,
     pub token: TokenNeed,
+    /// What the caller must be able to do with the page or space, if it is about one.
+    pub level: Option<Level>,
     pub effect: Effect,
     /// Whether a token for one space may call it.
     pub in_space: bool,
@@ -30,6 +32,8 @@ pub struct Operation {
     /// server sends a browser there, with whatever that server chose.
     pub parameters: Vec<Parameter>,
     pub body: Body,
+    /// Of the successful answer: 201, for example.
+    pub status: u16,
     pub answer: Answer,
 }
 

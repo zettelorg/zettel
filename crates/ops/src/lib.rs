@@ -16,10 +16,10 @@ mod schema;
 mod testing;
 
 pub use catalog::Catalog;
-pub use effect::{Audience, Effect, Exposure, Reason, TokenNeed};
+pub use effect::{Audience, Effect, Exposure, Level, Reason, TokenNeed};
 pub use names::{Group, OperationId};
 pub use operation::{
     Answer, Body, Extent, Method, Named, Operation, Parameter, PathTemplate, Place, Shape,
 };
 pub use problem::{Broken, Problem, Problems};
-pub use schema::{Asked, Field, Kind, Need, SchemaRef, Schemas, Written};
+pub use schema::{Asked, Field, Fields, Kind, Need, SchemaRef, Schemas, Written};

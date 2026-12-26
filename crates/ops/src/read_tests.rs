@@ -22,7 +22,8 @@ fn a_route_is_described_completely() {
     assert_eq!(found.details, "`conflict`: the page is in the trash.");
     assert_eq!(found.audience, Audience::Member);
     assert_eq!(found.token, TokenNeed::Write);
-    assert_eq!(found.effect, Effect::Change);
+    assert_eq!((found.effect, found.level), (Effect::Change, None));
+    assert_eq!(found.status, 200);
     assert!(!found.in_space);
     assert_eq!(found.tool, Exposure::Listed);
     assert!(matches!(&found.body, Body::Json(schema) if schema.name() == "PageEdit"));
@@ -126,6 +127,9 @@ fn bytes_can_be_had_in_ranges() {
         json!({ "200": bytes, "206": page }),
         json!({ "200": bytes, "206": { "description": "" } }),
         json!({ "204": { "description": "" }, "206": bytes }),
+        json!({ "200": bytes, "206": { "description": "", "content": {
+            "application/octet-stream": {}, "multipart/byteranges": {},
+        } } }),
     ] {
         let found = complaints(&json!({ "responses": responses }), &json!({}));
         let [message] = found.as_slice() else {
@@ -202,7 +206,7 @@ fn parameters_follow_the_path_and_then_the_query() {
     assert!(matches!(&found.parameters[2].value, Named::List(schema) if schema.name() == "PageId"));
 }
 
-fn part_of(fields: &Value, name: &str) -> Shape {
+fn part_of(fields: &Value, name: &str) -> Result<Shape, String> {
     let types = json!({ "Part": { "type": "object", "properties": fields } });
     let operation = with(
         good(),
@@ -212,11 +216,11 @@ fn part_of(fields: &Value, name: &str) -> Shape {
             "responses": answers(&reference("Part")),
         }),
     );
-    let catalog = read("get /api/pages", operation, &types).unwrap();
+    let catalog = read("get /api/pages", operation, &types).map_err(|it| it.to_string())?;
     let Answer::Json(shape) = &catalog.operations()[0].answer else {
         panic!("{catalog:?}");
     };
-    shape.clone()
+    Ok(shape.clone())
 }
 
 #[test]
@@ -224,7 +228,7 @@ fn a_list_with_a_next_and_a_way_to_send_it_is_a_part() {
     let list = json!({ "type": "array", "items": reference("Page") });
     let next = json!({ "oneOf": [{ "type": "null" }, reference("PageId")] });
     for name in ["before", "after"] {
-        let found = part_of(&json!({ "pages": list, "next": next }), name);
+        let found = part_of(&json!({ "pages": list, "next": next }), name).unwrap();
         let Shape::Part {
             whole,
             items,
@@ -240,36 +244,72 @@ fn a_list_with_a_next_and_a_way_to_send_it_is_a_part() {
             ("pages", "next", name)
         );
     }
+    let whole = part_of(&json!({ "pages": list }), "after").unwrap();
+    assert!(matches!(whole, Shape::One(_)), "{whole:?}");
+}
+
+/// Otherwise a program would take the first part for everything.
+#[test]
+fn a_next_that_nobody_can_follow_is_refused() {
+    let list = json!({ "type": "array", "items": reference("Page") });
+    let next = json!({ "oneOf": [{ "type": "null" }, reference("PageId")] });
+    let number = json!({ "type": ["integer", "null"] });
     for (fields, name) in [
-        (json!({ "pages": list, "next": next }), "from"),
-        (json!({ "pages": list }), "after"),
+        (json!({ "pages": list, "next": next }), "cursor"),
+        (json!({ "pages": list, "next": number }), "after"),
         (json!({ "next": next }), "after"),
         (
             json!({ "pages": list, "more": list, "next": next }),
             "after",
         ),
     ] {
-        assert!(
-            matches!(part_of(&fields, name), Shape::One(_)),
-            "{fields} {name}"
-        );
+        let refused = part_of(&fields, name).unwrap_err();
+        assert!(refused.contains("its answer has a `next`"), "{refused}");
     }
 }
 
-/// What it takes is not looked at: a form has no type of ours.
+/// What several methods of a path have in common may be written on the path.
 #[test]
-fn a_route_for_a_provider_is_left_out() {
+fn parameters_of_the_path_belong_to_each_route() {
+    let without = with(good(), &json!({ "parameters": null }));
+    let document = json!({
+        "openapi": "3.1.0", "info": { "title": "t", "version": "1" },
+        "components": { "schemas": {
+            "Page": { "type": "object", "properties": {} },
+            "PageEdit": { "type": "object", "properties": {} },
+            "PageId": { "type": "string", "format": "uuid" },
+        } },
+        "paths": { "/api/pages/{page_id}": {
+            "parameters": [parameter("path", "page_id", true, &reference("PageId"))],
+            "put": without,
+        } },
+    });
+    let catalog = Catalog::read(&serde_json::from_value(document).unwrap()).unwrap();
+    let names = catalog.operations()[0]
+        .parameters
+        .iter()
+        .map(|it| it.name.as_str());
+    assert_eq!(names.collect::<Vec<_>>(), ["page_id"]);
+}
+
+/// What it takes is not looked at: a form has no type of ours. No other route gets away with that.
+#[test]
+fn the_route_for_a_provider_is_left_out() {
     let form = json!({ "application/x-www-form-urlencoded": { "schema": { "type": "object" } } });
-    let form = json!({ "requestBody": { "content": form, "required": true } });
-    let of = |audience: &str| {
-        let operation = with(
-            with(good(), &form),
-            &json!({ "x-audience": audience, "x-token": null }),
-        );
-        read(ROUTE, operation, &json!({}))
-    };
-    assert_eq!(of("provider").unwrap().operations(), []);
-    of("public").unwrap_err();
+    let providers = json!({
+        "requestBody": { "content": form, "required": true }, "x-audience": "provider",
+        "x-token": null, "parameters": null,
+    });
+    let providers = with(good(), &providers);
+    let route = "post /api/auth/sso/{provider}/logout";
+    let left = read(route, providers.clone(), &json!({})).unwrap();
+    assert_eq!(left.operations(), []);
+
+    let refused = read(ROUTE, providers, &json!({})).unwrap_err().to_string();
+    assert!(
+        refused.contains("is for the server of a sign-in provider"),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -280,7 +320,6 @@ fn how_a_route_is_a_tool_follows_from_it() {
     let off = Exposure::Off;
     for (changes, want) in [
         (json!({ "x-mcp": "core" }), Exposure::Core),
-        (json!({ "x-effect": "read" }), Exposure::Listed),
         (json!({ "x-effect": "add" }), Exposure::Listed),
         (json!({ "x-effect": "share" }), Exposure::ByName),
         (json!({ "x-effect": "destroy" }), Exposure::ByName),
@@ -340,6 +379,17 @@ fn whatever_cannot_be_described_is_refused() {
             json!({ "200": ok, "204": { "description": "" } }),
             "both 200 and 204",
         ),
+        (
+            "responses",
+            json!({ "200": ok, "303": { "description": "" } }),
+            "both 200 and 303",
+        ),
+        (
+            "responses",
+            json!({ "101": { "description": "" }, "200": ok }),
+            "both 101 and 200",
+        ),
+        ("responses", json!({ "2XX": ok }), "documents no success"),
         (
             "responses",
             json!({ "200": { "description": "" } }),
@@ -422,6 +472,16 @@ fn whatever_cannot_be_described_is_refused() {
             "parameters",
             json!([id, parameter("query", "ids", true, &ids)]),
             "ids: a list goes in the query, with commas",
+        ),
+        ("parameters", json!([id, id]), "page_id is there twice"),
+        (
+            "parameters",
+            json!([
+                id,
+                parameter("query", "after", true, &reference("PageId")),
+                parameter("query", "after", true, &reference("PageId")),
+            ]),
+            "after is there twice",
         ),
         ("tags", json!(null), "needs exactly one tag"),
         ("tags", json!(["pages", "spaces"]), "needs exactly one tag"),

@@ -53,6 +53,10 @@ fn every_rule_is_enforced() {
             after
         ])
     };
+    let level = |schema: Value| {
+        let page = parameter("path", "page_id", true, &reference("PageId"));
+        json!([page, parameter("query", "level", true, &schema)])
+    };
     let cases = [
         (json!({ "operationId": null }), "its name is not"),
         (json!({ "operationId": "page" }), "its name is not"),
@@ -107,6 +111,39 @@ fn every_rule_is_enforced() {
         (json!({ "x-mcp": "main" }), "`x-mcp` cannot be \"main\""),
         (json!({ "x-efect": "change" }), "`x-efect` means nothing"),
         (json!({ "x-level": "full" }), "`x-level: full` on a change"),
+        (
+            json!({ "x-level": "full", "x-token": "read" }),
+            "`x-level: full` on a change",
+        ),
+        (
+            json!({ "x-token": "read" }),
+            "changes something, so `x-token`",
+        ),
+        (json!({ "x-effect": "read" }), "only a POST may have"),
+        (
+            json!({ "operationId": "delete_page" }),
+            "so its `x-effect` is `destroy`",
+        ),
+        (
+            json!({ "x-effect": "share", "x-in-space": true }),
+            "`x-in-space` is for a route",
+        ),
+        (
+            json!({ "x-effect": "destroy", "x-in-space": true }),
+            "`x-in-space` is for a route",
+        ),
+        (
+            json!({ "x-token": "none", "x-in-space": true }),
+            "`x-in-space` is for a route",
+        ),
+        (
+            json!({ "parameters": level(json!(reference("AccessLevel"))) }),
+            "the type AccessLevel, so",
+        ),
+        (
+            json!({ "x-effect": "share", "responses": answers(&reference("Created")) }),
+            "has the secret Link",
+        ),
         (
             json!({ "x-token": "none", "x-mcp": "core" }),
             "`x-mcp: core` is for",
@@ -176,8 +213,8 @@ fn what_the_rules_allow() {
         json!({ "x-token": "full", "x-level": "full" }),
         json!({ "x-token": "admin", "x-level": "full" }),
         json!({ "x-token": "none", "x-level": "full" }),
-        json!({ "x-token": "read", "x-level": "full", "x-effect": "read" }),
-        json!({ "x-token": "read", "x-audience": "token" }),
+        json!({ "x-token": "write", "x-audience": "token" }),
+        json!({ "operationId": "delete_page", "x-effect": "destroy" }),
         json!({ "x-in-space": true, "x-mcp": "core" }),
         json!({ "summary": format!("{}.", "a".repeat(199)) }),
     ] {
@@ -202,6 +239,26 @@ fn a_get_reads_and_does_not_say_so() {
     let found = get(json!("read"));
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("is a GET"), "{found:?}");
+}
+
+/// It may ask for what is only for those with full access, for the people with a role, and as a POST.
+#[test]
+fn what_only_reads_needs_only_a_token_that_reads() {
+    let page = parameter("path", "page_id", true, &reference("PageId"));
+    let level = parameter("query", "level", true, &reference("AccessLevel"));
+    let changes = json!({
+        "x-effect": null, "requestBody": null, "x-token": "read", "x-level": "full",
+        "parameters": [page, level],
+    });
+    let get = with(good(), &changes);
+    let post = with(good(), &json!({ "x-effect": "read", "x-token": "read" }));
+    for (route, operation) in [
+        ("get /api/pages/{page_id}", get),
+        ("post /api/pages/{page_id}", post),
+    ] {
+        let read = Catalog::read(&document(&[(route, operation)], &types()));
+        assert!(read.is_ok(), "{read:?}");
+    }
 }
 
 #[test]
