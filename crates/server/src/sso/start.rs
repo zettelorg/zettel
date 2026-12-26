@@ -15,7 +15,6 @@ use crate::auth::{MaybeSession, SetCookie};
 use crate::error::PublicRefusals;
 use crate::http::{Body, Client, PathParams};
 use crate::identity::check_password;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// How old the login at the provider may be where a new one is needed.
@@ -86,7 +85,12 @@ pub(crate) async fn start(
             let purpose = NewPurpose::PasswordLink(user, &password);
             start.leave(FreshLogin(FRESH), purpose).await
         }
-        StartSso::Invite { token: _token } => Err(not_built()),
+        StartSso::Invite { token } => {
+            let token = SecretHash::of(&token);
+            // So that nobody goes to the provider with a link that does not work.
+            state.db().preview_invite(&token, None).await?;
+            start.leave(AnyLogin, NewPurpose::Invite(&token)).await
+        }
     }
 }
 

@@ -332,7 +332,7 @@ async fn start_session_of(
                 logged_in_at: Some(auth_time.into()),
                 ..session
             };
-            begin_session(tx, person, user, rules, session).await
+            begin_session(tx.conn(), person, user, rules, session).await
         }
     }
 }

@@ -2,6 +2,7 @@
 
 mod attempts;
 mod connection;
+mod invites;
 mod links;
 mod logout;
 mod races;

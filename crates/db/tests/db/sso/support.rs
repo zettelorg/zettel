@@ -101,7 +101,7 @@ pub(super) async fn by_secret(
 
 pub(super) fn why(outcome: SsoOutcome) -> Option<SsoFailure> {
     match outcome {
-        SsoOutcome::Done(_) => None,
+        SsoOutcome::Done(_) | SsoOutcome::Joined(..) => None,
         SsoOutcome::Refused(why) => Some(why),
     }
 }
@@ -153,7 +153,9 @@ impl Server {
         let attempt = self.db.take_sso_attempt(&state(1), ISSUER).await?;
         match attempt.context("no attempt")?.purpose {
             SsoPurpose::Link(connecting) | SsoPurpose::PasswordLink(connecting) => Ok(connecting),
-            other @ (SsoPurpose::SignIn(_) | SsoPurpose::Again(_)) => bail!("{other:?}"),
+            other @ (SsoPurpose::SignIn(_) | SsoPurpose::Again(_) | SsoPurpose::Invite(_)) => {
+                bail!("{other:?}")
+            }
         }
     }
 
@@ -189,7 +191,7 @@ impl Server {
 
 pub(super) fn user(outcome: SsoOutcome) -> Result<UserId> {
     match outcome {
-        SsoOutcome::Done(user) => Ok(user),
+        SsoOutcome::Done(user) | SsoOutcome::Joined(user, _) => Ok(user),
         SsoOutcome::Refused(why) => bail!("refused: {why:?}"),
     }
 }

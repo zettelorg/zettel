@@ -54,8 +54,8 @@ impl<'a> ProviderLogout<'a> {
 }
 
 impl Db {
-    /// Ends the sessions that `ended` names, and says how many. Also forgets what somebody who logged
-    /// in there was about to connect, because saying yes would begin such a session.
+    /// Ends the sessions that `ended` names. Also forgets what somebody who logged in there was about to
+    /// connect, because saying yes would begin such a session. Says how many there were of both.
     ///
     /// Only sessions that began before `issued_at`, give or take a minute: a token may arrive late, and
     /// authentik keeps the name of a session after its end.
@@ -68,7 +68,7 @@ impl Db {
         issuer: &str,
         ended: ProviderLogout<'_>,
         issued_at: SystemTime,
-    ) -> Result<usize, DbError> {
+    ) -> Result<u64, DbError> {
         retry(|| self.end_provider_sessions_once(issuer, ended, issued_at)).await
     }
 
@@ -77,7 +77,7 @@ impl Db {
         issuer: &str,
         ended: ProviderLogout<'_>,
         issued_at: SystemTime,
-    ) -> Result<usize, DbError> {
+    ) -> Result<u64, DbError> {
         let before = OffsetDateTime::from(issued_at) + CLOCK_SKEW;
         let mut tx = self.write().await?;
         lock_accounts(tx.conn(), issuer, ended).await?;
@@ -93,7 +93,7 @@ impl Db {
         .bind(before)
         .fetch_all(tx.conn())
         .await?;
-        sqlx::query(
+        let questions = sqlx::query(
             "DELETE FROM sso_pending_links
               WHERE issuer = $1 AND auth_time < $4
                 AND (sid = $2 OR (subject = $3 AND (sid IS NULL OR $2 IS NULL)))",
@@ -103,8 +103,9 @@ impl Db {
         .bind(ended.subject())
         .bind(before)
         .execute(tx.conn())
-        .await?;
-        let count = sessions.len();
+        .await?
+        .rows_affected();
+        let count = questions.saturating_add(u64::try_from(sessions.len()).unwrap_or(u64::MAX));
         for id in sessions {
             tx.signal(AccountSignal::SessionEnded(SessionId(id)));
         }
