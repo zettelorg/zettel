@@ -27,7 +27,8 @@ function ResetForm({ attach, submit, problem, pending, waiting }: Reset) {
       lead={
         <p>
           Changing it signs you out everywhere, deletes your API tokens and cancels the invites you
-          made that are still open.
+          made that are still open. If the account is connected to a sign-in provider, it is
+          disconnected as well.
         </p>
       }
       footer={backToSignIn}
@@ -51,7 +52,7 @@ function ResetForm({ attach, submit, problem, pending, waiting }: Reset) {
 
 /** What else the reset did, which nobody would guess. */
 const alsoDone =
-  "You were signed out everywhere, your API tokens were deleted too, and the invites you had made that were still open were cancelled.";
+  "You were signed out everywhere, your API tokens were deleted too, and the invites you had made that were still open were cancelled. If the account was connected to a sign-in provider, it no longer is.";
 
 /** The password is set. Whether that is a way in depends on the account. */
 function Changed({ account }: { account: ResetAccount }) {
@@ -62,8 +63,8 @@ function Changed({ account }: { account: ResetAccount }) {
           title="Your password is changed"
           lead={
             <p>
-              {alsoDone} Sign in with the new password, and make new tokens and invites where you
-              need them.
+              {alsoDone} Sign in with the new password, then connect the provider again on the
+              security page of your account, and make new tokens and invites where you need them.
             </p>
           }
         >
