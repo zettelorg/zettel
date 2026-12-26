@@ -92,6 +92,7 @@ export function demoFiles(failures: number): FileStore {
           code: "payload_too_large",
           message: "The file is too large",
           field: null,
+          made: null,
         } as const;
         throw new ApiError(413, "The file is too large", body);
       }
