@@ -16,10 +16,6 @@ use crate::codec::decode;
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, Secret, SecretHash, SessionPrincipal};
 
-const NOTHING_TO_CONFIRM: Refusal = Refusal::new(
-    ApiErrorCode::NotFound,
-    "there is nothing to confirm, or it took too long",
-);
 const SHOWN_ANOTHER: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
     "this is not the address that was shown",
@@ -281,7 +277,7 @@ async fn read_held(
     .bind(issuer)
     .fetch_optional(conn)
     .await?;
-    row.ok_or_else(|| NOTHING_TO_CONFIRM.into())
+    row.ok_or_else(|| Refusal::NOTHING_TO_CONFIRM.into())
 }
 
 /// Locks the account, and makes sure that whoever says yes is who asked.
@@ -296,9 +292,10 @@ async fn require_asker(
             let holds = is_same && hold_own_session(conn, principal).await?;
             (holds, Refusal::SIGN_IN_FIRST)
         }
-        (Proof::Password(_), ConfirmedBy::Password { .. }) => {
-            (connecting.still_holds(conn).await?, NOTHING_TO_CONFIRM)
-        }
+        (Proof::Password(_), ConfirmedBy::Password { .. }) => (
+            connecting.still_holds(conn).await?,
+            Refusal::NOTHING_TO_CONFIRM,
+        ),
         (Proof::Session(_), ConfirmedBy::Password { .. })
         | (Proof::Password(_), ConfirmedBy::Session(_)) => (false, Refusal::SIGN_IN_FIRST),
     };
@@ -316,7 +313,7 @@ async fn take_held(
         .execute(conn)
         .await?;
     if taken.rows_affected() == 0 {
-        return Err(NOTHING_TO_CONFIRM.into());
+        return Err(Refusal::NOTHING_TO_CONFIRM.into());
     }
     Ok(())
 }

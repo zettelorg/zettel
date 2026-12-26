@@ -241,6 +241,12 @@ impl Refusal {
     pub const REAUTHENTICATE: Self =
         Self::new(ApiErrorCode::Reauthenticate, "sign in again to do this");
 
+    /// For a yes to a question that nobody asked, or too long ago.
+    pub const NOTHING_TO_CONFIRM: Self = Self::new(
+        ApiErrorCode::NotFound,
+        "there is nothing to confirm, or it took too long",
+    );
+
     /// For an account, or somebody at the provider, that is connected already.
     pub const CONNECTED_ALREADY: Self = Self::new(
         ApiErrorCode::Conflict,
