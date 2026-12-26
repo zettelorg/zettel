@@ -64,13 +64,13 @@ fn rooms_and_documents_have_an_end_for_each_account_too() {
     budgets.room(home, None).unwrap();
 
     let mut documents = Vec::new();
-    while let Some(document) = budgets.document(home, Some(ana), 16 * MIB) {
+    while let Some(document) = budgets.document(home, Some(ana), 6 * MIB) {
         documents.push(document);
     }
     assert_eq!(documents.len(), 4);
     assert!(!budgets.is_crowded());
     for _ in 0..5 {
-        documents.push(budgets.document(home, None, 16 * MIB).unwrap());
+        documents.push(budgets.document(home, None, 6 * MIB).unwrap());
     }
     assert!(budgets.is_crowded());
 }

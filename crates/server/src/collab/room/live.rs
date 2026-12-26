@@ -325,8 +325,10 @@ impl Live {
     /// Counts the memory that the room takes now.
     fn weigh(&mut self) {
         self.accounts.weigh();
-        self.held
-            .set(self.room.as_ref().map_or(0, |room| room.held()));
+        let room = self.room.as_ref().map_or(0, |room| room.held());
+        // Everybody on the page waits for the same frames, so whoever is furthest behind has all of them.
+        let unread = self.peers.values().map(|peer| peer.outbox.waiting()).max();
+        self.held.set(room + unread.unwrap_or(0));
     }
 
     fn grow(&mut self, bytes: usize) {

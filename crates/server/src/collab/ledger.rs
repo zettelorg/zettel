@@ -47,12 +47,13 @@ impl Ledger {
         }
     }
 
-    /// Takes `bytes` for all of these owners, or nothing if that is more than one of them may have.
+    /// Takes `bytes` for all of these owners, or nothing if that is more than one of them may have. Whoever has
+    /// nothing yet gets anything: a page that is larger than somebody's part could never be opened otherwise.
     pub(super) fn take(&self, owners: Vec<Owner>, bytes: usize) -> Option<Load> {
         let taken = self.lock();
         let is_over = |owner: &Owner| {
             let before = taken.get(owner).copied().unwrap_or_default();
-            before.saturating_add(bytes) > self.caps.of(*owner)
+            before > 0 && before.saturating_add(bytes) > self.caps.of(*owner)
         };
         if owners.iter().any(is_over) {
             return None;
@@ -149,6 +150,10 @@ mod tests {
         ledger.take(owners(home, cleo), 50).unwrap();
         // A refusal counted for nobody.
         assert_eq!(ledger.taken(Owner::All), 50);
+
+        let huge = ledger.take(vec![Owner::Account(ana)], 1_000).unwrap();
+        assert!(ledger.take(vec![Owner::Account(ana)], 1).is_none());
+        drop(huge);
     }
 
     #[test]

@@ -42,12 +42,20 @@ const HELD: Caps = Caps {
     account: 16 * MIB,
 };
 
-/// The documents of open rooms, by the bytes that are stored. In memory they take several times as much:
-/// `tests/collab/cost.rs` measures it.
+/// The documents of open rooms, by the bytes that are stored. In memory a page of long lines takes five times
+/// as much, and one of single letters sixteen times. So this is 0.5 to 1.5 GiB, and 2,000 pages of 48 KiB.
 const DOCUMENTS: Caps = Caps {
-    in_all: 256 * MIB,
-    workspace: most_of(256 * MIB),
-    account: 64 * MIB,
+    in_all: 96 * MIB,
+    workspace: most_of(96 * MIB),
+    account: 24 * MIB,
+};
+
+/// What waits for the clients of one account that do not read. Those of others wait for much the same frames,
+/// so all of it together is counted in the rooms.
+const UNREAD: Caps = Caps {
+    in_all: usize::MAX,
+    workspace: usize::MAX,
+    account: 32 * MIB,
 };
 
 /// How much one account may add to the logs, which are kept for a week. An hour of typing needs less than
@@ -78,8 +86,7 @@ const LOOKS: Places = Places {
     in_all: 8,
     for_each: 4,
 };
-/// Sockets that read the log, or wait until a document has gone out. Each holds one MiB of the log, or the
-/// document.
+/// Sockets that read the log, or wait until a document has gone out. Each holds up to one MiB.
 const CATCH_UPS: Places = Places {
     in_all: 64,
     for_each: 8,
@@ -101,6 +108,20 @@ const OPENINGS: Places = Places {
     in_all: 8,
     for_each: 6,
 };
+
+/// Counts what waits for the clients of one account.
+#[derive(Debug)]
+pub(super) struct Unread {
+    ledger: Ledger,
+    user: UserId,
+}
+
+impl Unread {
+    /// `None`: too much is waiting already.
+    pub(super) fn take(&self, bytes: usize) -> Option<Load> {
+        self.ledger.take(vec![Owner::Account(self.user)], bytes)
+    }
+}
 
 /// Whom a socket or a room counts for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -139,6 +160,7 @@ pub(super) struct Budgets {
     rooms: Shares<Counted>,
     pub(super) held: Ledger,
     pub(super) documents: Ledger,
+    unread: Ledger,
     over_time: OverTime,
     /// Goes up when an account may do less than before, in all of its rooms.
     changes: watch::Sender<u64>,
@@ -157,6 +179,7 @@ impl Default for Budgets {
             rooms: Shares::default(),
             held: Ledger::new(HELD),
             documents: Ledger::new(DOCUMENTS),
+            unread: Ledger::new(UNREAD),
             over_time: OverTime {
                 logged: Buckets::new(LOGGED),
                 repeated: Buckets::new(REPEATED),
@@ -236,6 +259,14 @@ impl Budgets {
             Owner::Account(user),
         ];
         self.held.take(owners, bytes)
+    }
+
+    /// For the sockets of an account: each frame that waits there counts.
+    pub(super) fn unread(&self, user: UserId) -> Unread {
+        Unread {
+            ledger: self.unread.clone(),
+            user,
+        }
     }
 
     /// For all that a room holds.

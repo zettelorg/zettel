@@ -205,10 +205,11 @@ impl<'t, 's> Writer<'t, 's> {
                 _ = pings.tick() => self.send(Message::Ping(Bytes::new())).await?,
                 Some(page) = self.pages.recv() => self.pass(page).await?,
                 outgoing = self.mail.next() => match outgoing {
-                    Some(Outgoing::Frame(frame)) => {
+                    Some(Outgoing::Frame(frame, load)) => {
                         let bytes = frame.len();
                         self.pass(frame).await?;
                         self.mail.written(bytes);
+                        drop(load);
                     }
                     Some(Outgoing::JoinGap) => self.table.gap.notify_one(),
                     Some(Outgoing::Close(why)) => return Ok(why),

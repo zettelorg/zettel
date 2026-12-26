@@ -49,7 +49,8 @@ pub(super) struct Guest<'a> {
     level: AccessLevel,
     /// While a large document is made, others who want one of this page wait.
     making: Option<Turn>,
-    /// And until it has gone out, not too many others have one in memory.
+    /// And until the last part of the log or the document has gone out, not too many others have one in
+    /// memory.
     sending: Option<Turn>,
 }
 
@@ -150,14 +151,16 @@ impl<'a> Guest<'a> {
 
     /// Brings the client up to where the room can go on, straight from the log.
     async fn catch_up(&mut self, generation: Generation) -> Result<Have, End> {
+        let visit = self.table.visit;
+        // Whoever comes back with a window full of tabs has to wait a moment. An error would only mean that
+        // there is no limit.
+        let line = visit.rooms.budgets.catch_ups.line(visit.person.user_id);
+        // Nobody waits for a place while they have one, or eight tabs could wait for each other for ever.
+        (self.making, self.sending) = (None, None);
+        self.sending = line.turn().await.ok();
         let Some(point) = self.point else {
             return self.document(History::NothingToSay).await;
         };
-        let visit = self.table.visit;
-        let account = visit.person.user_id;
-        // Whoever comes back with their whole team has to wait a moment. An error would only mean that
-        // there is no limit.
-        let _turn = visit.rooms.budgets.catch_ups.line(account).turn().await;
         let view = visit.rooms.store.log_view(visit.body, point).await;
         let view = view.map_err(turned_away)?.ok_or(CloseReason::Gone)?;
         match view.catch_up(Some(point)) {
@@ -214,6 +217,7 @@ impl<'a> Guest<'a> {
             let budgets = &visit.rooms.budgets;
             let of_page = budgets.documents_of_page.line(visit.body.page_id());
             let in_memory = budgets.large_documents.line(visit.person.user_id);
+            self.sending = None;
             // In this order: whoever waits for this page keeps nobody from another. An error would only
             // mean that there is no limit.
             self.making = of_page.turn().await.ok();

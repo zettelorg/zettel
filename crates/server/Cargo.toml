@@ -67,6 +67,8 @@ zettel-ops = { workspace = true }
 zettel-tls = { workspace = true }
 
 [dev-dependencies]
+# How much memory an open page takes.
+allocation-counter = { workspace = true }
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
 zettel-oidc-mock = { workspace = true }
 zettel-test-support = { workspace = true }

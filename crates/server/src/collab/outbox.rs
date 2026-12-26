@@ -8,14 +8,17 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use zettel_collab::CloseReason;
 
-/// How much may wait for a client that does not read. A page is larger than most of that, and goes alone.
+use super::budgets::Unread;
+use super::ledger::Load;
+
+/// How many frames may wait for a client that does not read. How many bytes, the budget of the account says.
 const MOST_FRAMES: usize = 256;
-const MOST_BYTES: usize = 32 << 20;
 
 /// What a room has for a socket, in this order.
 #[derive(Debug)]
 pub(super) enum Outgoing {
-    Frame(Bytes),
+    /// It counts against the account until it is written.
+    Frame(Bytes, Load),
     /// Entries are missing: read the log again, and enter again.
     JoinGap,
     Close(CloseReason),
@@ -41,6 +44,7 @@ pub(super) struct Outbox {
     /// Too much is waiting, so nobody has to wait until the client has read the rest.
     cut: CancellationToken,
     reading: watch::Sender<bool>,
+    unread: Unread,
 }
 
 /// The socket's end.
@@ -58,7 +62,7 @@ pub(super) struct Signs {
     reading: watch::Receiver<bool>,
 }
 
-pub(super) fn outbox() -> (Outbox, Mail, Signs) {
+pub(super) fn outbox(unread: Unread) -> (Outbox, Mail, Signs) {
     // One more for `JoinGap`, and one for the end, which always find room.
     let (sender, receiver) = mpsc::channel(MOST_FRAMES + 2);
     let waiting = Arc::<Waiting>::default();
@@ -69,6 +73,7 @@ pub(super) fn outbox() -> (Outbox, Mail, Signs) {
         waiting: Arc::clone(&waiting),
         cut: cut.clone(),
         reading,
+        unread,
     };
     let mail = Mail {
         queue: receiver,
@@ -85,17 +90,22 @@ pub(super) fn outbox() -> (Outbox, Mail, Signs) {
 impl Outbox {
     /// Leaves a frame for the socket. If too much is waiting, the socket ends at once.
     pub(super) fn send(&self, frame: Bytes) -> Result<(), TooSlow> {
-        let bytes = self.waiting.bytes.fetch_add(frame.len(), Ordering::Relaxed);
-        let frames = self.waiting.frames.fetch_add(1, Ordering::Relaxed);
-        // One frame alone may be of any size.
-        let is_too_much = bytes > 0 && bytes + frame.len() > MOST_BYTES;
-        if frames >= MOST_FRAMES || is_too_much {
+        let has_room = self.waiting.frames.load(Ordering::Relaxed) < MOST_FRAMES;
+        let load = has_room.then(|| self.unread.take(frame.len())).flatten();
+        let Some(load) = load else {
             self.cut.cancel();
             return Err(TooSlow);
-        }
-        self.push(Outgoing::Frame(frame));
+        };
+        self.waiting.bytes.fetch_add(frame.len(), Ordering::Relaxed);
+        self.waiting.frames.fetch_add(1, Ordering::Relaxed);
+        self.push(Outgoing::Frame(frame, load));
         self.waiting.queued.notify_one();
         Ok(())
+    }
+
+    /// The bytes that wait.
+    pub(super) fn waiting(&self) -> usize {
+        self.waiting.bytes.load(Ordering::Relaxed)
     }
 
     pub(super) fn join_gap(&self) {
@@ -156,19 +166,17 @@ impl Signs {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use zettel_api::UserId;
 
-    async fn drain(mail: &mut Mail) -> Vec<Outgoing> {
-        let mut all = Vec::new();
-        while let Some(outgoing) = mail.next().await {
-            all.push(outgoing);
-        }
-        all
-    }
+    use super::*;
+    use crate::collab::budgets::Budgets;
+
+    const HALF: Bytes = Bytes::from_static(&[0; 16 << 20]);
 
     #[tokio::test]
     async fn the_end_comes_after_everything_and_always_finds_room() {
-        let (outbox, mut mail, signs) = outbox();
+        let budgets = Budgets::default();
+        let (outbox, mut mail, signs) = outbox(budgets.unread(UserId::generate()));
         for _ in 0..MOST_FRAMES {
             outbox.send(Bytes::from_static(b"a")).unwrap();
         }
@@ -176,7 +184,10 @@ mod tests {
         outbox.close(CloseReason::Stopping);
         drop(outbox);
         assert!(!signs.cut.is_cancelled());
-        let all = drain(&mut mail).await;
+        let mut all = Vec::new();
+        while let Some(outgoing) = mail.next().await {
+            all.push(outgoing);
+        }
         assert_eq!(all.len(), MOST_FRAMES + 2);
         let last = all.last().unwrap();
         assert!(matches!(last, Outgoing::Close(CloseReason::Stopping)));
@@ -184,29 +195,34 @@ mod tests {
 
     #[tokio::test]
     async fn whoever_does_not_read_is_cut_off() {
-        let (outbox, mail, signs) = outbox();
+        let budgets = Budgets::default();
+        let (outbox, _mail, signs) = outbox(budgets.unread(UserId::generate()));
         for _ in 0..MOST_FRAMES {
             outbox.send(Bytes::from_static(b"a")).unwrap();
         }
         assert_eq!(outbox.send(Bytes::from_static(b"a")), Err(TooSlow));
         signs.cut().await;
-        drop(mail);
-
-        let (outbox, mail, _signs) = super::outbox();
-        let half = Bytes::from(vec![0; MOST_BYTES / 2]);
-        for _ in 0..2 {
-            outbox.send(half.clone()).unwrap();
-        }
-        // What was written makes room again.
-        mail.written(half.len());
-        outbox.send(half).unwrap();
-        assert_eq!(outbox.send(Bytes::from_static(b"a")), Err(TooSlow));
     }
 
-    #[test]
-    fn one_frame_of_any_size_can_be_sent() {
-        let (outbox, _mail, _signs) = outbox();
-        let huge = Bytes::from(vec![0; MOST_BYTES + 1]);
-        outbox.send(huge).unwrap();
+    /// However many sockets it has. Otherwise 64 of them would hold 2 GiB.
+    #[tokio::test]
+    async fn what_waits_for_one_account_has_an_end_on_all_pages_together() {
+        let budgets = Budgets::default();
+        let ana = UserId::generate();
+        let (here, mut mail, _signs) = outbox(budgets.unread(ana));
+        let (there, _mail, signs) = outbox(budgets.unread(ana));
+        here.send(HALF).unwrap();
+        there.send(HALF).unwrap();
+        assert_eq!((here.waiting(), there.waiting()), (HALF.len(), HALF.len()));
+        // What was written makes room again.
+        let written = mail.next().await;
+        mail.written(HALF.len());
+        drop(written);
+        there.send(HALF).unwrap();
+        assert_eq!(there.send(Bytes::from_static(b"a")), Err(TooSlow));
+        signs.cut().await;
+        let (of_ben, _mail, _signs) = outbox(budgets.unread(UserId::generate()));
+        let huge = Bytes::from(vec![0; 3 * HALF.len()]);
+        of_ben.send(huge).unwrap();
     }
 }

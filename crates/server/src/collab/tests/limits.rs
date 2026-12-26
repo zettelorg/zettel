@@ -5,12 +5,16 @@ use std::time::Duration;
 use anyhow::Result;
 use tokio::time::Instant;
 use zettel_api::{EditRefusal, PageServerMessage, UserId};
-use zettel_collab::CloseReason;
+use zettel_collab::{CloseReason, StoredBody};
+use zettel_doc::engine::{ClientId, DocEngine as _, Edit, Element, OctoEngine, TextRun};
+use zettel_doc::schema::engine_config;
 use zettel_test_support::Browser;
 
 use super::rig::{Rig, Tab, ms, stored};
 use super::store::Fate;
 use crate::collab::ledger::Owner;
+use crate::collab::settle::load;
+use crate::collab::stored_bytes;
 
 const MIB: usize = 1 << 20;
 
@@ -172,6 +176,37 @@ async fn whoever_repeats_too_much_is_closed_on_that_page() -> Result<()> {
     mallory.send_all().await?;
     assert_eq!(mallory.end().await?, CloseReason::Busy);
     Ok(())
+}
+
+/// The cap on open documents counts the bytes that are stored, and says what that is in memory.
+#[test]
+fn a_document_takes_no_more_memory_than_the_cap_counts_on() {
+    for (blocks, letters) in [(500, 200), (2_000, 40), (4_000, 1)] {
+        let mut document = OctoEngine::create(ClientId::random(), engine_config()).unwrap();
+        let text = "x".repeat(letters);
+        let nodes = (0..blocks).map(|number| {
+            let mut block = Element::new("textBlock").with_child(TextRun::new(&text));
+            let id = format!("b{number:010}");
+            block.attributes.insert("id".to_owned(), id.into());
+            block.into()
+        });
+        let nodes = nodes.collect();
+        let all = Edit::ReplaceAll { nodes };
+        document.edit(document.revision(), &all).unwrap();
+        let body = StoredBody {
+            snapshot: Some(document.encode_snapshot().unwrap().into_bytes().into()),
+            log: Vec::new(),
+        };
+        let mut loaded = None;
+        let taken = allocation_counter::measure(|| loaded = Some(load(&body).unwrap()));
+        let taken = usize::try_from(taken.bytes_current).unwrap();
+        let times = taken.div_ceil(stored_bytes(&body));
+        assert!(
+            times <= 17,
+            "{blocks} lines of {letters}: {times} times as much"
+        );
+        drop(loaded);
+    }
 }
 
 /// Everything that rooms hold is counted, and comes back when they go.

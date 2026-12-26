@@ -306,8 +306,9 @@ async fn after_an_outage_everything_is_saved_within_seconds() -> Result<()> {
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    rig.store.decide(|_| Fate::Slow(ms(10)));
+    rig.store.decide(|_| Fate::Slow(ms(100)));
     rig.store.go_away(false);
+    // Each has waited alone, for up to 5 s before its next try. No page is to blame, so two go at a time.
     let before = Instant::now();
     for (page, tab) in tabs.iter_mut().enumerate() {
         tab.saved().await?;
@@ -315,7 +316,7 @@ async fn after_an_outage_everything_is_saved_within_seconds() -> Result<()> {
         assert_eq!(stored(&rig, page), 30);
     }
     assert!(
-        before.elapsed() < Duration::from_secs(6),
+        before.elapsed() < Duration::from_secs(11),
         "{:?}",
         before.elapsed()
     );

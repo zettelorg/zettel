@@ -227,7 +227,8 @@ impl Visit {
             gap: Notify::new(),
             written: Notify::new(),
         };
-        let (outbox, mail, signs) = outbox();
+        let unread = self.rooms.budgets.unread(self.person.user_id);
+        let (outbox, mail, signs) = outbox(unread);
         let (pages, own_pages) = mpsc::channel(1);
         // Side by side: a client that does not read keeps neither itself from being signed out, nor its
         // room from anything.

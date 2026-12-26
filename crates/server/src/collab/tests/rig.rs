@@ -104,7 +104,7 @@ impl Rig {
         let opened = seat.opened().await;
         opened.map_err(|why| anyhow::anyhow!("the room is over: {why:?}"))?;
         let peer = PeerId(rooms.registry.next_id());
-        let (outbox, mail, signs) = outbox();
+        let (outbox, mail, signs) = outbox(rooms.budgets.unread(account));
         seat.leave_as(peer).await.unwrap();
         let name = DisplayName::try_from("Somebody".to_owned())?;
         let reserve = Reserve {
@@ -211,7 +211,7 @@ impl Tab {
     /// Hears the next thing. `false` when there is nothing more.
     async fn hear_one(&mut self) -> Result<bool> {
         match self.mail.next().await {
-            Some(Outgoing::Frame(frame)) => {
+            Some(Outgoing::Frame(frame, _)) => {
                 self.browser.hear(&frame)?;
                 self.mail.written(frame.len());
             }
