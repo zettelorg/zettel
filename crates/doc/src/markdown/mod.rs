@@ -49,6 +49,7 @@ mod rewrite;
 mod spans;
 mod table;
 mod toggle;
+mod weight;
 
 use std::collections::BTreeSet;
 
@@ -58,6 +59,7 @@ pub use names::{Names, NamesFingerprint};
 pub use parse::{ParseError, Parsed, parse};
 pub use render::{RenderError, Rendered, render};
 pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
+pub use weight::weigh_markdown;
 
 /// Everything that was lost, each once.
 pub type Losses = BTreeSet<MarkdownLoss>;

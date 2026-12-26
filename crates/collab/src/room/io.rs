@@ -233,6 +233,9 @@ pub enum ReloadReason {
 pub enum EditRefused {
     #[error("the page cannot take the edit: {0}")]
     Refused(zettel_doc::engine::EditRefusal),
+    /// The page would have more blocks than it may, and more than it has.
+    #[error("the page would have more than {max} blocks")]
+    TooManyBlocks { max: usize },
     /// It is not the version that was to be changed.
     #[error("the page has changed")]
     Changed,

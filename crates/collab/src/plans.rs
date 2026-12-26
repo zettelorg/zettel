@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use zettel_api::{Block, BlockId, BodyPoint};
+use zettel_api::{Block, BlockId, BodyPoint, WIRE_LIMITS};
 use zettel_doc::blocks::{WriteError, held, read, replace, write};
 use zettel_doc::engine::{Edit, NodePath, Tree};
 
@@ -26,6 +26,7 @@ impl Plan {
     #[must_use]
     pub fn append(blocks: Vec<Block>, tell: impl FnOnce(Planned) + Send + 'static) -> Self {
         Self::new(held(&blocks), move |tree, _| {
+            check_blocks(tree, tree.children.len() + blocks.len())?;
             told(at_the_end(tree, blocks), tell)
         })
     }
@@ -42,9 +43,19 @@ impl Plan {
             if now != Some(read) {
                 return Err(EditRefused::Changed);
             }
+            check_blocks(tree, wanted.len())?;
             told(replace(tree, &wanted), tell)
         })
     }
+}
+
+/// A page that has too many, from before there was a limit, can still be changed and made smaller.
+fn check_blocks(tree: &Tree, wanted: usize) -> Result<(), EditRefused> {
+    let max = WIRE_LIMITS.page_blocks;
+    if wanted > max && wanted > tree.children.len() {
+        return Err(EditRefused::TooManyBlocks { max });
+    }
+    Ok(())
 }
 
 fn told(
@@ -65,10 +76,13 @@ fn told(
 
 /// One edit, so that it is there as a whole or not at all, whoever has to undo it.
 fn at_the_end(tree: &Tree, mut blocks: Vec<Block>) -> Result<Vec<Edit>, WriteError> {
-    let there = read(tree);
-    let there: HashSet<&BlockId> = there.iter().filter_map(|block| block.id.as_ref()).collect();
-    for block in &mut blocks {
-        block.id = block.id.take().filter(|id| !there.contains(id));
+    // It takes long to read a large page, and those who type on it wait meanwhile.
+    if blocks.iter().any(|block| block.id.is_some()) {
+        let there = read(tree);
+        let there: HashSet<&BlockId> = there.iter().filter_map(|it| it.id.as_ref()).collect();
+        for block in &mut blocks {
+            block.id = block.id.take().filter(|id| !there.contains(id));
+        }
     }
     let nodes = write(&blocks)?;
     let edit = Edit::Insert {

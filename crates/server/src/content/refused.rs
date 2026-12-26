@@ -19,6 +19,11 @@ pub(super) const TOO_LARGE: Refusal = Refusal::new(
     "the page would get too large",
 );
 
+const TOO_MANY_BLOCKS: Refusal = Refusal::new(
+    ApiErrorCode::PayloadTooLarge,
+    "a page has at most 20,000 blocks: write the rest on another one",
+);
+
 const CANNOT_WRITE: Refusal = Refusal::new(
     ApiErrorCode::Unavailable,
     "the text of pages cannot be changed on this server",
@@ -50,6 +55,7 @@ pub(super) fn refused(why: EditRefused, reached: Reached) -> AppError {
     match (why, reached) {
         (EditRefused::Changed, _) => BODY_CHANGED.into(),
         (EditRefused::Busy, _) => AppError::PageBusy,
+        (EditRefused::TooManyBlocks { .. }, _) => TOO_MANY_BLOCKS.into(),
         (EditRefused::Refused(refusal), _) => not_taken(&refusal),
         // The room is gone, and whether the last save got through, it cannot say.
         (EditRefused::Ended(_), Reached::Save) => {
