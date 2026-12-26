@@ -185,6 +185,7 @@ mod tests {
     use std::sync::mpsc::sync_channel;
     use std::time::Duration;
 
+    use tokio::sync::Notify;
     use tokio::time::timeout;
 
     use super::*;
@@ -264,6 +265,7 @@ mod tests {
     async fn work_that_nobody_waits_for_is_told_when_it_asks() {
         let cpu = Cpu::with_cores(1);
         let (tell, told) = sync_channel(1);
+        let was_asked = Notify::new();
         let work = cpu.converse(
             Lane::Search,
             move |asking: &mut Asking<(), ()>| {
@@ -271,9 +273,15 @@ mod tests {
                 tell.send(asking.ask(())).unwrap();
                 tell.send(asking.go_on()).unwrap();
             },
-            |()| std::future::pending::<Result<(), CpuPanic>>(),
+            |()| {
+                was_asked.notify_one();
+                std::future::pending::<Result<(), CpuPanic>>()
+            },
         );
-        assert!(timeout(A_MOMENT, work).await.is_err());
+        tokio::select! {
+            _ = work => panic!("nobody has answered"),
+            () = was_asked.notified() => {}
+        }
         let after = spawn_blocking(move || [told.recv().unwrap(), told.recv().unwrap()]);
         assert_eq!(after.await.unwrap(), [Err(InVain), Err(InVain)]);
         cpu.run(Lane::Search, || ()).await.unwrap();
