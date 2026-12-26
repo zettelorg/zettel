@@ -1,7 +1,10 @@
-import { waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
+import { BodyQuestions } from "@/editor";
 import { keys } from "@/api/keys";
 import { leaveFor, reload } from "@/lib/leave";
 import { readStored, writeStored } from "@/lib/storage";
@@ -199,6 +202,66 @@ describe("signing out while another tab has something unsaved", () => {
     await signOut();
     expect(Date.now() - before).toBeLessThan(900);
     expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
+  });
+});
+
+describe("somebody else signs in while another tab has something unsaved", () => {
+  let stop: () => void;
+  let otherTab: BroadcastChannel;
+
+  beforeEach(async () => {
+    stop = watchPerson();
+    otherTab = new BroadcastChannel("zettel");
+    otherTab.addEventListener("message", ({ data }: MessageEvent<Record<string, unknown>>) => {
+      if (data["is"] !== "ask") return;
+      const work = { pages: 1, uploads: 0 };
+      otherTab.postMessage({
+        is: "answer",
+        tab: "t",
+        to: data["tab"],
+        question: data["question"],
+        work,
+      });
+    });
+    otherTab.postMessage({ is: "roll", tab: "t", says: "hello" });
+    render(createElement(BodyQuestions));
+    await pause(20);
+  });
+  afterEach(() => {
+    stop();
+    otherTab.close();
+  });
+
+  it("asks first, and takes the sign-in back when the person does not go on", async () => {
+    const api = mockApi({ "POST /api/auth/logout": () => null });
+    // On the page for signing in: nobody is known here, and the other tab has Ana's words.
+    void completeSignIn(bob);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Changes of somebody else are not saved",
+    });
+    expect(dialog).toHaveTextContent(
+      "Another tab of this browser has changes that are not saved yet.",
+    );
+    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
+    // Nobody was told that Bob is here: the other tab keeps what it has.
+    expect(queryClient.getQueryData(keys.session)).toBeUndefined();
+  });
+
+  it("signs in when the person says so, and the other tab hears who is here now", async () => {
+    const heard = vi.fn();
+    otherTab.addEventListener("message", ({ data }: MessageEvent<unknown>) => void heard(data));
+    const signedIn = completeSignIn(bob);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Changes of somebody else are not saved",
+    });
+    await userEvent
+      .setup()
+      .click(within(dialog).getByRole("button", { name: "Sign in, and drop them" }));
+    await signedIn;
+    expect(heard).toHaveBeenCalledWith({ person: bob.user_id });
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 
