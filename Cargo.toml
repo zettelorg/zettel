@@ -71,8 +71,10 @@ zettel-find = { path = "crates/find" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-ops = { path = "crates/ops" }
+zettel-server = { path = "crates/server" }
 zettel-test-support = { path = "crates/test-support" }
 zettel-text = { path = "crates/text" }
+zettel-tls = { path = "crates/tls" }
 
 # --- runtime + http ---
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "signal"] }
@@ -107,9 +109,9 @@ serde_path_to_error = "0.1.20"
 anyhow = "1.0.105"
 thiserror = "2.0.21"
 
-# --- sign-in with a provider (crates/oidc) ---
-# The three TLS crates are only here to spell out a crypto provider made of ring's public parts:
-# rustls deprecated its ready-made one. See crates/oidc/src/tls.rs.
+# --- sign-in with a provider (crates/oidc), and TLS for every client (crates/tls) ---
+# rustls and webpki are only here to spell out a crypto provider made of ring's public parts:
+# rustls deprecated its ready-made one. See crates/tls.
 base64 = "0.23.1"
 ring = "0.17.14"
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
@@ -188,10 +190,10 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # The client of a WebSocket. The version that axum has, so that there is one copy.
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
-# The e2e tests talk plain HTTP to 127.0.0.1. `brotli` and `gzip` let them decode what the server
-# compressed. crates/oidc adds TLS for itself, without a crypto provider: whatever is built together
-# with it has to call `zettel_oidc::use_ring()` before it makes a client.
-reqwest = { version = "0.13.5", default-features = false, features = ["brotli", "gzip", "json"] }
+# The e2e tests talk plain HTTP to 127.0.0.1. crates/oidc and crates/cli add TLS for themselves, without
+# a crypto provider: whatever is built together with them has to call `zettel_tls::use_ring()` before
+# it makes a client.
+reqwest = { version = "0.13.5", default-features = false, features = ["gzip", "json"] }
 
 # --- API contract (OpenAPI + TypeScript codegen) ---
 utoipa = "6.0.0"
@@ -205,9 +207,16 @@ ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 # --- embedded SPA ---
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 
-# --- tooling (xtask) ---
+# --- the command line (crates/cli, xtask) ---
 clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = "4.6.12"
 toml = "1.2.3"
+# Changes a file that a person wrote and keeps their comments.
+toml_edit = { version = "0.25.22", features = ["serde"] }
+# Typing a password without showing it.
+rustix = { version = "1.1.6", features = ["termios"] }
+# How wide a title is in a terminal: an emoji takes two columns.
+unicode-width = "0.2.3"
 
 [profile.release]
 lto = "thin"

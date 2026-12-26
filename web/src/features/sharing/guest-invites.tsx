@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { messageAt } from "@/api/form-problem";
+import { unknownOutcome } from "@/api/outcome";
 import type { GuestLevel, Invite, InviteLifetime, PageId } from "@/api/types";
 import {
   Confirm,
@@ -15,7 +16,6 @@ import {
 import { MenuItem, Select, Tag, TextField } from "@/ui";
 
 import { guestLevels, levelMeans, levelNames } from "./levels";
-import { unknownOutcome } from "./sure-change";
 import {
   called,
   modeRefusals,

@@ -73,6 +73,21 @@ describe("parseText", () => {
   );
 });
 
+describe("a place in the trash", () => {
+  const page = "01900000-0000-7000-8000-00000000000a";
+
+  it("is read as the server writes it: microseconds and a page", () => {
+    expect(parseText("TrashCursor", `1766674800500001_${page}`)).toBe(`1766674800500001_${page}`);
+  });
+
+  it.each([`_${page}`, `+1_${page}`, "1766674800500001", `1766674800500001_${page.slice(1)}`])(
+    "is not %s",
+    (raw) => {
+      expect(parseText("TrashCursor", raw)).toBeNull();
+    },
+  );
+});
+
 // The same rule as `Position` in `crates/api`.
 describe("a position", () => {
   it.each(["a0", "Zz", "0".repeat(200)])("is read from %j", (raw) => {

@@ -11,7 +11,7 @@ import { testId, testSlug } from "./test/ids";
 import { aPerson, aWorkspace, signedIn } from "./test/people";
 import { renderApp } from "./test/render-app";
 import { emptySettings } from "./test/settings";
-import { emptySharing } from "./test/sharing";
+import { aPage, emptySharing } from "./test/sharing";
 import { passwordOnly } from "./test/sign-in";
 import { mockSockets } from "./test/socket-mock";
 
@@ -62,7 +62,7 @@ describe("where a path leads", () => {
     ["/w/family/settings/spaces", "Spaces"],
     ["/w/family/settings/orphans", "Pages without an owner"],
     ["/w/family/trash", "Trash"],
-    ["/w/family/p/budget-0190000000007000800000000000000a", "Page"],
+    ["/w/family/p/budget-0190000000007000800000000000000a", "Budget"],
   ])("%s is a screen of its own, in the shell", async (path, title) => {
     // The trash listens to the workspace for what changes in it.
     mockSockets();
@@ -73,6 +73,10 @@ describe("where a path leads", () => {
       "GET /api/admin/sso": () => ({ password: "everyone", providers: [], unlinked: [] }),
       ...emptySettings,
       ...emptySharing,
+      "GET /api/workspaces/{workspace_id}/pages/{page_id}": () => aPage({ title: "Budget" }),
+      "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": () => null,
+      "GET /api/workspaces/{workspace_id}/favorites": () => [],
+      "GET /api/workspaces/{workspace_id}/recent": () => [],
     });
     renderApp(path);
     const main = within(await screen.findByRole("main"));

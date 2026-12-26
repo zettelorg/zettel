@@ -13,7 +13,13 @@ interface Told {
   actor: string;
   subject: string;
   detail: string;
+  /** The space an entry is about, as it was called then. */
+  space: string;
+  /** Whether the reader may not know which space it was: the server then sends neither id nor name. */
+  isHidden: boolean;
 }
+
+const hiddenSpace = "a space you cannot open";
 
 /** "a member", "an admin". */
 function a(word: string): string {
@@ -64,11 +70,19 @@ export const sentences = {
   invite_created: ({ actor, detail }) => `${actor} made an invite for ${a(detail)}.`,
   invite_link_renewed: ({ actor }) => `${actor} made a new link for an invite.`,
   invite_revoked: ({ actor }) => `${actor} revoked an invite.`,
+  page_invite_created: ({ actor }) => `${actor} invited a guest to a page.`,
+  page_invite_link_renewed: ({ actor }) => `${actor} made a new link for an invite to a page.`,
+  page_invite_revoked: ({ actor }) => `${actor} revoked an invite to a page.`,
   token_created: ({ actor, detail }) => `${actor} made an API token with the scope ${detail}.`,
   token_revoked: ({ actor }) => `${actor} revoked an API token.`,
-  space_created: ({ actor, detail }) => `${actor} created the space ${detail}.`,
-  space_deleted: ({ actor, detail }) => `${actor} deleted the space ${detail}.`,
-  space_access_changed: ({ actor }) => `${actor} changed who can open a space.`,
+  space_created: ({ actor, space }) => `${actor} created ${space}.`,
+  space_renamed: ({ actor, detail, isHidden }) =>
+    isHidden ? `${actor} renamed ${hiddenSpace}.` : `${actor} renamed a space to ${detail}.`,
+  space_deleted: ({ actor, space }) => `${actor} deleted ${space}.`,
+  space_access_changed: ({ actor, isHidden }) =>
+    `${actor} changed who can open ${isHidden ? hiddenSpace : "a space"}.`,
+  private_space_returned: ({ actor, subject }) =>
+    `${actor} gave ${subject} their private space back. Nobody else can open it any more.`,
   access_taken_over: ({ actor, detail }) =>
     `${actor} took over pages that nobody could manage any more. Reason given: ${detail}`,
 } satisfies Record<AuditAction, (told: Told) => string>;
@@ -78,7 +92,10 @@ export const sentences = {
  * called now, also when they have left since.
  */
 export function sentence(entry: AuditEntry, names: AuditNames): string {
+  const isHidden = entry.subject === null;
   const text = sentences[entry.action]({
+    isHidden,
+    space: isHidden ? hiddenSpace : `the space ${entry.detail ?? "(no name)"}`,
     actor: entry.actor?.display_name ?? names.nobody,
     subject: entry.subject_name ?? names.unknownPerson,
     detail: entry.detail ?? "(no name)",

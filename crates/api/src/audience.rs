@@ -12,7 +12,7 @@ use crate::SpaceName;
 pub struct Audience {
     /// The space it is in; `null` if the caller cannot open that.
     pub space: Option<SpaceName>,
-    /// Everybody who can read it and whose account is enabled, the caller included.
+    /// Everybody who can read it, the caller included. Also somebody whose account is disabled now.
     pub readers: u32,
     /// How many of `readers` are guests.
     pub guests: u32,

@@ -1,0 +1,271 @@
+//! What one account may have the server do at the same time, whatever it signs in with, and how often one
+//! API token may ask. Both are decided before the request gets near the database, so that somebody who is
+//! over a limit costs nothing and holds up nobody.
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+use axum::extract::{FromRequestParts, Request, State};
+use axum::http::StatusCode;
+use axum::http::request::Parts;
+use axum::middleware::Next;
+use axum::response::Response;
+use zettel_api::{ApiTokenId, UserId};
+use zettel_db::{Channel, ClientInfo, Credential, DbError, Principal};
+
+use super::rate_limit::Network;
+use super::turns::{Room, Turn, Turns};
+use super::{Client, is_api};
+use crate::AppState;
+use crate::app_error::AppError;
+use crate::auth::{Presented, presented};
+
+/// For one account, with all its browsers and programs. 6 is what a browser opens to one server without
+/// HTTP/2, so there nobody ever waits. With HTTP/2 a proxy passes on up to 128 at a time, however many tabs
+/// there are, and those that wait do so for a few milliseconds. The database has 20 connections.
+const PER_ACCOUNT: Room = Room {
+    running: 6,
+    waiting: 128,
+};
+
+/// For all the programs of one account together, so that half of its places are left for the person. More
+/// tools than an AI client runs at once find room to wait.
+const PER_PROGRAMS: Room = Room {
+    running: 3,
+    waiting: 60,
+};
+
+/// For one address, while it is asked whose a secret is that this server has not seen since it started. Each
+/// takes one short query. After a restart everybody asks at once, maybe through one proxy.
+const PER_STRANGERS: Room = Room {
+    running: 4,
+    waiting: 1000,
+};
+
+/// How many secrets are remembered. One takes about 100 bytes.
+const MAX_KNOWN: usize = 10_000;
+
+/// What turns are counted for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Lane {
+    Programs(UserId),
+    Account(UserId),
+    Strangers(Network),
+}
+
+/// Whose a secret is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Known {
+    user: UserId,
+    /// `None` for a session.
+    token: Option<ApiTokenId>,
+}
+
+impl From<&Principal> for Known {
+    fn from(principal: &Principal) -> Self {
+        let token = match principal.credential() {
+            Credential::Token { id, .. } => Some(*id),
+            Credential::Session { .. } => None,
+        };
+        Self {
+            user: principal.user_id(),
+            token,
+        }
+    }
+}
+
+/// The SHA-256 of a secret.
+type Hash = [u8; 32];
+
+/// Whose the secrets are that were valid when they were last looked at. It says who has to wait, and never
+/// lets anybody in: the handler looks every secret up again.
+#[derive(Debug, Default)]
+struct KnownSecrets {
+    by_hash: Mutex<HashMap<Hash, (Known, Instant)>>,
+}
+
+impl KnownSecrets {
+    fn find(&self, hash: &Hash, now: Instant) -> Option<Known> {
+        let mut by_hash = self.lock();
+        let (known, used) = by_hash.get_mut(hash)?;
+        *used = now;
+        Some(*known)
+    }
+
+    /// Only for a secret that the database knows: whoever makes some up must not push out real ones.
+    fn remember(&self, hash: Hash, known: Known, now: Instant) {
+        let mut by_hash = self.lock();
+        if by_hash.len() >= MAX_KNOWN && !by_hash.contains_key(&hash) {
+            let oldest = by_hash.iter().min_by_key(|(_, (_, used))| *used);
+            if let Some(oldest) = oldest.map(|(hash, _)| *hash) {
+                by_hash.remove(&oldest);
+            }
+        }
+        by_hash.insert(hash, (known, now));
+    }
+
+    fn forget(&self, hash: &Hash) {
+        self.lock().remove(hash);
+    }
+
+    /// Nothing that holds the lock can leave the map half changed, so a panic does not spoil it.
+    fn lock(&self) -> MutexGuard<'_, HashMap<Hash, (Known, Instant)>> {
+        self.by_hash.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Who is known, and who runs what.
+#[derive(Debug, Default)]
+pub(super) struct Callers {
+    known: KnownSecrets,
+    turns: Turns<Lane>,
+}
+
+impl Callers {
+    async fn turn_of(&self, caller: Known) -> Result<Turn<Lane>, AppError> {
+        let account = (Lane::Account(caller.user), PER_ACCOUNT);
+        let programs = (Lane::Programs(caller.user), PER_PROGRAMS);
+        if caller.token.is_some() {
+            self.turns.turn(&[programs, account]).await
+        } else {
+            self.turns.turn(&[account]).await
+        }
+    }
+
+    /// Counts for every network around the address, as other limits do.
+    async fn stranger(&self, client: &Client) -> Result<Turn<Lane>, AppError> {
+        let lane = |(times, network): (u32, Network)| {
+            let times = times as usize;
+            let room = Room {
+                running: PER_STRANGERS.running * times,
+                waiting: PER_STRANGERS.waiting * times,
+            };
+            (Lane::Strangers(network), room)
+        };
+        let lanes: Vec<_> = Network::around(client.ip).map(lane).collect();
+        self.turns.turn(&lanes).await
+    }
+}
+
+/// The place that a request has among those of its account.
+///
+/// It has it until there is an answer. That is soon, but for a handler that takes in a file: for that one it is
+/// when the last byte has come, and a few people with a slow connection could use up what they have. Such a
+/// handler takes this in, and gives the place back once it has checked who calls and what they may do. How
+/// many of them there are then has to have a limit of its own, for which it waits **after** that.
+///
+/// An answer that takes long has begun, and a WebSocket is open, so neither holds a place.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Place(Arc<Mutex<Option<Turn<Lane>>>>);
+
+impl Place {
+    fn new(turn: Turn<Lane>) -> Self {
+        Self(Arc::new(Mutex::new(Some(turn))))
+    }
+
+    /// Lets the next request of the account in. What this one does from now on counts for nobody.
+    pub(crate) fn give_back(&self) {
+        let turn = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(turn);
+    }
+}
+
+impl<S: Sync> FromRequestParts<S> for Place {
+    type Rejection = Infallible;
+
+    /// Of a request that holds no turn, as from inside the server, it is empty.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(parts.extensions.get().cloned().unwrap_or_default())
+    }
+}
+
+/// Lets a request in when it is its turn, and holds the turn until there is an answer, or the handler gives
+/// it back (see [`Place`]). A WebSocket has its
+/// answer once it is open, and is counted elsewhere (`events/limits.rs`).
+///
+/// For the application, and for whatever is around it and asks for credentials itself. A request that comes
+/// from inside the server (`Channel::Mcp`) passes: whoever sends it holds a turn already, and would wait for
+/// itself.
+pub(crate) async fn admit(
+    State(state): State<AppState>,
+    client: Client,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, AppError> {
+    let is_from_inside = request.extensions().get() == Some(&Channel::Mcp);
+    if is_from_inside || !is_api(request.uri().path()) {
+        return Ok(next.run(request).await);
+    }
+    let shown = presented(request.headers(), state.session_cookie());
+    let Some(hash) = shown.hash() else {
+        return Ok(next.run(request).await);
+    };
+    let place = Place::new(turn(&state, &client, &shown, hash).await?);
+    request.extensions_mut().insert(place.clone());
+    let response = next.run(request).await;
+    place.give_back();
+    if response.status() == StatusCode::UNAUTHORIZED {
+        state.limits().callers.known.forget(&hash);
+    }
+    Ok(response)
+}
+
+async fn turn(
+    state: &AppState,
+    client: &Client,
+    shown: &Presented,
+    hash: Hash,
+) -> Result<Turn<Lane>, AppError> {
+    let callers = &state.limits().callers;
+    let caller = if let Some(caller) = callers.known.find(&hash, Instant::now()) {
+        caller
+    } else {
+        let stranger = callers.stranger(client).await?;
+        match meet(state, client, shown, hash).await {
+            Some(caller) => caller,
+            // Nobody's secret, or the database does not answer. The handler finds out which.
+            None => return Ok(stranger),
+        }
+    };
+    if let Some(token) = caller.token {
+        state.limits().token(token)?;
+    }
+    callers.turn_of(caller).await
+}
+
+/// Finds out whose a new secret is, and remembers it. Others may have asked while this one waited.
+async fn meet(state: &AppState, client: &Client, shown: &Presented, hash: Hash) -> Option<Known> {
+    let known = &state.limits().callers.known;
+    if let Some(caller) = known.find(&hash, Instant::now()) {
+        return Some(caller);
+    }
+    let found = look_up(state, client, shown).await.ok()??;
+    let caller = Known::from(&found);
+    known.remember(hash, caller, Instant::now());
+    Some(caller)
+}
+
+async fn look_up(
+    state: &AppState,
+    client: &Client,
+    shown: &Presented,
+) -> Result<Option<Principal>, DbError> {
+    match shown {
+        Presented::Nothing => Ok(None),
+        Presented::Session(secret) => {
+            let client = ClientInfo {
+                ip: client.ip,
+                user_agent: client.user_agent.as_deref(),
+            };
+            let session = state.db().principal_by_session(secret, client).await?;
+            Ok(session.map(Principal::from))
+        }
+        Presented::Token(secret) => state.db().principal_by_token(secret, Channel::Rest).await,
+    }
+}
+
+#[cfg(test)]
+#[path = "callers_tests.rs"]
+mod tests;

@@ -129,6 +129,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         }
         ApiErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
         ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        ApiErrorCode::OutcomeUnknown => StatusCode::GATEWAY_TIMEOUT,
         ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -154,7 +155,7 @@ pub(crate) struct Refusals;
 
 impl IntoResponses for Refusals {
     fn responses() -> BTreeMap<String, RefOr<openapi::Response>> {
-        failures(&["400", "401", "403", "404", "429", "500", "503"])
+        failures(&["400", "401", "403", "404", "429", "500", "503", "504"])
     }
 }
 
@@ -163,7 +164,7 @@ pub(crate) struct PublicRefusals;
 
 impl IntoResponses for PublicRefusals {
     fn responses() -> BTreeMap<String, RefOr<openapi::Response>> {
-        failures(&["400", "429", "500", "503"])
+        failures(&["400", "429", "500", "503", "504"])
     }
 }
 

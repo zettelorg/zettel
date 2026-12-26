@@ -1,13 +1,12 @@
 //! Where the bytes are.
 
-use anyhow::anyhow;
 use bytes::Bytes;
 use futures_util::stream::{self, BoxStream};
 use uuid::Uuid;
 use zettel_api::WorkspaceId;
 use zettel_doc::media::MediaType;
 
-use crate::Db;
+use crate::{Db, NotBuilt};
 
 /// Bytes on their way in, in pieces of any size, or why they stop.
 pub type ByteStream<'a> = BoxStream<'a, anyhow::Result<Bytes>>;
@@ -104,5 +103,5 @@ impl BlobStore {
 }
 
 fn not_built() -> BlobError {
-    BlobError::Store(anyhow!("this is not built yet"))
+    BlobError::Store(NotBuilt.into())
 }

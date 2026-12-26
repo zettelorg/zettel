@@ -40,13 +40,14 @@ slow-timeout = { period = "30s", terminate-after = 2 }
 status-level = "fail"
 final-status-level = "slow"
 
-# Everything that depends on the test harness needs Postgres. The harness's own unit tests do not.
+# Everything that depends on the test harness needs Postgres. The harness's own unit tests do not, and of
+# the command line only what talks to the real server does.
 [[profile.default.scripts]]
-filter = "rdeps(zettel-test-support) - package(zettel-test-support)"
+filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
 setup = "postgres"
 
 [[profile.default.overrides]]
-filter = "rdeps(zettel-test-support) - package(zettel-test-support)"
+filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
 test-group = "postgres"
 
 [profile.ci]
@@ -58,11 +59,11 @@ failure-output = "immediate-final"
 status-level = "fail"
 
 [[profile.ci.scripts]]
-filter = "rdeps(zettel-test-support) - package(zettel-test-support)"
+filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
 setup = "postgres"
 
 [[profile.ci.overrides]]
-filter = "rdeps(zettel-test-support) - package(zettel-test-support)"
+filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
 test-group = "postgres"
 
 [profile.ci.junit]

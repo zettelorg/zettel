@@ -9,6 +9,7 @@ import { useMe } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
+import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
 
 // With the other screens that come before a workspace, and loaded when somebody asks for it.
@@ -54,6 +55,7 @@ export function Shell() {
   // dialog and what was typed into it stay.
   const [creating, setCreating] = useState(false);
   const newWorkspace = useCallback(() => setCreating(true), []);
+  usePageIntent();
 
   return (
     <ShellFrame value={true}>

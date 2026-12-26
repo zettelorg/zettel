@@ -6,6 +6,6 @@ import type { BodyPoint } from "./BodyPoint";
  */
 export type RecoverBody = { 
 /**
- * The version that was offered, or `null` to start with an empty page.
+ * The version that was offered, or `null` to start with an empty page, which has to be said.
  */
 from: BodyPoint | null, };

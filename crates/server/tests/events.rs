@@ -282,3 +282,20 @@ async fn a_server_that_is_told_to_stop_takes_leave_of_its_sockets() -> Result<()
     assert!(took < Duration::from_secs(2), "{took:?}");
     db.close().await
 }
+
+/// An account has six places for what is under way. A socket has its answer once it is open, so it holds none:
+/// ten tabs must not keep somebody from saving. The socket of a page passes the same way.
+#[tokio::test]
+async fn open_sockets_leave_an_account_its_places() -> Result<()> {
+    let rig = Rig::start().await?;
+    let ana = &rig.world.a.member;
+    let mut open = Vec::new();
+    for _ in 0..10 {
+        open.push(rig.ready(ana).await?);
+    }
+    let rest = format!("/pages/{}", rig.pages.root.0);
+    let edit = json!({ "edit": "set_title", "title": "Still here" });
+    rig.send_in(ana, Method::PATCH, &rest, edit).await?;
+    drop(open);
+    rig.server.stop().await
+}

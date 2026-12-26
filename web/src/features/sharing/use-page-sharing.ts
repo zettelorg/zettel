@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
+import { spacesQuery } from "@/api/spaces";
 import type {
   Invite,
   NewGuestInvite,
@@ -12,7 +13,6 @@ import type {
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals, type Secret } from "@/features/settings";
-import { spacesQuery } from "@/features/tree";
 
 import { atLeastLevel } from "./levels";
 import { guestInvitesQuery, pageAccessQuery, pageQuery } from "./queries";
@@ -56,11 +56,11 @@ export function usePageSharing(page_id: PageId) {
   const { id } = useWorkspace();
   const page = useQuery(pageQuery(id, page_id));
   const access = useQuery(pageAccessQuery(id, page_id));
-  // Only somebody with full access may ask for the invites, so this waits for the page. The
-  // screen that shows the button has usually loaded it already.
-  const mayChange = page.data !== undefined && atLeastLevel(page.data.node.level, "full");
+  // Only somebody with full access may ask for the invites, and the list says whether the reader
+  // has it.
+  const mayChange = access.data !== undefined && atLeastLevel(access.data.mine.level, "full");
   const invites = useQuery({ ...guestInvitesQuery(id, page_id), enabled: mayChange });
-  return { page, access, invites, mayChange };
+  return { page, access, invites };
 }
 
 export type PageSharingState = ReturnType<typeof usePageSharing>;

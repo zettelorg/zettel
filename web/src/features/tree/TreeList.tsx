@@ -62,6 +62,8 @@ export interface TreeListProps {
    * same as Enter on it: the owner does it.
    */
   onIntent: (intent: Exclude<KeyIntent, { do: "focus" | "toggle" }>) => void;
+  /** Whenever this number changes, the row of `focused` takes focus and is scrolled into view. */
+  take?: number;
   /** A row to scroll into view whenever `token` changes, once the row is there. */
   reveal?: { key: string; token: string } | null;
   children: (row: Row, slot: RowSlot) => ReactNode;
@@ -102,6 +104,18 @@ export function focusRow(key: string): void {
   rowElement(document.body, key)?.focus({ preventScroll: true });
 }
 
+/** The row at `at`, or the nearest one before or after it that focus can be on. */
+function nearestItem(list: RowList, at: number): string | null {
+  const from = Math.min(at, list.rows.length - 1);
+  for (let step = 0; step < list.rows.length; step += 1) {
+    for (const index of [from - step, from + step]) {
+      const row = list.rows[index];
+      if (row !== undefined && row.kind !== "label") return row.key;
+    }
+  }
+  return null;
+}
+
 function firstItem(list: RowList): string | null {
   for (const row of list.rows) if (row.kind !== "label") return row.key;
   return null;
@@ -114,7 +128,7 @@ function firstItem(list: RowList): string | null {
  * with focus stays in the document when it is scrolled away, so the keys go on from there.
  */
 export function TreeList(props: TreeListProps) {
-  const { list, onFocus, onToggle, onIntent, reveal = null } = props;
+  const { list, onFocus, onToggle, onIntent, reveal = null, take = 0 } = props;
   const rowHeight = useRowHeight();
   const tree = useRef<HTMLDivElement>(null);
   const focused =
@@ -142,13 +156,29 @@ export function TreeList(props: TreeListProps) {
     [list, onFocus, scrollToIndex],
   );
 
-  // After the rows are drawn: a row the keys moved to takes focus, and so does the row that
-  // stands in for one that held focus and is gone, as when its page was removed by somebody else.
+  /** Where the focused row stood when it was last drawn, to find its neighbour once it is gone. */
+  const stood = useRef(0);
+  const taken = useRef(take);
+
+  // After the rows are drawn: a row the keys moved to takes focus, and so does one the owner
+  // gave focus to. When the row that had focus is gone, as when somebody else removed its page,
+  // the row that now stands in its place has it, and not the first row of a long tree.
   useLayoutEffect(() => {
+    if (props.focused !== null && !list.index.has(props.focused)) {
+      const near = nearestItem(list, stood.current);
+      if (near !== null) onFocus(near);
+      return;
+    }
+    const at = focused === null ? undefined : list.index.get(focused);
+    if (focused === null || at === undefined) return;
+    stood.current = at;
+    const asked = taken.current !== take;
+    taken.current = take;
     const lost = within.current && document.activeElement === document.body;
-    if ((follow.current || lost) && focused !== null) {
+    if (follow.current || lost || asked) {
       rowElement(tree.current, focused)?.focus({ preventScroll: true });
     }
+    if (lost || asked) scrollToIndex(at);
     follow.current = false;
   });
 
@@ -170,7 +200,10 @@ export function TreeList(props: TreeListProps) {
 
   function onKeyDown(event: KeyboardEvent) {
     if (focused === null || !isOnRow(event)) return;
-    if (isTyped(event)) {
+    // A space belongs to the name that is being typed. By itself it is the row's own key.
+    const typing = typed.current.text !== "" && Date.now() - typed.current.at <= TYPING_PAUSE;
+    if (isTyped(event) || (event.key === " " && typing)) {
+      event.preventDefault();
       onType(event, focused);
       return;
     }

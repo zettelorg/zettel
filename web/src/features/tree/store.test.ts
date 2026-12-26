@@ -5,7 +5,7 @@ import { testId } from "@/test/ids";
 
 import { readTree } from "./load";
 import { aStore, loadedWith } from "./store-testing";
-import { aChild, aNode, aPart, aSpace, manualSource } from "./testing";
+import { aChild, aNode, aPart, aSpace, manualSource, settled } from "./testing";
 
 const page = (n: number) => testId("PageId", n);
 
@@ -65,11 +65,11 @@ describe("reading the tree", () => {
     expect(hooks.gone).toHaveBeenCalledExactlyOnceWith([page(2), page(3)]);
   });
 
-  it("reads the tree once more when it changed again while it was read", async () => {
+  it("reads the tree once more when it changed too much to list while it was read", async () => {
     const { store, parts, titles } = await loadedWith(aNode(1));
-    store.reload();
-    store.reload();
-    store.reload();
+    store.treeChanged();
+    store.treeChanged();
+    store.treeChanged();
     expect(parts).toHaveLength(2);
     await parts[1]?.answer(aPart([aNode(1), aNode(2)]));
     expect(titles()).toEqual(["Page 1", "Page 2"]);
@@ -77,6 +77,36 @@ describe("reading the tree", () => {
     await parts[2]?.answer(aPart([aNode(2)]));
     expect(titles()).toEqual(["Page 2"]);
     expect(parts).toHaveLength(3);
+  });
+
+  it("never waits for an answer that was asked for before access changed, or before ready", async () => {
+    const { store, parts, titles, views } = await loadedWith(aNode(1), aNode(2));
+    store.reload();
+    // That reading never answers. What the reader may open has changed meanwhile.
+    store.reload();
+    expect(parts).toHaveLength(3);
+    await parts[2]?.answer(aPart([aNode(1)]));
+    expect(titles()).toEqual(["Page 1"]);
+
+    // And when the old answer comes after all, it is not believed.
+    views.length = 0;
+    await parts[1]?.answer(aPart([aNode(1), aNode(2)]));
+    expect(titles()).toEqual(["Page 1"]);
+    expect(views).toHaveLength(0);
+    expect(parts).toHaveLength(3);
+  });
+
+  it("shows the tree in the same step as what is read alongside it", async () => {
+    const { store, parts, titles, views } = await loadedWith(aNode(1));
+    let done: () => void = () => undefined;
+    store.reload(new Promise<void>((resolve) => (done = resolve)));
+    await parts[1]?.answer(aPart([aNode(2)]));
+    expect(titles()).toEqual(["Page 1"]);
+    expect(views).toHaveLength(0);
+    done();
+    await settled();
+    expect(titles()).toEqual(["Page 2"]);
+    expect(views).toHaveLength(1);
   });
 
   it("does not believe an answer that was asked for before the tree was read again", async () => {

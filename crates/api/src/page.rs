@@ -1,9 +1,13 @@
 //! Pages, and what can be done with one.
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+use time::OffsetDateTime;
 use ts_rs::TS;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
+use crate::newtypes::branded;
 use crate::{
     AccessLevel, Icon, PageId, PageNode, PageOrder, PageTitle, ParentRef, Person, Timestamp,
 };
@@ -38,12 +42,45 @@ pub struct NewPage {
 }
 
 /// One change to a page.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, TS)]
 #[serde(tag = "edit", rename_all = "snake_case")]
 pub enum PageEdit {
     SetTitle { title: PageTitle },
     SetIcon { icon: Icon },
     ClearIcon,
+}
+
+/// Written out for the same reason as that of [`SpaceEdit`](crate::SpaceEdit): so that a value that is wrong
+/// is named.
+impl<'de> Deserialize<'de> for PageEdit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Edit {
+            SetTitle,
+            SetIcon,
+            ClearIcon,
+        }
+
+        #[derive(Deserialize)]
+        struct Fields {
+            edit: Edit,
+            title: Option<PageTitle>,
+            icon: Option<Icon>,
+        }
+
+        let fields = Fields::deserialize(deserializer)?;
+        let missing = D::Error::missing_field;
+        Ok(match fields.edit {
+            Edit::SetTitle => Self::SetTitle {
+                title: fields.title.ok_or_else(|| missing("title"))?,
+            },
+            Edit::SetIcon => Self::SetIcon {
+                icon: fields.icon.ok_or_else(|| missing("icon"))?,
+            },
+            Edit::ClearIcon => Self::ClearIcon,
+        })
+    }
 }
 
 /// Whether the caller agrees that a move changes who can see the page. `ask` refuses such a move with
@@ -108,6 +145,72 @@ pub struct TrashedPage {
     pub restore: RestorePlace,
 }
 
+/// Up to 500 lines of the trash, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct TrashPart {
+    pub pages: Vec<TrashedPage>,
+    /// Where this part ends, to ask for the next one with; `null` on the last part.
+    pub next: Option<TrashCursor>,
+}
+
+/// A place in the trash. Send back what `next` says. It holds the time as well as the page, so it still
+/// works when that page has left the trash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(try_from = "String", into = "String")]
+#[schema(value_type = String, format = "trash-cursor")]
+#[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
+pub struct TrashCursor((Timestamp, PageId));
+
+impl TrashCursor {
+    /// After the page `page_id`, which went to the trash at `at`.
+    #[must_use]
+    pub fn after(at: Timestamp, page_id: PageId) -> Self {
+        Self((at, page_id))
+    }
+
+    #[must_use]
+    pub fn at(self) -> Timestamp {
+        self.0.0
+    }
+
+    #[must_use]
+    pub fn page_id(self) -> PageId {
+        self.0.1
+    }
+}
+
+branded!(TrashCursor);
+
+/// Why text is no [`TrashCursor`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a place in the trash must be the `next` of a part of it")]
+pub struct TrashCursorError;
+
+impl From<TrashCursor> for String {
+    /// The time in microseconds, which is all that Postgres stores, and the page.
+    fn from(cursor: TrashCursor) -> Self {
+        let micros = OffsetDateTime::from(cursor.at()).unix_timestamp_nanos() / 1000;
+        format!("{micros}_{}", cursor.page_id().0)
+    }
+}
+
+impl TryFrom<String> for TrashCursor {
+    type Error = TrashCursorError;
+
+    fn try_from(text: String) -> Result<Self, TrashCursorError> {
+        let read = || {
+            let (micros, page) = text.split_once('_')?;
+            let nanos = i128::from(micros.parse::<i64>().ok()?) * 1000;
+            let at = OffsetDateTime::from_unix_timestamp_nanos(nanos).ok()?;
+            Some(Self::after(at.into(), PageId(Uuid::try_parse(page).ok()?)))
+        };
+        // One place is written in one way.
+        read()
+            .filter(|cursor| String::from(*cursor) == text)
+            .ok_or(TrashCursorError)
+    }
+}
+
 /// Where a page goes when it leaves the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "to", rename_all = "snake_case")]
@@ -127,7 +230,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     MovePage::export_all(config)?;
     DuplicatePage::export_all(config)?;
     DuplicatedPage::export_all(config)?;
-    TrashedPage::export_all(config)?;
+    TrashPart::export_all(config)?;
     RestorePage::export_all(config)
 }
 
@@ -136,6 +239,56 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn every_edit_is_read_as_it_is_written_and_needs_what_belongs_to_it() {
+        let title = PageTitle::try_from("Fish".to_owned()).unwrap();
+        let icon = Icon::try_from("\u{1f41f}".to_owned()).unwrap();
+        for (edit, belongs) in [
+            (PageEdit::SetTitle { title }, Some("title")),
+            (PageEdit::SetIcon { icon }, Some("icon")),
+            (PageEdit::ClearIcon, None),
+        ] {
+            let mut written = serde_json::to_value(&edit).unwrap();
+            let read: PageEdit = serde_json::from_value(written.clone()).unwrap();
+            assert_eq!(read, edit);
+            let fields = written.as_object_mut().unwrap();
+            assert_eq!(fields.len(), 1 + usize::from(belongs.is_some()));
+            let Some(field) = belongs else {
+                continue;
+            };
+            fields.remove(field).unwrap();
+            let missing = serde_json::from_value::<PageEdit>(written).unwrap_err();
+            assert_eq!(missing.to_string(), format!("missing field `{field}`"));
+        }
+        for not_an_edit in [json!({}), json!({ "edit": "delete" }), json!("clear_icon")] {
+            assert!(serde_json::from_value::<PageEdit>(not_an_edit).is_err());
+        }
+    }
+
+    #[test]
+    fn a_place_in_the_trash_is_read_as_it_is_written() {
+        let page = "0190a0f5-7c1e-7b52-8a43-1f0e6b9d2c11";
+        let place = |text: &str| serde_json::from_value::<TrashCursor>(json!(text));
+        let text = format!("1766674800500001_{page}");
+        let read = place(&text).unwrap();
+        let at = serde_json::to_value(read.at()).unwrap();
+        assert_eq!(at, json!("2025-12-25T15:00:00.500001Z"));
+        assert_eq!(read.page_id().0.to_string(), page);
+        assert_eq!(serde_json::to_value(read).unwrap(), json!(text));
+        for bad in [
+            "",
+            page,
+            &format!("_{page}"),
+            &format!("+1_{page}"),
+            &format!("9223372036854775807_{page}"),
+            &format!("99999999999999999999_{page}"),
+            &format!("1_{}", page.to_uppercase()),
+            "1_2",
+        ] {
+            assert!(place(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn restoring_asks_for_consent_only_with_a_destination() {

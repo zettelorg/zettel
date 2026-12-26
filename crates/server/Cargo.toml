@@ -61,13 +61,15 @@ zettel-db = { workspace = true }
 zettel-doc = { workspace = true }
 zettel-oidc = { workspace = true }
 zettel-ops = { workspace = true }
+zettel-tls = { workspace = true }
 
 [dev-dependencies]
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
 zettel-oidc-mock = { workspace = true }
 zettel-test-support = { workspace = true }
 proptest = { workspace = true }
-reqwest = { workspace = true }
+# `brotli`: a test decodes what the server compressed.
+reqwest = { workspace = true, features = ["brotli"] }
 tokio-tungstenite = { workspace = true }
 # `process`: some tests run the real binary. `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["process", "test-util"] }

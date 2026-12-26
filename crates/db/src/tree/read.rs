@@ -6,40 +6,53 @@ use uuid::Uuid;
 use zettel_api::{Page, PageId, PageNode, PageState, SpaceId, TreePage};
 
 use super::locate::placement;
-use super::{PageAccess, PageIds};
-use crate::access::{as_reader, readable_cte};
+use super::{PageAccess, PageIds, part};
+use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::{Db, DbError, Refusal, Scope};
 
 /// How many pages one part of the tree has.
-const PART: usize = 5000;
+const PART: u16 = 5000;
 
 /// A query for pages as their reader may know them: [`NodeRow`], with more columns and joins, and what
-/// comes after `WHERE p.workspace_id = $1 AND`. Its own values start at `$5`.
+/// comes after `WHERE workspace_id = $1 AND`, up to a `LIMIT`. Its own values start at `$5`.
 ///
-/// It asks with `IN (SELECT id FROM readable)` whether the space and the page above are readable, and
-/// not with a join. Before the first `ANALYZE` Postgres would join by nested loops, and 100,000 pages
-/// would take longer than a statement may.
+/// Three things here are for the planner, which cannot tell how much `readable` gives, nor, before the first
+/// `ANALYZE`, how many pages there are:
+///
+/// - The pages are chosen first, by themselves. Joined with the lists in one step, 5,000 of them in the
+///   order of their ids were found by comparing every page with every list, for each part of the tree.
+///   `IS TRUE` keeps the question whether a page is readable from being turned into such a join.
+/// - It asks with `IN (SELECT id FROM readable)` whether the space and the page above are readable, and not
+///   with a join. That looks a list up in a table made once, whatever the planner expects.
+/// - The level comes from [`readable_level`], for the same reason.
 macro_rules! nodes {
     ($columns:literal, $joins:literal, $which:literal) => {
         concat!(
             readable_cte!(),
-            "SELECT p.id, CASE WHEN top.id IN (SELECT id FROM readable) THEN p.space_id END AS space_id,
+            ", chosen AS MATERIALIZED (
+               SELECT * FROM pages
+                WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
+            $which,
+            ")
+             SELECT p.id, CASE WHEN top.id IN (SELECT id FROM readable) THEN p.space_id END AS space_id,
                     p.parent_id,
                     coalesce(above.access_list_id IN (SELECT id FROM readable), FALSE)
                       AS parent_is_readable,
                     CASE WHEN CASE WHEN p.parent_id IS NULL THEN top.id ELSE above.access_list_id END
                               IN (SELECT id FROM readable) THEN p.position END AS position,
-                    p.title, p.icon, r.level, p.updated_at",
+                    p.title, p.icon, p.updated_at,
+                    ",
+            readable_level!("p.access_list_id"),
+            " AS level",
             $columns,
-            " FROM pages p JOIN readable r ON r.id = p.access_list_id
+            " FROM chosen p
               LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
               LEFT JOIN access_lists top
                 ON top.workspace_id = $1 AND top.space_id = p.space_id AND top.page_id IS NULL ",
             $joins,
-            " WHERE p.workspace_id = $1 AND ",
-            $which
+            " ORDER BY p.id"
         )
     };
 }
@@ -98,7 +111,7 @@ pub(super) async fn read_page(
            p.trashed_at, p.trashed_by, trasher.display_name AS trasher_name",
         "LEFT JOIN users creator ON creator.id = p.created_by
          LEFT JOIN users trasher ON trasher.id = p.trashed_by",
-        "p.id = $5"
+        "id = $5"
     );
     let found = as_reader::<FullRow>(sql, scope).bind(page.0);
     let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_PAGE)?;
@@ -131,20 +144,14 @@ impl Db {
         let sql = nodes!(
             "",
             "",
-            "p.trashed_at IS NULL AND ($5::uuid IS NULL OR p.id > $5) ORDER BY p.id LIMIT $6"
+            "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5) ORDER BY id LIMIT $6"
         );
-        let limit = i32::try_from(PART + 1).map_err(|error| DbError::Internal(error.into()))?;
         let rows = as_reader::<NodeRow>(sql, scope)
             .bind(after.map(|page| page.0))
-            .bind(limit);
-        let mut pages: Vec<PageNode> = read_all(rows.fetch_all(&self.pool).await?)?;
-        let is_last = pages.len() <= PART;
-        pages.truncate(PART);
-        let last = pages.last().map(|page| page.id);
-        Ok(TreePage {
-            next: last.filter(|_| !is_last),
-            pages,
-        })
+            .bind(part::limit(PART));
+        let pages: Vec<PageNode> = read_all(rows.fetch_all(&self.pool).await?)?;
+        let (pages, next) = part::cut(pages, PART, |page| page.id);
+        Ok(TreePage { pages, next })
     }
 
     /// Those of `ids` that are live and that the caller can see, by id.
@@ -157,11 +164,7 @@ impl Db {
         scope: &Scope,
         ids: &PageIds,
     ) -> Result<Vec<PageNode>, DbError> {
-        let sql = nodes!(
-            "",
-            "",
-            "p.trashed_at IS NULL AND p.id = ANY($5) ORDER BY p.id"
-        );
+        let sql = nodes!("", "", "trashed_at IS NULL AND id = ANY($5)");
         let ids: Vec<Uuid> = ids.as_slice().iter().map(|page| page.0).collect();
         let rows = as_reader::<NodeRow>(sql, scope).bind(ids);
         read_all(rows.fetch_all(&self.pool).await?)

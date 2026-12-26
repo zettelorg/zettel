@@ -34,20 +34,46 @@ pub(crate) async fn can_be_accepted(
 }
 
 /// Deletes the pending invites to pages whose creator no longer has full access to the page. Every
-/// change that can take full access away ends with this.
+/// change that can take full access away ends with this, or with [`prune_invites_below`].
 ///
 /// It only tidies up: [`can_be_accepted`] is what refuses such an invite. So invites are kept that may
 /// become good again, when the page leaves the trash or the account is enabled.
 pub(crate) async fn prune_page_invites(tx: &mut WorkspaceTx) -> Result<(), DbError> {
-    let workspace = tx.scope().workspace_id();
-    let creators: Vec<Uuid> = sqlx::query_scalar(
+    let creators = sqlx::query_scalar(
         "SELECT DISTINCT created_by FROM invites
           WHERE workspace_id = $1 AND accepted_at IS NULL AND page_id IS NOT NULL
             AND created_by IS NOT NULL",
     )
-    .bind(workspace.0)
+    .bind(tx.scope().workspace_id().0)
     .fetch_all(tx.conn())
     .await?;
+    prune_invites_of(tx, creators).await
+}
+
+/// The same after a change that touches `page` and what is below it, and nothing else. It looks at whoever
+/// invited somebody to one of these pages, because each of them takes a question of its own.
+pub(crate) async fn prune_invites_below(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
+    // Up from the pages with invites, which are few, and not down through all that is below.
+    let creators = sqlx::query_scalar(
+        "WITH RECURSIVE up AS (
+           SELECT i.created_by, i.page_id AS id FROM invites i
+            WHERE i.workspace_id = $1 AND i.accepted_at IS NULL AND i.page_id IS NOT NULL
+              AND i.created_by IS NOT NULL
+           UNION
+           SELECT up.created_by, p.parent_id
+             FROM up JOIN pages p ON p.workspace_id = $1 AND p.id = up.id
+            WHERE p.parent_id IS NOT NULL AND up.id <> $2
+         ) SELECT DISTINCT created_by FROM up WHERE id = $2",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.0)
+    .fetch_all(tx.conn())
+    .await?;
+    prune_invites_of(tx, creators).await
+}
+
+async fn prune_invites_of(tx: &mut WorkspaceTx, creators: Vec<Uuid>) -> Result<(), DbError> {
+    let workspace = tx.scope().workspace_id();
     for creator in creators.into_iter().map(UserId) {
         let sql = concat!(
             readable_cte!(),

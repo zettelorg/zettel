@@ -14,6 +14,7 @@ use zettel_api::{ApiTokenId, EmailAddress, UserId};
 
 use super::Client;
 use super::buckets::{Buckets, Rate};
+use super::callers::Callers;
 use super::connections::Connections;
 use crate::AppState;
 use crate::app_error::AppError;
@@ -107,6 +108,7 @@ pub struct Limits {
     own_passwords: Buckets<UserId>,
     tokens: Buckets<ApiTokenId>,
     changes_by_ai: Buckets<ApiTokenId>,
+    pub(super) callers: Callers,
     connections: Connections,
 }
 
@@ -119,6 +121,7 @@ impl Default for Limits {
             own_passwords: Buckets::new(PER_PASSWORD),
             tokens: Buckets::new(PER_TOKEN),
             changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
+            callers: Callers::default(),
             connections: Connections::default(),
         }
     }
@@ -149,6 +152,20 @@ impl Limits {
     pub(crate) fn token(&self, token: ApiTokenId) -> Result<(), AppError> {
         let taken = self.tokens.take(&token, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// Leaves this token without a request for a minute, however slow a test is.
+    #[cfg(test)]
+    pub(super) fn exhaust(&self, token: ApiTokenId) {
+        let in_a_minute = Instant::now() + Duration::from_secs(60);
+        let full_at = in_a_minute + PER_TOKEN.refill * PER_TOKEN.size;
+        self.tokens.lock().insert(token, full_at);
+    }
+
+    /// When this token will have all of its requests again. Each one moves it by the same.
+    #[cfg(test)]
+    pub(super) fn token_is_full_at(&self, token: ApiTokenId) -> Option<Instant> {
+        self.tokens.lock().get(&token).copied()
     }
 
     /// Counts a change that an AI client is about to make with this token.

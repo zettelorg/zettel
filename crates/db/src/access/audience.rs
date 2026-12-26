@@ -8,7 +8,8 @@ use crate::codec::decode;
 use crate::{Db, DbError, Refusal, Scope};
 
 /// Counts whoever is on the list of `$place`, or on one that it adds to: each person once, by whatever way
-/// they are on it. `$place` finds the `list` and the `space_id` of what the caller can read, or nothing.
+/// they are on it. Also somebody whose account is disabled: whoever shares a page with one colleague would
+/// see that in the number. `$place` finds the `list` and the `space_id` of what the caller can read, or nothing.
 macro_rules! audience_of {
     ($place:literal) => {
         concat!(
@@ -33,7 +34,6 @@ macro_rules! audience_of {
                SELECT count(*) AS readers, count(*) FILTER (WHERE m.role = 'guest') AS guests
                  FROM named n
                  JOIN memberships m ON m.workspace_id = $1 AND m.user_id = n.user_id
-                 JOIN users u ON u.id = n.user_id AND u.disabled_at IS NULL
              )
              SELECT (SELECT s.name FROM spaces s
                        JOIN access_lists top ON top.workspace_id = $1 AND top.space_id = s.id

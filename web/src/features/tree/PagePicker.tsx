@@ -6,10 +6,10 @@ import { cx } from "@/ui";
 
 import type { RowList } from "./drop-target";
 import { patchTree, subtreeOf } from "./model";
-import { canEdit, UNTITLED } from "./names";
+import { UNTITLED } from "./names";
 import { useSpaces } from "./places";
 import { GroupGlyph, indentOf, PageGlyph, RowTitle, treeRow, Twisty } from "./row-parts";
-import { flatten, indexRows, type ItemRow, type Row } from "./rows";
+import { flatten, indexRows, placeIn, type ItemRow, type Row } from "./rows";
 import { useTreeView } from "./tree";
 import { itemProps, TreeList, type RowSlot } from "./TreeList";
 import { TreeStatus } from "./TreeStatus";
@@ -21,14 +21,6 @@ export interface PagePickerProps {
   exclude: PageId | null;
 }
 
-/** What `row` is as a destination, if the reader may put pages there. */
-function placeOf(row: ItemRow): ParentRef | null {
-  if (row.kind === "page") {
-    return canEdit[row.node.level] ? { in: "page", page_id: row.node.id } : null;
-  }
-  return row.self.in === "space" && row.access !== null && canEdit[row.access] ? row.self : null;
-}
-
 interface PickRowProps {
   row: ItemRow;
   slot: RowSlot;
@@ -36,7 +28,7 @@ interface PickRowProps {
 }
 
 function PickRow({ row, slot, onToggle }: PickRowProps) {
-  const place = placeOf(row);
+  const place = placeIn(row);
   const indent = row.kind === "page" ? row.indent : 0;
   const name = row.kind === "page" ? row.node.title || UNTITLED : row.name;
   return (
@@ -93,7 +85,7 @@ export function PagePicker({ onPick, exclude }: PagePickerProps) {
       onFocus={setFocused}
       onToggle={toggle}
       onIntent={(intent) => {
-        const place = intent.do === "activate" ? placeOf(intent.row) : null;
+        const place = intent.do === "activate" ? placeIn(intent.row) : null;
         if (place !== null) onPick(place);
       }}
       className="h-[calc(var(--row-h)*9)] flex-none rounded-md bg-sunken px-1"

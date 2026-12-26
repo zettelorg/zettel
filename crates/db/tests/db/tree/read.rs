@@ -185,6 +185,6 @@ async fn whoever_sees_nothing_gets_an_empty_tree_and_an_empty_trash() -> Result<
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let part = db.tree_page(&owner, None).await?;
     assert_eq!((part.pages, part.next), (Vec::new(), None));
-    assert_eq!(db.trash(&owner).await?, []);
+    assert_eq!(db.trash(&owner, None).await?.pages, []);
     test_db.close().await
 }

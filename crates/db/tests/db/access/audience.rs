@@ -89,13 +89,13 @@ async fn somebody_counts_once_whatever_way_they_have_in() -> Result<()> {
     let of_the_space = db.space_audience(&owner, space.id).await?;
     assert_eq!(numbers(&of_the_space), (Some("Trip"), 3, 1));
 
-    // Whoever cannot sign in does not read.
+    // Otherwise the number would tell that an account was disabled.
     sqlx::query("UPDATE users SET disabled_at = now() WHERE id = $1")
         .bind(gus.id.0)
         .execute(test_db.pool())
         .await?;
     let found = db.page_audience(&owner, page).await?;
-    assert_eq!(numbers(&found), (Some("Trip"), 2, 0));
+    assert_eq!(numbers(&found), (Some("Trip"), 3, 1));
     test_db.close().await
 }
 

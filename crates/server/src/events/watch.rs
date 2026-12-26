@@ -18,7 +18,7 @@ use zettel_db::{Committed, Db, DbError};
 
 use super::feed::{Access, Backlog, Listener, tell};
 use super::goodbye::Goodbye;
-use crate::http::turns::Line;
+use crate::http::lines::Line;
 
 /// How often access may change while it is being loaded, before everything is started anew, and how often
 /// that is done.
@@ -236,7 +236,10 @@ async fn check_in(db: Db, listener: Listener) -> Result<Access, Goodbye> {
 fn failed(error: DbError) -> Goodbye {
     match error {
         DbError::Refused(_) => Goodbye::Removed,
-        DbError::Constraint { .. } | DbError::Unavailable(_) | DbError::Internal(_) => {
+        DbError::Constraint { .. }
+        | DbError::Unavailable(_)
+        | DbError::OutcomeUnknown(_)
+        | DbError::Internal(_) => {
             tracing::warn!(error = ?anyhow::Error::from(error), "an event socket ends");
             Goodbye::Failed
         }

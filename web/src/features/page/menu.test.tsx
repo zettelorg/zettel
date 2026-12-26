@@ -1,0 +1,197 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import type { Favorite, Page } from "@/api/types";
+import { apiFailure } from "@/test/api-mock";
+import { setClientHeight } from "@/test/dom";
+import { testId } from "@/test/ids";
+import { aPage, general, positions } from "@/test/sharing";
+
+import {
+  addressOf,
+  budget,
+  open,
+  P,
+  plan,
+  roadmap,
+  serve,
+  titleField,
+  trashed,
+  type Served,
+} from "./testing";
+
+async function menuOf(user: UserEvent) {
+  await user.click(await screen.findByRole("button", { name: "Page actions" }));
+  return screen.findByRole("menu");
+}
+
+const items = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
+
+async function openMenu(page: Page, served: Served) {
+  const app = await open(addressOf(page.node), served);
+  await screen.findByRole("heading", { level: 1, name: page.node.title });
+  return { ...app, menu: await menuOf(app.user) };
+}
+
+describe("the menu of a page", () => {
+  it("offers everything to somebody who may change the page", async () => {
+    const { menu } = await openMenu(plan, serve());
+    expect(items(menu)).toEqual([
+      "Add to favourites",
+      "Copy link",
+      "Duplicate",
+      "Move to…",
+      "Move to trash",
+    ]);
+  });
+
+  it("offers a reader the link and their favourites, and nothing that changes the page", async () => {
+    const readable: Page = { ...budget, node: { ...budget.node, level: "view" } };
+    const above: Page = { ...plan, node: { ...plan.node, level: "view" } };
+    const { menu } = await openMenu(readable, serve({ pages: [roadmap, above, readable] }));
+    expect(items(menu)).toEqual(["Add to favourites", "Copy link"]);
+  });
+
+  it("copies the address of the page", async () => {
+    const { user, menu } = await openMenu(plan, serve());
+    await user.click(within(menu).getByRole("menuitem", { name: "Copy link" }));
+    expect(await screen.findByText("Link copied")).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe(
+      new URL(addressOf(plan.node, "plan"), window.location.href).href,
+    );
+  });
+});
+
+describe("favourites", () => {
+  it("adds the page, and offers to remove it once the server has it", async () => {
+    let favorites: Favorite[] = [];
+    const served = serve();
+    served.api.mock({
+      [`GET /api/workspaces/{workspace_id}/favorites`]: () => favorites,
+      [`PUT ${P}/favorite`]: ({ path }) => {
+        favorites = [{ page_id: path.page_id, position: positions[0] }];
+        return null;
+      },
+      [`DELETE ${P}/favorite`]: () => {
+        favorites = [];
+        return null;
+      },
+    });
+    const { user, menu } = await openMenu(plan, served);
+    await user.click(within(menu).getByRole("menuitem", { name: "Add to favourites" }));
+    expect(await screen.findByText("Added to your favourites")).toBeInTheDocument();
+    expect(served.api.calls(`PUT ${P}/favorite`)[0]?.body).toEqual({ order: { to: "last" } });
+
+    const again = await menuOf(user);
+    await user.click(within(again).getByRole("menuitem", { name: "Remove from favourites" }));
+    expect(await screen.findByText("Removed from your favourites")).toBeInTheDocument();
+    expect(served.api.calls(`DELETE ${P}/favorite`)).toHaveLength(1);
+  });
+
+  it("says on the page what could not be done, and goes on offering what the server has", async () => {
+    const served = serve({ more: { [`PUT ${P}/favorite`]: () => apiFailure("unavailable") } });
+    const { user, menu } = await openMenu(plan, served);
+    await user.click(within(menu).getByRole("menuitem", { name: "Add to favourites" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /“Plan” was not added to your favourites\./,
+    );
+    const again = await menuOf(user);
+    expect(within(again).getByRole("menuitem", { name: "Add to favourites" })).toBeInTheDocument();
+  });
+});
+
+describe("duplicating", () => {
+  const copy = aPage({
+    id: testId("PageId", 20),
+    title: "Plan (copy)",
+    position: positions[1],
+  });
+
+  it("asks whether the pages inside come along, opens the copy and says what was left out", async () => {
+    const served = serve();
+    served.api.mock({
+      [`POST ${P}/duplicate`]: () => {
+        served.change(copy);
+        return { page: copy, skipped_restricted: 2 };
+      },
+    });
+    const { user, menu, router } = await openMenu(plan, served);
+    await user.click(within(menu).getByRole("menuitem", { name: "Duplicate" }));
+    // The submenu holds the pointer off for a moment after it opens: the key has no such wait.
+    expect(await screen.findByRole("menuitem", { name: "This page only" })).toBeInTheDocument();
+    (await screen.findByRole("menuitem", { name: "With the pages inside" })).focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText("Copied “Plan”")).toBeInTheDocument();
+    expect(
+      screen.getByText("2 restricted pages inside it were left out of the copy."),
+    ).toBeInTheDocument();
+    expect(served.api.calls(`POST ${P}/duplicate`)[0]?.body).toEqual({ subpages: "all" });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Plan (copy)" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(addressOf(copy.node, "plan-copy"));
+  });
+
+  it("copies a page with nothing inside without asking", async () => {
+    const served = serve();
+    served.api.mock({
+      [`POST ${P}/duplicate`]: () => ({ page: copy, skipped_restricted: 0 }),
+    });
+    const { user, menu } = await openMenu(budget, served);
+    await user.click(within(menu).getByRole("menuitem", { name: "Duplicate" }));
+    await waitFor(() =>
+      expect(served.api.calls(`POST ${P}/duplicate`)[0]?.body).toEqual({ subpages: "none" }),
+    );
+    expect(await screen.findByText("Copied “Budget”")).toBeInTheDocument();
+    expect(screen.queryByText(/left out of the copy/)).not.toBeInTheDocument();
+  });
+});
+
+describe("moving", () => {
+  it("lets a place be chosen, and puts the page last there", async () => {
+    const served = serve();
+    served.api.mock({
+      [`POST ${P}/move`]: () => ({
+        ...budget,
+        node: { ...budget.node, placement: { at: "root" }, position: positions[2] },
+      }),
+    });
+    const { user, menu } = await openMenu(budget, served);
+    await user.click(within(menu).getByRole("menuitem", { name: "Move to…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Move “Budget” to" });
+    const places = await within(dialog).findByRole("tree", { name: "Where to" });
+    act(() => {
+      if (places.parentElement !== null) setClientHeight(places.parentElement, 300);
+    });
+    await user.click(within(places).getByRole("treeitem", { name: "General" }));
+    await waitFor(() => expect(served.api.calls(`POST ${P}/move`)).toHaveLength(1));
+    expect(served.api.calls(`POST ${P}/move`)[0]?.body).toEqual({
+      parent: { in: "space", space_id: general },
+      order: { to: "last" },
+      access_change: "ask",
+    });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+});
+
+describe("moving to the trash", () => {
+  it("turns the page into the one in the trash, which can be restored from there", async () => {
+    const served = serve();
+    served.api.mock({
+      [`POST ${P}/trash`]: () => {
+        served.change(trashed(plan));
+        return null;
+      },
+    });
+    const { user, menu } = await openMenu(plan, served);
+    await user.click(within(menu).getByRole("menuitem", { name: "Move to trash" }));
+    expect(await screen.findByText("This page is in the trash")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
+    expect(await titleField().catch(() => null)).toBeNull();
+  }, 20_000);
+});

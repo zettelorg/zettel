@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { keys } from "@/api/keys";
 import { useWorkspace } from "@/app/session";
@@ -27,18 +27,24 @@ export function PagesLayout() {
   // Made while rendering, which asks nothing of anybody. The socket is the effect's.
   const live = useMemo(() => createLive(client, id), [client, id]);
 
+  // The name is only for the words at the end. A workspace that gets another name keeps its
+  // connection, and the tree it has.
+  const named = useRef(name);
+  useEffect(() => {
+    named.current = name;
+  });
   useEffect(
     () =>
       live.connect((why) => {
         // The workspace is over for the person: what was loaded of it goes, and the start page
         // asks the server where they belong now.
-        showToast({ title: endings[why](name) });
+        showToast({ title: endings[why](named.current) });
         client.removeQueries({ queryKey: keys.workspace(id) });
         void client
           .invalidateQueries({ queryKey: keys.session, refetchType: "none" })
           .then(() => router.navigate({ to: "/" }));
       }),
-    [live, client, router, id, name],
+    [live, client, router, id],
   );
 
   return (
