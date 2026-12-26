@@ -27,6 +27,7 @@ use anyhow::{Context as _, bail};
 use zettel_api::{EmailAddress, ResetToken, SetupToken};
 use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
+use zettel_server::sso::SsoConfig;
 use zettel_server::{AppState, Config, PublicUrl, log_filter_from_env};
 
 const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>";
@@ -104,10 +105,25 @@ async fn print_setup_link(db: &Db, public_url: &PublicUrl) -> anyhow::Result<()>
     Ok(())
 }
 
+/// Ends what the settings no longer allow, before anybody can use it.
+async fn settle_sso(db: &Db, config: &Config) -> anyhow::Result<()> {
+    let provider = config.sso.as_ref().map(SsoConfig::provider);
+    let stranded = db.settle_sso(provider, config.password_sign_in).await?;
+    if !stranded.is_empty() {
+        tracing::warn!(
+            accounts = stranded.len(),
+            "some accounts cannot sign in: ZETTEL_PASSWORD_SIGN_IN does not accept their password, \
+             and they are not connected to the provider. An admin finds them on /admin/sso"
+        );
+    }
+    Ok(())
+}
+
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let addr = config.bind;
     let db = connect(&config).await?;
+    settle_sso(&db, &config).await?;
     print_setup_link(&db, &config.public_url).await?;
 
     let listener = tokio::net::TcpListener::bind(addr)

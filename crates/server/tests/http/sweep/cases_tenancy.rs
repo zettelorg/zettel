@@ -8,31 +8,7 @@ use super::{Area, Case, id_of, no_body, no_params, no_query};
 
 /// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
 /// get shorter.
-const NOT_BUILT: &[&str] = &[
-    "POST /api/workspaces",
-    "GET /api/workspaces/{workspace_id}",
-    "PATCH /api/workspaces/{workspace_id}",
-    "DELETE /api/workspaces/{workspace_id}",
-    "GET /api/workspaces/{workspace_id}/members",
-    "PATCH /api/workspaces/{workspace_id}/members/{user_id}",
-    "DELETE /api/workspaces/{workspace_id}/members/{user_id}",
-    "GET /api/workspaces/{workspace_id}/groups",
-    "POST /api/workspaces/{workspace_id}/groups",
-    "PATCH /api/workspaces/{workspace_id}/groups/{group_id}",
-    "DELETE /api/workspaces/{workspace_id}/groups/{group_id}",
-    "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",
-    "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",
-    "GET /api/workspaces/{workspace_id}/invites",
-    "POST /api/workspaces/{workspace_id}/invites",
-    "DELETE /api/workspaces/{workspace_id}/invites/{invite_id}",
-    "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link",
-    "POST /api/auth/invites/preview",
-    "POST /api/auth/invites/accept",
-    "GET /api/workspaces/{workspace_id}/tokens",
-    "POST /api/workspaces/{workspace_id}/tokens",
-    "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}",
-    "GET /api/workspaces/{workspace_id}/audit",
-];
+const NOT_BUILT: &[&str] = &[];
 
 pub(super) fn area() -> Area {
     Area {

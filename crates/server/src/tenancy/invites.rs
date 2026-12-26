@@ -4,18 +4,29 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{CopyableLink, CreatedInvite, Invite, InviteId, NewInvite, WorkspaceId};
+use zettel_api::{
+    CopyableLink, CreatedInvite, Invite, InviteId, InviteToken, NewInvite, Timestamp, WorkspaceId,
+};
+use zettel_db::SecretHash;
 
 use crate::app_error::AppError;
-use crate::auth::{Scoped, WorkspaceAdmin, WorkspaceAdminSession};
+use crate::auth::{Scoped, WorkspaceAdmin, WorkspaceAdminSession, random_bytes};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct InvitePath {
     pub(crate) invite_id: InviteId,
+}
+
+/// The link of an invite. The secret is after the `#`, which browsers do not send to any server.
+fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> CopyableLink {
+    let path = format!("/invite#{}", token.expose());
+    CopyableLink {
+        url: state.config().public_url.link(&path),
+        expires_at,
+    }
 }
 
 /// Invites to the workspace, newest first. Accepted ones stay in the list for
@@ -36,10 +47,10 @@ pub(crate) struct InvitePath {
     )
 )]
 pub(crate) async fn invites(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
 ) -> Result<Json<Vec<Invite>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().invites(&scope).await?))
 }
 
 /// Makes an invite: a link that lets one person join.
@@ -58,11 +69,15 @@ pub(crate) async fn invites(
     )
 )]
 pub(crate) async fn create_invite(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdminSession>,
-    Body(_body): Body<NewInvite>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdminSession>,
+    Body(new): Body<NewInvite>,
 ) -> Result<(StatusCode, Json<CreatedInvite>), AppError> {
-    Err(not_built())
+    let token = InviteToken::from_bytes(&random_bytes()?);
+    let hash = SecretHash::of(&token);
+    let invite = state.db().create_invite(&scope, &new, &hash).await?;
+    let link = link(&state, &token, invite.expires_at);
+    Ok((StatusCode::CREATED, Json(CreatedInvite { invite, link })))
 }
 
 /// Withdraws an invite. Its link stops working.
@@ -81,13 +96,12 @@ pub(crate) async fn create_invite(
     )
 )]
 pub(crate) async fn revoke_invite(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdminSession>,
-    PathParams(InvitePath {
-        invite_id: _invite_id,
-    }): PathParams<InvitePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdminSession>,
+    PathParams(InvitePath { invite_id }): PathParams<InvitePath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().revoke_invite(&scope, invite_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Makes a new link for an invite, because the old one cannot be shown again.
@@ -110,11 +124,13 @@ pub(crate) async fn revoke_invite(
     )
 )]
 pub(crate) async fn renew_invite_link(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdminSession>,
-    PathParams(InvitePath {
-        invite_id: _invite_id,
-    }): PathParams<InvitePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdminSession>,
+    PathParams(InvitePath { invite_id }): PathParams<InvitePath>,
 ) -> Result<Json<CopyableLink>, AppError> {
-    Err(not_built())
+    let token = InviteToken::from_bytes(&random_bytes()?);
+    let hash = SecretHash::of(&token);
+    let db = state.db();
+    let expires_at = db.renew_invite_link(&scope, invite_id, &hash).await?;
+    Ok(Json(link(&state, &token, expires_at)))
 }

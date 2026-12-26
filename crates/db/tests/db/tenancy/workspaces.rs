@@ -5,7 +5,7 @@ use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceId, WorkspaceName, Workspa
 use zettel_db::{Committed, Constraint, DbError, WorkspaceSignal};
 use zettel_test_support::TestDb;
 
-use super::announced;
+use super::{announced, until_waiting};
 use crate::support::{refused_as, scope, session, world};
 
 #[tokio::test]
@@ -199,8 +199,8 @@ async fn only_somebody_who_is_still_an_admin_makes_a_workspace() -> Result<()> {
             .await?;
         let making = db.create_workspace(&admin, &new);
         let ending = async {
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            tx.commit().await
+            until_waiting(&test_db, 1).await?;
+            anyhow::Ok(tx.commit().await?)
         };
         let (made, committed) = tokio::join!(making, ending);
         committed?;

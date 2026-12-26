@@ -13,11 +13,9 @@ use zettel_db::{Db, DbError, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
 
-use super::{code, token_scope};
+use super::{code, token_scope, until_waiting};
 use crate::support::{handle, scope, world};
 
-/// Long enough for a statement to reach a lock and wait for it.
-const A_MOMENT: Duration = Duration::from_millis(150);
 const PATIENCE: Duration = Duration::from_secs(4);
 
 /// Statements about the account `$1`, in the order in which the server runs them.
@@ -125,9 +123,8 @@ async fn a_write_that_comes_after_the_end_of_its_credential_is_refused() -> Resu
         end(&mut tx, ending, &world.a.owner).await?;
         let mut writing = JoinSet::new();
         writing.spawn(async move { write.run(&db, &scope).await });
-        tokio::time::sleep(A_MOMENT).await;
-        let early = writing.try_join_next();
-        assert!(early.is_none(), "{what} {by:?}: it did not wait: {early:?}");
+        let waits = until_waiting(&test_db, 1).await;
+        waits.with_context(|| format!("{what} {by:?} {write:?}"))?;
         tx.commit().await?;
         let refused = writing.join_next().await.context("no task")???;
         let signed_out = Some(ApiErrorCode::Unauthenticated);
@@ -150,7 +147,7 @@ async fn whatever_ends_a_credential_waits_for_its_write_and_sees_what_it_made() 
             .await?;
         let mut writing = JoinSet::new();
         writing.spawn(async move { write.run(&db, &scope).await });
-        tokio::time::sleep(A_MOMENT).await;
+        until_waiting(&test_db, 1).await?;
         let mut ending_it = JoinSet::new();
         let (pool, actor) = (test_db.pool().clone(), world.a.owner.clone());
         ending_it.spawn(async move {
@@ -158,10 +155,8 @@ async fn whatever_ends_a_credential_waits_for_its_write_and_sees_what_it_made() 
             end(&mut tx, ending, &actor).await?;
             anyhow::Ok(tx.commit().await?)
         });
-        tokio::time::sleep(A_MOMENT).await;
-        assert!(writing.try_join_next().is_none(), "{what}: not held up");
-        let early = ending_it.try_join_next();
-        assert!(early.is_none(), "{what} {by:?}: it did not wait: {early:?}");
+        let waits = until_waiting(&test_db, 2).await;
+        waits.with_context(|| format!("{what} {by:?} {write:?}"))?;
         block.commit().await?;
         let both = async {
             let refused = writing.join_next().await.context("no task")???;

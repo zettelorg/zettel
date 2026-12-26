@@ -47,11 +47,7 @@ impl Db {
         let user = claim_link(tx.conn(), token).await?;
         // The sessions go before the API tokens, each in a statement of its own. Somebody who is making
         // a token holds a lock on their session: this waits for them, and then sees that token too.
-        sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
-            .bind(user.0)
-            .bind(new.as_str())
-            .execute(tx.conn())
-            .await?;
+        set_password(tx.conn(), user, new).await?;
         sqlx::query("DELETE FROM sessions WHERE user_id = $1")
             .bind(user.0)
             .execute(tx.conn())
@@ -104,4 +100,17 @@ async fn claim_link(
         return Err(Refusal::LINK_INVALID.into());
     }
     Ok(UserId(user))
+}
+
+pub(super) async fn set_password(
+    conn: &mut PgConnection,
+    user: UserId,
+    new: &PasswordHash,
+) -> Result<(), DbError> {
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+        .bind(user.0)
+        .bind(new.as_str())
+        .execute(conn)
+        .await?;
+    Ok(())
 }

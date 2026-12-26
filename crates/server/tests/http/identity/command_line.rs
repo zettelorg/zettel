@@ -13,19 +13,35 @@ use zettel_test_support::fixtures::Actor;
 
 const URL: &str = "https://notes.example.org";
 
-/// Runs `zettel` until it ends. It has to end by itself.
-async fn zettel(db: &TestDb, bind: &str, arguments: &[&str]) -> Result<Output> {
-    let run = Command::new(env!("CARGO_BIN_EXE_zettel"))
-        .args(arguments)
+/// A provider that nobody asks anything.
+const PROVIDER: [(&str, &str); 3] = [
+    ("ZETTEL_OIDC_ISSUER", "https://auth.example.org/"),
+    ("ZETTEL_OIDC_CLIENT_ID", "zettel"),
+    ("ZETTEL_OIDC_CLIENT_SECRET", "hunter2"),
+];
+
+/// `zettel` with its settings, and nothing else in its environment.
+fn command(db: &TestDb, bind: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_zettel"));
+    command
         .env_clear()
         .env("DATABASE_URL", db.url())
         .env("ZETTEL_BIND", bind)
         .env("ZETTEL_PUBLIC_URL", URL)
         .env("RUST_LOG", "off")
-        .kill_on_drop(true)
-        .output();
-    let ended = tokio::time::timeout(Duration::from_secs(20), run).await;
+        .env("NO_COLOR", "1")
+        .kill_on_drop(true);
+    command
+}
+
+/// Runs it until it ends. It has to end by itself.
+async fn finish(command: &mut Command) -> Result<Output> {
+    let ended = tokio::time::timeout(Duration::from_secs(20), command.output()).await;
     Ok(ended.context("it did not end")??)
+}
+
+async fn zettel(db: &TestDb, bind: &str, arguments: &[&str]) -> Result<Output> {
+    finish(command(db, bind).args(arguments)).await
 }
 
 /// What follows `before` in the only line that has it.
@@ -61,6 +77,36 @@ async fn an_unclaimed_server_prints_its_setup_link_before_it_listens() -> Result
     let output = zettel(&test_db, &bind, &[]).await?;
     let said = String::from_utf8(output.stderr)?;
     assert!(!said.contains("Set up"), "{said}");
+    test_db.close().await
+}
+
+/// Otherwise a stricter setting would only count once old sessions expire.
+#[tokio::test]
+async fn at_startup_sessions_end_that_the_settings_no_longer_allow() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let pool = test_db.pool();
+    let root = Actor::create(pool, "Root", InstanceRole::Admin).await?;
+    Actor::create(pool, "Ana", InstanceRole::User).await?;
+    let taken = TcpListener::bind("127.0.0.1:0").await?;
+    let bind = taken.local_addr()?.to_string();
+    let left = "SELECT user_id::text FROM sessions";
+    zettel(&test_db, &bind, &[]).await?;
+    assert_eq!(test_db.texts(left, &[]).await?.len(), 2);
+
+    let mut strict = command(&test_db, &bind);
+    strict
+        .env("ZETTEL_PASSWORD_SIGN_IN", "admins")
+        .envs(PROVIDER)
+        .env("RUST_LOG", "warn");
+    let output = finish(&mut strict).await?;
+    let root = Some(root.id.0.to_string());
+    assert_eq!(test_db.texts(left, &[]).await?, [root]);
+    let said = String::from_utf8(output.stdout)?;
+    assert!(
+        said.contains("cannot sign in") && said.contains("accounts=1"),
+        "{said}"
+    );
+    assert!(!said.contains("ana@"), "{said}");
     test_db.close().await
 }
 
