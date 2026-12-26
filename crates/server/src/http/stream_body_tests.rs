@@ -136,7 +136,7 @@ async fn silence_ends_it() {
     let began = Instant::now();
     let failed = take(Body::from_stream(first.chain(stream::pending())), 8).await;
     assert!(matches!(failed, Err(BodyError::TooSlow)), "{failed:?}");
-    assert_eq!(began.elapsed().as_secs(), SILENCE.as_secs());
+    assert_eq!(began.elapsed().as_secs(), 30);
 }
 
 /// The time that the server needs to store a piece is not the fault of whoever sends it.

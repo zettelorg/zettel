@@ -89,6 +89,34 @@ async fn room_does_not_tell_whether_somebody_has_the_same_bytes() -> Result<()> 
     stage.close().await
 }
 
+/// The bytes that came for nothing go after the answer. Until then they must not count either, or whoever
+/// sends the next file fast enough would find out.
+#[tokio::test]
+async fn a_second_copy_takes_no_room_from_the_moment_the_file_is_there() -> Result<()> {
+    let stage = Stage::new().await?;
+    let note = [
+        "CREATE TABLE seen (id BIGSERIAL, was TEXT)",
+        "CREATE FUNCTION note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+           INSERT INTO seen (was) VALUES (NEW.state || ' ' || NEW.size_bytes); RETURN NULL; END $$",
+        "CREATE TRIGGER note AFTER UPDATE ON blobs FOR EACH ROW EXECUTE FUNCTION note()",
+    ];
+    for sql in note {
+        stage.test_db.run(sql, &[]).await?;
+    }
+    for expected in ["ready 5", "uploading 0"] {
+        stage.test_db.run("DELETE FROM seen", &[]).await?;
+        stage
+            .send(&stage.member, stage.pages.root, b"12345")
+            .await?;
+        let first = "SELECT was FROM seen ORDER BY id LIMIT 1";
+        assert_eq!(
+            stage.test_db.texts(first, &[]).await?,
+            [Some(expected.to_owned())]
+        );
+    }
+    stage.close().await
+}
+
 /// The largest upload that somebody could begin now, found by trying.
 async fn room_left(stage: &Stage) -> Result<u64> {
     let (mut fits, mut too_much) = (0, 10_000);

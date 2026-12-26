@@ -48,6 +48,8 @@ async fn a_copy_shares_the_bytes_and_takes_no_room() -> Result<()> {
         ]
     );
     assert_eq!(stage.blobs("ready").await?, 2);
+    // Refused if there was more than before.
+    stage.begin(&stage.member, to, 0).await?;
     let page = stage
         .db
         .page_access(&stage.member, to, AccessLevel::View)
