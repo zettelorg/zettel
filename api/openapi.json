@@ -591,16 +591,21 @@
         "type": "object"
       },
       "ConfirmConnection": {
-        "description": "A yes. It repeats what was shown, so that it never counts for something else.",
+        "description": "A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.",
         "properties": {
-          "provider_email": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "id": {
+            "$ref": "#/components/schemas/ConnectionId"
           }
         },
+        "required": [
+          "id"
+        ],
         "type": "object"
+      },
+      "ConnectionId": {
+        "description": "A question before an account is connected (not its secret).",
+        "format": "uuid",
+        "type": "string"
       },
       "ConnectionKind": {
         "description": "What a yes does.",
@@ -2022,6 +2027,9 @@
           "account_email": {
             "$ref": "#/components/schemas/EmailAddress"
           },
+          "id": {
+            "$ref": "#/components/schemas/ConnectionId"
+          },
           "kind": {
             "$ref": "#/components/schemas/ConnectionKind"
           },
@@ -2037,6 +2045,7 @@
           }
         },
         "required": [
+          "id",
           "kind",
           "provider",
           "account_email"
@@ -3768,7 +3777,7 @@
         "x-audience": "public"
       },
       "post": {
-        "description": "`not_found`: there is nothing to confirm, or it took too long. `unauthenticated`: the session that\nasked has ended, or this is another one. `conflict`: one of the two is connected already, or\nanother email address was shown.",
+        "description": "`not_found`: there is nothing to confirm, it took too long, or another tab has asked something else\nsince. `unauthenticated`: the session that asked has ended, or this is another one. `conflict`: one\nof the two is connected already.",
         "operationId": "confirm_connection",
         "requestBody": {
           "content": {

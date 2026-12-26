@@ -86,8 +86,8 @@ pub use audit::{AuditAction, AuditEntry, AuditPage};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use ids::{
-    AccessListId, ApiTokenId, AuditEntryId, GroupId, InviteId, PageId, SessionId, SpaceId, UserId,
-    WorkspaceId,
+    AccessListId, ApiTokenId, AuditEntryId, ConnectionId, GroupId, InviteId, PageId, SessionId,
+    SpaceId, UserId, WorkspaceId,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,

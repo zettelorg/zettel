@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, ConnectionKind, EmailAddress, SsoFailure, UserId, is_hex_secret};
+use zettel_api::{ConnectionId, ConnectionKind, EmailAddress, SsoFailure, UserId, is_hex_secret};
 
 use super::person::ProviderPerson;
 use super::proof::{Connecting, Proof, hold_own_session};
@@ -15,11 +15,6 @@ use super::sign_in::{SsoOutcome, SsoRules, SsoSession, begin_session, end_replac
 use crate::codec::decode;
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, Secret, SecretHash, SessionPrincipal};
-
-const SHOWN_ANOTHER: Refusal = Refusal::new(
-    ApiErrorCode::Conflict,
-    "this is not the address that was shown",
-);
 
 /// What a browser holds while it is asked whether to connect. Like a session's secret, it travels only
 /// in a cookie.
@@ -59,6 +54,7 @@ impl fmt::Debug for PendingSecret {
 /// What the person is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldConnection {
+    pub id: ConnectionId,
     pub kind: ConnectionKind,
     pub account_email: EmailAddress,
     pub provider_email: Option<String>,
@@ -122,9 +118,9 @@ impl Db {
             return Ok(SsoOutcome::Refused(SsoFailure::AlreadyLinked));
         }
         sqlx::query(
-            "INSERT INTO sso_pending_links (secret_sha256, user_id, session_id, password_sha256,
+            "INSERT INTO sso_pending_links (id, secret_sha256, user_id, session_id, password_sha256,
                                             issuer, subject, sid, email, auth_time, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '10 minutes')",
+             VALUES ($10, $1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '10 minutes')",
         )
         .bind(secret.as_bytes())
         .bind(connecting.user.0)
@@ -135,6 +131,7 @@ impl Db {
         .bind(person.sid)
         .bind(person.email.map(EmailAddress::as_str))
         .bind(OffsetDateTime::from(logged_in_at))
+        .bind(ConnectionId::generate().0)
         .execute(tx.conn())
         .await?;
         tx.commit().await?;
@@ -151,8 +148,8 @@ impl Db {
         secret: &SecretHash<PendingSecret>,
         issuer: &str,
     ) -> Result<Option<HeldConnection>, DbError> {
-        let row: Option<(bool, String, Option<String>)> = sqlx::query_as(
-            "SELECT p.session_id IS NOT NULL, u.email, p.email
+        let row: Option<(Uuid, bool, String, Option<String>)> = sqlx::query_as(
+            "SELECT p.id, p.session_id IS NOT NULL, u.email, p.email
                FROM sso_pending_links p JOIN users u ON u.id = p.user_id
               WHERE p.secret_sha256 = $1 AND p.issuer = $2 AND p.expires_at > now()
                 AND u.disabled_at IS NULL",
@@ -161,8 +158,9 @@ impl Db {
         .bind(issuer)
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|(has_session, account_email, provider_email)| {
+        row.map(|(id, has_session, account_email, provider_email)| {
             Ok(HeldConnection {
+                id: ConnectionId(id),
                 kind: if has_session {
                     ConnectionKind::Link
                 } else {
@@ -175,36 +173,36 @@ impl Db {
         .transpose()
     }
 
-    /// Connects the account, after the person was shown `shown` and said yes.
+    /// Connects the account, after the person was shown `question` and said yes to it.
+    ///
+    /// A browser holds the secret of its newest question only. If an older tab says yes, `secret` belongs to
+    /// another question, maybe about another account, and nothing happens.
     ///
     /// # Errors
     ///
-    /// `not_found` if nothing waits for `secret`, it took too long, or the password has changed since
-    /// it was typed. `unauthenticated` if the session that asked has ended, or `by` is not who asked.
-    /// `conflict` if another address was shown, or one of the two is connected already. Nothing is
-    /// used up then. Otherwise fails if a query fails.
+    /// `not_found` if nothing waits for `secret`, it is another question, it took too long, or the password
+    /// has changed since it was typed. `unauthenticated` if the session that asked has ended, or `by` is not
+    /// who asked. `conflict` if one of the two is connected already. Nothing is used up then. Otherwise
+    /// fails if a query fails.
     pub async fn confirm_connection(
         &self,
         secret: &SecretHash<PendingSecret>,
         issuer: &str,
-        shown: Option<&str>,
+        question: ConnectionId,
         by: ConfirmedBy<'_>,
     ) -> Result<(), DbError> {
-        retry(|| self.confirm_connection_once(secret, issuer, shown, by)).await
+        retry(|| self.confirm_connection_once(secret, issuer, question, by)).await
     }
 
     async fn confirm_connection_once(
         &self,
         secret: &SecretHash<PendingSecret>,
         issuer: &str,
-        shown: Option<&str>,
+        question: ConnectionId,
         by: ConfirmedBy<'_>,
     ) -> Result<(), DbError> {
         let mut tx = self.write().await?;
-        let row = read_held(tx.conn(), secret, issuer).await?;
-        if row.email.as_deref() != shown {
-            return Err(SHOWN_ANOTHER.into());
-        }
+        let row = read_held(tx.conn(), secret, issuer, question).await?;
         let user = UserId(row.user_id);
         let proof = Proof::read(row.session_id, row.password_sha256)?;
         let connecting = Connecting { user, with: proof };
@@ -267,14 +265,16 @@ async fn read_held(
     conn: &mut PgConnection,
     secret: &SecretHash<PendingSecret>,
     issuer: &str,
+    question: ConnectionId,
 ) -> Result<HeldRow, DbError> {
     let row: Option<HeldRow> = sqlx::query_as(
         "SELECT user_id, session_id, password_sha256, subject, sid, email, auth_time
            FROM sso_pending_links
-          WHERE secret_sha256 = $1 AND issuer = $2 AND expires_at > now()",
+          WHERE secret_sha256 = $1 AND issuer = $2 AND id = $3 AND expires_at > now()",
     )
     .bind(secret.as_bytes())
     .bind(issuer)
+    .bind(question.0)
     .fetch_optional(conn)
     .await?;
     row.ok_or_else(|| Refusal::NOTHING_TO_CONFIRM.into())

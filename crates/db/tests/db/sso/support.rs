@@ -3,7 +3,7 @@
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
-use zettel_api::{DisplayName, EmailAddress, InstanceRole, SsoFailure, UserId};
+use zettel_api::{ConnectionId, DisplayName, EmailAddress, InstanceRole, SsoFailure, UserId};
 use zettel_db::sso::{
     Admit, AttemptState, Connecting, NewPurpose, PendingSecret, ProviderPerson, SsoOutcome,
     SsoPurpose, SsoRules, SsoSession,
@@ -168,6 +168,15 @@ impl Server {
             .db
             .hold_connection(&pending(1), connecting, &claims.person(), SystemTime::now())
             .await?)
+    }
+
+    /// The id of the only question there is.
+    pub(super) async fn question(&self) -> Result<ConnectionId> {
+        let ids = self
+            .test
+            .texts("SELECT id::text FROM sso_pending_links", &[]);
+        let id = ids.await?.pop().flatten().context("no question")?;
+        Ok(ConnectionId(id.parse()?))
     }
 
     pub(super) async fn count(&self, sql: &'static str) -> Result<usize> {
