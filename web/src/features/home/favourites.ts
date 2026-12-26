@@ -1,9 +1,11 @@
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { request } from "@/api/request";
-import type { Favorite, PageId, PageOrder, WorkspaceId } from "@/api/types";
+import type { Favorite, PageId, PageNode, PageOrder, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { favoritesQuery } from "@/features/tree";
+import { showAtOnce, useChange } from "@/features/settings";
+import { called, favoritesQuery, sentenceStart } from "@/features/tree";
+import { showToast } from "@/ui";
 
 /** The list with `page` where `order` puts it. A move that names nothing known changes nothing. */
 export function moved(
@@ -47,13 +49,32 @@ export function orderAt(list: readonly Favorite[], page: PageId, to: number): Pa
   return next === undefined ? null : { to: "before", page_id: next.page_id };
 }
 
-type Change =
-  | { change: "add"; page: PageId }
-  | { change: "remove"; page: PageId }
-  | { change: "move"; page: PageId; order: PageOrder };
+/**
+ * The list with `entry` back at the place `at`, or without the page when it was no favourite:
+ * what a refused change leaves, whatever else has happened to the list meanwhile.
+ */
+export function putBack(
+  list: readonly Favorite[],
+  page: PageId,
+  entry: Favorite | undefined,
+  at: number,
+): readonly Favorite[] {
+  if (entry === undefined) return list;
+  const others = without(list, page);
+  const place = Math.min(Math.max(at, 0), others.length);
+  return [...others.slice(0, place), entry, ...others.slice(place)];
+}
 
-function send(workspace: WorkspaceId, input: Change): Promise<null> {
-  const path = { workspace_id: workspace, page_id: input.page };
+/** A page as a change names it: by its id for the server, by its title for the person. */
+type Named = Pick<PageNode, "id" | "title">;
+
+export type FavouriteChange =
+  | { change: "add"; page: Named }
+  | { change: "remove"; page: Named }
+  | { change: "move"; page: Named; order: PageOrder };
+
+function send(workspace: WorkspaceId, input: FavouriteChange): Promise<null> {
+  const path = { workspace_id: workspace, page_id: input.page.id };
   const route = "/api/workspaces/{workspace_id}/pages/{page_id}/favorite";
   switch (input.change) {
     case "add":
@@ -66,43 +87,64 @@ function send(workspace: WorkspaceId, input: Change): Promise<null> {
 }
 
 /** What the list shows while the server has not answered. A new favourite waits for its place. */
-function shown(list: readonly Favorite[], input: Change): readonly Favorite[] {
+function shown(list: readonly Favorite[], input: FavouriteChange): readonly Favorite[] {
   switch (input.change) {
     case "add":
       return list;
     case "move":
-      return moved(list, input.page, input.order);
+      return moved(list, input.page.id, input.order);
     case "remove":
-      return without(list, input.page);
+      return without(list, input.page.id);
   }
 }
+
+/** What did not happen, after how the page is called. */
+const notDone = {
+  add: "was not added to your favourites.",
+  remove: "was not removed from your favourites.",
+  move: "was not moved among your favourites.",
+} as const satisfies Record<FavouriteChange["change"], string>;
+
+/** What is said when it is done. A move shows by itself. */
+const done = {
+  add: "Added to your favourites",
+  remove: "Removed from your favourites",
+  move: null,
+} as const satisfies Record<FavouriteChange["change"], string | null>;
 
 const ask = (client: QueryClient, workspace: WorkspaceId) =>
   client.query({ ...favoritesQuery(workspace), staleTime: 0 }).catch(() => undefined);
 
 /**
- * Changes to the person's favourites. A move and a removal show at once, and are undone on
- * screen when the server refuses; the query client says why. Changes are sent one after the
- * other, because each is about the order the one before left.
+ * The one way to change the person's favourites: `change.mutate({ change: "add", page })`. A move
+ * and a removal show at once and are taken back when the server refuses; `failures` says which
+ * change failed, by the page's name. Changes are sent one after the other, because each is about
+ * the order the one before left, and the server's list is asked for after each.
  */
 export function useFavouriteChange() {
   const { id } = useWorkspace();
   const client = useQueryClient();
   const { queryKey } = favoritesQuery(id);
-  return useMutation({
-    mutationFn: (input: Change) => send(id, input),
-    scope: { id: `favourites:${id}` },
-    onMutate: async (input) => {
-      // An answer that is on its way was read before this change.
-      await client.cancelQueries({ queryKey });
-      const before = client.getQueryData(queryKey);
-      if (before !== undefined) client.setQueryData(queryKey, [...shown(before, input)]);
-      return before;
+  return useChange({
+    send: (input: FavouriteChange) => send(id, input),
+    scope: `favourites:${id}`,
+    row: ({ page }) => page.id,
+    notDone: ({ change, page }) => `${sentenceStart(called(page))} ${notDone[change]}`,
+    early: (input) => {
+      const before = client.getQueryData(queryKey) ?? [];
+      const at = before.findIndex(({ page_id }) => page_id === input.page.id);
+      return showAtOnce<Favorite[]>(
+        client,
+        queryKey,
+        (now) => [...shown(now, input)],
+        (now) => [...putBack(now, input.page.id, before[at], at)],
+      );
     },
-    onError: (_error, _input, before) => {
-      if (before !== undefined) client.setQueryData(queryKey, before);
+    done: (_nothing, { change }) => {
+      const said = done[change];
+      if (said !== null) showToast({ title: said });
     },
     // Whatever happened, the server's order is the one that counts.
-    onSettled: () => ask(client, id),
+    settled: () => ask(client, id),
   });
 }

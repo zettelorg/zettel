@@ -1,9 +1,10 @@
 import { ArrowDown, ArrowUp, Ellipsis, StarOff } from "lucide-react";
 import { useId, type KeyboardEvent } from "react";
 
-import type { Favorite, PageId, PageNode, PageOrder } from "@/api/types";
+import type { Favorite, PageNode, PageOrder } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
+import { Failures } from "@/features/settings";
 import { PageGlyph, pageRef, RowTitle, UNTITLED, useTree } from "@/features/tree";
 import { cx, IconButton, Menu, MenuItem, sidebarRow } from "@/ui";
 
@@ -95,13 +96,13 @@ function Favourites() {
   const listed = useListed();
   const change = useFavouriteChange();
   const shown = listed.map(({ favourite }) => favourite);
-  const move = (page: PageId, order: PageOrder | null) => {
+  const move = (page: PageNode, order: PageOrder | null) => {
     if (order !== null) change.mutate({ change: "move", page, order });
   };
   const { rowRef, place } = useReorder((dragged, { key, edge }) => {
-    const [from, over] = [dragged, key].map((id) => shown.find(({ page_id }) => page_id === id));
+    const [from, over] = [dragged, key].map((id) => listed.find(({ page }) => page.id === id));
     if (from !== undefined && over !== undefined) {
-      move(from.page_id, { to: edge, page_id: over.page_id });
+      move(from.page, { to: edge, page_id: over.page.id });
     }
   });
   if (listed.length === 0) return null;
@@ -110,6 +111,7 @@ function Favourites() {
       <h2 id={heading} className="px-2 pb-1.5 text-xs font-semibold text-ink-faint">
         Favourites
       </h2>
+      <Failures of={change.failures} />
       <ul className="flex max-h-[30vh] flex-col gap-px overflow-y-auto">
         {listed.map((one, at) => (
           <Row
@@ -119,8 +121,8 @@ function Favourites() {
             count={listed.length}
             mark={place?.key === one.page.id ? place.edge : null}
             rowRef={rowRef(one.page.id)}
-            onMove={(to) => move(one.page.id, orderAt(shown, one.page.id, to))}
-            onRemove={() => change.mutate({ change: "remove", page: one.page.id })}
+            onMove={(to) => move(one.page, orderAt(shown, one.page.id, to))}
+            onRemove={() => change.mutate({ change: "remove", page: one.page })}
           />
         ))}
       </ul>

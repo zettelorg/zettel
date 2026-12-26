@@ -2,9 +2,9 @@ import { useRouter } from "@tanstack/react-router";
 import { useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 
 import { useWorkspace } from "@/app/session";
-import { pagePath, pageRef } from "@/features/tree";
+import { copyPageLink, pagePath, pageRef } from "@/features/tree";
 import { modKey } from "@/lib/platform";
-import { Kbd, Palette, showToast, type PaletteTarget } from "@/ui";
+import { Kbd, Palette, type PaletteTarget } from "@/ui";
 
 import { readText } from "./actions";
 import { described, type Note, type SwitcherModel } from "./model";
@@ -46,15 +46,6 @@ function Footer({ rows }: { rows: readonly Row[] }) {
   );
 }
 
-async function copyLink(path: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
-    showToast({ title: "Link copied" });
-  } catch {
-    showToast({ title: "The link could not be copied", tone: "danger" });
-  }
-}
-
 export interface SwitcherDialogProps {
   model: SwitcherModel;
   open: boolean;
@@ -90,7 +81,7 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
     if (event.key.toLowerCase() !== "l" || !(event.metaKey || event.ctrlKey)) return;
     // Also without a row, so that the browser does not take the key for its address bar.
     event.preventDefault();
-    if (row?.kind === "page") void copyLink(hrefOf(row));
+    if (row?.kind === "page") void copyPageLink(slug, row.page);
   };
 
   return (

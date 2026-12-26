@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Favorite, PageId, RecentPage } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
-import { useFavourites, useNoteVisit, useRecent } from "@/features/home";
+import { useFavourites, useRecent } from "@/features/home";
 import { pageIdOf, useSpaces, useTree } from "@/features/tree";
 import { modKey } from "@/lib/platform";
 import { Icon, Kbd, sidebarRow } from "@/ui";
@@ -84,7 +84,6 @@ function SwitcherOf() {
   }, [model, lists]);
   // It belongs to the screen it was opened on.
   useEffect(() => closeSwitcher, []);
-  useNoteVisit(lists.onScreen);
 
   return (
     <>

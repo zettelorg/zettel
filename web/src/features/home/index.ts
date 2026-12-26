@@ -4,6 +4,6 @@
  */
 export { HomePanel } from "./HomePanel";
 export { FavouritesSection } from "./FavouritesSection";
-export { useFavourites, useNoteVisit, useRecent, type Kept } from "./personal";
-export { useFavouriteChange } from "./favourites";
+export { useFavourites, useRecent, type Kept } from "./personal";
+export { useFavouriteChange, type FavouriteChange } from "./favourites";
 export { pathOf, shortPath, type Sources } from "./place";

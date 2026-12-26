@@ -83,7 +83,7 @@ describe("the quick switcher, opened", () => {
     const app = await openApp({ pages });
     await app.user.click(await screen.findByRole("button", { name: /Search/ }));
     const box = await screen.findByRole("combobox", { name: "Find a page" });
-    expect(box).toHaveFocus();
+    await waitFor(() => expect(box).toHaveFocus());
     await app.user.keyboard("{Control>}k{/Control}");
     await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
   });
@@ -211,7 +211,9 @@ describe("actions in the switcher", () => {
   });
 
   it("shows only actions after a >, and runs the chosen one", async () => {
-    const { user, router } = await openSwitcher({ more: { [`GET ${W}/trash`]: () => [] } });
+    const { user, router } = await openSwitcher({
+      more: { [`GET ${W}/trash`]: () => ({ pages: [], next: null }) },
+    });
     await user.keyboard(">");
     await screen.findByRole("group", { name: "Actions" });
     expect(options()).toEqual(["New page", "Settings", "Trash", "Dark theme"]);

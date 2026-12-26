@@ -1,12 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 
-import { timestamp } from "@/api/boundary";
-import type { Favorite, PageId, RecentPage } from "@/api/types";
+import type { Favorite, RecentPage } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { favoritesQuery, recentQuery } from "@/features/tree";
-
-import { visited } from "./visits";
 
 /**
  * A list that is kept next to the tree. It is read here and never asked for: the workspace's
@@ -43,18 +39,4 @@ export function useRecent(): Kept<RecentPage> {
 export function useFavourites(): Kept<Favorite> {
   const { id } = useWorkspace();
   return kept(useQuery({ ...favoritesQuery(id), enabled: false }));
-}
-
-/**
- * Puts the page on screen at the top of the recent pages, for as long as the caller is mounted.
- * `null` while no page is shown, or one the reader cannot open.
- */
-export function useNoteVisit(page: PageId | null): void {
-  const { id } = useWorkspace();
-  const client = useQueryClient();
-  useEffect(() => {
-    if (page === null) return;
-    const { queryKey } = recentQuery(id);
-    client.setQueryData(queryKey, (list) => [...visited(list, page, timestamp(new Date()))]);
-  }, [client, id, page]);
 }
