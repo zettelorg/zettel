@@ -53,9 +53,8 @@ describe("a form that was told to wait", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(29_999));
     expect(result.current.waiting).toBe(true);
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    // The cache tells its listeners a tick later.
-    await act(() => vi.advanceTimersByTimeAsync(0));
+    // The moment itself, and the tick after which the cache tells its listeners.
+    await act(() => vi.advanceTimersByTimeAsync(2));
     expect(result.current.waiting).toBe(false);
     expect(result.current.problem).toBeNull();
 
