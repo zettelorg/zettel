@@ -69,9 +69,9 @@ fn one_changed_word_touches_one_block() {
     wanted[1].content = paragraph("new");
     let edits = change(&mut page, &wanted);
     assert_eq!(edits.len(), 1);
-    let path = NodePath::from([1]);
+    let path = NodePath::from([1, 0]);
     assert!(
-        matches!(&edits[0], Edit::Replace { parent, .. } if *parent == path),
+        matches!(&edits[0], Edit::ReplaceText { text, .. } if *text == path),
         "{edits:?}"
     );
 }
@@ -170,6 +170,41 @@ fn a_new_block_among_equal_ones_moves_none() {
     assert!(edits.iter().all(inserts), "{edits:?}");
     make(&mut page, &edits);
     assert_eq!(without_ids(&read(&page.tree().unwrap())), wanted);
+}
+
+/// Without a look at both ends first, the new one would take the place of an old one, and so on down
+/// the page.
+#[test]
+fn one_more_among_equal_blocks_is_one_change() {
+    let lines = ["", "A", "", "B", "", "C"];
+    let nodes = lines.iter().enumerate();
+    let nodes = nodes.map(|(n, line)| node(&n.to_string(), line).into());
+    let page = page(nodes.collect());
+    let block = |line: &&str| match *line {
+        "" => Block::new(BlockContent::Paragraph { text: Vec::new() }),
+        line => Block::new(paragraph(line)),
+    };
+    let mut wanted: Vec<_> = lines.iter().map(block).collect();
+    wanted.insert(0, block(&""));
+    let edits = replace(&page.tree().unwrap(), &wanted).unwrap();
+    assert!(
+        matches!(&edits[..], [Edit::Replace { range, nodes, .. }]
+            if range.is_empty() && nodes.len() == 1),
+        "{edits:?}"
+    );
+}
+
+/// Such content can be deleted, but not written.
+#[test]
+fn a_moved_block_leaves_foreign_content_behind() {
+    let strange = node("a", "a").with_child(Node::Foreign).into();
+    let current = tree(vec![strange, node("b", "b").into(), node("c", "c").into()]);
+    let mut wanted = read(&current);
+    wanted.rotate_left(1);
+    let edits = replace(&current, &wanted).unwrap();
+    assert_eq!(edits.len(), 2, "{edits:?}");
+    let shown = format!("{edits:?}");
+    assert!(!shown.contains("Foreign"), "{shown}");
 }
 
 /// The block that has the id stays, not the one that only looks the same.

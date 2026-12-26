@@ -105,7 +105,7 @@ proptest! {
         prop_assert_eq!(rewritten.lost, Losses::new());
         let edits = replace(&tree, &rewritten.blocks).unwrap();
         prop_assert_eq!(edits.len(), 1, "{:?}", edits);
-        let is_there = matches!(&edits[0], Edit::Replace { parent, .. } if *parent == NodePath::from([place]));
+        let is_there = matches!(&edits[0], Edit::ReplaceText { text, .. } if *text == NodePath::from([place, 0]));
         prop_assert!(is_there, "{:?}", edits);
         make(&mut page, &edits);
         let after = read(&page.tree().unwrap());

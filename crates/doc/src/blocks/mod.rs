@@ -43,6 +43,8 @@
 //! - An id is used once. The second block with it gets a new one.
 
 mod align;
+mod change_line;
+mod change_table;
 mod difference;
 mod line;
 mod lines;

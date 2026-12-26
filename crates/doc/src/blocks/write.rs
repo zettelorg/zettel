@@ -221,7 +221,7 @@ pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<
     }
 }
 
-fn row(row: &TableRow, threads: &Threads<'_>) -> Result<Node, ReadOnly> {
+pub(super) fn row(row: &TableRow, threads: &Threads<'_>) -> Result<Node, ReadOnly> {
     let cells = row.cells.iter().map(|content| cell(content, threads));
     let cells = cells.collect::<Result<_, _>>()?;
     Ok(Node::Element(Element {
@@ -230,23 +230,27 @@ fn row(row: &TableRow, threads: &Threads<'_>) -> Result<Node, ReadOnly> {
     }))
 }
 
-fn cell(cell: &TableCell, threads: &Threads<'_>) -> Result<Node, ReadOnly> {
+pub(super) fn cell(cell: &TableCell, threads: &Threads<'_>) -> Result<Node, ReadOnly> {
     let kind = match cell.kind {
         CellKind::Data => NodeKind::TableCell,
         CellKind::Header => NodeKind::TableHeader,
     };
-    let span = |span: CellSpan| (span != CellSpan::MIN).then(|| i32::from(span.get()));
-    let attributes = Writer::default()
-        .with(attribute::COLUMNS, span(cell.columns))
-        .with(attribute::ROWS, span(cell.rows));
     Ok(Node::Element(Element {
-        attributes: attributes.0,
+        attributes: cell_attributes(cell),
         children: line(&cell.text, threads)?,
         ..Element::new(kind.name())
     }))
 }
 
-fn line(inlines: &[Inline], threads: &Threads<'_>) -> Result<Vec<Node>, ReadOnly> {
+pub(super) fn cell_attributes(cell: &TableCell) -> Attributes {
+    let span = |span: CellSpan| (span != CellSpan::MIN).then(|| i32::from(span.get()));
+    let attributes = Writer::default()
+        .with(attribute::COLUMNS, span(cell.columns))
+        .with(attribute::ROWS, span(cell.rows));
+    attributes.0
+}
+
+pub(super) fn line(inlines: &[Inline], threads: &Threads<'_>) -> Result<Vec<Node>, ReadOnly> {
     let mut nodes = Vec::new();
     for inline in inlines {
         match inline {
@@ -278,7 +282,7 @@ fn line(inlines: &[Inline], threads: &Threads<'_>) -> Result<Vec<Node>, ReadOnly
     Ok(nodes)
 }
 
-fn write_marks(marks: &[Mark], threads: &Threads<'_>) -> Result<Marks, ReadOnly> {
+pub(super) fn write_marks(marks: &[Mark], threads: &Threads<'_>) -> Result<Marks, ReadOnly> {
     let mut written = Marks::new();
     for mark in marks {
         let color = |color: &Option<BlockColor>| {

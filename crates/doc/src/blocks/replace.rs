@@ -5,10 +5,11 @@ use std::ops::Range;
 use zettel_api::{Block, BlockContent, BlockId, Indent};
 
 use super::align::{Alignment, adopt_mention_ids, align};
+use super::change_line::Changes;
 use super::outline::canonical;
 use super::read::{placed, stored_indent};
 use super::sequence::Pair;
-use super::write::{Threads, WriteError, body, node, node_name, own_attributes, threads};
+use super::write::{ReadOnly, Threads, WriteError, node, node_name, own_attributes, threads};
 use crate::engine::{AttrValue, Attributes, Edit, Element, Node, NodePath, Tree};
 use crate::schema::{NodeKind, attribute, own_attribute_names};
 
@@ -21,8 +22,9 @@ const MAX_STEPS: usize = 10_000_000;
 ///
 /// - A block that is the same is not touched, so nobody who edits it notices, and content that can
 ///   only be read stays.
-/// - A block with the same id is changed in place: its attributes one by one, and its text as a
-///   whole. It may have comments that the page has already, and no others.
+/// - A block with the same id is changed in place, and only where it is different: attribute by
+///   attribute, cell by cell and word by word, so that whoever types in it at that moment keeps what
+///   they type where they type it. It may have comments that the page has already, and no others.
 /// - A block that moved is removed, and a copy of it is put in with what is different.
 /// - A wanted block without an id, or with one that is not in the page, counts as the one with the same
 ///   content, if there is one.
@@ -112,6 +114,28 @@ fn same_body(have: &BlockContent, want: &BlockContent) -> bool {
         (BlockContent::Table { rows: have }, BlockContent::Table { rows: want }) => have == want,
         // All that is left has no children.
         (_, _) => true,
+    }
+}
+
+impl Changes<'_> {
+    /// Changes the children of a node where they are different.
+    fn body(
+        &mut self,
+        path: &NodePath,
+        element: &Element,
+        have: &BlockContent,
+        want: &BlockContent,
+    ) -> Result<(), ReadOnly> {
+        if let Some((_, line)) = want.as_line() {
+            return self.line(path, element, line);
+        }
+        match (have, want) {
+            (BlockContent::Table { rows: have }, BlockContent::Table { rows: want }) => {
+                self.table(path, element, have, want)
+            }
+            (_, BlockContent::Code { text, .. }) => self.code(path, element, text),
+            (_, _) => Ok(()),
+        }
     }
 }
 
@@ -271,13 +295,13 @@ impl Page<'_> {
             set(name, value);
         }
         if !same_body(&have.content, &want.content) {
-            let nodes =
-                body(&want.content, &self.threads).map_err(|read_only| read_only.at(pair.want))?;
-            edits.push(Edit::Replace {
-                parent: path,
-                range: 0..element.children.len(),
-                nodes,
-            });
+            let mut changes = Changes {
+                edits: Vec::new(),
+                threads: &self.threads,
+            };
+            let changed = changes.body(&path, element, &have.content, &want.content);
+            changed.map_err(|read_only| read_only.at(pair.want))?;
+            edits.append(&mut changes.edits);
         }
         Ok(())
     }

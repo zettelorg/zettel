@@ -230,7 +230,7 @@ fn append(line: &mut Line, nodes: &[Node]) {
     }
 }
 
-fn inline(element: &Element) -> Option<Inline> {
+pub(super) fn inline(element: &Element) -> Option<Inline> {
     let attributes = Reader(&element.attributes);
     match NodeKind::from_name(&element.name)? {
         NodeKind::HardBreak => Some(Inline::LineBreak),
@@ -256,12 +256,13 @@ fn inline(element: &Element) -> Option<Inline> {
 
 /// The marks this version knows. One with a wrong attribute, such as a link that is not allowed,
 /// is left out, and the text stays.
-fn marks(marks: &Marks) -> Vec<Mark> {
+pub(super) fn marks(marks: &Marks) -> Vec<Mark> {
     let marks = marks.iter().filter_map(|(name, value)| mark(name, value));
     canonical_marks(marks.collect())
 }
 
-fn mark(name: &MarkName, value: &MarkValue) -> Option<Mark> {
+/// `None` for a mark that this version does not know, or one with a wrong attribute.
+pub(super) fn mark(name: &MarkName, value: &MarkValue) -> Option<Mark> {
     let none = Attributes::new();
     let attributes = Reader(match value {
         MarkValue::Attributes(attributes) => attributes,

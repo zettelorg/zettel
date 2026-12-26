@@ -18,6 +18,8 @@ pub struct WireLimits {
     pub document_bytes: usize,
     /// Bytes of a request that writes the body of a page, and of the Markdown in one.
     pub body_request_bytes: usize,
+    /// Of the name of an uploaded file. In the block of a file the name is a text of the page like any
+    /// other, and only the size of the page limits it.
     pub file_name_chars: usize,
     pub link_chars: usize,
     pub tag_name_chars: usize,
