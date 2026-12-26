@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { messageAt } from "@/api/form-problem";
 import type { WorkspaceSummary } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Button, TextField } from "@/ui";
@@ -8,7 +9,7 @@ import { Confirm } from "../shared/confirm";
 import { FormDialog } from "../shared/form-dialog";
 import { Section, SettingsPage } from "../shared/frame";
 import { NameForm } from "../shared/name-form";
-import { errorBeside, failureOf } from "../shared/refusals";
+import { problemIn } from "../shared/refusals";
 import { atLeast } from "../shared/roles";
 import {
   leaveRefusals,
@@ -86,7 +87,7 @@ function DeleteDialog({
       submitLabel="Delete workspace"
       pending={remove.isPending}
       ready={typed === slug}
-      error={errorBeside(failureOf(remove.error), [])}
+      error={messageAt(problemIn(remove.error, { inputs: {} }), "form")}
       onSubmit={() => remove.mutate()}
       onClose={onClose}
     >

@@ -1,11 +1,12 @@
 import { useState } from "react";
 
+import { messageAt } from "@/api/form-problem";
 import type { TokenLifetime, TokenScope } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Select, TextField } from "@/ui";
 
 import { FormDialog } from "../shared/form-dialog";
-import { errorAt, errorBeside, failureOf } from "../shared/refusals";
+import { problemIn } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
 import { lifetimeOrder, lifetimes, scopes, scopesFor } from "./scopes";
 import { scopeRefusals, useCreateToken } from "./use-tokens";
@@ -23,7 +24,11 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const [scope, setScope] = useState<TokenScope>("read");
   const [lifetime, setLifetime] = useState<TokenLifetime>("quarter");
   const create = useCreateToken(onCreated);
-  const failure = failureOf(create.error, scopeRefusals.about(workspace.name));
+  const problem = problemIn(
+    create.error,
+    { inputs: { name: "name" } },
+    scopeRefusals.about(workspace.name),
+  );
   const typed = name.trim();
   return (
     <FormDialog
@@ -32,7 +37,7 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
       submitLabel="Create token"
       pending={create.isPending}
       ready={typed !== ""}
-      error={errorBeside(failure, ["name"])}
+      error={messageAt(problem, "form")}
       onSubmit={() => create.mutate({ name: typed, scope, lifetime })}
       onClose={onClose}
     >
@@ -43,7 +48,7 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
         maxLength={100}
         autoComplete="off"
         description="What uses it, so that you know later which one to revoke."
-        error={errorAt(failure, "name")}
+        error={messageAt(problem, "name")}
       />
       <Select
         label="What it may do"

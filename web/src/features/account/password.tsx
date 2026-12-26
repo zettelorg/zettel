@@ -1,42 +1,39 @@
 import { useState, type SyntheticEvent } from "react";
 
-import { errorCode } from "@/api/errors";
+import { messageAt } from "@/api/form-problem";
 import { useMe } from "@/app/session";
-import { errorAt, errorBeside, failureOf, refusals, Section } from "@/features/settings";
+import { problemIn, refusals, Section } from "@/features/settings";
+import { newPasswordProblem, newPasswordRule } from "@/lib/new-password";
 import { Button, FormError, PasswordField } from "@/ui";
 
 import { useChangePassword } from "./use-security";
-
-const shortest = 10;
 
 const known = refusals([
   "invalid_credentials",
   "That is not your current password. Check it and try again.",
 ]);
 
-/** A wrong password is about the first field, whether or not the server names it. */
-function failureIn(error: unknown) {
-  const failure = failureOf(error, known);
-  const wrongPassword = errorCode(error) === "invalid_credentials";
-  return failure !== null && wrongPassword ? { ...failure, field: "current" } : failure;
-}
-
 /** The current password and a new one. Changing it signs every other device out. */
 export function PasswordSection() {
   const me = useMe();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
-  const [tooShort, setTooShort] = useState(false);
+  // What is wrong with the new password, found here before the server is asked.
+  const [found, setFound] = useState<string | null>(null);
   const change = useChangePassword();
-  const failure = failureIn(change.error);
+  const problem = problemIn(
+    change.error,
+    // A wrong password is about the first field, whether or not the server names it.
+    { inputs: { current: "current", new: "new" }, about: { invalid_credentials: "current" } },
+    known,
+  );
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (change.isPending) return;
-    if (next.length < shortest) {
-      setTooShort(true);
-      return;
-    }
+    const wrong = newPasswordProblem(next);
+    setFound(wrong);
+    if (wrong !== null) return;
     change.mutate(
       { current, new: next },
       {
@@ -68,7 +65,7 @@ export function PasswordSection() {
           autoComplete="current-password"
           value={current}
           onValueChange={setCurrent}
-          error={errorAt(failure, "current")}
+          error={messageAt(problem, "current")}
         />
         <PasswordField
           label="New password"
@@ -76,12 +73,12 @@ export function PasswordSection() {
           value={next}
           onValueChange={(value) => {
             setNext(value);
-            setTooShort(false);
+            setFound(null);
           }}
-          description={`At least ${shortest} characters.`}
-          error={tooShort ? `Use at least ${shortest} characters.` : errorAt(failure, "new")}
+          description={newPasswordRule}
+          error={found ?? messageAt(problem, "new")}
         />
-        <FormError>{errorBeside(failure, ["current", "new"])}</FormError>
+        <FormError>{messageAt(problem, "form")}</FormError>
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="submit"

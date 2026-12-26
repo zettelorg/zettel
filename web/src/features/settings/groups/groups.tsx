@@ -1,6 +1,7 @@
 import { Plus, UsersRound } from "lucide-react";
 import { useState } from "react";
 
+import { messageAt } from "@/api/form-problem";
 import type { Group, GroupId, Member } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { AvatarGroup, Button, Icon, MenuItem, TextField } from "@/ui";
@@ -12,7 +13,7 @@ import type { Column } from "../shared/data-table";
 import { FormDialog } from "../shared/form-dialog";
 import { SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
-import { errorAt, errorBeside, failureOf } from "../shared/refusals";
+import { problemIn } from "../shared/refusals";
 import { atLeast } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
 import { GroupMembersDialog } from "./group-members";
@@ -44,7 +45,11 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
   const [name, setName] = useState(group?.name ?? "");
   const save = useSaveGroup(group);
   const typed = name.trim();
-  const failure = failureOf(save.error, nameRefusals.about(save.variables ?? typed));
+  const problem = problemIn(
+    save.error,
+    { inputs: { name: "name" } },
+    nameRefusals.about(save.variables ?? typed),
+  );
   return (
     <FormDialog
       title={group === null ? "New group" : `Rename ${group.name}`}
@@ -56,7 +61,7 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
       submitLabel={group === null ? "Create group" : "Save name"}
       pending={save.isPending}
       ready={typed !== "" && typed !== group?.name}
-      error={errorBeside(failure, ["name"])}
+      error={messageAt(problem, "form")}
       onSubmit={() => save.mutate(typed, { onSuccess: onClose })}
       onClose={onClose}
     >
@@ -66,7 +71,7 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
         onValueChange={setName}
         maxLength={100}
         autoComplete="off"
-        error={errorAt(failure, "name")}
+        error={messageAt(problem, "name")}
       />
     </FormDialog>
   );

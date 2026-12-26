@@ -127,7 +127,9 @@ describe("changing the password", () => {
 
     await fillPassword(user, "old secret", "short");
 
-    expect(await screen.findByText("Use at least 10 characters.")).toBeInTheDocument();
+    // The rule stands under the field. The message says how far off this one is.
+    expect(screen.getByText("At least 10 characters.")).toBeInTheDocument();
+    expect(await screen.findByText("This one has 5.")).toBeInTheDocument();
     expect(screen.getByLabelText("New password")).toBeInvalid();
     expect(api.calls("PUT /api/me/password")).toEqual([]);
   });
@@ -290,9 +292,11 @@ describe("the devices", () => {
       }),
     );
 
-    // A toast says why; its region is outside what a screen reader walks through.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Nothing was signed out. Something went wrong on the server. Try again.",
+    );
     const toast = { name: "Something went wrong on the server. Try again.", hidden: true };
-    expect(await screen.findByRole("heading", toast)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", toast)).not.toBeInTheDocument();
     expect(await row("Firefox on macOS")).toBeInTheDocument();
   });
 });

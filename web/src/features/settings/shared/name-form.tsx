@@ -2,7 +2,7 @@ import { useState, type ReactNode, type SyntheticEvent } from "react";
 
 import { Button, TextField } from "@/ui";
 
-import { failureOf } from "./refusals";
+import { problemIn } from "./refusals";
 
 /** The request that saves a name. The result of `useMutation` is one. */
 export interface NameSaving {
@@ -44,7 +44,7 @@ export function NameForm({ label, current, description, save }: NameFormProps) {
         maxLength={100}
         autoComplete="off"
         description={description}
-        error={failureOf(save.error)?.message}
+        error={problemIn(save.error, { inputs: {} })?.message}
       />
       <div className="flex items-center gap-3">
         <Button type="submit" variant="primary" loading={save.isPending} disabled={!ready}>

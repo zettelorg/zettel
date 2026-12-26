@@ -7,7 +7,7 @@ import { useMe, useWorkspace } from "@/app/session";
 
 import { leastRole } from "../access";
 import { useAttempts } from "../shared/attempts";
-import { refusalsAbout } from "../shared/refusals";
+import { refusalsAbout, shownHere } from "../shared/refusals";
 import { atLeast } from "../shared/roles";
 import { settle } from "../shared/settle";
 
@@ -102,7 +102,7 @@ export function useChangeRole() {
       // Whoever falls below admin loses the invites they made.
       await settle(client, error, keys.members(id), keys.invites(id));
     },
-    meta: { handles: roleRefusals.handles },
+    meta: shownHere,
   });
   return { ...mutation, attempts };
 }
@@ -128,6 +128,6 @@ export function useRemoveMember() {
       }),
     // Their groups, and the invites they made, change with them.
     onSettled: (_nothing, error) => settle(client, error, keys.workspace(id)),
-    meta: { handles: removalRefusals.handles },
+    meta: shownHere,
   });
 }

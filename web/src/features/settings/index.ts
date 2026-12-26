@@ -18,7 +18,7 @@ export { Section, SettingsFrame, SettingsPage, type FrameItem } from "./shared/f
 export { ListSection } from "./shared/list";
 export { NameForm } from "./shared/name-form";
 export { onSingleClick } from "./shared/once";
-export { errorAt, errorBeside, failureOf, refusals } from "./shared/refusals";
+export { problemIn, refusals, said, shownHere } from "./shared/refusals";
 export { RowMenu, RowTitle } from "./shared/row";
 export { SecretDialog, type Secret } from "./shared/secret";
 export { settle } from "./shared/settle";

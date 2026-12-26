@@ -1,15 +1,17 @@
 import { MailPlus, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { errorCode } from "@/api/errors";
 import type { Invite, InviteGrant, InviteStatus } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { Badge, Button, Icon, MenuItem, type BadgeTone } from "@/ui";
+import { Badge, Button, FormError, Icon, MenuItem, type BadgeTone } from "@/ui";
 
 import { Only } from "../only";
 import { Confirm } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
 import { SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
+import { said } from "../shared/refusals";
 import { roleNames } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
 import { SecretDialog, type Secret } from "../shared/secret";
@@ -196,6 +198,12 @@ function Invites() {
       description={`Links that let someone join ${workspace.name}. An invite stops working when the person who made it is no longer an admin here.`}
       action={newInvite}
     >
+      {/* Gone already is what was wanted: the list, asked again, shows it. */}
+      {remove.isError && errorCode(remove.error) !== "not_found" && (
+        <FormError className="mb-4">
+          The invite was not removed. {said(remove.error, revokeRefusals)}
+        </FormError>
+      )}
       <ListSection
         query={invites}
         what="the invites"

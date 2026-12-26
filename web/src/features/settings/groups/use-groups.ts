@@ -7,7 +7,7 @@ import { useWorkspace } from "@/app/session";
 
 import { useAttempts } from "../shared/attempts";
 import { showAtOnce } from "../shared/optimistic";
-import { refusals, refusalsAbout } from "../shared/refusals";
+import { refusals, refusalsAbout, shownHere } from "../shared/refusals";
 import { settle } from "../shared/settle";
 
 export function useGroups() {
@@ -52,7 +52,7 @@ export function useSaveGroup(group: Group | null) {
             body: { name },
           }),
     onSettled: (_group, error) => settle(client, error, keys.groups(id)),
-    meta: { handles: nameRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -68,7 +68,7 @@ export function useDeleteGroup() {
         path: { workspace_id: id, group_id: group },
       }),
     onSettled: (_nothing, error) => settle(client, error, keys.groups(id)),
-    meta: { handles: deleteRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -130,7 +130,7 @@ export function useGroupMembership(group: GroupId) {
       const last = client.isMutating({ mutationKey }) <= 1;
       return settle(client, error, ...(last ? [groups] : []));
     },
-    meta: { handles: membershipRefusals.handles },
+    meta: shownHere,
   });
   return { ...mutation, attempts };
 }
