@@ -63,6 +63,10 @@ async fn the_log_gives_what_nothing_was_made_of_yet() -> Result<()> {
     server.close().await
 }
 
+/// The next entry is missing, and the one after it was written by somebody who had not seen it: nothing in that one
+/// tells.
+const SKIP: &str = "UPDATE page_doc_update SET seq = 8 WHERE page_id = $1 AND seq = 7";
+
 /// An entry is missing though those after it are whole, or cannot be read.
 #[tokio::test]
 async fn the_log_is_used_up_to_its_first_fault() -> Result<()> {
@@ -73,8 +77,19 @@ async fn the_log_is_used_up_to_its_first_fault() -> Result<()> {
     server.run(BREAK, page).await?;
     for (fault, lines) in [
         (
+            SKIP,
+            &[
+                "Six",
+                "Five",
+                "Four",
+                "Three",
+                "The first line",
+                "The second line",
+            ][..],
+        ),
+        (
             "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 6",
-            &["Five", "Four", "Three", "The first line", "The second line"][..],
+            &["Five", "Four", "Three", "The first line", "The second line"],
         ),
         (
             "UPDATE page_doc_update SET data = 'x' WHERE page_id = $1 AND seq = 5",
@@ -183,6 +198,17 @@ async fn a_snapshot_that_is_whole_is_read_with_the_entries_after_it() -> Result<
                 "The first line",
                 "The second line",
             ][..],
+        ),
+        (
+            SKIP,
+            &[
+                "Six",
+                "Five",
+                "Four",
+                "Three",
+                "The first line",
+                "The second line",
+            ],
         ),
         (
             "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 6",
