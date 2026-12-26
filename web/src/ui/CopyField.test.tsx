@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -15,7 +15,8 @@ describe("CopyField", () => {
   it("copies the value and says so", async () => {
     const user = userEvent.setup();
     render(<CopyField label="Invite link" value={link} />);
-    await user.click(screen.getByRole("button", { name: "Copy" }));
+    // The button names what it copies, for whoever hears several of them in a row.
+    await user.click(screen.getByRole("button", { name: "Copy Invite link" }));
     expect(await navigator.clipboard.readText()).toBe(link);
     expect(screen.getByRole("status")).toHaveTextContent("Copied");
   });
@@ -36,10 +37,40 @@ describe("CopyField", () => {
     const user = userEvent.setup();
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
     render(<CopyField label="Invite link" value={link} />);
-    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.click(screen.getByRole("button", { name: "Copy Invite link" }));
     expect(screen.getByRole("status")).toHaveTextContent(/press ctrl\+c/i);
     const input = screen.getByRole("textbox", { name: "Invite link" });
     expect(input).toHaveFocus();
     expect(selection(input)).toBe(link);
+  });
+
+  describe("with something else to show than what it copies", () => {
+    const header = "Authorization: Bearer ztl_pat_0a1b";
+    const masked = "Authorization: Bearer ztl_pat_…";
+
+    it("shows that, and copies the value", async () => {
+      const user = userEvent.setup();
+      render(<CopyField label="Header" value={header} shown={masked} />);
+      const input = screen.getByRole("textbox", { name: "Header" });
+      expect(input).toHaveValue(masked);
+
+      await user.click(screen.getByRole("button", { name: "Copy Header" }));
+      expect(await navigator.clipboard.readText()).toBe(header);
+      // Copied on purpose, and still not on the screen.
+      expect(input).toHaveValue(masked);
+      expect(document.body.innerHTML).not.toContain("0a1b");
+    });
+
+    it("shows the value, selected, only when there is no clipboard to copy it with", async () => {
+      const user = userEvent.setup();
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      render(<CopyField label="Header" value={header} shown={masked} />);
+      await user.click(screen.getByRole("button", { name: "Copy Header" }));
+      const input = screen.getByRole("textbox", { name: "Header" });
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(input).toHaveValue(header);
+      expect(selection(input)).toBe(header);
+      expect(screen.getByRole("status")).toHaveTextContent(/press ctrl\+c/i);
+    });
   });
 });
