@@ -11,10 +11,11 @@ use zettel_doc::engine::{
     Attributes, ClientId, DocEngine, Edit, Element, MarkName, Node, NodePath, OctoEngine, Stored,
     TextRun,
 };
+use zettel_doc::markdown::{Names, Rewrite, rewrite};
 use zettel_doc::schema::engine_config;
 
 use crate::changes_tables::data;
-use crate::generate::{any_page, words};
+use crate::generate::{any_page_with_marked_code, has_sound_code, words};
 use crate::support::{
     USER, block, commented, link, make, marked, page, page_id, paragraph, text, text_block,
     user_id, without_ids,
@@ -132,6 +133,48 @@ fn code_is_changed_word_by_word() {
         contents(&page),
         [code("let one TYPED = 1;\nlet two = 3;\n")]
     );
+}
+
+/// An editor that opens a page with marks on code deletes the block and all of its text.
+#[test]
+fn code_never_has_marks() {
+    let marked_code = || {
+        let unknown = TextRun::new("a").with_mark(MarkName::plain("new"), Attributes::new());
+        let runs = vec![commented("let ", "t"), unknown, TextRun::new(" = 1;")];
+        let code = Element::new("codeBlock").with_attribute("id", "code");
+        Node::from(code.with_child(Node::Text(runs)))
+    };
+    let code = |text: &str| BlockContent::Code {
+        language: None,
+        text: text.to_owned(),
+    };
+    let other = || element("a", vec![commented("old", "t").into()]);
+    // Reading and writing back is enough, wherever the block goes.
+    for is_moved in [false, true] {
+        let mut page = page(vec![marked_code(), other()]);
+        let mut blocks = read(&page.tree().unwrap());
+        assert_eq!(blocks[0].content, code("let a = 1;"));
+        if is_moved {
+            blocks.reverse();
+        }
+        let edits = replace(&page.tree().unwrap(), &blocks).unwrap();
+        make(&mut page, &edits);
+        let tree = page.tree().unwrap();
+        assert!(has_sound_code(&tree), "{tree:?}");
+        assert_eq!(read(&tree), blocks);
+        assert_eq!(replace(&tree, &blocks).unwrap(), []);
+    }
+    // A paragraph with a comment becomes code, through blocks and through Markdown.
+    let mut page = page(vec![other()]);
+    let blocks = read(&page.tree().unwrap());
+    let names = Names::default();
+    let rewritten = rewrite(&blocks, &names, Rewrite::Whole("```\nold\n```\n")).unwrap();
+    for wanted in [rewritten.blocks, vec![block("a", 0, code("old"))]] {
+        let edits = replace(&page.tree().unwrap(), &wanted).unwrap();
+        make(&mut page, &edits);
+        assert!(has_sound_code(&page.tree().unwrap()));
+        assert_eq!(contents(&page), [code("old")]);
+    }
 }
 
 /// The text stays, and so does a mark that this version does not know.
@@ -448,7 +491,7 @@ proptest! {
 
     #[test]
     fn small_changes_make_the_wanted_page(
-        nodes in any_page(),
+        nodes in any_page_with_marked_code(),
         changes in vec((any::<prop::sample::Index>(), 0..8_u8, any::<prop::sample::Index>(), words()), 1..6),
     ) {
         let mut page = page(nodes);
@@ -464,6 +507,7 @@ proptest! {
         let edits = replace(&tree, &wanted).unwrap();
         make(&mut page, &edits);
         let after = page.tree().unwrap();
+        prop_assert!(has_sound_code(&after), "{:?}\n{:?}", edits, after);
         prop_assert_eq!(replace(&after, &wanted).unwrap(), vec![], "{:?}", edits);
         prop_assert_eq!(
             without_ids(&read(&after)),

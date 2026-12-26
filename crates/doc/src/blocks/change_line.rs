@@ -39,6 +39,8 @@ pub(super) struct Changes<'a> {
     pub(super) around: usize,
     /// How many marks they can still switch.
     switches: usize,
+    /// How many the pieces of text in them can still have, as long as one change could do for many.
+    marks: usize,
 }
 
 impl<'a> Changes<'a> {
@@ -49,6 +51,7 @@ impl<'a> Changes<'a> {
             steps: 0,
             around,
             switches: MAX_SWITCHES,
+            marks: MAX_SWITCHES,
         }
     }
 
@@ -93,6 +96,16 @@ impl Slot<'_> {
         let chars = self.runs().iter().flat_map(|run| run.text.chars());
         chars.map(|c| (c, 0)).collect()
     }
+}
+
+/// Whether an editor accepts a block of code: it can have text and nothing else, and no marks on that,
+/// not even some that this version does not know. An editor that opens a page with another deletes the
+/// whole block.
+pub(super) fn is_sound_code(code: &Element) -> bool {
+    code.children.iter().all(|node| match node {
+        Node::Text(runs) => runs.iter().all(|run| run.marks.is_empty()),
+        Node::Element(_) | Node::Foreign => false,
+    })
 }
 
 /// The path to a child of the node at `path`.
@@ -279,6 +292,7 @@ impl Changes<'_> {
             !chars.any(|c| matches!(c, '\0' | '\r'))
         };
         if let [Node::Text(runs)] = element.children.as_slice()
+            && is_sound_code(element)
             && is_read_as_it_is(runs)
         {
             let runs = Some(runs.as_slice());
@@ -309,13 +323,23 @@ impl Changes<'_> {
         let have = slot.units();
         let text = Text::new(child(path, slot.at), runs, &have);
         let want = WantedText::of(wanted);
-        let parts = self.affordable(&text, &want, parts(&text, &have, &want));
-        let switches = parts.iter().map(|part| text.switches(part, &want));
-        let Some(left) = self.switches.checked_sub(switches.sum()) else {
-            // A new text has nothing to switch off.
-            return self.nodes(path, slot.at..slot.end(), wanted);
+        let mut parts = self.affordable(&text, &want, parts(&text, &have, &want));
+        // Each new piece has all of its marks, and many of them can have the same.
+        let marks = parts.iter().map(|part| want.marks_in(&part.want)).sum();
+        if !take(&mut self.marks, marks) {
+            parts = in_one(parts);
+        }
+        let switches = |parts: &[TextPart]| {
+            let switches = parts.iter().map(|part| text.switches(part, &want));
+            switches.sum::<usize>()
         };
-        self.switches = left;
+        if !take(&mut self.switches, switches(&parts)) {
+            parts = in_one(parts);
+            if !take(&mut self.switches, switches(&parts)) {
+                // A new text has nothing to switch off.
+                return self.nodes(path, slot.at..slot.end(), wanted);
+            }
+        }
         for part in parts.into_iter().rev() {
             let range = text.offsets(&part.have);
             let path = text.path.clone();
@@ -350,14 +374,8 @@ impl Changes<'_> {
         let marks = marks.saturating_mul(STEPS_PER_MARK);
         let each = self.around.saturating_add(length).saturating_add(marks);
         let steps = parts.len().saturating_mul(each);
-        if steps > MAX_STEPS.saturating_sub(self.steps)
-            && let (Some(first), Some(last)) = (parts.first(), parts.last())
-        {
-            parts = vec![TextPart {
-                have: first.have.start..last.have.end,
-                want: first.want.start..last.want.end,
-                is_text_same: false,
-            }];
+        if steps > MAX_STEPS.saturating_sub(self.steps) {
+            parts = in_one(parts);
         }
         let steps = parts.len().saturating_mul(length);
         self.steps = self.steps.saturating_add(steps);
@@ -394,6 +412,37 @@ struct TextPart {
     want: Range<usize>,
     /// Whether it only has other marks.
     is_text_same: bool,
+}
+
+/// How many marks only one of two texts has. Both are in order.
+fn different(a: &[Mark], b: &[Mark]) -> usize {
+    if a == b {
+        return 0;
+    }
+    let both = a
+        .iter()
+        .filter(|mark| b.binary_search(mark).is_ok())
+        .count();
+    a.len() + b.len() - 2 * both
+}
+
+/// Uses up some of what is left, or says that it is not enough.
+fn take(left: &mut usize, some: usize) -> bool {
+    let rest = left.checked_sub(some);
+    *left = rest.unwrap_or(*left);
+    rest.is_some()
+}
+
+/// One part from the first to the last.
+fn in_one(parts: Vec<TextPart>) -> Vec<TextPart> {
+    let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
+        return parts;
+    };
+    vec![TextPart {
+        have: first.have.start..last.have.end,
+        want: first.want.start..last.want.end,
+        is_text_same: false,
+    }]
 }
 
 /// Where a text is different, in order.
@@ -465,6 +514,18 @@ impl<'a> WantedText<'a> {
         self.pieces.get(piece).copied().unwrap_or(end)
     }
 
+    /// On the pieces that are at least partly in there.
+    fn marks_in(&self, part: &Range<usize>) -> usize {
+        let mut marks = 0;
+        let mut start = part.start;
+        while start < part.end {
+            let (end, of_piece) = self.piece(start);
+            marks += of_piece.len();
+            start = end;
+        }
+        marks
+    }
+
     /// On all pieces together.
     fn marks(&self) -> usize {
         self.pieces.iter().map(|(_, marks)| marks.len()).sum()
@@ -525,21 +586,23 @@ impl<'a> Text<'a> {
         self.runs.iter().map(|(_, marks, _)| marks.len()).sum()
     }
 
-    /// How many marks a change switches on or off, at most.
+    /// How many marks a change switches on or off: those that are different from piece to piece.
     fn switches(&self, part: &TextPart, want: &WantedText<'_>) -> usize {
         let end = self.runs.last().map_or(0, |(end, _, _)| *end);
-        let around = [part.have.start.saturating_sub(1), part.have.start];
-        let around = around.into_iter().filter(|place| *place < end);
-        let there = around.map(|place| self.run(place).1.len()).max();
-        let there = there.unwrap_or(0);
+        let marks_at = |place: usize| match place < end {
+            true => self.run(place).1,
+            false => &[],
+        };
+        let before = part.have.start.checked_sub(1).map_or(&[][..], marks_at);
         let mut switches = 0;
+        let mut last = before;
         let mut start = part.want.start;
         while start < part.want.end {
             let (piece_end, marks) = want.piece(start);
-            switches += there + marks.len();
-            start = piece_end;
+            switches += different(last, marks);
+            (start, last) = (piece_end, marks);
         }
-        switches
+        switches + different(last, marks_at(part.have.end))
     }
 
     fn offsets(&self, part: &Range<usize>) -> Range<usize> {

@@ -9,21 +9,29 @@ use super::Losses;
 use super::spans::expressible;
 use super::table::{Layout, MAX_FILLERS, has_header_row};
 use crate::blocks::{
-    Line, Pair, Unit, between, canonical_marks, common_sequence, difference, lines_mut,
+    Gap, Line, Pair, Unit, between, canonical_marks, common_sequence, difference, lines_mut,
 };
 
 /// What is kept while blocks are changed, and what is not.
 pub(super) struct Kept {
     pub(super) lost: Losses,
-    /// How many colours and comments can still be put on new pieces of text. Each piece gets all that
-    /// go on around it, and with thousands of both they would take gigabytes.
+    /// How many colours and comments there can still be more than before. Each new piece of text gets
+    /// all that go on around it, and so does what is left of the old one between two of them. With
+    /// thousands of both they would take gigabytes, and no document could hold them.
     marks: usize,
 }
 
 impl Kept {
     pub(super) fn new(lost: Losses) -> Self {
-        let marks = 200_000;
+        let marks = 50_000;
         Self { lost, marks }
+    }
+
+    /// Uses up some of them, or says that there are not enough.
+    fn takes(&mut self, marks: usize) -> bool {
+        let left = self.marks.checked_sub(marks);
+        self.marks = left.unwrap_or(self.marks);
+        left.is_some()
     }
 }
 
@@ -90,28 +98,69 @@ pub(super) fn loss_of(mark: &Mark) -> Option<MarkdownLoss> {
 fn merge_lines(old: &[Inline], new: &[Inline], kept: &mut Kept) -> Vec<Inline> {
     let mut looks = Looks::default();
     let (old, new) = (Units::of(old, &mut looks), Units::of(new, &mut looks));
+    let mut gaps = difference(&old.units, &new.units);
+    let marks = gaps.iter().map(|gap| further_marks(&old, &new, gap)).sum();
+    let mut has_room = kept.takes(marks);
+    let mut keeps_rest = true;
+    if !has_room && let (Some(first), Some(last)) = (gaps.first(), gaps.last()) {
+        // What is between the differences would be pieces of its own, each with all of its marks.
+        let all = Gap {
+            have: first.have.start..last.have.end,
+            want: first.want.start..last.want.end,
+        };
+        has_room = kept.takes(further_marks(&old, &new, &all));
+        keeps_rest = has_room || kept.takes(old.marks_behind(&all.have));
+        gaps = vec![all];
+    }
+
     let mut line = Line::default();
     let mut end = 0;
-    for gap in difference(&old.units, &new.units) {
-        old.copy(end..gap.have.start, &[], &mut line);
+    for gap in gaps {
+        old.copy(end..gap.have.start, &mut line);
         let mut going_on = old.going_on(&gap.have);
-        let pieces = new.runs_in(&gap.want).filter(|run| run.is_text()).count();
-        let marks = pieces.saturating_mul(going_on.len());
-        if let Some(left) = kept.marks.checked_sub(marks) {
-            kept.marks = left;
-        } else {
+        if !has_room {
             kept.lost.extend(going_on.drain(..).filter_map(loss_of));
         }
-        for mark in old.runs_in(&gap.have).flat_map(Run::extras) {
-            if going_on.binary_search(&mark).is_err() {
-                kept.lost.extend(loss_of(mark));
+        if !has_room || !old.is_in_one_run(&gap.have) {
+            for mark in old.runs_in(&gap.have).flat_map(Run::extras) {
+                if going_on.binary_search(&mark).is_err() {
+                    kept.lost.extend(loss_of(mark));
+                }
             }
         }
-        new.copy(gap.want, &going_on, &mut line);
+        let before = old.look_before(&gap.have, going_on.len());
+        new.copy_with(gap.want, &going_on, before, &mut line);
         end = gap.have.end;
     }
-    old.copy(end..old.units.len(), &[], &mut line);
+    let rest = end..old.units.len();
+    if keeps_rest {
+        old.copy(rest, &mut line);
+    } else {
+        let extras = old.runs_in(&rest).flat_map(Run::extras);
+        kept.lost.extend(extras.filter_map(loss_of));
+        old.copy_plain(rest, &mut line);
+    }
     line.finish()
+}
+
+/// How many colours and comments there will be more than before if a part is changed: those of each new
+/// piece, and of what is left of the old one behind it. A piece that looks like the one before it
+/// becomes a part of that.
+fn further_marks(old: &Units<'_>, new: &Units<'_>, gap: &Gap) -> usize {
+    let going_on = old.going_on(&gap.have).len();
+    let before = old.look_before(&gap.have, going_on).map(|(look, _)| look);
+    let mut further = 0;
+    let mut is_joined = true;
+    for run in new.runs_in(&gap.want) {
+        is_joined = is_joined && run.is_text() && before == Some(new.units[run.place.start].1);
+        if run.is_text() && !is_joined {
+            further += going_on;
+        }
+    }
+    match is_joined {
+        true => further,
+        false => further + old.marks_behind(&gap.have),
+    }
 }
 
 /// Gives a number to everything that looks the same in Markdown.
@@ -194,13 +243,44 @@ impl<'a> Units<'a> {
         runs.take_while(move |run| run.place.start < end)
     }
 
+    fn run_at(&self, place: usize) -> Option<&Run<'a>> {
+        self.runs_in(&(place..place + 1)).next()
+    }
+
+    /// Whether a part and what is on both sides of it are in the same piece.
+    fn is_in_one_run(&self, part: &Range<usize>) -> bool {
+        let before = part.start.checked_sub(1);
+        let run = before.and_then(|place| self.run_at(place));
+        run.is_some_and(|run| run.place.contains(&part.end))
+    }
+
+    /// How many colours and comments the piece has that goes on behind a part. They are there twice if it
+    /// is cut in two.
+    fn marks_behind(&self, part: &Range<usize>) -> usize {
+        let behind = self.run_at(part.end);
+        let behind = behind.filter(|run| run.place.start < part.end);
+        behind.map_or(0, |run| run.extras().count())
+    }
+
+    /// The number and the marks of the piece before a part, if all colours and comments that it has go
+    /// on, as `going_on` of them do. A new piece with this number becomes a part of it.
+    fn look_before(&self, part: &Range<usize>, going_on: usize) -> Option<(u32, &'a [Mark])> {
+        let place = part.start.checked_sub(1)?;
+        let run = self.run_at(place)?;
+        let is_whole = run.is_text() && run.extras().count() == going_on;
+        is_whole.then(|| (self.units[place].1, run.marks()))
+    }
+
     /// The marks that Markdown does not have and that are on both sides of a part and all over it.
     fn going_on(&self, part: &Range<usize>) -> Vec<&'a Mark> {
-        let at = |place: usize| self.runs_in(&(place..place + 1)).next();
-        let before = part.start.checked_sub(1).and_then(at);
-        let (Some(before), Some(after)) = (before, at(part.end)) else {
+        let before = part.start.checked_sub(1);
+        let before = before.and_then(|place| self.run_at(place));
+        let (Some(before), Some(after)) = (before, self.run_at(part.end)) else {
             return Vec::new();
         };
+        if self.is_in_one_run(part) {
+            return before.extras().collect();
+        }
         // They are in order.
         let has = |run: &Run<'_>, mark: &Mark| run.marks().binary_search(mark).is_ok();
         let mut marks: Vec<_> = before.extras().filter(|mark| has(after, mark)).collect();
@@ -210,22 +290,57 @@ impl<'a> Units<'a> {
         marks
     }
 
-    /// Adds a part to another line, with `further` marks on its text.
-    fn copy(&self, part: Range<usize>, further: &[&Mark], line: &mut Line) {
-        for run in self.runs_in(&part) {
-            if !run.is_text() {
-                line.push(run.inline.clone());
-                continue;
-            }
+    /// Calls `add` for each piece of a part, with the text of those that are text.
+    fn each(&self, part: &Range<usize>, mut add: impl FnMut(&Run<'a>, u32, Option<String>)) {
+        for run in self.runs_in(part) {
             let place = run.place.start.max(part.start)..run.place.end.min(part.end);
-            let text: String = self.units[place].iter().map(|(c, _)| c).collect();
-            if further.is_empty() {
-                line.push_text(&text, run.marks());
-                continue;
+            let units = &self.units[place];
+            let look = units.first().map_or(0, |(_, look)| *look);
+            let text = || units.iter().map(|(c, _)| c).collect();
+            add(run, look, run.is_text().then(text));
+        }
+    }
+
+    /// Adds a part to another line as it is.
+    fn copy(&self, part: Range<usize>, line: &mut Line) {
+        self.each(&part, |run, _, text| match text {
+            Some(text) => line.push_text(&text, run.marks()),
+            None => line.push(run.inline.clone()),
+        });
+    }
+
+    /// The same without colours and comments.
+    fn copy_plain(&self, part: Range<usize>, line: &mut Line) {
+        self.each(&part, |run, _, text| match text {
+            Some(text) => {
+                let plain = run.marks().iter().filter(|mark| loss_of(mark).is_none());
+                line.push_text(&text, &plain.cloned().collect::<Vec<_>>());
+            }
+            None => line.push(run.inline.clone()),
+        });
+    }
+
+    /// The same with `further` marks on its text. `before` is what comes before it if a piece can become
+    /// a part of that.
+    fn copy_with(
+        &self,
+        part: Range<usize>,
+        further: &[&Mark],
+        before: Option<(u32, &[Mark])>,
+        line: &mut Line,
+    ) {
+        self.each(&part, |run, look, text| {
+            let Some(text) = text else {
+                line.push(run.inline.clone());
+                return;
+            };
+            if let Some((_, marks)) = before.filter(|(before, _)| *before == look) {
+                line.push_text(&text, marks);
+                return;
             }
             let marks = run.marks().iter().chain(further.iter().copied());
             line.push_text(&text, &canonical_marks(marks.cloned().collect()));
-        }
+        });
     }
 }
 

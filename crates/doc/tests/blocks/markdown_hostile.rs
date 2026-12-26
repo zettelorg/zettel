@@ -9,7 +9,7 @@ use zettel_api::{
     ThreadId,
 };
 use zettel_doc::blocks::{read, replace};
-use zettel_doc::engine::{DocEngine, Element};
+use zettel_doc::engine::{DocEngine, Edit, Element, TextRun};
 use zettel_doc::markdown::{Names, ParseError, RenderError, Rewrite, render, rewrite};
 
 use crate::markdown_support::parse;
@@ -145,22 +145,85 @@ fn comments_are_repeated_only_so_often() {
     let wanted = Rewrite::Whole(&markdown);
     let rewritten = rewrite(&current, &Names::default(), wanted).unwrap();
     assert_eq!(rewritten.lost, [MarkdownLoss::Comment].into());
-    let written = |block: &Block| match block.content.as_line() {
-        Some((_, line)) => line
-            .iter()
-            .map(|inline| match inline {
-                Inline::Text { marks, .. } => marks.len(),
-                Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => 0,
-            })
-            .sum::<usize>(),
-        None => 0,
-    };
-    let marks: usize = rewritten.blocks.iter().map(written).sum();
+    let marks = marks_in(&rewritten.blocks);
     assert!((4_000..200_000).contains(&marks), "{marks}");
 
     let edits = replace(&page.tree().unwrap(), &rewritten.blocks).unwrap();
     make(&mut page, &edits);
     assert_eq!(read(&page.tree().unwrap()), rewritten.blocks);
+}
+
+/// The marks on all pieces of text together.
+fn marks_in(blocks: &[Block]) -> usize {
+    let lines = blocks.iter().filter_map(|block| block.content.as_line());
+    let marks = lines.flat_map(|(_, line)| line).map(|inline| match inline {
+        Inline::Text { marks, .. } => marks.len(),
+        Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => 0,
+    });
+    marks.sum()
+}
+
+/// The marks that the edits bring into texts. All of these are changes of text.
+fn marks_in_edits(edits: &[Edit]) -> usize {
+    let runs = edits.iter().map(|edit| match edit {
+        Edit::ReplaceText { runs, .. } => runs.iter().map(|run| run.marks.len()).sum(),
+        Edit::FormatText { marks, .. } => marks.len(),
+        Edit::Insert { .. }
+        | Edit::Replace { .. }
+        | Edit::ReplaceAll { .. }
+        | Edit::SetAttribute { .. }
+        | Edit::AddMark { .. }
+        | Edit::RemoveMark { .. } => panic!("{edit:?}"),
+    });
+    runs.sum()
+}
+
+/// With every second word changed, the words between them are pieces too, and each of them has all
+/// comments of the text.
+#[test]
+fn comments_between_many_changes_are_not_repeated() {
+    const WORDS: usize = 8_000;
+    // A page of fifty times two thousand is too large to have any of them cut.
+    for (texts, comments) in [(1, 2_000), (50, 500)] {
+        let line = |change: &dyn Fn(usize) -> String| -> String {
+            let words = (0..WORDS / texts).map(|n| format!("{} ", change(n)));
+            words.collect::<String>() + "end"
+        };
+        let mut run = TextRun::new(&line(&|n| format!("w{n}")));
+        for n in 0..comments {
+            run.marks.extend(commented("", &format!("t{n:04}")).marks);
+        }
+        let nodes = (0..texts).map(|n| {
+            let element = Element::new("textBlock").with_attribute("id", format!("b{n}"));
+            element.with_child(run.clone()).into()
+        });
+        let nodes: Vec<_> = nodes.collect();
+        for (new, keeps_all) in [("x", true), ("*x*", false)] {
+            let mut page = page(nodes.clone());
+            let current = read(&page.tree().unwrap());
+            let changed = line(&|n| {
+                if n % 2 == 0 {
+                    format!("w{n}")
+                } else {
+                    new.to_owned()
+                }
+            });
+            let markdown = vec![changed; texts].join("\n\n");
+            let wanted = Rewrite::Whole(&markdown);
+            let rewritten = rewrite(&current, &Names::default(), wanted).unwrap();
+            // Each text can be cut in two, and there is some room for more.
+            let most = 2 * marks_in(&current) + 100_000;
+            let marks = marks_in(&rewritten.blocks);
+            assert!(marks < most, "{texts} {new}: {marks}");
+            assert_eq!(rewritten.lost.is_empty(), keeps_all, "{texts} {new}");
+
+            let edits = replace(&page.tree().unwrap(), &rewritten.blocks).unwrap();
+            let marks = marks_in_edits(&edits);
+            assert!(marks < most, "{texts} {new}: {marks}");
+            make(&mut page, &edits);
+            assert_eq!(read(&page.tree().unwrap()), rewritten.blocks);
+        }
+    }
 }
 
 #[test]

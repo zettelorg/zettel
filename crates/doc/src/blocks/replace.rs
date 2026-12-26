@@ -5,7 +5,7 @@ use std::ops::Range;
 use zettel_api::{Block, BlockContent, BlockId, Indent};
 
 use super::align::{Alignment, adopt_mention_ids, align};
-use super::change_line::{Changes, MAX_STEPS};
+use super::change_line::{Changes, MAX_STEPS, is_sound_code};
 use super::change_table::NewRows;
 use super::outline::canonical;
 use super::read::{placed, stored_indent};
@@ -18,7 +18,8 @@ use crate::schema::{NodeKind, attribute, own_attribute_names};
 /// this order.
 ///
 /// - A block that is the same is not touched, so nobody who edits it notices, and content that can
-///   only be read stays.
+///   only be read stays. The one exception is a block of code with marks on its text, which only a
+///   program can make: editors delete such a block, so the marks are taken off.
 /// - A block with the same id is changed in place, and only where it is different: attribute by
 ///   attribute, cell by cell and word by word, so that whoever types in it at that moment keeps what
 ///   they type where they type it. It may have comments that the page has already, and no others.
@@ -92,11 +93,17 @@ fn can_become(element: Option<&Element>, have: &Block, want: &Block) -> bool {
         return have.content == want.content && want.indent == Indent::MIN;
     };
     let is_unsupported = matches!(have.content, BlockContent::Unsupported { .. });
-    have.content == want.content
+    have.content == want.content && is_sound(element)
         || !is_unsupported
             && node_name(&have.content) == node_name(&want.content)
-            && (same_body(&have.content, &want.content)
+            && (same_body(&have.content, &want.content) && is_sound(element)
                 || !element.children.contains(&Node::Foreign))
+}
+
+/// Whether an editor accepts the node as it is. It would delete a block of code with marks in it, and all
+/// of its text.
+fn is_sound(element: &Element) -> bool {
+    NodeKind::from_name(&element.name) != Some(NodeKind::CodeBlock) || is_sound_code(element)
 }
 
 /// Whether two blocks have the same children in the document, for nodes of the same name.
@@ -237,6 +244,7 @@ impl Page<'_> {
         let have = &self.have[partner];
         if have.content == want.content
             && let Some(element) = self.elements[partner]
+            && is_sound(element)
             && !element.children.iter().any(has_foreign)
         {
             let mut copy = element.clone();
@@ -268,7 +276,11 @@ impl Page<'_> {
         let is_shown_right = self.elements[pair.have]
             .is_none_or(|element| self.shown_indent(pair, element) == self.want[pair.want].indent);
         let has_id = self.have[pair.have].id == self.want[pair.want].id;
-        is_shown_right && has_id && self.have[pair.have].content == self.want[pair.want].content
+        let is_sound = self.elements[pair.have].is_none_or(is_sound);
+        is_shown_right
+            && has_id
+            && is_sound
+            && self.have[pair.have].content == self.want[pair.want].content
     }
 
     /// What is different about a block that stays.
@@ -293,13 +305,14 @@ impl Page<'_> {
         if self.shown_indent(pair, element) != want.indent {
             set(attribute::INDENT, indent_value(want.indent));
         }
-        if have.content == want.content {
+        let is_sound = is_sound(element);
+        if have.content == want.content && is_sound {
             return Ok(());
         }
         for (name, value) in changed_attributes(element, &have.content, &want.content) {
             set(name, value);
         }
-        if !same_body(&have.content, &want.content) {
+        if !is_sound || !same_body(&have.content, &want.content) {
             let changed = changes.body(&path, element, &have.content, &want.content);
             changed.map_err(|read_only| read_only.at(pair.want))?;
         }

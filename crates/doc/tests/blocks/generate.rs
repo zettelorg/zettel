@@ -10,7 +10,7 @@ use zettel_api::{
 };
 
 use zettel_doc::blocks::write;
-use zettel_doc::engine::{Element, Node};
+use zettel_doc::engine::{Attributes, Element, MarkName, Node, TextRun, Tree};
 
 use crate::support::{block_id, commented, file_id, page_id, text_block, user_id};
 
@@ -276,9 +276,37 @@ pub(crate) fn any_page() -> impl Strategy<Value = Vec<Node>> {
                         .insert(id, format!("c{}", nodes.len()).into());
                     nodes.insert(place, element.into());
                 }
-                _ => {
+                _ if element.name != "codeBlock" => {
                     comment_on(&mut element.children);
                     nodes[place] = element.into();
+                }
+                _ => {}
+            }
+        }
+        nodes
+    })
+}
+
+/// The same, with marks on some of the code, which editors never write.
+pub(crate) fn any_page_with_marked_code() -> impl Strategy<Value = Vec<Node>> {
+    (any_page(), any::<bool>(), any::<bool>()).prop_map(|(mut nodes, is_known, is_marked)| {
+        let marked = match is_known {
+            true => commented("let a", "t"),
+            false => TextRun::new("let a").with_mark(MarkName::plain("new"), Attributes::new()),
+        };
+        let code = Element::new("codeBlock").with_attribute("id", "code");
+        let code = code.with_child(Node::Text(vec![marked.clone(), TextRun::new(" = 1;")]));
+        nodes.insert(nodes.len() / 2, code.into());
+        for node in &mut nodes {
+            if let Node::Element(element) = node
+                && element.name == "codeBlock"
+                && is_marked
+            {
+                for node in &mut element.children {
+                    if let Node::Text(runs) = node {
+                        runs.iter_mut()
+                            .for_each(|run| run.marks.extend(marked.marks.clone()));
+                    }
                 }
             }
         }
@@ -286,6 +314,20 @@ pub(crate) fn any_page() -> impl Strategy<Value = Vec<Node>> {
     })
 }
 
+/// Whether an editor would open the page and keep all of its code.
+pub(crate) fn has_sound_code(tree: &Tree) -> bool {
+    tree.children.iter().all(|node| match node {
+        Node::Element(element) if element.name == "codeBlock" => {
+            element.children.iter().all(|node| match node {
+                Node::Text(runs) => runs.iter().all(|run| run.marks.is_empty()),
+                Node::Element(_) | Node::Foreign => false,
+            })
+        }
+        Node::Element(_) | Node::Text(_) | Node::Foreign => true,
+    })
+}
+
+/// Not for blocks of code, which editors would delete: see [`any_page_with_marked_code`].
 fn comment_on(nodes: &mut [Node]) {
     for node in nodes {
         match node {

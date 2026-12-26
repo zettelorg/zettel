@@ -9,7 +9,7 @@ use zettel_doc::blocks::{read, replace, write};
 use zettel_doc::engine::{DocEngine, Edit, NodePath};
 use zettel_doc::markdown::{Losses, render};
 
-use crate::generate::{any_markdown, any_page};
+use crate::generate::{any_markdown, any_page, any_page_with_marked_code, has_sound_code};
 use crate::markdown_rewrite::{colored, exchange, sentence, whole};
 use crate::markdown_support::{names, parse};
 use crate::support::{self, make, marked, text, without_ids};
@@ -148,7 +148,7 @@ proptest! {
 
     #[test]
     fn the_result_is_what_was_sent(
-        nodes in any_page(),
+        nodes in any_page_with_marked_code(),
         changes in vec((0..6_u8, any::<prop::sample::Index>(), any_markdown()), 0..4),
     ) {
         let mut page = support::page(nodes);
@@ -196,6 +196,7 @@ proptest! {
 
         let edits = replace(&tree, &rewritten.blocks).unwrap();
         make(&mut page, &edits);
+        prop_assert!(has_sound_code(&page.tree().unwrap()));
         prop_assert_eq!(
             without_ids(&read(&page.tree().unwrap())),
             without_ids(&rewritten.blocks)
