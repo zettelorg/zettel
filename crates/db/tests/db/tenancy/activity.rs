@@ -52,8 +52,9 @@ async fn refusals_that_are_alike_are_one_line_that_counts_them() -> Result<()> {
     let counted = async |lines: usize, attempts: i64| -> Result<Vec<Option<String>>> {
         let total = "SELECT sum(attempts)::text FROM token_activity";
         for _ in 0..200 {
-            let found = test_db.texts(COUNTED, &[]).await?;
+            // First the sum: once it is right, no more is counted, and the lines stay as they are.
             let sum = test_db.texts(total, &[]).await?;
+            let found = test_db.texts(COUNTED, &[]).await?;
             if found.len() == lines && sum == [Some(attempts.to_string())] {
                 return Ok(found);
             }
