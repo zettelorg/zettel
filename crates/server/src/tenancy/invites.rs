@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    CopyableLink, CreatedInvite, Invite, InviteId, InviteToken, NewInvite, Timestamp, WorkspaceId,
+    CopyableLink, CreatedInvite, Invite, InviteId, InviteToken, NewInvite, SecretUrl, Timestamp,
+    WorkspaceId,
 };
 use zettel_db::SecretHash;
 
@@ -24,7 +25,7 @@ pub(crate) struct InvitePath {
 fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> CopyableLink {
     let path = format!("/invite#{}", token.expose());
     CopyableLink {
-        url: state.config().public_url.link(&path),
+        url: SecretUrl::new(state.config().public_url.link(&path)),
         expires_at,
     }
 }

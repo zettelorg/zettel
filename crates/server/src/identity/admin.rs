@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    AdminUser, AuditEntryId, AuditPage, CopyableLink, ResetToken, UpdateUser, UserId,
+    AdminUser, AuditEntryId, AuditPage, CopyableLink, ResetToken, SecretUrl, UpdateUser, UserId,
 };
 use zettel_db::{ResetIssuer, SecretHash};
 
@@ -109,7 +109,7 @@ pub(crate) async fn create_reset_link(
     let expires_at = state.db().create_reset(by, &SecretHash::of(&token)).await?;
     let path = format!("/reset#{}", token.expose());
     let link = CopyableLink {
-        url: state.config().public_url.link(&path),
+        url: SecretUrl::new(state.config().public_url.link(&path)),
         expires_at,
     };
     Ok((StatusCode::CREATED, Json(link)))

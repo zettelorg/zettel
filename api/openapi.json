@@ -622,7 +622,7 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "url": {
-            "type": "string"
+            "$ref": "#/components/schemas/SecretUrl"
           }
         },
         "required": [
@@ -1252,24 +1252,8 @@
                 "type": "string"
               },
               "with": {
-                "description": "A new one, which is signed in afterwards.",
-                "properties": {
-                  "display_name": {
-                    "$ref": "#/components/schemas/DisplayName"
-                  },
-                  "email": {
-                    "$ref": "#/components/schemas/EmailAddress"
-                  },
-                  "password": {
-                    "$ref": "#/components/schemas/NewPassword"
-                  }
-                },
-                "required": [
-                  "email",
-                  "display_name",
-                  "password"
-                ],
-                "type": "object"
+                "$ref": "#/components/schemas/NewInvitee",
+                "description": "A new one, which is signed in afterwards."
               }
             },
             "required": [
@@ -1521,6 +1505,26 @@
           "role",
           "label",
           "lifetime"
+        ],
+        "type": "object"
+      },
+      "NewInvitee": {
+        "description": "What a new account is made of.",
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "password"
         ],
         "type": "object"
       },
@@ -2353,6 +2357,11 @@
         "format": "return-path",
         "maxLength": 500,
         "minLength": 1,
+        "type": "string"
+      },
+      "SecretUrl": {
+        "description": "An address that lets whoever opens it do something once: join a workspace, or choose a new password.\nIts secret is in the fragment.",
+        "format": "secret",
         "type": "string"
       },
       "SessionDevice": {
