@@ -81,6 +81,15 @@ function never(): never {
 }
 
 describe("typing in the switcher", () => {
+  it("shows a long title from its match on, and still names it whole", async () => {
+    const long = "Minutes of the quarterly meeting of the allotment society about water pipes";
+    const { user } = await openSwitcher({ pages: [aNode(7, { title: long })] });
+    await user.keyboard("pipes");
+    const option = await screen.findByRole("option", { name: new RegExp(`^${long}`) });
+    expect(option.querySelector("mark")).toHaveTextContent("pipes");
+    expect(option.querySelector("mark")?.parentElement).toHaveTextContent("…about water pipes");
+  });
+
   it("marks what the index found, and names only what the reader can open as the place", async () => {
     const { user } = await openSwitcher();
     await user.keyboard("ack");

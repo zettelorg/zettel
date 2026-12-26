@@ -18,7 +18,7 @@ import { fromNow } from "@/lib/from-now";
 import { cx, Icon } from "@/ui";
 
 import { actionIds, isOffer, type Action, type ActionId } from "./actions";
-import { marked } from "./marks";
+import { fromFirstMark, marked } from "./marks";
 import type { PageRow, Row } from "./rows";
 
 const actionIcons = {
@@ -40,19 +40,25 @@ function iconOf({ id, label }: Action): LucideIcon {
   return actionIcons[actionIds.find((fixed) => fixed === id) ?? "home"];
 }
 
-/** A title with what was found in it marked, cut off at its end whichever way its script runs. */
+/**
+ * A title with what was found in it marked, cut off at its end whichever way its script runs. A
+ * long one whose match the row would cut off is shown from a little before the match on: what was
+ * found is what the person looks for. A screen reader gets the title whole.
+ */
 function Title({ title, marks }: Pick<PageRow["page"], "title"> & Pick<PageRow, "marks">) {
+  const part = fromFirstMark(title, marks);
+  const pieces = marked(part.title, part.marks).map(({ text, mark }, at) =>
+    // Pieces never change places: a title is drawn anew when its marks change.
+    mark ? <mark key={at}>{text}</mark> : <Fragment key={at}>{text}</Fragment>,
+  );
   return (
     <span
       dir="auto"
       className={cx("min-w-0 truncate text-left font-medium", title === "" && "text-ink-faint")}
     >
-      {title === ""
-        ? UNTITLED
-        : marked(title, marks).map(({ text, mark }, at) =>
-            // Pieces never change places: a title is drawn anew when its marks change.
-            mark ? <mark key={at}>{text}</mark> : <Fragment key={at}>{text}</Fragment>,
-          )}
+      {title === "" && UNTITLED}
+      {part.cut && <span className="sr-only">{title}</span>}
+      {part.cut ? <span aria-hidden="true">…{pieces}</span> : pieces}
     </span>
   );
 }
