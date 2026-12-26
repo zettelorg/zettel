@@ -163,7 +163,7 @@ impl Watchers {
         }
     }
 
-    fn hear(&self, commit: &Committed) {
+    pub(super) fn hear(&self, commit: &Committed) {
         let sockets = self.lock();
         match commit {
             Committed::Workspace { id, .. } => {

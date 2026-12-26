@@ -2,11 +2,12 @@
 
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use futures_util::StreamExt as _;
 use reqwest::Method;
 use serde_json::{Value, json};
 use zettel_api::{AccessLevel, EditRefusal};
+use zettel_db::Committed;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
 
 use super::{Rig, ms};
@@ -247,6 +248,53 @@ async fn whoever_is_removed_in_the_middle_of_the_log_gets_no_more_of_it() -> Res
     assert_eq!(ben.end().await?, FORBIDDEN);
     // One part was on its way, and maybe the one after it.
     assert!(ben.browser.entries <= 9, "{} entries", ben.browser.entries);
+    rig.stop().await
+}
+
+/// Whoever has that table for themselves.
+const HOLDERS: &str = "SELECT l.pid::text FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+      WHERE c.relname = 'memberships' AND l.mode = 'AccessExclusiveLock' AND l.granted
+        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+
+/// Holds the table that every look needs, until the group is called `done`, but not for ever.
+const HOLD_MEMBERS: &str = "DO $$ BEGIN LOCK TABLE memberships; FOR waited IN 1..3000 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM groups WHERE name = 'done');
+      PERFORM pg_sleep(0.01);
+    END LOOP; END $$";
+
+/// The database cannot say whether somebody may still be here. So they stay, and get nothing of the page
+/// until it can. Those who type hear all the while that it is saved.
+#[tokio::test]
+async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    let mut ana = rig.open(page, &a.owner, 2).await?;
+    // Nobody announces it.
+    let gone = "DELETE FROM memberships WHERE user_id = $1::uuid";
+    let id = a.member.id.0.to_string();
+    rig.test_db.run(gone, &[&id]).await?;
+    let holding = rig.test_db.run(HOLD_MEMBERS, &[]);
+    let story = async {
+        while rig.test_db.texts(HOLDERS, &[]).await?.is_empty() {
+            tokio::time::sleep(ms(10)).await;
+        }
+        let rooms = rig.state.collab().rooms.as_ref();
+        let watchers = &rooms.context("no rooms")?.watchers;
+        watchers.hear(&Committed::Resync);
+        ana.write("secret").await?;
+        ana.saved().await?;
+        // Longer than a look waits for the table.
+        ben.listen(Duration::from_secs(7)).await?;
+        assert_eq!((ben.gone, ben.browser.entries), (None, 0));
+        let done = "UPDATE groups SET name = 'done'";
+        rig.test_db.run(done, &[]).await?;
+        assert_eq!(ben.end().await?, FORBIDDEN);
+        assert_eq!(ben.browser.entries, 0);
+        ana.write("she may go on").await?;
+        ana.saved().await
+    };
+    let (_, ()) = tokio::try_join!(holding, story)?;
     rig.stop().await
 }
 
