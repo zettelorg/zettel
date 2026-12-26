@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{InviteRole, InviteToken, SsoFailure, WorkspaceSlug};
 use zettel_db::sso::{NewPurpose, SsoOutcome, SsoPurpose, SsoSession};
-use zettel_db::{AccountSignal, Committed, Db, SecretHash, WorkspaceSignal};
+use zettel_db::{AccountSignal, Committed, Db, Readers, SecretHash, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER, World};
 
@@ -83,7 +83,7 @@ async fn an_invite_makes_an_account_a_member_and_a_session() -> Result<()> {
         id: world.a.id,
         signals: vec![
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
+            WorkspaceSignal::AccessChanged(Readers::People(vec![id])),
         ],
     };
     assert_eq!(*signals.try_recv()?, told);
