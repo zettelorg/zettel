@@ -26,10 +26,9 @@ async fn copies_count_as_what_their_author_types() -> Result<()> {
         matches!(second, Err(AppError::RateLimited { .. })),
         "{second:?}"
     );
-    let made = "SELECT count(*)::text FROM page_doc WHERE octet_length(snapshot) > 1000000";
-    assert_eq!(
-        stage.test_db.texts(made, &[]).await?,
-        [Some("2".to_owned())]
-    );
+    let copies = "SELECT count(*)::text FROM page_doc
+                   WHERE octet_length(snapshot) > 1000000 AND page_id <> $1::uuid";
+    let copies = stage.test_db.texts(copies, &[&page.0.to_string()]).await?;
+    assert_eq!(copies, [Some("1".to_owned())]);
     stage.close().await
 }

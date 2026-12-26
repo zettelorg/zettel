@@ -57,8 +57,10 @@ async fn a_page_that_cannot_be_read_is_not_copied_as_an_empty_one() -> Result<()
     let bodies = Bodies::new(&stage.db, &stage.world.a).await?;
     bodies.log(page, &["one", "two"]).await?;
     let at = page.0.to_string();
-    let break_it =
-        "UPDATE page_doc_update SET data = 'no update' WHERE page_id = $1::uuid AND seq = 2";
+    // The server may have made a snapshot of them by now.
+    let break_it = "WITH log AS (UPDATE page_doc_update SET data = 'no update' WHERE page_id = $1::uuid AND seq = 2)
+                    UPDATE page_doc SET snapshot = CASE WHEN snapshot_seq > 0 THEN 'no document' ELSE snapshot END
+                     WHERE page_id = $1::uuid";
     stage.db.run(break_it, &[&at]).await?;
     let refusal = copy(&stage, page, "none").await?;
     refused(&refusal, ApiErrorCode::PageDamaged, "recovered")?;

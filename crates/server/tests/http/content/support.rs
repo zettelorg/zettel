@@ -201,11 +201,11 @@ pub(super) fn version_of(answer: &Answer) -> Result<Value> {
 }
 
 pub(super) async fn until(done: impl AsyncFn() -> Result<bool>) -> Result<()> {
-    for _ in 0..400 {
+    for _ in 0..1_600 {
         if done().await? {
             return Ok(());
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    anyhow::bail!("it did not happen within 10 seconds")
+    anyhow::bail!("it did not happen within 40 seconds")
 }

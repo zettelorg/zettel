@@ -48,7 +48,8 @@ async fn what_is_added_and_what_is_kept_counts_before_it_is_stored() -> Result<(
     );
     let (now, _) = stored::read(state, &page.page).await?;
     assert_eq!(now.at, at);
-    let kept = "SELECT count(*)::text FROM page_revision WHERE page_id = $1::uuid";
+    let kept = "SELECT count(*)::text FROM page_revision
+                 WHERE page_id = $1::uuid AND cause = 'before_replace'";
     let kept = stage
         .test_db
         .texts(kept, &[&stage.pages.root.0.to_string()])

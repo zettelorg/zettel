@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, TokenScope};
@@ -107,18 +107,24 @@ async fn whoever_hangs_up_has_written_all_the_same_and_it_is_written_down() -> R
     let stage = Stage::new().await?;
     let (a, page) = (&stage.world.a, stage.pages.restricted);
     let secret = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
-    let mut answers = 0;
-    for number in 0..40 {
+    // Until some are written although nobody waited, at whatever moment that is on this machine.
+    let (mut answers, mut number) = (0, 0);
+    while number < 40 || stage.lines(page).await?.len() <= answers {
         let write = append(&format!("Line {number}."));
         let write = stage.ask_with(&secret, Method::PUT, (page, "/markdown"), write);
-        let moment = Duration::from_millis(5 + number);
+        let moment = Duration::from_millis(5 + number % 50 * 3);
         answers += usize::from(tokio::time::timeout(moment, write).await.is_ok());
+        number += 1;
+        ensure!(
+            number < 200,
+            "{answers} were answered, and all others came to nothing"
+        );
     }
     let done =
         "SELECT id::text FROM token_activity WHERE operation = 'write_page' AND outcome = 'done'";
     until(async || {
         let there = stage.lines(page).await?.len();
-        Ok(there > answers && stage.db.texts(done, &[]).await?.len() == there)
+        Ok(stage.db.texts(done, &[]).await?.len() == there)
     })
     .await?;
     stage.close().await
