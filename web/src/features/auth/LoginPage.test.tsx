@@ -42,7 +42,11 @@ describe("the sign-in page", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family"));
     expect(api.calls("POST /api/auth/login")).toEqual([
-      { path: null, query: {}, body: { email: "ana@example.org", password: "correct horse" } },
+      {
+        path: null,
+        query: {},
+        body: { email: "ana@example.org", password: "correct horse", kind: "browser" },
+      },
     ]);
     // The answer of the sign-in is who is signed in: nobody is asked a second time.
     expect(api.calls("GET /api/session")).toHaveLength(1);
@@ -75,6 +79,7 @@ describe("the sign-in page", () => {
       expect(api.calls("POST /api/auth/login")[0]?.body).toEqual({
         email: "ana@example.org",
         password: " two  spaces ",
+        kind: "browser",
       }),
     );
   });

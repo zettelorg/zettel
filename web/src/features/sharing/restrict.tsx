@@ -2,11 +2,11 @@ import { Lock } from "lucide-react";
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 
 import { messageAt } from "@/api/form-problem";
+import { unknownOutcome } from "@/api/outcome";
 import type { PageId, RestrictKeep } from "@/api/types";
 import { Confirm, problemIn } from "@/features/settings";
 import { Button, FormError, Icon, Switch } from "@/ui";
 
-import { unknownOutcome } from "./sure-change";
 import { modeRefusals, useInherit, useParentName, useRestrict } from "./use-page-sharing";
 
 /** Who keeps access when a page stops inheriting, and what that means for everybody else. */

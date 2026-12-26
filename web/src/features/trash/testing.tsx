@@ -53,7 +53,7 @@ export function serve(pages: TrashedPage[] = [plan, budget, notes], more: MockHa
   const sockets = mockSockets();
   const api = mockApi({
     "GET /api/session": () => signedIn(),
-    [`GET ${W}/trash`]: () => now,
+    [`GET ${W}/trash`]: () => ({ pages: now, next: null }),
     [`GET ${W}/spaces`]: () => [aSpace(), privateSpace, readOnly],
     [`GET ${W}/tree`]: () => ({ pages: [], next: null }),
     [`GET ${W}/favorites`]: () => [],
@@ -61,7 +61,7 @@ export function serve(pages: TrashedPage[] = [plan, budget, notes], more: MockHa
     ...more,
   });
   served = { sockets, say: (event: object) => say(event) };
-  /** Says something on every connection: the sidebar has one, and the trash has one. */
+  /** Says something on the connection of the workspace, which is the only one. */
   const say = (event: object) => {
     act(() => {
       for (const socket of sockets) {

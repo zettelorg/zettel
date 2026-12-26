@@ -13,3 +13,4 @@ export { PagePicker, type PagePickerProps } from "./PagePicker";
 export { AccessChangeConfirm, type AccessChangeConfirmProps } from "./AccessChangeConfirm";
 export { pageIdOf, pageRef } from "./page-ref";
 export { favoritesQuery, recentQuery, spacesQuery } from "./queries";
+export { useWorkspaceEvents } from "./workspace-events";

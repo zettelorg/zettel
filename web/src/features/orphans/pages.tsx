@@ -2,6 +2,7 @@ import { UserRoundCheck } from "lucide-react";
 import { useState } from "react";
 
 import { messageAt } from "@/api/form-problem";
+import { unknownOutcome } from "@/api/outcome";
 import type { AccessListId, OrphanedAccess, OrphanPlace } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import {
@@ -13,7 +14,7 @@ import {
   SettingsPage,
   type Column,
 } from "@/features/settings";
-import { isOutOfDate, OutOfDate, unknownOutcome } from "@/features/sharing";
+import { isOutOfDate, OutOfDate } from "@/features/sharing";
 import { Button, Callout, TextField } from "@/ui";
 
 import { pageCount, takeoverRefusals, useOrphans, useTakeover } from "./use-orphans";

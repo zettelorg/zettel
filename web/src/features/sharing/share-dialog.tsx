@@ -2,13 +2,13 @@ import { useState } from "react";
 
 import { errorCode, errorMessage } from "@/api/errors";
 import type { AccessLevel, PageId, PageSharing, SharingMode } from "@/api/types";
-import { useMe } from "@/app/session";
+import { useMe, useWorkspace } from "@/app/session";
 import { SecretDialog, type Secret } from "@/features/settings";
 import { Button, Callout, Dialog, FormError, Skeleton } from "@/ui";
 
 import { GrantEditor } from "./grant-editor";
 import { GuestInviteDialog, GuestInvites } from "./guest-invites";
-import { pageLine } from "./lines";
+import { atLeastLevel } from "./levels";
 import { isOutOfDate, OutOfDate } from "./out-of-date";
 import { useDirectory } from "./queries";
 import { RestrictSection } from "./restrict";
@@ -62,32 +62,14 @@ function Loading() {
   );
 }
 
-/**
- * What the reader may do here, when it is not everything. Whether they may change the list is
- * what the page says: while that is on its way or could not be asked, nothing is claimed about it.
- */
-function Rights({ page }: Pick<PageSharingState, "page">) {
-  if (page.data !== undefined) {
-    const reader = readers[page.data.node.level];
-    return (
-      reader !== null && (
-        <Callout>
-          Only people with full access can change who this page is shared with. {reader}
-        </Callout>
-      )
-    );
-  }
-  if (page.error === null) {
-    return <p className="text-sm text-ink-muted">Checking what you can change here…</p>;
-  }
+/** What the reader may do here, when it is not everything. The server says it with the list. */
+function Rights({ level }: { level: AccessLevel }) {
+  const reader = readers[level];
+  if (reader === null) return null;
   return (
-    <FormError>
-      Could not check whether you can change who this page is shared with.{" "}
-      {errorMessage(page.error)}{" "}
-      <button type="button" className="font-medium underline" onClick={() => void page.refetch()}>
-        Try again
-      </button>
-    </FormError>
+    <Callout>
+      Only people with full access can change who this page is shared with. {reader}
+    </Callout>
   );
 }
 
@@ -102,6 +84,7 @@ interface SharingProps {
 /** The list of who can open the page, and for somebody with full access what changes it. */
 function Sharing({ page, named, sharing, state }: SharingProps) {
   const me = useMe();
+  const workspace = useWorkspace();
   const people = useDirectory();
   const grants = usePageGrants(page);
   const [choosing, setChoosing] = useState(false);
@@ -111,17 +94,23 @@ function Sharing({ page, named, sharing, state }: SharingProps) {
   const restricted = sharing.mode === "restricted";
   // What the server said before the last question went unanswered is no ground for a change.
   const current = !isOutOfDate(state.access);
-  const mayChange = state.mayChange && current;
+  const mayChange = atLeastLevel(sharing.mine.level, "full") && current;
 
   return (
     <div className="flex flex-col gap-4">
       <OutOfDate query={state.access} what="Who can open this page" />
       <GrantEditor
         label="Who can open this page"
-        place={{ name: "this page", reach: " and the pages under it" }}
-        lines={sharing.entries.map(pageLine)}
+        place={{
+          name: "this page",
+          reach: " and the pages under it",
+          added: "Added on this page",
+          workspace: workspace.name,
+        }}
+        lines={sharing.entries}
         people={people}
         me={me.user_id}
+        mine={sharing.mine}
         grants={grants}
         editable={mayChange}
         removeLabel="Remove from this page"
@@ -138,7 +127,7 @@ function Sharing({ page, named, sharing, state }: SharingProps) {
         }
         onInviteGuest={setGuest}
       >
-        <Rights page={state.page} />
+        <Rights level={sharing.mine.level} />
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold text-ink-muted">Who can open this page</h3>
           {current && <p className="text-xs text-pretty text-ink-muted">{modes[sharing.mode]}</p>}

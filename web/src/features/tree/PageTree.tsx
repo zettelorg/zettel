@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import type { PageId, Space } from "@/api/types";
-import { useMe } from "@/app/session";
+import { useMe, useWorkspace } from "@/app/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ContextMenu } from "@/ui";
 
@@ -105,6 +105,7 @@ interface LoadedProps {
 
 function LoadedTree({ ui, view, spaces }: LoadedProps) {
   const me = useMe().user_id;
+  const { role } = useWorkspace();
   const { tree, pending } = view;
   const list = useMemo<RowList>(() => {
     const rows = flatten(tree, { spaces, me }, ui.toggled);
@@ -172,7 +173,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
 
   return (
     <ContextMenu
-      menu={<RowMenu row={menu.row} on={{ ...commands.menu, step }} />}
+      menu={<RowMenu row={menu.row} on={{ ...commands.menu, step }} sharing={role !== "guest"} />}
       onOpenChange={menu.onOpenChange}
       className="flex min-h-0 flex-1 flex-col"
     >

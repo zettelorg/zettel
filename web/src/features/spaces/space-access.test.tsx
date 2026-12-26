@@ -27,8 +27,9 @@ const entries: AccessEntry[] = [
 function serve(more: MockHandlers = {}) {
   let now = entries;
   const served = serveSpaces("owner", [general, ops], {
-    [`GET ${S}/access`]: () => ({
-      mine: { level: "full", source: { from: "here" } },
+    // Ops is the space where Ana can only look.
+    [`GET ${S}/access`]: ({ path: { space_id } }) => ({
+      mine: { level: space_id === ops.id ? "view" : "full", source: { from: "everyone" } },
       entries: now,
     }),
     ...more,

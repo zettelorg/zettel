@@ -223,6 +223,14 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::OK,
         },
         Case {
+            op: "GET /api/token",
+            path: no_params,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
             op: "POST /api/workspaces/{workspace_id}/tokens",
             path: |w| vec![("workspace_id", w.a.id.0.to_string())],
             query: no_query,
