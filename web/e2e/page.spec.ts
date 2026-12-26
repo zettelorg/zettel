@@ -108,37 +108,37 @@ test("a title is saved when the window goes right after the last key: closed, re
   };
   /** Types at the end of the title, and is done with the last key: nothing waits for the save. */
   const typeOn = async (tab: Page, text: string) => {
-    await expect(title(tab)).toHaveValue(/^Scratch/);
-    await title(tab).press("Control+End");
+    await expect(titleField(tab)).toHaveValue(/^Scratch/);
+    await titleField(tab).press("Control+End");
     await tab.keyboard.type(text);
   };
 
   // The tab is closed.
   const tab = await page.context().newPage();
-  await tab.goto(bare(page_id));
+  await tab.goto(pageAddress(page_id));
   await typeOn(tab, " one");
   await tab.close();
   await expect.poll(saved).toBe("Scratch one");
 
   // The page is reloaded.
-  await page.goto(bare(page_id));
+  await page.goto(pageAddress(page_id));
   await typeOn(page, " two");
   await page.reload();
-  await expect(title(page)).toHaveValue("Scratch one two");
+  await expect(titleField(page)).toHaveValue("Scratch one two");
   await expect.poll(saved).toBe("Scratch one two");
 
   // Back leads out of the app.
   await page.goto("about:blank");
-  await page.goto(bare(page_id));
+  await page.goto(pageAddress(page_id));
   await typeOn(page, " three");
   await page.goBack();
   await expect(page).toHaveURL("about:blank");
   await expect.poll(saved).toBe("Scratch one two three");
 
   // What is typed while an earlier title is on its way goes out with the window too.
-  await page.goto(bare(page_id));
+  await page.goto(pageAddress(page_id));
   await typeOn(page, " four");
-  await title(page).press("Enter");
+  await titleField(page).press("Enter");
   await page.keyboard.type(" five");
   await page.goto("about:blank");
   await expect.poll(saved).toBe("Scratch one two three four five");
