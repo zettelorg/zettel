@@ -7,7 +7,7 @@ use zettel_api::{ApiErrorCode, Me, SessionDevice, SessionId, SessionInfo, TokenS
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
 
-use super::{cookie_from, is_signed_in, is_still_signed_in, sign_in};
+use super::{busy_and_not, cookie_from, is_signed_in, is_still_signed_in, sign_in};
 use crate::support::{Answer, App};
 
 #[tokio::test]
@@ -89,7 +89,9 @@ async fn a_new_password_needs_the_old_one_and_ends_the_other_sessions() -> Resul
     let done = change_password(&app, ana, PASSWORD, "battery staple").await?;
     assert_eq!(done.status, StatusCode::NO_CONTENT);
     assert!(!is_signed_in(&app, &second).await?);
-    assert!(is_still_signed_in(&app, ana).await?);
+    // This browser gets a new cookie, and a copy of the old one is worth nothing.
+    assert!(is_signed_in(&app, &cookie_from(&done)?).await?);
+    assert!(!is_still_signed_in(&app, ana).await?);
     assert_eq!(db.texts(links, &[]).await?, [Some("0".to_owned())]);
     assert_eq!(sign_in(&app, &ana.email, PASSWORD).await?.status, 401);
     let new = sign_in(&app, &ana.email, "battery staple").await?;
@@ -143,5 +145,21 @@ async fn an_api_token_may_do_nothing_here() -> Result<()> {
         );
     }
     assert!(is_still_signed_in(&app, ana).await?);
+    db.close().await
+}
+
+/// Whoever holds a stolen session could otherwise try again for as long as the server is busy.
+#[tokio::test]
+async fn an_attempt_counts_here_even_if_the_server_is_too_busy_to_check_it() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let (busy, app) = busy_and_not(&db);
+    let ana = &world.both;
+    for _ in 0..10 {
+        let answer = change_password(&busy, ana, PASSWORD, "battery staple").await?;
+        assert_eq!(answer.refused_as()?, (429, ApiErrorCode::RateLimited));
+    }
+    let answer = change_password(&app, ana, PASSWORD, "battery staple").await?;
+    assert_eq!(answer.refused_as()?, (429, ApiErrorCode::RateLimited));
     db.close().await
 }

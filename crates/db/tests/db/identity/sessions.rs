@@ -58,7 +58,7 @@ async fn signing_in_makes_a_session_and_lists_the_workspaces() -> Result<()> {
         ..new_session(&secret)
     };
     let me = db
-        .start_session(world.both.id, &password, session, EVERYONE)
+        .start_session(world.both.id, &password, session, EVERYONE, None)
         .await?;
     assert_eq!(me.user_id, world.both.id);
     let slugs: Vec<&str> = me.workspaces.iter().map(|w| w.slug.as_str()).collect();
@@ -113,7 +113,7 @@ async fn a_sign_in_does_not_outlive_a_reset_or_a_disabled_account() -> Result<()
             let (db, user) = (db.clone(), actor.id);
             async move {
                 let secret = SecretHash::of(&new_secret());
-                db.start_session(user, &password, new_session(&secret), EVERYONE)
+                db.start_session(user, &password, new_session(&secret), EVERYONE, None)
                     .await
             }
         });
@@ -139,7 +139,7 @@ async fn an_admin_who_loses_the_role_meanwhile_gets_no_session() -> Result<()> {
     let (pool, root) = (test_db.pool(), &world.instance_admin);
     let password = verified(pool, root).await?;
     let secret = SecretHash::of(&new_secret());
-    db.start_session(root.id, &password, new_session(&secret), admins)
+    db.start_session(root.id, &password, new_session(&secret), admins, None)
         .await?;
     db.end_session(&secret).await?;
 
@@ -153,7 +153,8 @@ async fn an_admin_who_loses_the_role_meanwhile_gets_no_session() -> Result<()> {
         let (db, user) = (db.clone(), root.id);
         async move {
             let session = new_session(&secret);
-            db.start_session(user, &password, session, admins).await
+            db.start_session(user, &password, session, admins, None)
+                .await
         }
     });
     still_waits(&test_db, &mut signing_in, 1).await?;
@@ -172,7 +173,13 @@ async fn a_password_of_one_account_does_not_open_another() -> Result<()> {
     let typed = PasswordInput::try_from("battery staple".to_owned())?;
     let other = other.verify(&typed).context("the right password")?;
     let secret = SecretHash::of(&new_secret());
-    let wrong = db.start_session(world.outsider.id, &other, new_session(&secret), EVERYONE);
+    let wrong = db.start_session(
+        world.outsider.id,
+        &other,
+        new_session(&secret),
+        EVERYONE,
+        None,
+    );
     assert_eq!(
         refused_as(wrong.await),
         Some(ApiErrorCode::InvalidCredentials)
@@ -181,7 +188,13 @@ async fn a_password_of_one_account_does_not_open_another() -> Result<()> {
     let password = verified(pool, &world.outsider).await?;
     let forget = "UPDATE users SET password_hash = NULL WHERE id = $1";
     run(pool, forget, &world.outsider).await?;
-    let without = db.start_session(world.outsider.id, &password, new_session(&secret), EVERYONE);
+    let without = db.start_session(
+        world.outsider.id,
+        &password,
+        new_session(&secret),
+        EVERYONE,
+        None,
+    );
     assert_eq!(
         refused_as(without.await),
         Some(ApiErrorCode::InvalidCredentials)
@@ -206,5 +219,45 @@ async fn signing_out_ends_one_session_and_is_announced() -> Result<()> {
 
     db.end_session(&secret).await?;
     assert!(signals.try_recv().is_err(), "nothing ended the second time");
+    test_db.close().await
+}
+
+/// Whoever signs in with a browser that is signed in already leaves nothing behind there.
+#[tokio::test]
+async fn signing_in_ends_the_session_that_the_browser_had() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let ana = &world.both;
+    let password = verified(test_db.pool(), ana).await?;
+    let (secret, old) = (SecretHash::of(&new_secret()), session_hash(&world.a.guest)?);
+    let mut signals = db.signals();
+    // Not with a sign-in that fails.
+    let other = &world.a.owner;
+    let forget = "UPDATE users SET password_hash = NULL WHERE id = $1";
+    run(test_db.pool(), forget, other).await?;
+    let wrong = db.start_session(
+        other.id,
+        &password,
+        new_session(&secret),
+        EVERYONE,
+        Some(&old),
+    );
+    assert_eq!(
+        refused_as(wrong.await),
+        Some(ApiErrorCode::InvalidCredentials)
+    );
+    assert!(session(&db, &world.a.guest).await?.is_some());
+
+    let done = db.start_session(
+        ana.id,
+        &password,
+        new_session(&secret),
+        EVERYONE,
+        Some(&old),
+    );
+    done.await?;
+    assert!(session(&db, &world.a.guest).await?.is_none());
+    let ended = AccountSignal::SessionEnded(world.a.guest.session);
+    assert_eq!(*signals.try_recv()?, Committed::Account(vec![ended]));
+    assert_eq!(sessions_of(test_db.pool(), ana).await?.len(), 2);
     test_db.close().await
 }

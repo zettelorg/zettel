@@ -60,23 +60,6 @@ impl Db {
         tx.commit().await?;
         Ok(expires_at.into())
     }
-
-    /// Whether a reset link works now. Ask before the new password is hashed, so that a made-up link
-    /// costs nothing. `reset_password` looks again.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the query fails.
-    pub async fn reset_link_valid(&self, token: &SecretHash<ResetToken>) -> Result<bool, DbError> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (
-               SELECT 1 FROM password_resets r JOIN users u ON u.id = r.user_id
-                WHERE r.token_sha256 = $1 AND r.expires_at > now() AND u.disabled_at IS NULL)",
-        )
-        .bind(token.as_bytes())
-        .fetch_one(&self.pool)
-        .await?)
-    }
 }
 
 /// The account the link is for, with its row locked, and who makes the link. Disabling an account

@@ -93,7 +93,9 @@ async fn a_group_makes_admins_only_in_sessions_that_began_at_the_provider() -> R
                 ] {
                     let secret = SecretHash::of(&new_secret());
                     let new = new_session(&secret);
-                    let signed_in = db.start_session(actor.id, &password, new, policy).await;
+                    let signed_in = db
+                        .start_session(actor.id, &password, new, policy, None)
+                        .await;
                     let role = signed_in.as_ref().ok().map(|me| me.instance_role);
                     assert_eq!(role, may.then_some(by_hand), "{case}, {policy:?}");
                     let off = (!may).then_some(ApiErrorCode::PasswordSignInOff);

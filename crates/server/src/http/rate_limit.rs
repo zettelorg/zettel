@@ -52,35 +52,49 @@ const LINK_ROUTES: [(Method, &str); 5] = [
     (Method::POST, "/api/auth/sso/{provider}/start"),
 ];
 
-/// Whoever shares an address, as far as limits go. A home gets a whole /64 of IPv6, so all of it
-/// counts as one. Without an address (a test without a socket) everybody is the same.
+/// The networks that an address counts for: the length of the prefix in bits, and how many times the
+/// size of the limit applies.
+///
+/// A home gets a whole /64 of IPv6, and all of it counts as one. Many get a /56, and an organization a
+/// /48, which are 256 and 65,536 of those, so they are limited as well. A wider network gets more
+/// attempts at once, because more people share it, but no more over time: otherwise the many networks
+/// inside would be worth having. IPv4 has only the address itself.
+const PREFIXES: [(u32, u32); 3] = [(64, 1), (56, 2), (48, 4)];
+
+/// Whoever shares an address, as far as limits go. Without an address (a test without a socket) everybody
+/// is the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Network(Option<IpAddr>);
 
 impl Network {
-    fn of(ip: Option<IpAddr>) -> Self {
-        Self(ip.map(|ip| match ip.to_canonical() {
-            IpAddr::V4(v4) => IpAddr::V4(v4),
-            IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() >> 64 << 64)),
-        }))
+    /// The network of `ip` with this many bits. For IPv4, only the narrowest is one.
+    fn of(ip: Option<IpAddr>, prefix: u32) -> Option<Self> {
+        let is_narrowest = prefix == PREFIXES[0].0;
+        match ip.map(|ip| ip.to_canonical()) {
+            Some(IpAddr::V6(v6)) => {
+                let bits = v6.to_bits() & (u128::MAX << (128 - prefix));
+                Some(Self(Some(IpAddr::V6(Ipv6Addr::from_bits(bits)))))
+            }
+            v4_or_none => is_narrowest.then_some(Self(v4_or_none)),
+        }
     }
 }
 
 /// The limits of this server.
 #[derive(Debug)]
 pub struct Limits {
-    links: Buckets<Network>,
-    logins: Buckets<Network>,
-    accounts: Buckets<(Network, EmailAddress)>,
+    links: PerNetwork<()>,
+    logins: PerNetwork<()>,
+    accounts: PerNetwork<EmailAddress>,
     own_passwords: Buckets<UserId>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            links: Buckets::new(PER_ADDRESS),
-            logins: Buckets::new(PER_ADDRESS),
-            accounts: Buckets::new(PER_PASSWORD),
+            links: PerNetwork::new(PER_ADDRESS),
+            logins: PerNetwork::new(PER_ADDRESS),
+            accounts: PerNetwork::new(PER_PASSWORD),
             own_passwords: Buckets::new(PER_PASSWORD),
         }
     }
@@ -88,20 +102,27 @@ impl Default for Limits {
 
 impl Limits {
     /// Counts an attempt to sign in to the account with this address, whether there is one or not.
-    /// The limit is per account and network, so that nobody can lock somebody else out.
+    ///
+    /// The limit is per account and network. There is none for the account alone: anybody could lock
+    /// somebody else out with it.
     pub(crate) fn login(
         &self,
         ip: Option<IpAddr>,
         email: &EmailAddress,
     ) -> Result<Attempt<'_, (Network, EmailAddress)>, AppError> {
-        let network = Network::of(ip);
-        self.logins.attempt(network)?;
-        self.accounts.attempt((network, email.clone()))
+        let now = Instant::now();
+        self.logins.attempt(ip, &(), now)?;
+        self.accounts.attempt(ip, email, now)
     }
 
     /// Counts an attempt by somebody who is signed in to prove that they know the password.
     pub(crate) fn own_password(&self, user: UserId) -> Result<Attempt<'_, UserId>, AppError> {
-        self.own_passwords.attempt(user)
+        let now = Instant::now();
+        let taken = self.own_passwords.take(&user, now);
+        taken.map_err(|wait| AppError::RateLimited { wait })?;
+        Ok(Attempt {
+            counted: vec![(&self.own_passwords, user)],
+        })
     }
 }
 
@@ -119,22 +140,69 @@ pub(crate) async fn limit_links(
             .any(|(method, path)| method == request.method() && *path == route.as_str())
     });
     if is_limited {
-        state.limits().links.attempt(Network::of(client.ip))?;
+        let links = &state.limits().links;
+        links.attempt(client.ip, &(), Instant::now())?;
     }
     Ok(next.run(request).await)
 }
 
-/// An attempt that has been counted.
+/// An attempt that has been counted, in every bucket that it counts for.
 #[derive(Debug)]
 pub(crate) struct Attempt<'a, K> {
-    buckets: &'a Buckets<K>,
-    key: K,
+    counted: Vec<(&'a Buckets<K>, K)>,
 }
 
 impl<K: Clone + Eq + Hash> Attempt<'_, K> {
-    /// The password was right, so the attempt does not count.
-    pub(crate) fn succeeded(self) {
-        self.buckets.give_back(&self.key);
+    /// The password was right, or was never looked at.
+    pub(crate) fn does_not_count(self) {
+        for (buckets, key) in self.counted {
+            buckets.give_back(&key);
+        }
+    }
+}
+
+/// One limit for each of the [`PREFIXES`] of an address, together with something else, such as an
+/// account.
+#[derive(Debug)]
+struct PerNetwork<K> {
+    buckets: [Buckets<(Network, K)>; PREFIXES.len()],
+}
+
+impl<K: Clone + Eq + Hash> PerNetwork<K> {
+    fn new(rate: Rate) -> Self {
+        Self {
+            buckets: PREFIXES.map(|(_, times)| {
+                Buckets::new(Rate {
+                    size: rate.size * times,
+                    ..rate
+                })
+            }),
+        }
+    }
+
+    /// Counts an attempt for every network that `ip` is in, the narrowest first, or for none of them if
+    /// one has no attempt left. So somebody who goes on trying uses up nothing of their neighbours.
+    fn attempt(
+        &self,
+        ip: Option<IpAddr>,
+        key: &K,
+        now: Instant,
+    ) -> Result<Attempt<'_, (Network, K)>, AppError> {
+        let mut attempt = Attempt {
+            counted: Vec::with_capacity(PREFIXES.len()),
+        };
+        for ((prefix, _), buckets) in PREFIXES.into_iter().zip(&self.buckets) {
+            let Some(network) = Network::of(ip, prefix) else {
+                continue;
+            };
+            let key = (network, key.clone());
+            if let Err(wait) = buckets.take(&key, now) {
+                attempt.does_not_count();
+                return Err(AppError::RateLimited { wait });
+            }
+            attempt.counted.push((buckets, key));
+        }
+        Ok(attempt)
     }
 }
 
@@ -154,12 +222,6 @@ impl<K: Clone + Eq + Hash> Buckets<K> {
             rate,
             full_at: Mutex::default(),
         }
-    }
-
-    fn attempt(&self, key: K) -> Result<Attempt<'_, K>, AppError> {
-        self.take(&key, Instant::now())
-            .map_err(|wait| AppError::RateLimited { wait })?;
-        Ok(Attempt { buckets: self, key })
     }
 
     /// Takes one attempt out, or says how long it is until there is one. That does not get longer
@@ -217,8 +279,17 @@ mod tests {
         Duration::from_secs(n)
     }
 
-    fn network(ip: &str) -> Network {
-        Network::of(Some(ip.parse().unwrap()))
+    fn ip(ip: &str) -> Option<IpAddr> {
+        Some(ip.parse().unwrap())
+    }
+
+    /// How long `limit` makes `address` wait now. An attempt that it lets through is counted.
+    fn wait(limit: &PerNetwork<()>, address: &str, now: Instant) -> Option<Duration> {
+        match limit.attempt(ip(address), &(), now) {
+            Ok(_counted) => None,
+            Err(AppError::RateLimited { wait }) => Some(wait),
+            Err(other) => panic!("{other}"),
+        }
     }
 
     #[test]
@@ -247,10 +318,10 @@ mod tests {
         let limits = Limits::default();
         let now = Instant::now();
         for _ in 0..30 {
-            assert_eq!(limits.links.take(&network("192.0.2.1"), now), Ok(()));
+            assert_eq!(wait(&limits.links, "192.0.2.1", now), None);
         }
-        let refused = limits.links.take(&network("192.0.2.1"), now);
-        assert_eq!(refused, Err(seconds(10)));
+        assert_eq!(wait(&limits.links, "192.0.2.1", now), Some(seconds(10)));
+        assert_eq!(wait(&limits.links, "192.0.2.2", now), None);
     }
 
     #[test]
@@ -261,7 +332,7 @@ mod tests {
             limits.own_password(ana).unwrap();
         }
         for _ in 0..20 {
-            limits.own_password(ana).unwrap().succeeded();
+            limits.own_password(ana).unwrap().does_not_count();
         }
         limits.own_password(ana).unwrap();
         let refused = limits.own_password(ana);
@@ -304,27 +375,98 @@ mod tests {
 
     #[test]
     fn neighbours_share_an_address() {
-        assert_eq!(network("::ffff:10.0.0.1"), network("10.0.0.1"));
-        assert_ne!(network("10.0.0.1"), network("10.0.0.2"));
-        assert_eq!(network("2001:db8:1:2::1"), network("2001:db8:1:2:ffff::9"));
-        assert_ne!(network("2001:db8:1:2::1"), network("2001:db8:1:3::1"));
+        let of = |address, prefix| Network::of(ip(address), prefix);
+        assert_eq!(of("::ffff:10.0.0.1", 64), of("10.0.0.1", 64));
+        assert_ne!(of("10.0.0.1", 64), of("10.0.0.2", 64));
+        assert_eq!(of("10.0.0.1", 56), None);
+        assert_eq!(Network::of(None, 48), None);
+        for (prefix, inside, outside) in [
+            (64, "2001:db8:1:2ff:ffff::9", "2001:db8:1:2fe::1"),
+            (56, "2001:db8:1:200::1", "2001:db8:1:300::1"),
+            (48, "2001:db8:1:ffff::1", "2001:db8:2:2ff::1"),
+        ] {
+            let network = of("2001:db8:1:2ff::1", prefix);
+            assert_eq!(of(inside, prefix), network, "/{prefix}");
+            assert_ne!(of(outside, prefix), network, "/{prefix}");
+        }
+    }
+
+    /// Whoever has many /64 must not get the attempts of each.
+    #[test]
+    fn a_wide_network_has_a_limit_of_its_own() {
+        let now = Instant::now();
+        for (networks, expected) in [
+            // In one /56, in one /48, and all over a /32.
+            (
+                (0..256)
+                    .map(|n| format!("2001:db8:1:{n:x}::1"))
+                    .collect::<Vec<_>>(),
+                60,
+            ),
+            (
+                (0..256).map(|n| format!("2001:db8:1:{n:x}00::1")).collect(),
+                120,
+            ),
+            (
+                (0..256).map(|n| format!("2001:db8:{n:x}::1")).collect(),
+                7680,
+            ),
+        ] {
+            let limits = Limits::default();
+            let mut let_through = 0;
+            for _ in 0..40 {
+                for address in &networks {
+                    let_through += u32::from(wait(&limits.logins, address, now).is_none());
+                }
+            }
+            assert_eq!(let_through, expected);
+            if expected < 7680 {
+                // One comes back every 10 seconds, however wide the network is.
+                let first = &networks[0];
+                let later = now + seconds(10);
+                assert_eq!(wait(&limits.logins, first, later), None);
+                assert_eq!(wait(&limits.logins, first, later), Some(seconds(10)));
+            }
+        }
+    }
+
+    #[test]
+    fn whoever_goes_on_trying_uses_up_nothing_of_the_neighbours() {
+        let limits = Limits::default();
+        let now = Instant::now();
+        for _ in 0..500 {
+            wait(&limits.links, "2001:db8:1:1::1", now);
+        }
+        for _ in 0..30 {
+            assert_eq!(wait(&limits.links, "2001:db8:1:2::1", now), None);
+        }
     }
 
     #[test]
     fn an_account_is_counted_per_network_and_the_network_too() {
         let limits = Limits::default();
-        let ip = |last| Some(IpAddr::from([192, 0, 2, last]));
         let email = |n: u32| EmailAddress::try_from(format!("a{n}@example.org")).unwrap();
+        let tries = |address: &str, account| limits.login(ip(address), &email(account)).is_ok();
         for _ in 0..10 {
-            limits.login(ip(1), &email(1)).unwrap();
+            assert!(tries("192.0.2.1", 1));
         }
-        assert!(limits.login(ip(1), &email(1)).is_err());
-        limits.login(ip(2), &email(1)).unwrap();
+        assert!(!tries("192.0.2.1", 1));
+        assert!(tries("192.0.2.2", 1));
         // 11 are used, and the refused one counts for the address as well.
         for n in 0..19 {
-            limits.login(ip(1), &email(100 + n)).unwrap();
+            assert!(tries("192.0.2.1", 100 + n));
         }
-        assert!(limits.login(ip(1), &email(200)).is_err());
+        assert!(!tries("192.0.2.1", 200));
+
+        // One account from many networks: 20 attempts in a /56, and 40 in a /48.
+        let in_56 = |n: u32| format!("2001:db8:1:{n:x}::1");
+        let in_48 = |n: u32| format!("2001:db8:2:{n:x}00::1");
+        let let_through = |address: fn(u32) -> String| {
+            let through = (0..100).filter(|n| tries(&address(*n), 1));
+            through.count()
+        };
+        assert_eq!(let_through(in_56), 20);
+        assert_eq!(let_through(in_48), 40);
     }
 
     /// The paths are written down twice, here and at the handlers.

@@ -3050,7 +3050,7 @@
     },
     "/api/me/password": {
       "put": {
-        "description": "Signs out every other session and deletes open reset links.\n`invalid_credentials`: the current password is wrong.",
+        "description": "Signs out every other session and deletes open reset links. This session goes\non under another id and with a new cookie.\n`invalid_credentials`: the current password is wrong.",
         "operationId": "change_password",
         "requestBody": {
           "content": {
