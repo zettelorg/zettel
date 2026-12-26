@@ -3,7 +3,16 @@
 //! Every function that writes inside a workspace takes a [`Scope`], opens [`Db::write_in`], decides
 //! what is allowed from what it reads there, and commits. Those writers wait for each other, first in
 //! this process and then by the lock on the workspace's row, so nothing a decision rests on can
-//! change under it.
+//! change under it. Nor can what the request was sent with: see [`Scope::hold`].
+//!
+//! Every transaction takes its locks in this order, and skips those it does not need:
+//!
+//! 1. `instance_settings`, for whoever claims the server or changes who is an admin,
+//! 2. the workspace,
+//! 3. `users`,
+//! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
+//!    statement of its own, so that it sees a token that a session made while the reset waited,
+//! 5. everything else.
 
 use std::pin::pin;
 use std::time::Duration;
@@ -14,7 +23,6 @@ use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole
 
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
-use crate::scope::role_in;
 use crate::{
     AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
     WorkspaceSignal,
@@ -365,15 +373,13 @@ impl Db {
     }
 
     /// A transaction for a member. Someone who has left since `scope` was made is refused like a
-    /// stranger, and an API token that can only read is refused at once.
+    /// stranger, someone whose session or token has ended like someone who is not signed in, and an
+    /// API token that can only read is refused at once.
     pub(crate) async fn write_in(&self, scope: &Scope) -> Result<WorkspaceTx, DbError> {
         scope.may_write()?;
         let mut locked = self.write_as_invitee(scope.workspace_id()).await?;
-        let role = role_in(locked.conn(), scope.workspace_id(), scope.user_id()).await?;
-        Ok(WorkspaceTx {
-            locked,
-            scope: scope.clone().with_role(role),
-        })
+        let scope = scope.hold(locked.conn()).await?;
+        Ok(WorkspaceTx { locked, scope })
     }
 }
 

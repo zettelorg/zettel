@@ -11,6 +11,7 @@ use zettel_api::{
 use super::workspaces::summary;
 use crate::codec::decode;
 use crate::identity::sessions::insert_session;
+use crate::scope::hold_session;
 use crate::write::{LockedTx, WorkspaceTx, retry};
 use crate::{Db, DbError, NewAccount, NewSession, Refusal, SecretHash, SessionPrincipal};
 
@@ -153,21 +154,6 @@ async fn insert_account(
     Ok(id)
 }
 
-/// The account behind `session`, unless it was signed out or disabled while the request waited.
-async fn still_signed_in(
-    conn: &mut PgConnection,
-    session: &SessionPrincipal,
-) -> Result<UserId, DbError> {
-    let user: Option<Uuid> = sqlx::query_scalar(
-        "SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id
-          WHERE s.id = $1 AND u.disabled_at IS NULL",
-    )
-    .bind(session.session_id().0)
-    .fetch_optional(conn)
-    .await?;
-    Ok(UserId(user.ok_or(Refusal::SIGN_IN_FIRST)?))
-}
-
 impl Db {
     /// What an invite link leads to, for whoever looks at it.
     ///
@@ -245,8 +231,8 @@ impl Db {
         let (mut tx, invite) = self.open_invite(token).await?;
         let mut tx = match invitee {
             Invitee::Current(session) => {
-                let user = still_signed_in(tx.conn(), session).await?;
-                invite.accept(tx, user).await?
+                hold_session(tx.conn(), invite.workspace, session.session_id()).await?;
+                invite.accept(tx, session.user_id()).await?
             }
             Invitee::New { account, session } => {
                 let user = insert_account(tx.conn(), account).await?;

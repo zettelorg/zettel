@@ -9,7 +9,7 @@ use zettel_api::{
 use super::read_all;
 use crate::codec::decode;
 use crate::write::retry;
-use crate::{Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal};
+use crate::{Authority, Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal};
 
 /// The columns of a [`TokenRow`].
 macro_rules! with_token_columns {
@@ -80,8 +80,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `forbidden` for a guest, and for the `admin` scope below admin. Otherwise fails if a query
-    /// fails.
+    /// `forbidden` for a guest, for the `admin` scope below admin, and for an API token. Otherwise
+    /// fails if a query fails.
     pub async fn create_api_token(
         &self,
         scope: &Scope,
@@ -99,6 +99,11 @@ impl Db {
     ) -> Result<ApiToken, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(role_for(new.scope))?;
+        // A password reset looks for tokens once, after it has waited for sessions. One that another
+        // token made meanwhile would survive it.
+        if tx.scope().authority() != Authority::Session {
+            return Err(Refusal::TOKEN_TOO_WEAK.into());
+        }
         let id = ApiTokenId::generate();
         let row: TokenRow = sqlx::query_as(with_token_columns!(
             "INSERT INTO api_tokens

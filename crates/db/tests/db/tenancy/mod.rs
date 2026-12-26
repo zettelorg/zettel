@@ -1,6 +1,7 @@
 //! Workspaces, members, groups, invites, API tokens and the audit log.
 
 mod audit;
+mod credentials;
 mod groups;
 mod invite_accept;
 mod invites;
