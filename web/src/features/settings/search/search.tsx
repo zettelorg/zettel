@@ -37,7 +37,7 @@ function stateWords(state: IndexState): string {
 /** One thing that is said of the index, and what is said of it. */
 function Fact({ what, children }: { what: string; children: ReactNode }) {
   return (
-    <div role="listitem" className="col-span-2 grid grid-cols-subgrid">
+    <div className="col-span-2 grid grid-cols-subgrid">
       <dt className="font-medium text-ink">{what}</dt>
       <dd className="text-pretty text-ink-muted">{children}</dd>
     </div>
@@ -50,11 +50,7 @@ function Fact({ what, children }: { what: string; children: ReactNode }) {
  */
 function Facts({ info }: { info: SearchIndexInfo }) {
   return (
-    <dl
-      role="list"
-      aria-label="The search index"
-      className="grid max-w-[64ch] grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm"
-    >
+    <dl className="grid max-w-[64ch] grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
       <Fact what="State">{stateWords(info.state)}</Fact>
       <Fact what="Last written">
         {info.written_at === null ? (

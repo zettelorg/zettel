@@ -24,10 +24,8 @@ const info = (changes: Partial<SearchIndexInfo> = {}): SearchIndexInfo => ({
 
 /** What the page says of the index: each thing that is said, with what is said of it. */
 async function facts() {
-  const list = await screen.findByRole("list", { name: "The search index" });
-  return within(list)
-    .getAllByRole("listitem")
-    .map((item) => item.textContent);
+  const first = await screen.findByText("State");
+  return [...(first.closest("dl")?.children ?? [])].map((fact) => fact.textContent);
 }
 
 afterEach(() => {
