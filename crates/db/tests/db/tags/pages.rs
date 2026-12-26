@@ -7,13 +7,13 @@ use zettel_api::{ApiErrorCode, Grantee, PageId, TagId};
 use zettel_db::Scope;
 use zettel_test_support::fixtures::{PageWorld, TagWorld, Tree};
 
-use super::{new, tagged, touched};
+use super::{ids, new, tagged, touched};
 use crate::support::refused_as;
 use crate::tree::support::{EDIT, Stage, VIEW, announced, refusal, same_list};
 
 async fn tags_of(stage: &Stage, reader: &Scope, page: PageId) -> Result<Vec<TagId>> {
     let access = stage.db.page_access(reader, page, VIEW).await?;
-    Ok(stage.db.tags_on_page(&access).await?)
+    Ok(ids(&stage.db.tags_on_page(&access).await?))
 }
 
 #[tokio::test]

@@ -84,6 +84,9 @@ pub enum ApiErrorCode {
     QuotaExceeded,
     /// 429: too many attempts. `Retry-After` says how many seconds to wait.
     RateLimited,
+    /// 429: the page is saving other changes, or is being read again. Nothing was changed: send the same again
+    /// after the seconds in `Retry-After`.
+    PageBusy,
     /// 500: the server failed; the details are in the server log, not here.
     Internal,
     /// 504: the change was sent to the database, and no answer came in time. It may be stored. Look
@@ -124,6 +127,7 @@ words! {
         PayloadTooLarge = "payload_too_large",
         QuotaExceeded = "quota_exceeded",
         RateLimited = "rate_limited",
+        PageBusy = "page_busy",
         Internal = "internal",
         OutcomeUnknown = "outcome_unknown",
         Unavailable = "unavailable",

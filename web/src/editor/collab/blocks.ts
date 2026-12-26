@@ -22,7 +22,12 @@ export function insertBelow(
   above: Y.XmlElement | null,
   block: Y.XmlElement,
 ): void {
-  body.insert(above ? body.toArray().indexOf(above) + 1 : 0, [block]);
+  body.insertAfter(above, [block]);
+}
+
+/** Without a search for its place, as there can be thousands. */
+export function removeBlock({ _item: item, doc }: Y.XmlElement): void {
+  if (item && doc) doc.transact((transaction) => item.delete(transaction));
 }
 
 export const blocksOf = (fragment: Y.XmlFragment): Y.XmlElement[] =>

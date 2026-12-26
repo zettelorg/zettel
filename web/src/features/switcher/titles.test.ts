@@ -6,7 +6,7 @@ import { TitleSearch, type FromWorker, type ToWorker } from "@/lib/title-index";
 import { testTime } from "@/test/ids";
 import { aChild, aNode } from "@/test/pages";
 
-import { titleChanges, Titles } from "./titles";
+import { titleChanges, titled, Titles } from "./titles";
 
 describe("what the index of titles is told about a change of the tree", () => {
   const before = buildTree([aNode(1), aNode(2), aNode(3)]);
@@ -28,9 +28,35 @@ describe("what the index of titles is told about a change of the tree", () => {
     });
   });
 
-  it("nothing about a page that only moved, or got an icon", () => {
-    const after = buildTree([aNode(1), aChild(2, 1), aNode(3, { icon: "🌱" })]);
+  it("a page that was put into another one: what is above a page decides between equal ones", () => {
+    const moved = aChild(2, 1);
+    const after = buildTree([aNode(1), moved, aNode(3)]);
+    expect(titleChanges(before, after)).toEqual({ changed: [moved], removed: [] });
+  });
+
+  it("another name for a page, and one that was taken away", () => {
+    const named = aNode(2, { other_names: ["Vacation"] });
+    expect(titleChanges(before, buildTree([aNode(1), named, aNode(3)]))).toEqual({
+      changed: [named],
+      removed: [],
+    });
+    expect(titled(named).names).toEqual(["Vacation"]);
+  });
+
+  it("nothing about a page that only got an icon, or another place among its siblings", () => {
+    const after = buildTree([aNode(1), aNode(2, { icon: "🌱" }), aNode(3, { position: null })]);
     expect(titleChanges(before, after)).toEqual({ changed: [], removed: [] });
+  });
+
+  it("calls a page without a title Untitled, and names the page it is in", () => {
+    expect(titled(aChild(2, 1, { title: "" }))).toEqual({
+      id: aNode(2).id,
+      title: "Untitled",
+      updated_at: aNode(2).updated_at,
+      above: aNode(1).id,
+      names: [],
+    });
+    expect(titled(aNode(1)).above).toBeNull();
   });
 });
 
@@ -71,6 +97,23 @@ describe("the index of titles, when its worker breaks", () => {
     expect(titles.state().status).toBe("loading");
     made[1]?.say({ type: "loaded", titles: 2 });
     expect(titles.state().status).toBe("ready");
+  });
+
+  it("forgets what it found among the titles of before when it is given all titles anew", async () => {
+    const { made, open } = workers();
+    const titles = new Titles(open);
+    titles.start();
+    // Asked before any title was there, as by somebody who typed at once: nothing is found.
+    titles.ask("page");
+    made[0]?.say({ type: "hits", number: 1, hits: [] });
+    expect(titles.state().answer).toEqual({ text: "page", hits: [] });
+    titles.setTree(buildTree([aNode(1), aNode(2)]));
+    expect(titles.state().answer).toBeNull();
+    made[0]?.say({ type: "loaded", titles: 2 });
+    // Ready, and still without an answer until the question was asked of the new titles.
+    expect(titles.state()).toMatchObject({ status: "ready", answer: null });
+    await Promise.resolve();
+    expect(kinds(made[0])).toEqual(["personal", "query", "replace", "query"]);
   });
 
   it("stays off when the second one breaks too", () => {

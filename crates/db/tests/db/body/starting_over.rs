@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, Block, PageId};
 use zettel_collab::{Generation, LogSeq, Position, SaveResult, StartOverReason};
 use zettel_db::approval::Deed;
-use zettel_db::body::{NewBody, Opened, PageContent, Restart};
+use zettel_db::body::{Beginning, NewBody, Opened, PageContent, Recovery, Restart};
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_doc::blocks::seed;
 use zettel_test_support::fixtures::paragraph;
@@ -28,6 +28,13 @@ fn room(from: Position) -> Restart {
     }
 }
 
+fn empty(damaged: Generation) -> Recovery {
+    Recovery {
+        damaged,
+        with: Beginning::Empty,
+    }
+}
+
 /// Recovers a page in the name of the member.
 async fn recover(
     server: &Server,
@@ -36,9 +43,10 @@ async fn recover(
     lines: &[&str],
 ) -> Result<Option<Position>> {
     let new = new_body(lines)?;
-    let recovered = server
-        .db()
-        .recover_body(server.writer(), &server.scope, page, damaged, &new);
+    let recovered =
+        server
+            .db()
+            .recover_body(server.writer(), &server.scope, page, empty(damaged), &new);
     Ok(recovered.await?)
 }
 
@@ -254,6 +262,10 @@ async fn a_page_is_recovered_only_by_those_who_may_change_it() -> Result<()> {
     let (db, writer) = (server.db(), server.writer());
     let new = new_body(&["Kept"])?;
     let a = &server.world.a;
+    let recovery = Recovery {
+        damaged: FIRST,
+        with: Beginning::AsItWas(serde_json::from_value("2026-12-25T15:04:05Z".into())?),
+    };
     let approver = Always::new(false);
     let guest = scope(db, &a.guest, a.id).await?;
     let stranger = scope(db, &server.world.b.member, server.world.b.id).await?;
@@ -263,20 +275,28 @@ async fn a_page_is_recovered_only_by_those_who_may_change_it() -> Result<()> {
         (&stranger, ApiErrorCode::NotFound),
         (&asking, ApiErrorCode::Conflict),
     ] {
-        let refused = db.recover_body(writer, who, page, FIRST, &new).await;
+        let refused = db.recover_body(writer, who, page, recovery, &new).await;
         assert_eq!(refused_as(refused), Some(code));
     }
-    let [Deed::Write { to, .. }] = &approver.asked()[..] else {
+    let [
+        Deed::Recover {
+            page: told, with, ..
+        },
+    ] = &approver.asked()[..]
+    else {
         anyhow::bail!("{approver:?}");
     };
-    let title = to.titles.last().context("no title")?;
+    assert_eq!(*with, recovery.with);
+    let title = told.titles.last().context("no title")?;
     assert_eq!(title.name.as_str(), "Broken");
     let body = server.body(page).await?;
     let read = db.read_body(&body).await?;
     assert!(matches!(read, Opened::Damaged(_)), "{read:?}");
 
     let asking = server.scope.clone().asking(Always::new(true));
-    let recovered = db.recover_body(writer, &asking, page, FIRST, &new).await?;
+    let recovered = db
+        .recover_body(writer, &asking, page, recovery, &new)
+        .await?;
     assert!(recovered.is_some());
     assert_eq!(server.lines(page).await?, ["Kept"]);
     server.close().await

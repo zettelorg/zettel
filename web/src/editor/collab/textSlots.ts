@@ -28,7 +28,7 @@ export function fillTextSlots(parent: Y.XmlFragment): void {
  * creates one, and the binding later joins the two by copying one into the other, which loses or
  * scrambles text. With the text node created together with the block, both type into the same one.
  */
-export const TextSlots = aroundWrites("textSlots", (write, _page, transaction) => {
+export const TextSlots = aroundWrites("textSlots", (write, { transaction }) => {
   write();
   for (const [type, keys] of transaction.changed) {
     if (keys.has(null) && type instanceof Y.XmlFragment) fillTextSlots(type);

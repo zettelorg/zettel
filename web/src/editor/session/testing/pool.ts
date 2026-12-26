@@ -1,0 +1,38 @@
+import { Editor } from "@tiptap/core";
+
+import { testId } from "@/test/ids";
+import { whenTestEnds } from "@/test/rest";
+
+import { pageBodyOptions } from "../../collab/body";
+import { select } from "../../fuzz/client";
+import { board } from "../board";
+import { Pool } from "../pool";
+import type { Session } from "../session";
+import { FakeSite } from "./fake-site";
+
+export const W = testId("WorkspaceId", 1);
+export const page = (n: number) => testId("PageId", n);
+
+export function openPool() {
+  const site = new FakeSite();
+  const pool = new Pool({ connect: site.connect, ask: () => Promise.resolve("there") });
+  whenTestEnds(() => {
+    pool.destroy();
+    board.erase();
+  });
+  return { site, pool };
+}
+
+/** Types into the first line of a page that is open, as its editor would. */
+export function typeInto(session: Session, text: string): void {
+  const { body } = session.view;
+  if (body === null) throw new Error("The page has no text");
+  const editor = new Editor({
+    ...pageBodyOptions,
+    element: document.createElement("div"),
+    extensions: body.extensions,
+  });
+  select({ editor }, 0, 5);
+  editor.view.dispatch(editor.state.tr.insertText(text));
+  editor.destroy();
+}

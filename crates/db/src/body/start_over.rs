@@ -10,7 +10,7 @@ use zettel_doc::schema::DOC_SCHEMA_VERSION;
 use super::column::{generation, generation_column, in_time, seq_column};
 use super::json::ContentColumns;
 use super::projection::{LockedPage, date_page, lock_page, store_content};
-use super::{BodyRef, PageContent, Writer, notes};
+use super::{Beginning, BodyRef, PageContent, TextChange, Writer, notes};
 use crate::codec::decode;
 use crate::error::is_corrupted;
 use crate::write::retry;
@@ -29,6 +29,13 @@ pub struct Restart {
     pub reason: StartOverReason,
     /// The last entry.
     pub from: Position,
+}
+
+/// Which document cannot be read any more, and what the page begins again with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Recovery {
+    pub damaged: Generation,
+    pub with: Beginning,
 }
 
 /// Which document a new one takes the place of.
@@ -96,19 +103,20 @@ impl Db {
         writer: &Writer,
         scope: &Scope,
         page: PageId,
-        damaged: Generation,
+        recovery: Recovery,
         new: &NewBody,
     ) -> Result<Option<Position>, DbError> {
         in_time(retry(|| async {
             let columns = ContentColumns::of(&new.content).await?;
             let mut tx = self.write_in(scope).await?;
             let live = tx.live_page(page, AccessLevel::Edit).await?;
-            tx.tell_writing(live.space_id(), Some(page)).await?;
+            let change = TextChange::BeginAgain(recovery.with);
+            tx.tell_text(&live, change).await?;
             let body = BodyRef {
                 workspace: scope.workspace_id(),
                 page,
             };
-            let old = Old::Damaged(damaged);
+            let old = Old::Damaged(recovery.damaged);
             let replaced = replace(tx.conn(), (writer, &body, old), new, columns).await?;
             let Some((at, page)) = replaced else {
                 return Ok(None);

@@ -4,7 +4,13 @@ import type { TitleIndex, TitleRow, Visit } from "./wasm/zettel_find.js";
 /** The parts of the compiled matcher that the engine makes things with. */
 export interface Matcher {
   TitleIndex: new () => TitleIndex;
-  TitleRow: new (number: number, title: string, names: string[], age: number) => TitleRow;
+  TitleRow: new (
+    number: number,
+    title: string,
+    names: string[],
+    age: number,
+    above: number | undefined,
+  ) => TitleRow;
   Visit: new (number: number, score_milli: number, since: number) => Visit;
 }
 
@@ -21,7 +27,13 @@ function daysSince(time: string, now: number): number {
   return Number.isFinite(days) ? Math.max(0, days) : 0;
 }
 
-const none = (): TitleColumns<string> => ({ ids: [], titles: [], edited: [] });
+const none = (): TitleColumns<string> => ({
+  ids: [],
+  titles: [],
+  edited: [],
+  above: [],
+  names: [],
+});
 
 /**
  * The worker's side: the index of titles, and which page each of its rows is. A row's number is
@@ -78,6 +90,8 @@ export class Engine {
     for (const id of part.ids) arriving.ids.push(id);
     for (const title of part.titles) arriving.titles.push(title);
     for (const time of part.edited) arriving.edited.push(time);
+    for (const id of part.above) arriving.above.push(id);
+    for (const names of part.names) arriving.names.push(names);
     this.#arriving = arriving;
     if (part.more) return [];
     this.#arriving = null;
@@ -89,21 +103,28 @@ export class Engine {
     return waiting === null ? [loaded] : [loaded, this.#answer(waiting.number, waiting.text)];
   }
 
-  /** Numbers the pages in the order of their ids, which is how the matcher orders equal scores. */
-  #build({ ids, titles, edited }: TitleColumns<string>): void {
+  /**
+   * Numbers the pages in the order of their ids, which is how the matcher orders equal scores, and
+   * then gives it the rows: each names the row of the page it is in, which has its number by then.
+   */
+  #build(columns: TitleColumns<string>): void {
+    const { ids } = columns;
     const order = ids.map((_, at) => at).sort((a, b) => compare(ids[a], ids[b]));
-    const now = this.#now();
     this.#pages = [];
     this.#numbers.clear();
     this.#free.length = 0;
-    let rows: TitleRow[] = [];
-    let steps = 0;
+    const places: number[] = [];
     for (const at of order) {
       const id = ids[at];
       if (id === undefined || this.#numbers.has(id)) continue;
-      const number = this.#pages.push(id) - 1;
-      this.#numbers.set(id, number);
-      rows.push(this.#row(number, titles[at], edited[at], now));
+      this.#numbers.set(id, this.#pages.push(id) - 1);
+      places.push(at);
+    }
+    const now = this.#now();
+    let rows: TitleRow[] = [];
+    let steps = 0;
+    for (const at of places) {
+      rows.push(this.#row(columns, at, now));
       if (rows.length < STEP) continue;
       this.#feed(rows, steps);
       steps += 1;
@@ -119,8 +140,18 @@ export class Engine {
     else this.#index.patch(rows, []);
   }
 
-  #row(number: number, title = "", edited = "", now: number): TitleRow {
-    return new this.#matcher.TitleRow(number, title, [], daysSince(edited, now));
+  /** The row of the page at `at` of the columns, which has its number already. */
+  #row(columns: TitleColumns<string>, at: number, now: number): TitleRow {
+    const { ids, titles, edited, above, names } = columns;
+    const number = this.#numbers.get(ids[at] ?? "") ?? 0;
+    const parent = above[at];
+    return new this.#matcher.TitleRow(
+      number,
+      titles[at] ?? "",
+      names[at] ?? [],
+      daysSince(edited[at] ?? "", now),
+      parent == null ? undefined : this.#numbers.get(parent),
+    );
   }
 
   #patch(changed: TitleColumns<string>, removed: readonly string[]): void {
@@ -139,9 +170,9 @@ export class Engine {
       this.#free.push(number);
       numbers.push(number);
     }
-    const rows = changed.ids.map((id, at) =>
-      this.#row(this.#numberOf(id), changed.titles[at], changed.edited[at], now),
-    );
+    // Every page has its row before one is made: a page can be put into another of the same change.
+    for (const id of changed.ids) this.#numberOf(id);
+    const rows = changed.ids.map((_, at) => this.#row(changed, at, now));
     this.#index.patch(rows, Uint32Array.from(numbers));
     this.#applyPersonal();
   }
@@ -174,7 +205,7 @@ export class Engine {
     for (const hit of this.#index.search(text)) {
       const id = this.#pages[hit.number];
       // A hit is the matcher's own object: what it holds is copied, and it is given back.
-      if (id != null) hits.push({ id, marks: [...hit.marks] });
+      if (id != null) hits.push({ id, name: hit.name ?? null, marks: [...hit.marks] });
       hit.free();
     }
     return { type: "hits", number, hits };

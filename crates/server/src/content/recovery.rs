@@ -2,15 +2,24 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{LastGoodBody, PageId, RecoverBody, WorkspaceId, WrittenBody};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, Block, LastGoodBody, PageId, RecoverBody, WorkspaceId, WrittenBody,
+};
+use zettel_collab::StoredBody;
+use zettel_db::Refusal;
+use zettel_db::body::{Beginning, NewBody, PageContent, Recovery};
+use zettel_doc::blocks::{SeedError, read, seed_again};
+use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
+use super::refused::cannot_write;
+use super::stored::{self, Found};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberSession, PageScoped, Scoped};
+use crate::collab::load;
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
-use crate::stub::not_built;
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, Lane};
 
 /// Gets the last content of a damaged page that can still be read.
 ///
@@ -37,11 +46,19 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn get_page_recovery(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<LastGoodBody>, AppError> {
-    Err(not_built())
+    let page = state.db().page_access(&scope, page_id, AccessLevel::View);
+    let body = page.await?.body();
+    match stored::look(&state, body).await? {
+        Found::Whole(_) => Err(NOT_DAMAGED.into()),
+        Found::Damaged(_) => {
+            let offered = state.db().last_good(&body).await?;
+            Ok(Json(offered.ok_or(NOTHING_LEFT)?))
+        }
+    }
 }
 
 /// Starts a damaged page again with the content that was offered, or empty.
@@ -70,10 +87,66 @@ pub(crate) async fn get_page_recovery(
     )
 )]
 pub(crate) async fn recover_page(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_recover): Body<RecoverBody>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberSession>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(RecoverBody { from }): Body<RecoverBody>,
 ) -> Result<Json<WrittenBody>, AppError> {
-    Err(not_built())
+    let page = state.db().text_to_change(&scope, page_id).await?;
+    let body = page.body();
+    let damaged = match stored::look(&state, body).await? {
+        Found::Whole(_) => return Err(NOT_DAMAGED.into()),
+        Found::Damaged(damaged) => damaged,
+    };
+    let (beginning, blocks) = match from {
+        None => (Beginning::Empty, Vec::new()),
+        Some(from) => {
+            let offered = state.db().last_good(&body).await?;
+            let good = offered.filter(|good| good.version == from);
+            let good = good.ok_or(OTHER_VERSION)?;
+            (Beginning::AsItWas(good.at), good.blocks)
+        }
+    };
+    let store = state.collab().store().ok_or_else(cannot_write)?;
+    let made = state
+        .cpu()
+        .run(Lane::Interactive, move || begin_again(&blocks));
+    let new = made.await?.map_err(|error| {
+        let error = anyhow::Error::from(error);
+        AppError::Internal(error.context("what was offered makes no page"))
+    })?;
+    // Nobody may have seen it before.
+    store.mark_damaged(body, damaged).await?;
+    let recovery = Recovery {
+        damaged: damaged.generation,
+        with: beginning,
+    };
+    let begun = store.recover_body(&scope, page_id, recovery, new).await?;
+    Ok(Json(WrittenBody {
+        version: begun.ok_or(NOT_DAMAGED)?.into(),
+    }))
+}
+
+const NOT_DAMAGED: Refusal = Refusal::new(ApiErrorCode::Conflict, "this page is not damaged");
+
+const NOTHING_LEFT: Refusal = Refusal::new(
+    ApiErrorCode::NotFound,
+    "nothing of this page can be read any more, it can only begin again without text",
+);
+
+const OTHER_VERSION: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "another version of this page is offered now: look at it first",
+);
+
+/// The new document of a page, and what is in it.
+fn begin_again(blocks: &[Block]) -> Result<NewBody, SeedError> {
+    let snapshot = seed_again(blocks)?;
+    let stored = StoredBody {
+        snapshot: Some(snapshot.as_bytes().to_vec().into()),
+        log: Vec::new(),
+    };
+    let tree = load(&stored).map_err(SnapshotError::from)?.tree()?;
+    let content = PageContent::new(read(&tree));
+    Ok(NewBody { snapshot, content })
 }

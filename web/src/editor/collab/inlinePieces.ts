@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 
-import { elementIn } from "./blocks";
+import { elementIn, originalId } from "./blocks";
 import { inlineNodeAsText, isInlineNode } from "../schema/inline";
 
 /** Marks by the name Yjs stores them under. */
@@ -70,6 +70,12 @@ export function lastAttribute(element: Y.XmlElement, name: string): unknown {
   return values.at(-1);
 }
 
+/** The id of a block, dead or alive, or of the one that it is a copy of. */
+export function nameOf(block: Y.XmlElement): string | null {
+  const id = lastAttribute(block, "id");
+  return typeof id === "string" ? originalId(id) : null;
+}
+
 export function lastAttributes(element: Y.XmlElement): Attributes {
   const attributes: Attributes = {};
   for (const name of element._map.keys()) {
@@ -95,18 +101,18 @@ export function inlineNodeIn(item: Y.Item): Y.XmlElement | null {
 /** Text or an inline node of a block, dead or alive. */
 type Written = { item: Y.Item; node: Y.XmlElement } | { item: Y.Item; node: null; text: string };
 
-/** What was ever written in a block and is still known, in its order. */
-export function* everythingIn(block: Y.XmlElement): Generator<Written> {
-  for (const child of itemsOf(block)) {
-    const node = inlineNodeIn(child);
-    if (node) yield { item: child, node };
-    const type = child.content instanceof Y.ContentType ? child.content.type : null;
-    if (type instanceof Y.XmlText) yield* stringsIn(type);
-  }
+/** The text or the element that an item holds. */
+function typeIn({ content }: Y.Item): Y.XmlElement | Y.XmlText | null {
+  const type = content instanceof Y.ContentType ? content.type : null;
+  return type instanceof Y.XmlText || type instanceof Y.XmlElement ? type : null;
 }
 
-function* stringsIn(text: Y.XmlText): Generator<Written> {
-  for (const item of itemsOf(text)) {
+/** What was ever written in a text, or a block, or the cells of a table, and is still known. */
+export function* everythingIn(type: Y.XmlElement | Y.XmlText): Generator<Written> {
+  for (const item of itemsOf(type)) {
+    const [node, inner] = [inlineNodeIn(item), typeIn(item)];
     if (item.content instanceof Y.ContentString) yield { item, node: null, text: item.content.str };
+    else if (node) yield { item, node };
+    else if (inner) yield* everythingIn(inner);
   }
 }

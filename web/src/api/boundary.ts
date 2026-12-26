@@ -8,6 +8,7 @@ import type {
   AuditEntryId,
   BlockId,
   ConnectionId,
+  Day,
   EditRefusal,
   FileId,
   GroupId,
@@ -15,9 +16,11 @@ import type {
   InviteId,
   InviteToken,
   PageId,
+  PageNode,
   PageServerMessage,
   Position,
   ResetToken,
+  SearchCursor,
   SessionId,
   SetupToken,
   SpaceId,
@@ -84,9 +87,11 @@ export function parseId<Brand extends keyof WireIds>(
  */
 interface WireTexts {
   BlockId: BlockId;
+  Day: Day;
   InviteToken: InviteToken;
   Position: Position;
   ResetToken: ResetToken;
+  SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   ThreadId: ThreadId;
   TrashCursor: TrashCursor;
@@ -99,9 +104,13 @@ const nameInDocument = /^[0-9A-Za-z._-]{1,200}$/;
 
 const shapes = {
   BlockId: nameInDocument,
+  // The form alone: whether the month has that day is for whoever read it from somebody's typing.
+  Day: /^\d{4}-\d{2}-\d{2}$/,
   InviteToken: token,
   Position: /^[0-9A-Za-z]{2,200}$/,
   ResetToken: token,
+  // The server makes every one, and reads its own. Here it is only what a test's server answers with.
+  SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,
   ThreadId: nameInDocument,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.
@@ -237,4 +246,36 @@ export function restored(saved: unknown): PersistedClient | null {
   if (typeof clientState !== "object" || clientState === null) return null;
   const whole = "queries" in clientState && "mutations" in clientState;
   return whole ? (saved as PersistedClient) : null;
+}
+
+/** The head of a tree that was saved in parts: which build wrote it, when, and how much there is. */
+export interface SavedTreeHead {
+  buster: string;
+  /** When the server last answered before it was written. */
+  timestamp: number;
+  complete: boolean;
+  /** How many parts follow, and how many pages they hold in all. */
+  parts: number;
+  pages: number;
+}
+
+/** The head of a saved tree read back from this browser's disk, or `null` when it is not one. */
+export function restoredTreeHead(saved: unknown): SavedTreeHead | null {
+  if (typeof saved !== "object" || saved === null) return null;
+  const { buster, timestamp, complete, parts, pages } = saved as Partial<SavedTreeHead>;
+  const whole =
+    typeof buster === "string" &&
+    typeof timestamp === "number" &&
+    typeof complete === "boolean" &&
+    Number.isInteger(parts) &&
+    Number.isInteger(pages);
+  return whole ? (saved as SavedTreeHead) : null;
+}
+
+/**
+ * One part of a saved tree, or `null` when it is no list. Like the rest of a copy, what is inside
+ * was a response once, and the head's `buster` drops a tree of another build.
+ */
+export function restoredPages(saved: unknown): PageNode[] | null {
+  return Array.isArray(saved) ? (saved as PageNode[]) : null;
 }

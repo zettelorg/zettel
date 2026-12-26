@@ -43,6 +43,7 @@ async fn nothing_changes_by_what_another_transaction_read() -> Result<()> {
     };
     let title = PageTitle::try_from("New".to_owned())?;
     let draft = Draft {
+        id: zettel_api::PageId::generate(),
         position: &position::between(None, None)?,
         title: &title,
         icon: None,

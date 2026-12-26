@@ -42,6 +42,11 @@ async fn what_happens_to_a_tag_is_said() -> Result<()> {
         ),
         (
             "delete_tag",
+            json!({ "tag_id": tags.internal }),
+            "For good: a tag, which goes off 2 of the pages that you can see, 1 of them in the trash: internal",
+        ),
+        (
+            "delete_tag",
             json!({ "tag_id": tags.personnel }),
             "For good: a tag, which goes off 0 of the pages that you can see, and some that you cannot see: Personnel",
         ),

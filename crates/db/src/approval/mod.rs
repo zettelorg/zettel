@@ -12,6 +12,7 @@
 mod deed;
 mod measure;
 mod tell;
+mod tell_text;
 
 use std::fmt::Debug;
 
@@ -19,7 +20,7 @@ use zettel_api::ApiErrorCode;
 
 pub use deed::{
     Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned, Shift,
-    Thing, Who,
+    Tagged, Thing, Who,
 };
 pub(crate) use tell::{Doomed, Turn, hides_some_below};
 
@@ -48,6 +49,16 @@ pub(crate) struct Told {
     deed: Option<Deed>,
     /// The id of what is new.
     made: Option<Uuid>,
+    purpose: Purpose,
+}
+
+/// What a transaction is there for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Purpose {
+    #[default]
+    ToChange,
+    /// Only to find out whether somebody agrees to what is done after it.
+    ToAsk,
 }
 
 impl WorkspaceTx {
@@ -59,6 +70,11 @@ impl WorkspaceTx {
         self.told().deed = Some(deed);
     }
 
+    /// Says that this transaction is not the change that it tells about.
+    pub(crate) fn only_asks(&mut self) {
+        self.told().purpose = Purpose::ToAsk;
+    }
+
     /// Says what the id of something new is, for the line about a change by a program.
     pub(crate) fn tell_made(&mut self, id: Uuid) {
         self.told().made = Some(id);
@@ -67,9 +83,16 @@ impl WorkspaceTx {
 
 /// The last thing before a commit: asks whether it may be, and writes down that it was.
 pub(crate) async fn conclude(tx: &mut WorkspaceTx) -> Result<(), DbError> {
-    let Told { deed, made } = std::mem::take(tx.told());
+    let Told {
+        deed,
+        made,
+        purpose,
+    } = std::mem::take(tx.told());
     tx.scope().approves(deed.as_ref())?;
-    note_done(tx, made).await
+    match purpose {
+        Purpose::ToChange => note_done(tx, made).await,
+        Purpose::ToAsk => Ok(()),
+    }
 }
 
 impl Refusal {

@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { hasAllOf } from "./inlineContent";
 import { type Attributes, lastAttributes, setAttributes } from "./inlinePieces";
 import { liveBlockBefore } from "./lostContent";
-import { blockId, blocksOf, copyId, insertBelow, rescuedBy } from "./blocks";
+import { blockId, blocksOf, copyId, insertBelow, removeBlock, rescuedBy } from "./blocks";
 
 /** A copy this client deleted because another one had everything it held. */
 interface Yielded {
@@ -94,7 +94,7 @@ export class Copies {
       if (addsNothing(copy, keep)) {
         setAttributes(keep, news(copy, keep));
         this.yielded.push({ id, content: copy.clone(), element: copy });
-        this.body.delete(this.body.toArray().indexOf(copy), 1);
+        removeBlock(copy);
       } else {
         // The new id is derived, so every client writes the same value.
         copy.setAttribute("id", copyId(id, clockOf(copy)));

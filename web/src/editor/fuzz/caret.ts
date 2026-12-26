@@ -1,5 +1,6 @@
 import { type EditorState, TextSelection } from "@tiptap/pm/state";
 
+import { isEqualLetter } from "./tally";
 import { TRACKED } from "./trace";
 import { onlyPlace, readView, type View } from "./view";
 
@@ -12,6 +13,10 @@ interface Around {
 function charactersAround({ selection }: EditorState): Around | null {
   if (!(selection instanceof TextSelection) || !selection.empty) return null;
   const { parent, parentOffset } = selection.$from;
+  const [from, to] = [Math.max(parentOffset - 1, 0), parentOffset + 1];
+  // A letter that other lines have as well does not tell where the caret was.
+  const beside = parent.textBetween(from, Math.min(to, parent.content.size));
+  if (Array.from(beside).some(isEqualLetter)) return null;
   const around: Around = { before: [], after: [] };
   parent.forEach((node, offset) => {
     const link: unknown = node.attrs["pageId"];

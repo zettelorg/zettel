@@ -68,7 +68,8 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
     "expires_at <= now()"
 );
 
-/// Everything that is deleted, and nothing else is.
+/// Everything that one statement deletes. With it go uploads that broke off (`files/incoming.rs`) and
+/// the bytes of files that are gone (`files/dropped.rs`), and nothing else.
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say.
@@ -139,12 +140,24 @@ impl Db {
     /// others go all the same. It can be stopped at any time, and done again.
     pub async fn clean_up(&self) {
         for expired in &ALL {
-            let what = expired.what;
-            match expired.delete_all(self).await {
-                Ok(0) => {}
-                Ok(deleted) => tracing::info!(deleted, "cleaned up {what}"),
-                Err(error) => tracing::warn!(?error, "cannot clean up {what}"),
-            }
+            report(expired.what, expired.delete_all(self).await);
         }
+        let dropped = self.drop_dead_uploads().await;
+        report("uploads that broke off", dropped.map_err(Into::into));
+        self.clean_up_dropped().await;
+    }
+
+    /// The part that need not wait for the next hour: what deleted workspaces and uploads left behind.
+    pub async fn clean_up_dropped(&self) {
+        let deleted = self.delete_dropped_chunks().await;
+        report("files that are gone", deleted.map_err(Into::into));
+    }
+}
+
+fn report(what: &str, deleted: anyhow::Result<u64>) {
+    match deleted {
+        Ok(0) => {}
+        Ok(deleted) => tracing::info!(deleted, "cleaned up {what}"),
+        Err(error) => tracing::warn!(?error, "cannot clean up {what}"),
     }
 }

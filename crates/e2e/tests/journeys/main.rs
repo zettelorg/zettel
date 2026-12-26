@@ -2,9 +2,11 @@
 
 mod access_ends;
 mod command_line;
+mod content;
 mod database_gone;
 mod dying;
 mod family;
+mod files;
 mod harness;
 mod mcp;
 mod new_server;

@@ -13,6 +13,8 @@ use crate::title::Title;
 #[derive(Debug)]
 pub(super) struct Row {
     pub(super) number: u32,
+    /// The number of the row of the page it is in.
+    pub(super) above: Option<u32>,
     age: Days,
     /// What the standing of the page adds to its score.
     pub(super) worth: f64,
@@ -38,6 +40,7 @@ impl Row {
         let names = row.names.into_iter().map(|name| Named::new(name, intern));
         Self {
             number: row.number,
+            above: row.above,
             age: row.age,
             worth: personal.standing(row.number, row.age).worth(),
             title,

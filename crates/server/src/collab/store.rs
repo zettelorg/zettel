@@ -12,7 +12,7 @@ use zettel_collab::{
 };
 use zettel_db::body::{
     Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
-    ReadBody, Restart, SaveError, Writer,
+    ReadBody, Recovery, Restart, SaveError, Writer,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_doc::engine::ClientId;
@@ -24,6 +24,12 @@ pub type Stored<'a, T, E = DbError> = BoxFuture<'a, Result<T, E>>;
 pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
     /// This start of the server, which stands beside everything that is written.
     fn epoch(&self) -> WriterEpoch;
+
+    /// The right to write bodies itself, for a transaction that makes pages together with what is on them.
+    /// `None` for a store that is no database.
+    fn writer(&self) -> Option<&Writer> {
+        None
+    }
 
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>>;
     fn read_body(&self, body: BodyRef) -> Stored<'_, Opened<ReadBody>>;
@@ -58,7 +64,7 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
         &'a self,
         scope: &'a Scope,
         page: PageId,
-        damaged: Generation,
+        recovery: Recovery,
         new: NewBody,
     ) -> Stored<'a, Option<Position>>;
 
@@ -83,6 +89,10 @@ impl WriterDb {
 impl BodyStore for WriterDb {
     fn epoch(&self) -> WriterEpoch {
         self.writer.epoch()
+    }
+
+    fn writer(&self) -> Option<&Writer> {
+        Some(&self.writer)
     }
 
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>> {
@@ -154,13 +164,13 @@ impl BodyStore for WriterDb {
         &'a self,
         scope: &'a Scope,
         page: PageId,
-        damaged: Generation,
+        recovery: Recovery,
         new: NewBody,
     ) -> Stored<'a, Option<Position>> {
         Box::pin(async move {
             let recovered = self
                 .db
-                .recover_body(&self.writer, scope, page, damaged, &new);
+                .recover_body(&self.writer, scope, page, recovery, &new);
             recovered.await
         })
     }

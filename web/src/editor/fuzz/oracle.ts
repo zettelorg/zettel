@@ -3,9 +3,11 @@ import type * as Y from "yjs";
 import { bodyOf } from "../collab/body";
 import { blocksOf } from "../collab/blocks";
 import type { Client } from "./client";
+import { countCharacters, Entries } from "./entries";
 import type { OperationName } from "./operations";
 import { Order } from "./order";
 import { History } from "./placement";
+import { Tally } from "./tally";
 import { TRACKED } from "./trace";
 import { followers, onlyPlace, readView, type View } from "./view";
 
@@ -18,7 +20,6 @@ const DELETING: ReadonlySet<OperationName> = new Set([
   "deleteColumn",
   "describeImage",
 ]);
-const HISTORY: ReadonlySet<OperationName> = new Set(["undo", "redo"]);
 
 /** Operations that write text again although its block stays. */
 const REWRITING = ["split", "paste", "link", "undo", "redo"];
@@ -53,8 +54,8 @@ export interface Verdict {
  * Every character in a trace is unique, so each one can be followed on its own.
  *
  * A character counts as deleted only if some client could see it, that client's own operation made
- * it disappear, and the operation is a deletion, or an undo or redo of that client's own typing or
- * deletion. Splitting, joining, moving, turning into something and pasting write text again; they
+ * it disappear, and the operation is a deletion, or the undo or redo of an entry that typed or
+ * deleted it. Splitting, joining, moving, turning into something and pasting write text again; they
  * never excuse a loss. Text that nobody saw deleted must be there at the end. Where people saw two
  * copies, each may have deleted another one. And who deletes one of two decides about the character:
  * the other one can be on its way out, because a page or the server has made one copy of two.
@@ -69,7 +70,8 @@ export class Oracle {
   private readonly copies = new Map<string, { seen: number; deleted: number }>();
   /** Characters of which somebody saw several copies and deleted only some. */
   private readonly halved = new Set<string>();
-  private readonly deletedBy = new Map<number, Set<string>>();
+  private readonly entries = new Entries();
+  private readonly tally = new Tally();
   private readonly typedIn = new Map<string, string>();
   private readonly history = new History();
   private readonly order = new Order();
@@ -80,6 +82,12 @@ export class Oracle {
   /** Descriptions of images, and those of them that nobody has moved with their image. */
   private readonly alts = new Set<string>();
   private readonly loose = new Set<string>();
+
+  /** The page as everybody finds it. */
+  begin(text: string): void {
+    this.add(text, -1);
+    this.tally.begin(text);
+  }
 
   add(text: string, author: number): void {
     for (const [char] of text.matchAll(TRACKED)) {
@@ -123,8 +131,15 @@ export class Oracle {
   observe(client: Client, name: OperationName, act: () => void): string[] {
     const before = readView(client.editor.state.doc);
     const images = imagesByAlt(client.doc);
+    const page = countCharacters(client.editor.state.doc);
     this.order.learn(before);
-    this.history.record(bodyOf(client.doc), name, act);
+    const undoable = this.entries.observe(client, name, () =>
+      this.history.record(bodyOf(client.doc), name, act),
+    );
+    // An image goes with one Backspace, and is not text.
+    const mayRemove = (char: string) =>
+      DELETING.has(name) || undoable.has(char) || this.alts.has(char);
+    this.tally.observe(page, countCharacters(client.editor.state.doc), mayRemove);
     for (const [char, image] of imagesByAlt(client.doc)) {
       const old = images.get(char);
       if (old && old !== image) this.loose.delete(char);
@@ -137,7 +152,7 @@ export class Oracle {
     this.forgetTorn(before, after, name);
     this.forgetMarks(after);
     return [...before].flatMap(([char, { length: seen }]) =>
-      this.countDeleted(client.index, name, char, seen, after.get(char)?.length ?? 0) ? [char] : [],
+      this.countDeleted(char, seen, after.get(char)?.length ?? 0, mayRemove(char)) ? [char] : [],
     );
   }
 
@@ -158,16 +173,10 @@ export class Oracle {
   }
 
   /** True when all of the character went away and nobody meant that. */
-  private countDeleted(
-    client: number,
-    name: OperationName,
-    char: string,
-    seen: number,
-    left: number,
-  ): boolean {
+  private countDeleted(char: string, seen: number, left: number, isMeant: boolean): boolean {
     const count = this.copies.get(char) ?? { seen, deleted: 0 };
     const deleted = Math.max(seen - left, 0);
-    const isAllowed = deleted > 0 && this.mayRemove(client, name, char);
+    const isAllowed = deleted > 0 && isMeant;
     this.copies.set(char, {
       seen: Math.max(count.seen, seen),
       deleted: count.deleted + (isAllowed ? deleted : 0),
@@ -178,16 +187,6 @@ export class Oracle {
     }
     if (isAllowed) this.deleted.add(char);
     return !isAllowed;
-  }
-
-  private mayRemove(client: number, name: OperationName, char: string): boolean {
-    const own = this.deletedBy.get(client) ?? new Set<string>();
-    const isOwn = this.author.get(char) === client || own.has(char);
-    // An image goes with one Backspace, and is not text.
-    const isMeant = DELETING.has(name) || (HISTORY.has(name) && isOwn) || this.alts.has(char);
-    if (!isMeant) return false;
-    this.deletedBy.set(client, own.add(char));
-    return true;
   }
 
   private mayBeMissing(char: string, { links }: Excused): boolean {
@@ -221,6 +220,8 @@ export class Oracle {
    * links and whole texts. And two people may each put back their own text at the same place.
    */
   private scrambled(view: View): string[] {
+    // Between letters that other lines have as well, a place cannot be found again.
+    if (!this.tally.isEmpty) return [];
     const wasRewritten = (char: string) =>
       REWRITING.some((name) => this.history.wasCopiedBy(char, name));
     return this.order.scrambled(view).flatMap(([first, second]) => {
@@ -236,9 +237,9 @@ export class Oracle {
     });
   }
 
-  judge({ editor }: Client, excused: Excused): Verdict {
-    const view = readView(editor.state.doc);
-    const lost = new Map<string, string>();
+  judge(client: Client, excused: Excused): Verdict {
+    const view = readView(client.editor.state.doc);
+    const lost = new Map(this.tally.lost(client).map((char) => [char, "one of equal lines"]));
     const duplicated = new Map<string, string>();
     for (const char of this.author.keys()) {
       const count = view.get(char)?.length ?? 0;

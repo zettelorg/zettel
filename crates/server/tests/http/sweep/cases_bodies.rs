@@ -6,17 +6,6 @@ use serde_json::json;
 use super::world::{Caller, World};
 use super::{Case, after_the_start, no_body, no_query};
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/body",
-    "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body",
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown",
-    "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown",
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/recovery",
-    "POST /api/workspaces/{workspace_id}/pages/{page_id}/body/recover",
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/backlinks",
-];
-
 pub(super) fn on_page(world: &World, page: zettel_api::PageId) -> Vec<(&'static str, String)> {
     vec![
         ("workspace_id", world.a.id.0.to_string()),

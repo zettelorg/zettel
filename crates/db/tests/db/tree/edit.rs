@@ -11,7 +11,7 @@ use zettel_api::{
 };
 
 use super::support::{Stage, announced, below, same_list};
-use crate::support::refused_as;
+use crate::support::{copy_pages, refused_as};
 
 fn title(text: &str) -> Result<PageEdit> {
     let title = PageTitle::try_from(text.to_owned())?;
@@ -177,7 +177,7 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     };
     db.restore_page(owner, child, &elsewhere).await?;
     unchanged("to another place").await?;
-    let copy = db.duplicate_page(owner, root, SubpageCopy::All).await?.page;
+    let copy = copy_pages(db, owner, root, SubpageCopy::All).await?.page;
     unchanged("a copy").await?;
     assert_eq!(copy.node.updated_at, copy.created_at);
     let since_yesterday = OffsetDateTime::from(copy.created_at) - old[&root.0];

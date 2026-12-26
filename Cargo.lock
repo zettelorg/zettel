@@ -5030,6 +5030,7 @@ dependencies = [
  "thiserror",
  "time",
  "ts-rs",
+ "unicode-normalization",
  "utoipa",
  "uuid",
 ]
@@ -5100,6 +5101,7 @@ dependencies = [
  "zettel-collab",
  "zettel-doc",
  "zettel-test-support",
+ "zettel-text",
 ]
 
 [[package]]
@@ -5240,6 +5242,7 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
+ "bytes",
  "futures-util",
  "getrandom 0.4.4",
  "hyper",
@@ -5251,6 +5254,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "sha2 0.11.3",
  "thiserror",
  "tokio",
  "tokio-tungstenite",

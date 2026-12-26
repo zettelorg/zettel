@@ -18,7 +18,7 @@ use zettel_collab::{
 };
 use zettel_db::body::{
     Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
-    ReadBody, Restart, SaveError,
+    ReadBody, Recovery, Restart, SaveError,
 };
 use zettel_db::{DbError, Scope};
 use zettel_doc::engine::ClientId;
@@ -526,7 +526,7 @@ impl BodyStore for FakeStore {
         &'a self,
         _scope: &'a Scope,
         _page: PageId,
-        _damaged: Generation,
+        _recovery: Recovery,
         _new: NewBody,
     ) -> Stored<'a, Option<Position>> {
         Box::pin(async { Err(DbError::Internal(anyhow!("nobody recovers a page here"))) })

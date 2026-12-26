@@ -4,10 +4,13 @@
 //! | ------------------------------------------ | ------------------------------------- |
 //! | the blocks of a document                   | [`read()`]                            |
 //! | nodes to insert                            | [`write()`]                           |
-//! | the first snapshot of a new page           | [`seed()`]                            |
+//! | the first snapshot of a new document       | [`seed()`], [`seed_again()`]          |
 //! | the changes that make a page as wanted     | [`replace()`]                         |
 //! | the text of a page, for search             | [`SearchText`]                        |
 //! | the pages, files and people a page names   | [`links()`]                           |
+//! | the content of a copy of a page            | [`copy_of()`]                         |
+//! | how much a change is about, for a person   | [`Extent`]                            |
+//! | how much memory blocks take                | [`held()`]                            |
 //!
 //! ```
 //! use zettel_api::{Block, BlockContent, Inline};
@@ -45,7 +48,9 @@
 mod align;
 mod change_line;
 mod change_table;
+mod copy;
 mod difference;
+mod extent;
 mod line;
 mod lines;
 mod links;
@@ -55,6 +60,7 @@ mod read;
 mod replace;
 mod seed;
 mod sequence;
+mod size;
 mod text;
 mod text_parts;
 mod write;
@@ -66,9 +72,12 @@ pub(crate) use numbers::{ListNumber, ListNumbers, ListPlace};
 pub(crate) use outline::canonical;
 pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 
+pub use copy::{Copies, copy_of};
+pub use extent::Extent;
 pub use links::{Links, links};
 pub use read::read;
 pub use replace::replace;
-pub use seed::{SeedError, seed};
+pub use seed::{SeedError, seed, seed_again};
+pub use size::held;
 pub use text::SearchText;
 pub use write::{WriteError, write};

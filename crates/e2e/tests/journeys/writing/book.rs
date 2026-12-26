@@ -19,6 +19,8 @@ struct Written {
     /// The page it went to the trash with.
     trashed_with: Option<Key>,
     tags: BTreeSet<Key>,
+    /// The lines on it.
+    text: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -43,14 +45,21 @@ pub(super) struct Book {
     pages: BTreeMap<Key, Written>,
     tags: BTreeMap<Key, WrittenTag>,
     groups: Vec<String>,
+    /// The page of each, and its name.
+    files: Vec<(Key, String)>,
 }
 
 /// One change. Each is possible with the book that it was made for.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Change {
-    Write { below: Option<Key> },
+    Write {
+        below: Option<Key>,
+    },
     Rename(Key),
-    Move { page: Key, below: Option<Key> },
+    Move {
+        page: Key,
+        below: Option<Key>,
+    },
     Restrict(Key),
     Inherit(Key),
     Trash(Key),
@@ -59,6 +68,10 @@ pub(super) enum Change {
     Duplicate(Key),
     MakeGroup,
     Tag(TagChange),
+    /// A file, on this page.
+    Upload(Key),
+    /// One more line at its end.
+    Text(Key),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -70,9 +83,20 @@ pub(super) enum TagChange {
     TakeOff { page: Key, tag: Key },
 }
 
+/// What is written on a page for a title: see [`PICTURE`].
+pub(super) fn line_of(title: &str) -> String {
+    format!("{title} is a line")
+}
+
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 29;
+    pub(super) const KINDS: u32 = 33;
+    /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first, and the
+    /// text of a page is stored by its room, which does so again until it knows how that went.
+    pub(super) const OF_ONE_COMMIT: u32 = 29;
+
+    /// After those below this, nothing more is stored. From the text of a page something is made some time later.
+    pub(super) const OVER_WITH_THE_ANSWER: u32 = 31;
 
     pub(super) fn of(name: &str) -> Self {
         Self {
@@ -101,10 +125,10 @@ impl Book {
         format!("{}-{}", self.name, self.next)
     }
 
-    /// Some change that is possible now.
-    pub(super) fn change(&self, dice: &mut impl Rng) -> Change {
+    /// Some change that is possible now, of a kind below `kinds`.
+    pub(super) fn change(&self, kinds: u32, dice: &mut impl Rng) -> Change {
         loop {
-            let kind = dice.next_u32() % Self::KINDS;
+            let kind = dice.next_u32() % kinds;
             if let Some(change) = self.think_of(kind, dice) {
                 return change;
             }
@@ -113,7 +137,7 @@ impl Book {
 
     /// A change of this kind, if there is something to do it with.
     pub(super) fn think_of(&self, kind: u32, dice: &mut impl Rng) -> Option<Change> {
-        if kind >= 20 {
+        if (20..Self::OF_ONE_COMMIT).contains(&kind) {
             return self.think_of_tags(kind, dice).map(Change::Tag);
         }
         let mut one_of = |fits: &dyn Fn(Key, &Written) -> bool| {
@@ -151,7 +175,9 @@ impl Book {
             })?),
             17 => Change::Delete(one_of(&is_trashed)?),
             18 => Change::Duplicate(one_of(&is_live)?),
-            _ => Change::MakeGroup,
+            19 => Change::MakeGroup,
+            29 | 30 => Change::Upload(one_of(&is_live)?),
+            _ => Change::Text(one_of(&is_live)?),
         })
     }
 
@@ -227,6 +253,7 @@ impl Book {
                     is_restricted: false,
                     trashed_with: None,
                     tags: BTreeSet::new(),
+                    text: Vec::new(),
                 };
                 next.pages.insert(self.next, page);
             }
@@ -249,10 +276,13 @@ impl Book {
             Change::Delete(page) => {
                 let gone = self.below(page);
                 next.pages.retain(|key, _| !gone.contains(key));
+                next.files.retain(|(page, _)| !gone.contains(page));
             }
             Change::Duplicate(page) => next.copy(page, self.pages[&page].above, " (copy)"),
             Change::MakeGroup => next.groups.push(title),
             Change::Tag(change) => next.change_tags(change, title, made),
+            Change::Upload(page) => next.files.push((page, title)),
+            Change::Text(page) => next.page(page).text.push(title),
         }
         next
     }
@@ -291,7 +321,8 @@ impl Book {
         self.pages.get_mut(&page).unwrap()
     }
 
-    /// Without what is in the trash, or below another page with an access list of its own, and without tags.
+    /// With its text. Without what is in the trash, or below another page with an access list of its own, and
+    /// without tags and the files that the text does not show.
     fn copy(&mut self, page: Key, above: Option<Key>, suffix: &str) {
         let copy = Written {
             id: None,
@@ -344,7 +375,16 @@ impl Book {
             names.map(|name| format!("tag {name} on {}", page.title))
         });
         let tags = tags.chain(on_pages);
-        let mut lines: Vec<String> = pages.chain(groups).chain(tags).collect();
+        let files = self.files.iter().map(|(page, name)| {
+            let page = &self.pages[page].title;
+            format!("file {name} on {page}, whole")
+        });
+        let text = self.pages.values().flat_map(|page| {
+            let lines = page.text.iter();
+            lines.map(|line| format!("text {line} on {}", page.title))
+        });
+        let lines = pages.chain(groups).chain(tags).chain(files).chain(text);
+        let mut lines: Vec<String> = lines.collect();
         lines.sort();
         lines
     }
@@ -360,6 +400,23 @@ pub(super) const PICTURE: &str = "
       JOIN access_lists l ON l.id = p.access_list_id
       LEFT JOIN pages above ON above.id = p.parent_id
       LEFT JOIN pages root ON root.id = p.trash_root_id
+     WHERE p.space_id = $1::uuid
+    UNION ALL
+    SELECT 'file ' || f.name || ' on ' || p.title || CASE
+           WHEN b.size_bytes = (SELECT sum(octet_length(c.data)) FROM blob_chunks c WHERE c.blob_id = b.id)
+           THEN ', whole' ELSE ', in part' END
+      FROM files f JOIN pages p ON p.id = f.page_id JOIN blobs b ON b.id = f.blob_id
+     WHERE p.space_id = $1::uuid
+    UNION ALL
+    -- A document has the words as they are, between other bytes.
+    SELECT 'text ' || line[1] || ' on ' || p.title
+      FROM pages p JOIN page_doc d ON d.page_id = p.id
+      CROSS JOIN LATERAL (
+           SELECT encode(d.snapshot, 'escape') AS bytes
+           UNION ALL
+           SELECT encode(u.data, 'escape') FROM page_doc_update u
+            WHERE u.page_id = d.page_id AND u.generation = d.generation AND u.seq > d.snapshot_seq) kept
+      CROSS JOIN LATERAL regexp_matches(kept.bytes, '(' || $2 || '-[0-9]+) is a line', 'g') line
      WHERE p.space_id = $1::uuid
     UNION ALL
     SELECT 'group ' || name FROM groups WHERE starts_with(name, $2 || '-')

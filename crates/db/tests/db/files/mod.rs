@@ -1,5 +1,12 @@
 //! The files of pages, and their bytes.
 
+mod clean_up;
+mod copy;
+mod quota;
+mod store;
+mod support;
+mod upload;
+
 use anyhow::Result;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};

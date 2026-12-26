@@ -1,11 +1,12 @@
 import * as Y from "yjs";
 
 import type { CreateId } from "../schema/ids";
-import { blockId, blocksOf, insertBelow, originalId } from "./blocks";
+import { blockId, blocksOf, insertBelow, originalId, rescuedBy } from "./blocks";
 import { holdsInlineContent, insertInline, placeIn, splitAt, units } from "./inlineContent";
 import { setAttributes } from "./inlinePieces";
 import type { LostPiece, LostRun, LostText } from "./lostContent";
 import { type Insertion, placesBesideServer } from "./serverPart";
+import { firstNot } from "./spans";
 
 /** Text that waits for its place, as plain data: it can be stored, and put into another document. */
 export interface HeldText extends LostText {
@@ -28,13 +29,32 @@ export function fromHeldText({ after, ...text }: HeldText, fragment: Y.XmlFragme
   return { ...text, container: null, above };
 }
 
-function findCopy(fragment: Y.XmlFragment, id: string | null): Y.XmlElement | undefined {
-  if (id === null) return undefined;
-  const candidates = blocksOf(fragment).filter(holdsInlineContent);
-  return (
-    candidates.find((block) => blockId(block) === id) ??
-    candidates.find((block) => blockId(block) === originalId(id))
-  );
+/** The blocks on a page by what they can be asked for. It is read once, however much there is to place. */
+class Homes {
+  /** The blocks made for lost text. */
+  readonly rescued: Y.XmlElement[] = [];
+  private readonly byId = new Map<string, Y.XmlElement>();
+  private readonly byName = new Map<string, Y.XmlElement>();
+
+  constructor(body: Y.XmlFragment) {
+    for (const block of blocksOf(body)) this.add(block);
+  }
+
+  add(block: Y.XmlElement): void {
+    const id = blockId(block);
+    if (id === null || !holdsInlineContent(block)) return;
+    const name = originalId(id);
+    if (!this.byId.has(id)) this.byId.set(id, block);
+    if (!this.byName.has(name)) this.byName.set(name, block);
+    if (rescuedBy(id)) this.rescued.push(block);
+  }
+
+  /** The block, or one that is a copy of the same. */
+  find(id: string | null): Y.XmlElement | undefined {
+    if (id === null) return undefined;
+    const name = originalId(id);
+    return this.byId.get(id) ?? this.byId.get(name) ?? this.byName.get(name);
+  }
 }
 
 /** The first character of a run names the block that is made for it, whoever makes it. */
@@ -43,18 +63,9 @@ export function rescueId({ client, pieces }: LostText): string | null {
   return client === null || !first ? null : `r${client}-${first.clock}`;
 }
 
-function insertBlock(
-  body: Y.XmlFragment,
-  run: LostRun,
-  block: Y.XmlElement,
-  createId: CreateId,
-): void {
+function insertBlock(body: Y.XmlFragment, run: LostRun, block: Y.XmlElement, id: string): void {
   insertBelow(body, run.above(), block);
-  setAttributes(block, {
-    id: rescueId(run) ?? createId(),
-    kind: "paragraph",
-    indent: run.indent,
-  });
+  setAttributes(block, { id, kind: "paragraph", indent: run.indent });
 }
 
 interface Place {
@@ -62,12 +73,10 @@ interface Place {
   insertions: Insertion[];
 }
 
-/** Where the text goes: beside what the server put back, or into its block or the live copy of it. */
-function placesFor(body: Y.XmlFragment, run: LostRun): Place[] {
-  const beside = placesBesideServer(blocksOf(body), run);
-  if (beside.length > 0) return beside;
+/** Where the text goes: into its block or the live copy of it. */
+function placesIn(homes: Homes, run: LostRun): Place[] {
   const isAlive = run.container?._item?.deleted === false;
-  const home = isAlive ? run.container : findCopy(body, run.blockId);
+  const home = isAlive ? run.container : homes.find(run.blockId);
   if (!home) return [];
   return [{ home, insertions: [{ at: placeIn(home, run.context).at, pieces: run.pieces }] }];
 }
@@ -108,10 +117,12 @@ export interface PutBack {
   /** The same, and the page links. */
   copies: Copy[];
   /**
-   * What was written around them: their marks, and the block if there was none. It goes with what was
+   * What was written around them: their marks, and the block and its text if there was none. It goes with what was
    * typed first, and says nothing itself.
    */
   around: Copy[];
+  /** The name of the block that was made for it. */
+  block: string | null;
 }
 
 /** Does something, and returns the clocks that the document's own client used for it. */
@@ -122,16 +133,16 @@ function recordClocks({ doc }: Y.XmlFragment, act: () => void): ClockRange {
   return [before, clock() - before];
 }
 
-/** Where the text itself is in what was written, and where its marks are. */
+/** Where the text itself is in what was written, and where its marks are and what holds it. */
 function partsOf({ doc }: Y.XmlFragment, [start, length]: ClockRange) {
-  const parts: { text: ClockRange[]; marks: ClockRange[] } = { text: [], marks: [] };
+  const parts: { text: ClockRange[]; around: ClockRange[] } = { text: [], around: [] };
   const structs = doc?.store.clients.get(doc.clientID) ?? [];
-  for (const struct of structs.slice(structs.findLastIndex(({ id }) => id.clock <= start))) {
+  for (const struct of structs.slice(firstNot(structs, ({ id }) => id.clock <= start) - 1)) {
     const from = Math.max(struct.id.clock, start);
     const end = Math.min(struct.id.clock + struct.length, start + length);
     const content = struct instanceof Y.Item && from < end ? struct.content : null;
     if (content instanceof Y.ContentString) parts.text.push([from, end - from]);
-    if (content instanceof Y.ContentFormat) parts.marks.push([from, end - from]);
+    else if (content) parts.around.push([from, end - from]);
   }
   return parts;
 }
@@ -144,17 +155,17 @@ function insertPiece(
 ): Pick<PutBack, "copies" | "around"> {
   const written = recordClocks(home, () => insertInline(home, at, [piece]));
   if (piece.type === "node") return { copies: [{ original: [clock, 1], written }], around: [] };
-  const { text, marks } = partsOf(home, written);
+  const { text, around } = partsOf(home, written);
   let from = clock;
   const copies = text.map((part) => {
     const original = [from, part[1]] as const;
     from += part[1];
     return { original, written: part };
   });
-  return { copies, around: marks.map((part) => ({ original: [clock, 1], written: part })) };
+  return { copies, around: around.map((part) => ({ original: [clock, 1], written: part })) };
 }
 
-type Planned = Insertion & { block: Copy[] };
+type Planned = Insertion & Pick<PutBack, "block"> & { made: Copy[] };
 
 /**
  * Inserts in the order the text reads, each part at once: the server looks for it like that in what
@@ -165,15 +176,16 @@ function insertAll(home: Y.XmlElement, planned: readonly Planned[]): PutBack[] {
   const before = size();
   return planned
     .toSorted((a, b) => a.at - b.at)
-    .map(({ at, pieces, block }) => {
+    .map(({ at, pieces, block, made }) => {
       const hasNodes = pieces.some(({ piece }) => piece.type === "node");
       // Before anything is recorded: what others typed there does not belong to this text.
       if (hasNodes && home.nodeName !== "codeBlock") splitAt(home, at + size() - before);
       const done = pieces.map((piece) => insertPiece(home, at + size() - before, piece));
       return {
+        block,
         clocks: clocksOf(pieces),
         copies: done.flatMap(({ copies }) => copies),
-        around: [...block, ...done.flatMap(({ around }) => around)],
+        around: [...made, ...done.flatMap(({ around }) => around)],
       };
     });
 }
@@ -184,21 +196,28 @@ export function placeRuns(
   runs: readonly LostRun[],
   createId: CreateId,
 ): PutBack[] {
+  const homes = new Homes(body);
   const planned = new Map<Y.XmlElement, Planned[]>();
-  const plan = ({ home, insertions }: Place, block: Copy[]) => {
-    const all = insertions.map((insertion) => ({ ...insertion, block }));
-    planned.set(home, [...(planned.get(home) ?? []), ...all]);
+  const plan = ({ home, insertions }: Place, from: Omit<Planned, keyof Insertion>) => {
+    const all = insertions.map((insertion) => ({ ...insertion, ...from }));
+    const known = planned.get(home);
+    if (known) known.push(...all);
+    else planned.set(home, all);
   };
   for (const run of runs) {
-    const places = placesFor(body, run);
-    for (const place of places) plan(place, []);
+    const { pieces } = run;
+    const beside = placesBesideServer(homes.rescued, run);
+    const places = beside.length > 0 ? beside : placesIn(homes, run);
+    for (const place of places) plan(place, { block: null, made: [] });
     if (places.length > 0) continue;
     const home = new Y.XmlElement("textBlock");
-    const written = recordClocks(body, () => insertBlock(body, run, home, createId));
+    const block = rescueId(run) ?? createId();
+    const written = recordClocks(body, () => insertBlock(body, run, home, block));
+    homes.add(home);
     // An undo reverts that last.
-    const first = Math.min(...run.pieces.map(({ clock }) => clock));
-    const block = { original: [first, 1], written } as const;
-    plan({ home, insertions: [{ at: 0, pieces: run.pieces }] }, [block]);
+    const first = Math.min(...pieces.map(({ clock }) => clock));
+    const made = [{ original: [first, 1], written } as const];
+    plan({ home, insertions: [{ at: 0, pieces }] }, { block, made });
   }
   return Array.from(planned).flatMap(([home, insertions]) => insertAll(home, insertions));
 }

@@ -12,7 +12,7 @@ use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, content};
 
 /// Makes a page in a space or below another page.
 ///
@@ -123,12 +123,14 @@ pub(crate) async fn move_page(
     Ok(Json(state.db().move_page(&scope, page_id, &to).await?))
 }
 
-/// Copies a page next to the original, with or without the pages below it.
+/// Copies a page with its text and files next to the original, with or without the pages below it.
 ///
 /// It takes `edit` on the page or the space the original is in. Nobody's access is copied: the
 /// copy inherits from its parent, and the copy of a restricted page belongs to the caller alone.
-/// `forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.
-/// `page_trashed`: the page is in the trash.
+/// Links between the pages that are copied lead to the copies. Comments and older versions stay behind.
+/// `forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages or 64 MiB
+/// of text. `page_trashed`: the page is in the trash. `page_damaged`: the text of one of the pages has to be
+/// recovered first.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate",
@@ -157,6 +159,6 @@ pub(crate) async fn duplicate_page(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(DuplicatePage { subpages }): Body<DuplicatePage>,
 ) -> Result<(StatusCode, Json<DuplicatedPage>), AppError> {
-    let copied = state.db().duplicate_page(&scope, page_id, subpages).await?;
+    let copied = content::duplicate(&state, &scope, page_id, subpages).await?;
     Ok((StatusCode::CREATED, Json(copied)))
 }

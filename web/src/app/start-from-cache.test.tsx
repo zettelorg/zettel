@@ -5,12 +5,13 @@ import { expect, it } from "vitest";
 
 import { keys } from "@/api/keys";
 import type { RecentPage } from "@/api/types";
+import { writeStored } from "@/lib/storage";
 import { mockApi } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
 import { aNode, aPart, aSpace } from "@/test/pages";
-import { signedIn } from "@/test/people";
+import { aPerson, signedIn } from "@/test/people";
 import { freshQueryClient } from "@/test/render-app";
-import { mockSockets } from "@/test/socket-mock";
+import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
 import { App } from "../App";
 import { createAppRouter } from "./router";
@@ -28,6 +29,8 @@ const visit = (page: typeof kept): RecentPage => ({
 
 /** The app on a browser whose disk had a copy, which was read back before anything was drawn. */
 function startFromCopy() {
+  // The disk is this person's, or nothing would have been read back from it.
+  writeStored("person", aPerson().user_id);
   const client = freshQueryClient();
   client.setQueryData(keys.session, signedIn());
   client.setQueryData(keys.tree(family), { pages: [kept, gone], complete: true });
@@ -59,7 +62,7 @@ it("shows the saved tree and finds its pages before the server has said anything
   expect(api.calls(`GET ${W}/tree`)).toHaveLength(0);
 
   // The key works from the moment that this row is there: they come in one piece of code.
-  await screen.findByRole("button", { name: /^Search/ });
+  await screen.findByRole("button", { name: /^Search ?Ctrl K$/ });
   await user.keyboard("{Control>}k{/Control}");
   const recent = await screen.findByRole("group", { name: "Recent" });
   expect(within(recent).getAllByRole("option")).toHaveLength(2);
@@ -69,8 +72,9 @@ it("drops a saved page that is gone once the server's tree is there, from every 
   const { client, sockets, send, user } = startFromCopy();
   await screen.findByRole("treeitem", { name: "Taken away" });
   await waitFor(() => expect(sockets).toHaveLength(1));
-  sockets[0]?.accept();
-  sockets[0]?.deliver({ type: "ready" });
+  const [socket] = workspaceSockets(sockets);
+  socket?.accept();
+  socket?.deliver({ type: "ready" });
   // The saved tree stays until the whole new one is read.
   expect(screen.getByRole("treeitem", { name: "Taken away" })).toBeInTheDocument();
   send(aPart([kept]));
@@ -83,7 +87,7 @@ it("drops a saved page that is gone once the server's tree is there, from every 
     expect(client.getQueryData<RecentPage[]>(keys.recent(family))).toEqual([visit(kept)]),
   );
   // The key works from the moment that this row is there: they come in one piece of code.
-  await screen.findByRole("button", { name: /^Search/ });
+  await screen.findByRole("button", { name: /^Search ?Ctrl K$/ });
   await user.keyboard("{Control>}k{/Control}");
   const recent = await screen.findByRole("group", { name: "Recent" });
   expect(within(recent).getByRole("option")).toHaveTextContent("Budget");

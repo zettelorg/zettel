@@ -1,14 +1,16 @@
 //! Who may open what, worked out a second time: from the rows alone, going from page to page up to the
 //! space. It never looks at the list that a page has stored, which is what the server goes by.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result};
 use serde::Deserialize;
 use uuid::Uuid;
+use zettel_api::AuditAction;
 use zettel_test_support::TestDb;
 
 use super::people::Caller;
+use super::texts;
 
 pub(super) const VIEW: i16 = 10;
 pub(super) const EDIT: i16 = 30;
@@ -49,7 +51,8 @@ const STATE: &str = "SELECT json_build_object(
       ORDER BY id), '[]') FROM api_tokens),
   'sessions', (SELECT coalesce(json_agg(json_build_array(id, user_id) ORDER BY id), '[]') FROM sessions),
   'log', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
-      'actor', actor_id, 'subject', subject_id, 'detail', detail) ORDER BY id), '[]') FROM audit_log),
+      'actor', actor_id, 'action', action, 'subject', subject_id, 'detail', detail) ORDER BY id), '[]')
+    FROM audit_log),
   'programs_did', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'user', user_id, 'token', token_id, 'subject', subject_id) ORDER BY id), '[]') FROM token_activity),
   'server_log', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM instance_audit_log),
@@ -111,7 +114,7 @@ pub(super) struct File {
 pub(super) struct Tag {
     pub(super) workspace: Uuid,
     pub(super) id: Uuid,
-    name: String,
+    pub(super) name: String,
     /// Those that have it.
     pub(super) pages: Vec<Uuid>,
 }
@@ -154,6 +157,7 @@ struct LogLine {
     workspace: Uuid,
     id: Uuid,
     actor: Option<Uuid>,
+    action: AuditAction,
     subject: Option<Uuid>,
     detail: Option<String>,
 }
@@ -191,10 +195,13 @@ pub(super) struct Truth {
     /// Everybody who was ever in a workspace. What they made still names them.
     #[serde(skip)]
     ever: BTreeSet<(Uuid, Uuid)>,
+    /// What stands on each page, or has stood there.
+    #[serde(skip)]
+    texts: BTreeMap<Uuid, Known>,
 }
 
 /// Everything that an answer to somebody may name.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Known {
     pub(super) ids: BTreeSet<Uuid>,
     /// Titles of pages and names of spaces.
@@ -216,6 +223,7 @@ impl Truth {
         let mut truth: Self = serde_json::from_str(&row)?;
         let members = truth.members.iter();
         truth.ever = members.map(|it| (it.workspace, it.user)).collect();
+        truth.texts = texts::read(db).await?;
         Ok(truth)
     }
 
@@ -428,6 +436,8 @@ impl Truth {
                 known.ids.insert(page.id);
                 known.marks.extend(marks(&page.title));
                 known.marks.extend(marks(&page.other_names.concat()));
+                // The ids in it as well: whoever wrote a link to another page has told its readers of it.
+                known = known.and(self.texts.get(&page.id).cloned().unwrap_or_default());
                 for file in self.files.iter().filter(|file| file.page == page.id) {
                     known.ids.insert(file.id);
                     known.marks.extend(marks(&file.name));
@@ -494,13 +504,15 @@ impl Truth {
         for line in self.log.iter().filter(|it| it.workspace == workspace) {
             known.ids.insert(line.id);
             let detail = line.detail.as_deref().unwrap_or_default();
-            if line.actor == Some(caller.user) {
+            // They knew of every tag.
+            let was_known = line.action == AuditAction::TagDeleted;
+            if line.actor == Some(caller.user) || was_known {
                 known.marks.extend(marks(detail));
             }
             // Neither a page nor a space, so somebody who was there, or a thing without a title.
             let is_plain = marks(detail).is_empty()
                 && (line.subject).is_some_and(|id| !self.hides(workspace, caller, id));
-            if is_plain || line.actor == Some(caller.user) {
+            if is_plain || line.actor == Some(caller.user) || was_known {
                 known.ids.extend(line.subject);
             }
         }
@@ -521,7 +533,9 @@ impl Truth {
 /// on.
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for word in ["SECRET-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-"] {
+    for word in [
+        "SECRET-", "TEXT-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
+    ] {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);
             found.insert(text[at..end].to_owned());

@@ -3,8 +3,8 @@
 //! One rule for all of it: what the server has called saved is there, whatever happened, and everything else
 //! is still in the browser that it was typed in. In the end every line is on the page once.
 
-mod measure;
-mod typist;
+pub(crate) mod measure;
+pub(crate) mod typist;
 
 use std::time::{Duration, Instant};
 

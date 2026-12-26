@@ -1,0 +1,184 @@
+import * as Y from "yjs";
+
+import type { ClockRange } from "../collab/rescue";
+
+/** How long own changes are collected after one has gone, to go as one update. */
+export const COLLECT_MS = 40;
+/** How many ranges a frame may name as put back. */
+export const MAX_RESCUE_RANGES = 1024;
+/**
+ * A merged update is kept under this size. The server takes eight times as much in one update, and a
+ * person who typed for an hour without a connection must not come back with one that is refused.
+ */
+const PART_BYTES = 1 << 20;
+
+/** A change of this page view, as the document reported it, and what it put back. */
+interface Change {
+  update: Uint8Array;
+  rescue: readonly ClockRange[];
+}
+
+interface Entry extends Change {
+  /** On the socket that is open, or `null` when it has not gone out on it. */
+  number: number | null;
+  /** When the oldest change in it was made. */
+  since: number;
+}
+
+export interface Outgoing extends Change {
+  number: number;
+}
+
+/** The changes that follow each other and fit into one update. */
+function parts(changes: readonly Change[]): Change[][] {
+  const groups: Change[][] = [];
+  let bytes = 0;
+  let ranges = 0;
+  for (const change of changes) {
+    const group = groups.at(-1);
+    bytes += change.update.length;
+    ranges += change.rescue.length;
+    if (group === undefined || bytes > PART_BYTES || ranges > MAX_RESCUE_RANGES) {
+      groups.push([change]);
+      bytes = change.update.length;
+      ranges = change.rescue.length;
+    } else {
+      group.push(change);
+    }
+  }
+  return groups;
+}
+
+/**
+ * This page view's own changes that the server has not stored yet, in the order they were made, as
+ * the bytes the editor made. Nothing of anybody else is ever in it, and nothing is made from the state
+ * of the document: the server takes every deletion an update names as one its author has seen.
+ *
+ * It has no clock and no socket. Whoever uses it says what time it is, and sends what `take` returns.
+ */
+export class Unsettled {
+  /** Changes of the last moments, not merged yet. */
+  private recent: Change[] = [];
+  private recentSince: number | null = null;
+  /** Named by the guard, and brought by the change that comes next. */
+  private rescued: ClockRange[] = [];
+  private entries: Entry[] = [];
+  /** How many updates went out on the open socket. */
+  private sent = 0;
+  /** The number of the first update that the open socket did not take. */
+  private refusedFrom: number | null = null;
+  private lastSealed = Number.NEGATIVE_INFINITY;
+
+  get isEmpty(): boolean {
+    return this.recent.length === 0 && this.entries.length === 0;
+  }
+
+  /** How many updates wait to be stored, a moment's changes counting as one. */
+  get pending(): number {
+    return this.entries.length + (this.recent.length > 0 ? 1 : 0);
+  }
+
+  /** Whether the open socket takes no update any more. */
+  get isFrozen(): boolean {
+    return this.refusedFrom !== null;
+  }
+
+  /** When the oldest change that is not stored was made. */
+  get since(): number | null {
+    return this.entries[0]?.since ?? this.recentSince;
+  }
+
+  /** When the collected changes are to go: at once after a pause, else 40 ms after the last ones. */
+  get dueAt(): number | null {
+    if (this.recentSince === null) return null;
+    return Math.max(this.recentSince, this.lastSealed + COLLECT_MS);
+  }
+
+  /** The guard has put back text of this page view. The change that follows brings it. */
+  putBack(clocks: readonly ClockRange[]): void {
+    this.rescued.push(...clocks.filter(([, length]) => length > 0));
+  }
+
+  /** A change this page view made itself, repairs of the guard included. */
+  edit(update: Uint8Array, now: number): void {
+    // More ranges than a frame holds: the server then puts the rest back itself, a second time.
+    this.recent.push({ update, rescue: this.rescued.slice(0, MAX_RESCUE_RANGES) });
+    this.rescued = [];
+    this.recentSince ??= now;
+  }
+
+  /** Makes updates of what was collected. They wait for `take`. */
+  seal(now: number): void {
+    const since = this.recentSince;
+    if (since === null) return;
+    for (const part of parts(this.recent)) {
+      this.entries.push({
+        update: Y.mergeUpdates(part.map(({ update }) => update)),
+        rescue: part.flatMap(({ rescue }) => rescue),
+        number: null,
+        since,
+      });
+    }
+    this.recent = [];
+    this.recentSince = null;
+    this.lastSealed = now;
+  }
+
+  /** What has to go out on the open socket now, in this order, with the number each gets there. */
+  take(): Outgoing[] {
+    if (this.isFrozen) return [];
+    const out: Outgoing[] = [];
+    for (const entry of this.entries) {
+      if (entry.number !== null) continue;
+      this.sent += 1;
+      entry.number = this.sent;
+      out.push({ update: entry.update, rescue: entry.rescue, number: entry.number });
+    }
+    return out;
+  }
+
+  /**
+   * The first `count` updates of the open socket are stored. It never passes one that was not taken:
+   * what comes after a refusal stays, whatever is said later.
+   */
+  received(count: number): void {
+    const last = this.refusedFrom === null ? count : Math.min(count, this.refusedFrom - 1);
+    const stored = ({ number }: Entry) => number !== null && number <= last;
+    while (this.entries[0] !== undefined && stored(this.entries[0])) this.entries.shift();
+  }
+
+  /** The open socket takes no update from number `first` on. Only a new one starts again. */
+  refused(first: number): void {
+    this.refusedFrom = Math.min(first, this.refusedFrom ?? first);
+  }
+
+  /** A new socket: nothing has gone out on it, and numbers begin at one. */
+  rejoin(): void {
+    this.sent = 0;
+    this.refusedFrom = null;
+    for (const entry of this.entries) entry.number = null;
+  }
+
+  /** Every change that is not stored, oldest first. */
+  updates(): Uint8Array[] {
+    return [...this.entries, ...this.recent].map(({ update }) => update);
+  }
+
+  /** Where the content begins that `client` wrote and the server may not have. */
+  firstClock(client: number): number | null {
+    for (const update of this.updates()) {
+      const clock = Y.parseUpdateMeta(update).from.get(client);
+      if (clock !== undefined) return clock;
+    }
+    return null;
+  }
+
+  /** The document these changes belong to is given up. Call it only after they were offered. */
+  clear(): void {
+    this.recent = [];
+    this.recentSince = null;
+    this.rescued = [];
+    this.entries = [];
+    this.rejoin();
+  }
+}

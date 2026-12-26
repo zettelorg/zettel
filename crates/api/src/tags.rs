@@ -25,7 +25,11 @@ pub struct Tag {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewTag {
     pub name: TagName,
-    pub color: BlockColor,
+    /// Left out, it goes by the name: the same name always gets the same one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub color: Option<BlockColor>,
 }
 
 /// One change to a tag, on every page that has it.

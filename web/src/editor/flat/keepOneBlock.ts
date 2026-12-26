@@ -11,11 +11,19 @@ export function addFirstBlock({ doc, schema, tr }: EditorState): Transaction | n
   return tr.setSelection(TextSelection.create(tr.doc, 1));
 }
 
+/** Not a step of the history: whoever has undone everything can still redo it after a click. */
 function ensureBlock(view: EditorView): boolean {
   const tr = view.editable ? addFirstBlock(view.state) : null;
-  if (tr) view.dispatch(tr);
+  if (tr) view.dispatch(tr.setMeta("addToHistory", false));
   return false;
 }
+
+/**
+ * Enter, and the first key of an input method or an accent, which write where the caret is. A letter
+ * comes as text. All other keys write nothing on a page without a block.
+ */
+const writesAtCaret = ({ key, isComposing }: KeyboardEvent): boolean =>
+  isComposing || ["Enter", "Dead", "Process", "Unidentified"].includes(key);
 
 /** ProseMirror would insert the text where it was typed, which is outside the new block. */
 function typeInFirstBlock(view: EditorView, text: string): boolean {
@@ -37,7 +45,7 @@ export const KeepOneBlock = Extension.create({
       appendTransaction: (transactions, _before, after) =>
         changedHere(transactions) ? addFirstBlock(after) : null,
       props: {
-        handleKeyDown: ensureBlock,
+        handleKeyDown: (view, event) => writesAtCaret(event) && ensureBlock(view),
         handleClick: ensureBlock,
         handleTextInput: (view, _from, _to, text) => typeInFirstBlock(view, text),
         handlePaste: ensureBlock,

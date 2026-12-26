@@ -12,7 +12,7 @@ use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_test_support::TestDb;
 
 use super::people::{Caller, Stage};
-use super::truth::{Known, Truth, VIEW, marks};
+use super::truth::{File, Known, Truth, VIEW, marks};
 use crate::described;
 use crate::support::{Answer, App};
 
@@ -57,9 +57,24 @@ fn has_secret(text: &str) -> bool {
         .any(|word| word.iter().all(is_digit))
 }
 
+/// A version of Markdown is as long as a secret, and is none.
+pub(super) fn without_version(text: &str) -> String {
+    const VERSION: &str = "\"version\":\"";
+    let mut text = text.to_owned();
+    if let Some(at) = text.find(VERSION) {
+        let start = at + VERSION.len();
+        let end = text[start..].find('"').map_or(start, |end| start + end);
+        text.replace_range(start..end, "");
+    }
+    text
+}
+
 /// Fails if an answer names something that is not in `known`.
 pub(super) fn names_only(known: &Known, answer: &Answer) -> Result<()> {
-    let text = std::str::from_utf8(&answer.body)?;
+    names_only_text(known, std::str::from_utf8(&answer.body)?)
+}
+
+pub(super) fn names_only_text(known: &Known, text: &str) -> Result<()> {
     let (marks, ids) = (marks(text), ids_in(text));
     let titles: Vec<_> = marks.difference(&known.marks).collect();
     ensure!(titles.is_empty(), "it has the titles {titles:?}: {text}");
@@ -109,7 +124,10 @@ impl Reading<'_> {
         };
         names_only(&known, &answer)?;
         let text = std::str::from_utf8(&answer.body)?;
-        ensure!(!has_secret(text), "it has a secret: {text}");
+        ensure!(
+            !has_secret(&without_version(text)),
+            "it has a secret: {text}"
+        );
         self.tally.answers += 1;
         self.tally.refusals += usize::from(refused);
         let route = self.tally.shown.entry(operation.path.as_str().to_owned());
@@ -152,8 +170,12 @@ impl Reading<'_> {
         let page = |id: Uuid| ("{page_id}", id);
         Some(if path.contains("{file_id}") {
             let files = truth.files.iter();
+            // Also by the address of another page: whoever can open both has to ask the right one.
+            let others = truth.pages.iter().cycle().skip(1);
+            let named = |at, file: &File| vec![page(at), ("{file_id}", file.id)];
             files
-                .map(|file| vec![page(file.page), ("{file_id}", file.id)])
+                .zip(others)
+                .flat_map(|(file, other)| [named(file.page, file), named(other.id, file)])
                 .collect()
         } else if path.contains("{tag_id}") {
             truth
@@ -196,6 +218,16 @@ impl Reading<'_> {
                 }
                 (Place::Query, "disposition") => {
                     queries.extend(["", "?disposition=inline"].map(str::to_owned));
+                }
+                // Of a tag. Nobody finds one by its name that they do not know of.
+                (Place::Query, "name") => {
+                    let names = self
+                        .truth
+                        .tags
+                        .iter()
+                        .map(|tag| tag.name.replace(' ', "%20"));
+                    queries.push(String::new());
+                    queries.extend(names.map(|name| format!("?name={name}")));
                 }
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
@@ -477,7 +509,10 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/access",
         "/pages/{page_id}/audience",
         "/pages/{page_id}/backlinks",
+        "/pages/{page_id}/body",
         "/pages/{page_id}/files",
+        "/pages/{page_id}/markdown",
+        "/pages/{page_id}/recovery",
         "/search",
         "/spaces",
         "/spaces/{space_id}/audience",

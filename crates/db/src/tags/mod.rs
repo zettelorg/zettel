@@ -8,4 +8,4 @@ mod read;
 mod write;
 
 pub(crate) use read::{lists_with_tag, seen_tags};
-pub use write::ensure_tags;
+pub use write::{MOST_TAGS_ON_A_PAGE, ensure_tags};

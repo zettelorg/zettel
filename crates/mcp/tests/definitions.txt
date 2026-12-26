@@ -418,6 +418,7 @@ Copies files of another page to this one.
 It takes `view` on the other page. The copies stay when the originals go. A file that is not on the
 other page is `not_found`, and nothing is copied then. `forbidden` also for a program that may not
 share, when other people read this page than the other one. `page_trashed`: this page is in the trash.
+`conflict`: it would have more than 2,000 files.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
@@ -646,14 +647,14 @@ Makes a team space, to which the caller has full access.
 Makes a tag that is on no page yet.
 
 Everybody in the workspace but guests can see its name. `conflict`: there is one with this name, whatever
-its case (`field` is `name`).
+its case (`field` is `name`), or the workspace has 5,000 tags, which is the most.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "color": {
-      "description": "The colours of callouts, text and tags.",
+      "description": "Left out, it goes by the name: the same name always gets the same one.\nThe colours of callouts, text and tags.",
       "enum": [
         "grey",
         "blue",
@@ -677,7 +678,6 @@ its case (`field` is `name`).
   },
   "required": [
     "destination",
-    "color",
     "name"
   ],
   "type": "object"
@@ -782,12 +782,14 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
 }
 
 === duplicate_page
-Copies a page next to the original, with or without the pages below it.
+Copies a page with its text and files next to the original, with or without the pages below it.
 
 It takes `edit` on the page or the space the original is in. Nobody's access is copied: the
 copy inherits from its parent, and the copy of a restricted page belongs to the caller alone.
-`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.
-`page_trashed`: the page is in the trash.
+Links between the pages that are copied lead to the copies. Comments and older versions stay behind.
+`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages or 64 MiB
+of text. `page_trashed`: the page is in the trash. `page_damaged`: the text of one of the pages has to be
+recovered first.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1070,12 +1072,17 @@ A page that they cannot see any more, or that is in the trash, is left out.
 }
 
 === list_files
-Lists the files of a page, oldest first.
+Lists up to 500 files of a page, oldest first.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
+    "after": {
+      "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
     "continue": {
       "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
@@ -1309,6 +1316,13 @@ A guest, and a token for one space, get only those that are on a page they can r
       "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
+    },
+    "name": {
+      "description": "Only the tags that have this in their name, whatever its case and accents",
+      "format": "single-line",
+      "maxLength": 500,
+      "minLength": 0,
+      "type": "string"
     }
   },
   "required": [],
@@ -1316,7 +1330,7 @@ A guest, and a token for one space, get only those that are on a page they can r
 }
 
 === list_tags_on_page
-Lists the ids of the tags on a page, by the names of the tags.
+Lists the tags on a page, by name.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1582,7 +1596,7 @@ Reads the content of a page as Markdown.
 
 Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller
 can see. `loses` names what the page has and Markdown cannot say. `page_damaged`: the content cannot be
-read; the last version that can is at `recovery`.
+read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -2496,7 +2510,8 @@ shared. `not_found` also for a person or a group that is not in the workspace.
 === tag_page
 Puts a tag on a page.
 
-A page that has it already stays as it is. `page_trashed`: the page is in the trash.
+A page that has it already stays as it is. `page_trashed`: the page is in the trash. `conflict`: it has
+100 tags, which is the most.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {
@@ -2581,7 +2596,7 @@ colours and comments. People who have the page open see it at once, and what the
 `body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`
 also for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.
 `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
-or the page would get too large.
+or the page would get too large. `page_busy`: nothing was changed, and the same can be sent again.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {
@@ -2710,7 +2725,7 @@ It answers once the change is stored. People who have the page open see it at on
 type meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`
 also for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its
 content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would
-get too large.
+get too large. `page_busy`: nothing was changed, and the same can be sent again.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {

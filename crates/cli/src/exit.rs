@@ -17,7 +17,7 @@ pub(crate) enum Exit {
     NotThere,
     /// It clashes with how things are now.
     Clash,
-    /// Too many requests, and waiting did not help.
+    /// Too many requests, or a page that is busy, and waiting did not help.
     TooFast,
     /// Network, TLS or time.
     NoAnswer,
@@ -73,7 +73,7 @@ impl Exit {
             | ApiErrorCode::ImportRunning
             // Nothing is wrong with the file: the workspace is full.
             | ApiErrorCode::QuotaExceeded => Self::Clash,
-            ApiErrorCode::RateLimited => Self::TooFast,
+            ApiErrorCode::RateLimited | ApiErrorCode::PageBusy => Self::TooFast,
             ApiErrorCode::Internal => Self::Other,
             ApiErrorCode::OutcomeUnknown | ApiErrorCode::Unavailable => Self::NoAnswer,
         }

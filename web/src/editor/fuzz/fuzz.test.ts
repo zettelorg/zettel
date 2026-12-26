@@ -4,9 +4,10 @@ import { clearTimers } from "@/test/rest";
 
 import { describeWorld, shrink } from "./explain";
 import { Shuffle } from "./network";
+import { changedByRoundTrip } from "./roundTrip";
 import { AfterCommit, type Trouble } from "./socket/afterCommit";
 import type { MixName } from "./operations";
-import { generateTrace, type Trace } from "./trace";
+import { generateTrace, plainTrace, type Trace } from "./trace";
 import { type Failure, type MakeNetwork, runTrace } from "./world";
 
 /**
@@ -28,12 +29,14 @@ const troubles: Record<string, Trouble> = {
   allPutBack: { crashes: true, outages: true, reloads: true, forgets: true },
 };
 
+const shuffle: MakeNetwork = (clients) => new Shuffle(clients);
+
 const variants = new Map<string, MakeNetwork>([
   ...Object.entries(troubles).map(([name, trouble]): [string, MakeNetwork] => [
     name,
     (clients, page) => new AfterCommit(clients, page, trouble),
   ]),
-  ["shuffle", (clients) => new Shuffle(clients)],
+  ["shuffle", shuffle],
 ]);
 
 const env = new Map<string, unknown>(Object.entries(import.meta.env));
@@ -146,11 +149,29 @@ describe("people editing at the same time lose nothing", () => {
     if (serious.length > 0) expect.fail(described.join("\n"));
   });
 
+  // In the rest that is all the same: `isLong` runs look for what gets lost.
+  it.each(["undoing", "tables", "bursts"] as const)(
+    "an undo and its redo leave all the text there is, %s",
+    { timeout: 3_600_000 },
+    async (mix) => {
+      const changed: string[] = [];
+      for (let seed = FIRST_SEED; seed < FIRST_SEED + TRACES; seed++) {
+        if (seed % 20 === 0) await freeEditors();
+        const trace = generateTrace(seed, mix, 6);
+        const found = changedByRoundTrip(shuffle, trace);
+        changed.push(...found.map((one) => `${seed}: ${one}`));
+      }
+      if (isLong)
+        lines.push(`## round trips, ${mix}: ${TRACES} from seed ${FIRST_SEED}`, ...changed);
+      expect(changed).toEqual([]);
+    },
+  );
+
   it.each(KNOWN)("%s", (_why, name, mix, seed) => {
     const makeNetwork = variants.get(name);
     if (!makeNetwork) throw new Error(`There is no variant ${name}`);
     const length = mix === "bursts" ? 45 : 40;
-    const failures = runTrace(makeNetwork, generateTrace(seed, mix, length));
+    const failures = runTrace(makeNetwork, plainTrace(seed, mix, length));
     expect(failures.filter((failure) => failure.class !== "duplicated")).toEqual([]);
   });
 

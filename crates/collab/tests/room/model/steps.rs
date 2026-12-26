@@ -51,6 +51,22 @@ pub(crate) enum Attack {
     Changes,
 }
 
+/// What a program does. It remembers what it has read last, and thinks for as long as it likes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Deed {
+    Read,
+    /// Adds a block at the end.
+    Append,
+    /// Puts another word in the place of one that it has read.
+    Correct,
+    /// Replaces all that it has read by a block of its own.
+    Rewrite,
+    /// The same with one block that it has read and leaves out, in another order.
+    Rearrange,
+    /// Replaces whatever is there: it reads the page right before that.
+    Overwrite,
+}
+
 /// `who` is a browser and `at` a place on the page. Both wrap around.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Step {
@@ -159,6 +175,11 @@ pub(crate) enum Step {
         at: usize,
         is_possible: bool,
     },
+    /// A program does something with the text of the page.
+    Program {
+        at: usize,
+        deed: Deed,
+    },
     Wait {
         ms: u64,
     },
@@ -204,6 +225,31 @@ fn at() -> impl Strategy<Value = usize> {
     0..6_usize
 }
 
+fn a_program() -> impl Strategy<Value = Step> {
+    let deed = prop_oneof![
+        4 => Just(Deed::Read),
+        2 => Just(Deed::Append),
+        3 => Just(Deed::Correct),
+        1 => Just(Deed::Rewrite),
+        2 => Just(Deed::Rearrange),
+        1 => Just(Deed::Overwrite),
+    ];
+    (at(), deed).prop_map(|(at, deed)| Step::Program { at, deed })
+}
+
+/// A few programs beside the people, and all the rest that can happen.
+pub(crate) fn a_step_among_programs() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        6 => a_program(),
+        4 => an_edit(),
+        4 => who().prop_map(|who| Step::Sync { who }),
+        2 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Up { who, frames }),
+        2 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Down { who, frames }),
+        4 => Just(Step::Save),
+        3 => a_step(),
+    ]
+}
+
 pub(crate) fn a_step() -> impl Strategy<Value = Step> {
     let commit = prop_oneof![
         4 => Just(Commit::Stored),
@@ -225,6 +271,7 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         2 => (at(), prop::bool::weighted(0.7))
             .prop_map(|(at, is_possible)| Step::Api { at, is_possible }),
         3 => (attack, at()).prop_map(|(attack, at)| Step::Attack { attack, at }),
+        3 => a_program(),
     ];
     let guard = prop_oneof![
         Just(Guard::Works),

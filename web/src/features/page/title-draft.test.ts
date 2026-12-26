@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SAVE_AFTER_MS } from "./title-state";
+import { SAVE_AFTER_MS, untouched } from "./title-state";
 import {
   composing,
   failed,
@@ -38,6 +38,30 @@ describe("what the field shows", () => {
     expect(pasted.shown).toBe("x".repeat(500));
     expect(pasted.state.cut).toBe(3890);
     expect(run([typed("Plan B", 10)], pasted.state).state.cut).toBe(0);
+  });
+});
+
+describe("a letter that is typed or pasted as two characters", () => {
+  const [apart, together] = ["Cafe\u0301", "Caf\u00e9"];
+
+  it("is sent as the one that the server makes of it, and stays in the field as it is", () => {
+    const sent = run([typed(`${apart} `), flush()]);
+    expect(titles(sent.sent)).toEqual([together]);
+    const done = run([server(together), saved(1, together)], sent.state);
+    expect(done).toMatchObject({ sent: [], replaced: [] });
+    const typing = run([typed(apart), tick(SAVE_AFTER_MS), server(together), saved(1, together)]);
+    expect(typing).toMatchObject({ shown: apart, replaced: [] });
+    expect(run([tick(9 * SAVE_AFTER_MS), leave()], typing.state).sent).toEqual([]);
+  });
+
+  it("is no change where the server's title has it already", () => {
+    expect(run([typed(apart), flush()], untouched(together)).sent).toEqual([]);
+  });
+
+  it("is not sent again and again if only the server knows what the two make", () => {
+    const typing = run([typed("Plan B"), tick(SAVE_AFTER_MS), saved(1, "Plan \u00df")]);
+    expect(typing.shown).toBe("Plan \u00df");
+    expect(titles(typing.sent)).toEqual(["Plan B"]);
   });
 });
 

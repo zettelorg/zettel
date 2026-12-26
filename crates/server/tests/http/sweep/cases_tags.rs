@@ -25,7 +25,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/tags",
             path: in_workspace,
-            query: no_query,
+            query: |_| "?name=read".to_owned(),
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

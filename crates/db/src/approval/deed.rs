@@ -8,6 +8,9 @@ use zettel_api::{
     AccessLevel, DisplayName, EmailAddress, GroupName, PageTitle, SharingMode, SpaceName, TagName,
     Timestamp, WorkspaceName, WorkspaceRole,
 };
+use zettel_doc::blocks::Extent;
+
+use crate::body::Beginning;
 
 /// People who can read something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -135,6 +138,16 @@ pub enum Hidden {
     FromTheProgram,
 }
 
+/// The pages that have a tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tagged {
+    /// How many of them the caller can see, in the trash or not.
+    pub seen: u32,
+    /// How many of those are in the trash.
+    pub trashed: u32,
+    pub hidden: Hidden,
+}
+
 /// Somebody that something is shared with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Who {
@@ -196,6 +209,25 @@ pub struct Returned {
 pub enum Deed {
     /// Text goes to a page or the top of a space, or to its name.
     Write {
+        to: Place,
+        readers: Readers,
+    },
+    /// This much of the text of a page is changed or goes.
+    Rewrite {
+        page: Place,
+        extent: Extent,
+        readers: Readers,
+    },
+    /// A page whose text cannot be read any more begins again.
+    Recover {
+        page: Place,
+        with: Beginning,
+        readers: Readers,
+    },
+    /// So many files of a page go to another one as well.
+    CopyFiles {
+        count: u32,
+        from: Place,
         to: Place,
         readers: Readers,
     },
@@ -291,9 +323,7 @@ pub enum Deed {
     /// Off every page that has it.
     DeleteTag {
         tag: Label<TagName>,
-        /// How many of those the caller can see.
-        pages: u32,
-        hidden: Hidden,
+        pages: Tagged,
     },
     TagPage {
         tag: Label<TagName>,

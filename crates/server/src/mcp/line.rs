@@ -8,8 +8,10 @@ use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, TagName, Worksp
 use zettel_db::Scope;
 use zettel_db::approval::{
     Approver, Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned,
-    Shift, Thing, Who,
+    Shift, Tagged, Thing, Who,
 };
+use zettel_db::body::Beginning;
+use zettel_doc::blocks::Extent;
 use zettel_mcp::{Approval, words};
 
 /// Asks for every change whether its line is the one that was approved.
@@ -40,6 +42,38 @@ fn line(deed: &Deed) -> String {
         Deed::Write { to, readers } => {
             words::writes_to(&place(to), (readers.people, readers.guests))
         }
+        Deed::Rewrite {
+            page,
+            extent,
+            readers,
+        } => format!(
+            "{}. Read by {}. Page: {}",
+            rewritten(*extent),
+            count(*readers),
+            place(page)
+        ),
+        Deed::Recover {
+            page,
+            with,
+            readers,
+        } => format!(
+            "{}. Read by {}. Page: {}",
+            recovered(*with),
+            count(*readers),
+            place(page)
+        ),
+        Deed::CopyFiles {
+            count: files,
+            from,
+            to,
+            readers,
+        } => format!(
+            "Copy {files} file{}. Read by {}. Page: {} → {}",
+            if *files == 1 { "" } else { "s" },
+            count(*readers),
+            place(from),
+            place(to)
+        ),
         Deed::Copy {
             from,
             left_out,
@@ -177,9 +211,9 @@ fn line(deed: &Deed) -> String {
             count(*seen_by),
             tag_name(tag)
         ),
-        Deed::DeleteTag { tag, pages, hidden } => format!(
-            "For good: a tag, which goes off {pages} of the pages that you can see{}: {}",
-            and_hidden(*hidden, ""),
+        Deed::DeleteTag { tag, pages } => format!(
+            "For good: a tag, which goes off {}: {}",
+            tagged(*pages),
             tag_name(tag)
         ),
         Deed::TagPage { tag, to, readers } => tag_on_page("Put a tag on a page", tag, to, *readers),
@@ -189,10 +223,69 @@ fn line(deed: &Deed) -> String {
     }
 }
 
+/// `Change the text of a page of 120 blocks: 1 changed, 10 removed, and 312 characters are gone`
+fn rewritten(extent: Extent) -> String {
+    let Extent {
+        blocks,
+        changed,
+        moved,
+        gone,
+        new,
+        letters_gone,
+    } = extent;
+    let page = match blocks {
+        1 => "a page of 1 block".to_owned(),
+        blocks => format!("a page of {blocks} blocks"),
+    };
+    let parts = [
+        (changed, "changed"),
+        (gone, "removed"),
+        (moved, "moved"),
+        (new, "added"),
+    ];
+    let parts: Vec<_> = parts
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+    let letters = match letters_gone {
+        0 => String::new(),
+        1 => ", and 1 character is gone".to_owned(),
+        letters => format!(", and {letters} characters are gone"),
+    };
+    if parts.is_empty() {
+        return format!("Change nothing in the text of {page}");
+    }
+    format!("Change the text of {page}: {}{letters}", parts.join(", "))
+}
+
+fn recovered(with: Beginning) -> String {
+    match with {
+        Beginning::Empty => "Begin a damaged page again without any text".to_owned(),
+        Beginning::AsItWas(at) => format!(
+            "Begin a damaged page again with its text of {}",
+            words::to_the_second(at)
+        ),
+    }
+}
+
 /// `Put a tag on a page. Read by 4 people: Soup → Family / Recipes`
 fn tag_on_page(what: &str, tag: &Label<TagName>, page: &Place, readers: Readers) -> String {
     let (tag, page) = (tag_name(tag), place(page));
     format!("{what}. Read by {}: {tag} → {page}", count(readers))
+}
+
+/// `3 of the pages that you can see, 1 of them in the trash, and some that you cannot see`
+fn tagged(pages: Tagged) -> String {
+    let trashed = match pages.trashed {
+        0 => String::new(),
+        trashed => format!(", {trashed} of them in the trash"),
+    };
+    let hidden = and_hidden(pages.hidden, "");
+    format!(
+        "{} of the pages that you can see{trashed}{hidden}",
+        pages.seen
+    )
 }
 
 fn place(place: &Place) -> String {

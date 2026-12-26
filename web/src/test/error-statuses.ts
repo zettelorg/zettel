@@ -30,6 +30,7 @@ export const errorStatuses = {
   payload_too_large: 413,
   quota_exceeded: 413,
   rate_limited: 429,
+  page_busy: 429,
   internal: 500,
   outcome_unknown: 504,
   unavailable: 503,

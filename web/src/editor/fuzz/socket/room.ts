@@ -6,7 +6,15 @@ import type { Excused } from "../oracle";
 import { TRACKED } from "../trace";
 import type { Join, Point, ToBrowser } from "./messages";
 import { Notes } from "./notes";
-import { applyWatching, correct, putBack, textOf, type Typed, type Unseen } from "./unseen";
+import {
+  applyWatching,
+  correct,
+  type Placed,
+  putBack,
+  textOf,
+  type Typed,
+  type Unseen,
+} from "./unseen";
 
 interface Entry {
   update: Uint8Array;
@@ -76,7 +84,7 @@ export class Room {
    */
   private readonly uninformed = new Set<number>();
   /** What was put back since the page was opened here. */
-  private placed: Unseen[] = [];
+  private placed: Placed[] = [];
   /** All text that was ever put back here, without its marks. */
   private plain = "";
 
@@ -228,8 +236,7 @@ export class Room {
   helpTheAbsent(): void {
     const open = new Set([...this.peers].map(({ clientId }) => clientId));
     this.takeOver(
-      ({ client, units, isTorn }) =>
-        isTorn ||
+      ({ client, units }) =>
         !open.has(client) ||
         this.uninformed.has(client) ||
         units.every(({ unit }) => this.plain.includes(unit)),
@@ -239,8 +246,8 @@ export class Room {
   private putBack(texts: readonly Unseen[]): void {
     for (const text of texts) {
       this.plain += textOf(text);
-      this.placed.push(text);
-      this.recording(null, () => this.doc.transact(() => putBack(this.doc, text)));
+      const write = () => this.doc.transact(() => putBack(this.doc, text));
+      this.placed.push(this.recording(null, write));
     }
   }
 

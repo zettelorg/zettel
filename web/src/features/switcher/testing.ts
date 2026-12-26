@@ -7,7 +7,30 @@ import { TitleSearch, type IndexPort, type TitleHit } from "@/lib/title-index";
  * are really matched and ordered is tested where the matcher is (`tooling/title-index.test.ts`).
  */
 export function fakeTitleIndex(): TitleSearch<PageId> {
-  return new TitleSearch<PageId>(() => new FakeWorker());
+  return new TitleSearch<PageId>(() => new FakeWorker(null));
+}
+
+/**
+ * A matcher that is slow: while `hold()` stands, its answers wait, and `release()` sends them in
+ * the order they were asked for.
+ */
+export function slowTitleIndex() {
+  const gate: Gate = { closed: false, waiting: [] };
+  return {
+    open: () => new TitleSearch<PageId>(() => new FakeWorker(gate)),
+    hold: () => {
+      gate.closed = true;
+    },
+    release: () => {
+      gate.closed = false;
+      for (const answer of gate.waiting.splice(0)) answer();
+    },
+  };
+}
+
+interface Gate {
+  closed: boolean;
+  waiting: (() => void)[];
 }
 
 type Message = Parameters<IndexPort<PageId>["post"]>[0];
@@ -15,7 +38,12 @@ type Hear = Parameters<IndexPort<PageId>["listen"]>[0];
 
 class FakeWorker implements IndexPort<PageId> {
   readonly #titles = new Map<PageId, string>();
+  readonly #gate: Gate | null;
   #hear: Hear = () => undefined;
+
+  constructor(gate: Gate | null) {
+    this.#gate = gate;
+  }
 
   post(message: Message): void {
     // Like a worker, it answers later.
@@ -40,7 +68,7 @@ class FakeWorker implements IndexPort<PageId> {
     const wanted = text.toLowerCase();
     return [...this.#titles].flatMap(([id, title]) => {
       const at = title.toLowerCase().indexOf(wanted);
-      return at === -1 ? [] : [{ id, marks: [at, at + wanted.length] }];
+      return at === -1 ? [] : [{ id, name: null, marks: [at, at + wanted.length] }];
     });
   }
 
@@ -57,9 +85,15 @@ class FakeWorker implements IndexPort<PageId> {
         return;
       case "personal":
         return;
-      case "query":
-        this.#hear({ type: "hits", number: message.number, hits: this.#find(message.text) });
+      case "query": {
+        const hits = this.#find(message.text);
+        const answer = () => {
+          this.#hear({ type: "hits", number: message.number, hits });
+        };
+        if (this.#gate?.closed === true) this.#gate.waiting.push(answer);
+        else answer();
         return;
+      }
     }
   }
 }

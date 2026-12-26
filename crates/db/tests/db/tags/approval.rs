@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{BlockColor, Grantee, PageId, TagEdit};
-use zettel_db::approval::{Deed, Hidden, Label, Mark, Named, Place, Readers};
+use zettel_db::approval::{Deed, Hidden, Label, Mark, Named, Place, Readers, Tagged};
 use zettel_db::{Refusal, Scope};
 use zettel_test_support::fixtures::{Tags, Tree};
 
@@ -69,17 +69,20 @@ async fn every_change_of_tags_says_what_it_does() -> Result<()> {
     };
     assert_eq!(deed(&approver)?, expected);
 
-    for (tag, text, seen, hidden) in [
-        (tags.read_me, "Read me", 2, Hidden::Nothing),
-        (tags.internal, "internal", 2, Hidden::Nothing),
-        (tags.personnel, "Personnel", 0, Hidden::FromThePerson),
-        (tags.unused, "Someday", 0, Hidden::Nothing),
+    for (tag, text, (seen, trashed), hidden) in [
+        (tags.read_me, "Read me", (2, 0), Hidden::Nothing),
+        (tags.internal, "internal", (2, 1), Hidden::Nothing),
+        (tags.personnel, "Personnel", (0, 0), Hidden::FromThePerson),
+        (tags.unused, "Someday", (0, 0), Hidden::Nothing),
     ] {
         assert_eq!(refusal(db.delete_tag(&admin, tag).await), not);
         let expected = Deed::DeleteTag {
             tag: plain(name(text)?),
-            pages: seen,
-            hidden,
+            pages: Tagged {
+                seen,
+                trashed,
+                hidden,
+            },
         };
         assert_eq!(deed(&approver)?, expected);
     }

@@ -57,6 +57,8 @@ fn titles_and_labels_may_be_empty_and_are_trimmed() {
     assert_limits::<InviteLabel>("é", 0, 100, &bad);
     assert_eq!(read::<PageTitle>("  a b \n").as_deref(), Ok("a b"));
     assert_eq!(read::<InviteLabel>("  ").as_deref(), Ok(""));
+    let composed = read::<PageTitle>(" Cafe\u{301} ");
+    assert_eq!(composed.as_deref(), Ok("Caf\u{e9}"));
 }
 
 #[test]

@@ -2,7 +2,7 @@ import type { FileId, PageId } from "@/api/types";
 
 import type { PageFiles } from "./context";
 import { nowKnown } from "./known";
-import { type Copy, type PageRecord, settle } from "./record";
+import { type Copy, holderOf, type PageRecord, settle } from "./record";
 
 /** As many as the server copies in one request. */
 const COPIES_AT_ONCE = 100;
@@ -22,11 +22,13 @@ function mark(record: PageRecord, files: readonly FileId[], copy: Copy | null): 
  * then. A request that fails leaves them as they are, to be asked for again.
  */
 async function copyFrom(page: PageFiles, from: PageId, files: readonly FileId[]): Promise<void> {
-  const { doc, store, record } = page;
+  const { store, record } = page;
   mark(record, files, { from, is: "copying" });
   try {
     const copies = await store.copy(from, files);
-    if (doc.isDestroyed) return;
+    // The document that the page has by now, which may be another one than when this began.
+    const doc = holderOf(record);
+    if (doc === null) return;
     for (const { from: there, file } of copies) record.copied.set(there, file);
     nowKnown(
       record.known,
@@ -36,7 +38,7 @@ async function copyFrom(page: PageFiles, from: PageId, files: readonly FileId[])
     mark(record, files, null);
     settle(doc);
   } catch {
-    if (!doc.isDestroyed) mark(record, files, { from, is: "failed" });
+    if (holderOf(record) !== null) mark(record, files, { from, is: "failed" });
   }
 }
 

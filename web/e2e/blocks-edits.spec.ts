@@ -61,13 +61,17 @@ test("a block is dragged past the edge of the screen, and the handle is there ag
   await grip.hover();
   await page.mouse.down();
   const height = page.viewportSize()?.height ?? 720;
-  await page.mouse.move(400, 300, { steps: 4 });
+  // Over the text, wherever that is in the window: beside it nothing takes a block.
+  const text = await blocks(page).first().boundingBox();
+  if (!text) throw new Error("The first block is not drawn");
+  const x = text.x + 60;
+  await page.mouse.move(x, 300, { steps: 4 });
   // Held at the lower edge, the page scrolls under the pointer until its end is in view.
-  await page.mouse.move(400, height - 6, { steps: 4 });
+  await page.mouse.move(x, height - 6, { steps: 4 });
   await expect(blocks(page).last()).toBeInViewport({ timeout: 15_000 });
   const last = await blocks(page).last().boundingBox();
   if (!last) throw new Error("The last block is not drawn");
-  await page.mouse.move(400, last.y + last.height - 2, { steps: 3 });
+  await page.mouse.move(x, last.y + last.height - 2, { steps: 3 });
   await expect(page.locator("[data-drop-line]")).toBeVisible();
   await page.mouse.up();
   const texts = await shown(page);
@@ -93,7 +97,16 @@ test("a menu and a bar stay with their text when the page scrolls", async ({ pag
     return Math.round(box.y - text.y);
   };
   const before = await gap(menu(page));
-  await page.mouse.wheel(0, -120);
+  // A little further down, where the line stays in view: one that leaves it takes its menu along.
+  // The pointer is over the text, so that it is the page that the wheel turns.
+  const line = await blocks(page).last().boundingBox();
+  if (!line) throw new Error("Not drawn");
+  await page.mouse.move(line.x + line.width / 2, line.y - 40);
+  const scrolled = () => page.evaluate("document.querySelector('main')?.scrollTop ?? 0");
+  const from = await scrolled();
+  await page.mouse.wheel(0, 60);
+  await expect.poll(scrolled).toBeGreaterThan(Number(from));
+  await expect(menu(page)).toBeVisible();
   await expect.poll(() => gap(menu(page))).toBe(before);
   // Scrolled out of view, the text takes its menu along: nothing floats over other lines.
   await page.mouse.wheel(0, -4000);

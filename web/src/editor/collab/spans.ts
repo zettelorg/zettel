@@ -67,6 +67,10 @@ export class SpanSet {
     }
   }
 
+  has(span: Span): boolean {
+    return this.within(span).next().done !== true;
+  }
+
   /** The parts that are not. */
   *without(span: Span): Generator<Span> {
     let next = span.clock;
@@ -89,6 +93,32 @@ export class SpanSet {
     return set;
   }
 }
+
+/** What two lists of the same things have in common, however each of them is divided. */
+export function* sideBySide<One extends { len: number }, Other extends { len: number }>(
+  ones: readonly One[],
+  others: readonly Other[],
+): Generator<{ one: One; at: number; other: Other; otherAt: number; len: number }> {
+  let [index, at] = [0, 0];
+  for (const other of others) {
+    for (let otherAt = 0; otherAt < other.len;) {
+      const one = ones[index];
+      if (!one) return;
+      const len = Math.min(one.len - at, other.len - otherAt);
+      yield { one, at, other, otherAt, len };
+      otherAt += len;
+      at += len;
+      if (at === one.len) [index, at] = [index + 1, 0];
+    }
+  }
+}
+
+/** A part of a span, counted from its beginning. */
+export const partOf = ({ client, clock }: Span, at: number, len: number): Span => ({
+  client,
+  clock: clock + at,
+  len,
+});
 
 /** The parts of a span by the Yjs items they are in. */
 export function* itemsIn(store: Y.Doc["store"], { client, clock, len }: Span) {

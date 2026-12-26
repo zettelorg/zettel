@@ -61,6 +61,7 @@ mod close;
 mod document;
 pub mod frames;
 mod note;
+mod plans;
 mod policy;
 mod position;
 mod put_back;
@@ -76,6 +77,7 @@ pub use catch_up::{CatchUp, History, LogView};
 pub use close::{AfterClose, CloseReason};
 pub use document::StoredBody;
 pub use note::{Note, NoteChange, NoteKey};
+pub use plans::Planned;
 pub use policy::Policy;
 pub use position::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 pub use room::{
