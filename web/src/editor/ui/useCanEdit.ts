@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { useCallback, useSyncExternalStore } from "react";
 
-import { canEdit } from "../steps";
+import { canEdit } from "./steps";
 
 /**
  * Whether the page may be changed, followed: a page can become one that may only be read while it

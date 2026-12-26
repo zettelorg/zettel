@@ -372,6 +372,32 @@ test("a picture is added from a file, and gets a description that is read instea
   await expectAccessible(page);
 });
 
+test("undo goes on working after a picture, and redo brings the picture back with its file", async ({
+  page,
+}) => {
+  await openPage(page);
+  await page.keyboard.type("important text");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/image");
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.press("Enter");
+  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
+  const picture = page.locator('[data-block="image"]');
+  await expect(picture.getByRole("img")).toBeVisible();
+  await blocks(page).last().click();
+  await page.keyboard.type("after");
+  // Undone step by step to before the picture: its file is no step in between that undo sticks at.
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+z");
+    expect(await shown(page)).toEqual(["important text", "/image"]);
+  }).toPass({ timeout: 10_000 });
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    expect(await shown(page)).toEqual(["important text", "image:", "after"]);
+  }).toPass({ timeout: 10_000 });
+  await expect(picture.getByRole("img")).toBeVisible();
+});
+
 test("a link to a page is asked for with two brackets and shows the title of the page", async ({
   page,
 }) => {

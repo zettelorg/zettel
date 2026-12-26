@@ -30,6 +30,8 @@ import { type BlockMakers, slashSource } from "./slash/source";
 import { Suggest, type Source } from "./suggest/suggest";
 import { SuggestMenu } from "./suggest/SuggestMenu";
 import { TableLook } from "./table/tableLook";
+import { SelectText } from "./text/selectText";
+import { TypedLinks } from "./text/typedLinks";
 
 /** What the blocks of a page need from the app around the editor. */
 export interface BlockUiOptions {
@@ -78,6 +80,8 @@ export function assemble({ pages = null, files = null }: BlockUiOptions = {}): A
     CodeHighlight,
     CodeKeys,
     MarkdownShortcuts,
+    TypedLinks,
+    SelectText,
     BlockSelecting,
     FileBlocks.configure({ context: uploads, portals }),
     PasteCleaning.configure({ files }),

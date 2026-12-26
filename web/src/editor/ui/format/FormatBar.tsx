@@ -31,7 +31,7 @@ import {
   toggleMark,
   withMod,
 } from "./marks";
-import { useCanEdit } from "./mayEdit";
+import { useCanEdit } from "../useCanEdit";
 import { editLink, type FormatState, formattingOf } from "./range";
 
 const ICONS: Record<SimpleMark, LucideIcon> = {

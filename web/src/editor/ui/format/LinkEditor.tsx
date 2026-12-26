@@ -17,7 +17,7 @@ import { asAddress } from "../paste/address";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
 import { applyLink, linkKept, withMod } from "./marks";
-import { useCanEdit } from "./mayEdit";
+import { useCanEdit } from "../useCanEdit";
 import {
   editLink,
   follow,
