@@ -1,7 +1,9 @@
 //! From columns to wire types. The wire types do not know sqlx, so a row is read into plain
 //! columns first, and every column is checked again on its way into a type.
 
-use anyhow::Context as _;
+use anyhow::{Context as _, anyhow};
+use uuid::Uuid;
+use zettel_api::{SpaceKind, UserId};
 
 use crate::DbError;
 
@@ -15,4 +17,17 @@ where
     T::try_from(column)
         .with_context(|| format!("a stored value is not a {}", std::any::type_name::<T>()))
         .map_err(DbError::Internal)
+}
+
+/// Reads the two columns of `spaces` that say who a space is for.
+pub(crate) fn space_kind(kind: &str, owner: Option<Uuid>) -> Result<SpaceKind, DbError> {
+    match kind {
+        "team" => Ok(SpaceKind::Team),
+        "private" => Ok(SpaceKind::Private {
+            owner: owner.map(UserId),
+        }),
+        _ => Err(DbError::Internal(anyhow!(
+            "{kind:?} is not a kind of space"
+        ))),
+    }
 }

@@ -1,0 +1,23 @@
+//! The order and the structure of pages.
+//!
+//! This module is public for the same reason as [`crate::access`]: so that what no other module calls
+//! yet is not dead code.
+
+mod create;
+mod duplicate;
+mod edit;
+mod locate;
+mod locked;
+mod moves;
+mod order;
+mod page_ids;
+pub mod position;
+mod purge;
+mod read;
+mod relabel;
+mod trash;
+
+pub use locate::{PageAccess, PagePlace};
+pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
+pub use page_ids::{PageIds, PageIdsError};
+pub use relabel::relabel;

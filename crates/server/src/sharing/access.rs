@@ -1,0 +1,144 @@
+//! Who can open a page.
+
+use axum::Json;
+use axum::extract::State;
+use zettel_api::{PageId, PageSharing, RestrictPage, SetGrant, WorkspaceId};
+
+use crate::app_error::AppError;
+use crate::auth::{FullMember, Scoped};
+use crate::error::Refusals;
+use crate::http::{Body, PathParams};
+use crate::pages::PagePath;
+use crate::stub::not_built;
+use crate::{ApiError, AppState};
+
+/// Tells who has access to a page, and why.
+///
+/// A page or a space above it that the caller cannot open is not named.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/access",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    responses(
+        (status = 200, description = "Who has access", body = PageSharing),
+        Refusals,
+    )
+)]
+pub(crate) async fn get_page_access(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<FullMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+) -> Result<Json<PageSharing>, AppError> {
+    Err(not_built())
+}
+
+/// Shares a page with someone, changes their level, or stops sharing it with them.
+///
+/// It counts for the pages below as well, but for those with a restricted list of their own.
+/// `inherited_access_is_wider`: they would keep more than this through the page or the space
+/// above; restrict the page instead. `last_full_access`: nobody would have full access.
+/// `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.
+/// `not_found` also for a person or a group that is not in the workspace.
+#[utoipa::path(
+    put,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/access",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("share")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    request_body = SetGrant,
+    responses(
+        (status = 200, description = "Who has access now", body = PageSharing),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn set_page_access(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<FullMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    Body(_body): Body<SetGrant>,
+) -> Result<Json<PageSharing>, AppError> {
+    Err(not_built())
+}
+
+/// Gives a page an access list that stands alone, so that access to what is above it no longer
+/// counts.
+///
+/// `page_trashed`: the page is in the trash.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/access/restrict",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("share")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    request_body = RestrictPage,
+    responses(
+        (status = 200, description = "Who has access now", body = PageSharing),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn restrict_page(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<FullMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    Body(_body): Body<RestrictPage>,
+) -> Result<Json<PageSharing>, AppError> {
+    Err(not_built())
+}
+
+/// Removes a page's own access list, so that whoever can open what is above it can open the page.
+///
+/// `page_trashed`: the page is in the trash.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("share")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    responses(
+        (status = 200, description = "Who has access now", body = PageSharing),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn inherit_page_access(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<FullMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+) -> Result<Json<PageSharing>, AppError> {
+    Err(not_built())
+}
