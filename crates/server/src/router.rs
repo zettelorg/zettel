@@ -20,8 +20,8 @@ pub fn router(state: AppState) -> Router {
         // For the routes added so far. axum adds the `Allow` header.
         .method_not_allowed_fallback(wrong_method)
         .fallback(no_route)
-        .with_state(state);
-    http::layers(app)
+        .with_state(state.clone());
+    http::layers(app, state)
 }
 
 /// Every route of the API, and the document that describes them. Both come from

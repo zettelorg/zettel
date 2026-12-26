@@ -1,5 +1,7 @@
 //! What holds for every request, whatever the route.
 
+mod origin;
+
 use anyhow::Result;
 use axum::http::Method;
 use zettel_api::ApiErrorCode;
