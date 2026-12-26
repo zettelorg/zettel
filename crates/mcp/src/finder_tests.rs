@@ -170,6 +170,7 @@ async fn wrong_arguments_name_themselves() {
             json!({ "query": "x", "scope": "admin" }),
             "scope",
         ),
+        ("find_tools", json!({ "query": "a ".repeat(101) }), "query"),
         ("run_tool", json!({ "name": "create_group" }), "arguments"),
         (
             "run_tool",

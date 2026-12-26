@@ -18,6 +18,9 @@ use crate::tools::{Reached, Tool, Tools, hints};
 /// How many tools an answer has at most.
 const FOUND: usize = 8;
 
+/// The longest query, in characters. Every word of it is compared with every tool.
+const QUERY_CHARS: usize = 200;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Finder {
     Find,
@@ -118,6 +121,10 @@ impl Finder {
         match self {
             Self::Find => {
                 let query = text(&arguments, "query")?;
+                if query.chars().count() > QUERY_CHARS {
+                    let message = format!("`query` has at most {QUERY_CHARS} characters");
+                    return Err(Failure::bad_request(message, "query"));
+                }
                 Ok(json!({ "tools": find(query, tools, api.caller) }))
             }
             Self::Run(runs) => {

@@ -218,6 +218,16 @@ async fn a_refusal_is_an_answer_and_an_unknown_tool_is_an_error() {
     }
 }
 
+/// A name that comes back in a refusal can carry a message like any other text.
+#[tokio::test]
+async fn a_refusal_shows_what_is_hidden_as_well() {
+    let app = endpoint(plain(), caller(TokenScope::Read));
+    let run = json!({ "name": "run_tool", "arguments": { "name": "x\u{e0041}", "arguments": {} } });
+    let answer = result(&app, request(Era::New, "tools/call", run)).await;
+    let message = answer["structuredContent"]["message"].as_str().unwrap();
+    assert!(message.contains("`x‹U+E0041›`"), "{message}");
+}
+
 /// The route would allow it as long as nobody else can read the page then, and a person would have approved
 /// something else.
 #[tokio::test]
