@@ -88,7 +88,8 @@ describe("the tree in the sidebar", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(addressOf(family[3] ?? aNode(4))),
     );
-    expect(row("Notes")).toHaveAttribute("aria-current", "page");
+    // The address changes first, and the row follows when the page has been opened.
+    await waitFor(() => expect(row("Notes")).toHaveAttribute("aria-current", "page"));
     await user.click(within(row("Diary")).getByRole("link"));
     await waitFor(() => expect(row("Diary")).toHaveAttribute("aria-current", "page"));
     expect(row("Notes")).not.toHaveAttribute("aria-current");
