@@ -97,6 +97,24 @@ async fn a_snapshot_takes_the_place_of_the_very_one_it_was_made_from() -> Result
     server.close().await
 }
 
+/// The page has started over while it was made. The entries of the old document are still there, and the old
+/// content must not take the place of the new.
+#[tokio::test]
+async fn a_snapshot_of_the_old_document_comes_too_late() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let new = snapshot_of(&server.read(page).await?, 0)?;
+    server
+        .run(
+            "UPDATE page_doc SET generation = 2 WHERE page_id = $1",
+            page,
+        )
+        .await?;
+    assert!(!store(&server, page, &new).await?);
+    assert_eq!(server.lines(page).await?, [""; 0]);
+    server.close().await
+}
+
 /// It is made while people go on typing.
 #[tokio::test]
 async fn entries_that_came_while_a_snapshot_was_made_stay_after_it() -> Result<()> {
