@@ -48,6 +48,14 @@ function expectNothingOfTheOther(): void {
   expect(all).not.toContain(other.slug);
 }
 
+/**
+ * The page asks to sign in. It does so in a dialog above what it kept of the workspace, if it was open long
+ * enough to keep something, and on the login page otherwise. The form is the same.
+ */
+async function expectSignedOut(page: Page): Promise<void> {
+  await expect(page.getByRole("heading", { name: /^Sign in( again)?$/ })).toBeVisible();
+}
+
 async function expectNotFound(page: Page, path: string): Promise<string> {
   await page.goto(path);
   const main = page.getByRole("main");
@@ -232,7 +240,7 @@ test("7. A new password signs Bob's other browser out, and a reset link every br
     page.getByRole("main").getByRole("heading", { level: 1, name: "Family" }),
   ).toBeVisible();
   await second.goto("/");
-  await expect(second.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expectSignedOut(second);
 
   const admin = await newPerson(browser);
   await signIn(admin, ana);
@@ -260,7 +268,7 @@ test("7. A new password signs Bob's other browser out, and a reset link every br
   ).toBeVisible();
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expectSignedOut(page);
   await fillSignIn(page, { ...bob, password: bobsNewPassword });
   await expect(page.getByRole("alert")).toContainText("do not match");
   await fillSignIn(page, { ...bob, password: bobsLastPassword });
