@@ -22,6 +22,7 @@ pub(crate) use callers::{Place, admit};
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{After, Before, Body, Client, PathParams, Query};
 pub(crate) use file_bytes::FileBytes;
+pub(crate) use layers::TIME_LIMIT;
 pub(crate) use once::Named;
 pub(crate) use origin::is_from_elsewhere;
 pub(crate) use rate_limit::Limits;
@@ -63,7 +64,7 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
         // Rewrites the request before `compression::layer` reads it.
         .layer(map_request(compression::accept_identity))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
-    framed(app, layers::TIME_LIMIT)
+    framed(app, TIME_LIMIT)
 }
 
 /// What is around whatever answers under `/api/`, for `layers` and for what is not inside of them: a name

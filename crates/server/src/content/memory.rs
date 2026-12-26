@@ -26,7 +26,7 @@ const KIB: usize = 1 << 10;
 const MIB: usize = 1 << 20;
 
 /// So long somebody waits. The work itself, and storing what was made, has to end in time as well.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(super) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// One large thing at a time for each account, so that everybody else gets a turn after it.
 const LARGE_THINGS: Places = Places {

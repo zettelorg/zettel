@@ -16,10 +16,11 @@ use zettel_doc::blocks::{Copies, copy_of, links, read};
 use zettel_doc::engine::{ClientId, OctoEngine, Tree};
 use zettel_doc::schema::engine_config;
 
-use super::memory::{Work, copying, most_of_copies, whose};
+use super::memory::{PATIENCE, Work, copying, most_of_copies, whose};
 use super::refused::cannot_write;
 use super::stored::{self, Found, PAGE_DAMAGED};
 use crate::app_error::AppError;
+use crate::http::TIME_LIMIT;
 use crate::{AppState, Lane};
 
 /// How often a copy is planned while others add and remove pages below it.
@@ -27,6 +28,8 @@ const TRIES: usize = 3;
 
 /// So long the copies may take, so that they can still be stored before the request is given up.
 const PREPARATION: Duration = Duration::from_secs(15);
+
+const _: () = assert!(PATIENCE.as_secs() + PREPARATION.as_secs() < TIME_LIMIT.as_secs());
 
 /// What is stored for a page or a file beside its content.
 const ROW: usize = 1 << 10;
