@@ -51,7 +51,7 @@ export function useWidth(part: FilePartProps, room: RefObject<HTMLElement | null
   // A picture without a width is as large as it is, and no wider than the line: it begins there.
   const now = () => (isStored ? stored : shownWidth(room.current));
   const write = (width: number) => {
-    if (width !== stored) part.setAttribute("width", width);
+    if (width !== stored) part.setAttribute("width", "width", width);
   };
   const set = (width: number) => write(clamp(width));
   return {

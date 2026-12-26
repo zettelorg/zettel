@@ -24,7 +24,7 @@ export const SIMPLE_MARKS = [
 export type SimpleMark = (typeof SIMPLE_MARKS)[number]["name"];
 
 export function toggleMark(editor: Editor, name: SimpleMark): void {
-  asOneStep(editor, () => editor.chain().focus().toggleMark(name).run());
+  asOneStep(editor, "mark", () => editor.chain().focus().toggleMark(name).run());
 }
 
 /** Which of the two colours of text: its own, or the one behind it. */
@@ -82,7 +82,7 @@ export const paint =
   };
 
 export function paintText(editor: Editor, part: ColourPart, color: BlockColor | null): void {
-  runAsStep(editor, paint(part, color));
+  runAsStep(editor, "textColour", paint(part, color));
   editor.view.focus();
 }
 
@@ -104,7 +104,7 @@ export const removeLink =
 
 /** Sets or takes away the link of a stretch of text as it is now, and goes back to the text. */
 export const applyLink = (editor: Editor, range: Range, href: string | null): void => {
-  runAsStep(editor, href === null ? removeLink(range) : setLink(range, href));
+  runAsStep(editor, "link", href === null ? removeLink(range) : setLink(range, href));
   editor.view.focus();
 };
 

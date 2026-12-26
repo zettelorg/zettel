@@ -50,7 +50,7 @@ function commandFor(make: Make): Command | null {
 /** Takes the typed words away and makes the block, as one step that one undo takes back. */
 export function makeBlock(editor: Editor, make: Make, typed: Asked | null, makers: BlockMakers) {
   const command = commandFor(make);
-  asOneStep(editor, () => {
+  asOneStep(editor, "block", () => {
     const chain = editor.chain().focus();
     if (typed) chain.deleteRange(typed);
     if (command) chain.command(({ state, dispatch }) => command(state, dispatch));

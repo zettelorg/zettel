@@ -1,6 +1,5 @@
-import { type Editor, Extension, InputRule } from "@tiptap/core";
+import { Extension, InputRule } from "@tiptap/core";
 import type { EditorState } from "@tiptap/pm/state";
-import { yUndoPluginKey } from "@tiptap/y-tiptap";
 
 import { type Target, turnInto } from "../flat/turnInto";
 import { displayLevel, START } from "../schema/kinds";
@@ -56,13 +55,11 @@ function turn(state: EditorState, { target, more }: Made): void {
   });
 }
 
-function rule(editor: Editor, find: RegExp, read: Read): InputRule {
+function rule(find: RegExp, read: Read): InputRule {
   return new InputRule({
     find,
     handler: ({ state, range, match }) => {
       if (!isLine(state)) return null;
-      // A step of its own: one undo gives the signs back.
-      yUndoPluginKey.getState(editor.state)?.undoManager.stopCapturing();
       state.tr.delete(range.from, range.to);
       // Tiptap's state shows the page as it was when its transaction was last asked for.
       if (!state.tr.docChanged) return null;
@@ -84,6 +81,6 @@ export const MarkdownShortcuts = Extension.create({
   // Before the keys that split a line: Enter behind "---" makes the divider, and no new line.
   priority: 958,
   addInputRules() {
-    return RULES.map(([find, read]) => rule(this.editor, find, read));
+    return RULES.map(([find, read]) => rule(find, read));
   },
 });

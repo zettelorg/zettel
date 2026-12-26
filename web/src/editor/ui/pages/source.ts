@@ -25,7 +25,7 @@ const toEntry = ({ id, title, icon, place }: PageEntry): Entry => ({
 function link(editor: Editor, asked: Asked, id: string): void {
   const pageId = parseId("PageId", id);
   if (pageId === null) return;
-  asOneStep(editor, () => {
+  asOneStep(editor, "pageLink", () => {
     editor
       .chain()
       .focus()
@@ -49,9 +49,7 @@ export const pageSources = (pages: PageDirectory): Source[] =>
 
 /** Opens the menu of pages at the caret, as if "[[" had been typed. Not on a page that may only be read. */
 export const askForPage = (editor: Editor): void => {
-  asOneStep(editor, () => {
-    editor.chain().focus().insertContent("[[").run();
-  });
+  if (canEdit(editor)) editor.chain().focus().insertContent("[[").run();
 };
 
 /** The block of the page that the selection begins in: for a caret in a table, the table. */
@@ -99,7 +97,7 @@ export async function addSubpage(editor: Editor, pages: PageDirectory): Promise<
   const from = asked ? idOf(asked.node) : null;
   try {
     const pageId = await pages.createSubpage();
-    runAsStep(editor, putBeside(from, pageId));
+    runAsStep(editor, "subpage", putBeside(from, pageId));
   } catch {
     showToast({ title: "The page could not be made", tone: "danger" });
   }

@@ -42,7 +42,8 @@ function Description({ part }: { part: FilePartProps }) {
   // Enter and Escape decide, and then leave the field: its blur has nothing left to do.
   const isDecided = useRef(false);
   const keep = () => {
-    if (draft !== null && draft !== alt) part.setAttribute("alt", draft === "" ? null : draft);
+    if (draft !== null && draft !== alt)
+      part.setAttribute("description", "alt", draft === "" ? null : draft);
     setDraft(null);
   };
   const decide = (kept: boolean) => {

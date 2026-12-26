@@ -5,7 +5,7 @@ import type { BlockColor } from "@/api/types";
 
 import { readBlocks, subtreeEnd, touchedRun } from "../../flat/model";
 import { blockSelection, isAmongChosen } from "../select/blockSelection";
-import { asOneStep, blockWithId, canEdit, runAsStep } from "../steps";
+import { asOneStep, blockWithId, canEdit, runAsStep, type StepName } from "../steps";
 
 /**
  * How far a command of the menu reaches. Moving, copying and deleting take the blocks below along;
@@ -18,7 +18,13 @@ export type Reach = "family" | "alone";
  * menu that asks for it may have been open for a while: the block is looked up now, and when
  * somebody has deleted it meanwhile nothing is done.
  */
-export function onBlock(editor: Editor, id: string, command: Command, reach: Reach = "family") {
+export function onBlock(
+  editor: Editor,
+  id: string,
+  step: StepName,
+  command: Command,
+  reach: Reach = "family",
+) {
   const block = blockWithId(editor, id);
   if (!block || !canEdit(editor)) return;
   const { state, view } = editor;
@@ -29,7 +35,7 @@ export function onBlock(editor: Editor, id: string, command: Command, reach: Rea
       : blockSelection(state.doc, block.index);
     view.dispatch(state.tr.setSelection(meant));
   }
-  runAsStep(editor, command);
+  runAsStep(editor, step, command);
   view.focus();
 }
 
@@ -69,7 +75,7 @@ export function addBelow(editor: Editor, id: string): void {
   const block = blockWithId(editor, id);
   if (!block) return;
   const isEmptyLine = block.node.type.name === "textBlock" && block.node.content.size === 0;
-  asOneStep(editor, () => {
+  asOneStep(editor, "addBelow", () => {
     const chain = editor.chain().focus();
     if (isEmptyLine) chain.setTextSelection(block.pos + 1);
     else chain.command(({ state, dispatch }) => lineBelow(block.index)(state, dispatch));

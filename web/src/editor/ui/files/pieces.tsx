@@ -53,10 +53,16 @@ export const leaveOnEscape = (props: FilePartProps) => (event: KeyboardEvent) =>
 
 /** Takes the block away, wherever it is by now, as a step of its own. */
 function removeBlock({ editor, node }: FilePartProps): void {
-  const removed = changeBlock(editor, idOf(node), ({ pos, end }) => (state, dispatch) => {
-    dispatch?.(state.tr.delete(pos, end));
-    return true;
-  });
+  const removed = changeBlock(
+    editor,
+    "removeFile",
+    idOf(node),
+    ({ pos, end }) =>
+      (state, dispatch) => {
+        dispatch?.(state.tr.delete(pos, end));
+        return true;
+      },
+  );
   if (removed) editor.view.focus();
 }
 

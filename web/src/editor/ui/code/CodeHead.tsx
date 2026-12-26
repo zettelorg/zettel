@@ -104,7 +104,7 @@ export function CodeHead({ node, editor, setAttribute, onSelect }: CodeHeadProps
         options={options}
         value={value}
         disabled={!mayEdit}
-        onValueChange={(next) => setAttribute("language", next === PLAIN ? null : next)}
+        onValueChange={(next) => setAttribute("language", "language", next === PLAIN ? null : next)}
       />
       <CopyCode code={node.textContent} onSelect={onSelect} />
     </div>

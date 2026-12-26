@@ -73,7 +73,7 @@ export function insertFiles(
   }
   const made = files.map((file) => ({ id: createRandomId(), file }));
   const put = below === undefined ? putAtCaret(made) : putBelow(below, made);
-  if (!runAsStep(editor, put)) return;
+  if (!runAsStep(editor, "files", put)) return;
   for (const { id, file } of made) upload(page.doc, page.store, id, file);
 }
 

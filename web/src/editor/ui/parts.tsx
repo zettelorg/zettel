@@ -19,6 +19,7 @@ import { createFormatState, Formatting } from "./format/range";
 import { Handle } from "./handle/Handle";
 import { createHandleState } from "./handle/held";
 import { HandleHover } from "./handle/hover";
+import { OneHistory } from "./history";
 import { Layer, type LayerPart } from "./layer";
 import type { PageDirectory } from "./pages/directory";
 import { PasteCleaning } from "./paste/paste";
@@ -88,6 +89,7 @@ export function assemble({ pages = null, files = null }: BlockUiOptions = {}): A
     HandleHover.configure({ state: handle }),
     Formatting.configure({ state: format }),
     Suggest.configure({ sources }),
+    OneHistory,
     Layer.configure({ parts }),
   ];
 }

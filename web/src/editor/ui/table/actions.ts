@@ -60,7 +60,7 @@ export function runTableAction(editor: Editor, action: TableAction, id: string):
   const isThere = isInTable(state) && state.selection.$from.index(0) === table.index;
   if (!isThere)
     view.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(table.pos + 1))));
-  asOneStep(editor, () => action.run(editor));
+  asOneStep(editor, "table", () => action.run(editor));
   view.focus();
 }
 

@@ -16,7 +16,7 @@ import { readBlocks } from "../../flat/model";
 import { readOutline } from "../../flat/outline";
 import { closedToggles } from "../../flat/outlinePlugin";
 import { deleteBlocks, duplicateBlocks } from "../../flat/moving";
-import { runAsStep } from "../steps";
+import { runAsStep, type StepName } from "../steps";
 import { BlockSelection, blockSelection } from "./blockSelection";
 
 const chosen = ({ selection }: EditorState): BlockSelection | null =>
@@ -151,10 +151,10 @@ const KEYS: Record<string, Command> = {
 };
 
 /** What changes the page. Each is a step of its own for undo, however fast it follows the last key. */
-const CHANGES: Record<string, Command> = {
-  Backspace: whileChosen(deleteBlocks),
-  Delete: whileChosen(deleteBlocks),
-  "Mod-d": duplicateBlocks,
+const CHANGES: Record<string, readonly [StepName, Command]> = {
+  Backspace: ["delete", whileChosen(deleteBlocks)],
+  Delete: ["delete", whileChosen(deleteBlocks)],
+  "Mod-d": ["duplicate", duplicateBlocks],
 };
 
 const key = new PluginKey<DecorationSet>("blockSelecting");
@@ -181,13 +181,16 @@ export const BlockSelecting = Extension.create({
     const { editor } = this;
     const plainly = (command: Command) => () =>
       command(editor.state, (tr) => editor.view.dispatch(tr), editor.view);
-    const asStep = (command: Command) => () => runAsStep(editor, command);
+    const asStep =
+      ([step, command]: readonly [StepName, Command]) =>
+      () =>
+        runAsStep(editor, step, command);
     return {
       ...Object.fromEntries(
         Object.entries(KEYS).map(([name, command]) => [name, plainly(command)]),
       ),
       ...Object.fromEntries(
-        Object.entries(CHANGES).map(([name, command]) => [name, asStep(command)]),
+        Object.entries(CHANGES).map(([name, change]) => [name, asStep(change)]),
       ),
     };
   },

@@ -42,7 +42,7 @@ export function pasteAddress(editor: Editor, slice: Slice): boolean {
   const href = typed === null ? null : asAddress(typed);
   const tr = typed !== null && href !== null ? linking(editor.state, typed, href) : null;
   if (!tr) return false;
-  asOneStep(editor, () => {
+  asOneStep(editor, "pasteLink", () => {
     editor.view.dispatch(tr.scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
   });
   return true;
