@@ -359,12 +359,27 @@ impl World {
 
     /// A socket of an attacker, who has the right to edit. It has gone right after its frame.
     pub(crate) fn attack(&mut self, id: u64, update: Vec<u8>) -> Checked {
+        self.attack_with(id, ClientFrame::Update(OriginalUpdate::new(update.into())))
+    }
+
+    /// Several sockets that want the page.
+    pub(crate) fn crowd(&mut self, sockets: usize) -> Checked {
+        for _ in 0..sockets {
+            if self.open() && !self.is_down {
+                let id = self.fresh_client();
+                let peer = self.enter_as_mallory(id)?;
+                self.broken.push_back(peer);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn attack_with(&mut self, id: u64, frame: ClientFrame) -> Checked {
         if !self.open() || self.is_down {
             return Ok(());
         }
         let peer = self.enter_as_mallory(id)?;
-        let update = OriginalUpdate::new(update.into());
-        let frame = ClientFrame::Update(update).encode();
+        let frame = frame.encode();
         self.input(Input::Frame { peer, frame })?;
         self.broken.push_back(peer);
         Ok(())

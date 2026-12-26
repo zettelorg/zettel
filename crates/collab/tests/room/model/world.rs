@@ -11,7 +11,7 @@ use zettel_collab::{
     Batch, EditTicket, Input, Output, PeerId, Policy, Position, Room, SaveResult, SettleWish,
     StoredUpdate,
 };
-use zettel_doc::engine::{Applied, ClientId, DocEngine, MessageLimits};
+use zettel_doc::engine::{Applied, ClientId, DocEngine, MessageLimits, UnseenText};
 
 use super::browser::{Browser, Down, Link};
 use super::oracle::Oracle;
@@ -78,6 +78,10 @@ pub(crate) struct World {
     pub(super) checked: BTreeMap<PeerId, AccessLevel>,
     /// How large the page can get.
     pub(crate) document_bytes: usize,
+    /// How much may wait because of one account.
+    pub(crate) share_bytes: usize,
+    /// Texts that were lost at some time, for those who go on deleting in them.
+    pub(super) lost: Vec<UnseenText>,
     /// Accounts whose sockets are not read.
     pub(super) not_read: BTreeSet<UserId>,
     /// Words that the room has taken and nobody has called saved.
@@ -114,6 +118,8 @@ impl World {
             next_client: 1_000,
             checked: BTreeMap::new(),
             document_bytes: config().limits.document_bytes,
+            share_bytes: Policy::default().share_bytes,
+            lost: Vec::new(),
             not_read: BTreeSet::new(),
             in_room: BTreeSet::new(),
             many_clients: 3,
@@ -174,6 +180,7 @@ impl World {
                 snapshot_log_rows: 6,
                 batch_rows: 5,
                 share_rows_read: 20,
+                share_bytes: self.share_bytes,
                 ..Policy::default()
             };
             let id = ClientId::random();
@@ -195,6 +202,26 @@ impl World {
             self.trace
                 .push(format!("    out: {}", read_output(&output)));
             self.output(output)?;
+        }
+        Ok(())
+    }
+
+    /// Compares what the room says that it holds with what it gives back when it goes.
+    pub(crate) fn weigh(&mut self) -> Checked {
+        // What it has in common with others would stay.
+        (self.saving, self.late) = (None, None);
+        let Some(room) = self.room.take() else {
+            return Ok(());
+        };
+        let said = room.held();
+        let gone = allocation_counter::measure(|| drop(room)).bytes_current;
+        let really = usize::try_from(-gone).unwrap();
+        for (what, bytes) in [("KiB that it said", said), ("KiB really", really)] {
+            let kib = u32::try_from(bytes >> 10).unwrap();
+            *self.counts.entry(what).or_default() += kib;
+        }
+        if really > said {
+            return Err(format!("it says {said} bytes, and has {really}"));
         }
         Ok(())
     }

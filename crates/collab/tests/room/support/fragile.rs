@@ -10,17 +10,35 @@ use zettel_doc::engine::{
 /// Whoever types this breaks the document, as some crafted updates do.
 pub(crate) const BOOM: &str = "BOOM";
 
-/// The real engine, except that an update with [`BOOM`] in it takes effect and then fails.
+/// The real engine, except that an update with [`BOOM`] in it takes effect and then fails, and that its
+/// memory does not count when somebody measures what it is in.
 #[derive(Debug)]
-pub(crate) struct Fragile(OctoEngine);
+pub(crate) struct Fragile(Option<OctoEngine>);
+
+impl Fragile {
+    fn engine(&self) -> &OctoEngine {
+        self.0.as_ref().unwrap()
+    }
+
+    fn engine_mut(&mut self) -> &mut OctoEngine {
+        self.0.as_mut().unwrap()
+    }
+}
+
+impl Drop for Fragile {
+    fn drop(&mut self) {
+        let engine = self.0.take();
+        allocation_counter::opt_out(|| drop(engine));
+    }
+}
 
 impl DocEngine for Fragile {
     fn load(client: ClientId, stored: &Stored<'_>, config: Config) -> Result<Self, LoadError> {
-        OctoEngine::load(client, stored, config).map(Self)
+        OctoEngine::load(client, stored, config).map(|engine| Self(Some(engine)))
     }
 
     fn apply_update(&mut self, update: &[u8], writer: ClientId) -> Result<Applied, ApplyError> {
-        let applied = self.0.apply_update(update, writer)?;
+        let applied = self.engine_mut().apply_update(update, writer)?;
         let breaks = update
             .windows(BOOM.len())
             .any(|part| part == BOOM.as_bytes());
@@ -31,35 +49,35 @@ impl DocEngine for Fragile {
     }
 
     fn added_text(&self, update: &[u8], client: ClientId) -> Vec<AddedText> {
-        self.0.added_text(update, client)
+        self.engine().added_text(update, client)
     }
 
     fn clients(&self) -> usize {
-        self.0.clients()
+        self.engine().clients()
     }
 
     fn state_vector(&self) -> Result<Vec<u8>, Fault> {
-        self.0.state_vector()
+        self.engine().state_vector()
     }
 
     fn diff(&self, state_vector: &[u8]) -> Result<Vec<u8>, DiffError> {
-        self.0.diff(state_vector)
+        self.engine().diff(state_vector)
     }
 
     fn encode_snapshot(&self) -> Result<Snapshot, SnapshotError> {
-        self.0.encode_snapshot()
+        self.engine().encode_snapshot()
     }
 
     fn revision(&self) -> Revision {
-        self.0.revision()
+        self.engine().revision()
     }
 
     fn tree(&self) -> Result<Tree, Fault> {
-        self.0.tree()
+        self.engine().tree()
     }
 
     fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError> {
-        self.0.edit(at, edit)
+        self.engine_mut().edit(at, edit)
     }
 
     fn withdraw(
@@ -67,6 +85,6 @@ impl DocEngine for Fragile {
         text: &Written,
         letters: &[Range<u64>],
     ) -> Result<Option<Vec<u8>>, Fault> {
-        self.0.withdraw(text, letters)
+        self.engine_mut().withdraw(text, letters)
     }
 }
