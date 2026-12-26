@@ -1,0 +1,258 @@
+# Run Zettel at home
+
+This is for one machine with Docker: a small server, a NAS, or an old laptop. Zettel needs its own program and one
+Postgres database. The file `compose.yaml` starts both.
+
+You need Docker Engine 25 or newer with Compose 2.24 or newer. These two commands show what you have:
+
+```sh
+docker version --format '{{.Server.Version}}'
+docker compose version --short
+```
+
+The server takes up to 1 GiB of memory and the database up to 1 GiB more. Both use much less for a family.
+
+## Start it
+
+Get this repository onto the machine and go into its folder. All commands here are meant for that folder.
+
+**1. Write the two settings that have to be there into a file `.env`:**
+
+```sh
+cat > .env <<END
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+ZETTEL_PUBLIC_URL=http://localhost:8080
+END
+chmod 600 .env
+```
+
+`ZETTEL_PUBLIC_URL` is the address that people type into their browser. `http://localhost:8080` works only on the machine
+itself, and is good for a first look. [Below](#who-can-reach-it) is what to write so that others can reach it.
+
+You never have to type the password yourself. It is stored in the database when that is made for the first time. If you
+change it in the file later, Zettel cannot get in any more.
+
+**2. Start it:**
+
+```sh
+docker compose up --detach --wait
+```
+
+The first time this also makes the program from the source code, which takes a while. The command ends when Zettel is ready.
+
+**3. Get the setup link:**
+
+```sh
+docker compose logs zettel | grep "Set up Zettel" | tail -n 1
+```
+
+It prints a line such as `Set up Zettel: http://localhost:8080/setup#93d1a6…`. Open that address. Whoever opens it first makes the
+first account and the first workspace, and is the admin of the server. After that the link is of no use, and there is no new
+one. Until then every start prints a new link, and only the last one works.
+
+You invite everybody else from inside Zettel, under **Settings → Members**.
+
+## Who can reach it
+
+Out of the box only the machine itself can. There are two ways to let others in.
+
+`ZETTEL_PUBLIC_URL` always has to be exactly what people have in the address bar: `http` or `https`, the name, and the port if there
+is one. If somebody comes by another address, such as the IP address instead of the name, Zettel shows its pages but refuses
+to sign them in.
+
+### With HTTPS (recommended)
+
+A proxy in front of Zettel answers at a name of yours and gets the certificate by itself. You need a name that leads to your
+machine, and the ports 80 and 443 have to be open from the internet. In these examples the name is `notes.example.org`.
+
+First set the address in `.env`, and let Zettel believe what the proxy says about where a request comes from. Otherwise all
+people look like one to it, and somebody who guesses passwords locks everybody out for a while.
+
+```sh
+sed -i '/^ZETTEL_PUBLIC_URL=/d' .env
+cat >> .env <<END
+ZETTEL_PUBLIC_URL=https://notes.example.org
+ZETTEL_TRUSTED_PROXIES=172.16.0.0/12
+END
+```
+
+`172.16.0.0/12` has the addresses that Docker gives to containers. Leave `ZETTEL_LISTEN` alone, so that nobody can go
+around the proxy.
+
+Then add the proxy in a new file `compose.override.yaml`. Compose reads it by itself.
+
+**Caddy:**
+
+```yaml
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from notes.example.org --to zettel:8080
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+
+volumes:
+  caddy:
+```
+
+**Or Traefik:**
+
+```yaml
+services:
+  zettel:
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.zettel.rule: Host(`notes.example.org`)
+      traefik.http.routers.zettel.entrypoints: https
+      traefik.http.routers.zettel.tls.certresolver: letsencrypt
+      traefik.http.services.zettel.loadbalancer.server.port: "8080"
+
+  traefik:
+    image: traefik:v3
+    restart: unless-stopped
+    command:
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.http.address=:80
+      - --entrypoints.http.http.redirections.entrypoint.to=https
+      - --entrypoints.https.address=:443
+      # Traefik would end an upload after a minute. Zettel ends one that stands still.
+      - --entrypoints.https.transport.respondingtimeouts.readtimeout=0
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+      - --certificatesresolvers.letsencrypt.acme.storage=/data/acme.json
+    ports: ["80:80", "443:443"]
+    volumes: ["traefik:/data", "/var/run/docker.sock:/var/run/docker.sock:ro"]
+
+volumes:
+  traefik:
+```
+
+Start it all:
+
+```sh
+docker compose up --detach --wait
+```
+
+If you have a proxy already, it needs nothing special: pass everything on to port 8080, WebSockets included, and set no limit for the size
+of a request or for its time.
+
+### In the home network, without HTTPS
+
+This needs no name and no certificate. Say your machine has the address `192.168.1.5`:
+
+```sh
+sed -i '/^ZETTEL_PUBLIC_URL=/d' .env
+cat >> .env <<END
+ZETTEL_PUBLIC_URL=http://192.168.1.5:8080
+ZETTEL_LISTEN=0.0.0.0:8080
+END
+docker compose up --detach --wait
+```
+
+Everybody in the network can open `http://192.168.1.5:8080` then. A firewall on the machine, such as `ufw`, does not keep
+them out, because Docker goes around it.
+
+It costs you this:
+
+- **Whoever can listen in on the network can read everything**, passwords and pages included. Never do this across the internet, or
+  in a network with people you do not trust. Zettel says so in its log at each start.
+- **The browser says "Not secure"** next to the address.
+- **Buttons that copy something cannot copy.** Most of them select the text instead and tell you which keys to press. "Copy link"
+  in the page tree only says that it did not work.
+- **Single sign-on does not work.** It needs HTTPS.
+- **`ztl`, the command line, wants `--insecure-http`** when you sign in with it.
+
+Everything else is the same, also writing together.
+
+## Stop and start
+
+```sh
+docker compose stop      # stops both, and nothing is lost
+docker compose start     # starts them again
+docker compose restart zettel
+docker compose ps        # is it running, and is it healthy?
+docker compose logs --since 1h zettel
+```
+
+After the machine starts, Zettel comes back by itself, unless you have stopped it. People can leave their pages open meanwhile: the
+browser keeps what they type and sends it when the server is back.
+
+`docker compose down` takes the containers away and keeps your notes. **`docker compose down --volumes` deletes all notes and
+files for good.**
+
+## Update
+
+**1. Make a backup**, as [backup.md](backup.md) says. An update can change the database, and then this backup is the only way
+back.
+
+**2. Keep the program that you have**, under a second name:
+
+```sh
+docker tag zettel:local zettel:before
+```
+
+**3. Get the new version** of this repository, for example with `git pull`. Then:
+
+```sh
+docker compose up --detach --wait --build
+```
+
+The old one runs on while the new one is made. After that Zettel is away for a few seconds. Open pages come back by themselves.
+
+### Back to the version before
+
+```sh
+docker tag zettel:before zettel:local
+docker compose up --detach --wait
+```
+
+If that works, you are done, and nothing is lost. If the update had changed the database, the old version refuses to start. The
+log then says `previously applied but is missing`:
+
+```sh
+docker compose logs --tail 20 zettel
+```
+
+In that case put the backup from step 1 back, as [backup.md](backup.md#put-a-backup-back) says. What was written since
+the update is not in it.
+
+## Other settings
+
+Every variable from the table in the [README](../README.md#configuration) can go into `.env`. Start Zettel again
+afterwards:
+
+```sh
+docker compose up --detach --wait
+```
+
+**Memory.** The server finds out by itself how much its container may use, and stays below that. 1 GiB is enough for a small team. This gives
+it 2 GiB:
+
+```sh
+echo ZETTEL_MEMORY_LIMIT=2g >> .env
+docker compose up --detach --wait
+```
+
+The largest file and the room for files are in [limits.md](limits.md).
+
+## What the containers may do
+
+Not much. Neither runs as root, neither can write anywhere but to the database's volume and to temporary files in memory, and neither has
+any special rights on the machine. Only Zettel's port is open. The database can be reached by nothing but the containers of
+this folder.
+
+## Without Docker
+
+`mise run build` makes one program, `target/release/zettel`. Give it a Postgres 18 with a database of its own, and the variables
+from the [README](../README.md#configuration). Two things that the container has by itself you have to set yourself:
+
+```sh
+export MALLOC_ARENA_MAX=2
+export MALLOC_MMAP_THRESHOLD_=131072
+```
+
+Without them, on Linux, the server keeps memory that it does not use any more, and the system may end it although it stays below its own
+limit. If Postgres is on the same machine, also say with `ZETTEL_MEMORY` how much of the memory is for Zettel.
+
+Between Zettel and Postgres there can be no pooler that shares sessions. PgBouncer with `pool_mode = transaction` is one, and
+Zettel does not start behind it.
