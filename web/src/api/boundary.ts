@@ -8,6 +8,7 @@ import type {
   AuditEntryId,
   BlockId,
   ConnectionId,
+  Day,
   EditRefusal,
   FileId,
   GroupId,
@@ -85,6 +86,7 @@ export function parseId<Brand extends keyof WireIds>(
  */
 interface WireTexts {
   BlockId: BlockId;
+  Day: Day;
   InviteToken: InviteToken;
   Position: Position;
   ResetToken: ResetToken;
@@ -100,6 +102,8 @@ const nameInDocument = /^[0-9A-Za-z._-]{1,200}$/;
 
 const shapes = {
   BlockId: nameInDocument,
+  // The form alone: whether the month has that day is for whoever read it from somebody's typing.
+  Day: /^\d{4}-\d{2}-\d{2}$/,
   InviteToken: token,
   Position: /^[0-9A-Za-z]{2,200}$/,
   ResetToken: token,
