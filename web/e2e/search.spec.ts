@@ -3,6 +3,18 @@ import { expect, test, type Page } from "@playwright/test";
 import { call, claim, expectFits, newPerson, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { heading, join, makePage, menuOf, pageAddress, teamSpace, tree } from "./support/pages.ts";
+import {
+  answer,
+  box,
+  group,
+  hit,
+  inText,
+  marked,
+  nodes,
+  openSwitcher,
+  SEARCH,
+  selected,
+} from "./support/search.ts";
 
 /**
  * Search in the text of pages, from the quick switcher.
@@ -14,61 +26,7 @@ import { heading, join, makePage, menuOf, pageAddress, teamSpace, tree } from ".
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const bob = { name: "Bob", email: "bob@example.org", password: "tidy otter marmalade" };
-const SEARCH = "**/api/workspaces/*/search";
 const W = "/api/workspaces/{workspace_id}";
-
-const box = (page: Page) => page.getByRole("combobox", { name: "Find a page" });
-const group = (page: Page, name: string) => page.getByRole("group", { name });
-const inText = (page: Page) => group(page, "In page text").getByRole("option");
-const selected = (page: Page) => page.getByRole("option", { selected: true });
-
-async function openSwitcher(page: Page): Promise<void> {
-  await page.keyboard.press("Control+k");
-  await expect(box(page)).toBeFocused();
-}
-
-/** The pages of the workspace as the tree has them, by title. */
-async function nodes(page: Page): Promise<Map<string, unknown>> {
-  const workspace_id = await workspaceId(page, "family");
-  const { body } = await call(page, `GET ${W}/tree`, { path: { workspace_id }, query: {} });
-  const list: unknown =
-    typeof body === "object" && body !== null && "pages" in body ? body.pages : [];
-  const all: unknown[] = Array.isArray(list) ? list : [];
-  return new Map(all.map((node) => [read(node, "title"), node]));
-}
-
-const plain = (text: string) => [{ text, emphasis: "plain" }];
-const marked = (before: string, found: string, after: string) => [
-  { text: before, emphasis: "plain" },
-  { text: found, emphasis: "matched" },
-  { text: after, emphasis: "plain" },
-];
-
-/** A hit as the server sends one, for a page that is there. */
-const hit = (node: unknown, more: object = {}) => ({
-  page: node,
-  title: plain(read(node, "title")),
-  name: null,
-  path: [{ step: "space", name: "General" }],
-  snippet: null,
-  reason: { why: "as_typed" },
-  ...more,
-});
-
-/** Answers every search of this page with `hits`, after `wait` milliseconds, and keeps what was asked. */
-async function answer(page: Page, hits: (asked: unknown) => unknown[], wait = 0) {
-  const asked: unknown[] = [];
-  await page.unroute(SEARCH);
-  await page.route(SEARCH, async (route) => {
-    const sent: unknown = route.request().postDataJSON();
-    asked.push(sent);
-    await new Promise((resolve) => setTimeout(resolve, wait));
-    await route.fulfill({
-      json: { hits: hits(sent), read_as: [], index: { index: "ready" }, next: null },
-    });
-  });
-  return asked;
-}
 
 test.describe("with answers that the test gives", () => {
   test("what the server finds comes last, and a late answer moves nothing", async ({ page }) => {
@@ -147,6 +105,18 @@ test.describe("with answers that the test gives", () => {
     expect(size).toMatchObject({ x: 0, width: 390 });
     const bar = await group(page, "Filters").boundingBox();
     expect(bar).toMatchObject({ x: 0, width: 390 });
+    // Every filter is on the screen: one beyond the edge is one that nobody finds.
+    const buttons = group(page, "Filters").getByRole("button");
+    for (const button of await buttons.all()) {
+      const place = await button.boundingBox();
+      expect((place?.x ?? 0) + (place?.width ?? 0)).toBeLessThanOrEqual(390);
+      expect(place?.x).toBeGreaterThanOrEqual(0);
+    }
+    // And the box says all of what it is for.
+    const cut: unknown = await box(page).evaluate(
+      "(input) => { input.value = ''; return input.scrollWidth > input.clientWidth; }",
+    );
+    expect(cut).toBe(false);
     // Nothing of a row is wider than the list, in either direction of writing.
     const overflow: unknown = await page.evaluate(
       `[...document.querySelectorAll('[role="option"]')].map((row) => row.scrollWidth - row.clientWidth)`,
@@ -172,7 +142,7 @@ test.describe("with answers that the test gives", () => {
     await group(page, "Filters").getByRole("button", { name: "Tag filter" }).click();
     await expect(box(page)).toHaveValue("tag:");
     await expect(box(page)).toBeFocused();
-    await expect(group(page, "Tags").getByRole("option")).toHaveText(["Recipes"]);
+    await expect(group(page, "Tags").getByRole("option")).toHaveText(["recipes"]);
     await page.keyboard.press("Enter");
     const chosen = group(page, "Filters").getByRole("button", { name: /^Remove filter/ });
     await expect(chosen).toHaveAccessibleName("Remove filter: Tag: recipes");
@@ -204,7 +174,7 @@ test.describe("with answers that the test gives", () => {
     await openSwitcher(page);
     await page.keyboard.type("apple");
     await expect(
-      page.getByText("The text of pages was not searched: the server did not answer."),
+      page.getByText("The server did not answer, so the text of pages was not searched."),
     ).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(heading(page, "Apple pie")).toBeFocused();
