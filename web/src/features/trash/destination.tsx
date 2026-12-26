@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { errorMessage } from "@/api/errors";
 import type { PageId, ParentRef, Space } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { Confirm, type Refusals } from "@/features/settings";
 import { atLeastLevel, spacesQuery } from "@/features/sharing";
 import { Button, FormError, Spinner } from "@/ui";
 
@@ -19,8 +20,8 @@ const editable = (space: Space) => atLeastLevel(space.level, "edit");
 
 /**
  * Where a page can go. So far that is the top of a space the reader can edit in: under another
- * page it goes by moving it afterwards. It takes what the tree's page picker takes, which can
- * stand here once it also offers pages.
+ * page it goes by moving it afterwards. It takes what the page picker of the tree takes, which
+ * stands here once it offers pages too.
  */
 export function DestinationPicker({ onPick }: DestinationPickerProps) {
   const { id } = useWorkspace();
@@ -76,5 +77,56 @@ export function DestinationPicker({ onPick }: DestinationPickerProps) {
         </label>
       ))}
     </fieldset>
+  );
+}
+
+/** What a place is called in a sentence, as far as it can be named. */
+function usePlaceName(destination: ParentRef): string {
+  const { id } = useWorkspace();
+  const spaces = useQuery(spacesQuery(id));
+  switch (destination.in) {
+    case "space":
+      return spaces.data?.find((space) => space.id === destination.space_id)?.name ?? "that space";
+    case "page":
+      return "that page";
+  }
+}
+
+export interface AccessConsentProps {
+  /** The title of the page, as it is. */
+  title: string;
+  /** Where the page is to go. */
+  destination: ParentRef;
+  /** Sends the change with the person's consent. The dialog closes when it succeeded. */
+  onConfirm: () => Promise<unknown>;
+  /** The words for a refusal the screen knows. */
+  refusals: Refusals;
+  onClose: () => void;
+}
+
+/**
+ * The question before a page lands where other people can open it than before. A move that
+ * changes who can open a page asks the same, so the two share one dialog once the tree has it.
+ */
+export function AccessConsent({
+  title,
+  destination,
+  onConfirm,
+  refusals,
+  onClose,
+}: AccessConsentProps) {
+  const place = usePlaceName(destination);
+  const named = title === "" ? "this untitled page" : `“${title}”`;
+  return (
+    <Confirm
+      tone="default"
+      title={`Restoring ${named} here changes who can open it`}
+      description={`Everyone who can open ${place} will be able to open it, and the pages under it. Whoever could open it only through the place it was in before can no longer open it. People it was shared with by name keep their access.`}
+      confirmLabel="Restore and change access"
+      notDone="The page is still in the trash."
+      onConfirm={onConfirm}
+      refusals={refusals}
+      onClose={onClose}
+    />
   );
 }

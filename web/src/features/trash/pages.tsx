@@ -16,10 +16,12 @@ import {
 import { atLeastLevel } from "@/features/sharing";
 import { Button, Icon, MenuItem } from "@/ui";
 
-import { AccessConsent, ChoosePlace, type NoWayBack } from "./restore";
+import { AccessConsent } from "./destination";
+import { ChoosePlace, type NoWayBack } from "./restore";
 import {
   called,
   deleteRefusals,
+  restoreRefusals,
   useDeleteForGood,
   useRestore,
   useTrash,
@@ -167,7 +169,18 @@ export function TrashPage() {
         <ChoosePlace page={asked} why={asking.why} restore={restore} onClose={close} />
       )}
       {asked !== undefined && asking.kind === "consent" && (
-        <AccessConsent page={asked} parent={asking.parent} restore={restore} onClose={close} />
+        <AccessConsent
+          title={asked.title}
+          destination={asking.parent}
+          onConfirm={() =>
+            restore.mutateAsync({
+              page: asked,
+              to: { to: "into", parent: asking.parent, access_change: "accept" },
+            })
+          }
+          refusals={restoreRefusals}
+          onClose={close}
+        />
       )}
       {asked !== undefined && asking.kind === "delete" && (
         <Confirm

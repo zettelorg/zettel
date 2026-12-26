@@ -1,14 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type SyntheticEvent } from "react";
 
 import type { ParentRef, TrashedPage } from "@/api/types";
-import { useWorkspace } from "@/app/session";
-import { Confirm } from "@/features/settings";
-import { spacesQuery } from "@/features/sharing";
 import { Button, Dialog, FormError } from "@/ui";
 
 import { DestinationPicker } from "./destination";
-import { called, restoreRefusals, type Restore } from "./use-trash";
+import { called, type Restore } from "./use-trash";
 
 /** Why a page needs a new place. */
 export type NoWayBack = "gone" | "parent_trashed";
@@ -71,46 +67,5 @@ export function ChoosePlace({ page, why, restore, onClose }: ChoosePlaceProps) {
         <FormError>{failure?.message}</FormError>
       </form>
     </Dialog>
-  );
-}
-
-/** What a place is called in a sentence, as far as it can be named. */
-function usePlaceName(parent: ParentRef): string {
-  const { id } = useWorkspace();
-  const spaces = useQuery(spacesQuery(id));
-  switch (parent.in) {
-    case "space":
-      return spaces.data?.find((space) => space.id === parent.space_id)?.name ?? "that space";
-    case "page":
-      return "that page";
-  }
-}
-
-export interface ConsentProps {
-  page: TrashedPage;
-  parent: ParentRef;
-  restore: Restore;
-  onClose: () => void;
-}
-
-/**
- * The question before a page lands where other people can open it than before. The same is asked
- * before a move that changes who can open a page.
- */
-export function AccessConsent({ page, parent, restore, onClose }: ConsentProps) {
-  const place = usePlaceName(parent);
-  return (
-    <Confirm
-      tone="default"
-      title={`Restoring ${called(page)} here changes who can open it`}
-      description={`Everyone who can open ${place} will be able to open it, and the pages under it. Whoever could open it only through the place it was in before can no longer open it. People it was shared with by name keep their access.`}
-      confirmLabel="Restore and change access"
-      notDone="The page is still in the trash."
-      onConfirm={() =>
-        restore.mutateAsync({ page, to: { to: "into", parent, access_change: "accept" } })
-      }
-      refusals={restoreRefusals}
-      onClose={onClose}
-    />
   );
 }
