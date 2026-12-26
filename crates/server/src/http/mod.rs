@@ -7,6 +7,7 @@ mod headers;
 mod layers;
 mod origin;
 mod rate_limit;
+mod shares;
 
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{Before, Body, Client, PathParams, Query};
