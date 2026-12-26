@@ -97,7 +97,16 @@ test("a menu and a bar stay with their text when the page scrolls", async ({ pag
     return Math.round(box.y - text.y);
   };
   const before = await gap(menu(page));
-  await page.mouse.wheel(0, -120);
+  // A little further down, where the line stays in view: one that leaves it takes its menu along.
+  // The pointer is over the text, so that it is the page that the wheel turns.
+  const line = await blocks(page).last().boundingBox();
+  if (!line) throw new Error("Not drawn");
+  await page.mouse.move(line.x + line.width / 2, line.y - 40);
+  const scrolled = () => page.evaluate("document.querySelector('main')?.scrollTop ?? 0");
+  const from = await scrolled();
+  await page.mouse.wheel(0, 60);
+  await expect.poll(scrolled).toBeGreaterThan(Number(from));
+  await expect(menu(page)).toBeVisible();
   await expect.poll(() => gap(menu(page))).toBe(before);
   // Scrolled out of view, the text takes its menu along: nothing floats over other lines.
   await page.mouse.wheel(0, -4000);
