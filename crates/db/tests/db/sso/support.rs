@@ -3,7 +3,9 @@
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
-use zettel_api::{ConnectionId, DisplayName, EmailAddress, InstanceRole, SsoFailure, UserId};
+use zettel_api::{
+    ConnectionId, DisplayName, EmailAddress, InstanceRole, SessionKind, SsoFailure, UserId,
+};
 use zettel_db::sso::{
     Admit, AttemptState, Connecting, NewPurpose, PendingSecret, ProviderPerson, SsoOutcome,
     SsoPurpose, SsoRules, SsoSession,
@@ -76,6 +78,7 @@ pub(super) fn session(token: &SecretHash<SessionSecret>) -> SsoSession<'_> {
             token,
             ip: None,
             user_agent: None,
+            kind: SessionKind::Browser,
         },
         logged_in_at: None,
         replaces: None,

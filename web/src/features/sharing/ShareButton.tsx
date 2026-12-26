@@ -15,6 +15,23 @@ export interface ShareButtonProps {
   page: PageId;
 }
 
+export interface SharingDialogProps extends ShareButtonProps {
+  onClose: () => void;
+}
+
+/**
+ * The dialog without its button, open, for whoever offers sharing some other way, as the menu of
+ * a page in the sidebar does. Its code is fetched when it is first shown. Not to be offered to a
+ * guest.
+ */
+export function SharingDialog({ page, onClose }: SharingDialogProps) {
+  return (
+    <Suspense>
+      <ShareDialog page={page} onClose={onClose} />
+    </Suspense>
+  );
+}
+
 /**
  * Opens the dialog that says who can open a page, and lets somebody with full access change it.
  * A guest gets no button: who a page is shared with is not for them to see. For another page it
@@ -51,11 +68,7 @@ function Share({ page }: ShareButtonProps) {
       >
         Share
       </Button>
-      {open && (
-        <Suspense>
-          <ShareDialog page={page} onClose={() => setOpen(false)} />
-        </Suspense>
-      )}
+      {open && <SharingDialog page={page} onClose={() => setOpen(false)} />}
     </>
   );
 }

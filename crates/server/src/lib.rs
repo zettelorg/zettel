@@ -2,6 +2,7 @@
 //! build the exact router and OpenAPI document the `zettel` binary serves.
 
 mod app_error;
+mod audience;
 pub mod auth;
 mod compression;
 mod config;

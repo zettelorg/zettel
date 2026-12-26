@@ -41,7 +41,11 @@ async fn info_reports_name_and_version() -> Result<()> {
     let db = TestDb::new().await?;
     let info: Info = App::new(&db).get("/api/info").await?.json()?;
     assert_eq!(info.name, "zettel");
-    assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+    // `mise run` sets no version, and a release sets the one of its tag.
+    assert_eq!(
+        info.version,
+        option_env!("ZETTEL_VERSION").unwrap_or("0.0.0-dev")
+    );
     db.close().await
 }
 
@@ -58,6 +62,26 @@ async fn unknown_api_route_is_a_typed_json_404_not_the_spa() -> Result<()> {
         &answer.body[..],
         br#"{"code":"unknown_route","message":"no such API route: /api/nope","field":null}"#
     );
+    db.close().await
+}
+
+/// Programs look here for how to sign in, and must not take the page of the UI for an answer.
+#[tokio::test]
+async fn what_programs_look_up_about_the_server_is_never_the_ui() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = App::new(&db);
+    for uri in [
+        "/.well-known",
+        "/.well-known/",
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-authorization-server/api/mcp",
+    ] {
+        let answer = app.get(uri).await?;
+        let refused = answer.refused_as()?;
+        assert_eq!(refused, (404, ApiErrorCode::UnknownRoute), "{uri}");
+    }
+    let ui = app.get("/.well-known-pages").await?;
+    assert!(ui.error().is_err(), "{ui:?}");
     db.close().await
 }
 

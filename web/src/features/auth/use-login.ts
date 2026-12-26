@@ -17,8 +17,11 @@ const own = {
   invalid_credentials: "That email address and password do not match. Check both, then try again.",
 };
 
+/** What is typed into the form. */
+type Typed = Omit<LoginRequest, "kind">;
+
 /** What the server need not be asked about. */
-function missingIn({ email, password }: LoginRequest): Problem<"email" | "password"> | null {
+function missingIn({ email, password }: Typed): Problem<"email" | "password"> | null {
   if (email === "") return { at: "email", message: "Enter your email address." };
   if (password === "") return { at: "password", message: "Enter your password." };
   return null;
@@ -34,7 +37,8 @@ export function useLogin(signedIn?: () => void) {
   const form = useFormRequest({
     inputs,
     own,
-    send: (body: LoginRequest) => request("POST /api/auth/login", { body }),
+    send: (typed: Typed) =>
+      request("POST /api/auth/login", { body: { ...typed, kind: "browser" } }),
     done: async (me) => {
       await completeSignIn(me);
       signedIn?.();

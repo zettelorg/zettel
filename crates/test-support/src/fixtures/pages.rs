@@ -420,6 +420,7 @@ impl PageWorld {
         tree.keep(&workspace.guest, extended).await?;
         let (page_invite, page_invite_token) =
             tree.invite(restricted, AccessLevel::View, member).await?;
+        use_token(db, workspace).await?;
         Ok(Self {
             team,
             closed,
@@ -442,6 +443,24 @@ impl PageWorld {
             page_invite_token,
         })
     }
+}
+
+/// What the server remembers of the member's program: that it has read and changed something.
+async fn use_token(db: &TestDb, workspace: &Fixture) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH read AS (
+           INSERT INTO token_reads (workspace_id, token_id, day, user_id, token_name, pages)
+           VALUES ($1, $3, '2026-12-25', $2, 'Script', 1)
+         ) INSERT INTO token_activity
+                  (workspace_id, id, user_id, token_id, token_name, via, operation, outcome)
+           VALUES ($1, uuidv7(), $2, $3, 'Script', 'rest', 'create_page', 'done')",
+    )
+    .bind(workspace.id.0)
+    .bind(workspace.member.id.0)
+    .bind(workspace.token.0)
+    .execute(db.pool())
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
