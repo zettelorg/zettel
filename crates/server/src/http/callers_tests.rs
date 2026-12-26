@@ -1,13 +1,17 @@
+use std::convert::Infallible;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{self, Poll};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use axum::{Extension, Router};
+use hyper::body::Frame;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tower::ServiceExt as _;
@@ -167,6 +171,74 @@ async fn a_person_never_waits_for_their_own_programs() -> Result<()> {
     slow.has(3).await?;
     sent.shutdown().await;
     db.close().await
+}
+
+/// A body that never comes, and never ends.
+struct Endless;
+
+impl hyper::body::Body for Endless {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut task::Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        Poll::Pending
+    }
+}
+
+/// Otherwise a few requests would lock everybody out who comes to that address with a new session.
+#[tokio::test]
+async fn a_made_up_secret_has_no_place_once_nobody_has_it() -> Result<()> {
+    let (db, world, state) = server().await?;
+    let app = crate::router(state);
+    let mut sent = JoinSet::new();
+    for n in 0..2 * u8::try_from(PER_STRANGERS.running)? {
+        let secret = SessionSecret::from_bytes(&[n; 32]);
+        let request = Request::post("/api/auth/login")
+            .header(
+                header::COOKIE,
+                format!("zettel_session={}", secret.expose()),
+            )
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::new(Endless))?;
+        sent.spawn(app.clone().oneshot(request));
+    }
+    // All of them are asked about, and then wait for their body.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(sent.try_join_next().is_none(), "one has an answer");
+
+    let newcomer = Shown::cookie(&world.a.member);
+    let answer = app.oneshot(newcomer.get("/api/me/sessions"));
+    let answer = tokio::time::timeout(Duration::from_secs(1), answer).await;
+    let answer = answer.context("a new session waits for made-up ones")??;
+    assert_eq!(answer.status(), StatusCode::OK);
+    sent.shutdown().await;
+    db.close().await
+}
+
+/// Whoever fills the queue of their address leaves the others alone.
+#[tokio::test]
+async fn new_secrets_wait_for_those_of_their_own_address_only() -> Result<()> {
+    let callers = Callers::default();
+    let at = |ip: &str| -> Result<Client> {
+        Ok(Client {
+            ip: Some(ip.parse()?),
+            user_agent: None,
+        })
+    };
+    let (busy, other) = (at("192.0.2.1")?, at("192.0.2.2")?);
+    let mut asking = Vec::new();
+    for _ in 0..PER_STRANGERS.running {
+        asking.push(callers.stranger(&busy).await?);
+    }
+    let a_moment = Duration::from_millis(50);
+    let next = tokio::time::timeout(a_moment, callers.stranger(&busy));
+    assert!(next.await.is_err(), "it did not wait");
+    tokio::time::timeout(a_moment, callers.stranger(&other)).await??;
+    Ok(())
 }
 
 /// What is remembered says who waits. Who somebody is, the database says, each time.
