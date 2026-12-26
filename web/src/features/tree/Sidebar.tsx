@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { lazy, useSyncExternalStore } from "react";
+import { lazy, useEffect, useSyncExternalStore } from "react";
 
 import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
@@ -50,7 +50,12 @@ function MoveConsent() {
   const [asked] = useSyncExternalStore(asking.subscribe, asking.get);
   const state = useTree();
   const { accept } = useTreeActions();
-  if (asked === undefined) return null;
+  // A page that is gone cannot be moved any more: its question goes with it, unasked.
+  const gone = asked !== undefined && state.status === "ready" && !state.tree.byId.has(asked.page);
+  useEffect(() => {
+    if (gone) asking.set(asking.get().filter((one) => one !== asked));
+  }, [gone, asking, asked]);
+  if (asked === undefined || gone) return null;
   const title = state.status === "ready" ? (state.tree.byId.get(asked.page)?.title ?? "") : "";
   return (
     <AccessChangeConfirm

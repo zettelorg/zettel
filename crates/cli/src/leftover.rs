@@ -3,7 +3,7 @@
 use reqwest::header::HeaderMap;
 
 use crate::client::{Client, END_SESSION};
-use crate::credentials::{Credential, SessionSecret, Wanted, keep_session};
+use crate::credentials::{Credential, SessionSecret, Wanted, keep_session, lock_for_session};
 use crate::output::note;
 use crate::problem::Problem;
 use crate::profile::{Chosen, Target};
@@ -22,7 +22,8 @@ pub(crate) async fn settle(
     };
     match (wanted, &target.chosen) {
         (Wanted::Session, Chosen::Ours(profile)) => {
-            let kept = keep_session(profile, &session);
+            let kept =
+                lock_for_session(profile).and_then(|lock| keep_session(&lock, profile, &session));
             if kept.is_err() {
                 note(
                     "It was done, and the session goes on under a new secret that could not be kept. Sign in again with `ztl login --password`.",

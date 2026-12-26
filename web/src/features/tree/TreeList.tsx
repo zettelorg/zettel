@@ -75,8 +75,13 @@ export interface TreeListProps {
 const isTyped = (event: KeyboardEvent) =>
   event.key.length === 1 && event.key !== " " && !event.altKey && !event.ctrlKey && !event.metaKey;
 
-/** Whether the key was pressed in the tree itself, and not in a field or a button on a row. */
+/**
+ * Whether the key was pressed in the tree itself, and not in a field or a button on a row. Focus
+ * can be on the tree around the rows, as after a right click: the keys go on from the row that
+ * had it.
+ */
 function isOnRow(event: KeyboardEvent): boolean {
+  if (event.target === event.currentTarget) return true;
   return event.target instanceof HTMLElement && event.target.getAttribute("role") === "treeitem";
 }
 
@@ -112,6 +117,25 @@ function nearestItem(list: RowList, at: number): string | null {
       const row = list.rows[index];
       if (row !== undefined && row.kind !== "label") return row.key;
     }
+  }
+  return null;
+}
+
+/**
+ * The row that was closed over the row `key`: the nearest one it was inside of that is closed
+ * now. `before` is the list in which `key` still stood. `null` when the row went another way.
+ */
+function closedOver(before: RowList, now: RowList, key: string): string | null {
+  const at = before.index.get(key);
+  const row = at === undefined ? undefined : before.rows[at];
+  if (at === undefined || row === undefined || row.kind === "label") return null;
+  let level = row.level;
+  for (let index = at - 1; index >= 0 && level > 1; index -= 1) {
+    const above = before.rows[index];
+    if (above === undefined || above.kind === "label" || above.level >= level) continue;
+    level = above.level;
+    const there = now.rows[now.index.get(above.key) ?? -1];
+    if (there !== undefined && there.kind !== "label" && there.twist === "closed") return above.key;
   }
   return null;
 }
@@ -158,6 +182,8 @@ export function TreeList(props: TreeListProps) {
 
   /** Where the focused row stood when it was last drawn, to find its neighbour once it is gone. */
   const stood = useRef(0);
+  /** The rows as they were when the focused row was last among them. */
+  const seen = useRef(list);
   const taken = useRef(take);
 
   // After the rows are drawn: a row the keys moved to takes focus, and so does one the owner
@@ -165,10 +191,13 @@ export function TreeList(props: TreeListProps) {
   // the row that now stands in its place has it, and not the first row of a long tree.
   useLayoutEffect(() => {
     if (props.focused !== null && !list.index.has(props.focused)) {
-      const near = nearestItem(list, stood.current);
+      // A row that was closed over it comes first: focus stays with what the person was in.
+      const near =
+        closedOver(seen.current, list, props.focused) ?? nearestItem(list, stood.current);
       if (near !== null) onFocus(near);
       return;
     }
+    seen.current = list;
     const at = focused === null ? undefined : list.index.get(focused);
     if (focused === null || at === undefined) return;
     stood.current = at;

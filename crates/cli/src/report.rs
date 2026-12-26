@@ -114,7 +114,10 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
             Some("Restrict the page first, with `ztl sharing restrict-page`")
         }
         ApiErrorCode::Internal => Some("The server's log has the reason"),
-        ApiErrorCode::Unavailable | ApiErrorCode::RateLimited => Some("Try again later"),
+        // After a change, `Problem::Unsure` has said more than this.
+        ApiErrorCode::OutcomeUnknown | ApiErrorCode::Unavailable | ApiErrorCode::RateLimited => {
+            Some("Try again later")
+        }
         ApiErrorCode::BadRequest
         | ApiErrorCode::InvalidCredentials
         | ApiErrorCode::UnknownRoute

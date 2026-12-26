@@ -96,4 +96,24 @@ describe("where focus goes in the tree", () => {
     await waitFor(() => expect(row("Notes")).not.toHaveAttribute("aria-busy"));
     expect(focused()).toBe("Notes");
   });
+
+  it("lets the arrow keys go on when focus fell on the tree itself, as after a right click", async () => {
+    const { user, tree } = await openTree({ pages: family });
+    act(() => row("Notes").focus());
+    act(() => tree.focus());
+    await user.keyboard("{ArrowDown}");
+    expect(focused()).toBe("Recipes");
+  });
+
+  it("goes to a page that is closed over the row that had focus", async () => {
+    const { user } = await openTree({ pages: family });
+    act(() => row("Plan").focus());
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    expect(focused()).toBe("Budget");
+    const twisty = row("Plan").querySelector("button");
+    if (twisty === null) throw new Error("no arrow on the row");
+    await user.click(twisty);
+    expect(rowNames()).not.toContain("Budget");
+    expect(focused()).toBe("Plan");
+  });
 });

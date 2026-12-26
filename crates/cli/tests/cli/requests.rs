@@ -313,6 +313,13 @@ async fn only_a_request_that_reads_is_sent_again_when_the_server_is_busy() {
          See `ztl groups list`\n"
     );
     assert_eq!(server.seen().len(), 1);
+
+    let server = Fake::start(|_, _| error(504, "outcome_unknown", "no answer in time", None)).await;
+    let ran = Home::with_token(&server)
+        .run("groups create --name x")
+        .await;
+    assert!(ran.failed(8).contains("It may have been done: check first"));
+    assert_eq!(server.seen().len(), 1);
 }
 
 #[tokio::test]

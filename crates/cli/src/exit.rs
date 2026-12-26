@@ -69,7 +69,7 @@ impl Exit {
             | ApiErrorCode::ParentTrashed => Self::Clash,
             ApiErrorCode::RateLimited => Self::TooFast,
             ApiErrorCode::Internal => Self::Other,
-            ApiErrorCode::Unavailable => Self::NoAnswer,
+            ApiErrorCode::OutcomeUnknown | ApiErrorCode::Unavailable => Self::NoAnswer,
         }
     }
 
