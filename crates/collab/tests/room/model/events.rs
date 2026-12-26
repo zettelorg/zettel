@@ -281,7 +281,7 @@ impl World {
     pub(super) fn is_quiet(&self) -> bool {
         let is_settled = |browser: &Browser| {
             matches!(browser.link, Link::Live(_))
-                && browser.unsettled.is_empty()
+                && !browser.has_unsent()
                 && browser.up.is_empty()
                 && browser.down.is_empty()
         };

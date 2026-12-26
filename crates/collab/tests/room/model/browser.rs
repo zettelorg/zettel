@@ -161,6 +161,11 @@ impl Browser {
         self.typed.push(Typed { word, clock });
     }
 
+    /// Whether it has edits that are not known to be stored, sent or not. Not all have words in them.
+    pub(crate) fn has_unsent(&self) -> bool {
+        !self.buffer.is_empty() || !self.unsettled.is_empty()
+    }
+
     /// Everything it has typed that is not known to be stored.
     pub(crate) fn unsaved_words(&self) -> impl Iterator<Item = &String> {
         self.unsettled
