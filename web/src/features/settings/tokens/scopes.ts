@@ -2,26 +2,59 @@ import type { TokenLifetime, TokenScope, WorkspaceRole } from "@/api/types";
 
 import { atLeast } from "../shared/roles";
 
-/** Each scope by name, and what a token with it may do. Each one includes those before it. */
-export const scopes: Record<TokenScope, { label: string; means: (workspace: string) => string }> = {
-  read: {
-    label: "Read only",
-    means: (workspace) => `Reads what you can read in ${workspace}. Changes nothing.`,
-  },
-  write: {
-    label: "Read and write",
-    means: () => "Also makes and changes what you may: pages, comments, favourites.",
-  },
-  full: {
-    label: "Read, write, share and delete",
-    means: () =>
+/** Each scope by name, from least to most. Each one includes those before it. */
+const labels: Record<TokenScope, string> = {
+  read: "Read only",
+  write: "Read and write",
+  full: "Read, write, share and delete",
+  admin: "Everything, and administer",
+};
+
+/** What a scope adds to the one before it, which is named so that nobody has to guess. */
+const andAlso = (before: TokenScope, more: string) =>
+  `Everything “${labels[before]}” does. ${more}`;
+
+/**
+ * What a token with each scope may do, as a whole and not only what is new in it. Written from
+ * the routes that need each scope: `tooling/token-scopes.test.ts` lists them and fails when the
+ * API document gives one another scope, so that these words are read again. A token cannot add
+ * or remove members, or make invites, with any scope.
+ */
+const means: Record<TokenScope, (workspace: string) => string> = {
+  read: (workspace) => `Reads what you can read in ${workspace}. Changes nothing.`,
+  write: (workspace) =>
+    `Reads what you can read in ${workspace}. Also makes and changes pages, moves them and puts them in the trash.`,
+  full: () =>
+    andAlso(
+      "write",
       "Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
-  },
-  admin: {
-    label: "Everything, and administer",
-    means: () =>
-      "Also does what only admins may: members, groups, the workspace's name and the audit log.",
-  },
+    ),
+  admin: () =>
+    andAlso(
+      "full",
+      "Also changes people's roles and who is in which group, makes spaces, renames the workspace, and reads the invites and the audit log.",
+    ),
+};
+
+/**
+ * What each scope lets whoever holds the token do beyond the scope before it, for the warning
+ * about AI assistants. Nothing for a token that only reads.
+ */
+export const adds: Record<TokenScope, readonly string[]> = {
+  read: [],
+  write: [
+    "copy anything you can read into any page you can write, also one that guests read",
+    "move pages or put them in the trash",
+  ],
+  full: ["share pages and spaces with other people", "delete pages and spaces for good"],
+  admin: ["change people's roles and who is in which group"],
+};
+
+export const scopes: Record<TokenScope, { label: string; means: (workspace: string) => string }> = {
+  read: { label: labels.read, means: means.read },
+  write: { label: labels.write, means: means.write },
+  full: { label: labels.full, means: means.full },
+  admin: { label: labels.admin, means: means.admin },
 };
 
 const forEveryone = ["read", "write", "full"] as const satisfies TokenScope[];

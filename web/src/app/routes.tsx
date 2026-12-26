@@ -158,7 +158,7 @@ const login = createRoute({
     const { sso: failure } = search;
     if (failure !== undefined) {
       void sso()
-        .then(({ announceFailure }) => announceFailure(failure))
+        .then(({ announceFailure }) => announceFailure(failure, queryClient))
         .catch(() => undefined);
     }
     throw redirect({ href: search.next ?? "/" });

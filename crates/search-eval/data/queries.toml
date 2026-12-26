@@ -1,0 +1,1197 @@
+# Judged queries. `want`: any of these pages is the answer. `also`: may stand above it without harm.
+# `set`: constants are tuned on "tune" only; "check" shows whether they hold elsewhere.
+# Every query is searched as Ana, as typed so far (the last word may be unfinished).
+
+[[query]]
+kind = "title"
+text = "save ack"
+want = ["save-ack"]
+set = "tune"
+
+[[query]]
+kind = "title"
+text = "backup res"
+want = ["backup-restore"]
+set = "check"
+
+[[query]]
+kind = "title"
+text = "release check"
+want = ["release-checklist"]
+also = ["release-checklist-2024"]
+set = "tune"
+
+[[query]]
+kind = "title"
+text = "roadmap q1"
+want = ["roadmap-q1"]
+set = "check"
+
+[[query]]
+kind = "title"
+text = "kick off heron"
+want = ["meeting-kickoff-heron"]
+set = "tune"
+
+[[query]]
+kind = "title"
+text = "checklist release"
+want = ["release-checklist"]
+also = ["release-checklist-2024"]
+set = "check"
+
+[[query]]
+kind = "title"
+text = "cert renewal"
+want = ["certificate-renewal"]
+set = "tune"
+
+[[query]]
+kind = "title"
+text = "moving house"
+want = ["moving-house"]
+set = "check"
+
+[[query]]
+kind = "title"
+text = "norway"
+want = ["norway-trip"]
+set = "tune"
+
+[[query]]
+kind = "title"
+text = "address pl"
+want = ["ip-plan"]
+set = "check"
+
+[[query]]
+kind = "title"
+text = "vegetable p"
+want = ["garden-plan"]
+set = "tune"
+
+[[query]]
+kind = "title"
+text = "postm import"
+want = ["oom-incident"]
+set = "check"
+
+[[query]]
+kind = "title"
+text = "offsite porto"
+want = ["team-offsite"]
+set = "tune"
+
+[[query]]
+kind = "title"
+text = "sourd"
+want = ["sourdough"]
+set = "check"
+
+[[query]]
+kind = "title"
+text = "pricing interviews"
+want = ["pricing-interviews"]
+set = "tune"
+
+[[query]]
+kind = "title"
+text = "dial espresso"
+want = ["espresso"]
+set = "check"
+
+[[query]]
+kind = "title_typo"
+text = "acknowlegements"
+want = ["save-ack"]
+set = "tune"
+
+[[query]]
+kind = "title_typo"
+text = "kubernets upgrade"
+want = ["k8s-upgrade"]
+set = "check"
+
+[[query]]
+kind = "title_typo"
+text = "accesibility audit"
+want = ["a11y-audit"]
+set = "tune"
+
+[[query]]
+kind = "title_typo"
+text = "retrospectve"
+want = ["retro-spring"]
+set = "check"
+
+[[query]]
+kind = "title_typo"
+text = "morgage comparison"
+want = ["house-loan"]
+set = "tune"
+
+[[query]]
+kind = "title_typo"
+text = "vegtable patch"
+want = ["garden-plan"]
+set = "check"
+
+[[query]]
+kind = "title_typo"
+text = "photosythesis"
+want = ["photosynthesis"]
+set = "tune"
+
+[[query]]
+kind = "title_typo"
+text = "onbaording priya"
+want = ["onboarding-priya"]
+set = "check"
+
+[[query]]
+kind = "title_typo"
+text = "reciept expenses"
+want = ["expenses"]
+set = "tune"
+
+[[query]]
+kind = "title_typo"
+text = "insurence claim"
+want = ["insurance-claim"]
+set = "check"
+
+[[query]]
+kind = "title_typo"
+text = "lasange"
+want = ["turnip-lasagne"]
+set = "tune"
+
+[[query]]
+kind = "title_typo"
+text = "pakcing list"
+want = ["packing-list"]
+set = "check"
+
+[[query]]
+kind = "title_typo"
+text = "emergancy numbers"
+want = ["emergency-numbers"]
+set = "tune"
+
+[[query]]
+kind = "title_typo"
+text = "sourdogh"
+want = ["sourdough"]
+set = "check"
+
+[[query]]
+kind = "body"
+text = "turnips ricotta"
+want = ["turnip-lasagne"]
+set = "tune"
+
+[[query]]
+kind = "body"
+text = "drain node etcd"
+want = ["k8s-upgrade"]
+set = "check"
+
+[[query]]
+kind = "body"
+text = "surfing hostel"
+want = ["team-offsite"]
+set = "tune"
+
+[[query]]
+kind = "body"
+text = "nuts oskar"
+want = ["birthday-mia"]
+set = "check"
+
+[[query]]
+kind = "body"
+text = "windows-1252 birthdays"
+want = ["heron-migration"]
+set = "tune"
+
+[[query]]
+kind = "body"
+text = "key box voss"
+want = ["norway-trip"]
+set = "check"
+
+[[query]]
+kind = "body"
+text = "loose heat shield"
+want = ["car-service"]
+set = "tune"
+
+[[query]]
+kind = "body"
+text = "signing key cached"
+want = ["err-e4012"]
+set = "check"
+
+[[query]]
+kind = "body"
+text = "liability capped"
+want = ["heron-contract"]
+set = "tune"
+
+[[query]]
+kind = "body"
+text = "poison hotline"
+want = ["emergency-numbers"]
+set = "check"
+
+[[query]]
+kind = "body"
+text = "metronome nocturne"
+want = ["piano"]
+set = "tune"
+
+[[query]]
+kind = "body"
+text = "disk query logs resolver"
+want = ["dns-outage"]
+set = "check"
+
+[[query]]
+kind = "body"
+text = "carriage return scans"
+want = ["warehouse-barcode"]
+set = "tune"
+
+[[query]]
+kind = "body"
+text = "cambered ditches"
+want = ["roman-roads"]
+set = "check"
+
+[[query]]
+kind = "body"
+text = "focus ring picker"
+want = ["a11y-audit"]
+set = "tune"
+
+[[query]]
+kind = "body_typo"
+text = "tomatos hazel"
+want = ["garden-plan"]
+set = "tune"
+
+[[query]]
+kind = "body_typo"
+text = "rasberries treasure hunt"
+want = ["birthday-mia"]
+set = "check"
+
+[[query]]
+kind = "body_typo"
+text = "moskito net fjord"
+want = ["norway-trip"]
+set = "tune"
+
+[[query]]
+kind = "body_typo"
+text = "metronom nocturn"
+want = ["piano"]
+set = "check"
+
+[[query]]
+kind = "body_typo"
+text = "calibraton feedback"
+want = ["salary-review-process"]
+set = "tune"
+
+[[query]]
+kind = "body_typo"
+text = "semicolon seperated export"
+want = ["heron-migration"]
+set = "check"
+
+[[query]]
+kind = "body_typo"
+text = "vacination tick"
+want = ["vet-dog"]
+set = "tune"
+
+[[query]]
+kind = "body_typo"
+text = "thylacoid membrane"
+want = ["photosynthesis"]
+set = "check"
+
+[[query]]
+kind = "body_typo"
+text = "buttermillk batter"
+want = ["pancakes"]
+set = "tune"
+
+[[query]]
+kind = "body_typo"
+text = "anotation ingress"
+want = ["k8s-upgrade"]
+set = "check"
+
+[[query]]
+kind = "person"
+text = "tobin 1:1"
+want = ["one-on-one-tobin"]
+set = "tune"
+
+[[query]]
+kind = "person"
+text = "priya onboarding"
+want = ["onboarding-priya"]
+set = "check"
+
+[[query]]
+kind = "person"
+text = "weekly tobin"
+want = ["weekly-tobin"]
+set = "tune"
+
+[[query]]
+kind = "person"
+text = "heron yuki"
+want = ["heron-migration", "meeting-kickoff-heron"]
+set = "check"
+
+[[query]]
+kind = "person"
+text = "mara contrast"
+want = ["colour-tokens", "a11y-audit"]
+set = "tune"
+
+[[query]]
+kind = "person"
+text = "brandt plumber"
+want = ["boiler"]
+set = "check"
+
+[[query]]
+kind = "person"
+text = "olga atlas"
+want = ["book-list"]
+set = "tune"
+
+[[query]]
+kind = "person"
+text = "ines buddy"
+want = ["onboarding-priya"]
+set = "check"
+
+[[query]]
+kind = "code"
+text = "E4012"
+want = ["err-e4012"]
+set = "tune"
+
+[[query]]
+kind = "code"
+text = "ZT-1482"
+want = ["ticket-zt-1482"]
+set = "check"
+
+[[query]]
+kind = "code"
+text = "zt1482"
+want = ["ticket-zt-1482"]
+set = "tune"
+
+[[query]]
+kind = "code"
+text = "192.168.1.20"
+want = ["ip-plan"]
+set = "check"
+
+[[query]]
+kind = "code"
+text = "INV-2026-0457"
+want = ["invoice-0457"]
+set = "tune"
+
+[[query]]
+kind = "code"
+text = "0457"
+want = ["invoice-0457"]
+set = "check"
+
+[[query]]
+kind = "code"
+text = "getUserName"
+want = ["get-user-name"]
+set = "tune"
+
+[[query]]
+kind = "code"
+text = "DS2208"
+want = ["warehouse-barcode"]
+set = "check"
+
+[[query]]
+kind = "code"
+text = "F28"
+want = ["boiler"]
+set = "tune"
+
+[[query]]
+kind = "code"
+text = "proxy_read_timeout"
+want = ["http2-notes"]
+set = "check"
+
+[[query]]
+kind = "code"
+text = "CF259A"
+want = ["printer"]
+set = "tune"
+
+[[query]]
+kind = "code"
+text = "2026-03-14"
+want = ["dns-outage"]
+set = "check"
+
+[[query]]
+kind = "code"
+text = "unwrap_or_else"
+want = ["rust-errors"]
+set = "tune"
+
+[[query]]
+kind = "code"
+text = "#4F46E5"
+want = ["colour-tokens"]
+set = "check"
+
+[[query]]
+kind = "phrase"
+text = "\"never restore over a running server\""
+want = ["backup-restore"]
+set = "tune"
+
+[[query]]
+kind = "phrase"
+text = "\"left hand\""
+want = ["piano", "book-list"]
+set = "check"
+
+[[query]]
+kind = "phrase"
+text = "\"exit code 137\""
+want = ["oom-incident"]
+set = "tune"
+
+[[query]]
+kind = "phrase"
+text = "\"thirty days' notice\""
+want = ["heron-contract"]
+set = "check"
+
+[[query]]
+kind = "phrase"
+text = "\"git bisect run\""
+want = ["git-bisect"]
+set = "tune"
+
+[[query]]
+kind = "phrase"
+text = "\"code freeze\""
+want = ["retro-spring"]
+set = "check"
+
+[[query]]
+kind = "common"
+text = "weekly notes"
+want = ["weekly-ana"]
+also = ["weekly-tobin"]
+set = "tune"
+
+[[query]]
+kind = "common"
+text = "release"
+want = ["release-checklist"]
+set = "check"
+
+[[query]]
+kind = "common"
+text = "how salary reviews work"
+want = ["salary-review-process"]
+set = "tune"
+
+[[query]]
+kind = "common"
+text = "what others do well"
+want = ["competitor-notes"]
+set = "check"
+
+[[query]]
+kind = "common"
+text = "when you are ill"
+want = ["sick-days"]
+set = "tune"
+
+[[query]]
+kind = "common"
+text = "project heron"
+want = ["meeting-kickoff-heron"]
+also = ["heron-migration", "heron-contract"]
+set = "check"
+
+[[query]]
+kind = "common"
+text = "the backup"
+want = ["backup-restore"]
+set = "tune"
+
+[[query]]
+kind = "common"
+text = "onboarding"
+want = ["onboarding-general", "onboarding-priya"]
+set = "check"
+
+[[query]]
+kind = "joined"
+text = "wifi guest"
+want = ["wifi-setup"]
+set = "tune"
+
+[[query]]
+kind = "joined"
+text = "wi fi setup"
+want = ["wifi-setup"]
+set = "check"
+
+[[query]]
+kind = "joined"
+text = "sour dough bread"
+want = ["sourdough"]
+set = "tune"
+
+[[query]]
+kind = "joined"
+text = "kickoff heron"
+want = ["meeting-kickoff-heron"]
+set = "check"
+
+[[query]]
+kind = "joined"
+text = "bar code scanner"
+want = ["warehouse-barcode"]
+set = "tune"
+
+[[query]]
+kind = "joined"
+text = "off site porto"
+want = ["team-offsite"]
+set = "check"
+
+[[query]]
+kind = "joined"
+text = "post mortem import"
+want = ["oom-incident"]
+set = "tune"
+
+[[query]]
+kind = "joined"
+text = "check list moving"
+want = ["moving-house"]
+set = "check"
+
+[[query]]
+kind = "forms"
+text = "restoring backups"
+want = ["backup-restore"]
+set = "tune"
+
+[[query]]
+kind = "forms"
+text = "migrating heron"
+want = ["heron-migration"]
+set = "check"
+
+[[query]]
+kind = "forms"
+text = "renew certificates"
+want = ["certificate-renewal"]
+set = "tune"
+
+[[query]]
+kind = "forms"
+text = "interviewing customers pricing"
+want = ["pricing-interviews"]
+set = "check"
+
+[[query]]
+kind = "forms"
+text = "claims insurance"
+want = ["insurance-claim"]
+set = "tune"
+
+[[query]]
+kind = "forms"
+text = "running race"
+want = ["running"]
+set = "check"
+
+[[query]]
+kind = "forms"
+text = "closing codes"
+want = ["close-codes"]
+set = "tune"
+
+[[query]]
+kind = "forms"
+text = "naming rule"
+want = ["get-user-name"]
+set = "check"
+
+[[query]]
+kind = "language"
+text = "umzug munchen"
+want = ["de-umzug"]
+set = "tune"
+
+[[query]]
+kind = "language"
+text = "haus holz"
+want = ["de-haeuser"]
+set = "check"
+
+[[query]]
+kind = "language"
+text = "mietvertrag"
+want = ["de-umzug"]
+set = "tune"
+
+[[query]]
+kind = "language"
+text = "krankenversicherung wechsel"
+want = ["de-krankenkasse"]
+set = "check"
+
+[[query]]
+kind = "language"
+text = "cheval camargue"
+want = ["fr-chevaux"]
+set = "tune"
+
+[[query]]
+kind = "language"
+text = "compte rendu reunion"
+want = ["fr-reunion"]
+set = "check"
+
+[[query]]
+kind = "language"
+text = "ete montagne"
+want = ["fr-ete"]
+set = "tune"
+
+[[query]]
+kind = "language"
+text = "tortilla patata"
+want = ["es-receta"]
+set = "check"
+
+[[query]]
+kind = "language"
+text = "книга прочитать"
+want = ["ru-kniga"]
+set = "tune"
+
+[[query]]
+kind = "language"
+text = "ремонт дача"
+want = ["ru-dacha"]
+set = "check"
+
+[[query]]
+kind = "language"
+text = "東京旅行"
+want = ["ja-tokyo"]
+set = "tune"
+
+[[query]]
+kind = "language"
+text = "採用 面接"
+want = ["ja-kaigi"]
+set = "check"
+
+[[query]]
+kind = "language"
+text = "龙井"
+want = ["zh-chafang"]
+set = "tune"
+
+[[query]]
+kind = "language"
+text = "muenchen"
+want = ["de-umzug"]
+set = "check"
+
+[[query]]
+kind = "language"
+text = "haeuser"
+want = ["de-haeuser"]
+set = "tune"
+
+[[query]]
+kind = "forgiving"
+text = "norway train cabin booking confirmation"
+want = ["norway-trip"]
+set = "tune"
+
+[[query]]
+kind = "forgiving"
+text = "espresso machine grinder settings"
+want = ["espresso"]
+set = "check"
+
+[[query]]
+kind = "forgiving"
+text = "mia birthday cake recipe"
+want = ["birthday-mia"]
+set = "tune"
+
+[[query]]
+kind = "forgiving"
+text = "printer paper jam fix"
+want = ["printer"]
+set = "check"
+
+[[query]]
+kind = "forgiving"
+text = "boiler error f28 reset button"
+want = ["boiler"]
+set = "tune"
+
+[[query]]
+kind = "forgiving"
+text = "half marathon knee injury"
+want = ["running"]
+set = "check"
+
+[[query]]
+kind = "forgiving"
+text = "heron budget excel"
+want = ["meeting-kickoff-heron"]
+set = "tune"
+
+[[query]]
+kind = "forgiving"
+text = "vpn guest network password"
+want = ["wifi-setup"]
+set = "check"
+
+[[query]]
+kind = "meaning"
+text = "vacation"
+want = ["summer-ideas", "holiday-policy", "norway-trip"]
+set = "tune"
+
+[[query]]
+kind = "meaning"
+text = "days off per year"
+want = ["holiday-policy"]
+set = "check"
+
+[[query]]
+kind = "meaning"
+text = "maternity"
+want = ["parental-leave"]
+set = "tune"
+
+[[query]]
+kind = "meaning"
+text = "home office"
+want = ["remote-policy"]
+set = "check"
+
+[[query]]
+kind = "meaning"
+text = "employee handbook flu"
+want = ["sick-days"]
+set = "tune"
+
+[[query]]
+kind = "meaning"
+text = "log in problem"
+want = ["err-e4012", "password-reset-howto"]
+set = "check"
+
+[[query]]
+kind = "meaning"
+text = "new hire checklist"
+want = ["onboarding-general", "onboarding-priya"]
+set = "tune"
+
+[[query]]
+kind = "meaning"
+text = "pay rise"
+want = ["salary-review-process", "one-on-one-tobin"]
+set = "check"
+
+[[query]]
+kind = "meaning"
+text = "teach kids history of ancient rome"
+want = ["roman-roads"]
+set = "tune"
+
+[[query]]
+kind = "meaning"
+text = "studying techniques"
+want = ["spaced-repetition"]
+set = "check"
+
+[[query]]
+kind = "meaning"
+text = "jogging schedule"
+want = ["running"]
+set = "tune"
+
+[[query]]
+kind = "meaning"
+text = "puppy doctor"
+want = ["vet-dog"]
+set = "check"
+
+[[query]]
+kind = "meaning"
+text = "mortgage alternatives home loan"
+want = ["house-loan"]
+set = "tune"
+
+[[query]]
+kind = "meaning"
+text = "travel costs refund"
+want = ["expenses"]
+set = "check"
+
+[[query]]
+kind = "meaning"
+text = "coffee"
+want = ["espresso"]
+set = "tune"
+
+[[query]]
+kind = "meaning"
+text = "disaster recovery"
+want = ["backup-restore"]
+set = "check"
+
+[[query]]
+kind = "personal"
+text = "weekly"
+want = ["weekly-ana"]
+also = ["weekly-tobin"]
+set = "tune"
+
+[[query]]
+kind = "personal"
+text = "checklist"
+want = ["release-checklist"]
+also = ["packing-list", "moving-house"]
+set = "check"
+
+[[query]]
+kind = "personal"
+text = "roadmap"
+want = ["roadmap-q1"]
+also = ["roadmap-q3"]
+set = "tune"
+
+[[query]]
+kind = "personal"
+text = "practice"
+want = ["piano"]
+set = "check"
+
+# Written after the rules and constants were final, and run once. New rules must not be fitted to these.
+[[query]]
+kind = "title"
+text = "session po"
+want = ["session-pool"]
+set = "fresh"
+
+[[query]]
+kind = "title"
+text = "reverse prox"
+want = ["http2-notes"]
+set = "fresh"
+
+[[query]]
+kind = "title"
+text = "leave parental"
+want = ["parental-leave"]
+set = "fresh"
+
+[[query]]
+kind = "title"
+text = "half marathon tr"
+want = ["running"]
+set = "fresh"
+
+[[query]]
+kind = "title"
+text = "font lic"
+want = ["font-licence"]
+set = "fresh"
+
+[[query]]
+kind = "title"
+text = "weekly n"
+want = ["weekly-ana"]
+also = ["weekly-tobin"]
+set = "fresh"
+
+[[query]]
+kind = "title_typo"
+text = "certficate renewal"
+want = ["certificate-renewal"]
+set = "fresh"
+
+[[query]]
+kind = "title_typo"
+text = "tunning postgres"
+want = ["postgres-tuning"]
+set = "fresh"
+
+[[query]]
+kind = "title_typo"
+text = "brithday mia"
+want = ["birthday-mia"]
+set = "fresh"
+
+[[query]]
+kind = "title_typo"
+text = "roman raods"
+want = ["roman-roads"]
+set = "fresh"
+
+[[query]]
+kind = "title_typo"
+text = "rate limting"
+want = ["rate-limit"]
+set = "fresh"
+
+[[query]]
+kind = "title_typo"
+text = "bolier manual"
+want = ["boiler"]
+set = "fresh"
+
+[[query]]
+kind = "body"
+text = "sardinia croatia ferry"
+want = ["summer-ideas"]
+set = "fresh"
+
+[[query]]
+kind = "body"
+text = "ricotta sage butter"
+want = ["turnip-lasagne"]
+set = "fresh"
+
+[[query]]
+kind = "body"
+text = "chair desk lamp internet"
+want = ["remote-policy"]
+set = "fresh"
+
+[[query]]
+kind = "body"
+text = "descale beans roastery"
+want = ["espresso"]
+set = "fresh"
+
+[[query]]
+kind = "body"
+text = "bees noether"
+want = ["book-list"]
+set = "fresh"
+
+[[query]]
+kind = "body"
+text = "hazel poles courgettes"
+want = ["garden-plan"]
+set = "fresh"
+
+[[query]]
+kind = "body"
+text = "ownership buffers header"
+want = ["cpp-interop"]
+set = "fresh"
+
+[[query]]
+kind = "body"
+text = "calvin cycle rubisco"
+want = ["photosynthesis"]
+set = "fresh"
+
+[[query]]
+kind = "body_typo"
+text = "colour metronom scales"
+want = ["piano"]
+set = "fresh"
+
+[[query]]
+kind = "body_typo"
+text = "strawberies tired bed"
+want = ["garden-plan"]
+set = "fresh"
+
+[[query]]
+kind = "body_typo"
+text = "assesor carpet switches"
+want = ["insurance-claim"]
+set = "fresh"
+
+[[query]]
+kind = "body_typo"
+text = "peditrician neighbour spare key"
+want = ["emergency-numbers"]
+set = "fresh"
+
+[[query]]
+kind = "person"
+text = "hugo porto hostel"
+want = ["team-offsite"]
+set = "fresh"
+
+[[query]]
+kind = "person"
+text = "lena parental"
+want = ["parental-leave"]
+set = "fresh"
+
+[[query]]
+kind = "person"
+text = "yuki barcode"
+want = ["warehouse-barcode"]
+set = "fresh"
+
+[[query]]
+kind = "code"
+text = "HX-77120-B"
+want = ["insurance-claim"]
+set = "fresh"
+
+[[query]]
+kind = "code"
+text = "fd12:3456"
+want = ["ip-plan"]
+set = "fresh"
+
+[[query]]
+kind = "code"
+text = "DS2208-SR7U2100AZW"
+want = ["warehouse-barcode"]
+set = "fresh"
+
+[[query]]
+kind = "code"
+text = "13.20.00"
+want = ["printer"]
+set = "fresh"
+
+[[query]]
+kind = "code"
+text = "zt 1428"
+want = ["ticket-zt-1428"]
+set = "fresh"
+
+[[query]]
+kind = "phrase"
+text = "\"data loss immediately\""
+want = ["support-day"]
+set = "fresh"
+
+[[query]]
+kind = "phrase"
+text = "\"first one always goes to the dog\""
+want = ["pancakes"]
+set = "fresh"
+
+[[query]]
+kind = "joined"
+text = "onetime password reset"
+want = ["password-reset-howto"]
+set = "fresh"
+
+[[query]]
+kind = "joined"
+text = "check list release"
+want = ["release-checklist"]
+also = ["release-checklist-2024"]
+set = "fresh"
+
+[[query]]
+kind = "forms"
+text = "watering plants"
+want = ["plants-office"]
+set = "fresh"
+
+[[query]]
+kind = "forms"
+text = "bread baking sourdough"
+want = ["sourdough"]
+set = "fresh"
+
+[[query]]
+kind = "language"
+text = "dampfbremse"
+want = ["de-haeuser"]
+set = "fresh"
+
+[[query]]
+kind = "language"
+text = "prochaine reunion budget"
+want = ["fr-reunion"]
+set = "fresh"
+
+[[query]]
+kind = "language"
+text = "штраф библиотека"
+want = ["ru-kniga"]
+set = "fresh"
+
+[[query]]
+kind = "language"
+text = "普洱"
+want = ["zh-chafang"]
+set = "fresh"
+
+[[query]]
+kind = "forgiving"
+text = "porto offsite hotel address"
+want = ["team-offsite"]
+set = "fresh"
+
+[[query]]
+kind = "forgiving"
+text = "norway fjord ferry timetable"
+want = ["norway-trip"]
+set = "fresh"
+
+[[query]]
+kind = "forgiving"
+text = "kubernetes upgrade 1.37 plan"
+want = ["k8s-upgrade"]
+set = "fresh"
+
+[[query]]
+kind = "personal"
+text = "notes"
+want = ["weekly-ana"]
+also = ["weekly-tobin"]
+set = "fresh"
+
+[[query]]
+kind = "personal"
+text = "release"
+want = ["release-checklist"]
+set = "fresh"
+

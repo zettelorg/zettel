@@ -98,14 +98,20 @@ describe("a new token", () => {
     const form = await openForm(user);
     expect(form).toHaveTextContent("Reads what you can read in Family. Changes nothing.");
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
-    await user.click(await screen.findByRole("option", { name: "Read, write, share and delete" }));
+    await user.click(await screen.findByRole("option", { name: "Read and write" }));
     expect(form).toHaveTextContent(
-      "Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
+      "Reads what you can read in Family. Also makes and changes pages, moves them and puts them in the trash.",
+    );
+    await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
+    await user.click(await screen.findByRole("option", { name: "Read, write, share and delete" }));
+    // What it adds, and to what.
+    expect(form).toHaveTextContent(
+      "Everything “Read and write” does. Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
     );
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Everything, and administer" }));
     expect(form).toHaveTextContent(
-      "Also does what only admins may: members, groups, the workspace's name and the audit log.",
+      "Everything “Read, write, share and delete” does. Also changes people's roles and who is in which group, makes spaces, renames the workspace, and reads the invites and the audit log.",
     );
   });
 

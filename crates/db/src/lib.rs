@@ -8,6 +8,7 @@
 
 pub mod access;
 mod audit;
+mod cleanup;
 mod codec;
 mod connect;
 mod error;
@@ -20,7 +21,7 @@ mod queue;
 mod scope;
 mod secret;
 mod signal;
-mod sql;
+pub mod sql;
 pub mod sso;
 mod tenancy;
 pub mod tree;

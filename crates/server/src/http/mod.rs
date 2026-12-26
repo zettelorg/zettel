@@ -7,10 +7,12 @@ mod headers;
 mod layers;
 mod origin;
 mod rate_limit;
+mod shares;
 
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{Before, Body, Client, PathParams, Query};
 pub(crate) use rate_limit::Limits;
+pub(crate) use shares::{Share, Shares};
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;

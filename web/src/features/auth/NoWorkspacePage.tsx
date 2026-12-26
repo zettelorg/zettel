@@ -3,8 +3,9 @@ import { useState } from "react";
 
 import { signOut, useMe } from "@/app/session";
 import { Button } from "@/ui";
+import { AuthPage } from "@/lib/auth-page";
 
-import { ActionLink, AuthPage } from "./AuthPage";
+import { ActionLink } from "./AuthPage";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 
 /** `/no-workspace`: signed in, and a member of nothing. It stands outside the shell. */

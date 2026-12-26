@@ -4,15 +4,14 @@ import { useState } from "react";
 
 import type { Member, WorkspaceRole, WorkspaceSummary } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
-import { Badge, Callout, FormError, Icon, MenuItem, Select, Spinner } from "@/ui";
+import { Badge, Callout, Icon, MenuItem, Select, Spinner } from "@/ui";
 
 import { Only } from "../only";
-import { failures } from "../shared/attempts";
 import { Confirm, type Question } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
+import { Failures } from "../shared/failures";
 import { pageLink, SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
-import { said } from "../shared/refusals";
 import {
   allowedRoles,
   atLeast,
@@ -23,14 +22,7 @@ import {
 } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
 import { When } from "../shared/time";
-import {
-  removalRefusals,
-  roleRefusals,
-  useChangeRole,
-  useMembers,
-  useProviderNames,
-  useRemoveMember,
-} from "./use-members";
+import { useChangeRole, useMembers, useProviderNames, useRemoveMember } from "./use-members";
 
 /** What the page is asking the viewer to confirm. */
 type Asking =
@@ -130,8 +122,8 @@ function RemoveDialog({ member, providers, onClose }: RemoveDialogProps) {
       title={`Remove ${person} from ${workspace.name}?`}
       description={`They lose access to every page in ${workspace.name} at once, and invite links they made stop working. Pages they wrote stay. To bring them back, send a new invite.${comesBack(providers)}`}
       confirmLabel="Remove from workspace"
-      onConfirm={() => remove.mutateAsync(member.user_id)}
-      refusals={removalRefusals.about({ person, workspace: workspace.name })}
+      change={remove}
+      input={member}
       onClose={onClose}
     />
   );
@@ -172,21 +164,12 @@ function Members() {
   const close = () => setAsking(nothing);
   // Until the list is there, nothing says that the owners are locked out.
   const owners = members.data === undefined ? "can_sign_in" : ownersOf(members.data);
-  const about = (member: Member) =>
-    roleRefusals.about({ person: member.display_name, workspace: workspace.name });
-
   const askFor = (member: Member, role: WorkspaceRole) => {
     const own = member.user_id === me.user_id;
     const question = loweringQuestion({ member, role, own, workspace: workspace.name });
-    if (question === null) changeRole.mutate({ user_id: member.user_id, role });
+    if (question === null) changeRole.mutate({ member, role });
     else setAsking({ kind: "lower", member, role, question });
   };
-
-  // Every refused change, person by person: a second one does not take the first one's away.
-  const refused = failures(changeRole.attempts).flatMap(([user_id, error]) => {
-    const member = members.data?.find((one) => one.user_id === user_id);
-    return member === undefined ? [] : [{ member, why: said(error, about(member)) }];
-  });
 
   const columns: Column<Member>[] = [
     {
@@ -214,7 +197,7 @@ function Members() {
           member={member}
           viewer={workspace.role}
           owners={owners}
-          pending={changeRole.attempts.get(member.user_id)?.status === "pending"}
+          pending={changeRole.pending(member.user_id)}
           onChange={(role) => askFor(member, role)}
         />
       ),
@@ -242,11 +225,7 @@ function Members() {
           may make someone else an owner, with the role next to their name.
         </Callout>
       )}
-      {refused.map(({ member, why }) => (
-        <FormError key={member.user_id} className="mb-4">
-          {member.display_name}'s role was not changed. {why}
-        </FormError>
-      ))}
+      <Failures of={changeRole.failures} />
       <ListSection
         query={members}
         what="the members"
@@ -271,10 +250,8 @@ function Members() {
       {asking.kind === "lower" && (
         <Confirm
           {...asking.question}
-          onConfirm={() =>
-            changeRole.mutateAsync({ user_id: asking.member.user_id, role: asking.role })
-          }
-          refusals={about(asking.member)}
+          change={changeRole}
+          input={{ member: asking.member, role: asking.role }}
           onClose={close}
         />
       )}

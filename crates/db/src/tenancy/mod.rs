@@ -16,7 +16,7 @@ use crate::write::WorkspaceTx;
 use crate::{DbError, WorkspaceAudit, WorkspaceSignal};
 
 /// Reads every row of a list into its wire type.
-fn read_all<Row, T>(rows: Vec<Row>) -> Result<Vec<T>, DbError>
+pub(crate) fn read_all<Row, T>(rows: Vec<Row>) -> Result<Vec<T>, DbError>
 where
     T: TryFrom<Row, Error = DbError>,
 {

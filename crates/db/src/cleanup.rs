@@ -1,0 +1,137 @@
+//! Deletes rows that are of no use to anybody any more. They let nobody in as they are: every query that
+//! asks for one looks at its time as well. But without this they would pile up for ever.
+
+use std::time::Duration;
+
+use sqlx::PgExecutor;
+
+use crate::{Db, DbError};
+
+/// How many rows one statement deletes, so that none holds many locks or takes long.
+const BATCH: i64 = 1000;
+
+/// How many statements there are at most for one kind of row. What is left then has to wait for the next
+/// time.
+const BATCHES: usize = 100;
+
+/// How long one of them may take. It holds a connection meanwhile.
+const LIMIT: Duration = Duration::from_secs(10);
+
+/// One kind of row, and when it is of no use.
+///
+/// The statement takes the most rows it may delete as `$1`. It leaves out those that somebody else has
+/// locked, so it waits for nobody and no two wait for each other. A row that was changed since it was
+/// found is looked at again.
+#[derive(Debug)]
+pub(crate) struct Expired {
+    what: &'static str,
+    sql: &'static str,
+}
+
+/// The rows of `$table` with the key `$key`, once `$when` is true.
+macro_rules! expired {
+    ($what:literal, $table:literal, $key:literal, $when:literal) => {
+        Expired {
+            what: $what,
+            sql: concat!(
+                "WITH old AS MATERIALIZED (SELECT ",
+                $key,
+                " FROM ",
+                $table,
+                " WHERE ",
+                $when,
+                " LIMIT $1 FOR UPDATE SKIP LOCKED) DELETE FROM ",
+                $table,
+                " WHERE (",
+                $key,
+                ") IN (SELECT ",
+                $key,
+                " FROM old)"
+            ),
+        }
+    };
+}
+
+/// Sign-ins that did not come back from the provider.
+pub(crate) const SSO_ATTEMPTS: Expired = expired!(
+    "sign-ins at a provider that nobody finished",
+    "sso_attempts",
+    "state_sha256",
+    "expires_at <= now()"
+);
+
+/// Questions whether to connect an account, without an answer.
+pub(crate) const SSO_QUESTIONS: Expired = expired!(
+    "questions about a connection that nobody answered",
+    "sso_pending_links",
+    "secret_sha256",
+    "expires_at <= now()"
+);
+
+/// Everything that is deleted, and nothing else is.
+///
+/// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
+/// how long to keep a log is for the owner of the server to say.
+const ALL: [Expired; 5] = [
+    // When a session is over is also said in `principal.rs`.
+    expired!(
+        "sessions",
+        "sessions",
+        "id",
+        "expires_at <= now() OR last_seen_at <= now() - interval '30 days'"
+    ),
+    expired!(
+        "reset links",
+        "password_resets",
+        "token_sha256",
+        "expires_at <= now()"
+    ),
+    // The list of invites shows them for as long, and they can be renewed there.
+    expired!(
+        "invites that nobody accepted",
+        "invites",
+        "workspace_id, id",
+        "accepted_at IS NULL AND expires_at <= now() - interval '30 days'"
+    ),
+    SSO_ATTEMPTS,
+    SSO_QUESTIONS,
+];
+
+impl Expired {
+    /// Deletes up to `most` of them, and returns how many it were.
+    pub(crate) async fn delete(
+        &self,
+        conn: impl PgExecutor<'_>,
+        most: i64,
+    ) -> Result<u64, DbError> {
+        let deleted = sqlx::query(self.sql).bind(most).execute(conn).await?;
+        Ok(deleted.rows_affected())
+    }
+
+    async fn delete_all(&self, db: &Db) -> anyhow::Result<u64> {
+        let mut deleted = 0;
+        for _ in 0..BATCHES {
+            let batch = tokio::time::timeout(LIMIT, self.delete(&db.pool, BATCH)).await??;
+            deleted += batch;
+            if batch < BATCH.unsigned_abs() {
+                break;
+            }
+        }
+        Ok(deleted)
+    }
+}
+
+impl Db {
+    /// Deletes what has expired and is of no use to anybody. If that fails for one kind of row, the
+    /// others go all the same. It can be stopped at any time, and done again.
+    pub async fn clean_up(&self) {
+        for expired in &ALL {
+            let what = expired.what;
+            match expired.delete_all(self).await {
+                Ok(0) => {}
+                Ok(deleted) => tracing::info!(deleted, "cleaned up {what}"),
+                Err(error) => tracing::warn!(?error, "cannot clean up {what}"),
+            }
+        }
+    }
+}
