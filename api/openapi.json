@@ -402,6 +402,7 @@
           "payload_too_large",
           "rate_limited",
           "internal",
+          "outcome_unknown",
           "unavailable"
         ],
         "type": "string",
@@ -421,6 +422,7 @@
           "link_invalid": 410,
           "method_not_allowed": 405,
           "not_found": 404,
+          "outcome_unknown": 504,
           "page_trashed": 409,
           "parent_trashed": 409,
           "password_sign_in_off": 403,
@@ -3761,6 +3763,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "What happened to accounts and workspaces on this server, newest first, 100\nat a time.",
@@ -3805,6 +3810,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -3852,6 +3860,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -3924,6 +3935,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Disables or enables an account, or changes whether it is an admin.",
@@ -3980,6 +3994,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a link with which its holder sets a new password for the account.",
@@ -4012,6 +4029,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4049,6 +4069,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4100,6 +4123,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4162,6 +4188,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Joins a workspace, as the signed-in account or as a new one, which is then\nsigned in.",
@@ -4216,6 +4245,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4272,6 +4304,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Signs in with a password.",
@@ -4303,6 +4338,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4339,6 +4377,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4393,6 +4434,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4524,6 +4568,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Ends the sessions that the provider's token names.",
@@ -4597,6 +4644,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4700,6 +4750,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Changes the name other people see.",
@@ -4752,6 +4805,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Changes the password.",
@@ -4789,6 +4845,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4835,6 +4894,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4883,6 +4945,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Signs out one session, which may be this one.",
@@ -4927,6 +4992,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4978,6 +5046,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5093,6 +5164,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes the first account, an admin, and its first workspace, and signs in.",
@@ -5154,6 +5228,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Creates a workspace, whose owner is whoever creates it.",
@@ -5212,6 +5289,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Deletes the workspace and everything in it, for good.",
@@ -5264,6 +5344,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5331,6 +5414,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Renames the workspace.",
@@ -5395,6 +5481,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "What was changed in the workspace, and by whom, newest first, 100 at a time.",
@@ -5445,6 +5534,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5505,6 +5597,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Lists the caller's favourites in their order.",
@@ -5563,6 +5658,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5633,6 +5731,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Creates an empty group.",
@@ -5688,6 +5789,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5767,6 +5871,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Renames a group.",
@@ -5832,6 +5939,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Takes someone out of a group, so that they lose everything that is shared only with the group.",
@@ -5895,6 +6005,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Puts a member of the workspace in a group, which gives them everything that is shared with it.",
@@ -5953,6 +6066,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6019,6 +6135,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes an invite: a link that lets one person join.",
@@ -6078,6 +6197,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6146,6 +6268,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a new link for an invite, because the old one cannot be shown again.",
@@ -6203,6 +6328,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6262,6 +6390,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6341,6 +6472,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Changes a member's role; an `admin` manages people, groups, spaces and settings.",
@@ -6399,6 +6533,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6468,6 +6605,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6542,6 +6682,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Gets up to 100 pages by their ids, without their content.",
@@ -6613,6 +6756,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a page in a space or below another page.",
@@ -6675,6 +6821,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Deletes a page in the trash for good, with the pages below it.",
@@ -6736,6 +6885,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6816,6 +6968,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Changes the title or the icon of a page.",
@@ -6881,6 +7036,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6953,6 +7111,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Shares a page with someone, changes their level, or stops sharing it with them.",
@@ -7013,6 +7174,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7087,6 +7251,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7169,6 +7336,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Copies a page next to the original, with or without the pages below it.",
@@ -7227,6 +7397,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7297,6 +7470,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a page a favourite, or moves it among the caller's favourites.",
@@ -7364,6 +7540,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7443,6 +7622,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes an invite: a link that lets one person open a page, as a guest of the workspace.",
@@ -7511,6 +7693,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7587,6 +7772,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7668,6 +7856,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7751,6 +7942,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Takes a page out of the trash, with the pages that went there together with it.",
@@ -7813,6 +8007,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Puts a page and everything below it in the trash.",
@@ -7870,6 +8067,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7931,6 +8131,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Lists the pages the caller opened last, newest first, at most 200.",
@@ -7989,6 +8192,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8057,6 +8263,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a team space, to which the caller has full access.",
@@ -8116,6 +8325,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8196,6 +8408,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Renames a space, changes its icon, or moves it among the others.",
@@ -8259,6 +8474,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8331,6 +8549,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Gives someone access to a space, changes their level, or takes it away.",
@@ -8389,6 +8610,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8456,6 +8680,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes an API token: access to this workspace for a program, in the caller's\nname.",
@@ -8511,6 +8738,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8575,6 +8805,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8641,6 +8874,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
