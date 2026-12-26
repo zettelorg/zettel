@@ -2,8 +2,9 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, InstanceRole, InviteRole, NewWorkspace, RestrictKeep, SpaceKind, TakeoverReason,
-    TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessChangeConsent, AccessLevel, InstanceRole, InviteRole, MovePage, NewWorkspace, PageOrder,
+    ParentRef, RestrictKeep, SpaceKind, TakeoverReason, TokenScope, WorkspaceName, WorkspaceRole,
+    WorkspaceSlug,
 };
 use zettel_db::{Committed, Db, Invitee, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
@@ -309,4 +310,78 @@ async fn a_private_space_that_nobody_took_over_is_not_given_back() -> Result<()>
     let log = log(&test_db, world.a.id).await?;
     assert_eq!(log.len(), 2, "{log:?}");
     test_db.close().await
+}
+
+/// What Bob can do with Carol's page after an admin made him a guest and a member again. She restricted it
+/// to herself below a page of his, which he has moved into his private space since. The other admin took
+/// that space over meanwhile, or not, and has a level on her page, or none.
+async fn after_the_detour(
+    takes_over: bool,
+    admin_has: Option<AccessLevel>,
+) -> Result<Option<AccessLevel>> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let (a, tree) = (&world.a, Tree::new(&test_db, &world.a));
+    let (bob, carol) = (&a.member, &world.both);
+    let plan = tree.page(pages.team.top(), "Bob's plan").await?;
+    let plan_list = tree.extend(plan).await?;
+    tree.grant(plan_list, person(bob), AccessLevel::Full)
+        .await?;
+    let below = ParentRef::Page { page_id: plan };
+    let hers = tree.by(carol).page(below, "Carol's").await?;
+    let hers_list = tree.restrict(hers).await?;
+    tree.grant(hers_list, person(carol), AccessLevel::Full)
+        .await?;
+    if let Some(level) = admin_has {
+        tree.grant(hers_list, person(&a.admin), level).await?;
+    }
+    let by_bob = scope(&db, bob, a.id).await?;
+    let to = MovePage {
+        parent: pages.private.top(),
+        order: PageOrder::Last,
+        access_change: AccessChangeConsent::Accept,
+    };
+    db.move_page(&by_bob, plan, &to).await?;
+    let find = async || {
+        let found = db.page_access(&by_bob, hers, AccessLevel::View).await;
+        found.ok().map(|access| access.level())
+    };
+    assert_eq!(find().await, None, "it went along without being shown");
+
+    let (owner, admin) = (
+        scope(&db, &a.owner, a.id).await?,
+        scope(&db, &a.admin, a.id).await?,
+    );
+    db.change_role(&owner, bob.id, WorkspaceRole::Guest).await?;
+    if takes_over {
+        let why = TakeoverReason::try_from("Bob is a guest now".to_owned())?;
+        db.take_over(&admin, pages.private.list, &why).await?;
+    }
+    db.change_role(&owner, bob.id, WorkspaceRole::Member)
+        .await?;
+    assert_eq!(test_db.texts(NOT_ALONE, &[]).await?, []);
+    let level = find().await;
+    test_db.close().await?;
+    Ok(level)
+}
+
+/// Otherwise two admins could open any restricted page that is below one of theirs. Only somebody who has
+/// full access to it can let him in, and the admin who is taken off his space is one, or is not.
+#[tokio::test]
+async fn coming_back_opens_no_page_that_somebody_else_has_restricted() -> Result<()> {
+    let (view, edit) = (Some(AccessLevel::View), Some(AccessLevel::Edit));
+    let full = Some(AccessLevel::Full);
+    for (takes_over, admin_has, bob_gets) in [
+        (false, None, None),
+        // Nobody was taken off, whoever else has full access.
+        (false, full, None),
+        (true, None, None),
+        (true, view, None),
+        (true, edit, None),
+        (true, full, full),
+    ] {
+        let got = after_the_detour(takes_over, admin_has).await?;
+        assert_eq!(got, bob_gets, "taken over: {takes_over}, {admin_has:?}");
+    }
+    Ok(())
 }
