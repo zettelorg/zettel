@@ -159,8 +159,7 @@ export function Palette<Row>({
       }}
     >
       <BaseDialog.Portal>
-        {/* The shell is inside the root of its drawer, which makes every dialog in it a nested
-            one to Base UI, and a nested dialog gets no backdrop unless it is forced. */}
+        {/* Forced, as in `Dialog`: on a screen of the shell it counts as a nested dialog. */}
         <BaseDialog.Backdrop forceRender className={scrim} />
         <BaseDialog.Viewport className={viewport}>
           <BaseDialog.Popup
