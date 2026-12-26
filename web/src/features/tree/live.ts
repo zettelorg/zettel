@@ -2,15 +2,19 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { WorkspaceId } from "@/api/types";
 
+import type { MoveInput } from "./actions";
 import { forgetPages, watchWorkspace, type WorkspaceEnd } from "./events";
 import { treeSource } from "./load";
 import { savedTree } from "./queries";
+import { Slot } from "./slot";
 import { TreeStore } from "./store";
 
 /** The tree of one workspace, and the way to keep it current. */
 export interface Live {
   workspace: WorkspaceId;
   store: TreeStore;
+  /** A move that waits for the person to agree, because it changes who can open the page. */
+  asking: Slot<MoveInput | null>;
   /**
    * Opens the socket and keeps the tree current until the result is called. `onEnd` says that
    * the workspace is over for the person.
@@ -86,5 +90,5 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
     };
   };
 
-  return { workspace, store, connect };
+  return { workspace, store, asking: new Slot<MoveInput | null>(null), connect };
 }

@@ -22,8 +22,22 @@ export interface StoreHooks {
 /** Calls `again` later, the later the more often it has failed in a row. */
 export type Retry = (again: () => void, failures: number) => void;
 
+/** The pages of the open workspace, as far as they are loaded. */
+export type TreeState =
+  | { status: "loading" }
+  | {
+      status: "ready";
+      /** The pages the reader can open, with the changes the server has not answered yet. */
+      tree: Tree;
+      /** False when the workspace has more pages than the browser holds: some are missing. */
+      complete: boolean;
+    };
+
+const loading: TreeState = { status: "loading" };
+
 /** Everything the screen shows of the tree. A new object whenever any of it changes. */
 export interface TreeView {
+  state: TreeState;
   /** Whether there is a tree to show. Until then `tree` is empty. */
   loaded: boolean;
   /** False when the workspace has more pages than the browser holds. */
@@ -84,15 +98,22 @@ export class TreeStore {
   };
 
   view = (): TreeView => {
-    this.#view ??= {
-      loaded: this.#loaded,
-      complete: this.#complete,
-      failed: this.#failed,
-      ops: this.#ops,
-      ...applyPending(this.#base, this.#ops),
-    };
+    this.#view ??= this.#draw();
     return this.#view;
   };
+
+  #draw(): TreeView {
+    const shown = applyPending(this.#base, this.#ops);
+    const complete = this.#complete;
+    return {
+      state: this.#loaded ? { status: "ready", tree: shown.tree, complete } : loading,
+      loaded: this.#loaded,
+      complete,
+      failed: this.#failed,
+      ops: this.#ops,
+      ...shown,
+    };
+  }
 
   /** What the server said, without the pending changes. */
   snapshot(): TreeSnapshot {

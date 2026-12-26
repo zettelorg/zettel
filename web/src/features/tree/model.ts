@@ -90,6 +90,16 @@ function pathTo(byId: ReadonlyMap<PageId, PageNode>, id: PageId): PageNode[] {
 
 const none: readonly PageNode[] = [];
 
+/** `id` and every page below it that the tree holds, the page itself first. */
+export function subtreeOf(tree: Tree, id: PageId): PageId[] {
+  const ids = [id];
+  // The list grows while it is read: each page adds the pages below it.
+  for (const page_id of ids) {
+    for (const child of tree.childrenOf({ in: "page", page_id })) ids.push(child.id);
+  }
+  return ids;
+}
+
 class Model implements Tree {
   readonly byId: ReadonlyMap<PageId, PageNode>;
   readonly lists: Lists;
