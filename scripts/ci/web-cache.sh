@@ -25,10 +25,12 @@ if ! cache_ready; then
   exit 0
 fi
 
+pnpm_version=$(cd web && pnpm --version)
+node_version=$(node --version)
 key=$({
   echo "node_modules-v1"
   cat web/pnpm-lock.yaml web/package.json web/pnpm-workspace.yaml
-  echo "pnpm=$(cd web && pnpm --version) node=$(node --version)"
+  echo "pnpm=${pnpm_version} node=${node_version}"
   platform_id
   echo "web=$(cd web && pwd -P)"
 } | sha256sum | cut -c1-64)
@@ -47,7 +49,7 @@ status=0
 cache_restore "$object" web || status=$?
 case "$status" in
   0) annotate notice "web/node_modules restored in ${SECONDS}s" ;;
-  1) echo "no cached web/node_modules: pnpm installs it" ;;
+  1 | 3) echo "no cached web/node_modules: pnpm installs it" ;;
   2)
     annotate warning "could not unpack ${object##*/}: pnpm installs web/node_modules from scratch"
     rm -rf web/node_modules
