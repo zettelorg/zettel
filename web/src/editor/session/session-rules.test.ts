@@ -1,0 +1,272 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { fromHex } from "./hex";
+import { SILENCE_MS } from "./session";
+import { ana as anaPerson, ben, FakeServer } from "./testing/fake-server";
+import { encodeMessage } from "./testing/server-codec";
+import { openView } from "./testing/view";
+
+async function opened(options: ConstructorParameters<typeof FakeServer>[0] = {}) {
+  const server = new FakeServer(options);
+  const ana = openView(server);
+  await server.quiet();
+  return { server, ana };
+}
+
+afterEach(() => vi.useRealTimers());
+
+describe("changes that the server does not take", () => {
+  it.each(["not_allowed", "paused"] as const)(
+    "%s: are offered, stay on the page, and go again on the next socket",
+    async (reason) => {
+      const { server, ana } = await opened();
+      server.refuseNext(reason);
+      ana.type(0, 5, " one");
+      await server.quiet();
+      expect(ana.offers.map(({ why, text }) => [why, text])).toEqual([["refused", " one"]]);
+      expect(ana.save()).toEqual({
+        is: "stopped",
+        why: "refused",
+        unsent: { text: " one", others: 0 },
+      });
+      // The socket stays open for reading, and takes nothing more.
+      expect(server.last.isOpen).toBe(true);
+      ana.type(0, 9, " two");
+      await server.quiet();
+      expect(server.last.kinds).toEqual(["join", "update"]);
+      expect(ana.lines()).toEqual(["first one two", "second"]);
+      // The person may write again: the server closes, and everything goes on a new socket.
+      server.closeAll(1012);
+      await server.quiet();
+      expect(server.text()).toEqual(["first one two", "second"]);
+      expect(ana.save()).toEqual({ is: "saved" });
+    },
+  );
+
+  it("counts as unsent for as long as a refusal stands, whatever is confirmed", async () => {
+    const { server, ana } = await opened({ autosave: false });
+    ana.type(0, 5, " kept");
+    await server.quiet();
+    server.refuseNext("paused");
+    ana.type(1, 6, " refused");
+    await server.quiet();
+    server.save();
+    await server.quiet();
+    expect(ana.session.hasUnsent).toBe(true);
+    expect(ana.save()).toMatchObject({ is: "stopped", unsent: { text: " refused" } });
+  });
+});
+
+describe("somebody who may only read", () => {
+  it("gets the text, cannot type, and sends no change", async () => {
+    const server = new FakeServer();
+    const reader = openView(server, { who: ben, level: "view" });
+    const writer = openView(server);
+    await server.quiet();
+    expect(reader.lines()).toEqual(["first", "second"]);
+    expect(reader.session.view.editable).toBe(false);
+    writer.type(0, 5, "!");
+    await server.quiet();
+    expect(reader.lines()).toEqual(["first!", "second"]);
+    expect(server.sockets[0]?.kinds).toEqual(["join"]);
+  });
+
+  it("can type as soon as the server says so, and no longer when it says so", async () => {
+    const server = new FakeServer();
+    const reader = openView(server, { who: ben, level: "view" });
+    await server.quiet();
+    server.setLevel("edit", ben);
+    await server.quiet();
+    expect(reader.session.view.editable).toBe(true);
+    reader.type(0, 5, "?");
+    await server.quiet();
+    expect(server.text()).toEqual(["first?", "second"]);
+    server.setLevel("comment", ben);
+    await server.quiet();
+    expect(reader.session.view.editable).toBe(false);
+  });
+});
+
+describe("what comes from the network", () => {
+  it("reaches the document of somebody who may edit through the guard, and only through it", async () => {
+    const server = new FakeServer();
+    const writer = openView(server);
+    const other = openView(server, { who: ben });
+    await server.quiet();
+    const body = writer.session.view.body;
+    if (!body) throw new Error("no text");
+    const guarded = vi.spyOn(body.guard, "applyBatch");
+    const changes: boolean[] = [];
+    body.doc.on("beforeTransaction", () => changes.push(guarded.mock.calls.length > 0));
+    other.type(0, 5, "!");
+    await server.quiet();
+    expect(writer.lines()).toEqual(["first!", "second"]);
+    expect(guarded).toHaveBeenCalledTimes(1);
+    // Nothing changed the document before the guard was asked.
+    expect(changes).not.toContain(false);
+  });
+
+  it("reaches the document of a reader past the guard: a repair is an edit", async () => {
+    const server = new FakeServer();
+    const reader = openView(server, { who: ben, level: "view" });
+    const writer = openView(server);
+    await server.quiet();
+    const body = reader.session.view.body;
+    if (!body) throw new Error("no text");
+    const guarded = vi.spyOn(body.guard, "applyBatch");
+    writer.type(0, 5, "!");
+    await server.quiet();
+    expect(reader.lines()).toEqual(["first!", "second"]);
+    expect(guarded).not.toHaveBeenCalled();
+  });
+});
+
+describe("a word that is being composed", () => {
+  it("holds back what others wrote, and this page view's own changes, until it is finished", async () => {
+    const { server, ana } = await opened();
+    const other = openView(server, { who: ben });
+    await server.quiet();
+    const gate = ana.session.view.body?.gate;
+    gate?.begin();
+    other.type(1, 6, " theirs");
+    ana.type(0, 5, "に");
+    await server.quiet();
+    expect(ana.lines()).toEqual(["firstに", "second"]);
+    expect(server.sockets[0]?.kinds).toEqual(["join"]);
+    expect(ana.save()).toEqual({ is: "saving" });
+    gate?.end();
+    await server.quiet();
+    await server.quiet();
+    expect(ana.lines()).toEqual(["firstに", "second theirs"]);
+    expect(server.text()).toEqual(["firstに", "second theirs"]);
+    expect(ana.save()).toEqual({ is: "saved" });
+  });
+});
+
+describe("a server that says nothing", () => {
+  /** With a clock that the test moves. What the server sends still arrives by itself. */
+  async function openedOnFakeClock(options: ConstructorParameters<typeof FakeServer>[0] = {}) {
+    vi.useFakeTimers();
+    const server = new FakeServer(options);
+    const ana = openView(server);
+    await server.quiet(false);
+    return { server, ana };
+  }
+
+  it("is given up after 45 seconds, and asked again", async () => {
+    const { server, ana } = await openedOnFakeClock();
+    vi.advanceTimersByTime(SILENCE_MS - 1);
+    expect(server.last.ended).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(server.sockets[0]?.ended).toBe("browser");
+    expect(ana.session.view.phase).toEqual({ is: "offline", waiting: "retry" });
+    ana.session.wake();
+    await server.quiet(false);
+    expect(server.sockets).toHaveLength(2);
+    expect(ana.save()).toEqual({ is: "saved" });
+  });
+
+  it("is not given up while it says anything at all", async () => {
+    const { server } = await openedOnFakeClock();
+    vi.advanceTimersByTime(SILENCE_MS - 1000);
+    server.ping();
+    await server.quiet(false);
+    vi.advanceTimersByTime(SILENCE_MS - 1000);
+    expect(server.last.ended).toBeNull();
+    vi.advanceTimersByTime(1000);
+    expect(server.last.ended).toBe("browser");
+  });
+
+  it("says Not saved yet after two seconds, with the reason", async () => {
+    const { server, ana } = await openedOnFakeClock({ autosave: false });
+    ana.type(0, 5, "!");
+    expect(ana.save()).toEqual({ is: "saving" });
+    const seen: string[] = [];
+    ana.session.subscribe(() => seen.push(ana.save().is));
+    vi.advanceTimersByTime(1999);
+    expect(ana.save()).toEqual({ is: "saving" });
+    vi.advanceTimersByTime(1);
+    expect(seen.at(-1)).toBe("unsaved");
+    expect(ana.save()).toMatchObject({ is: "unsaved", why: "slow" });
+    server.last.say(encodeMessage({ type: "storage", state: "degraded" }));
+    await server.quiet(false);
+    expect(ana.save()).toMatchObject({ is: "unsaved", why: "storage" });
+    server.closeAll(1001);
+    await server.quiet(false);
+    expect(ana.save()).toMatchObject({ is: "unsaved", why: "offline" });
+    // Never Saved by the clock alone.
+    vi.advanceTimersByTime(60_000);
+    expect(ana.save().is).toBe("unsaved");
+  });
+
+  it("says Not saved yet two seconds after the oldest change that waits, not after the first ever", async () => {
+    const { server, ana } = await openedOnFakeClock({ autosave: false });
+    ana.type(0, 5, "!");
+    vi.advanceTimersByTime(1500);
+    server.save();
+    await server.quiet(false);
+    expect(ana.save()).toEqual({ is: "saved" });
+    ana.type(0, 6, "?");
+    vi.advanceTimersByTime(1500);
+    expect(ana.save()).toEqual({ is: "saving" });
+    vi.advanceTimersByTime(500);
+    expect(ana.save()).toMatchObject({ is: "unsaved" });
+  });
+});
+
+describe("a frame that cannot be read", () => {
+  it("ends the socket, and the same is asked for again", async () => {
+    const { server, ana } = await opened();
+    server.last.say(fromHex("70"));
+    await server.quiet();
+    expect(server.sockets[0]?.ended).toBe("browser");
+    ana.session.wake();
+    await server.quiet();
+    expect(ana.save()).toEqual({ is: "saved" });
+    expect(server.sockets[1]?.joins[0]?.point).not.toBeNull();
+  });
+
+  it("is passed over when it is only a message of a kind this build does not know", async () => {
+    const { server, ana } = await opened();
+    server.last.say(fromHex("657b2274797065223a2278227d"));
+    await server.quiet();
+    expect(server.last.isOpen).toBe(true);
+    ana.type(0, 5, "!");
+    await server.quiet();
+    expect(server.text()).toEqual(["first!", "second"]);
+  });
+});
+
+describe("who else is on the page", () => {
+  it("is everybody with it open, each once, without this page view", async () => {
+    const { server, ana } = await opened();
+    const other = openView(server, { who: ben });
+    const tab = openView(server, { who: ben });
+    await server.quiet();
+    expect(ana.session.view.present).toEqual([ben]);
+    expect(other.session.view.present).toEqual([anaPerson, ben]);
+    tab.close();
+    other.close();
+    await server.quiet();
+    expect(ana.session.view.present).toEqual([]);
+  });
+
+  it("says where this page view is only while somebody looks at it", async () => {
+    const server = new FakeServer();
+    const ana = openView(server);
+    await server.quiet();
+    expect(server.last.presences).toEqual(["{}"]);
+    ana.close();
+    expect(server.last.presences).toEqual(["{}", "null"]);
+  });
+
+  it("forgets everybody when the connection is gone", async () => {
+    const { server, ana } = await opened();
+    openView(server, { who: ben });
+    await server.quiet();
+    expect(ana.session.view.present).toEqual([ben]);
+    server.closeAll(1006);
+    await server.quiet();
+    expect(ana.session.view.present).toEqual([]);
+  });
+});

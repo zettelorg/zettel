@@ -10,9 +10,12 @@ export interface PageSocketHandlers {
   closed(code: number): void;
 }
 
+/** The bytes of one message, in a buffer of their own. */
+export type Frame = Uint8Array<ArrayBuffer>;
+
 export interface PageSocket {
   /** Sends one frame. One that is sent before the socket is open is dropped. */
-  send(frame: Uint8Array): void;
+  send(frame: Frame): void;
   close(): void;
 }
 

@@ -9,6 +9,12 @@ import {
   type ServerFrame,
 } from "./codec";
 import { fromHex, toHex } from "./hex";
+import {
+  decodeClientFrame,
+  encodeServerFrame,
+  readPresence,
+  writePresence,
+} from "./testing/server-codec";
 
 /** `frames.json` as the server's own tests read it: every frame in bytes and in words. */
 interface Case {
@@ -153,5 +159,33 @@ describe("frames from the server", () => {
     const frame = decodeServerFrame(bytes);
     bytes.fill(0);
     expect(frame.type === "log" && frame.updates.map(toHex)).toEqual(["01020304", "0506"]);
+  });
+});
+
+describe("the server of the tests", () => {
+  it.each(frames.from_client)("reads what this codec writes: $name", (one) => {
+    const read = decodeClientFrame(fromHex(one.hex));
+    const again =
+      read.type === "join"
+        ? encodeJoin(read)
+        : read.type === "update"
+          ? encodeUpdate(read.update)
+          : read.type === "rescue"
+            ? encodeRescue(read.clocks)
+            : encodeAwareness(read.update);
+    expect(toHex(again)).toBe(one.hex);
+  });
+
+  it.each(frames.from_server)("writes what the real one writes: $name", ({ hex }) => {
+    const read = decodeServerFrame(fromHex(hex));
+    if (read.type === "unreadable") throw new Error("it cannot be read");
+    expect(toHex(encodeServerFrame(read))).toBe(hex);
+  });
+
+  it("reads presence as y-protocols writes it, and writes it the same", () => {
+    const cursor = frames.from_client.find(({ name }) => name === "a cursor");
+    const update = fromHex(cursor?.hex ?? "").subarray(2);
+    expect(readPresence(update)).toEqual([{ client: 20708, clock: 3, state: '{"cursor":null}' }]);
+    expect(toHex(writePresence(readPresence(update)))).toBe(toHex(update));
   });
 });

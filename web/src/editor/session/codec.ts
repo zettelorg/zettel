@@ -1,4 +1,5 @@
 import { pageServerMessage } from "@/api/boundary";
+import type { Frame } from "@/api/page-socket";
 import type { PageServerMessage } from "@/api/types";
 
 import type { ClockRange } from "../collab/rescue";
@@ -18,7 +19,8 @@ export type Point = Uint8Array;
 const POINT_BYTES = 24;
 const U32 = 0xffff_ffff;
 
-const KIND = {
+/** The first byte of every frame. */
+export const KIND = {
   sync: 0x00,
   awareness: 0x01,
   log: 0x64,
@@ -28,7 +30,7 @@ const KIND = {
   rescue: 0x68,
 } as const;
 /** The only step of the sync protocol that this socket has. */
-const UPDATE = 0x02;
+export const UPDATE = 0x02;
 
 export interface Join {
   schemaVersion: number;
@@ -45,7 +47,7 @@ export interface Join {
  */
 export type History = "none" | "restored" | "unknown";
 
-const HISTORIES: readonly History[] = ["none", "restored", "unknown"];
+export const HISTORIES: readonly History[] = ["none", "restored", "unknown"];
 
 export type ServerFrame =
   | {
@@ -71,7 +73,7 @@ export type ServerFrame =
   /** A message of a kind this build does not know can be passed over. A broken frame cannot. */
   | { type: "unreadable"; of: "message" | "frame" };
 
-function varuint(value: number): number[] {
+export function varuint(value: number): number[] {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new RangeError(`${value} is not a number a frame can hold`);
   }
@@ -85,10 +87,10 @@ function varuint(value: number): number[] {
   return bytes;
 }
 
-const withLength = (bytes: Uint8Array): number[] => [...varuint(bytes.length), ...bytes];
+export const withLength = (bytes: Uint8Array): number[] => [...varuint(bytes.length), ...bytes];
 
 /** Sizes the frame once, so that a large update is copied once. */
-function frame(...parts: (readonly number[] | Uint8Array)[]): Uint8Array {
+export function frame(...parts: (readonly number[] | Uint8Array)[]): Frame {
   const whole = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) {
@@ -99,7 +101,7 @@ function frame(...parts: (readonly number[] | Uint8Array)[]): Uint8Array {
 }
 
 /** The first frame of a socket, and the only one before the server says `ready`. */
-export function encodeJoin({ schemaVersion, clientId, point, stateVector }: Join): Uint8Array {
+export function encodeJoin({ schemaVersion, clientId, point, stateVector }: Join): Frame {
   return frame(
     [KIND.join, ...varuint(schemaVersion), ...varuint(clientId)],
     varuint(point?.length ?? 0),
@@ -110,23 +112,23 @@ export function encodeJoin({ schemaVersion, clientId, point, stateVector }: Join
 }
 
 /** One update, exactly as the editor made it. */
-export const encodeUpdate = (update: Uint8Array): Uint8Array =>
+export const encodeUpdate = (update: Uint8Array): Frame =>
   frame([KIND.sync, UPDATE, ...varuint(update.length)], update);
 
 /** Presence, as y-protocols writes it. */
-export const encodeAwareness = (update: Uint8Array): Uint8Array =>
+export const encodeAwareness = (update: Uint8Array): Frame =>
   frame([KIND.awareness], withLength(update));
 
 /** "The next update puts back these characters of mine", by the clocks they were first typed with. */
-export const encodeRescue = (clocks: readonly ClockRange[]): Uint8Array =>
+export const encodeRescue = (clocks: readonly ClockRange[]): Frame =>
   frame([
     KIND.rescue,
     ...clocks.flatMap(([clock, length]) => [...varuint(clock), ...varuint(length)]),
   ]);
 
-class Unreadable extends Error {}
+export class Unreadable extends Error {}
 
-class Reader {
+export class Reader {
   private at = 0;
   private readonly from: Uint8Array;
 
