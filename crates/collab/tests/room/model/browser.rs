@@ -456,22 +456,25 @@ impl Browser {
     }
 }
 
-/// A page can name what it puts back as it reads, or by its clocks, and then a sentence is one range
-/// although something was typed into it.
+/// A page can name what it puts back piece by piece, as it reads. Or it joins what was typed in one go,
+/// although something was typed into it since: then only newer letters are in between.
 fn named_as(clocks: &[Range<u64>]) -> Vec<Range<u64>> {
-    let mut clocks = clocks.to_vec();
     if clocks.iter().map(|range| range.end).max().unwrap_or(0) % 2 == 0 {
-        return clocks;
+        return clocks.to_vec();
     }
-    clocks.sort_unstable_by_key(|range| range.start);
-    let mut joined: Vec<Range<u64>> = Vec::new();
-    for range in clocks {
-        match joined.last_mut() {
-            Some(last) if last.end == range.start => last.end = range.end,
-            Some(_) | None => joined.push(range),
+    // Each with the place of its last piece.
+    let mut joined: Vec<(Range<u64>, usize)> = Vec::new();
+    for (at, range) in clocks.iter().enumerate() {
+        let goes_on = |(before, last): &&mut (Range<u64>, usize)| {
+            let between = &clocks[*last + 1..at];
+            before.end == range.start && between.iter().all(|newer| newer.start >= range.end)
+        };
+        match joined.iter_mut().find(goes_on) {
+            Some(before) => *before = (before.0.start..range.end, at),
+            None => joined.push((range.clone(), at)),
         }
     }
-    joined
+    joined.into_iter().map(|(range, _)| range).collect()
 }
 
 fn clocks_in(state_vector: &[u8]) -> BTreeMap<u64, u64> {
