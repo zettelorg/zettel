@@ -119,7 +119,7 @@ async fn the_role_is_the_one_after_the_wait_for_the_lock() -> Result<()> {
     let mut waiting = JoinSet::new();
     waiting.spawn({
         let db = db.clone();
-        async move { db.write_in(&admin).await.map(|tx| tx.scope().role()) }
+        async move { db.write_in(&admin).await.map(|tx| tx.scope().shown_role()) }
     });
     tokio::time::sleep(A_MOMENT).await;
     assert!(waiting.try_join_next().is_none(), "it did not wait");
@@ -470,5 +470,57 @@ async fn only_what_postgres_undid_is_tried_again() -> Result<()> {
     };
     assert_eq!(code(&refused), Some(ApiErrorCode::Forbidden));
     assert_eq!(refusals.load(Ordering::SeqCst), 1);
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn joining_is_logged_in_the_name_of_who_joined_and_announced() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let mut signals = db.signals();
+    let new = world.outsider.id;
+    let tx = db.write_as_invitee(world.a.id).await?;
+    let tx = tx.join(new, WorkspaceRole::Guest).await?;
+    assert_eq!(
+        (tx.scope().user_id(), tx.scope().shown_role()),
+        (new, WorkspaceRole::Guest)
+    );
+    tx.commit().await?;
+    let joined = Committed::Workspace {
+        id: world.a.id,
+        signals: vec![
+            WorkspaceSignal::MembersChanged,
+            WorkspaceSignal::AccessChanged,
+        ],
+    };
+    assert_eq!(next(&mut signals).await?, joined);
+    let log = test_db
+        .texts(
+            "SELECT action || ' ' || detail FROM audit_log
+              WHERE actor_id = $1::uuid AND subject_id = $1::uuid",
+            &[&new.0.to_string()],
+        )
+        .await?;
+    assert_eq!(log, [Some("member_joined guest".to_owned())]);
+    scope(&db, &world.outsider, world.a.id).await?;
+
+    // Joining again neither fails as a bug nor changes the role.
+    let tx = db.write_as_invitee(world.a.id).await?;
+    let again = tx.join(new, WorkspaceRole::Admin).await.err();
+    let again = again.context("joined twice")?;
+    assert_eq!(code(&again), Some(ApiErrorCode::Conflict));
+    let still = scope(&db, &world.outsider, world.a.id).await?;
+    assert_eq!(still.shown_role(), WorkspaceRole::Guest);
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_new_workspace_does_not_swallow_signals_of_accounts() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let mut tx = db.write().await?;
+    tx.signal(AccountSignal::UserDisabled(world.outsider.id));
+    let name = WorkspaceName::try_from("Work".to_owned())?;
+    let slug = WorkspaceSlug::from_name("Work");
+    let refused = tx.new_workspace(&name, &slug, world.outsider.id).await;
+    assert!(matches!(refused, Err(DbError::Internal(_))), "{refused:?}");
     test_db.close().await
 }

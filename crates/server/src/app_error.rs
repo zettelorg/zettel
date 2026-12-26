@@ -36,6 +36,13 @@ pub(crate) enum AppError {
         /// How long to wait before the next attempt can succeed.
         wait: Duration,
     },
+    /// A failure of something that was a part of the request, called `parent`
+    /// there. See [`AppError::within`].
+    #[error("{error}")]
+    Within {
+        parent: &'static str,
+        error: Box<AppError>,
+    },
     /// A failure that only a bug or a broken machine can cause.
     #[error("request failed")]
     Internal(#[source] anyhow::Error),
@@ -47,6 +54,16 @@ impl AppError {
         Self::BadRequest {
             message: message.into(),
             field: None,
+        }
+    }
+
+    /// For a handler that passes a part of its body on: the database only knows
+    /// `email`, and the client sent `account.with.email`. Without this, a
+    /// taken address and a malformed one would name different fields.
+    pub(crate) fn within(self, parent: &'static str) -> Self {
+        Self::Within {
+            parent,
+            error: Box::new(self),
         }
     }
 
@@ -126,6 +143,7 @@ impl From<AppError> for ApiError {
         match error {
             AppError::BadRequest { message, field } => Self::bad_request(message).about(field),
             AppError::RateLimited { wait } => Self::rate_limited(wait),
+            AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
                 Self::new(ApiErrorCode::Unavailable, "database unavailable")
@@ -205,6 +223,21 @@ mod tests {
         assert!(log.contains("INFO"), "{log}");
         assert!(log.contains("violates unique constraint"), "{log}");
         assert!(!log.contains("secret"), "{log}");
+    }
+
+    #[test]
+    fn a_field_is_named_the_way_the_client_sent_it() {
+        let taken = || DbError::Constraint {
+            constraint: Constraint::EmailTaken,
+            cause: anyhow::anyhow!("x"),
+        };
+        let want = ApiError::new(ApiErrorCode::EmailTaken, Constraint::EmailTaken.message());
+        let field = |name: &str| want.clone().about(name.to_owned());
+        assert_eq!(sent(taken()), field("email"));
+        let within = AppError::from(taken()).within("account.with");
+        assert_eq!(ApiError::from(within), field("account.with.email"));
+        let whole = AppError::bad_request("x").within("account.with");
+        assert_eq!(ApiError::from(whole), ApiError::bad_request("x"));
     }
 
     #[test]

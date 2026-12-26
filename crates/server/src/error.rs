@@ -76,6 +76,15 @@ impl ApiError {
         }
     }
 
+    /// Puts the field, if there is one, under `parent`.
+    #[must_use]
+    pub fn within(self, parent: &str) -> Self {
+        Self {
+            field: self.field.map(|field| format!("{parent}.{field}")),
+            ..self
+        }
+    }
+
     /// The machine-readable code.
     pub fn code(&self) -> ApiErrorCode {
         self.code

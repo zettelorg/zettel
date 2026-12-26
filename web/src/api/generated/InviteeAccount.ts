@@ -4,6 +4,7 @@ import type { EmailAddress } from "./EmailAddress";
 import type { NewPassword } from "./NewPassword";
 
 /**
- * The account that joins.
+ * The account that joins. What belongs to a kind is under `with`, and not next to `kind`, so that an
+ * error can say which field it is about: `account.with.email`.
  */
-export type InviteeAccount = { "kind": "current" } | { "kind": "new", email: EmailAddress, display_name: DisplayName, password: NewPassword, };
+export type InviteeAccount = { "kind": "current" } | { "kind": "new", "with": { email: EmailAddress, display_name: DisplayName, password: NewPassword, } };

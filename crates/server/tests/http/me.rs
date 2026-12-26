@@ -51,3 +51,24 @@ async fn being_signed_out_is_reported_before_a_bad_body() -> Result<()> {
     assert_eq!(answer.refused_as()?, (401, ApiErrorCode::Unauthenticated));
     db.close().await
 }
+
+/// The path has to reach into the tagged part of a body.
+#[tokio::test]
+async fn an_error_inside_an_account_names_the_whole_path() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = App::new(&db);
+    let token = "ab".repeat(32);
+    let with = r#""with":{"email":"no address","display_name":"Ana","password":"correct horse"}"#;
+    let body = format!(r#"{{"token":"{token}","account":{{"kind":"new",{with}}}}}"#);
+    let call = app
+        .call(Method::POST, "/api/auth/invites/accept")
+        .json(body);
+    let error = call.send().await?.error()?;
+    assert_eq!(error.code, ApiErrorCode::BadRequest);
+    assert_eq!(
+        error.field.as_deref(),
+        Some("account.with.email"),
+        "{error:?}"
+    );
+    db.close().await
+}

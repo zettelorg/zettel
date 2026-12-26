@@ -15,13 +15,6 @@ pub enum Authority {
     Token(TokenScope),
 }
 
-/// What kind of credential a request came with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Via {
-    Session,
-    Token,
-}
-
 /// A member of a workspace. Its fields are private and only [`Db::enter`] makes one, so holding it
 /// proves the membership. Every function that touches a workspace's rows takes one.
 #[derive(Debug, Clone)]
@@ -43,22 +36,30 @@ impl Scope {
         self.user_id
     }
 
+    /// The role to show to people. Not for decisions: it says nothing about the credential, and an
+    /// API token of an owner may do less than an owner. Use [`Scope::require`], or
+    /// [`Scope::acting_role`] where a rule compares roles.
     #[must_use]
-    pub fn role(&self) -> WorkspaceRole {
+    pub fn shown_role(&self) -> WorkspaceRole {
         self.role
+    }
+
+    /// The role the caller acts with: their own, or a lower one if the credential does not go that
+    /// far. Managing the workspace takes a token with the `admin` scope, and what only owners do
+    /// takes a person at a browser.
+    #[must_use]
+    pub fn acting_role(&self) -> WorkspaceRole {
+        let highest = match self.authority {
+            Authority::Session => WorkspaceRole::Owner,
+            Authority::Token(TokenScope::Admin) => WorkspaceRole::Admin,
+            Authority::Token(TokenScope::Read | TokenScope::Write) => WorkspaceRole::Member,
+        };
+        self.role.min(highest)
     }
 
     #[must_use]
     pub fn authority(&self) -> Authority {
         self.authority
-    }
-
-    #[must_use]
-    pub fn via(&self) -> Via {
-        match self.authority {
-            Authority::Session => Via::Session,
-            Authority::Token(_) => Via::Token,
-        }
     }
 
     /// The highest level the credential allows on any page.
@@ -72,30 +73,41 @@ impl Scope {
         }
     }
 
-    /// Whether the caller has `role` or more, and a credential that goes that far: managing the
-    /// workspace takes a token with the `admin` scope, and what only owners do takes a person at a
-    /// browser.
+    /// Whether the caller acts with `role` or more: see [`Scope::acting_role`].
     ///
     /// # Errors
     ///
     /// [`Refusal::ROLE_TOO_LOW`] or [`Refusal::TOKEN_TOO_WEAK`].
     pub fn require(&self, role: WorkspaceRole) -> Result<(), Refusal> {
         if self.role < role {
-            return Err(Refusal::ROLE_TOO_LOW);
+            Err(Refusal::ROLE_TOO_LOW)
+        } else if self.acting_role() < role {
+            Err(Refusal::TOKEN_TOO_WEAK)
+        } else {
+            Ok(())
         }
-        let far_enough = match (role, self.authority) {
-            (_, Authority::Session) => true,
-            (WorkspaceRole::Guest | WorkspaceRole::Member, Authority::Token(_)) => true,
-            (WorkspaceRole::Admin, Authority::Token(scope)) => scope == TokenScope::Admin,
-            (WorkspaceRole::Owner, Authority::Token(_)) => false,
-        };
-        far_enough.then_some(()).ok_or(Refusal::TOKEN_TOO_WEAK)
     }
 
+    /// Whether the credential may change anything. `write_in` asks this itself; a write that needs no
+    /// lock has to.
     pub(crate) fn may_write(&self) -> Result<(), Refusal> {
         match self.authority {
             Authority::Token(TokenScope::Read) => Err(Refusal::TOKEN_TOO_WEAK),
             Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => Ok(()),
+        }
+    }
+
+    /// Someone who becomes a member right now, at a browser. Only `LockedTx::join` may call this.
+    pub(crate) fn newcomer(
+        workspace_id: WorkspaceId,
+        user_id: UserId,
+        role: WorkspaceRole,
+    ) -> Self {
+        Self {
+            workspace_id,
+            user_id,
+            role,
+            authority: Authority::Session,
         }
     }
 
@@ -120,6 +132,10 @@ impl Refusal {
         ApiErrorCode::Forbidden,
         "this API token does not allow this",
     );
+
+    /// For someone who would join a workspace twice.
+    pub const ALREADY_A_MEMBER: Self =
+        Self::new(ApiErrorCode::Conflict, "already a member of this workspace");
 
     /// For someone who shows no valid credential.
     pub const SIGN_IN_FIRST: Self = Self::new(ApiErrorCode::Unauthenticated, "sign in first");

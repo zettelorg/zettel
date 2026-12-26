@@ -147,9 +147,10 @@ pub struct InvitePreview {
     pub viewer: InviteViewer,
 }
 
-/// The account that joins.
+/// The account that joins. What belongs to a kind is under `with`, and not next to `kind`, so that an
+/// error can say which field it is about: `account.with.email`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", content = "with", rename_all = "snake_case")]
 pub enum InviteeAccount {
     /// The one that is signed in.
     Current,
@@ -201,9 +202,11 @@ mod tests {
         let new = |password| {
             accept(json!({
                 "kind": "new",
-                "email": "bob@example.org",
-                "display_name": "Bob",
-                "password": password,
+                "with": {
+                    "email": "bob@example.org",
+                    "display_name": "Bob",
+                    "password": password,
+                },
             }))
         };
         assert!(new("long enough").is_ok());

@@ -848,7 +848,7 @@
         ]
       },
       "InviteeAccount": {
-        "description": "The account that joins.",
+        "description": "The account that joins. What belongs to a kind is under `with`, and not next to `kind`, so that an\nerror can say which field it is about: `account.with.email`.",
         "oneOf": [
           {
             "description": "The one that is signed in.",
@@ -868,26 +868,35 @@
           {
             "description": "A new one, which is signed in afterwards.",
             "properties": {
-              "display_name": {
-                "$ref": "#/components/schemas/DisplayName"
-              },
-              "email": {
-                "$ref": "#/components/schemas/EmailAddress"
-              },
               "kind": {
                 "enum": [
                   "new"
                 ],
                 "type": "string"
               },
-              "password": {
-                "$ref": "#/components/schemas/NewPassword"
+              "with": {
+                "description": "A new one, which is signed in afterwards.",
+                "properties": {
+                  "display_name": {
+                    "$ref": "#/components/schemas/DisplayName"
+                  },
+                  "email": {
+                    "$ref": "#/components/schemas/EmailAddress"
+                  },
+                  "password": {
+                    "$ref": "#/components/schemas/NewPassword"
+                  }
+                },
+                "required": [
+                  "email",
+                  "display_name",
+                  "password"
+                ],
+                "type": "object"
               }
             },
             "required": [
-              "email",
-              "display_name",
-              "password",
+              "with",
               "kind"
             ],
             "type": "object"

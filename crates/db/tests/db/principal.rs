@@ -7,7 +7,7 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId, WorkspaceName,
     WorkspaceRole,
 };
-use zettel_db::{Authority, ClientInfo, Credential, Db, Principal, Refusal, SecretHash, Via};
+use zettel_db::{Authority, ClientInfo, Credential, Db, Principal, Refusal, SecretHash};
 
 use crate::support::{principal, refused_as, run, scope, session, session_hash, world};
 
@@ -175,10 +175,10 @@ async fn only_members_enter_a_workspace() -> Result<()> {
         (&world.a.guest, WorkspaceRole::Guest),
     ] {
         let scope = db.enter(&principal(&db, actor).await?, world.a.id).await?;
-        assert_eq!((scope.role(), scope.user_id()), (role, actor.id));
+        assert_eq!((scope.shown_role(), scope.user_id()), (role, actor.id));
         assert_eq!(
-            (scope.ceiling(), scope.via()),
-            (AccessLevel::Full, Via::Session)
+            (scope.ceiling(), scope.authority()),
+            (AccessLevel::Full, Authority::Session)
         );
     }
     let nowhere = db
@@ -214,7 +214,10 @@ async fn a_token_enters_only_its_own_workspace() -> Result<()> {
         let secret = world.a.api_token(&test_db, &world.both, scope).await?;
         let program = token(&db, &secret).await?.context("valid")?;
         let inside = db.enter(&program, world.a.id).await?;
-        assert_eq!((inside.ceiling(), inside.via()), (ceiling, Via::Token));
+        assert_eq!(
+            (inside.ceiling(), inside.authority()),
+            (ceiling, Authority::Token(scope))
+        );
         let elsewhere = db.enter(&program, world.b.id).await;
         assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
     }
@@ -235,6 +238,13 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
         let program = token(&db, &secret).await?.context("valid")?;
         let program = db.enter(&program, world.a.id).await?;
         assert_eq!(program.authority(), Authority::Token(scope));
+        assert_eq!(program.shown_role(), WorkspaceRole::Owner);
+        let acts_as = if manage {
+            WorkspaceRole::Admin
+        } else {
+            WorkspaceRole::Member
+        };
+        assert_eq!(program.acting_role(), acts_as, "{scope:?}");
         assert!(program.require(WorkspaceRole::Member).is_ok());
         assert_eq!(
             program.require(WorkspaceRole::Admin).is_ok(),

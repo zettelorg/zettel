@@ -238,9 +238,11 @@ fn cases() -> Vec<Case> {
                     "token": w.a.invite_token,
                     "account": {
                         "kind": "new",
-                        "email": "ana@example.org",
-                        "display_name": "Ana",
-                        "password": "correct horse",
+                        "with": {
+                            "email": "ana@example.org",
+                            "display_name": "Ana",
+                            "password": "correct horse",
+                        },
                     },
                 })
             },
