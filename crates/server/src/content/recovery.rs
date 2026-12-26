@@ -120,6 +120,7 @@ pub(crate) async fn recover_page(
     let recovery = Recovery {
         damaged: damaged.generation,
         with: beginning,
+        kept: None,
     };
     let begun = store.recover_body(&scope, page_id, recovery, new).await?;
     Ok(Json(WrittenBody {

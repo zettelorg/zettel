@@ -334,10 +334,11 @@ async fn a_snapshot_that_postgres_cannot_read_is_damaged_and_can_be_replaced() -
     let recovery = Recovery {
         damaged: FIRST,
         with: Beginning::Empty,
+        kept: None,
     };
     let at = server
         .db()
-        .recover_body(server.writer(), &server.scope, page, recovery, &new)
+        .recover_body(server.writer(), &server.scope, page, &recovery, &new)
         .await?;
     assert_eq!(at.context("not recovered")?.generation.get(), 2);
     assert_eq!(server.lines(page).await?, ["Recovered"]);

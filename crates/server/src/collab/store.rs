@@ -170,7 +170,7 @@ impl BodyStore for WriterDb {
         Box::pin(async move {
             let recovered = self
                 .db
-                .recover_body(&self.writer, scope, page, recovery, &new);
+                .recover_body(&self.writer, scope, page, &recovery, &new);
             recovered.await
         })
     }
