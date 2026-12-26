@@ -18,7 +18,7 @@ fn made(line: &str) -> Result<Option<Value>, String> {
     let operation = operations
         .find(|it| it.group.as_str() == group && it.verb == verb)
         .unwrap();
-    Draft::new(catalog.schemas(), &operation.body, inner)
+    Draft::new(&catalog, operation, inner)
         .and_then(Draft::complete)
         .map(|body| body.map(|body| serde_json::from_str(&body).unwrap()))
         .map_err(|problem| problem.to_string())
@@ -95,8 +95,12 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
         ),
         ("pages change ID --edit set_title", "say --title <TITLE>"),
         (
+            "pages create --title x --no-icon --order.to last --parent.in space",
+            "say --parent.space-id <SPACE> (`ztl spaces list` shows its id)",
+        ),
+        (
             "pages move ID --parent.in page --order.to last",
-            "say --access-change <ask|accept>, and --parent.page-id <PAGE>",
+            "say --access-change <ask|accept>, and --parent.page-id <PAGE> (`ztl pages list-tree` shows its id)",
         ),
         (
             "tokens create --name Script --scope read --lifetime month",

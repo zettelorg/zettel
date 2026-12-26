@@ -25,6 +25,8 @@ pub(crate) enum Exit {
     TooOld,
     /// Somebody ended the program with SIGTERM. The number is the one that a shell shows for that.
     Stopped,
+    /// The same for SIGINT.
+    Interrupted,
 }
 
 impl Exit {
@@ -41,6 +43,7 @@ impl Exit {
             Self::NoAnswer => 8,
             Self::TooOld => 9,
             Self::Stopped => 143,
+            Self::Interrupted => 130,
         }
     }
 

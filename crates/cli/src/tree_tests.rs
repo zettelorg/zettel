@@ -75,8 +75,9 @@ fn no_flag_of_a_route_is_one_of_ours() {
         "version",
     ];
     let catalog = catalog();
+    let lists = Lists::new(&catalog);
     for operation in catalog.operations() {
-        for argument in arguments(catalog.schemas(), operation) {
+        for argument in arguments(catalog.schemas(), &lists, operation) {
             let name = argument.get_long().unwrap_or_default();
             assert!(!ours.contains(&name), "{}: --{name}", operation.id);
         }

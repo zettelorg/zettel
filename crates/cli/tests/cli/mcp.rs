@@ -414,27 +414,19 @@ async fn a_token_command_does_not_take_the_first_message() {
 
 #[tokio::test]
 async fn it_says_at_its_start_what_the_token_may_do() {
+    const ALL: &str = r#"{"kind":"workspace","mcp":"allowed"}"#;
+    const SPACE: &str = r#"{"kind":"space","space_id":"0192f3a4-5b6c-7d8e-9f00-112233445566"}"#;
     for (scope, reach, may) in [
+        ("admin", r#"{"kind":"workspace","mcp":"refused"}"#, "read"),
+        ("write", ALL, "read and write"),
+        ("full", ALL, "read, write, share and delete for good"),
         (
-            "write",
-            r#"{"kind":"workspace","mcp":"refused"}"#,
-            "everything that its owner can open. Over MCP it only reads",
+            "admin",
+            ALL,
+            "read, write, share, delete for good and manage the workspace",
         ),
-        (
-            "full",
-            r#"{"kind":"workspace","mcp":"allowed"}"#,
-            "everything that its owner can open. Over MCP it reads and writes",
-        ),
-        (
-            "read",
-            r#"{"kind":"space","space_id":"0192f3a4-5b6c-7d8e-9f00-112233445566"}"#,
-            "0192f3a4-5b6c-7d8e-9f00-112233445566. Over MCP it only reads",
-        ),
-        (
-            "write",
-            r#"{"kind":"space","space_id":"0192f3a4-5b6c-7d8e-9f00-112233445566"}"#,
-            "0192f3a4-5b6c-7d8e-9f00-112233445566. Over MCP it reads and writes",
-        ),
+        ("read", SPACE, "read"),
+        ("write", SPACE, "read and write"),
     ] {
         let server = Fake::start(move |request, _| match request.line.as_str() {
             "GET /api/token" => json(200, &current_token(scope, reach)),
@@ -451,11 +443,11 @@ async fn it_says_at_its_start_what_the_token_may_do() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let ran = talk.leave().await;
         assert_eq!(ran.out, "");
-        let want = "ztl: the token Backup of Ana, workspace family. It may open: ";
-        assert!(
-            ran.err.starts_with(want) && ran.err.ends_with(&format!("{may}\n")),
-            "{ran:?}"
+        let want = format!(
+            "ztl: the token Backup of Ana, now member, workspace family, scope {scope}. Over MCP it may at \
+             most {may}, where its owner may do that. Where: "
         );
+        assert!(ran.err.starts_with(&want), "{ran:?}");
     }
 }
 

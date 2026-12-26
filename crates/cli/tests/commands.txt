@@ -37,7 +37,7 @@ pages duplicate <PAGE> --subpages <none|all>
 pages get <PAGE>
 pages list --ids <ID>...
 pages list-recent
-pages list-trashed
+pages list-trashed [--after <AFTER>]
 pages list-tree [--after <ID>]
 pages move <PAGE> --access-change <ask|accept> --order.to <first|last|before|after> [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
 pages record-visit <PAGE>

@@ -110,7 +110,9 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         ApiErrorCode::AccessWouldChange => {
             Some("If other people may see it there, repeat it with --access-change accept")
         }
-        ApiErrorCode::InheritedAccessIsWider => Some("Restrict the page first"),
+        ApiErrorCode::InheritedAccessIsWider => {
+            Some("Restrict the page first, with `ztl sharing restrict-page`")
+        }
         ApiErrorCode::Internal => Some("The server's log has the reason"),
         ApiErrorCode::Unavailable | ApiErrorCode::RateLimited => Some("Try again later"),
         ApiErrorCode::BadRequest
@@ -144,4 +146,30 @@ pub(crate) fn not_a_command(said: &clap::Error) -> Result<Exit, Problem> {
     }
     output::lines(&text)?;
     Ok(Exit::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{document, tree};
+
+    #[test]
+    fn every_command_in_a_message_is_there() {
+        let tree = tree::command(&document::catalog().unwrap());
+        for code in ApiErrorCode::ALL {
+            let refusal = Refusal {
+                code: Code::Known(*code),
+                message: String::new(),
+                field: None,
+                status: reqwest::StatusCode::CONFLICT,
+                sent: String::new(),
+            };
+            let step = after_refusal(&refusal).unwrap_or_default();
+            for command in step.split('`').filter_map(|part| part.strip_prefix("ztl ")) {
+                let mut words = command.split(' ').take_while(|word| !word.starts_with('-'));
+                let found = words.try_fold(&tree, |at, word| at.find_subcommand(word));
+                assert!(found.is_some(), "{command}");
+            }
+        }
+    }
 }

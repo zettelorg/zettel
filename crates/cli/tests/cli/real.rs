@@ -166,6 +166,34 @@ async fn a_workspace_is_managed_with_a_token_and_a_session() -> Result<()> {
 }
 
 #[tokio::test]
+async fn no_session_is_left_over_or_lost() -> Result<()> {
+    let real = Real::start().await?;
+    let member = &real.workspace().member;
+    let person = real.signed_in(&member.email).await;
+    person.write("invite", &real.workspace().invite_token);
+    person.write("password", "battery staple");
+    let (invite, new) = (person.path("invite"), person.path("password"));
+    let (invite, new) = (invite.display(), new.display());
+    let accept = format!(
+        "invites accept --account.kind new --account.with.display-name Newcomer \
+         --account.with.email new@example.org --account.with.password-file {new} --token-file {invite} --yes"
+    );
+    let ran = person.run(&accept).await;
+    assert_eq!(ran.code, 0, "{ran:?}");
+    let left =
+        "SELECT count(*)::text FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = $1";
+    let none = vec![Some("0".to_owned())];
+    assert_eq!(real.db.texts(left, &["new@example.org"]).await?, none);
+
+    // The session goes on after a new password.
+    let change = format!("me change-password --current-file - --new-file {new}");
+    person.run_with(&change, PASSWORD).await.printed();
+    let sessions = json(&person, "me list-sessions").await;
+    assert_eq!(sessions.as_array().map(Vec::len), Some(1));
+    real.stop().await
+}
+
+#[tokio::test]
 async fn a_page_is_made_moved_trashed_restored_and_shared() -> Result<()> {
     let real = Real::start().await?;
     let person = real.signed_in(&real.workspace().owner.email).await;

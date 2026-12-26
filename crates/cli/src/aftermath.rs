@@ -1,13 +1,15 @@
 //! What to say when the answer to a request is lost: after a read it can be repeated, after anything else
 //! somebody has to look first.
 
-use zettel_ops::{Answer, Catalog, Effect, Method, Operation, Place, Shape};
+use std::collections::BTreeSet;
+
+use zettel_ops::{Answer, Catalog, Effect, Operation};
 
 use crate::arguments::WORKSPACE;
 use crate::client::ClientError;
+use crate::lists::{is_simple_read, items};
 use crate::path::Segment;
 use crate::problem::Problem;
-use crate::tree::is_ordinary;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Aftermath {
@@ -51,7 +53,7 @@ impl Aftermath {
 }
 
 /// The command that shows what `operation` changes: the nearest one that reads on the way up its path, else
-/// the one that lists everything of its kind.
+/// the one that lists what it makes.
 fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> Option<String> {
     let mut at = operation.path.as_str();
     while let Some((above, _)) = at.rsplit_once('/') {
@@ -60,9 +62,15 @@ fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> 
         }
         at = above;
     }
+    // Of several lists the one with what the operation answers with: a new page is not in the trash.
+    let schemas = catalog.schemas();
+    let made = match &operation.answer {
+        Answer::Json(shape) => schemas.reachable(shape.schema()),
+        Answer::Nothing | Answer::Bytes(_) | Answer::Socket | Answer::Redirect => BTreeSet::new(),
+    };
     let all = reads(catalog, operation).find(|it| {
-        let is_long = matches!(it.answer, Answer::Json(Shape::Part { .. }));
-        is_long && it.path.placeholders().all(|name| name == WORKSPACE)
+        let has_it = items(schemas, it).is_some_and(|item| made.contains(&item));
+        has_it && it.path.placeholders().all(|name| name == WORKSPACE)
     });
     all.map(|it| line(it, path))
 }
@@ -70,14 +78,8 @@ fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> 
 /// The commands of the same group that only read and need nothing but what is in the path.
 fn reads<'a>(catalog: &'a Catalog, like: &Operation) -> impl Iterator<Item = &'a Operation> {
     let group = like.group.clone();
-    let needs_more = |it: &Operation| {
-        let mut parameters = it.parameters.iter();
-        parameters.any(|parameter| parameter.required && parameter.place == Place::Query)
-    };
     let operations = catalog.operations().iter();
-    operations.filter(move |it| {
-        it.group == group && it.method == Method::Get && is_ordinary(it) && !needs_more(it)
-    })
+    operations.filter(move |it| it.group == group && is_simple_read(it))
 }
 
 /// How to say a command that needs only what is in its path.

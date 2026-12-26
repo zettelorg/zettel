@@ -15,6 +15,7 @@ use axum::body::{Bytes, to_bytes};
 use axum::extract::Request;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
+use rustix::process::Signal;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::net::TcpListener;
@@ -104,6 +105,13 @@ impl Fake {
         self.seen.lock().unwrap().clone()
     }
 
+    /// What was asked of it besides reading.
+    pub(crate) fn changes(&self) -> Vec<Seen> {
+        let mut seen = self.seen();
+        seen.retain(|request| !request.line.starts_with("GET "));
+        seen
+    }
+
     pub(crate) fn lines(&self) -> Vec<String> {
         self.seen()
             .into_iter()
@@ -133,6 +141,16 @@ pub(crate) fn current_token(scope: &str, reach: &str) -> String {
         "created_at":"2026-12-01T10:00:00Z","last_used_at":null,"expires_at":"2027-01-01T10:00:00Z"}},
         "workspace":{{"id":"{ID}","name":"Family","slug":"family","role":"member"}},
         "user":{{"user_id":"{ID}","display_name":"Ana"}}}}"#
+    )
+}
+
+/// A page as the server writes it.
+pub(crate) fn page(title: &str) -> String {
+    let title = serde_json::to_string(title).unwrap();
+    format!(
+        r#"{{"node":{{"id":"{ID}","title":{title},"icon":null,"level":"full","placement":{{"at":"root"}},
+        "position":"a0","space_id":"{ID}","updated_at":"2026-12-01T10:00:00Z"}},
+        "state":{{"state":"live"}},"created_by":null,"created_at":"2026-12-01T10:00:00Z"}}"#
     )
 }
 
@@ -441,10 +459,10 @@ impl Terminal {
         keyboard.write_all(keys.as_bytes()).unwrap();
     }
 
-    /// Tells the program to end, as `kill` does.
-    pub(crate) fn is_told_to_end(&self) {
+    /// Sends the program a signal, as `kill` does.
+    pub(crate) fn gets(&self, signal: Signal) {
         let id = rustix::process::Pid::from_child(&self.child);
-        rustix::process::kill_process(id, rustix::process::Signal::TERM).unwrap();
+        rustix::process::kill_process(id, signal).unwrap();
     }
 
     /// Whether the terminal shows what is typed.

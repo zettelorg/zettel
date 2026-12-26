@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use zettel_api::{ApiTokenSecret, is_hex_secret};
 use zettel_ops::{Audience, Operation, TokenNeed};
 
-use crate::files::{self, Guard, variable};
+use crate::files::{self, Guard, Lock, variable};
 use crate::problem::Problem;
 use crate::profile::{Chosen, Profile, ProfileName, Target};
 use crate::server::Server;
@@ -234,7 +234,11 @@ fn is_for(stored: &str, server: &Server) -> bool {
 }
 
 /// Keeps the token of a profile, for its server only.
-pub(crate) fn keep_token(profile: &Profile, token: &ApiTokenSecret) -> Result<(), Problem> {
+pub(crate) fn keep_token(
+    lock: &Lock,
+    profile: &Profile,
+    token: &ApiTokenSecret,
+) -> Result<(), Problem> {
     let path = token_path()?;
     let mut file: TokenFile = read_secret(&path)?.unwrap_or_default();
     let stored = StoredToken {
@@ -243,24 +247,25 @@ pub(crate) fn keep_token(profile: &Profile, token: &ApiTokenSecret) -> Result<()
     };
     file.profiles
         .insert(profile.name.as_str().to_owned(), stored);
-    write_secret(&path, &file)
+    write_secret(lock, &path, &file)
 }
 
 /// Whether there was one.
 pub(crate) fn forget_token(profile: &Profile) -> Result<bool, Problem> {
+    let lock = files::lock(&files::config_folder()?)?;
     let path = token_path()?;
     let mut file: TokenFile = read_secret(&path)?.unwrap_or_default();
     if file.profiles.remove(profile.name.as_str()).is_none() {
         return Ok(false);
     }
-    write_secret(&path, &file)?;
+    write_secret(&lock, &path, &file)?;
     Ok(true)
 }
 
-fn write_secret(path: &Path, content: &impl Serialize) -> Result<(), Problem> {
+fn write_secret(lock: &Lock, path: &Path, content: &impl Serialize) -> Result<(), Problem> {
     let text = toml_edit::ser::to_string_pretty(content)
         .map_err(|error| Problem::Other(format!("cannot write {}: {error}", path.display())))?;
-    files::replace(path, &text)
+    files::replace(lock, path, &text)
 }
 
 /// The file of a session: `$XDG_RUNTIME_DIR/ztl/<profile>`
@@ -286,21 +291,28 @@ pub(crate) fn place_for_session(profile: &Profile) -> Result<PathBuf, Problem> {
     })
 }
 
-pub(crate) fn keep_session(
-    path: &Path,
-    profile: &Profile,
-    session: &SessionSecret,
-) -> Result<(), Problem> {
+pub(crate) fn keep_session(profile: &Profile, session: &SessionSecret) -> Result<(), Problem> {
     let stored = StoredSession {
         server: profile.server.origin(),
         secret: session.0.clone(),
     };
-    write_secret(path, &stored)
+    let path = place_for_session(profile)?;
+    write_secret(&lock_beside(&path)?, &path, &stored)
 }
 
-/// Whether there was one.
-pub(crate) fn forget_session(profile: &Profile) -> Result<bool, Problem> {
-    session_path(&profile.name).map_or(Ok(false), |path| files::remove(&path))
+fn lock_beside(path: &Path) -> Result<Lock, Problem> {
+    files::lock(path.parent().unwrap_or(Path::new("/")))
+}
+
+/// Forgets this session of a profile. If another `ztl` has kept a newer one meanwhile, that one stays.
+pub(crate) fn forget_session(profile: &Profile, ended: &SessionSecret) -> Result<(), Problem> {
+    let path = place_for_session(profile)?;
+    let lock = lock_beside(&path)?;
+    let stored: Option<StoredSession> = read_secret(&path)?;
+    if stored.is_some_and(|stored| stored.secret == ended.0) {
+        files::remove(&lock, &path)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn session(target: &Target) -> Result<Option<SessionSecret>, Problem> {

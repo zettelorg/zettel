@@ -14,8 +14,8 @@ use crate::output::{self, Form};
 use crate::path::{ApiPath, RawQuery, Segment};
 use crate::problem::Problem;
 use crate::profile::Target;
-use crate::question::{Detail, Question, details};
-use crate::{files, tree};
+use crate::question::{Consent, Detail, Question, details, title};
+use crate::{files, leftover, tree};
 
 const METHODS: [&str; 5] = ["GET", "PUT", "POST", "PATCH", "DELETE"];
 const SESSION: &str = "session";
@@ -77,7 +77,27 @@ pub(super) async fn run(
     let mut url = target.server.at(&path);
     url.set_query(query.as_ref().map(RawQuery::as_str));
     let known = known(catalog, &name, &path);
-    if known.map_or(method == Method::DELETE, tree::asks_first) {
+    let consent = if known.map_or(method == Method::DELETE, tree::asks_first) {
+        Consent::needed(matches)?
+    } else {
+        Consent::Given
+    };
+    let wanted = match known {
+        _ if matches.get_flag(SESSION) => Wanted::Session,
+        Some(operation) => Wanted::by(operation),
+        None => Wanted::TokenOrSession,
+    };
+    let places = known.map_or_else(|| Ok(Vec::new()), |it| places(it, &path))?;
+    let after = match known {
+        Some(operation) => Aftermath::of(catalog, operation, &places),
+        None if method == Method::GET => Aftermath::Harmless,
+        None => Aftermath::Changed { check: None },
+    };
+    let credential = credentials::find(&target, wanted)?;
+    let client = Client::new(target.server.clone(), credential, catalog)?;
+    if consent == Consent::Asked {
+        let title = title(&client, &places).await;
+        let body = chosen(catalog, known, body.as_ref());
         let question = Question {
             what: known.map_or(UNKNOWN, |it| it.summary.as_str()),
             how: match &query {
@@ -85,25 +105,16 @@ pub(super) async fn run(
                 None => format!("{name} {path}"),
             },
             place: target.server.to_string(),
-            details: chosen(catalog, known, body.as_ref()),
+            details: title.into_iter().chain(body).collect(),
         };
-        question.agreed(matches)?;
+        question.agreed()?;
     }
-    let wanted = match known {
-        _ if matches.get_flag(SESSION) => Wanted::Session,
-        Some(operation) => Wanted::by(operation),
-        None => Wanted::TokenOrSession,
-    };
-    let after = match known {
-        Some(operation) => Aftermath::of(catalog, operation, &places(operation, &path)?),
-        None if method == Method::GET => Aftermath::Harmless,
-        None => Aftermath::Changed { check: None },
-    };
-    let credential = credentials::find(&target, wanted)?;
-    let client = Client::new(target.server, credential, catalog)?;
     let body = body.map(|body| body.to_string());
     let reply = client.exchange(&Outgoing { method, url, body }).await;
     let reply = reply.map_err(|error| after.unanswered(error))?;
+    // `--session` says what is sent, and not what the route does with it.
+    let kind = known.map_or(wanted, Wanted::by);
+    leftover::settle(&client, &target, kind, &reply.headers).await?;
     if reply.body.is_empty() {
         return Ok(());
     }

@@ -5,6 +5,8 @@ use clap::{Arg, ArgAction, ArgMatches, parser::ValueSource};
 use serde_json::Value;
 use zettel_ops::{Asked, Body, Kind, Named, Need, Operation, Parameter, Place, SchemaRef, Schemas};
 
+use crate::lists::Lists;
+
 /// The parameter that comes from the profile.
 pub(crate) const WORKSPACE: &str = "workspace_id";
 /// Ids of our own arguments. No path in a body can look like them.
@@ -119,8 +121,17 @@ impl Flag {
         }
     }
 
-    fn help(&self) -> String {
+    /// The type of the id that it takes.
+    pub(crate) fn id(&self) -> Option<&SchemaRef> {
+        match &self.said {
+            Said::Value(Kind::Id(of)) | Said::Several(Kind::Id(of)) => Some(of),
+            Said::Value(_) | Said::Several(_) | Said::Hidden(_) | Said::Parts => None,
+        }
+    }
+
+    fn help(&self, list: Option<&str>) -> String {
         let help = one_line(&self.help);
+        let help = list.map_or(help.clone(), |list| format!("{help} `{list}` shows its id"));
         let help = match self.said {
             Said::Hidden(_) => {
                 format!("{help} From a file, or - for standard input. Asked for if left out")
@@ -150,11 +161,11 @@ impl Flag {
         }
     }
 
-    fn arguments(&self) -> impl Iterator<Item = Arg> {
+    fn arguments(&self, list: Option<&str>) -> impl Iterator<Item = Arg> {
         let value = match &self.said {
-            Said::Value(kind) => Some(self.argument(kind)),
-            Said::Several(kind) => Some(self.argument(kind).action(ArgAction::Append)),
-            Said::Hidden(_) => Some(self.argument(&Kind::Text)),
+            Said::Value(kind) => Some(self.argument(kind, list)),
+            Said::Several(kind) => Some(self.argument(kind, list).action(ArgAction::Append)),
+            Said::Hidden(_) => Some(self.argument(&Kind::Text, None)),
             Said::Parts => None,
         };
         let none = self.none_name().map(|name| {
@@ -166,13 +177,13 @@ impl Flag {
         value.into_iter().chain(none)
     }
 
-    fn argument(&self, kind: &Kind) -> Arg {
+    fn argument(&self, kind: &Kind, list: Option<&str>) -> Arg {
         Arg::new(self.path.clone())
             .long(self.name().trim_start_matches("--").to_owned())
             .value_name(self.placeholder())
             .value_parser(parser(kind))
             .hide_possible_values(true)
-            .help(self.help())
+            .help(self.help(list))
     }
 }
 
@@ -305,21 +316,24 @@ fn said(kind: Kind) -> Said {
 }
 
 /// The arguments of a command, without those of the whole program.
-pub(crate) fn arguments(schemas: &Schemas, operation: &Operation) -> Vec<Arg> {
+pub(crate) fn arguments(schemas: &Schemas, lists: &Lists, operation: &Operation) -> Vec<Arg> {
     let parameters = operation
         .parameters
         .iter()
         .filter(|it| it.name != WORKSPACE);
-    let mut all: Vec<Arg> = parameters.map(|it| parameter(schemas, it)).collect();
-    all.extend(
-        flags(schemas, &operation.body)
-            .iter()
-            .flat_map(Flag::arguments),
-    );
+    let list = |id: &SchemaRef| lists.of(id, operation);
+    let mut all: Vec<Arg> = parameters.map(|it| parameter(schemas, &list, it)).collect();
+    for flag in flags(schemas, &operation.body) {
+        all.extend(flag.arguments(flag.id().and_then(list)));
+    }
     all
 }
 
-fn parameter(schemas: &Schemas, parameter: &Parameter) -> Arg {
+fn parameter<'l>(
+    schemas: &Schemas,
+    list: &impl Fn(&SchemaRef) -> Option<&'l str>,
+    parameter: &Parameter,
+) -> Arg {
     let (schema, is_list) = match &parameter.value {
         Named::One(schema) => (schema, false),
         Named::List(schema) => (schema, true),
@@ -328,7 +342,7 @@ fn parameter(schemas: &Schemas, parameter: &Parameter) -> Arg {
     let argument = Arg::new(parameter.name.clone())
         .value_name(placeholder(&kind, &parameter.name))
         .value_parser(parser(&kind))
-        .help(parameter_help(&kind, parameter));
+        .help(parameter_help(&kind, list, parameter));
     match parameter.place {
         Place::Path => argument.required(true),
         Place::Query if is_list => argument
@@ -338,9 +352,18 @@ fn parameter(schemas: &Schemas, parameter: &Parameter) -> Arg {
     }
 }
 
-fn parameter_help(kind: &Kind, parameter: &Parameter) -> String {
+fn parameter_help<'l>(
+    kind: &Kind,
+    list: &impl Fn(&SchemaRef) -> Option<&'l str>,
+    parameter: &Parameter,
+) -> String {
+    let help = one_line(&parameter.description);
     match kind {
-        Kind::Id(_) if parameter.description.is_empty() => "Its id".to_owned(),
+        // One in the query says itself where it comes from.
+        Kind::Id(of) if parameter.place == Place::Path => match list(of) {
+            Some(list) => format!("Its id, which `{list}` shows"),
+            None => "Its id".to_owned(),
+        },
         Kind::Id(_)
         | Kind::Words(_)
         | Kind::Secret
@@ -350,7 +373,7 @@ fn parameter_help(kind: &Kind, parameter: &Parameter) -> String {
         | Kind::Boolean
         | Kind::Fields(_)
         | Kind::List(_)
-        | Kind::Json { .. } => one_line(&parameter.description),
+        | Kind::Json { .. } => help,
     }
 }
 

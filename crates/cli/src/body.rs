@@ -3,10 +3,11 @@
 
 use clap::ArgMatches;
 use serde_json::{Map, Value};
-use zettel_ops::{Asked, Body, Field, Kind, Need, SchemaRef, Schemas};
+use zettel_ops::{Asked, Body, Catalog, Field, Kind, Need, Operation, SchemaRef, Schemas};
 
 use crate::arguments::{BODY, Flag, Said, Secret, flag, flags, inside};
 use crate::files;
+use crate::lists::Lists;
 use crate::problem::Problem;
 use crate::question::{Detail, details};
 use crate::terminal;
@@ -37,10 +38,11 @@ enum Source {
 impl Draft {
     /// Checks everything that can be checked without asking for a secret.
     pub(crate) fn new(
-        schemas: &Schemas,
-        body: &Body,
+        catalog: &Catalog,
+        operation: &Operation,
         matches: &ArgMatches,
     ) -> Result<Self, Problem> {
+        let (schemas, body) = (catalog.schemas(), &operation.body);
         let Body::Json(schema) = body else {
             return Ok(Self {
                 body: None,
@@ -61,7 +63,10 @@ impl Draft {
             hidden: Vec::new(),
         };
         let body = reading.object(schema, "");
-        reading.finish(body)
+        reading.finish(body, |id| {
+            let list = Lists::new(catalog).of(id, operation).map(str::to_owned);
+            list.map_or_else(String::new, |list| format!(" (`{list}` shows its id)"))
+        })
     }
 
     fn whole(from: &str, flags: &[Flag], matches: &ArgMatches) -> Result<Self, Problem> {
@@ -149,21 +154,28 @@ struct Reading<'a> {
     flags: &'a [Flag],
     /// Whether a secret can be asked for later.
     can_ask: bool,
-    missing: Vec<String>,
+    missing: Vec<&'a Flag>,
     wrong: Vec<String>,
     hidden: Vec<Hidden>,
 }
 
-impl Reading<'_> {
-    fn finish(mut self, body: Value) -> Result<Draft, Problem> {
+impl<'a> Reading<'a> {
+    /// `hint` says where an id comes from.
+    fn finish(
+        mut self,
+        body: Value,
+        hint: impl Fn(&SchemaRef) -> String,
+    ) -> Result<Draft, Problem> {
         let from_stdin = |it: &&Hidden| it.source == Source::File("-".to_owned());
         if self.hidden.iter().filter(from_stdin).count() > 1 {
             let why = "only one value can come from standard input".to_owned();
             self.wrong.push(why);
         }
         if !self.missing.is_empty() {
-            self.wrong
-                .push(format!("say {}", self.missing.join(", and ")));
+            let missing = self.missing.iter();
+            let missing = missing.map(|it| it.how() + &it.id().map(&hint).unwrap_or_default());
+            let missing: Vec<_> = missing.collect();
+            self.wrong.push(format!("say {}", missing.join(", and ")));
         }
         if !self.wrong.is_empty() {
             return Err(Problem::Usage(self.wrong.join("; ")));
@@ -242,7 +254,7 @@ impl Reading<'_> {
             (false, false, Need::Nothing) => None,
             (false, false, Need::Value) => self.asked_for(field, flag, path),
             (false, false, Need::ValueOrNull) => {
-                self.missing.push(flag.how());
+                self.missing.push(flag);
                 None
             }
         }
@@ -264,14 +276,14 @@ impl Reading<'_> {
     }
 
     /// Nobody said a value that is needed.
-    fn asked_for(&mut self, field: &Field, flag: &Flag, path: &str) -> Option<Value> {
+    fn asked_for(&mut self, field: &Field, flag: &'a Flag, path: &str) -> Option<Value> {
         match &flag.said {
             Said::Parts => self.parts(field, path),
             Said::Hidden(secret @ (Secret::Once | Secret::Twice)) if self.can_ask => {
                 Some(self.hide(path, *secret, Source::Person))
             }
             Said::Value(_) | Said::Several(_) | Said::Hidden(_) => {
-                self.missing.push(flag.how());
+                self.missing.push(flag);
                 None
             }
         }

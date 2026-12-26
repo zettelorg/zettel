@@ -6,6 +6,7 @@ use zettel_ops::{Answer, Body, Catalog, Effect, Operation, Shape};
 
 use crate::arguments::{ALL, BODY, WORKSPACE, YES, arguments, usage};
 use crate::by_hand::{self, INSTEAD};
+use crate::lists::Lists;
 
 /// Whether the route is a command of its own accord: it takes and answers nothing but JSON, and no command
 /// written by hand does more with it.
@@ -21,12 +22,13 @@ pub(crate) fn is_ordinary(operation: &Operation) -> bool {
 
 /// The program with all its commands.
 pub(crate) fn command(catalog: &Catalog) -> Command {
+    let lists = Lists::new(catalog);
     let mut groups: Vec<Command> = Vec::new();
     for operation in catalog.operations().iter().filter(|it| is_ordinary(it)) {
         let name = operation.group.as_str();
         let at = groups.iter().position(|group| group.get_name() == name);
         let group = at.map_or_else(|| group(name), |at| groups.swap_remove(at));
-        groups.push(group.subcommand(generated(catalog, operation)));
+        groups.push(group.subcommand(generated(catalog, &lists, operation)));
     }
     let groups = groups.into_iter().map(|group| {
         // What can be done says more than any sentence about it, and no new route is forgotten.
@@ -89,13 +91,13 @@ fn group(name: &str) -> Command {
         .arg_required_else_help(true)
 }
 
-fn generated(catalog: &Catalog, operation: &Operation) -> Command {
+fn generated(catalog: &Catalog, lists: &Lists, operation: &Operation) -> Command {
     let schemas = catalog.schemas();
     let mut command = Command::new(operation.verb.clone())
         .about(operation.summary.clone())
         .long_about(about(operation))
         .override_usage(format!("ztl {}", usage(schemas, operation)))
-        .args(arguments(schemas, operation));
+        .args(arguments(schemas, lists, operation));
     if matches!(operation.body, Body::Json(_)) {
         let help =
             "The whole body as JSON from a file, or - for standard input, instead of its flags";

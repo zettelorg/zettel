@@ -9,7 +9,6 @@ use std::convert::Infallible;
 use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgMatches, Command};
 use tokio::io::BufReader;
-use zettel_api::CurrentToken;
 use zettel_ops::Catalog;
 
 use self::bridge::Bridge;
@@ -60,18 +59,7 @@ pub(super) async fn run(catalog: &Catalog, matches: &ArgMatches) -> Result<(), P
 /// Tells the person, in the log of their AI client, what they gave it.
 async fn introduce(client: &Client<'_>) {
     match client.send(&GET_TOKEN, &[], &()).await {
-        Ok(CurrentToken {
-            token,
-            workspace,
-            user,
-        }) => note(&format!(
-            "ztl: the token {} of {}, workspace {}. It may open: {}. Over MCP {}",
-            token.name.as_str(),
-            user.display_name.as_str(),
-            workspace.slug.as_str(),
-            about::reach(token.reach),
-            about::over_mcp(token.scope, token.reach)
-        )),
+        Ok(current) => note(&format!("ztl: {}", about::line(&current))),
         Err(error) => note(&report::line(&error.into(), None)),
     }
 }

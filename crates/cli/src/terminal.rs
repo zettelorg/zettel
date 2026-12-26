@@ -7,6 +7,8 @@ use rustix::termios::{
     LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
 };
 
+use tokio::sync::Notify;
+
 use crate::arguments::Secret;
 use crate::output::note;
 use crate::problem::Problem;
@@ -70,6 +72,9 @@ fn ask(question: &str) -> io::Result<()> {
     stderr.flush()
 }
 
+/// Says that something is about to be hidden, for whoever waits for signals.
+pub(crate) static HIDES: Notify = Notify::const_new();
+
 /// What the terminal was like before something was hidden. Whoever ends the program needs it too.
 static BEFORE: Mutex<Option<Termios>> = Mutex::new(None);
 
@@ -87,6 +92,7 @@ impl Hidden {
             .remove(LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG);
         quiet.special_codes[SpecialCodeIndex::VMIN] = 1;
         quiet.special_codes[SpecialCodeIndex::VTIME] = 0;
+        HIDES.notify_one();
         *kept() = Some(before);
         tcsetattr(&stdin, OptionalActions::Now, &quiet)?;
         Ok(Self)

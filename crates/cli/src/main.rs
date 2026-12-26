@@ -14,6 +14,8 @@ mod document;
 mod exit;
 mod files;
 mod generated;
+mod leftover;
+mod lists;
 mod output;
 mod path;
 mod problem;

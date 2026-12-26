@@ -62,28 +62,49 @@ pub(crate) fn read(path: &Path, guard: Guard) -> Result<Option<String>, Problem>
         Err(error) => return Err(failed()(error)),
     };
     // Of the file that is open, so that nobody can put another in its place meanwhile.
-    is_ours(path, &file.metadata().map_err(failed())?, guard)?;
+    let me = geteuid().as_raw();
+    is_ours(path, &file.metadata().map_err(failed())?, guard, me)?;
     // Whoever can change the folder can.
     let folder = path.parent().unwrap_or(Path::new("/"));
     let about = fs::metadata(folder).map_err(failed())?;
-    is_ours(folder, &about, Guard::Settings)?;
+    is_ours(folder, &about, Guard::Settings, me)?;
     let mut text = String::new();
     file.read_to_string(&mut text).map_err(failed())?;
     Ok(Some(text))
 }
 
+/// Whoever has this is the only `ztl` that changes the files of a folder, until it is dropped. What is read
+/// after getting it is what will be replaced, so nobody's change is lost.
+#[derive(Debug)]
+pub(crate) struct Lock {
+    /// The system takes the lock away when this is closed, however the program ends.
+    _held: File,
+}
+
+/// Waits until no other `ztl` changes files in `folder`, which is made if it is not there.
+pub(crate) fn lock(folder: &Path) -> Result<Lock, Problem> {
+    let path = folder.join(".lock");
+    let failed = || Problem::here(format!("cannot write {}", path.display()));
+    make(folder).map_err(failed())?;
+    let mut options = OpenOptions::new();
+    let options = options.write(true).create(true).truncate(false).mode(0o600);
+    let file = options.open(&path).map_err(failed())?;
+    file.lock().map_err(failed())?;
+    Ok(Lock { _held: file })
+}
+
+/// Makes a folder that only its owner can look into.
+fn make(folder: &Path) -> io::Result<()> {
+    let mut builder = DirBuilder::new();
+    builder.recursive(true).mode(0o700).create(folder)
+}
+
 /// Replaces a file as a whole, or leaves it as it was. Only its owner can read it, from the first moment.
-pub(crate) fn replace(path: &Path, text: &str) -> Result<(), Problem> {
+pub(crate) fn replace(_lock: &Lock, path: &Path, text: &str) -> Result<(), Problem> {
     let failed = || Problem::here(format!("cannot write {}", path.display()));
     // Somebody may keep it elsewhere and only link to it from here.
     let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let folder = path.parent().unwrap_or(Path::new("/"));
-    let mut builder = DirBuilder::new();
-    builder
-        .recursive(true)
-        .mode(0o700)
-        .create(folder)
-        .map_err(failed())?;
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let unique = now.map_or(0, |now| now.as_nanos());
     let new = folder.join(format!(".new-{}-{unique}", std::process::id()));
@@ -107,7 +128,7 @@ fn write_new(path: &Path, text: &str) -> io::Result<()> {
 }
 
 /// Whether there was a file to remove.
-pub(crate) fn remove(path: &Path) -> Result<bool, Problem> {
+pub(crate) fn remove(_lock: &Lock, path: &Path) -> Result<bool, Problem> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -118,10 +139,10 @@ pub(crate) fn remove(path: &Path) -> Result<bool, Problem> {
 }
 
 /// Refuses a file or a folder that somebody else has a hand in.
-fn is_ours(path: &Path, about: &Metadata, guard: Guard) -> Result<(), Problem> {
+fn is_ours(path: &Path, about: &Metadata, guard: Guard, me: u32) -> Result<(), Problem> {
     let shown = path.display();
     // What root owns, root may change anyway: some systems keep all settings that way.
-    if ![geteuid().as_raw(), 0].contains(&about.uid()) {
+    if ![me, 0].contains(&about.uid()) {
         return Err(Problem::Other(format!(
             "{shown} belongs to somebody else, so it is not used"
         )));
@@ -155,4 +176,24 @@ pub(crate) fn secret(from: &str) -> Result<String, Problem> {
     let text = input(from)?;
     let line = text.strip_suffix('\n').unwrap_or(&text);
     Ok(line.strip_suffix('\r').unwrap_or(line).to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_of_somebody_else_is_refused() {
+        // A file that belongs to whoever runs this.
+        let path = std::env::current_exe().unwrap();
+        let about = fs::metadata(&path).unwrap();
+        let (guard, owner) = (Guard::Settings, about.uid());
+        let refused = |me| match is_ours(&path, &about, guard, me) {
+            Err(problem) => problem.to_string().contains("belongs to somebody else"),
+            Ok(()) => false,
+        };
+        assert!(!refused(owner));
+        // What root owns is fine for everybody.
+        assert_eq!(refused(owner + 1), owner != 0);
+    }
 }

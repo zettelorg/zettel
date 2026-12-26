@@ -1,7 +1,7 @@
 //! `ztl login` and `ztl logout`.
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use zettel_api::{CurrentToken, EmailAddress, LoginRequest, Me, PasswordInput, SessionKind};
+use zettel_api::{EmailAddress, LoginRequest, Me, PasswordInput, SessionKind, WorkspaceSummary};
 use zettel_ops::Catalog;
 
 use super::about;
@@ -12,13 +12,17 @@ use crate::output::{self, Form, note};
 use crate::problem::Problem;
 use crate::profile::{self, Chosen, PlainHttp, Profile, Target, setting};
 use crate::value::Json;
-use crate::{files, terminal};
+use crate::{files, report, terminal};
 
 const PASSWORD: &str = "password";
 const INSECURE: &str = "insecure-http";
 const EMAIL: &str = "email";
 const TOKEN_FILE: &str = "token-file";
 const PASSWORD_FILE: &str = "password-file";
+const FORGET: &str = "forget";
+
+const STILL_OPEN: &str = "On the server it may be open until 12 hours after signing in, or until you end it in \
+                          the browser, under Devices.";
 
 pub(super) fn login_command() -> Command {
     let file = |name, help| Arg::new(name).long(name).value_name("FILE").help(help);
@@ -47,8 +51,15 @@ pub(super) fn login_command() -> Command {
 }
 
 pub(super) fn logout_command() -> Command {
+    let help = "Forget the session here even if the server does not answer";
     Command::new("logout")
         .about("Ends the session, and forgets it and the API token of the profile")
+        .arg(
+            Arg::new(FORGET)
+                .long(FORGET)
+                .action(ArgAction::SetTrue)
+                .help(help),
+        )
 }
 
 pub(super) async fn login(
@@ -99,13 +110,22 @@ async fn with_token(
     let client = Client::new(profile.server.clone(), Some(credential), catalog)?;
     let current = client.send(&GET_TOKEN, &[], &()).await?;
     for wanted in [workspace, profile.workspace.clone()].into_iter().flatten() {
-        is_for(&current, &wanted, &profile)?;
+        if !is_same(&current.workspace, &wanted) {
+            let ours = said_of(&current.workspace);
+            return Err(other_workspace(
+                &profile,
+                &format!("this token is for the workspace {ours}"),
+                &wanted,
+            ));
+        }
     }
     if profile.workspace.is_none() {
         profile.workspace = Some(current.workspace.id.0.to_string());
     }
-    credentials::keep_token(&profile, &token)?;
-    profile::keep(&profile)?;
+    let lock = files::lock(&files::config_folder()?)?;
+    profile::keep(&lock, &profile)?;
+    credentials::keep_token(&lock, &profile, &token)?;
+    drop(lock);
     if files::variable("ZTL_TOKEN")?.is_some() {
         note("ZTL_TOKEN is set and comes before the token that was kept now.");
     }
@@ -115,22 +135,27 @@ async fn with_token(
     }
 }
 
-/// A profile is for one workspace, and a token too.
-fn is_for(current: &CurrentToken, wanted: &str, profile: &Profile) -> Result<(), Problem> {
-    let (id, slug) = (&current.workspace.id.0, current.workspace.slug.as_str());
-    let is_same = if is_id(wanted) {
-        wanted.eq_ignore_ascii_case(&id.to_string())
-    } else {
-        wanted == slug
-    };
-    if is_same {
-        return Ok(());
+fn is_same(workspace: &WorkspaceSummary, said: &str) -> bool {
+    if is_id(said) {
+        return said.eq_ignore_ascii_case(&workspace.id.0.to_string());
     }
-    Err(Problem::usage(format!(
-        "this token is for the workspace {slug} ({id}), and the profile {} for {wanted}. Say --profile \
-         with another name",
-        profile.name
-    )))
+    said == workspace.slug.as_str()
+}
+
+/// `family (0192…)`
+fn said_of(workspace: &WorkspaceSummary) -> String {
+    format!("{} ({})", workspace.slug.as_str(), workspace.id.0)
+}
+
+/// A profile is for one workspace, and never changes to another one by itself.
+fn other_workspace(profile: &Profile, what: &str, wanted: &str) -> Problem {
+    let settings = profile::config_path().map(|path| path.display().to_string());
+    Problem::usage(format!(
+        "{what}, and not {wanted}. Say --profile with another name, or change the workspace of the \
+         profile {} in {}",
+        profile.name,
+        settings.unwrap_or_default()
+    ))
 }
 
 async fn with_password(
@@ -140,7 +165,8 @@ async fn with_password(
     workspace: Option<String>,
     form: Form,
 ) -> Result<(), Problem> {
-    let place = credentials::place_for_session(&profile)?;
+    // Before anybody types a password for nothing.
+    credentials::place_for_session(&profile)?;
     let email = match matches.get_one::<String>(EMAIL) {
         Some(email) => email.clone(),
         None if terminal::is_there() => terminal::line("Email")?,
@@ -166,18 +192,66 @@ async fn with_password(
         id: START_SESSION.id,
         why: "it sets no session".to_owned(),
     })?;
-    profile.workspace = profile.workspace.or(workspace);
-    let kept = credentials::keep_session(&place, &profile, &session)
-        .and_then(|()| profile::keep(&profile));
+    let chosen = choose(&profile, &me, workspace.as_deref());
+    let kept = chosen.and_then(|chosen| {
+        profile.workspace = chosen;
+        keep(&profile, &session)
+    });
     if let Err(problem) = kept {
         // Half a sign-in is none: nobody could use it, so nobody should be able to.
-        credentials::forget_session(&profile)?;
-        end(catalog, &profile, session).await?;
+        credentials::forget_session(&profile, &session)?;
+        if end(catalog, &profile, session).await.is_err() {
+            note(STILL_OPEN);
+        }
         return Err(problem);
     }
     match form {
-        Form::Json => form.answer(&to_json(&me)?),
-        Form::Text => said(&profile, signed_in(&me)),
+        Form::Json => form.answer(&to_json(&me)?)?,
+        Form::Text => said(&profile, signed_in(&me))?,
+    }
+    if profile.workspace.is_none() && !me.workspaces.is_empty() {
+        let all: Vec<_> = me.workspaces.iter().map(|it| it.slug.as_str()).collect();
+        note(&format!(
+            "You are in several workspaces. Say which one a command is about: --workspace {}",
+            all.join("|")
+        ));
+    }
+    Ok(())
+}
+
+fn keep(profile: &Profile, session: &SessionSecret) -> Result<(), Problem> {
+    profile::keep(&files::lock(&files::config_folder()?)?, profile)?;
+    credentials::keep_session(profile, session)
+}
+
+/// The workspace of the profile: the one it has, else the one that was said, else the only one there is.
+fn choose(profile: &Profile, me: &Me, said: Option<&str>) -> Result<Option<String>, Problem> {
+    let find = |wanted: &str| me.workspaces.iter().find(|it| is_same(it, wanted));
+    let Some(said) = said else {
+        let only = match me.workspaces.as_slice() {
+            [only] => Some(only.id.0.to_string()),
+            _ => None,
+        };
+        return Ok(profile.workspace.clone().or(only));
+    };
+    let Some(ours) = find(said) else {
+        let all: Vec<_> = me.workspaces.iter().map(|it| it.slug.as_str()).collect();
+        let all = if all.is_empty() {
+            "none".to_owned()
+        } else {
+            all.join(", ")
+        };
+        return Err(Problem::usage(format!(
+            "you are in no workspace {said}. Yours: {all}"
+        )));
+    };
+    match &profile.workspace {
+        Some(there) if !is_same(ours, there) => {
+            let what = format!("the profile {} is for the workspace {there}", profile.name);
+            Err(other_workspace(profile, &what, said))
+        }
+        Some(there) => Ok(Some(there.clone())),
+        None => Ok(Some(ours.id.0.to_string())),
     }
 }
 
@@ -239,22 +313,35 @@ pub(super) async fn logout(catalog: &Catalog, matches: &ArgMatches) -> Result<()
             target.server
         )));
     };
-    let session = credentials::session(&target)?;
-    // Here first: whatever the server says, nobody can use it from here any more.
     let had_token = credentials::forget_token(profile)?;
-    let had_session = credentials::forget_session(profile)?;
-    if let Some(session) = session {
-        let ended = end(catalog, profile, session).await;
-        ended.inspect_err(|_| {
-            note("The session is forgotten here, but may still be open on the server for up to 12 hours."); })?;
-    }
     if had_token {
         note(
             "The API token is forgotten here and still valid. `ztl tokens revoke` or the browser ends it.",
         );
     }
-    if !had_token && !had_session {
-        note("There was nothing to forget.");
+    let Some(session) = credentials::session(&target)? else {
+        if !had_token {
+            note("There was nothing to forget.");
+        }
+        return Ok(());
+    };
+    // Only then here: without its secret nobody could try again.
+    let ended = end(catalog, profile, session.clone()).await;
+    match ended {
+        Ok(()) => credentials::forget_session(profile, &session),
+        Err(problem) if matches.get_flag(FORGET) => {
+            credentials::forget_session(profile, &session)?;
+            note(&format!(
+                "{}. The session is forgotten here all the same. {STILL_OPEN}",
+                report::line(&problem, None)
+            ));
+            Ok(())
+        }
+        Err(problem) => {
+            note(&format!(
+                "The session is still kept here: repeat `ztl logout`, or say --forget. {STILL_OPEN}"
+            ));
+            Err(problem)
+        }
     }
-    Ok(())
 }

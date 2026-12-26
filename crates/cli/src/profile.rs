@@ -8,7 +8,7 @@ use clap::ArgMatches;
 use serde::Deserialize;
 use toml_edit::{DocumentMut, Item, Table, table, value};
 
-use crate::files::{self, Guard, variable};
+use crate::files::{self, Guard, Lock, variable};
 use crate::problem::Problem;
 use crate::server::Server;
 use crate::terminal;
@@ -262,8 +262,18 @@ fn parsed(address: &str) -> Result<Server, Problem> {
 
 /// Writes a profile into the settings, and leaves everything else there as it is. The first profile is the
 /// default one.
-pub(crate) fn keep(profile: &Profile) -> Result<(), Problem> {
+pub(crate) fn keep(lock: &Lock, profile: &Profile) -> Result<(), Problem> {
     let path = config_path()?;
+    // Another `ztl` may have made one of this name since this one looked.
+    if let Some(there) = ConfigFile::read()?.profile(profile.name.as_str())? {
+        let both = there.workspace.as_ref().zip(profile.workspace.as_ref());
+        if there.server != profile.server || both.is_some_and(|(there, ours)| there != ours) {
+            return Err(Problem::usage(format!(
+                "the profile {} was made for something else meanwhile. Say --profile with another name",
+                profile.name
+            )));
+        }
+    }
     let before = files::read(&path, Guard::Settings)?.unwrap_or_default();
     let after = with(&before, profile).ok_or_else(|| {
         Problem::Other(format!(
@@ -276,7 +286,7 @@ pub(crate) fn keep(profile: &Profile) -> Result<(), Problem> {
     if after == before {
         return Ok(());
     }
-    files::replace(&path, &after)
+    files::replace(lock, &path, &after)
 }
 
 /// The settings with this profile in them. `None` if something else is where profiles belong.

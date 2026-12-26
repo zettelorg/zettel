@@ -1,6 +1,9 @@
 //! Questions: when they are asked, and what happens where nobody can answer.
 
-use crate::support::{Fake, Home, ID};
+use axum::response::Response;
+use rustix::process::Signal;
+
+use crate::support::{Fake, Home, ID, error, json, page};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn what_cannot_be_taken_back_is_asked_about() {
@@ -32,7 +35,7 @@ async fn what_cannot_be_taken_back_is_asked_about() {
             );
         }
     }
-    assert_eq!(server.seen().len(), 0);
+    assert_eq!(server.changes().len(), 0);
 
     let mut terminal = home.at_terminal(&format!("groups delete {ID}"));
     terminal.wait_for("Go on? [y/N] ");
@@ -41,7 +44,7 @@ async fn what_cannot_be_taken_back_is_asked_about() {
     home.run(&format!("groups delete {ID} --yes"))
         .await
         .printed();
-    assert_eq!(server.seen().len(), 2);
+    assert_eq!(server.changes().len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -98,7 +101,7 @@ async fn a_question_shows_what_is_agreed_to() {
         terminal.types("n\n");
         assert_eq!(terminal.ends(), 1);
     }
-    assert_eq!(server.seen().len(), 0);
+    assert_eq!(server.changes().len(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -133,12 +136,66 @@ async fn whoever_ends_it_leaves_the_terminal_as_it_was() {
     let server = Fake::always(204, "").await;
     let home = Home::with_profile(&server.address);
     home.keep_session(&server.address);
-    let mut terminal = home.at_terminal("me change-password");
-    terminal.wait_for("(not shown): ");
-    assert!(!terminal.has_echo());
-    terminal.is_told_to_end();
-    assert_eq!(terminal.ends(), 143);
-    assert!(terminal.has_echo());
+    for (signal, code) in [(Signal::TERM, 143), (Signal::INT, 130)] {
+        let mut terminal = home.at_terminal("me change-password");
+        terminal.wait_for("(not shown): ");
+        assert!(!terminal.has_echo());
+        terminal.gets(signal);
+        assert_eq!(terminal.ends(), code);
+        assert!(terminal.has_echo());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_names_the_page_if_it_can() {
+    for (answer, want) in [
+        (
+            json(200, &page("Soup\u{e0041}\u{200b}")),
+            "  page: \"Soup\"\n",
+        ),
+        (json(200, &page("")), "  page: (a page without a title)\n"),
+        (error(404, "not_found", "no", None), ""),
+        (json(200, "{}"), ""),
+    ] {
+        let (parts, body) = answer.into_parts();
+        let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        let server = Fake::start(move |request, _| match request.line.split(' ').next() {
+            Some("GET") => Response::from_parts(parts.clone(), body.clone().into()),
+            _ => json(204, ""),
+        })
+        .await;
+        let home = Home::with_token(&server);
+        for command in [
+            format!("pages delete {ID}"),
+            format!("raw DELETE /api/workspaces/{ID}/pages/{ID}"),
+        ] {
+            let mut terminal = home.at_terminal(&command);
+            terminal.wait_for("Go on? [y/N] ");
+            let screen = terminal.screen();
+            assert!(screen.contains(want), "{want} is not in {screen}");
+            assert_eq!(screen.contains("page: "), !want.is_empty(), "{screen}");
+            assert_eq!(server.changes().len(), 0);
+            terminal.types("n\n");
+            assert_eq!(terminal.ends(), 1);
+        }
+        // Nobody reads it where nobody is asked.
+        let before = server.seen().len();
+        home.run(&format!("pages delete {ID} --yes"))
+            .await
+            .printed();
+        assert_eq!(server.seen().len(), before + 1);
+        home.run(&format!("pages delete {ID}")).await.failed(2);
+        assert_eq!(server.seen().len(), before + 1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_does_not_wait_for_ever_for_a_title() {
+    let server = Fake::start_slow(|_, _| std::future::pending()).await;
+    let mut terminal = Home::with_token(&server).at_terminal(&format!("pages delete {ID}"));
+    terminal.wait_for("Go on? [y/N] ");
+    terminal.types("n\n");
+    assert_eq!(terminal.ends(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

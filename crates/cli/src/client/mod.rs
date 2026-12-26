@@ -14,7 +14,9 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use zettel_api::ApiErrorCode;
 use zettel_ops::{Answer, Catalog, Operation};
 
-pub(crate) use self::call::{Call, END_SESSION, GET_INFO, GET_SESSION, GET_TOKEN, START_SESSION};
+pub(crate) use self::call::{
+    Call, END_SESSION, GET_INFO, GET_PAGE, GET_SESSION, GET_TOKEN, START_SESSION,
+};
 use self::error::chain;
 pub(crate) use self::error::{ClientError, Code, Refusal, Sent};
 use self::patience::Patience;
@@ -75,21 +77,23 @@ impl<'a> Client<'a> {
         })
     }
 
-    /// Calls a route that the document describes. The answer is the JSON that the server sent, or
-    /// nothing if the route has none.
-    pub(crate) async fn call(
-        &self,
-        operation: &Operation,
-        path: &Places<'_>,
-        query: &[(&str, &str)],
-        body: Option<String>,
-    ) -> Result<Option<String>, ClientError> {
-        let (answer, _) = self.answer(operation, path, query, body).await?;
-        Ok(answer)
+    /// The same server and somebody else.
+    pub(crate) fn with(&self, credential: Credential) -> Self {
+        Self {
+            http: self.http.clone(),
+            server: self.server.clone(),
+            credential: Some(credential),
+            catalog: self.catalog,
+        }
     }
 
-    /// The same with the headers of the answer.
-    async fn answer(
+    pub(crate) fn server(&self) -> &Server {
+        &self.server
+    }
+
+    /// Calls a route that the document describes. The answer is the JSON that the server sent, or
+    /// nothing if the route has none, and the headers beside it.
+    pub(crate) async fn call(
         &self,
         operation: &Operation,
         path: &Places<'_>,
@@ -137,7 +141,7 @@ impl<'a> Client<'a> {
             nothing if nothing == "null" => None,
             body => Some(body),
         };
-        let (answer, headers) = self.answer(operation, path, &[], body).await?;
+        let (answer, headers) = self.call(operation, path, &[], body).await?;
         let answer = serde_json::from_str(answer.as_deref().unwrap_or("null"));
         Ok((answer.map_err(not_understood)?, headers))
     }

@@ -1,10 +1,14 @@
 //! The question before something that cannot be taken back. It shows everything that decides what happens,
 //! so that a yes is a yes to that.
 
+use std::time::Duration;
+
 use clap::ArgMatches;
 use serde_json::Value;
 
 use crate::arguments::{Flag, Said, YES, inside};
+use crate::client::{Client, GET_PAGE};
+use crate::path::Segment;
 use crate::problem::Problem;
 use crate::terminal;
 use crate::text::Clean;
@@ -26,16 +30,8 @@ pub(crate) struct Question<'a> {
 }
 
 impl Question<'_> {
-    /// Goes on only if somebody agrees: at the terminal, or with `--yes` before.
-    pub(crate) fn agreed(&self, matches: &ArgMatches) -> Result<(), Problem> {
-        if matches.get_flag(YES) {
-            return Ok(());
-        }
-        if !terminal::is_there() {
-            return Err(Problem::usage(
-                "this cannot be taken back, and there is nobody to ask here: say --yes to do it",
-            ));
-        }
+    /// Goes on only if the person at the terminal agrees.
+    pub(crate) fn agreed(&self) -> Result<(), Problem> {
         if terminal::agrees(&self.text())? {
             return Ok(());
         }
@@ -54,6 +50,47 @@ impl Question<'_> {
         lines.push("Go on?".to_owned());
         lines.join("\n")
     }
+}
+
+/// Who has to agree before something that cannot be taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Consent {
+    /// Said before, with `--yes`.
+    Given,
+    /// The person at the terminal.
+    Asked,
+}
+
+impl Consent {
+    /// Fails before anything is read or sent if there is nobody to ask.
+    pub(crate) fn needed(matches: &ArgMatches) -> Result<Self, Problem> {
+        if matches.get_flag(YES) {
+            return Ok(Self::Given);
+        }
+        if terminal::is_there() {
+            return Ok(Self::Asked);
+        }
+        Err(Problem::usage(
+            "this cannot be taken back, and there is nobody to ask here: say --yes to do it",
+        ))
+    }
+}
+
+/// How long the question waits for a title.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The title of the page that a path is about, because an id says nothing. Without an answer there is none:
+/// the question is asked in any case.
+pub(crate) async fn title(client: &Client<'_>, path: &[(&str, Segment)]) -> Option<Detail> {
+    path.iter().find(|(name, _)| *name == "page_id")?;
+    let page = client.send(&GET_PAGE, path, &());
+    let page = tokio::time::timeout(PATIENCE, page).await.ok()?.ok()?;
+    let title = Clean::line(page.node.title.as_str()).cut(200);
+    let title = match title.as_str() {
+        "" => "(a page without a title)".to_owned(),
+        title => format!("\"{title}\""),
+    };
+    Some(("page".to_owned(), title))
 }
 
 /// What a body says, by the names that its flags have. A secret is only named, and so is what may be one: a

@@ -29,6 +29,15 @@ fn wait(done: oneshot::Receiver<Exit>) -> io::Result<Exit> {
         tokio::select! {
             done = done => done.map_err(io::Error::other),
             _ = stopped.recv() => Ok(Exit::Stopped),
+            interrupted = interrupted() => interrupted,
         }
     })
+}
+
+/// Ctrl-C ends the program without us, and a script can have it ignored. Only once something was hidden is
+/// there anything to put back.
+async fn interrupted() -> io::Result<Exit> {
+    terminal::HIDES.notified().await;
+    signal(SignalKind::interrupt())?.recv().await;
+    Ok(Exit::Interrupted)
 }

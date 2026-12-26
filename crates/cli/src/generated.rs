@@ -15,10 +15,10 @@ use crate::output::{self, Form};
 use crate::path::Segment;
 use crate::problem::Problem;
 use crate::profile::Target;
-use crate::question::{Detail, Question};
+use crate::question::{Consent, Detail, Question, title};
 use crate::tree::{asks_first, is_in_workspace};
 use crate::value::Json;
-use crate::workspace;
+use crate::{leftover, workspace};
 
 pub(crate) async fn run(
     catalog: &Catalog,
@@ -28,17 +28,26 @@ pub(crate) async fn run(
 ) -> Result<(), Problem> {
     let mut given = Given::new(catalog, operation, matches)?;
     let schemas = catalog.schemas();
-    let draft = Draft::new(schemas, &operation.body, matches)?;
+    let draft = Draft::new(catalog, operation, matches)?;
     let target = Target::find(matches)?;
-    if asks_first(operation) {
-        let details = draft.details(schemas, &operation.body);
-        question(operation, &given, &target, details).agreed(matches)?;
-    }
-    let credential = credentials::find(&target, Wanted::by(operation))?;
+    let consent = if asks_first(operation) {
+        Consent::needed(matches)?
+    } else {
+        Consent::Given
+    };
+    let wanted = Wanted::by(operation);
+    let credential = credentials::find(&target, wanted)?;
     let client = Client::new(target.server.clone(), credential.clone(), catalog)?;
     if is_in_workspace(operation) {
         let id = workspace::id(&client, &target, credential.as_ref()).await?;
         given.path.push((WORKSPACE, id));
+    }
+    if consent == Consent::Asked {
+        let title = title(&client, &given.path).await;
+        let details = title
+            .into_iter()
+            .chain(draft.details(schemas, &operation.body));
+        question(operation, &given, &target, details.collect()).agreed()?;
     }
     let body = draft.complete()?;
     let part = Part::of(operation);
@@ -50,7 +59,10 @@ pub(crate) async fn run(
             .map(|(name, it)| (*name, it.as_str()))
             .collect();
         let answer = client.call(operation, &given.path, &query, body.clone());
-        let Some(json) = answer.await.map_err(|error| after.unanswered(error))? else {
+        let answer = answer.await.map_err(|error| after.unanswered(error))?;
+        let (json, headers) = answer;
+        leftover::settle(&client, &target, wanted, &headers).await?;
+        let Some(json) = json else {
             return Ok(());
         };
         let Some(part) = &part else {
@@ -155,7 +167,8 @@ fn question<'a>(
     body: Vec<Detail>,
 ) -> Question<'a> {
     let mut words = vec!["ztl", operation.group.as_str(), &operation.verb];
-    words.extend(given.path.iter().map(|(_, value)| value.as_str()));
+    let path = given.path.iter().filter(|(name, _)| *name != WORKSPACE);
+    words.extend(path.map(|(_, value)| value.as_str()));
     let query = given.query.iter();
     let query = query.map(|(name, value)| ((*name).to_owned(), value.clone()));
     Question {
