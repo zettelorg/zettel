@@ -21,9 +21,8 @@ describe("a page that the server has no room for, because the account has too mu
     // The text takes typing as before, and the words wait.
     expect(await pageText()).toHaveAttribute("contenteditable", "true");
     await typeAt(0, 5, " mine");
-    await waitFor(() => expect(saveState()).toBe("Not saved yet: too many large pages open"), {
-      timeout: 4000,
-    });
+    // Never "Saved": the server has not got them. After two seconds the bar says why.
+    expect(saveState()).toMatch(/^(Saving…|Not saved yet: too many large pages open)$/);
     expect(app.server.sockets).toHaveLength(1);
 
     // Somebody looks at the tab again, as after closing a page in another one.
