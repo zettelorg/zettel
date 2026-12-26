@@ -178,6 +178,53 @@ async fn whoever_repeats_too_much_is_closed_on_that_page() -> Result<()> {
     Ok(())
 }
 
+/// Ana has one large page open too many. Others open theirs, and she can again when one of hers is closed.
+#[tokio::test]
+async fn an_account_cannot_have_every_large_page_open() -> Result<()> {
+    let rig = Rig::new(5).await?;
+    let ana = UserId::generate();
+    let mut tabs = Vec::new();
+    for page in 0..3 {
+        let mut tab = rig.join(page, ana, Browser::new(1)?).await?;
+        tab.write(&"x".repeat(7 * MIB)).await?;
+        tab.saved().await?;
+        tabs.push(tab);
+    }
+    let mut large = rig.open(3, 1).await?;
+    large.write(&"x".repeat(7 * MIB)).await?;
+    large.saved().await?;
+    drop(large);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    let refused = rig.join(3, ana, Browser::new(2)?).await.err();
+    let refused = refused.map(|error| error.to_string());
+    assert_eq!(refused.as_deref(), Some("the room is over: Busy"));
+    rig.open(3, 3).await?;
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    tabs.pop();
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    rig.join(3, ana, Browser::new(4)?).await?;
+    Ok(())
+}
+
+/// He has stopped reading, and what waits for him is in the memory of the server.
+#[tokio::test]
+async fn what_waits_for_whoever_reads_slowly_is_counted() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ana = rig.open(0, 1).await?;
+    let ben = rig.open(0, 2).await?;
+    let held = &rig.rooms().budgets.held;
+    for _ in 0..3 {
+        ana.write(&"x".repeat(5 * MIB)).await?;
+        ana.saved().await?;
+    }
+    tokio::time::sleep(ms(200)).await;
+    assert!(held.taken(Owner::All) >= 15 * MIB);
+    drop(ben);
+    tokio::time::sleep(ms(200)).await;
+    assert!(held.taken(Owner::All) < 8 * MIB);
+    Ok(())
+}
+
 /// The cap on open documents counts the bytes that are stored, and says what that is in memory.
 #[test]
 fn a_document_takes_no_more_memory_than_the_cap_counts_on() {

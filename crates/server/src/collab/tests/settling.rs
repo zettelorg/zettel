@@ -152,6 +152,27 @@ async fn a_page_with_many_clients_gets_a_new_document_when_nobody_is_there() -> 
     Ok(())
 }
 
+/// It has its new document, and nobody was told. A room with the old one could never save again.
+#[tokio::test]
+async fn a_page_that_starts_over_without_an_answer_finds_out() -> Result<()> {
+    let rig = Rig::with_policy(1, few_clients()).await?;
+    rig.store.lose_restarts();
+    for client in 1..=4 {
+        drop(type_as(&rig, client).await?);
+    }
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(
+        !rig.rooms().registry.has(rig.bodies[0]),
+        "the old room goes on"
+    );
+    let mut ana = rig.open(0, 9).await?;
+    ana.write("in the new document").await?;
+    ana.saved().await?;
+    let generation = page(&rig, 0, |page| page.generation);
+    assert_eq!(generation, Generation::new(2));
+    Ok(())
+}
+
 #[tokio::test]
 async fn whoever_is_there_when_a_page_starts_over_loses_nothing() -> Result<()> {
     let rig = Rig::with_policy(1, few_clients()).await?;

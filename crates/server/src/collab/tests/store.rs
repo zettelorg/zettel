@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -200,6 +201,8 @@ pub(in crate::collab) struct FakeStore {
     inner: Arc<Mutex<Inner>>,
     /// While it is away, everything fails.
     is_away: Arc<watch::Sender<bool>>,
+    /// Whether the answer is lost when a page gets a new document.
+    loses_restarts: Arc<AtomicBool>,
     /// Reading waits while this is held back.
     reads: Arc<watch::Sender<bool>>,
 }
@@ -222,6 +225,7 @@ impl FakeStore {
                 cleaned: 0,
             })),
             is_away: Arc::new(watch::Sender::new(false)),
+            loses_restarts: Arc::default(),
             reads: Arc::new(watch::Sender::new(true)),
         }
     }
@@ -246,6 +250,10 @@ impl FakeStore {
 
     pub(in crate::collab) fn go_away(&self, is_away: bool) {
         self.is_away.send_replace(is_away);
+    }
+
+    pub(in crate::collab) fn lose_restarts(&self) {
+        self.loses_restarts.store(true, Ordering::Relaxed);
     }
 
     pub(in crate::collab) fn hold_reads(&self, is_held: bool) {
@@ -474,7 +482,7 @@ impl BodyStore for FakeStore {
         restart: Restart,
         new: NewBody,
     ) -> Stored<'_, Option<Position>> {
-        Box::pin(self.read(body, move |page| {
+        let store = move |page: &mut Page| {
             let from = Position::new(page.generation, page.last());
             let Restart::Room { from: wanted, .. } = restart else {
                 return None;
@@ -494,7 +502,14 @@ impl BodyStore for FakeStore {
                 ..Page::new()
             };
             Some(Position::new(page.generation, start))
-        }))
+        };
+        Box::pin(async move {
+            let begun = self.read(body, store).await?;
+            if self.loses_restarts.load(Ordering::Relaxed) {
+                return Err(DbError::OutcomeUnknown(anyhow!("no answer")));
+            }
+            Ok(begun)
+        })
     }
 
     fn bodies_behind(&self, after: Option<PageId>, limit: u32) -> Stored<'_, Vec<Behind>> {
