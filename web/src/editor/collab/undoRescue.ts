@@ -7,7 +7,7 @@ import type { DeleteSet } from "./lostContent";
 import { straightenAnchors } from "./anchors";
 import type { MergeGuard } from "./mergeGuard";
 import { without } from "./overreach";
-import type { PutBack } from "./rescue";
+import type { Copy } from "./rescue";
 import type { Undone } from "./unrestored";
 
 /** The edits that an undo can still revert, the oldest first. */
@@ -18,21 +18,33 @@ interface Popped {
   type: "undo" | "redo";
 }
 
+/** What of a copy belongs to the edit that made these insertions. */
+function ownPart(insertions: DeleteSet, client: number, { original, written }: Copy) {
+  const [from, length] = original;
+  const [to, size] = written;
+  return (insertions.clients.get(client) ?? []).flatMap(({ clock, len }) => {
+    const start = Math.max(clock, from);
+    const end = Math.min(clock + len, from + length);
+    if (start >= end) return [];
+    return [
+      length === size ? { clock: to + start - from, len: end - start } : { clock: to, len: size },
+    ];
+  });
+}
+
 /**
- * Makes text that was put back part of the edit it first came from. Reverting that edit then takes the
- * text away again, together with whatever else belongs to it, and no other edit does.
+ * Makes text that was put back part of the edits it first came from. Reverting one of them then takes
+ * its text away again, together with whatever else belongs to it, and no other edit does.
  */
-function adopt(stack: Stack, client: number, { origin, inserted }: PutBack): void {
-  const edit = stack.findLast(({ insertions }) =>
-    Y.isDeleted(insertions, Y.createID(client, origin)),
-  );
-  if (!edit) return;
-  const added = Y.createDeleteSet();
-  added.clients.set(
-    client,
-    inserted.map(([clock, len]) => ({ clock, len })),
-  );
-  edit.insertions = Y.mergeDeleteSets([edit.insertions, added]);
+function adopt(stack: Stack, client: number, copies: readonly Copy[]): void {
+  for (const edit of stack) {
+    const added = Y.createDeleteSet();
+    added.clients.set(
+      client,
+      copies.flatMap((copy) => ownPart(edit.insertions, client, copy)),
+    );
+    edit.insertions = Y.mergeDeleteSets([edit.insertions, added]);
+  }
 }
 
 /** Lets undo and the merge guard know of each other: both meet what others did meanwhile. */
@@ -62,7 +74,8 @@ export const UndoRescue = Extension.create<{ guard: MergeGuard | null }>({
           manager.doc.on("afterTransaction", remember);
           manager.on("stack-item-popped", rescue);
           const stop = guard.onPutBack((putBack) => {
-            for (const one of putBack) adopt(manager.undoStack, manager.doc.clientID, one);
+            const copies = putBack.flatMap((one) => one.copies);
+            adopt(manager.undoStack, manager.doc.clientID, copies);
           });
           return {
             destroy: () => {

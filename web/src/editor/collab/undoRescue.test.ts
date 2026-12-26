@@ -126,3 +126,19 @@ it("undoing a page link that was put back keeps what others typed behind it", ()
   expect(pair.merged()).toBe("two | one theirs");
   expect(links()).toBe(0);
 });
+
+it("undoing the last of two edits leaves what was put back of the first one", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two"), block("z", "end")]);
+  runAt(pair.a, 1, 0, turnInto({ kind: "code" }));
+  runAt(pair.b, 2, 0, joinBackward);
+  stopCapturing(pair.b);
+  type(pair.b, 1, 3, "1");
+  type(pair.b, 1, 4, "2");
+  stopCapturing(pair.b);
+  type(pair.b, 1, 5, "3");
+  expect(pair.merged()).toBe("one | codeBlock:two123end");
+  pair.b.editor.commands.undo();
+  expect(pair.merged()).toBe("one | codeBlock:two12end");
+  pair.b.editor.commands.undo();
+  expect(pair.merged()).toBe("one | codeBlock:twoend");
+});
