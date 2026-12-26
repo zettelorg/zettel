@@ -17,9 +17,15 @@ export interface ShareButtonProps {
 
 /**
  * Opens the dialog that says who can open a page, and lets somebody with full access change it.
- * A guest gets no button: who a page is shared with is not for them to see.
+ * A guest gets no button: who a page is shared with is not for them to see. For another page it
+ * starts anew, closed: a dialog that stayed open across a navigation would carry what was typed
+ * and ticked for one page over to the next.
  */
 export function ShareButton({ page }: ShareButtonProps) {
+  return <Share key={page} page={page} />;
+}
+
+function Share({ page }: ShareButtonProps) {
   const workspace = useWorkspace();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);

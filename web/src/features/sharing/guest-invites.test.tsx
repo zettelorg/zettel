@@ -209,6 +209,19 @@ describe("the guest invites of a page", () => {
     });
   });
 
+  it("says that the invite was accepted in the meantime instead of revoking it", async () => {
+    serve([pending], { [`DELETE ${P}/guest-invites/{invite_id}`]: () => apiFailure("conflict") });
+    const { user, dialog } = await open();
+    await user.click(
+      within(await list(dialog)).getByRole("button", { name: "Actions for “dee@example.org”" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Revoke…" }));
+    await user.click(await screen.findByRole("button", { name: "Revoke invite" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The invite “dee@example.org” was not ended. This invite was accepted in the meantime, so there is nothing left to end. The guest is on the list of who can open the page: remove them there.",
+    );
+  });
+
   it("says that the invite was used in the meantime instead of making a link", async () => {
     serve([pending], {
       [`POST ${P}/guest-invites/{invite_id}/link`]: () => apiFailure("conflict"),

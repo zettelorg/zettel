@@ -81,6 +81,14 @@ describe("who can be added", () => {
     expect(everyone).toMatchObject({ grantee: { kind: "everyone" }, name: "Everyone in Family" });
   });
 
+  it("never puts everyone above a person or a group", () => {
+    const withEve = { ...directory, members: [...members, member(5, "Eve")] };
+    expect(candidates("eve", withEve, new Set()).map(({ name }) => name)).toEqual([
+      "Eve",
+      "Everyone in Family",
+    ]);
+  });
+
   it("leaves out whoever is on the list already", () => {
     const taken = new Set([granteeKey({ kind: "user", user_id: testId("UserId", 2) })]);
     expect(candidates("be", directory, taken)).toEqual([]);
@@ -101,8 +109,8 @@ describe("who can be added", () => {
   it("searches what is known when a list did not load", () => {
     const partly = { members: undefined, groups, everyone: "Family" };
     expect(candidates("e", partly, new Set()).map(({ name }) => name)).toEqual([
-      "Everyone in Family",
       "Design",
+      "Everyone in Family",
     ]);
   });
 

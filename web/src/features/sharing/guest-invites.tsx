@@ -6,6 +6,7 @@ import {
   Confirm,
   Failures,
   FormDialog,
+  lifetimeOptions,
   problemIn,
   RowMenu,
   When,
@@ -14,32 +15,21 @@ import {
 import { MenuItem, Select, Tag, TextField } from "@/ui";
 
 import { guestLevels, levelMeans, levelNames } from "./levels";
+import { unknownOutcome } from "./sure-change";
 import {
   called,
   modeRefusals,
-  renewRefusals,
-  revokeRefusals,
   useCreateGuestInvite,
-  useRemoveGuestInvite,
+  useEndGuestInvite,
   useRenewGuestLink,
-  useRevokeGuestInvite,
 } from "./use-page-sharing";
-
-const lifetimes: Record<InviteLifetime, string> = {
-  day: "1 day",
-  week: "7 days",
-  month: "30 days",
-};
-
-const lifetimeOptions = (["day", "week", "month"] as const satisfies InviteLifetime[]).map(
-  (value) => ({ value, label: lifetimes[value] }),
-);
 
 const levelOptions = guestLevels.map((value) => ({ value, label: levelNames[value] }));
 
 export interface GuestInviteDialogProps {
   page: PageId;
-  title: string;
+  /** How the page is called in a sentence: `“Plan”`, or "this untitled page". */
+  named: string;
   /** The address that was typed. It becomes the note that tells the invite from others. */
   email: string;
   /** Takes the link of the invite that was made, and closes this form. */
@@ -50,7 +40,7 @@ export interface GuestInviteDialogProps {
 /** What a guest may do, a note and how long the link works. A guest never gets full access. */
 export function GuestInviteDialog({
   page,
-  title,
+  named,
   email,
   onCreated,
   onClose,
@@ -63,10 +53,10 @@ export function GuestInviteDialog({
   return (
     <FormDialog
       title="Invite a guest"
-      description={`Makes a link that lets one person open “${title}” and the pages under it, and nothing else. Nothing is sent: copy the link and give it to them. Anyone who has it can use it, once.`}
+      description={`Makes a link that lets one person open ${named} and the pages under it, and nothing else. Nothing is sent: copy the link and give it to them. Anyone who has it can use it, once.`}
       submitLabel="Create invite"
       pending={create.isPending}
-      error={messageAt(problem, "form")}
+      error={unknownOutcome(create.error) ?? messageAt(problem, "form")}
       onSubmit={() => create.mutate({ level, label: label.trim(), lifetime })}
       onClose={onClose}
     >
@@ -166,8 +156,7 @@ export interface GuestInvitesProps {
 export function GuestInvites({ page, invites, onShow }: GuestInvitesProps) {
   const [asking, setAsking] = useState<Asking>(nothing);
   const renew = useRenewGuestLink(page, onShow);
-  const revoke = useRevokeGuestInvite(page);
-  const remove = useRemoveGuestInvite(page);
+  const end = useEndGuestInvite(page);
   const open = invites.filter(({ status }) => status.status !== "accepted");
   const close = () => setAsking(nothing);
   const headingId = useId();
@@ -183,20 +172,19 @@ export function GuestInvites({ page, invites, onShow }: GuestInvitesProps) {
             key={invite.id}
             invite={invite}
             onAsk={setAsking}
-            onRemove={() => remove.mutate(invite)}
+            onRemove={() => end.mutate(invite)}
           />
         ))}
       </ul>
-      <Failures of={remove.failures} />
+      <Failures of={end.failures} />
       {asking.kind === "renew" && (
         <Confirm
           tone="default"
           title={`Make a new link for ${called(asking.invite)}?`}
           description="The link you gave out before stops working at once. The invite still ends on the same day, and from now on it counts as made by you."
           confirmLabel="Make new link"
-          notDone="No new link was made."
-          onConfirm={() => renew.mutateAsync(asking.invite)}
-          refusals={renewRefusals}
+          change={renew}
+          input={asking.invite}
           onClose={close}
         />
       )}
@@ -210,9 +198,8 @@ export function GuestInvites({ page, invites, onShow }: GuestInvitesProps) {
           }
           description="Its link stops working at once. This cannot be undone: to invite the person after all, make a new invite."
           confirmLabel="Revoke invite"
-          notDone="The invite was not revoked."
-          onConfirm={() => revoke.mutateAsync(asking.invite)}
-          refusals={revokeRefusals}
+          change={end}
+          input={asking.invite}
           onClose={close}
         />
       )}

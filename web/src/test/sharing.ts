@@ -1,6 +1,4 @@
-import { vi } from "vitest";
-
-import { request } from "../api/request";
+import { parseText } from "../api/boundary";
 import type { Group, Member, Page, Space, WorkspaceRole } from "../api/types";
 import type { MockHandlers } from "./api-mock";
 import { testId, testTime } from "./ids";
@@ -30,27 +28,14 @@ export const design = testId("GroupId", 1);
 export const general = testId("SpaceId", 1);
 export const page_id = testId("PageId", 10);
 
-/**
- * Positions come from the server only, so nothing in the app can make one. This asks a stand-in
- * for three, in order, the way the app gets them.
- */
-async function threePositions(): Promise<
-  [Space["position"], Space["position"], Space["position"]]
-> {
-  const answer = ["a0", "a1", "a2"].map((position) => ({ position }));
-  vi.stubGlobal("fetch", () => Promise.resolve(Response.json(answer)));
-  const [first, second, third] = await request("GET /api/workspaces/{workspace_id}/spaces", {
-    path: { workspace_id },
-  });
-  vi.unstubAllGlobals();
-  if (first === undefined || second === undefined || third === undefined) {
-    throw new Error("the stand-in answered with too few positions");
-  }
-  return [first.position, second.position, third.position];
+function position(text: string): Space["position"] {
+  const read = parseText("Position", text);
+  if (read === null) throw new Error(`"${text}" is no position`);
+  return read;
 }
 
 /** Three positions, in order. */
-export const positions = await threePositions();
+export const positions = [position("a0"), position("a1"), position("a2")] as const;
 
 function aMember(user_id: Member["user_id"], display_name: string, role: WorkspaceRole): Member {
   return {

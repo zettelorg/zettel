@@ -25,6 +25,13 @@ export const pageQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
     staleTime,
   });
 
+/**
+ * For the lists of who has access: an open dialog asks again this often while the window is
+ * visible, because somebody else's change is not announced. A failure is the dialog's to say,
+ * as "out of date", and not a toast every few seconds.
+ */
+const whileOpen = { refetchInterval: 5000, meta: { handles: "all" } } as const;
+
 /** Who can open a page, and why. */
 export const pageAccessQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
   queryOptions({
@@ -32,6 +39,7 @@ export const pageAccessQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
     queryFn: ({ signal }) =>
       request(`GET ${W}/pages/{page_id}/access`, { path: { workspace_id, page_id } }, signal),
     staleTime,
+    ...whileOpen,
   });
 
 /** The invites to one page. Only somebody with full access to it may ask. */
@@ -61,14 +69,6 @@ export const groupsQuery = (workspace_id: WorkspaceId) =>
     staleTime,
   });
 
-/** The spaces the reader can open, team spaces first. */
-export const spacesQuery = (workspace_id: WorkspaceId) =>
-  queryOptions({
-    queryKey: keys.spaces(workspace_id),
-    queryFn: ({ signal }) => request(`GET ${W}/spaces`, { path: { workspace_id } }, signal),
-    staleTime,
-  });
-
 /** Who can open a space. */
 export const spaceAccessQuery = (workspace_id: WorkspaceId, space_id: SpaceId) =>
   queryOptions({
@@ -76,6 +76,7 @@ export const spaceAccessQuery = (workspace_id: WorkspaceId, space_id: SpaceId) =
     queryFn: ({ signal }) =>
       request(`GET ${W}/spaces/{space_id}/access`, { path: { workspace_id, space_id } }, signal),
     staleTime,
+    ...whileOpen,
   });
 
 /**

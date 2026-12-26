@@ -70,33 +70,42 @@ describe("changing a level", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("is busy until the server has answered, and cannot be changed twice", async () => {
+  it("is busy until the server has answered, takes no second change, and keeps the focus", async () => {
     const answer = deferred();
-    serveSharing(restricted, {
+    const { api } = serveSharing(restricted, {
       [`PUT ${P}/access`]: async () => {
         await answer.promise;
         return null;
       },
     });
     const { user } = await open();
-    await choose(user, "Ben", "Can edit");
+    await choose(user, "Gus", "Can comment");
 
-    expect(await screen.findByRole("status", { name: "Saving the change to Ben" })).toBeVisible();
-    expect(screen.getByRole("combobox", { name: "Access for Ben" })).toBeDisabled();
+    expect(await screen.findByRole("status", { name: "Saving the change to Gus" })).toBeVisible();
+    const trigger = screen.getByRole("combobox", { name: "Access for Gus" });
+    // Not disabled: a disabled control drops the focus of somebody who chose by keyboard.
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveFocus();
+    await choose(user, "Gus", "Can edit");
+    expect(api.calls(`PUT ${P}/access`)).toHaveLength(1);
     answer.resolve();
     await waitFor(() =>
       expect(
-        screen.queryByRole("status", { name: "Saving the change to Ben" }),
+        screen.queryByRole("status", { name: "Saving the change to Gus" }),
       ).not.toBeInTheDocument(),
     );
   });
 
   it("puts the old level back when the server refuses, and says why", async () => {
-    serveSharing(restricted, { [`PUT ${P}/access`]: () => apiFailure("unavailable") });
+    serveSharing(restricted, {
+      [`PUT ${P}/access`]: () => apiFailure("forbidden", { message: "full access is needed" }),
+    });
     const { user } = await open();
     await choose(user, "Ben", "Full access");
 
-    expect(await screen.findByText(/Access for Ben was not changed\./)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Access for Ben was not changed. Full access is needed"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Access for Ben" })).toHaveTextContent(
       "Can comment",
     );
@@ -144,11 +153,11 @@ describe("a refusal that the dialog explains itself", () => {
   it("says inline that somebody has to keep full access, without a toast", async () => {
     serveSharing(restricted, { [`PUT ${P}/access`]: () => apiFailure("last_full_access") });
     const { user } = await open();
-    await choose(user, "Ben", "Remove from this page");
+    await choose(user, "Gus", "Remove from this page");
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
-      "Access for Ben was not changed. Somebody has to keep full access to this page. Give full access to someone else first.",
+      "Access for Gus was not changed. Somebody has to keep full access to this page. Give full access to someone else first.",
     );
     expect(screen.queryByText("mocked last_full_access")).not.toBeInTheDocument();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -250,11 +259,13 @@ describe("adding somebody", () => {
   });
 
   it("says who was not added when the server refuses", async () => {
-    serveSharing(restricted, { [`PUT ${P}/access`]: () => apiFailure("unavailable") });
+    serveSharing(restricted, { [`PUT ${P}/access`]: () => apiFailure("page_trashed") });
     const { user, dialog } = await open();
     await user.type(within(dialog).getByRole("textbox", { name: "Add people or groups" }), "cy");
     await user.click(await within(dialog).findByRole("button", { name: "Add Cy" }));
-    expect(await within(dialog).findByText(/Cy was not added\./)).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText(/Cy was not added\. This page is in the trash\./),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Access for Cy" })).not.toBeInTheDocument();
   });
 
@@ -267,6 +278,16 @@ describe("adding somebody", () => {
     const field = within(dialog).getByRole("textbox", { name: "Add people or groups" });
     await user.type(field, "everyone");
     await user.click(await within(dialog).findByRole("button", { name: "Add Everyone in Family" }));
+    // One click must not share with a whole workspace.
+    expect(api.calls(`PUT ${P}/access`)).toHaveLength(0);
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Share this page with everyone in family?",
+    });
+    expect(confirm).toHaveTextContent(
+      "Every member, now and later, will be able to view this page and the pages under it. Guests are not included.",
+    );
+    await user.click(within(confirm).getByRole("button", { name: "Share with everyone" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await user.type(field, "desi");
     await user.click(await within(dialog).findByRole("button", { name: "Add Design" }));
 
@@ -292,7 +313,9 @@ describe("adding somebody", () => {
     const { user, dialog } = await open();
     const field = within(dialog).getByRole("textbox", { name: "Add people or groups" });
     await user.type(field, "ben");
-    expect(await within(dialog).findByText("Nobody here matches “ben”.")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Ben is on the list already. Change the level there."),
+    ).toBeInTheDocument();
     await user.clear(field);
     await user.type(field, "gus");
     expect(await within(dialog).findByRole("button", { name: "Add Gus" })).toBeInTheDocument();

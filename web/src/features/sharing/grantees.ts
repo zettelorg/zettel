@@ -78,7 +78,8 @@ function ofMember({ user_id, display_name, email, role }: Member): Candidate {
 }
 
 /**
- * Whoever matches what was typed: everyone, then groups, then people. `taken` holds the keys of
+ * Whoever matches what was typed: groups, then people, and everyone in the workspace last, so
+ * that the widest choice is never the one under the pointer. `taken` holds the keys of
  * those who are on the list already. Nothing typed matches nobody: the whole workspace is no
  * answer to an empty question.
  */
@@ -90,11 +91,11 @@ export function candidates(
   const wanted = typed.trim().toLocaleLowerCase();
   if (wanted === "") return [];
   const all = [
-    ...[everyone(workspace)].filter(({ name }) => has(name, wanted)),
     ...groups.filter(({ name }) => has(name, wanted)).map(ofGroup),
     ...members
       .filter(({ display_name, email }) => has(`${display_name}\n${email}`, wanted))
       .map(ofMember),
+    ...[everyone(workspace)].filter(({ name }) => has(name, wanted)),
   ];
   return all.filter(({ grantee }) => !taken.has(granteeKey(grantee)));
 }

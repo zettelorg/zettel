@@ -188,6 +188,18 @@ describe("ending a restriction", () => {
     });
   });
 
+  it("says why the page stays restricted when nobody above it could change its sharing", async () => {
+    const { user, confirm, toggle } = await stop(restricted, {
+      ...underRoadmap,
+      [`POST ${P}/access/inherit`]: () => apiFailure("last_full_access"),
+    });
+    await user.click(within(confirm).getByRole("button", { name: "Stop restricting" }));
+    expect(await within(confirm).findByRole("alert")).toHaveTextContent(
+      "The page is still restricted. Nobody would be left who can change who this page is shared with: nobody has full access to the place it is in. Give somebody full access there first.",
+    );
+    expect(toggle).toBeChecked();
+  });
+
   it("changes nothing after Cancel", async () => {
     const { api, user, confirm, toggle } = await stop(restricted, underRoadmap);
     await user.click(within(confirm).getByRole("button", { name: "Cancel" }));

@@ -1,11 +1,12 @@
-import { useQueryClient, type QueryKey } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { errorCode } from "@/api/errors";
 import type { ApiErrorCode, SetGrant } from "@/api/types";
-import { settle, useChange, type Refusals } from "@/features/settings";
+import type { Refusals } from "@/features/settings";
 
 import { granteeKey } from "./grantees";
+import { useSureChange } from "./sure-change";
 
 /** One change to a list of who has access, with the name to say it by. */
 export interface Granting {
@@ -35,30 +36,30 @@ function notDone({ name, as }: Granting): string {
  * a refusal it is as it was, with the reason under it. Several changes run at the same time.
  */
 export function useGrants({ send, lists, known }: GrantSending) {
-  const client = useQueryClient();
   const [refused, setRefused] = useState<ReadonlyMap<string, ApiErrorCode | null>>(new Map());
-  const change = useChange({
-    // On its way until the list is back, so that a line never shows the old state as the new one.
+  const change = useSureChange({
     send: async ({ grant }: Granting) => {
       const row = granteeKey(grant.grantee);
       const answered = (code: ApiErrorCode | null) =>
         setRefused((before) => new Map(before).set(row, code));
       try {
         await send(grant);
+        answered(null);
       } catch (error) {
         answered(errorCode(error));
-        await settle(client, error, ...lists);
         throw error;
       }
-      answered(null);
-      await settle(client, null, ...lists);
     },
+    lists,
     row: ({ grant }) => granteeKey(grant.grantee),
     notDone,
     known: () => known,
   });
   return {
     change: change.mutate,
+    /** For a change that a question was asked about first. */
+    confirmed: change.confirmed,
+    explain: change.explain,
     pending: change.pending,
     /** What was not done, by the key of the grantee, in whole sentences. */
     failures: new Map(change.failures.map(({ row, message }) => [row, message])),

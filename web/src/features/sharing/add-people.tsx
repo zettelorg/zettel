@@ -90,17 +90,51 @@ function Match({ candidate, refused, onPick }: MatchProps) {
   );
 }
 
-interface MatchesProps extends Pick<AddPeopleProps, "people" | "onInviteGuest"> {
+interface MatchesProps extends Pick<AddPeopleProps, "people" | "taken" | "onInviteGuest"> {
   typed: string;
   found: readonly Candidate[];
   level: AccessLevel;
   onPick: (candidate: Candidate) => void;
 }
 
-function Matches({ typed, found, level, people, onPick, onInviteGuest }: MatchesProps) {
+/** "Ben", "Ben and Design", "Ben, Cy and Design". */
+function listed(names: readonly string[]): string {
+  const last = names.at(-1) ?? "";
+  return names.length < 2 ? last : `${names.slice(0, -1).join(", ")} and ${last}`;
+}
+
+/**
+ * What to say when nothing can be offered for what was typed. "Nobody matches" is said only when
+ * that is known: somebody who is on the list already matches, and a list that did not load may
+ * hold whoever was meant.
+ */
+function nothingToOffer({
+  typed,
+  people,
+  taken,
+}: Omit<MatchesProps, "found" | "onPick" | "level">) {
+  const already = candidates(typed, people.directory, new Set()).filter(({ grantee }) =>
+    taken.has(granteeKey(grantee)),
+  );
+  if (already.length > 0) {
+    const names = listed(already.map(({ name }) => name));
+    return `${names} ${already.length === 1 ? "is" : "are"} on the list already. Change the level there.`;
+  }
+  const { members, groups } = people.directory;
+  if (members === undefined || groups === undefined) {
+    return `Nothing matches “${typed.trim()}” among what could be loaded. Whether it is somebody here is not known.`;
+  }
+  return `Nobody here matches “${typed.trim()}”.`;
+}
+
+function Matches({ typed, found, level, people, taken, onPick, onInviteGuest }: MatchesProps) {
   const loading = people.members.isPending || people.groups.isPending;
   const email = typed.trim();
-  const offerGuest = onInviteGuest !== undefined && found.length === 0 && looksLikeEmail(email);
+  const nothing = !loading && found.length === 0;
+  const said = nothing ? nothingToOffer({ typed, people, taken }) : "";
+  // Only when the members are known and none of them has the address.
+  const offerGuest =
+    onInviteGuest !== undefined && said.startsWith("Nobody here") && looksLikeEmail(email);
   const more = found.length - mostShown;
   return (
     <div className="flex flex-col gap-1">
@@ -114,10 +148,10 @@ function Matches({ typed, found, level, people, onPick, onInviteGuest }: Matches
           />
         ))}
       </ul>
-      <p role="status" className="px-2.5 text-xs text-ink-muted">
+      <p role="status" className="px-2.5 text-xs text-pretty text-ink-muted">
         {loading && "Looking up people and groups…"}
         {!loading && more > 0 && `${more} more match. Keep typing to find them.`}
-        {!loading && found.length === 0 && !offerGuest && `Nobody here matches “${email}”.`}
+        {!offerGuest && said}
       </p>
       {offerGuest && (
         <div className="flex flex-col items-start gap-1.5 px-2.5">
@@ -209,6 +243,7 @@ export function AddPeople({
           found={found}
           level={level}
           people={people}
+          taken={taken}
           onPick={pick}
           onInviteGuest={
             onInviteGuest &&

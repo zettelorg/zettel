@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
@@ -11,10 +11,12 @@ import type {
   WorkspaceId,
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { refusals, settle, useChange, type Secret } from "@/features/settings";
+import { refusals, type Secret } from "@/features/settings";
+import { spacesQuery } from "@/features/tree";
 
 import { atLeastLevel } from "./levels";
-import { guestInvitesQuery, pageAccessQuery, pageQuery, spacesQuery } from "./queries";
+import { guestInvitesQuery, pageAccessQuery, pageQuery } from "./queries";
+import { useSureChange } from "./sure-change";
 import { useGrants } from "./use-grants";
 
 const P = "/api/workspaces/{workspace_id}/pages/{page_id}";
@@ -38,6 +40,16 @@ export const grantRefusals = refusals(
 );
 
 export const modeRefusals = refusals(["page_trashed", inTrash], ["not_found", gone]);
+
+/** Why a page keeps its own list although somebody asked to drop it. */
+export const inheritRefusals = refusals(
+  [
+    "last_full_access",
+    "Nobody would be left who can change who this page is shared with: nobody has full access to the place it is in. Give somebody full access there first.",
+  ],
+  ["page_trashed", inTrash],
+  ["not_found", gone],
+);
 
 /** Everything the share dialog of a page reads, asked for at the same time. */
 export function usePageSharing(page_id: PageId) {
@@ -76,24 +88,24 @@ export function usePageGrants(page_id: PageId) {
 /** Gives the page a list of its own that stands alone. The form that asks says how it went. */
 export function useRestrict(page_id: PageId) {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
+  return useSureChange({
     send: (keep: RestrictKeep) =>
       request(`POST ${P}/access/restrict`, { path: { workspace_id: id, page_id }, body: { keep } }),
+    lists: listsOf(id, page_id),
     notDone: () => "The page was not restricted.",
     known: () => modeRefusals,
-    settled: (_nothing, error) => settle(client, error, ...listsOf(id, page_id)),
   });
 }
 
 /** Drops the page's own list, so that it is shared like the place it is in again. */
 export function useInherit(page_id: PageId) {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
-    send: () => request(`POST ${P}/access/inherit`, { path: { workspace_id: id, page_id } }),
-    notDone: "said_by_dialog",
-    settled: (_nothing, error) => settle(client, error, ...listsOf(id, page_id)),
+  return useSureChange({
+    send: (_nothing: null) =>
+      request(`POST ${P}/access/inherit`, { path: { workspace_id: id, page_id } }),
+    lists: listsOf(id, page_id),
+    notDone: () => "The page is still restricted.",
+    known: () => inheritRefusals,
   });
 }
 
@@ -129,8 +141,7 @@ export function called({ label }: Pick<Invite, "label">): string {
 /** Makes a guest invite to the page. Its link goes to `show`, and is kept nowhere else. */
 export function useCreateGuestInvite(page_id: PageId, show: Show) {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
+  return useSureChange({
     send: async (invite: NewGuestInvite) => {
       const { link } = await request(`POST ${P}/guest-invites`, {
         path: { workspace_id: id, page_id },
@@ -138,9 +149,9 @@ export function useCreateGuestInvite(page_id: PageId, show: Show) {
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
+    lists: [keys.pageInvites(id, page_id)],
     notDone: () => "The invite was not made.",
     known: () => modeRefusals,
-    settled: (_nothing, error) => settle(client, error, keys.pageInvites(id, page_id)),
   });
 }
 
@@ -157,52 +168,45 @@ export const renewRefusals = refusals(
 /** Replaces an invite's link. The old one stops working, and the new one goes to `show`. */
 export function useRenewGuestLink(page_id: PageId, show: Show) {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
+  return useSureChange({
     send: async ({ id: invite_id }: Invite) => {
       const link = await request(`POST ${P}/guest-invites/{invite_id}/link`, {
         path: { workspace_id: id, page_id, invite_id },
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
-    notDone: "said_by_dialog",
-    settled: (_nothing, error) => settle(client, error, keys.pageInvites(id, page_id)),
+    lists: [keys.pageInvites(id, page_id)],
+    notDone: () => "No new link was made.",
+    known: () => renewRefusals,
   });
 }
 
-export const revokeRefusals = refusals(["not_found", inviteGone]);
+export const revokeRefusals = refusals(
+  [
+    "conflict",
+    "This invite was accepted in the meantime, so there is nothing left to end. The guest is on the list of who can open the page: remove them there.",
+  ],
+  ["not_found", inviteGone],
+);
 
-/** What ending an invite shares, whether a dialog asked first or the line did it at once. */
-function useEndGuestInvite(page_id: PageId) {
+/**
+ * Ends an invite: an open one from its dialog, one that ran out from its line at once. The line
+ * goes when the server says so, not before. Gone already is what was wanted.
+ */
+export function useEndGuestInvite(page_id: PageId) {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return {
+  return useSureChange({
     send: ({ id: invite_id }: Invite) =>
       request(`DELETE ${P}/guest-invites/{invite_id}`, {
         path: { workspace_id: id, page_id, invite_id },
       }),
-    // After a refusal too: the list was out of date, and now shows why.
-    settled: (_nothing: null | undefined, error: Error | null) =>
-      settle(client, error, keys.pageInvites(id, page_id), keys.access(id, page_id)),
-  };
-}
-
-/** Ends an open invite, from its dialog. The line goes when the server says so, not before. */
-export function useRevokeGuestInvite(page_id: PageId) {
-  return useChange({ ...useEndGuestInvite(page_id), notDone: "said_by_dialog" });
-}
-
-/** Takes an invite that ran out off the list, at once. Several can be on their way. */
-export function useRemoveGuestInvite(page_id: PageId) {
-  return useChange({
-    ...useEndGuestInvite(page_id),
+    lists: [keys.pageInvites(id, page_id), keys.access(id, page_id)],
     row: (invite) => invite.id,
     notDone: (invite) =>
       invite.label === ""
-        ? "The invite was not removed."
-        : `The invite ${called(invite)} was not removed.`,
+        ? "The invite was not ended."
+        : `The invite ${called(invite)} was not ended.`,
     known: () => revokeRefusals,
-    // Gone already is what was wanted. The list, asked again, shows it.
     wanted: ["not_found"],
   });
 }

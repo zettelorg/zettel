@@ -6,6 +6,7 @@ import type { PageId, RestrictKeep } from "@/api/types";
 import { Confirm, problemIn } from "@/features/settings";
 import { Button, FormError, Icon, Switch } from "@/ui";
 
+import { unknownOutcome } from "./sure-change";
 import { modeRefusals, useInherit, useParentName, useRestrict } from "./use-page-sharing";
 
 /** Who keeps access when a page stops inheriting, and what that means for everybody else. */
@@ -13,7 +14,7 @@ const keeping: Record<RestrictKeep, { label: string; means: string }> = {
   only_me: {
     label: "Only me",
     means:
-      "Everybody else loses access as soon as you confirm, including people added on this page. Guest invites to it that are still open are cancelled.",
+      "Everybody else loses access as soon as you confirm, including people added on this page. Guest invites to it that are still open are cancelled. Pages under this one that were shared separately stay shared as they are.",
   },
   current_people: {
     label: "Keep the people who have access now",
@@ -79,7 +80,8 @@ function KeepChoice({ page, onDone }: ChoiceProps) {
         ))}
       </fieldset>
       <FormError>
-        {messageAt(problemIn(restrict.error, { inputs: {} }, modeRefusals), "form")}
+        {unknownOutcome(restrict.error) ??
+          messageAt(problemIn(restrict.error, { inputs: {} }, modeRefusals), "form")}
       </FormError>
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={onDone} disabled={restrict.isPending}>
@@ -100,24 +102,24 @@ function KeepChoice({ page, onDone }: ChoiceProps) {
 
 interface StopProps {
   page: PageId;
-  title: string;
+  /** How the page is called in a sentence: `“Plan”`, or "this untitled page". */
+  named: string;
   /** What the page is in, as it reads in a sentence: `the space “General”`. */
   parent: string;
   onClose: () => void;
 }
 
 /** Before the page's own list is dropped: who gets access back, and who loses it. */
-function StopRestricting({ page, title, parent, onClose }: StopProps) {
+function StopRestricting({ page, named, parent, onClose }: StopProps) {
   const inherit = useInherit(page);
   return (
     <Confirm
       tone="danger"
-      title={`Stop restricting “${title}”?`}
+      title={`Stop restricting ${named}?`}
       description={`Everyone with access to ${parent} will be able to open this page again, with the level they have there. The list of this page is dropped: whoever is on it keeps access only if they can open ${parent}. That goes for you too.`}
       confirmLabel="Stop restricting"
-      notDone="The page is still restricted."
-      onConfirm={() => inherit.mutateAsync(undefined)}
-      refusals={modeRefusals}
+      change={inherit}
+      input={null}
       onClose={onClose}
     />
   );
@@ -125,7 +127,8 @@ function StopRestricting({ page, title, parent, onClose }: StopProps) {
 
 export interface RestrictSectionProps {
   page: PageId;
-  title: string;
+  /** How the page is called in a sentence: `“Plan”`, or "this untitled page". */
+  named: string;
   restricted: boolean;
   /** Whether the question is open. Its owner holds it, so that a refusal elsewhere can open it. */
   choosing: boolean;
@@ -139,7 +142,7 @@ export interface RestrictSectionProps {
  */
 export function RestrictSection({
   page,
-  title,
+  named,
   restricted,
   choosing,
   onChoosing,
@@ -170,7 +173,7 @@ export function RestrictSection({
       {stopping && (
         <StopRestricting
           page={page}
-          title={title}
+          named={named}
           parent={parent}
           onClose={() => setStopping(false)}
         />

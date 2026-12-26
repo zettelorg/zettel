@@ -1,19 +1,15 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { errorCode, errorMessage } from "@/api/errors";
-import { keys } from "@/api/keys";
-import type { AccessLevel, PageId, PageSharing, SharingMode, WorkspaceEvent } from "@/api/types";
-import { useMe, useWorkspace } from "@/app/session";
+import type { AccessLevel, PageId, PageSharing, SharingMode } from "@/api/types";
+import { useMe } from "@/app/session";
 import { SecretDialog, type Secret } from "@/features/settings";
 import { Button, Callout, Dialog, FormError, Skeleton } from "@/ui";
 
-import { AccessLines } from "./access-lines";
-import { AddPeople } from "./add-people";
-import { grantEditing } from "./editing";
-import { useWorkspaceEvents } from "./events";
+import { GrantEditor } from "./grant-editor";
 import { GuestInviteDialog, GuestInvites } from "./guest-invites";
 import { pageLine } from "./lines";
+import { isOutOfDate, OutOfDate } from "./out-of-date";
 import { useDirectory } from "./queries";
 import { RestrictSection } from "./restrict";
 import { usePageGrants, usePageSharing, type PageSharingState } from "./use-page-sharing";
@@ -66,15 +62,45 @@ function Loading() {
   );
 }
 
+/**
+ * What the reader may do here, when it is not everything. Whether they may change the list is
+ * what the page says: while that is on its way or could not be asked, nothing is claimed about it.
+ */
+function Rights({ page }: Pick<PageSharingState, "page">) {
+  if (page.data !== undefined) {
+    const reader = readers[page.data.node.level];
+    return (
+      reader !== null && (
+        <Callout>
+          Only people with full access can change who this page is shared with. {reader}
+        </Callout>
+      )
+    );
+  }
+  if (page.error === null) {
+    return <p className="text-sm text-ink-muted">Checking what you can change here…</p>;
+  }
+  return (
+    <FormError>
+      Could not check whether you can change who this page is shared with.{" "}
+      {errorMessage(page.error)}{" "}
+      <button type="button" className="font-medium underline" onClick={() => void page.refetch()}>
+        Try again
+      </button>
+    </FormError>
+  );
+}
+
 interface SharingProps {
   page: PageId;
-  title: string;
+  /** How the page is called in a sentence: `“Plan”`, or "this untitled page". */
+  named: string;
   sharing: PageSharing;
   state: PageSharingState;
 }
 
-/** The dialog for somebody with full access: the list with its controls, and what changes it. */
-function Sharing({ page, title, sharing, state }: SharingProps) {
+/** The list of who can open the page, and for somebody with full access what changes it. */
+function Sharing({ page, named, sharing, state }: SharingProps) {
   const me = useMe();
   const people = useDirectory();
   const grants = usePageGrants(page);
@@ -82,66 +108,58 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
   const [guest, setGuest] = useState<string | null>(null);
   // The one place a link is kept, until its dialog is closed.
   const [secret, setSecret] = useState<Secret | null>(null);
-  const lines = sharing.entries.map(pageLine);
   const restricted = sharing.mode === "restricted";
-
-  const { listed, taken, editing, add } = grantEditing(lines, grants, {
-    removeLabel: "Remove from this page",
-    // The refusal says that a page cannot give less than it inherits. This is the way to do it.
-    wayOut: (row) =>
-      grants.refusedAs(row) === "inherited_access_is_wider" &&
-      !restricted && (
-        <span className="mt-2 block">
-          <Button size="sm" onClick={() => setChoosing(true)}>
-            Restrict this page
-          </Button>
-        </span>
-      ),
-  });
+  // What the server said before the last question went unanswered is no ground for a change.
+  const current = !isOutOfDate(state.access);
+  const mayChange = state.mayChange && current;
 
   return (
     <div className="flex flex-col gap-4">
-      {state.mayChange ? (
-        <AddPeople
-          people={people}
-          taken={taken}
-          listed={listed}
-          pending={grants.pending}
-          failures={grants.failures}
-          onAdd={add}
-          onInviteGuest={setGuest}
-        />
-      ) : (
-        <Callout>
-          Only people with full access can change who this page is shared with.{" "}
-          {state.page.data !== undefined && readers[state.page.data.node.level]}
-        </Callout>
-      )}
-      <section className="flex flex-col gap-1">
-        <h3 className="text-xs font-semibold text-ink-muted">Who can open this page</h3>
-        <p className="text-xs text-pretty text-ink-muted">{modes[sharing.mode]}</p>
-        <AccessLines
-          label="Who can open this page"
-          lines={lines}
-          directory={people.directory}
-          me={me.user_id}
-          editing={state.mayChange ? editing : null}
-        />
-        {state.mayChange && !restricted && (
-          <p className="text-xs text-pretty text-ink-muted">
-            Nobody can get less here than they inherit. To give somebody less, restrict this page.
-          </p>
-        )}
-      </section>
-      {state.mayChange && (
+      <OutOfDate query={state.access} what="Who can open this page" />
+      <GrantEditor
+        label="Who can open this page"
+        place={{ name: "this page", reach: " and the pages under it" }}
+        lines={sharing.entries.map(pageLine)}
+        people={people}
+        me={me.user_id}
+        grants={grants}
+        editable={mayChange}
+        removeLabel="Remove from this page"
+        // The refusal says that a page cannot give less than it inherits. This is how it can.
+        wayOut={(row) =>
+          grants.refusedAs(row) === "inherited_access_is_wider" &&
+          !restricted && (
+            <span className="mt-2 block">
+              <Button size="sm" onClick={() => setChoosing(true)}>
+                Restrict this page
+              </Button>
+            </span>
+          )
+        }
+        onInviteGuest={setGuest}
+      >
+        <Rights page={state.page} />
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-ink-muted">Who can open this page</h3>
+          {current && <p className="text-xs text-pretty text-ink-muted">{modes[sharing.mode]}</p>}
+          {mayChange && (
+            <RestrictSection
+              page={page}
+              named={named}
+              restricted={restricted}
+              choosing={choosing}
+              onChoosing={setChoosing}
+            />
+          )}
+          {mayChange && !restricted && (
+            <p className="text-xs text-pretty text-ink-muted">
+              Nobody can get less here than they inherit. To give somebody less, restrict this page.
+            </p>
+          )}
+        </section>
+      </GrantEditor>
+      {mayChange && (
         <>
-          <RestrictSection
-            page={page}
-            title={title}
-            restricted={restricted}
-            choosing={choosing}
-            onChoosing={setChoosing}
-          />
           <GuestInvites page={page} invites={state.invites.data ?? []} onShow={setSecret} />
           {state.invites.error !== null && (
             <FormError>
@@ -150,13 +168,15 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
           )}
         </>
       )}
-      <p className="text-xs text-pretty text-ink-muted">
-        Pages under this one are shared the same way, unless they have sharing of their own.
-      </p>
+      {current && (
+        <p className="text-xs text-pretty text-ink-muted">
+          Everyone here can also open the pages under this one, except restricted ones.
+        </p>
+      )}
       {guest !== null && (
         <GuestInviteDialog
           page={page}
-          title={title}
+          named={named}
           email={guest}
           onCreated={(link) => {
             setSecret(link);
@@ -170,32 +190,7 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
   );
 }
 
-/** Which events mean that who can open the page may have changed. */
-function concerns(page: PageId, event: WorkspaceEvent): boolean {
-  switch (event.type) {
-    case "ready":
-    case "resync":
-    case "access_changed":
-    case "tree_changed":
-    case "members_changed":
-      return true;
-    case "pages_changed":
-    case "pages_removed":
-      return event.page_ids.includes(page);
-    case "spaces_changed":
-    case "workspace_changed":
-    case "favorites_changed":
-      return false;
-  }
-}
-
-interface BodyProps {
-  page: PageId;
-  title: string;
-  state: PageSharingState;
-}
-
-function Body({ page, title, state }: BodyProps) {
+function Body({ page, named, state }: Omit<SharingProps, "sharing">) {
   const { data, error, refetch, isRefetching } = state.access;
   // An answer that says the page is gone outranks the list that was there before it.
   const unknown = data === undefined || errorCode(error) === "not_found";
@@ -203,7 +198,7 @@ function Body({ page, title, state }: BodyProps) {
     return <Failed error={error} onRetry={() => void refetch()} retrying={isRefetching} />;
   }
   if (data === undefined) return <Loading />;
-  return <Sharing page={page} title={title} sharing={data} state={state} />;
+  return <Sharing page={page} named={named} sharing={data} state={state} />;
 }
 
 export interface ShareDialogProps {
@@ -212,35 +207,25 @@ export interface ShareDialogProps {
 }
 
 /**
- * Who can open a page, why, and what changes it. It shows what the server says: after every
- * change, and whenever the workspace announces one, the list is asked for again.
+ * Who can open a page, why, and what changes it. It shows what the server last said, and asks
+ * again after every change and every few seconds: what somebody else changes is not announced.
+ * When the server could not be asked, it says that the list may be out of date and offers no
+ * change until it could.
  */
 export function ShareDialog({ page, onClose }: ShareDialogProps) {
-  const { id } = useWorkspace();
-  const client = useQueryClient();
   const state = usePageSharing(page);
-  useWorkspaceEvents(id, (event) => {
-    if (!concerns(page, event)) return;
-    for (const queryKey of [
-      keys.access(id, page),
-      keys.page(id, page),
-      keys.pageInvites(id, page),
-    ]) {
-      void client.invalidateQueries({ queryKey });
-    }
-  });
-  const title = state.page.data?.node.title ?? "";
+  const title = state.page.data?.node.title;
+  const named =
+    title === undefined ? "this page" : title === "" ? "this untitled page" : `“${title}”`;
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={
-        <span className="wrap-anywhere">Share {title === "" ? "this page" : `“${title}”`}</span>
-      }
+      title={<span className="wrap-anywhere">Share {named}</span>}
     >
-      <Body page={page} title={title} state={state} />
+      <Body page={page} named={named} state={state} />
     </Dialog>
   );
 }
