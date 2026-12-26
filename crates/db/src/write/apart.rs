@@ -1,9 +1,9 @@
 //! Writing in a workspace beside everybody who changes what it is made of.
 
 use sqlx::PgConnection;
-use tokio::time::Instant;
 use zettel_api::WorkspaceId;
 
+use super::attempts::began;
 use super::commit::{Open, Row};
 use crate::{Committed, Db, DbError, WorkspaceSignal};
 
@@ -40,8 +40,7 @@ impl ApartTx {
 
 impl Db {
     pub(crate) async fn write_apart(&self, workspace: WorkspaceId) -> Result<ApartTx, DbError> {
-        let began = Instant::now();
-        let open = Open::begin(self, &self.body_pool, None, Row::NotLocked, began).await?;
+        let open = Open::begin(self, &self.body_pool, None, Row::NotLocked, began()).await?;
         Ok(ApartTx {
             open,
             workspace,

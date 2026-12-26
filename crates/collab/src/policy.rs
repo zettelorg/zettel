@@ -17,8 +17,13 @@ pub struct Policy {
     /// after that.
     pub share_rows_read: usize,
     pub share_bytes_read: usize,
-    /// How many texts may wait to be put back, or be put back at once.
+    /// How many texts may wait to be put back, or be put back at once, that were lost with updates of
+    /// one account. They take up to `share_bytes` as well.
     pub most_lost_texts: usize,
+    /// What the updates of one account may make the server read again and again: whole pages, or the
+    /// text of notes. So much is free, and that much more in each `work_time`.
+    pub work_bytes: usize,
+    pub work_time: Duration,
     /// Bytes and entries of one save. A group is never cut, so one alone may be larger.
     pub batch_bytes: usize,
     pub batch_rows: usize,
@@ -37,7 +42,7 @@ pub struct Policy {
     /// itself waits for the database.
     pub save_lost: Duration,
     /// Text that was put back is remembered, in case that its author had deleted it. The oldest is
-    /// forgotten past this many bytes.
+    /// forgotten past this many bytes of memory.
     pub put_back_bytes: usize,
     /// Bytes of a cursor. The editor's has some 150, and everybody gets each.
     pub cursor_bytes: usize,
@@ -82,6 +87,8 @@ impl Default for Policy {
             share_rows_read: 500,
             share_bytes_read: MIB,
             most_lost_texts: 1_000,
+            work_bytes: 64 * MIB,
+            work_time: Duration::from_mins(1),
             batch_bytes: MIB,
             batch_rows: 1_000,
             tail_bytes: MIB,

@@ -61,6 +61,11 @@ describe("a page in the trash", () => {
     await user.click(screen.getByRole("button", { name: "Restore" }));
     expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Plan");
     expect(screen.queryByText("This page is in the trash")).not.toBeInTheDocument();
+    // The button is gone with the banner: the focus is on the page again, and a reader hears it.
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1, name: "Plan" })).toHaveFocus(),
+    );
+    expect(screen.getByText("This page was restored from the trash.")).toBeInTheDocument();
     expect(served.api.calls(`POST ${P}/restore`)[0]?.body).toEqual({ to: "original" });
     expect(await screen.findByText("Restored “Plan”")).toBeInTheDocument();
   });

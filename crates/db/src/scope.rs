@@ -1,13 +1,17 @@
 //! Membership in one workspace.
 
+use std::sync::Arc;
+
 use sqlx::PgConnection;
 use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenId, SessionId, TokenScope, UserId, WorkspaceId,
     WorkspaceRole,
 };
 
+use crate::approval::{Approver, Deed};
 use crate::audit::{VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::codec::decode;
+use crate::tenancy::ActivityLine;
 use crate::{Channel, Credential, Db, DbError, Principal, Reach, Refusal};
 
 /// How far the credential of a request goes, whatever the person behind it may do.
@@ -27,6 +31,8 @@ pub struct Scope {
     user_id: UserId,
     role: WorkspaceRole,
     entered_with: EnteredWith,
+    /// Who has to agree to what this caller changes, before it is committed.
+    approver: Option<Arc<dyn Approver>>,
 }
 
 /// What a [`Scope`] rests on, and what has to be valid still when it writes.
@@ -38,6 +44,8 @@ enum EnteredWith {
         scope: TokenScope,
         reach: Reach,
         channel: Channel,
+        /// What is written down about the change it is making.
+        activity: Option<ActivityLine>,
     },
     /// Nothing: it is good in this very transaction, for which an invite is the reason. Such a scope opens no
     /// other one.
@@ -117,6 +125,69 @@ impl Scope {
         }
     }
 
+    /// The line about what this caller is doing, if it is a program that is changing something.
+    #[must_use]
+    pub fn activity(&self) -> Option<ActivityLine> {
+        match self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => None,
+            EnteredWith::Token { activity, .. } => activity,
+        }
+    }
+
+    /// The same caller, whose changes `approver` has to agree to.
+    #[must_use]
+    pub fn asking(self, approver: Arc<dyn Approver>) -> Self {
+        Self {
+            approver: Some(approver),
+            ..self
+        }
+    }
+
+    pub(crate) fn needs_approval(&self) -> bool {
+        self.approver.is_some()
+    }
+
+    /// See [`Approver::look_of_title`].
+    pub(crate) fn look_of_title(&self, title: &str) -> String {
+        let approver = self.approver.as_ref();
+        approver.map_or_else(|| title.to_owned(), |it| it.look_of_title(title))
+    }
+
+    /// See [`Approver::look_of_name`].
+    pub(crate) fn look_of_name(&self, name: &str) -> String {
+        let approver = self.approver.as_ref();
+        approver.map_or_else(|| name.to_owned(), |it| it.look_of_name(name))
+    }
+
+    /// Whether a transaction that did `deed` may be committed. Without a deed nobody can agree to it.
+    pub(crate) fn approves(&self, deed: Option<&Deed>) -> Result<(), DbError> {
+        let Some(approver) = &self.approver else {
+            return Ok(());
+        };
+        let deed = deed.ok_or_else(|| {
+            DbError::Internal(anyhow::anyhow!("a change does not say what it does"))
+        })?;
+        if approver.approves(deed) {
+            Ok(())
+        } else {
+            Err(Refusal::NOT_APPROVED.into())
+        }
+    }
+
+    /// The token a program came in with.
+    #[must_use]
+    pub fn token(&self) -> Option<ApiTokenId> {
+        self.via().1
+    }
+
+    pub(crate) fn with_activity(mut self, line: ActivityLine) -> Self {
+        match &mut self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => {}
+            EnteredWith::Token { activity, .. } => *activity = Some(line),
+        }
+        self
+    }
+
     /// The highest level the credential allows on any page.
     #[must_use]
     pub fn ceiling(&self) -> AccessLevel {
@@ -179,6 +250,7 @@ impl Scope {
             user_id,
             role,
             entered_with: EnteredWith::Joining,
+            approver: None,
         }
     }
 
@@ -350,6 +422,7 @@ impl Db {
                 scope: *scope,
                 reach: *reach,
                 channel: *channel,
+                activity: None,
             },
         };
         let role: Option<String> = sqlx::query_scalar(
@@ -364,6 +437,7 @@ impl Db {
             user_id: principal.user_id(),
             role: decode(role.ok_or(Refusal::NO_WORKSPACE)?.as_str())?,
             entered_with,
+            approver: None,
         })
     }
 }

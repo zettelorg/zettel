@@ -68,8 +68,13 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
     connect_pools(options).await
 }
 
-/// The settings that every connection has.
+/// The settings that every connection has. The driver takes a URL with any scheme, and would look for Postgres
+/// where a MySQL is.
 pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
+    let is_postgres = ["postgres://", "postgresql://"]
+        .iter()
+        .any(|scheme| database_url.starts_with(scheme));
+    ensure!(is_postgres, "DATABASE_URL is not a Postgres URL");
     let options: PgConnectOptions = database_url
         .parse()
         .context("DATABASE_URL is not a Postgres URL")?;
@@ -216,6 +221,22 @@ mod tests {
         let tag = zettel_test_support::container::POSTGRES_TAG;
         let major: i32 = tag.split(['-', '.']).next().unwrap().parse().unwrap();
         assert_eq!(major * 10_000, OLDEST_SERVER);
+    }
+
+    #[test]
+    fn a_url_of_another_database_is_refused_without_repeating_it() {
+        for good in ["postgres://zettel@db/zettel", "postgresql://db"] {
+            assert!(read_url(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "mysql://a:hunter2@db/a",
+            "db",
+            "postgres://a:hunter2@db:x/a",
+        ] {
+            let error = format!("{:#}", read_url(bad).unwrap_err());
+            assert!(error.contains("DATABASE_URL"), "{error}");
+            assert!(!error.contains("hunter2"), "{error}");
+        }
     }
 
     #[test]

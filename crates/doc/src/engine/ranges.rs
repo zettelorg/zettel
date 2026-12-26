@@ -47,20 +47,38 @@ pub(super) fn within(ranges: &[Range<u64>], clocks: &Range<u64>) -> Vec<Range<u6
         .collect()
 }
 
-/// Adds clocks to sorted ranges. Returns those that were not there yet.
-pub(super) fn add(ranges: &mut Vec<Range<u64>>, clocks: Range<u64>) -> Vec<Range<u64>> {
-    let new = without(std::slice::from_ref(&clocks), &within(ranges, &clocks));
+/// Adds sorted clocks to sorted ranges. Returns those that were not there yet.
+///
+/// It goes through both once, so it makes no difference where in the ranges the new ones go.
+pub(super) fn add(ranges: &mut Vec<Range<u64>>, clocks: &[Range<u64>]) -> Vec<Range<u64>> {
+    let span = clocks.first().map_or(0, |first| first.start);
+    let span = span..clocks.last().map_or(0, |last| last.end);
+    let new = without(clocks, &within(ranges, &span));
     if !new.is_empty() {
-        // With those that it touches it becomes one.
-        let first = ranges.partition_point(|range| range.end < clocks.start);
-        let after = ranges.partition_point(|range| range.start <= clocks.end);
+        // Those that they touch become one with them.
+        let first = ranges.partition_point(|range| range.end < span.start);
+        let after = ranges.partition_point(|range| range.start <= span.end);
         let touched = ranges.get(first..after).unwrap_or_default();
-        let start = touched.first().map_or(clocks.start, |range| range.start);
-        let end = touched.last().map_or(clocks.end, |range| range.end);
-        let whole = start.min(clocks.start)..end.max(clocks.end);
-        ranges.splice(first..after, [whole]);
+        let mut merged: Vec<Range<u64>> = Vec::with_capacity(touched.len() + new.len());
+        let (mut old, mut added) = (touched.iter().peekable(), new.iter().peekable());
+        while let Some(next) = next_of(&mut old, &mut added) {
+            match merged.last_mut() {
+                Some(last) if last.end >= next.start => last.end = next.end.max(last.end),
+                Some(_) | None => merged.push(next.clone()),
+            }
+        }
+        ranges.splice(first..after, merged);
     }
     new
+}
+
+type Sorted<'a> = std::iter::Peekable<std::slice::Iter<'a, Range<u64>>>;
+
+/// Whichever begins first.
+fn next_of<'a>(one: &mut Sorted<'a>, other: &mut Sorted<'a>) -> Option<&'a Range<u64>> {
+    let start = other.peek().map(|range| range.start);
+    let is_first = |range: &&Range<u64>| start.is_none_or(|start| range.start <= start);
+    one.next_if(is_first).or_else(|| other.next())
 }
 
 /// `ranges` without the clocks in `others`. Both are sorted.

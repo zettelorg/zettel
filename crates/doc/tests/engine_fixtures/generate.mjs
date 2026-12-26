@@ -21,6 +21,7 @@ import * as sync from "y-protocols/sync";
 import * as Y from "yjs";
 import { Client, canonical, treeOf } from "./client.mjs";
 import { block, everyBlock, random, randomEdit } from "./edits.mjs";
+import { late } from "./late.mjs";
 import { schema } from "./schema.mjs";
 
 const encoded = (write) => {
@@ -354,3 +355,5 @@ save("messages", messages());
     ]),
   ]);
 }
+
+save("late", late());

@@ -8,8 +8,9 @@ import { testId, testTime } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { mockSockets, type MockSocket } from "@/test/socket-mock";
 
+import type { SocketEnd } from "./events";
 import { createLive, type Live } from "./live";
-import { PATIENCE } from "./load";
+import { PATIENCE } from "@/lib/patience";
 import { inSpace, aNode, aPart, aSpace, settled } from "./testing";
 
 const workspace = testId("WorkspaceId", 1);
@@ -25,7 +26,7 @@ const visit = (n: number): RecentPage => ({
 let sockets: MockSocket[];
 let client: QueryClient;
 let live: Live;
-let ended: ReturnType<typeof vi.fn<(why: "removed" | "deleted") => void>>;
+let ended: ReturnType<typeof vi.fn<(why: SocketEnd) => void>>;
 let stop: () => void;
 
 /** The server with these pages in the tree, and whatever else a test says. */
@@ -63,7 +64,7 @@ beforeEach(() => {
   sockets = mockSockets();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   live = createLive(client, workspace);
-  ended = vi.fn<(why: "removed" | "deleted") => void>();
+  ended = vi.fn<(why: SocketEnd) => void>();
   stop = live.connect(ended);
   last().accept();
 });
@@ -243,7 +244,7 @@ describe("the pages of a workspace, live", () => {
   });
 
   it.each([
-    { name: "signed out", code: "unauthenticated", session: true, end: null },
+    { name: "signed out", code: "unauthenticated", session: true, end: "signed_out" },
     { name: "taken out of the workspace", code: "not_found", session: false, end: "removed" },
   ] as const)(
     "asks the server once when it is refused after a 1012, and stops trying for someone $name",
@@ -262,7 +263,7 @@ describe("the pages of a workspace, live", () => {
       last().drop(1006);
       await vi.advanceTimersByTimeAsync(10);
       expect(client.getQueryState(keys.session)?.isInvalidated).toBe(session);
-      expect(ended.mock.calls).toEqual(end === null ? [] : [[end]]);
+      expect(ended.mock.calls).toEqual([[end]]);
 
       // And no row of upgrades that fail, however long it lasts.
       await vi.advanceTimersByTimeAsync(600_000);
@@ -271,13 +272,13 @@ describe("the pages of a workspace, live", () => {
     },
   );
 
-  it("asks who is signed in when the session has ended", async () => {
+  it("says at once that the session has ended, and asks who is signed in", async () => {
     server(() => aPart([]));
     client.setQueryData(keys.session, signedIn());
     last().drop(4401);
     await settled();
     expect(client.getQueryState(keys.session)?.isInvalidated).toBe(true);
-    expect(ended).not.toHaveBeenCalled();
+    expect(ended).toHaveBeenCalledExactlyOnceWith("signed_out");
   });
 
   it.each([
@@ -308,14 +309,14 @@ describe("the pages of a workspace, live", () => {
     expect(titles()).toEqual(["Page 1"]);
   });
 
-  it("reads again at once when access changes while an answer is still awaited", async () => {
+  it("reads again at once when the socket is ready anew while an answer is still awaited", async () => {
     let answers = false;
     const api = server(() =>
       answers ? aPart([aNode(1)]) : new Promise<TreePage>(() => undefined),
     );
     await say({ type: "ready" });
     answers = true;
-    await say({ type: "access_changed" });
+    await say({ type: "ready" });
     expect(api.calls(`GET ${W}/tree`)).toHaveLength(2);
     expect(titles()).toEqual(["Page 1"]);
   });

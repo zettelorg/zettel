@@ -9,9 +9,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{IntoResponses, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
@@ -59,6 +59,14 @@ impl ApiError {
     /// 404: no such resource.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(ApiErrorCode::NotFound, message)
+    }
+
+    /// For a change that nobody can say of whether it was stored.
+    pub(crate) fn outcome_unknown() -> Self {
+        Self::new(
+            ApiErrorCode::OutcomeUnknown,
+            "this took too long, and may be saved or not: look before you try again",
+        )
     }
 
     /// 500 with a fixed message. Log the cause before returning this; it is
@@ -188,6 +196,8 @@ impl IntoResponse for ApiError {
         let retry_after = self
             .retry_after
             .map(|seconds| [(header::RETRY_AFTER, HeaderValue::from(seconds))]);
-        (status, retry_after, Json(body)).into_response()
+        // For whoever writes down what became of the request, and does not want to read the body.
+        let code = Extension(self.code);
+        (status, retry_after, code, Json(body)).into_response()
     }
 }

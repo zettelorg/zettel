@@ -14,6 +14,7 @@ import { signedOutHere } from "@/lib/signed-out";
 import { askEarly } from "./ask-early";
 import { landing } from "./landing";
 import { loginSearch, ssoSearch } from "./login-search";
+import { forgetCopies, restoreCache } from "./persist";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
 import { latestSession } from "./session";
@@ -27,11 +28,12 @@ const settings = () => import("@/features/settings");
 const admin = () => import("@/features/admin");
 const sso = () => import("@/features/sso");
 const tree = () => import("@/features/tree");
+const finder = () => import("@/features/switcher");
+const personal = () => import("@/features/home");
 const page = () => import("@/features/page");
 const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
-const finding = () => import("./finding");
 
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
 const unseen = () => undefined;
@@ -58,7 +60,9 @@ const root = createRootRoute({
     // Before anything is asked or loaded, so that the secret of a link is gone from the address
     // even when the server does not answer.
     takeLinkFragment(location);
-    askEarly(location.pathname, { auth, shell, tree, page });
+    askEarly(location.pathname, { auth, shell, tree, page, finder });
+    // Who is signed in may be on this browser's disk, with the pages they were looking at.
+    await restoreCache();
     return { session: await latestSession() };
   },
   component: RootLayout,
@@ -83,6 +87,8 @@ const login = createRoute({
   path: "/login",
   validateSearch: loginSearch,
   beforeLoad: ({ context, search }) => {
+    // A provider's sign-in ended at a disabled account: what this browser kept of it goes.
+    if (search.sso === "account_disabled") void forgetCopies();
     const { state } = context.session;
     if (state === "setup_required") throw redirect({ to: "/setup" });
     if (state !== "authenticated") return;
@@ -160,19 +166,19 @@ const pages = createRoute({
 });
 
 /**
- * Below the pages, which it reads: the quick switcher, over every screen of the workspace. It
- * has no path of its own.
+ * Below the pages, which it reads: the quick switcher, over every screen of the workspace, and
+ * the person's favourites in the sidebar. It has no path of its own.
  */
 const found = createRoute({
   getParentRoute: () => pages,
   id: "finding",
-  component: lazyRouteComponent(finding, "WithSwitcher"),
+  component: lazyRouteComponent(finder, "FinderLayout"),
 });
 
 const home = createRoute({
   getParentRoute: () => found,
   path: "/",
-  component: lazyRouteComponent(shell, "WorkspaceHome"),
+  component: lazyRouteComponent(personal, "HomePanel"),
 });
 
 const pageScreen = createRoute({

@@ -1,9 +1,11 @@
 //! Commits whose outcome is not known: one that takes too long, one whose connection breaks, and one
 //! whose connection goes silent.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 use zettel_test_support::fixtures::PageWorld;
 use zettel_test_support::{Proxy, TestDb};
 

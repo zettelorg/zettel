@@ -1,7 +1,6 @@
 //! Hit rates.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
 use crate::data::{Kind, Query, Set};
 
@@ -21,11 +20,6 @@ impl Tally {
         self.top1 += within(1);
         self.top3 += within(3);
         self.top10 += within(10);
-    }
-
-    #[must_use]
-    pub fn percent(hits: u32, of: u32) -> f64 {
-        100.0 * f64::from(hits) / f64::from(of.max(1))
     }
 }
 
@@ -53,30 +47,5 @@ impl Report {
             self.sets.entry(query.set).or_default().add(rank);
             self.words.add(rank);
         }
-    }
-
-    #[must_use]
-    pub fn render(&self) -> String {
-        let mut out =
-            String::from("| | queries | top 1 | top 3 | top 10 |\n|---|---|---|---|---|\n");
-        let mut line = |name: String, t: &Tally| {
-            let p = |hits| Tally::percent(hits, t.queries);
-            let _ = writeln!(
-                out,
-                "| {name} | {} | {:.0} | {:.0} | {:.0} |",
-                t.queries,
-                p(t.top1),
-                p(t.top3),
-                p(t.top10)
-            );
-        };
-        for (kind, tally) in &self.kinds {
-            line(format!("{kind:?}"), tally);
-        }
-        for (set, tally) in &self.sets {
-            line(format!("**{set:?}** (without Meaning)"), tally);
-        }
-        line("**All** (without Meaning)".to_owned(), &self.words);
-        out
     }
 }

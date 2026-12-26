@@ -119,7 +119,7 @@ describe("in every layer", () => {
   it.each([LIB, PRIMITIVE, FEATURE, APP, "src/App.tsx"])(
     "%s may not make its own request or socket",
     async (path) => {
-      for (const name of ["createRequest", "openSocket"]) {
+      for (const name of ["createRequest", "createUpload", "openSocket"]) {
         const code = `import { ${name} } from "@/api/client"; void ${name};`;
         expect(await broken(path, code), code).toContain("no-restricted-imports");
       }

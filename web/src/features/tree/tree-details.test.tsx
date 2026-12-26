@@ -48,6 +48,18 @@ describe("a page that is being made", () => {
     expect(api.calls(`POST ${P}`)).toHaveLength(1);
   });
 
+  it("is made once by a double click on the button of a row", async () => {
+    const { user, api } = await openTree({
+      pages,
+      more: { [`POST ${P}`]: () => aPage(aNode(9, { title: "" })) },
+    });
+    await user.hover(row("Recipes"));
+    await user.dblClick(screen.getByRole("button", { name: "New page in Recipes" }));
+    await waitFor(() => expect(api.calls(`POST ${P}`).length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.calls(`POST ${P}`)).toHaveLength(1);
+  });
+
   it("shows once while its answer is awaited, also when the socket tells of it first", async () => {
     const reply = held<Page>();
     const made = aNode(9, { title: "", space_id: mine.id });

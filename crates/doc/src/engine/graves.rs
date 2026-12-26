@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use super::client::ClientId;
 use super::clocks::Clocks;
+use super::late::{Letters, Rows};
 use super::nodes::Nodes;
 use super::ranges::{Ranges, add, of, within, without};
-use super::unseen::{Characters, UnseenText};
+use super::unseen::UnseenText;
 use super::update::{Holds, Id, Place, Section, UpdateScan};
 
 /// Where a text was. The names are those of [`UnseenText`].
@@ -53,10 +54,7 @@ impl Graves {
         let mut new = Ranges::new();
         for (client, named) in named {
             let known = self.named.entry(*client).or_default();
-            let first: Vec<_> = named
-                .iter()
-                .flat_map(|range| add(known, range.clone()))
-                .collect();
+            let first = add(known, named);
             if !first.is_empty() {
                 new.insert(*client, first);
             }
@@ -134,8 +132,9 @@ impl Graves {
         beside.or_else(|| buried(near)).unwrap_or(near)
     }
 
-    /// The text that an update has brought for places that are gone. `dead` is all that is not in
-    /// the document any more, and `clocks` what the document had before.
+    /// The text that an update has brought for places that are gone: a piece for each place, which reads
+    /// as it was typed. `dead` is all that is not in the document any more, and `clocks` what the
+    /// document had before.
     ///
     /// Call [`Graves::follow`] first.
     pub(super) fn text_that_came_too_late(
@@ -149,40 +148,54 @@ impl Graves {
             return Vec::new();
         }
         let named = update.deletions();
-        let mut found: Vec<(Id, UnseenText)> = Vec::new();
-        for (id, step) in update.sections.iter().flat_map(Section::steps) {
-            let new = id.clock.max(clocks.of(id.client))..id.clock + step.len;
-            let (Holds::Text(text), Some(client)) = (step.holds, ClientId::new(id.client)) else {
-                continue;
-            };
-            let dead = within(of(dead, id.client), &new);
-            if dead.is_empty() {
-                continue;
-            }
-            let text_node = self.text_of(id);
-            let characters = Characters::new(text, id.clock);
-            for clocks in without(&dead, &within(of(&named, id.client), &new)) {
-                let text = characters.get(&clocks);
-                match found.last_mut() {
-                    Some((same, last)) if *same == text_node && ends_at(last, clocks.start) => {
-                        last.push(clocks, &text);
-                    }
-                    Some(_) | None => {
-                        let grave = self.of(text_node, nodes);
-                        let mut piece = grave.unwrap_or(&Grave::default()).text(client);
-                        piece.push(clocks, &text);
-                        found.push((text_node, piece));
-                    }
-                }
+        let late = |client, clocks: &Range<u64>| {
+            let dead = within(of(dead, client), clocks);
+            without(&dead, &within(of(&named, client), clocks))
+        };
+        let letters = Letters::read(update, |id, len| {
+            !late(id.client, &(id.clock..id.clock + len)).is_empty()
+        });
+        if letters.is_empty() {
+            // Nearly always, and then nobody has to know how the rest reads.
+            return Vec::new();
+        }
+        let rows = Rows::read(update, clocks);
+        let pieces = rows.all().filter_map(|row| {
+            let late = row.flat_map(|(client, clocks)| {
+                let late = late(client, &clocks).into_iter();
+                late.map(move |clocks| (client, clocks))
+            });
+            self.piece(late, &letters, nodes)
+        });
+        pieces.collect()
+    }
+
+    /// The text with these clocks, which reads in one go. `None` if there is nothing.
+    fn piece(
+        &self,
+        clocks: impl Iterator<Item = (u64, Range<u64>)>,
+        letters: &Letters,
+        nodes: &Nodes,
+    ) -> Option<UnseenText> {
+        let mut clocks = clocks.peekable();
+        let (client, clock) = clocks
+            .peek()
+            .map(|(client, clocks)| (*client, clocks.start))?;
+        let mut piece = self.empty_piece(Id { client, clock }, nodes)?;
+        for (client, clocks) in clocks {
+            for (clocks, text) in letters.get(client, &clocks) {
+                piece.push(clocks, &text);
             }
         }
-        found.into_iter().map(|(_, text)| text).collect()
+        (!piece.text.is_empty()).then_some(piece)
     }
-}
 
-/// One client writes in an update, so the clock says enough.
-fn ends_at(text: &UnseenText, clock: u64) -> bool {
-    text.clocks.last().is_some_and(|range| range.end == clock)
+    /// An empty piece for text that begins with this letter.
+    fn empty_piece(&self, first: Id, nodes: &Nodes) -> Option<UnseenText> {
+        let grave = self.of(self.text_of(first), nodes);
+        let client = ClientId::new(first.client)?;
+        Some(grave.unwrap_or(&Grave::default()).text(client))
+    }
 }
 
 /// Clocks that follow each other: from the first, how many, and where all of them are.

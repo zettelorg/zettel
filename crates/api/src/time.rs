@@ -1,4 +1,4 @@
-//! Points in time.
+//! Points in time, and days.
 
 use std::num::NonZeroU8;
 
@@ -6,7 +6,7 @@ use serde::ser::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use time::format_description::well_known::Iso8601;
 use time::format_description::well_known::iso8601::{Config, EncodedConfig, TimePrecision};
-use time::{OffsetDateTime, UtcOffset};
+use time::{Date, OffsetDateTime, UtcOffset};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
@@ -60,9 +60,60 @@ impl From<Timestamp> for OffsetDateTime {
     }
 }
 
+/// A day in UTC, such as `2026-12-25`.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(transparent)]
+#[schema(value_type = String, format = "date")]
+#[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
+pub struct Day(#[serde(serialize_with = "date", deserialize_with = "from_date")] Date);
+
+branded!(Day);
+
+fn date<S: Serializer>(day: &Date, json: S) -> Result<S::Ok, S::Error> {
+    let text = day.format(&Iso8601::DATE).map_err(S::Error::custom)?;
+    json.serialize_str(&text)
+}
+
+fn from_date<'de, D: Deserializer<'de>>(json: D) -> Result<Date, D::Error> {
+    let text = String::deserialize(json)?;
+    // The parser also takes the day out of a longer text.
+    if text.len() != "2026-12-25".len() {
+        return Err(serde::de::Error::custom("not a day such as 2026-12-25"));
+    }
+    Date::parse(&text, &Iso8601::DATE).map_err(serde::de::Error::custom)
+}
+
+impl From<Date> for Day {
+    fn from(day: Date) -> Self {
+        Self(day)
+    }
+}
+
+impl From<Day> for Date {
+    fn from(day: Day) -> Self {
+        day.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_day_is_a_day() {
+        let day: Day = serde_json::from_str(r#""2026-12-25""#).unwrap();
+        assert_eq!(serde_json::to_string(&day).unwrap(), r#""2026-12-25""#);
+        for bad in [
+            r#""""#,
+            r#""2026-02-30""#,
+            r#""2026-12-25T15:00:00Z""#,
+            "20261225",
+        ] {
+            assert!(serde_json::from_str::<Day>(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn a_timestamp_is_written_in_utc() {

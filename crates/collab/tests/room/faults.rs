@@ -278,8 +278,7 @@ fn an_entry_that_no_longer_fits_takes_nothing_else_along() {
     assert_eq!(text, ["Ana", "Bob too"]);
 }
 
-#[test]
-fn when_the_batch_that_is_out_does_not_fit_the_room_waits_for_its_end() {
+fn the_batch_that_is_out_does_not_fit(ends_first: bool) {
     let mut rig = fragile();
     let ana = rig.join(1, 1);
     let mallory = rig.join(2, 2);
@@ -297,16 +296,33 @@ fn when_the_batch_that_is_out_does_not_fit_the_room_waits_for_its_end() {
     rig.send(&mallory, bad);
     let body = without_last(&rig);
     let client = crate::support::client(77);
-    rig.input(Input::Reloaded { body, client });
-    assert!(rig.room.is_waiting() && rig.has_unsaved());
-    rig.answers = true;
     let result = rig.db.save(&out, rig.db.epoch);
-    rig.input(Input::Saved(out.ended(result)));
+    if ends_first {
+        rig.input(Input::Saved(out.ended(result)));
+        rig.answers = true;
+        rig.input(Input::Reloaded { body, client });
+    } else {
+        rig.input(Input::Reloaded { body, client });
+        assert!(rig.room.is_waiting() && rig.has_unsaved());
+        rig.answers = true;
+        rig.input(Input::Saved(out.ended(result)));
+    }
     let late = |said: &Output| matches!(said, Output::Reload(ReloadReason::Late));
     assert!(rig.said.iter().any(late));
     rig.save_all();
     assert_eq!(rig.text(), ["one two three", "by the server"]);
     assert_eq!(rig.why_closed(&ana), None);
+}
+
+#[test]
+fn when_the_batch_that_is_out_does_not_fit_the_room_waits_for_its_end() {
+    the_batch_that_is_out_does_not_fit(false);
+}
+
+/// The page was still being loaded when the batch ended, so nobody knew that this was waited for.
+#[test]
+fn the_end_of_a_batch_is_heard_although_it_came_too_early() {
+    the_batch_that_is_out_does_not_fit(true);
 }
 
 /// The first update under an id says whose the id is. If that is left out, the next one has to say it.

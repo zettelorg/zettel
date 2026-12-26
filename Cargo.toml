@@ -68,10 +68,10 @@ zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
 zettel-find = { path = "crates/find" }
+zettel-mcp = { path = "crates/mcp" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-ops = { path = "crates/ops" }
-zettel-server = { path = "crates/server" }
 zettel-test-support = { path = "crates/test-support" }
 zettel-text = { path = "crates/text" }
 zettel-tls = { path = "crates/tls" }
@@ -94,6 +94,14 @@ tower-http = { version = "0.7.1", features = [
   "compression-br",
   "compression-gzip",
   "trace",
+] }
+
+# --- AI clients (crates/mcp) ---
+# The official SDK of the Model Context Protocol. It follows every revision, and changes often, so only one
+# crate knows it. Without its macros and without a client.
+rmcp = { version = "3.17.0", default-features = false, features = [
+  "server",
+  "transport-streamable-http-server",
 ] }
 
 # --- observability ---
@@ -188,6 +196,8 @@ testcontainers-modules = { version = "0.16.0", default-features = false, feature
 rcgen = { version = "0.14.12", default-features = false, features = ["pem", "ring"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# How much memory something really takes, in tests.
+allocation-counter = "0.8.1"
 # The client of a WebSocket. The version that axum has, so that there is one copy.
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 # The e2e tests talk plain HTTP to 127.0.0.1. crates/oidc and crates/cli add TLS for themselves, without

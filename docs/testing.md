@@ -1,0 +1,79 @@
+# What is tested where
+
+Every feature is tested on four levels. Each of them finds what the ones before it cannot.
+
+| Level        | What it finds                                                                            | Where                                                                | Run it                                                  |
+| ------------ | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| **Unit**     | a rule that is wrong: every case of it, with tables and property tests                   | next to the code (`src/`), and `web/src/**/*.test.ts(x)`             | `mise run test:rust`, `test:ui`                         |
+| **Parts**    | SQL that does something else, a route that lets somebody in, an answer nobody wrote down | `crates/db/tests/db`, `crates/server/tests/http`, `crates/cli/tests` | `mise run test:rust`                                    |
+| **Journeys** | programs that do not work together, or do not survive what happens to them               | `crates/e2e/tests/journeys`                                          | `mise run test:rust:e2e`                                |
+| **Browser**  | what a person cannot do, or cannot see                                                   | `web/e2e`, against the container image                               | `mise run test:e2e`; one: `bash scripts/ci/e2e.sh tree` |
+
+`mise run test:rust` runs the first three. One test of Rust:
+
+```sh
+mise x -- cargo nextest run -p zettel-e2e -E 'test(pages::)'
+```
+
+## What belongs on which
+
+- **A rule goes on the lowest level that can show it.** Who may do what is a table in a unit test and the sweep over all
+  routes, not twenty journeys.
+- **A unit test needs no database**, no clock and no network.
+- **Parts:** a function of `zettel-db` against real Postgres, and a route in the process of the test, with everything
+  that a test could want to look at. `CLAUDE.md` says what a new route needs.
+- **A journey starts the real programs** and knows of them only what a client knows: the types on the wire
+  (`zettel-api`), the document, and what is printed. It is the place for what only a process has: starting and stopping,
+  its settings, being killed, a second one, a network that breaks, Postgres going away, a database of an older version.
+- **A browser test** is one thing that a person does, and what somebody else sees of it.
+
+Two rules hold on all levels. See each test fail without what it protects before you trust it. And wait for something to
+happen, never for some time to pass: `until` in `crates/e2e`, `expect(…).toBeVisible()` in the browser. There are no
+skipped tests, and no second try.
+
+## Journeys
+
+`crates/e2e` starts `zettel`, `ztl` and a sign-in provider (`crates/oidc-mock`) as processes, each test with a database of
+its own. The setup script `programs` builds them first, so no test runs an old one. What a test started is killed when it
+ends, also when it panics, and a test that failed shows the server's log.
+
+```rust
+let stage = Stage::new().await?;                         // a database with people and pages, and a server on it
+let owner = stage.member(&stage.world.a.owner)?;         // somebody at a browser
+let mut socket = owner.listen().await?;                  // with the page open
+let page = owner.write_page(stage.pages.team.top(), "Soup").await?;
+owner.call("trash_page", &[&page]).done().await?;        // any route, by its operation id
+stage.end().await                                        // it stops cleanly, and the page tree is sound
+```
+
+- **`Person` and `Member`** call routes by their operation id. A refusal is a value: `refused(answer)?` is its code.
+- **`shell()`** is a home folder for `ztl`.
+- **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one answer or one `COMMIT`.
+- **`Writer`** (`tests/journeys/writing/`) changes pages at random and keeps a book of what was answered. Whatever
+  happens to the server meanwhile, `compare` finds a change that was answered and is gone, or is there in part.
+- **`Settings`** is the environment of a server. A variable in the README without a wrong value in `settings.rs` fails a test.
+
+**A new feature adds** a journey if there is a new way in, such as another protocol, or something new that is stored. For
+the second, also teach `Writer` to change it (`Change`, and a line for it in `PICTURE`), so that it is written while the
+server is killed.
+
+**More rounds.** Some faults show once in a hundred times. This kills the server 500 times instead of 12, and repeats the
+others of that kind as often:
+
+```sh
+ZETTEL_E2E_ROUNDS=500 mise run test:rust:e2e
+```
+
+## Upgrades
+
+`crates/e2e/shipped/` has the checksum of every migration that has shipped, and the data of a small server for the
+schema of a version. The tests in `upgrade.rs` fail when such a migration is edited, and start the server of today on that
+data and on a database as each migration leaves it. When a release is out:
+
+```sh
+bash scripts/dev/ship-migrations.sh release
+```
+
+Then add the new file to `DATA` in `upgrade.rs`. Nothing has shipped yet, so the list of checksums is empty. If you change a
+migration until then and its data no longer fits, `ship-migrations.sh data` writes it anew. If a new table has no rows in
+it, the test says so: fill it in `crates/e2e/src/bin/shipped-data.rs`.

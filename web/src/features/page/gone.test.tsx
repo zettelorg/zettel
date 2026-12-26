@@ -133,6 +133,8 @@ describe("a page that is taken away while it is open", () => {
       served.say({ type, page_ids: [plan.node.id] });
       expect(await screen.findByText("This page is in the trash")).toBeInTheDocument();
       expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();
+      // Somebody else did it: a reader who cannot see the banner is told.
+      expect(screen.getByText("This page was moved to the trash.")).toBeInTheDocument();
       expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
       expect(screen.queryByRole("treeitem", { name: "Plan" })).not.toBeInTheDocument();
     },
