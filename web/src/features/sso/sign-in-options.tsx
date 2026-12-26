@@ -3,11 +3,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { PasswordSignIn, ProviderName, StartSso } from "@/api/types";
 import { textLink } from "@/lib/auth-page";
-import { signedOutHere } from "@/lib/signed-out";
+import { choseToStay, signedOutHere } from "@/lib/signed-out";
 import { Button, cx, FormError, Icon, Spinner } from "@/ui";
 
 import { useSignInAddress, type Place, type SignInAddress } from "./address";
-import { choseToStay, useAutomaticStart } from "./automatic";
+import { useAutomaticStart } from "./automatic";
 import { FailureNotice } from "./failures";
 import { AskAgain, Asking, FormPlace, Or, ProviderButtons } from "./parts";
 import { returnPath } from "./return-path";
