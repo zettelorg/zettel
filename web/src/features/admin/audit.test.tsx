@@ -18,32 +18,25 @@ function anEntry(n: number, changes: Partial<AuditEntry>): AuditEntry {
     actor: { user_id: testId("UserId", 1), display_name: "Ana" },
     action: "user_disabled",
     subject: ben,
+    subject_name: "Ben",
     detail: null,
     ...changes,
   };
 }
 
-const users = [
-  {
-    id: ben,
-    email: "ben@example.org",
-    display_name: "Ben",
-    instance_role: "user",
-    account: { status: "enabled" },
-    created_at: testTime("2026-01-05T08:00:00Z"),
-    last_seen_at: null,
-  } as const,
-];
-
 describe("the audit log of the server", () => {
-  it("tells each entry as a sentence, with names from the list of accounts", async () => {
+  it("tells each entry as a sentence, with the names the entries bring", async () => {
     mockApi({
       "GET /api/session": () => signedIn({ instance_role: "admin" }),
-      "GET /api/admin/users": () => [...users],
       "GET /api/admin/audit": () => ({
         entries: [
           anEntry(3, {}),
-          anEntry(2, { action: "password_reset", actor: null, subject: testId("UserId", 77) }),
+          anEntry(2, {
+            action: "password_reset",
+            actor: null,
+            subject: testId("UserId", 77),
+            subject_name: null,
+          }),
           anEntry(1, { action: "user_made_admin", actor: null }),
         ],
         next: null,
@@ -72,7 +65,6 @@ describe("the audit log of the server", () => {
     const newer = anEntry(2, {});
     const api = mockApi({
       "GET /api/session": () => signedIn({ instance_role: "admin" }),
-      "GET /api/admin/users": () => [...users],
       "GET /api/admin/audit": ({ query }) =>
         query["before"] === undefined
           ? { entries: [newer], next: newer.id }

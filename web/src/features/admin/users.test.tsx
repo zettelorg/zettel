@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AdminUser } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { daysFromNow, testId, testTime } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
@@ -40,6 +41,11 @@ const cy = aUser(3, {
   last_seen_at: null,
 });
 const dee = aUser(4, { display_name: "Dee", email: "dee@example.org" });
+const eli = aUser(5, {
+  display_name: "Eli",
+  email: "eli@example.org",
+  instance_role: "admin_by_provider",
+});
 
 function serve(more: MockHandlers = {}) {
   let users = [ana, ben, cy, dee];
@@ -69,13 +75,14 @@ async function act(user: UserEvent, name: string, action: string) {
 }
 
 describe("the pages about the server", () => {
-  it("are Users and Audit log", async () => {
+  it("are Users, Audit log and Single sign-on", async () => {
     serve();
     renderApp(path);
     const nav = await screen.findByRole("navigation", { name: "This server" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["Users", "Audit log"]);
+    expect(links.map((link) => link.textContent)).toEqual(["Users", "Audit log", "Single sign-on"]);
     expect(links[1]).toHaveAttribute("href", "/admin/audit");
+    expect(links[2]).toHaveAttribute("href", "/admin/sso");
   });
 });
 
@@ -117,6 +124,36 @@ describe("the list of accounts", () => {
     // Nobody disables the account they are signed in with.
     expect(await actionsFor(user, "Ana")).toEqual(["Make a reset link…", "Remove server admin…"]);
   });
+
+  it("shows who is an admin through the sign-in provider, and offers both ways out of it", async () => {
+    const user = userEvent.setup();
+    const { change } = serve();
+    change([ana, eli]);
+    renderApp(path);
+
+    expect(within(await row("Eli")).getByText("Admin through single sign-on")).toBeInTheDocument();
+    expect(await actionsFor(user, "Eli")).toEqual([
+      "Make a reset link…",
+      "Make server admin…",
+      "Remove server admin…",
+      "Disable account…",
+    ]);
+    await user.click(screen.getByRole("menuitem", { name: "Remove server admin…" }));
+    expect(
+      await screen.findByRole("alertdialog", { name: "Take the server admin role from Eli?" }),
+    ).toHaveTextContent(
+      "Eli is an admin through a group at the sign-in provider, so this lasts only until they next sign in. To end it for good, take them out of that group at the provider.",
+    );
+  });
+
+  // The server refuses to make permanent what the viewer has through a group.
+  it("does not offer the viewer to make their own admin role permanent", async () => {
+    const user = userEvent.setup();
+    const { change } = serve();
+    change([{ ...ana, instance_role: "admin_by_provider" }, dee]);
+    renderApp(path);
+    expect(await actionsFor(user, "Ana")).toEqual(["Make a reset link…", "Remove server admin…"]);
+  });
 });
 
 describe("changing an account", () => {
@@ -143,6 +180,35 @@ describe("changing an account", () => {
     expect(api.calls("PATCH /api/admin/users/{user_id}")).toEqual([
       { path: { user_id: ben.id }, query: {}, body: { change: "disable" } },
     ]);
+    // The answer shows the change, and the list is asked for again all the same.
+    expect(api.calls("GET /api/admin/users")).toHaveLength(2);
+  });
+
+  it("shows each account's change on its way, and each refusal, when two overlap", async () => {
+    const user = userEvent.setup();
+    const answers = { cy: deferred(), ben: deferred() };
+    serve({
+      "PATCH /api/admin/users/{user_id}": async ({ path: { user_id } }) => {
+        await (user_id === cy.id ? answers.cy : answers.ben).promise;
+        return apiFailure("last_admin");
+      },
+    });
+    renderApp(path);
+
+    await act(user, "Cy", "Enable account");
+    const busy = { name: "Saving the change to Cy" };
+    expect(await within(await row("Cy")).findByRole("status", busy)).toBeInTheDocument();
+    // The button of the menu keeps its place and its focus while it waits.
+    expect(within(await row("Cy")).getByRole("button", { name: "Actions for Cy" })).toBeEnabled();
+
+    answers.cy.resolve();
+    expect(await screen.findByText(/^The account of Cy was not changed\./)).toHaveTextContent(
+      "This server needs at least one admin who can sign in. Make someone else an admin first.",
+    );
+    expect(within(await row("Cy")).queryByRole("status")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Mocked last_admin", hidden: true }),
+    ).not.toBeInTheDocument();
   });
 
   it("enables one at once: nothing is lost by it", async () => {
@@ -212,7 +278,7 @@ describe("changing an account", () => {
   it("warns someone who gives up their own admin role, and then shows them out", async () => {
     const user = userEvent.setup();
     let role: "admin" | "user" = "admin";
-    mockApi({
+    const api = mockApi({
       "GET /api/session": () => signedIn({ instance_role: role }),
       "GET /api/admin/users": () => [ana, dee],
       "PATCH /api/admin/users/{user_id}": () => {
@@ -230,6 +296,8 @@ describe("changing an account", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove admin role" }));
 
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
+    // The list is closed to them now. Asking for it again would only raise a refusal.
+    expect(api.calls("GET /api/admin/users")).toHaveLength(1);
   });
 });
 
@@ -244,7 +312,9 @@ describe("a reset link", () => {
     await act(user, "Ben", "Make a reset link…");
     const dialog = await screen.findByRole("alertdialog", { name: "Make a reset link for Ben?" });
     expect(dialog).toHaveTextContent("Whoever opens the link can choose a new password");
-    expect(dialog).toHaveTextContent("signs Ben out everywhere and deletes their API tokens");
+    expect(dialog).toHaveTextContent(
+      "Using it signs Ben out everywhere, deletes their API tokens, cancels the invites they made that are still open, and disconnects single sign-on.",
+    );
     expect(api.calls("POST /api/admin/users/{user_id}/reset-link")).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Make reset link" }));
 
@@ -276,7 +346,9 @@ describe("a reset link", () => {
 
   it("says to enable the account first when it was disabled meanwhile", async () => {
     const user = userEvent.setup();
-    serve({ "POST /api/admin/users/{user_id}/reset-link": () => apiFailure("conflict") });
+    const { api } = serve({
+      "POST /api/admin/users/{user_id}/reset-link": () => apiFailure("conflict"),
+    });
     renderApp(path);
 
     await act(user, "Ben", "Make a reset link…");
@@ -286,5 +358,7 @@ describe("a reset link", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "This account is disabled, so nobody could use the link. Enable the account first.",
     );
+    // It was disabled in the meantime, so the list is asked for again and says so.
+    await waitFor(() => expect(api.calls("GET /api/admin/users")).toHaveLength(2));
   });
 });

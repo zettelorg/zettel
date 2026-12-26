@@ -5,7 +5,7 @@ import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { AdminUser, UserChange, UserId } from "@/api/types";
 import { useMe } from "@/app/session";
-import { refusals, type Secret } from "@/features/settings";
+import { refusals, settle, useAttempts, type Secret } from "@/features/settings";
 
 /** Every account on the server. */
 export const usersQuery = queryOptions({
@@ -32,28 +32,39 @@ export interface AccountChange {
 
 /**
  * Disables or enables an account, or gives or takes the server admin role. The list shows it
- * once the server has answered. Someone who changed their own account is asked who they are now.
+ * once the server has answered. `attempts` says, account by account, whose change is on its way
+ * and whose was refused.
  */
 export function useChangeUser() {
   const me = useMe();
   const client = useQueryClient();
   const router = useRouter();
-  return useMutation({
+  const { attempts, began, succeeded, failed } = useAttempts<UserId>();
+  const mutation = useMutation({
     mutationFn: ({ user_id, change }: AccountChange) =>
       request("PATCH /api/admin/users/{user_id}", { path: { user_id }, body: { change } }),
-    onSuccess: async (changed, { user_id }) => {
+    onMutate: ({ user_id }) => began(user_id),
+    onSuccess: (changed, { user_id }) => {
       // The answer is the account as it is now, so the list shows it without waiting again.
       client.setQueryData<AdminUser[]>(keys.adminUsers, (users) =>
         users?.map((user) => (user.id === user_id ? changed : user)),
       );
-      await client.invalidateQueries({ queryKey: keys.adminUsers });
-      if (user_id !== me.user_id) return;
-      // These pages may be closed to them now. The router decides, with the new session.
-      await client.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
-      await router.invalidate();
+      succeeded(user_id);
+    },
+    onError: (error, { user_id }) => failed(user_id, error),
+    onSettled: async (changed, error, { user_id }) => {
+      if (changed !== undefined && user_id === me.user_id) {
+        // These pages may be closed to them now, and asking for the list again would only be
+        // refused. The router decides, with the new session.
+        await client.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
+        await router.invalidate();
+        return;
+      }
+      await settle(client, error, keys.adminUsers);
     },
     meta: { handles: changeRefusals.handles },
   });
+  return { ...mutation, attempts };
 }
 
 export const resetRefusals = refusals([
@@ -63,6 +74,7 @@ export const resetRefusals = refusals([
 
 /** Makes a link that sets a new password. It goes to `show`; the mutation keeps nothing of it. */
 export function useResetLink(show: (secret: Secret) => void) {
+  const client = useQueryClient();
   return useMutation({
     mutationFn: async (user_id: UserId) => {
       const link = await request("POST /api/admin/users/{user_id}/reset-link", {
@@ -70,6 +82,8 @@ export function useResetLink(show: (secret: Secret) => void) {
       });
       show({ kind: "reset_link", value: link.url, expiresAt: link.expires_at });
     },
+    // Refused: the account was disabled in the meantime, and the list should say so.
+    onError: (error) => settle(client, error, keys.adminUsers),
     meta: { handles: resetRefusals.handles },
   });
 }

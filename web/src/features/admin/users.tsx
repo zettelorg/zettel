@@ -5,6 +5,8 @@ import type { AdminUser, UserChange } from "@/api/types";
 import { useMe } from "@/app/session";
 import {
   Confirm,
+  failureOf,
+  failures,
   ListSection,
   RowMenu,
   RowTitle,
@@ -15,9 +17,9 @@ import {
   type Question,
   type Secret,
 } from "@/features/settings";
-import { Badge, MenuItem } from "@/ui";
+import { Badge, FormError, MenuItem } from "@/ui";
 
-import { changes, changesFor, resetQuestion, roles, statuses } from "./changes";
+import { changes, changesFor, resetQuestion, roles, statuses, type Whose } from "./changes";
 import { AdminFrame } from "./frame";
 import { changeRefusals, resetRefusals, useChangeUser, useResetLink, useUsers } from "./use-users";
 
@@ -50,13 +52,21 @@ function AllUsers() {
   const [secret, setSecret] = useState<Secret | null>(null);
   const reset = useResetLink(setSecret);
   const close = () => setAsking(nothing);
-  const whose = (user: AdminUser) => (user.id === me.user_id ? "own" : "other");
+  const whose = (user: AdminUser): Whose => (user.id === me.user_id ? "own" : "other");
 
   const start = (user: AdminUser, wanted: UserChange) => {
-    const question = changes[wanted].ask?.(user.display_name, whose(user));
+    const target = { name: user.display_name, whose: whose(user), role: user.instance_role };
+    const question = changes[wanted].ask?.(target);
     if (question === undefined) change.mutate({ user_id: user.id, change: wanted });
     else setAsking({ kind: "change", user, change: wanted, question });
   };
+
+  // Every refused change, account by account: a second one does not take the first one's away.
+  const refused = failures(change.attempts).flatMap(([user_id, error]) => {
+    const user = users.data?.find(({ id }) => id === user_id);
+    const failure = failureOf(error, changeRefusals);
+    return user === undefined || failure === null ? [] : [{ user, failure }];
+  });
 
   const columns: Column<AdminUser>[] = [
     {
@@ -91,6 +101,11 @@ function AllUsers() {
       title="Users"
       description="Everyone with an account on this server, whatever workspaces they are in. To add someone, invite them to a workspace."
     >
+      {refused.map(({ user, failure }) => (
+        <FormError key={user.id} className="mb-4">
+          The account of {user.display_name} was not changed. {failure.message}
+        </FormError>
+      ))}
       <ListSection
         query={users}
         what="the accounts"
@@ -98,7 +113,10 @@ function AllUsers() {
         columns={columns}
         rowKey={(user) => user.id}
         actions={(user) => (
-          <RowMenu subject={user.display_name}>
+          <RowMenu
+            subject={user.display_name}
+            busy={change.attempts.get(user.id)?.status === "pending"}
+          >
             {statuses[user.account.status].canReset && (
               <MenuItem onClick={() => setAsking({ kind: "reset", user })}>
                 Make a reset link…
