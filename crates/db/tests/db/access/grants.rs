@@ -366,7 +366,13 @@ async fn a_page_shared_with_a_group_opens_for_who_is_in_it_now() -> Result<()> {
         Ok(seen.contains(&"Salaries comment".to_owned()))
     };
     let crew = set(Grantee::Group { group_id }, AccessLevel::Comment);
+    let mut signals = db.signals();
     db.set_page_grant(&member, pages.restricted, crew).await?;
+    let told = Committed::Workspace {
+        id: a.id,
+        signals: vec![touches(&[&a.guest])],
+    };
+    assert_eq!(announced(&mut signals), [told], "those who are in it");
     assert!(sees_it(&guest).await? && !sees_it(&admin).await?);
     db.add_group_member(&owner, group_id, a.admin.id).await?;
     db.remove_group_member(&owner, group_id, a.guest.id).await?;

@@ -162,6 +162,8 @@ async fn only_me_leaves_nobody_else() -> Result<()> {
         anyhow::bail!("{told:?}");
     };
     assert_eq!((*list, page_ids.len()), (before_that, 3));
+    let touched = Readers::Of(vec![own, before_that]);
+    assert_eq!(told.last(), Some(&WorkspaceSignal::AccessChanged(touched)));
     test_db.close().await
 }
 
