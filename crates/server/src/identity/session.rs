@@ -24,7 +24,7 @@ use crate::{ApiError, AppState};
         (status = 503, response = ApiError),
     )
 )]
-pub(crate) async fn current_session(
+pub(crate) async fn get_session(
     State(state): State<AppState>,
     MaybeSession(session): MaybeSession,
 ) -> Result<Json<SessionState>, AppError> {

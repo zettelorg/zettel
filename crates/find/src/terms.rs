@@ -1,6 +1,6 @@
 //! What a query means: for each typed word, everything that may stand for it.
 
-use zettel_text::{Pattern, PhraseWord, WordEnd};
+use zettel_text::{Need, Pattern, PhraseWord, WordEnd};
 
 use crate::constants::{RARE_ONE_IN, RARE_PAGES};
 use crate::share::Share;
@@ -30,6 +30,7 @@ pub struct Term {
     pub typed: Option<Pattern>,
     /// What answers the term. What was typed is always one of them.
     pub alternatives: Vec<Alternative>,
+    pub need: Need,
     /// The most pages that one of them has.
     pub pages: u32,
     pub rarity: Rarity,
@@ -66,6 +67,13 @@ pub enum Typing {
     Finished,
 }
 
+impl Terms {
+    /// The terms that a page has to have.
+    pub fn required(&self) -> impl Iterator<Item = &Term> {
+        self.terms.iter().filter(|term| term.is_required())
+    }
+}
+
 impl Alternative {
     pub(crate) fn word(text: impl Into<String>, end: WordEnd, credit: Share) -> Self {
         let text = text.into();
@@ -92,6 +100,19 @@ impl Alternative {
 }
 
 impl Term {
+    pub(crate) fn is_required(&self) -> bool {
+        self.need == Need::Required
+    }
+
+    /// How much the term counts among the others. A page is no worse without an optional one, and
+    /// better with it only because it covers the page and stands in its order.
+    pub(crate) fn weight(&self) -> f64 {
+        match self.need {
+            Need::Required => self.rarity.get(),
+            Need::Optional => 0.0,
+        }
+    }
+
     pub(crate) fn offer(&mut self, alternative: Alternative) {
         if !self.alternatives.contains(&alternative) {
             self.alternatives.push(alternative);

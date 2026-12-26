@@ -92,6 +92,7 @@ pub use ids::{
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
     InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
+    NewInvitee,
 };
 pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
 pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
@@ -100,7 +101,7 @@ pub use page::{
     PageState, RestorePage, RestorePlace, SubpageCopy, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
-pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SetupToken};
+pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, GrantChange, Grantee, NewGuestInvite, OrphanPlace,
     OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant, SharingMode,

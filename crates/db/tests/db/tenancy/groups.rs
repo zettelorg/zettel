@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use zettel_api::{ApiErrorCode, GroupId, GroupName, UserId};
+use zettel_db::{Committed, WorkspaceSignal};
 
 use super::{announced, code, log, people_changed};
 use crate::support::{scope, world};
@@ -64,21 +65,25 @@ async fn every_change_is_logged_and_announced_once_and_no_change_is_silent() -> 
     let admin = scope(&db, &world.a.admin, world.a.id).await?;
     let (group, guest) = (world.a.group, world.a.guest.id);
     let mut signals = db.signals();
-    let once = [people_changed(world.a.id)];
+    let of = |person| [people_changed(world.a.id, person)];
     for _ in 0..2 {
         db.add_group_member(&admin, group, guest).await?;
     }
-    assert_eq!(announced(&mut signals), once, "added");
+    assert_eq!(announced(&mut signals), of(guest), "added");
     for _ in 0..2 {
         db.remove_group_member(&admin, group, guest).await?;
     }
-    assert_eq!(announced(&mut signals), once, "removed");
+    assert_eq!(announced(&mut signals), of(guest), "removed");
     for _ in 0..2 {
         db.rename_group(&admin, group, &name("Family")?).await?;
     }
-    assert_eq!(announced(&mut signals), once, "renamed");
+    let renamed = Committed::Workspace {
+        id: world.a.id,
+        signals: vec![WorkspaceSignal::MembersChanged],
+    };
+    assert_eq!(announced(&mut signals), [renamed], "access is as it was");
     db.delete_group(&admin, group).await?;
-    assert_eq!(announced(&mut signals), once, "deleted");
+    assert_eq!(announced(&mut signals), of(world.a.member.id), "deleted");
     let gone = db.delete_group(&admin, group).await;
     assert_eq!(code(gone), Some(ApiErrorCode::NotFound));
     assert!(announced(&mut signals).is_empty());

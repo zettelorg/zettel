@@ -68,6 +68,7 @@ zettel-db = { path = "crates/db" }
 zettel-find = { path = "crates/find" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
+zettel-ops = { path = "crates/ops" }
 zettel-test-support = { path = "crates/test-support" }
 zettel-text = { path = "crates/text" }
 

@@ -18,18 +18,22 @@ mod cases_tenancy;
 mod confined;
 mod effects;
 mod levels;
+mod promise;
 mod world;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
 use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
+use zettel_ops::{Answer as Documented, Audience, Place};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
-use self::world::{Audience, Caller, Credential, World, swapped, tenant_rows};
+use self::promise::{Promise, promises};
+use self::world::{Caller, Credential, World, swapped, tenant_rows};
+use crate::described;
 use crate::support::{Answer, App, Call};
 
 /// How to call one operation so that it succeeds in workspace A.
@@ -52,47 +56,17 @@ struct Area {
     not_built: &'static [&'static str],
 }
 
+/// Their cases end in a refusal, because the world of the sweep has no provider and is claimed. They are
+/// compared with the document where they succeed: `identity/setup.rs` and `sso/`.
+const SUCCEEDS_ELSEWHERE: [&str; 5] = [
+    "POST /api/setup",
+    "POST /api/auth/sso/{provider}/start",
+    "GET /api/auth/connect",
+    "POST /api/auth/connect",
+    "DELETE /api/me/sign-in/{provider}",
+];
+
 const WORKSPACE: &str = "/api/workspaces/{workspace_id}";
-
-/// What the document says about an operation.
-struct Promise {
-    audience: Audience,
-    token: Option<TokenScope>,
-    level: Option<AccessLevel>,
-    in_space: bool,
-    effect: Option<String>,
-}
-
-fn promises() -> Result<BTreeMap<String, Promise>> {
-    let document: Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
-    let mut promises = BTreeMap::new();
-    for (path, item) in document["paths"].as_object().context("no paths")? {
-        for (method, operation) in item.as_object().context("not an object")? {
-            let op = format!("{} {path}", method.to_uppercase());
-            let promise = promise(operation).with_context(|| op.clone())?;
-            promises.insert(op, promise);
-        }
-    }
-    Ok(promises)
-}
-
-fn promise(operation: &Value) -> Result<Promise> {
-    let audience = operation["x-audience"].as_str().context("no x-audience")?;
-    let audience = Audience::read(audience)?;
-    let token = match (operation["x-token"].as_str(), audience) {
-        (None, Audience::Public | Audience::Provider) | (Some("none"), _) => None,
-        (Some(scope), _) => Some(TokenScope::try_from(scope)?),
-        (None, _) => bail!("no x-token"),
-    };
-    let level = serde_json::from_value(operation["x-level"].clone()).context("x-level")?;
-    Ok(Promise {
-        audience,
-        token,
-        level,
-        in_space: operation["x-in-space"].as_bool().unwrap_or_default(),
-        effect: operation["x-effect"].as_str().map(str::to_owned),
-    })
-}
 
 /// One case against one fresh world.
 struct Sweep<'a> {
@@ -147,7 +121,7 @@ impl Sweep<'_> {
         ensure!(!path.contains('{'), "a parameter is missing: {path}");
         let uri = path + &(self.case.query)(world);
         // The server of a provider says nothing about where its request comes from.
-        let call = if self.promise.audience == Audience::Provider {
+        let call = if self.promise.operation.is_none() {
             self.app.call_from_anywhere(self.method()?, &uri)
         } else {
             self.app.call(self.method()?, &uri)
@@ -176,7 +150,8 @@ impl Sweep<'_> {
     }
 
     async fn run(&self) -> Result<()> {
-        if !self.promise.audience.is_open() {
+        self.the_case_says_what_the_document_says()?;
+        if !world::is_open(self.promise.audience()) {
             let nobody = &Credential::None;
             self.refuses(nobody, ApiErrorCode::Unauthenticated, "nobody")
                 .await?;
@@ -184,7 +159,7 @@ impl Sweep<'_> {
         if self.is_in_workspace() {
             self.strangers_learn_nothing().await?;
             self.ids_of_another_workspace_are_unknown().await?;
-            if !self.promise.in_space {
+            if !self.promise.in_space() {
                 confined::is_refused(self).await?;
             }
         }
@@ -193,15 +168,53 @@ impl Sweep<'_> {
         if self.method()? == Method::GET {
             self.the_whole_audience_gets_in().await?;
         }
-        let before = effects::AccessRows::read(&self.db).await?;
+        let before = effects::Rows::read(&self.db, &self.world.a).await?;
         self.the_caller_succeeds().await?;
-        let after = effects::AccessRows::read(&self.db).await?;
-        effects::check(
-            self.case.op,
-            self.promise.effect.as_deref(),
-            &before,
-            &after,
-        )
+        let after = effects::Rows::read(&self.db, &self.world.a).await?;
+        effects::check(self.promise.effect(), &before, &after)
+    }
+
+    /// Whether what is sent is documented, and the case sends everything that can be in the query, so that
+    /// a parameter that is missing in the document is noticed. What comes back is compared in `support.rs`.
+    fn the_case_says_what_the_document_says(&self) -> Result<()> {
+        let Some(operation) = self.promise.operation else {
+            return Ok(());
+        };
+        let query = (self.case.query)(&self.world);
+        let query = query.trim_start_matches('?');
+        let body = (self.case.body)(&self.world);
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        described::request(operation, query, body.as_bytes())?;
+        let sent = described::names(query);
+        let known = operation
+            .parameters
+            .iter()
+            .filter(|it| it.place == Place::Query);
+        for parameter in known {
+            let name = parameter.name.as_str();
+            ensure!(
+                sent.contains(name),
+                "the case does not send {name}: {query:?}"
+            );
+        }
+        let success = self.case.success.as_u16();
+        let expected = match operation.answer {
+            // `oneshot` cannot upgrade.
+            Documented::Socket => StatusCode::UPGRADE_REQUIRED.as_u16(),
+            Documented::Nothing
+            | Documented::Json(_)
+            | Documented::Bytes(_)
+            | Documented::Redirect => operation.status,
+        };
+        ensure!(
+            success == expected || SUCCEEDS_ELSEWHERE.contains(&self.case.op),
+            "the case ends with {success}, and the document says {expected}"
+        );
+        Ok(())
     }
 
     /// Someone who is not in the workspace gets the answer they would get if it did not exist.
@@ -307,12 +320,13 @@ impl Sweep<'_> {
     }
 
     async fn people_outside_the_audience_are_forbidden(&self) -> Result<()> {
-        for actor in self.promise.audience.outside(&self.world) {
+        for actor in world::outside(self.promise.audience(), &self.world) {
             let who = Credential::cookie(actor);
             self.refuses(&who, ApiErrorCode::Forbidden, &actor.email)
                 .await?;
         }
-        let changes_something = !self.promise.audience.is_open() && self.method()? != Method::GET;
+        let changes_something =
+            !world::is_open(self.promise.audience()) && self.method()? != Method::GET;
         if changes_something && cases_identity::CROSS_SITE_RULE_IN_FORCE {
             self.other_sites_are_refused().await?;
         }
@@ -333,7 +347,7 @@ impl Sweep<'_> {
     /// Tries every scope below the one needed, or all of them when no token may pass. The tokens
     /// belong to an owner, so only their scope can be the reason.
     async fn tokens_need_their_scope(&self) -> Result<()> {
-        if self.promise.audience.is_open() {
+        if world::is_open(self.promise.audience()) {
             return Ok(());
         }
         let a = &self.world.a;
@@ -357,7 +371,7 @@ impl Sweep<'_> {
             return Ok(());
         }
         let a = &self.world.a;
-        let people = self.promise.audience.inside(&self.world);
+        let people = world::inside(self.promise.audience(), &self.world);
         let mut callers: Vec<_> = people
             .into_iter()
             .map(|actor| (actor.email.clone(), Credential::cookie(actor)))
@@ -377,14 +391,28 @@ impl Sweep<'_> {
 
     /// Last, so that the refusals before cannot come from a wrong id or body.
     async fn the_caller_succeeds(&self) -> Result<()> {
-        let caller = self
-            .case
-            .caller
-            .actor(&self.world)
-            .map_or(Credential::None, Credential::cookie);
+        let actor = self.case.caller.actor(&self.world);
+        let caller = match (actor, self.promise.audience(), self.promise.token) {
+            (None, _, _) => Credential::None,
+            (Some(actor), Some(Audience::Token), Some(scope)) => {
+                Credential::Token(self.world.a.api_token(&self.db, actor, scope).await?)
+            }
+            (Some(actor), _, _) => Credential::cookie(actor),
+        };
         let answer = self.send_as(&caller).await?;
         if self.is_built {
             ensure!(answer.status == self.case.success, "it failed: {answer:?}");
+            if let Some(operation) = self
+                .promise
+                .operation
+                .filter(|_| answer.status.is_success())
+            {
+                let has_items = described::has_items(operation, &answer)?;
+                ensure!(
+                    has_items,
+                    "an empty list shows nothing of its type: {answer:?}"
+                );
+            }
         } else {
             ensure!(
                 self.is_stub(&answer),
@@ -419,7 +447,7 @@ async fn sweep(area: Area) -> Result<()> {
         if is_built {
             found.push(levels::check(case, promise).await);
         }
-        if promise.in_space {
+        if promise.in_space() {
             found.push(confined::check(case, promise, is_built).await);
         }
         for problem in found.into_iter().filter_map(Result::err) {
@@ -493,6 +521,16 @@ fn in_workspace(world: &World) -> Vec<(&'static str, String)> {
 
 fn no_query(_: &World) -> String {
     String::new()
+}
+
+/// For a list whose parts are asked for with `before`, newest first: everything.
+fn before_the_end(_: &World) -> String {
+    "?before=ffffffff-ffff-7fff-bfff-ffffffffffff".to_owned()
+}
+
+/// For a list whose parts are asked for with `after`: everything.
+fn after_the_start(_: &World) -> String {
+    "?after=00000000-0000-7000-8000-000000000000".to_owned()
 }
 
 fn no_body(_: &World) -> Value {

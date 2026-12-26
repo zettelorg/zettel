@@ -139,6 +139,24 @@ impl Rig {
     }
 }
 
+/// A change to what the member can open.
+fn touching(rig: &Rig) -> WorkspaceSignal {
+    WorkspaceSignal::AccessChanged(Readers::People(vec![rig.world.a.member.id]))
+}
+
+/// A token of `owner` for the team space.
+async fn program(rig: &Rig, db: &Db, owner: &Actor) -> Result<Access> {
+    let (a, space) = (&rig.world.a, rig.pages.team.id);
+    let secret = a.space_token(&rig.test_db, owner, TokenScope::Read, space);
+    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret.await?)?);
+    let caller = db.principal_by_token(&secret, Channel::Rest).await?;
+    let program = Listener {
+        caller: caller.context("no token")?,
+        workspace: a.id,
+    };
+    access(db, &program).await
+}
+
 fn changed(page: PageId) -> WorkspaceEvent {
     WorkspaceEvent::PagesChanged {
         page_ids: vec![page],
@@ -179,7 +197,7 @@ async fn a_page_is_named_to_whoever_could_or_can_read_it() -> Result<()> {
                 (false, false) => vec![],
             };
             expected.push(WorkspaceEvent::AccessChanged);
-            let told = rig.told_after(vec![vec![WorkspaceSignal::AccessChanged, signal]]);
+            let told = rig.told_after(vec![vec![touching(&rig), signal]]);
             assert_eq!(told, expected, "{from:?} to {to:?}, and access changes");
         }
     }
@@ -218,7 +236,7 @@ async fn a_page_that_was_never_readable_is_not_named_later() -> Result<()> {
     let told = rig.told_after(vec![
         step(List::AfterOnly, List::AfterOnly),
         step(List::AfterOnly, List::Never),
-        vec![WorkspaceSignal::AccessChanged],
+        vec![touching(&rig)],
     ]);
     let expected = [WorkspaceEvent::TreeChanged, WorkspaceEvent::AccessChanged];
     assert_eq!(told, expected);
@@ -242,14 +260,59 @@ async fn a_page_that_was_readable_for_a_moment_is_removed() -> Result<()> {
 #[tokio::test]
 async fn a_change_of_access_is_told_to_those_it_concerns() -> Result<()> {
     let rig = Rig::new().await?;
-    let access = || vec![WorkspaceSignal::AccessChanged];
-    let once = rig.heard(vec![access()]);
+    let event = [WorkspaceEvent::AccessChanged];
+    let once = rig.heard(vec![vec![touching(&rig)]]);
     let told = |after| tell(&rig.before, Some(after), &once);
-    assert_eq!(told(&rig.before), [], "it was somebody else's");
-    assert_eq!(told(&rig.after), [WorkspaceEvent::AccessChanged]);
-    let twice = rig.heard(vec![access(), access()]);
-    let told = tell(&rig.before, Some(&rig.before), &twice);
-    assert_eq!(told, [WorkspaceEvent::AccessChanged], "it came and went");
+    assert_eq!(told(&rig.before), [], "nothing is different");
+    assert_eq!(told(&rig.after), event);
+
+    // Two changes that leave everything as it was. In between, a client may have looked.
+    let me = rig.world.a.member.id;
+    let of = |list| Readers::Of(vec![rig.id(List::Never), rig.id(list)]);
+    for (readers, is_told) in [
+        (Readers::People(vec![UserId::generate(), me]), true),
+        (Readers::People(vec![UserId::generate()]), false),
+        (Readers::People(vec![]), false),
+        (Readers::Everyone, true),
+        (of(List::Always), true),
+        (of(List::Never), false),
+    ] {
+        for other in [Readers::People(vec![]), readers.clone()] {
+            let commits = [other, readers.clone()].map(|r| vec![WorkspaceSignal::AccessChanged(r)]);
+            let told = tell(&rig.before, Some(&rig.before), &rig.heard(commits.into()));
+            assert_eq!(told == event, is_told, "{readers:?}: {told:?}");
+        }
+    }
+    // Either side of a difference is enough, and that is told anyway.
+    for list in [List::BeforeOnly, List::AfterOnly] {
+        assert!(rig.before.is_among(&of(list)) || rig.after.is_among(&of(list)));
+    }
+    rig.test_db.close().await
+}
+
+/// Two changes among others are nobody's business.
+#[tokio::test]
+async fn a_guest_and_a_program_do_not_learn_that_others_share_something() -> Result<()> {
+    let rig = Rig::new().await?;
+    let db = Db::from_pool(rig.test_db.pool().clone());
+    let (a, pages) = (&rig.world.a, &rig.pages);
+    let guest = access(&db, &listener(&db, &a.guest, a.id).await?).await?;
+    let program = program(&rig, &db, &a.owner).await?;
+    let elsewhere = pages.empty.list;
+    let two = |readers: Readers| {
+        let commit = || vec![WorkspaceSignal::AccessChanged(readers.clone())];
+        rig.heard(vec![commit(), commit()])
+    };
+    for (who, readers) in [
+        (&guest, Readers::Everyone),
+        (&guest, Readers::People(vec![a.member.id])),
+        (&guest, Readers::Of(vec![pages.team.list])),
+        (&program, Readers::People(vec![a.member.id])),
+        (&program, Readers::Of(vec![elsewhere])),
+    ] {
+        let told = tell(who, Some(who), &two(readers.clone()));
+        assert_eq!(told, [], "{readers:?}");
+    }
     rig.test_db.close().await
 }
 
@@ -260,7 +323,7 @@ async fn access_has_to_be_loaded_again_when_it_changes_meanwhile() -> Result<()>
     let mut backlog = Backlog::default();
     for _ in 0..2 {
         assert!(backlog.is_loaded());
-        let commit = rig.commit(vec![WorkspaceSignal::AccessChanged]);
+        let commit = rig.commit(vec![touching(&rig)]);
         assert_eq!(rig.listener.hear(&mut backlog, commit), Ok(()));
         assert!(!backlog.is_loaded());
         backlog.is_loading();
@@ -321,7 +384,7 @@ async fn other_changes_have_events_of_the_same_name() -> Result<()> {
         (List::AfterOnly, true),
         (List::Never, false),
     ] {
-        let told = rig.told_after(vec![vec![WorkspaceSignal::AccessChanged, space(list)]]);
+        let told = rig.told_after(vec![vec![touching(&rig), space(list)]]);
         assert_eq!(
             told.contains(&WorkspaceEvent::SpacesChanged),
             is_told,
@@ -338,14 +401,7 @@ async fn a_program_for_one_space_hears_of_that_space_only() -> Result<()> {
     let db = Db::from_pool(rig.test_db.pool().clone());
     let (a, pages) = (&rig.world.a, &rig.pages);
     let owner = &a.owner;
-    let secret = a.space_token(&rig.test_db, owner, TokenScope::Read, pages.team.id);
-    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret.await?)?);
-    let caller = db.principal_by_token(&secret, Channel::Rest).await?;
-    let program = Listener {
-        caller: caller.context("no token")?,
-        workspace: a.id,
-    };
-    let program = access(&db, &program).await?;
+    let program = program(&rig, &db, owner).await?;
     let person = listener(&db, owner, a.id).await?;
     let person = access(&db, &person).await?;
     // The owner reads both spaces.
@@ -501,7 +557,7 @@ async fn only_what_ends_this_very_credential_ends_the_socket() -> Result<()> {
 
     // Nothing else of another workspace is kept.
     let mut backlog = Backlog::default();
-    let theirs = elsewhere(WorkspaceSignal::AccessChanged);
+    let theirs = elsewhere(touching(&rig));
     person
         .hear(&mut backlog, Arc::new(theirs))
         .ok()

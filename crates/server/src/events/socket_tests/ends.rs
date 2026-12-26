@@ -64,7 +64,7 @@ async fn what_ends_while_the_database_answers_counts() -> Result<()> {
         rig.announce_all(ended(member));
         signed_out.ends_with(4401).await?;
         rig.remove(guest).await?;
-        rig.announce(vec![WorkspaceSignal::AccessChanged]);
+        rig.announce(vec![ACCESS_CHANGED]);
         let release = "UPDATE groups SET name = 'done' WHERE id = $1::uuid";
         rig.change(release, &[rig.world.a.group.0]).await?;
         removed.ends_with(4403).await
@@ -85,7 +85,7 @@ async fn what_ends_while_a_socket_lags_counts() -> Result<()> {
     rig.remove(guest).await?;
     // Without waiting in between, so no socket gets its turn before the end.
     rig.announce_all(ended(member));
-    rig.announce(vec![WorkspaceSignal::AccessChanged]);
+    rig.announce(vec![ACCESS_CHANGED]);
     for _ in 0..1100 {
         rig.announce(vec![WorkspaceSignal::WorkspaceChanged]);
     }
@@ -122,10 +122,7 @@ async fn whatever_ends_access_ends_the_socket_at_once() -> Result<()> {
     stays.hears(WorkspaceEvent::WorkspaceChanged).await?;
 
     rig.remove(guest).await?;
-    rig.announce(vec![
-        WorkspaceSignal::MembersChanged,
-        WorkspaceSignal::AccessChanged,
-    ]);
+    rig.announce(vec![WorkspaceSignal::MembersChanged, ACCESS_CHANGED]);
     removed.ends_with(4403).await?;
     // Nothing about their own access changed.
     stays.hears(WorkspaceEvent::MembersChanged).await?;
@@ -141,7 +138,7 @@ async fn whoever_is_signed_out_does_not_wait_for_the_database() -> Result<()> {
     let member = &rig.world.a.member;
     let mut client = rig.ready(member).await?;
     let busy = rig.busy().await?;
-    rig.announce(vec![WorkspaceSignal::AccessChanged]);
+    rig.announce(vec![ACCESS_CHANGED]);
     tokio::time::sleep(Duration::from_millis(100)).await;
     rig.announce_all(ended(member));
     client.ends_with(4401).await?;
@@ -171,7 +168,7 @@ async fn a_socket_that_cannot_learn_what_changed_ends() -> Result<()> {
     let mut client = rig.ready(&rig.world.a.member).await?;
     let hide = "ALTER TABLE access_grants RENAME TO gone";
     rig.test_db.run(hide, &[]).await?;
-    rig.announce(vec![WorkspaceSignal::AccessChanged]);
+    rig.announce(vec![ACCESS_CHANGED]);
     client.ends_with(1011).await?;
     rig.close().await
 }

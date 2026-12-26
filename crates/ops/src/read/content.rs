@@ -1,0 +1,239 @@
+//! What a route takes and answers with.
+
+use std::collections::BTreeMap;
+
+use utoipa::openapi::path::{self, ParameterIn, ParameterStyle};
+use utoipa::openapi::schema::{ArrayItems, SchemaType, Type};
+use utoipa::openapi::{Content, RefOr, Required, Response, Schema};
+
+use crate::operation::{Answer, Body, Extent, Named, Parameter, PathTemplate, Place, Shape};
+use crate::problem::Broken;
+use crate::schema::{Kind, Schemas};
+
+/// What is sent, in one of the two ways there are.
+enum Sent {
+    Json(Named),
+    Bytes,
+}
+
+const BYTES: &str = "application/octet-stream";
+
+/// The status of a range of bytes, which is no answer of its own.
+const RANGE: &str = "206";
+/// "What you have is still right". It goes with any answer.
+const NOT_MODIFIED: &str = "304";
+
+/// The successful answer, with its status.
+pub(super) fn answer(
+    operation: &path::Operation,
+    schemas: &Schemas,
+) -> Result<(u16, Answer), Broken> {
+    let all = &operation.responses.responses;
+    let successes = all.iter().filter(|(status, _)| {
+        status.starts_with(['1', '2', '3']) && ![RANGE, NOT_MODIFIED].contains(&status.as_str())
+    });
+    let (status, response) = match successes.collect::<Vec<_>>().as_slice() {
+        [only] => *only,
+        [(one, _), (other, _), ..] => {
+            return Err(Broken::TwoAnswers((*one).clone(), (*other).clone()));
+        }
+        [] if all.contains_key(RANGE) => return Err(Broken::Range),
+        [] => return Err(Broken::NoAnswer),
+    };
+    let code = status.parse().ok().ok_or(Broken::NoAnswer)?;
+    let answer = match code {
+        101 => Answer::Socket,
+        200..=299 => success(status, response, schemas)?,
+        300..=399 => Answer::Redirect,
+        _ => return Err(Broken::NoAnswer),
+    };
+    match all.get(RANGE) {
+        None => Ok((code, answer)),
+        Some(range) if is_range(&answer, range) => Ok((code, Answer::Bytes(Extent::WholeOrRange))),
+        Some(_) => Err(Broken::Range),
+    }
+}
+
+fn is_range(answer: &Answer, range: &RefOr<Response>) -> bool {
+    let RefOr::T(range) = range else {
+        return false;
+    };
+    let mut kinds = range.content.keys();
+    *answer == Answer::Bytes(Extent::Whole)
+        && kinds.next().is_some_and(|it| it == BYTES)
+        && kinds.next().is_none()
+}
+
+fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Result<Answer, Broken> {
+    let RefOr::T(response) = response else {
+        return Err(Broken::Reference(status.to_owned()));
+    };
+    if status == "204" {
+        let is_empty = response.content.is_empty();
+        return is_empty.then_some(Answer::Nothing).ok_or(Broken::BodyIn204);
+    }
+    Ok(match sent(status, response.content.iter(), schemas)? {
+        Sent::Json(Named::One(schema)) => Answer::Json(Shape::One(schema)),
+        Sent::Json(Named::List(schema)) => Answer::Json(Shape::List(schema)),
+        Sent::Bytes => Answer::Bytes(Extent::Whole),
+    })
+}
+
+/// An object with a `next` is a part of a longer list: it has one list, and the route has a parameter to
+/// go on with.
+pub(super) fn in_parts(
+    answer: Answer,
+    parameters: &[Parameter],
+    schemas: &Schemas,
+) -> Result<Answer, Broken> {
+    let Answer::Json(Shape::One(whole)) = answer else {
+        return Ok(answer);
+    };
+    let fields = schemas.fields(&whole).map(|fields| fields.all);
+    let fields = fields.unwrap_or_default();
+    let Some(next) = fields.iter().find(|field| field.name == "next") else {
+        return Ok(Answer::Json(Shape::One(whole)));
+    };
+    let mut lists = (fields.iter()).filter(|field| matches!(field.kind, Kind::List(_)));
+    let (Some(list), None) = (lists.next(), lists.next()) else {
+        return Err(Broken::Next);
+    };
+    let goes_on = |parameter: &&Parameter| {
+        parameter.place == Place::Query
+            && matches!(parameter.name.as_str(), "before" | "after")
+            && matches!(&parameter.value, Named::One(schema) if schemas.kind(schema) == next.kind)
+    };
+    let parameter = parameters.iter().find(goes_on).ok_or(Broken::Next)?;
+    Ok(Answer::Json(Shape::Part {
+        whole,
+        items: list.name.clone(),
+        next: next.name.clone(),
+        parameter: parameter.name.clone(),
+    }))
+}
+
+pub(super) fn body(operation: &path::Operation, schemas: &Schemas) -> Result<Body, Broken> {
+    let place = "the body";
+    let Some(body) = &operation.request_body else {
+        return Ok(Body::None);
+    };
+    let RefOr::T(body) = body else {
+        return Err(Broken::Reference(place.to_owned()));
+    };
+    if body.required != Some(Required::True) {
+        return Err(Broken::OptionalBody);
+    }
+    match sent(place, body.content.iter(), schemas)? {
+        Sent::Json(Named::One(schema)) => Ok(Body::Json(schema)),
+        Sent::Json(Named::List(_)) => Err(Broken::Nameless(place.to_owned())),
+        Sent::Bytes => Ok(Body::Bytes),
+    }
+}
+
+fn sent<'a>(
+    place: &str,
+    contents: impl Iterator<Item = (&'a String, &'a RefOr<Content>)>,
+    schemas: &Schemas,
+) -> Result<Sent, Broken> {
+    let contents: Vec<_> = contents.collect();
+    match contents.as_slice() {
+        [(kind, RefOr::T(content))] if *kind == "application/json" => {
+            named(place, content.schema.as_ref(), schemas).map(Sent::Json)
+        }
+        [(kind, _)] if *kind == BYTES => Ok(Sent::Bytes),
+        _ => Err(Broken::Content(place.to_owned())),
+    }
+}
+
+/// Those of the path in its order, then those of the query as documented.
+pub(super) fn parameters<'a>(
+    path: &PathTemplate,
+    documented: impl Iterator<Item = &'a RefOr<path::Parameter>>,
+    schemas: &Schemas,
+    broken: &mut Vec<Broken>,
+) -> Vec<Parameter> {
+    let mut in_path = BTreeMap::new();
+    let mut in_query = Vec::new();
+    for documented in documented {
+        match parameter(documented, schemas) {
+            Ok(parameter) if parameter.place == Place::Path => {
+                let before = in_path.insert(parameter.name.clone(), parameter);
+                broken.extend(before.map(|it| Broken::Twice(it.name)));
+            }
+            Ok(parameter) => {
+                if in_query
+                    .iter()
+                    .any(|it: &Parameter| it.name == parameter.name)
+                {
+                    broken.push(Broken::Twice(parameter.name.clone()));
+                }
+                in_query.push(parameter);
+            }
+            Err(problem) => broken.push(problem),
+        }
+    }
+    let mut found = Vec::new();
+    for name in path.placeholders() {
+        match in_path.remove(name) {
+            Some(parameter) => found.push(parameter),
+            None => broken.push(Broken::Undocumented(name.to_owned())),
+        }
+    }
+    broken.extend(in_path.into_keys().map(Broken::NotInPath));
+    found.extend(in_query);
+    found
+}
+
+fn parameter(parameter: &RefOr<path::Parameter>, schemas: &Schemas) -> Result<Parameter, Broken> {
+    let RefOr::T(parameter) = parameter else {
+        return Err(Broken::Reference("a parameter".to_owned()));
+    };
+    let name = &parameter.name;
+    let place = match parameter.parameter_in {
+        ParameterIn::Path => Place::Path,
+        ParameterIn::Query => Place::Query,
+        ParameterIn::Header | ParameterIn::Cookie | ParameterIn::QueryString => {
+            return Err(Broken::ParameterPlace(name.clone()));
+        }
+    };
+    let value = named(name, parameter.schema.as_ref(), schemas)?;
+    let has_commas = place == Place::Query
+        && parameter.explode == Some(false)
+        && matches!(parameter.style, None | Some(ParameterStyle::Form));
+    if matches!(value, Named::List(_)) && !has_commas {
+        return Err(Broken::ListStyle(name.clone()));
+    }
+    Ok(Parameter {
+        name: name.clone(),
+        place,
+        required: parameter.required == Required::True,
+        description: parameter.description.clone().unwrap_or_default(),
+        value,
+    })
+}
+
+/// One of the types of the document, or a list of them.
+fn named(place: &str, schema: Option<&RefOr<Schema>>, schemas: &Schemas) -> Result<Named, Broken> {
+    let one = |schema: &RefOr<Schema>| match schema {
+        RefOr::Ref(reference) => {
+            let location = &reference.ref_location;
+            schemas.at(location).ok_or_else(|| Broken::UnknownSchema {
+                place: place.to_owned(),
+                location: location.clone(),
+            })
+        }
+        RefOr::T(_) => Err(Broken::Nameless(place.to_owned())),
+    };
+    match schema {
+        Some(RefOr::T(Schema::Array(array)))
+            if array.schema_type == SchemaType::Type(Type::Array) =>
+        {
+            match &array.items {
+                ArrayItems::RefOrSchema(items) => one(items).map(Named::List),
+                ArrayItems::False => Err(Broken::Nameless(place.to_owned())),
+            }
+        }
+        Some(schema) => one(schema).map(Named::One),
+        None => Err(Broken::Nameless(place.to_owned())),
+    }
+}

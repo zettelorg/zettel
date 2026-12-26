@@ -47,7 +47,7 @@ const TIME_LIMIT: Duration = Duration::from_secs(27);
         (status = 303, description = "Back to a page of the app"),
     )
 )]
-pub(crate) async fn callback(
+pub(crate) async fn finish_sso_sign_in(
     State(state): State<AppState>,
     path: Result<PathParams<ProviderPath>, AppError>,
     RawQuery(query): RawQuery,
