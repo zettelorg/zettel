@@ -1,7 +1,18 @@
 import { Search } from "lucide-react";
 import { useState } from "react";
 
-import { Checkbox, FormError, Icon, Select, Switch, TextArea, TextField } from "../ui";
+import {
+  Callout,
+  Checkbox,
+  CopyField,
+  FormError,
+  Icon,
+  PasswordField,
+  Select,
+  Switch,
+  TextArea,
+  TextField,
+} from "../ui";
 import { galleryParam, Specimen, Stack } from "./parts";
 
 type Access = "full" | "edit" | "comment" | "view" | "none";
@@ -28,18 +39,32 @@ export function Forms() {
           description="Lower-case letters, digits and hyphens."
         />
         <TextField
-          label="Password"
-          type="password"
-          defaultValue="hunter2"
-          error="Use at least 12 characters."
-        />
-        <TextField
           label="Search people"
           hideLabel
           placeholder="Add people, groups or emails"
           iconStart={<Icon icon={Search} />}
         />
         <TextField label="Owner" defaultValue="Mara K." disabled />
+      </Specimen>
+      <Specimen title="PasswordField" className="grid items-start gap-5 shell:grid-cols-2">
+        <PasswordField label="Password" autoComplete="current-password" defaultValue="hunter2" />
+        <PasswordField
+          label="New password"
+          autoComplete="new-password"
+          defaultValue="hunter2"
+          error="Use at least 10 characters."
+        />
+      </Specimen>
+      <Specimen
+        title="CopyField"
+        note="Without HTTPS the browser refuses to copy. The text is then selected instead."
+        className="grid max-w-md"
+      >
+        <CopyField
+          label="Invite link"
+          value="https://notes.example/invite#0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+          description="Whoever opens it first joins the workspace."
+        />
       </Specimen>
       <Specimen title="TextArea" className="grid items-start gap-5 shell:grid-cols-2">
         <TextArea label="Description" placeholder="What is this space for?" />
@@ -90,6 +115,20 @@ export function Forms() {
           error="Choose a level before inviting."
           className="w-52"
         />
+      </Specimen>
+      <Specimen
+        title="Callout"
+        note="Something to know before going on. It is not announced."
+        className="grid max-w-md"
+      >
+        <Callout>Invites stop working when the person who made them leaves.</Callout>
+        <Callout tone="ok" title="Two-step sign-in is on" />
+        <Callout tone="warn" title="Copy this link now">
+          It is not shown again.
+        </Callout>
+        <Callout tone="danger" title="This cannot be undone">
+          Every page in the workspace is deleted with it.
+        </Callout>
       </Specimen>
       <Specimen title="FormError" note="For a whole form. It is announced when it appears.">
         <FormError>That email and password do not match an account.</FormError>

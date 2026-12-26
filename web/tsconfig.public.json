@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.public.tsbuildinfo",
+    "lib": ["ES2023", "DOM"],
+    "types": [],
+    "allowJs": true,
+    "checkJs": true
+  },
+  "include": ["public"]
+}

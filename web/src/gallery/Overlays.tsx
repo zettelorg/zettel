@@ -13,6 +13,7 @@ import { useState } from "react";
 import {
   AlertDialog,
   Button,
+  ConfirmDialog,
   ContextMenu,
   Dialog,
   DialogClose,
@@ -124,7 +125,12 @@ export function Overlays() {
           }}
           trigger={<Button variant="danger">Delete pages</Button>}
         />
-        <AlertDialog
+      </Specimen>
+      <Specimen
+        title="ConfirmDialog"
+        note="For an action that takes a moment: busy while it runs, open again if it fails."
+      >
+        <ConfirmDialog
           title="Leave Fernhill?"
           description="You lose access to its pages until someone invites you again."
           confirmLabel="Leave workspace"

@@ -78,6 +78,8 @@ export function installDom(): void {
   define(window, "matchMedia", mediaQueryList);
   define(globalThis, "ResizeObserver", ResizeObserverStub);
   define(Element.prototype, "scrollTo", scrollTo);
+  // The router scrolls to the top after a navigation.
+  define(window, "scrollTo", () => undefined);
   define(Element.prototype, "setPointerCapture", () => undefined);
   define(Element.prototype, "releasePointerCapture", () => undefined);
   define(Element.prototype, "hasPointerCapture", () => false);

@@ -15,8 +15,11 @@ export {
 } from "./Avatar";
 export { Badge, type BadgeProps, type BadgeTone } from "./Badge";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
+export { Callout, type CalloutProps, type CalloutTone } from "./Callout";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
+export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 export { ContextMenu, type ContextMenuProps } from "./ContextMenu";
+export { CopyField, type CopyFieldProps } from "./CopyField";
 export { cx, type ClassValue } from "./cx";
 export {
   Dialog,
@@ -48,6 +51,7 @@ export {
   type MenuProps,
   type MenuSubProps,
 } from "./Menu";
+export { PasswordField, type PasswordFieldProps } from "./PasswordField";
 export { Popover, PopoverClose, type PopoverCloseProps, type PopoverProps } from "./Popover";
 export type { PopupAlign, PopupSide } from "./recipes";
 export { Select, type SelectOption, type SelectProps, type SelectVariant } from "./Select";
