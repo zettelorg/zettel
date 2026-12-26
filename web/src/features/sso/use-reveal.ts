@@ -34,3 +34,10 @@ export function useReveal(wanted: boolean) {
     toggle: () => setState((now) => ({ ...now, shown: !now.shown, mounted: true })),
   };
 }
+
+/** Whether `now` is true, or has been at any time since the page was drawn. */
+export function useEver(now: boolean): boolean {
+  const [ever, setEver] = useState(now);
+  if (now && !ever) setEver(true);
+  return ever || now;
+}

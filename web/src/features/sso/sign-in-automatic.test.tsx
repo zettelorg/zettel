@@ -45,6 +45,19 @@ describe("going to the provider without a click", () => {
     expect(passwordForm()).not.toBeInTheDocument();
   });
 
+  it("happens as well when the page has the server's answer before its screens are drawn", async () => {
+    // The first code of a page asks what the server offers, next to who is signed in.
+    const api = mockApi({ [START]: () => ({ url: authorize }) });
+    renderAt("/login", options(), (client) => {
+      client.setQueryData(keys.signInMethods, methods({ redirect_to: "oidc" }));
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Taking you to authentik…");
+    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
+    expect(api.calls(START)).toHaveLength(1);
+    expect(passwordForm()).not.toBeInTheDocument();
+  });
+
   it("starts at once at /login?with=oidc, wherever the server stands on going by itself", async () => {
     const api = mockApi({ [METHODS]: () => methods(), [START]: () => ({ url: authorize }) });
     renderAt("/login?with=oidc", options());

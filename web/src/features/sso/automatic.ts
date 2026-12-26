@@ -10,8 +10,11 @@ export interface Arrival {
   address: SignInAddress;
   /** Somebody signed out in this browser, in any tab, and nobody has signed in since. */
   signedOut: boolean;
-  /** The password form is on the screen already, so somebody may be typing into it. */
-  formShown: boolean;
+  /**
+   * The password form came up before the server said what it offers, because it was slow or
+   * failed at first. Somebody may be typing into it.
+   */
+  formCameFirst: boolean;
   methods: SignInMethods;
 }
 
@@ -23,13 +26,13 @@ export interface Arrival {
  * Never in the dialog: the page below it may hold text that is not saved. Never after a failure:
  * it would come straight back. Never after signing out, in any tab: the provider still knows the
  * person and would sign them in again, which undoes what they just did. Never with `password`,
- * the address that exists to get around all of this. And never once the password form is shown,
- * as it is when the server was slow to say what it offers: the page would leave under a typist.
+ * the address that exists to get around all of this. And never when the password form came up
+ * first, because the server was slow to say what it offers: the page would leave under a typist.
  */
 export function automaticProvider(arrival: Arrival): SsoProvider | null {
-  const { place, address, signedOut, formShown, methods } = arrival;
+  const { place, address, signedOut, formCameFirst, methods } = arrival;
   const waits = place === "dialog" || signedOut || address.signedOut || address.password;
-  if (waits || formShown || address.failure !== null) return null;
+  if (waits || formCameFirst || address.failure !== null) return null;
   const key = address.with ?? methods.redirect_to;
   return methods.providers.find((provider) => provider.key === key) ?? null;
 }

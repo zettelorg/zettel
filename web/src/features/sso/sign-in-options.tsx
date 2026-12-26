@@ -11,7 +11,7 @@ import { FailureNotice } from "./failures";
 import { Or, ProviderButtons, textLink } from "./parts";
 import { returnPath } from "./return-path";
 import { LastUserWarning } from "./signed-out-notice";
-import { useReveal, useSlow } from "./use-reveal";
+import { useEver, useReveal, useSlow } from "./use-reveal";
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
 
 /** `fresh`: the provider has to ask who it is now, also of somebody it still knows. */
@@ -229,7 +229,10 @@ export function SignInOptions({ place, proof, returnTo, passwordForm }: SignInOp
   const form = useReveal(wantsForm(address, standing, slow));
   const purpose = { purpose: purposes[proof], return_to: returnPath(returnTo) };
 
-  const arrival = { place, address, signedOut: signedOutHere(), formShown: form.shown };
+  // Not `form.shown`: with a provider next to it, the form shows in the same moment the server
+  // answers, and that is no reason to stay.
+  const formCameFirst = useEver(slow || standing.failed);
+  const arrival = { place, address, signedOut: signedOutHere(), formCameFirst };
   const { known } = standing;
   const automatic = useAutomaticStart(known && { ...arrival, methods: known }, (provider) => {
     // Nobody pressed anything, so this page does not stay in the history: Back would land on a
