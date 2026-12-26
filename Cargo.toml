@@ -193,9 +193,16 @@ ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 # --- embedded SPA ---
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 
-# --- tooling (xtask) ---
+# --- the command line (crates/cli, xtask) ---
 clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = "4.6.12"
 toml = "1.2.3"
+# Changes a file that a person wrote and keeps their comments.
+toml_edit = { version = "0.25.22", features = ["serde"] }
+# Typing a password without showing it.
+rustix = { version = "1.1.6", features = ["termios"] }
+# How wide a title is in a terminal: an emoji takes two columns.
+unicode-width = "0.2.3"
 
 [profile.release]
 lto = "thin"
