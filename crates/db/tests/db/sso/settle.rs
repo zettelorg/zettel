@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use anyhow::Result;
 use zettel_api::{InstanceRole, PasswordSignIn};
+use zettel_db::sso::Provider;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER};
 
@@ -177,7 +178,11 @@ async fn check(case: &Case) -> Result<()> {
         .collect();
     // The second run finds nothing to do, and says the same.
     for _ in 0..2 {
-        let stranded = db.settle_sso(case.issuer, case.group, case.policy).await?;
+        let provider = case.issuer.map(|issuer| Provider {
+            issuer,
+            admin_group: case.group,
+        });
+        let stranded = db.settle_sso(provider, case.policy).await?;
         let stranded: Vec<&str> = stranded.iter().map(|it| it.display_name.as_str()).collect();
         assert_eq!(stranded, case.stranded, "{what}");
         let (signed_in, admins) = people.signed_in().await?;

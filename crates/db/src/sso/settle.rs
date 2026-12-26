@@ -8,6 +8,15 @@ use crate::codec::decode;
 use crate::write::retry;
 use crate::{Actor, Db, DbError, InstanceAudit};
 
+/// The provider as the server is set up with it.
+#[derive(Debug, Clone, Copy)]
+pub struct Provider<'a> {
+    /// Its name for itself.
+    pub issuer: &'a str,
+    /// Its group whose members are admins of the server.
+    pub admin_group: Option<&'a str>,
+}
+
 #[derive(sqlx::FromRow)]
 struct UnlinkedRow {
     id: Uuid,
@@ -28,8 +37,8 @@ impl TryFrom<UnlinkedRow> for UnlinkedAccount {
 }
 
 impl Db {
-    /// Call it at every start, before the server answers anybody. `issuer` is the provider and
-    /// `admin_group` its group whose members are admins, as they are set up now, or `None`.
+    /// Call it at every start, before the server answers anybody, with the provider as it is set up
+    /// now, if there is one.
     ///
     /// - What another provider or another group gave no longer makes anybody an admin.
     /// - Sessions that began at another provider end: it can no longer end them itself.
@@ -46,22 +55,21 @@ impl Db {
     /// Fails if a query fails, and has changed nothing then.
     pub async fn settle_sso(
         &self,
-        issuer: Option<&str>,
-        admin_group: Option<&str>,
+        provider: Option<Provider<'_>>,
         policy: PasswordSignIn,
     ) -> Result<Vec<UnlinkedAccount>, DbError> {
         // The server before this one may still be running, and lock the same rows.
-        retry(|| self.settle_sso_once(issuer, admin_group, policy)).await
+        retry(|| self.settle_sso_once(provider, policy)).await
     }
 
     async fn settle_sso_once(
         &self,
-        issuer: Option<&str>,
-        admin_group: Option<&str>,
+        provider: Option<Provider<'_>>,
         policy: PasswordSignIn,
     ) -> Result<Vec<UnlinkedAccount>, DbError> {
+        let issuer = provider.map(|provider| provider.issuer);
         let mut tx = self.write().await?;
-        revoke_old_grants(tx.conn(), issuer, admin_group).await?;
+        revoke_old_grants(tx.conn(), provider).await?;
         sqlx::query(
             "DELETE FROM sessions s USING sso_sessions o
               WHERE o.session_id = s.id AND o.issuer IS DISTINCT FROM $1",
@@ -84,8 +92,7 @@ impl Db {
 /// One line in the log for each. The setting was changed on the machine, so that is who did it.
 async fn revoke_old_grants(
     conn: &mut PgConnection,
-    issuer: Option<&str>,
-    admin_group: Option<&str>,
+    provider: Option<Provider<'_>>,
 ) -> Result<(), DbError> {
     let revoked: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE identities SET admin_group = NULL
@@ -93,8 +100,8 @@ async fn revoke_old_grants(
             AND (issuer IS DISTINCT FROM $1 OR admin_group IS DISTINCT FROM $2)
          RETURNING user_id",
     )
-    .bind(issuer)
-    .bind(admin_group)
+    .bind(provider.map(|provider| provider.issuer))
+    .bind(provider.and_then(|provider| provider.admin_group))
     .fetch_all(&mut *conn)
     .await?;
     for user in revoked {
