@@ -202,7 +202,8 @@ async fn half_a_request_does_not_keep_the_server_from_stopping() -> Result<()> {
     let mut http2 = TcpStream::connect(address).await?;
     let preface = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0";
     http2.write_all(preface).await?;
-    let closed = http2.read_to_end(&mut Vec::new());
+    let mut answer = Vec::new();
+    let closed = http2.read_to_end(&mut answer);
     // Closed or reset: both end it.
     let _ = tokio::time::timeout(Duration::from_secs(5), closed)
         .await
