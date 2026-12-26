@@ -197,3 +197,7 @@ impl<'a> Writing<'a> {
 
 /// Hears what became of a plan.
 type Tell = Box<dyn FnOnce(Planned) + Send>;
+
+#[cfg(test)]
+#[path = "writing_tests.rs"]
+mod tests;
