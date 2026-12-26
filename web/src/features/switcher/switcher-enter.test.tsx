@@ -36,20 +36,21 @@ describe("a page that is not there yet", () => {
     // The page that was found is the one Enter opens: the entry is an offer, not the answer.
     expect(highlighted()).toContain("Packing list");
 
-    await user.keyboard("ing for the sea");
-    expect(await screen.findByText("Nothing found for “packing for the sea”.")).toBeVisible();
-    await screen.findByRole("option", { name: "New page “packing for the sea” in Private" });
+    // No title has any of these words: one that had would be offered as a similar title.
+    await user.keyboard("ets for the sea");
+    expect(await screen.findByText("Nothing found for “packets for the sea”.")).toBeVisible();
+    await screen.findByRole("option", { name: "New page “packets for the sea” in Private" });
     // No row is selected, and Enter makes nothing, however often it is pressed.
     expect(highlighted()).toBe("");
     await user.keyboard("{Enter}{Enter}");
     expect(api.calls(`POST ${P}`)).toHaveLength(0);
 
     await user.keyboard("{ArrowDown}");
-    expect(highlighted()).toBe("New page “packing for the sea” in Private");
+    expect(highlighted()).toBe("New page “packets for the sea” in Private");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
     expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
-      title: "packing for the sea",
+      title: "packets for the sea",
       parent: { in: "space", space_id: mine.id },
     });
   });

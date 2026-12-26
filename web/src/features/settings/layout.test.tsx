@@ -22,6 +22,7 @@ const everyPage = [
   "Invites",
   "API tokens",
   "Audit log",
+  "Search index",
   "Spaces",
   "Pages without an owner",
 ];
@@ -115,6 +116,7 @@ describe("the pages of a workspace's settings", () => {
   it.each([
     ["member", "/w/family/settings/invites", "Invites", /Only admins and owners of Family/],
     ["member", "/w/family/settings/audit", "Audit log", /Only admins and owners of Family/],
+    ["member", "/w/family/settings/search", "Search index", /Only admins and owners of Family/],
     ["guest", "/w/family/settings/members", "Members", /Guests of Family cannot see/],
     ["guest", "/w/family/settings/groups", "Groups", /Guests of Family cannot see/],
   ] as const)(

@@ -8,6 +8,7 @@ import {
   box,
   group,
   hit,
+  holdAnswer,
   inText,
   line,
   marked,
@@ -168,6 +169,34 @@ test.describe("with answers that the test gives", () => {
     await expect(box(page)).toBeFocused();
   });
 
+  test("a title that only resembles what was typed is shown while the server is silent, and stays put when it answers", async ({
+    page,
+  }) => {
+    await signIn(page, ana);
+    await expect(tree(page)).toBeVisible();
+    const all = await nodes(page);
+    const release = await holdAnswer(page, () => [hit(all.get("Minutes of May"))]);
+    await openSwitcher(page);
+    await page.keyboard.type("aple pie");
+    // No title has "aple". After a moment without an answer the one that comes close is listed,
+    // under a heading that says what it is, and Enter would not open it yet.
+    const similar = group(page, "Similar titles").getByRole("option");
+    await expect(similar).toHaveText([/^Apple pie/]);
+    await expect(selected(page)).toHaveCount(0);
+    await expect(line(page, "Nothing found")).toHaveCount(0);
+    const before = await similar.first().boundingBox();
+    await expectAccessible(page);
+
+    // The server has a page with all that was typed: it comes below, and is the one Enter opens.
+    release();
+    await expect(inText(page)).toHaveText([/^Minutes of May/]);
+    await expect(similar).toHaveText([/^Apple pie/]);
+    expect(await similar.first().boundingBox()).toEqual(before);
+    await expect(selected(page)).toHaveText(/^Minutes of May/);
+    await page.keyboard.press("Enter");
+    await expect(heading(page, "Minutes of May")).toBeFocused();
+  });
+
   test("when the server cannot answer the list says so, and titles still open", async ({
     page,
   }) => {
@@ -269,6 +298,33 @@ test.describe("against the server's own search", () => {
       await page.keyboard.type(typed);
       await expect(row).toContainText(shown);
     }
+  });
+
+  test("a misspelt title finds its page as a similar one, unless a page has the word as it was typed", async ({
+    page,
+  }) => {
+    await signIn(page, ana);
+    await expect(tree(page)).toBeVisible();
+    await openSwitcher(page);
+    // Nothing in the workspace has "aple": the server has no page with all of it, and says so.
+    await page.keyboard.type("aple pie");
+    const similar = group(page, "Similar titles").getByRole("option");
+    await expect(similar.first()).toHaveText(/^Apple pie/);
+    await expect(selected(page)).toHaveText(/^Apple pie/);
+    await expect(line(page, "Nothing found")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(heading(page, "Apple pie")).toBeFocused();
+
+    // A page with that very word in its text is what was meant, and not the title that resembles it.
+    const space_id = await teamSpace(page, "General");
+    const id = await makePage(page, "Spelling", { in: "space", space_id });
+    await write(page, id, "Words I get wrong: aple, recieve.");
+    // By a word that nothing else comes close to: "aple" alone finds the pie by guessing.
+    await searchable(page, "recieve");
+    await openSwitcher(page);
+    await page.keyboard.type("aple");
+    await expect(inText(page).first()).toHaveText(/^Spelling/);
+    await expect(selected(page)).toHaveText(/^Spelling/);
   });
 
   test("a tag and a person narrow the list, and each alone lists its pages", async ({ page }) => {

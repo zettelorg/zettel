@@ -52,6 +52,11 @@ describe("the lines under the list", () => {
       ],
     ],
     [
+      "what was typed matches too much to look through",
+      { note: "nothing", textNote: { note: "too_broad" } },
+      ["This search matches too much to look through. Add a word or a filter."],
+    ],
+    [
       "titles were found, and the server refused",
       { textNote: { note: "refused" } },
       ["The server cannot search right now."],
@@ -66,7 +71,7 @@ describe("the lines under the list", () => {
   });
 
   it("never say that nothing was found after a failure, whatever else is true", () => {
-    for (const note of ["refused", "unreachable"] as const) {
+    for (const note of ["refused", "unreachable", "too_broad"] as const) {
       for (const chips of [0, 3]) {
         const lines = linesOf({ ...quiet, note: "nothing", chips, textNote: { note } });
         expect(lines.join(" ")).not.toMatch(/nothing found/i);

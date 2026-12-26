@@ -14,6 +14,7 @@ const code = {
   invites: () => import("./invites/invites"),
   tokens: () => import("./tokens/tokens"),
   audit: () => import("./audit/audit"),
+  search: () => import("./search/search"),
 } satisfies Record<PageName, () => Promise<unknown>>;
 
 /** Starts loading a page's code, for a link to it that is about to be followed. */
@@ -28,3 +29,6 @@ export const GroupsPage = lazy(async () => ({ default: (await code.groups()).Gro
 export const InvitesPage = lazy(async () => ({ default: (await code.invites()).InvitesPage }));
 export const TokensPage = lazy(async () => ({ default: (await code.tokens()).TokensPage }));
 export const AuditPageView = lazy(async () => ({ default: (await code.audit()).AuditPageView }));
+export const SearchIndexPage = lazy(async () => ({
+  default: (await code.search()).SearchIndexPage,
+}));

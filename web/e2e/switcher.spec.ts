@@ -87,11 +87,15 @@ test("Ana finds a page by a misspelt title, with the matcher that runs in the br
   await expect(tree(page)).toBeVisible();
 
   await openSwitcher(page);
-  // Two letters swapped, an accent left out and a sharp s spelt out: the server's matcher, compiled.
+  // Two letters swapped, accents left out and a sharp s spelt out: the server's matcher, compiled.
   await page.keyboard.type("bugdet pl");
+  // A word that was taken for another makes the title a guess: it is listed as a similar title,
+  // once the server has said that no page has all that was typed.
+  const similar = group(page, "Similar titles").getByRole("option");
+  await expect(similar.first()).toHaveText(/^Budget plan/);
+  await expect(similar.first().locator("mark")).toHaveText(["Budget", "plan"]);
+  // Letters without their accents and a sharp s spelt out are the same words, and no guess.
   const found = group(page, "Pages").getByRole("option");
-  await expect(found.first()).toHaveText(/^Budget plan/);
-  await expect(found.first().locator("mark")).toHaveText(["Budget", "plan"]);
   await page.keyboard.press("Control+a");
   await page.keyboard.type("creme brulee");
   await expect(found.first()).toHaveText(/^Crème brûlée/);
