@@ -67,6 +67,11 @@ test-group = "e2e"
 filter = "rdeps(zettel-test-support) - package(zettel-test-support) - package(zettel-cli)"
 test-group = "postgres"
 
+# These read 16,000 pages into a database and then into an index, which takes most of a minute beside others.
+[[profile.default.overrides]]
+filter = "package(zettel-server) and binary(search)"
+slow-timeout = { period = "60s", terminate-after = 4 }
+
 # For `mise run test:rust:e2e` and `mise run test:leaks`, where ZETTEL_E2E_ROUNDS and ZETTEL_LEAK_WORLDS may make a
 # test take as long as somebody wants.
 [profile.journeys]

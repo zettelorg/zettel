@@ -1,18 +1,20 @@
 //! The invented workspace of `zettel-search-eval` in a database.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
-use zettel_api::{AccessLevel, Block, BlockContent, Grantee, HeadingLevel, Inline};
+use zettel_api::{AccessLevel, Block, BlockContent, Grantee, HeadingLevel, IndexState, Inline};
 use zettel_db::Db;
 use zettel_doc::blocks::SearchText;
 use zettel_search_eval::corpus::{Corpus, LISTS, Page, ana_can_read};
 use zettel_search_eval::texts::page_id;
 use zettel_search_eval::titles::all;
-use zettel_server::{AppState, Config};
+use zettel_server::{AppState, Config, Cpu, Search};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Bodies, TestSpace, Tree, World, paragraph};
+use zettel_test_support::fixtures::{Bodies, Fixture, TestSpace, Tree, World, paragraph};
 
 use super::Asker;
 
@@ -22,6 +24,7 @@ const PART: usize = 2_000;
 /// A server on the workspace, for Ana.
 pub(super) struct Library {
     pub(super) db: TestDb,
+    pub(super) workspace: Fixture,
     pub(super) state: AppState,
     pub(super) ana: Asker,
 }
@@ -63,8 +66,20 @@ fn row(page: &Page, parent: Option<u32>, spaces: &[TestSpace], ana: &str) -> Res
     }))
 }
 
+fn serve(db: &TestDb, workspace: &Fixture, cache: Option<&Path>) -> (AppState, Asker) {
+    let db = Db::from_pool(db.pool().clone());
+    let search = match cache {
+        Some(cache) => Search::new(db.clone(), Cpu::default(), cache.to_owned()),
+        None => Search::in_memory(db.clone(), Cpu::default()),
+    };
+    let state = AppState::new(db, Config::for_tests()).with_search(search);
+    let router = zettel_server::router(state.clone());
+    (state, Asker::new(router, workspace.id, &workspace.member))
+}
+
 impl Library {
-    pub(super) async fn new(corpus: &Corpus) -> Result<Self> {
+    /// With the index in a folder, if there is one.
+    pub(super) async fn new(corpus: &Corpus, cache: Option<&Path>) -> Result<Self> {
         let db = TestDb::new().await?;
         let world = World::create(&db).await?;
         let (a, ana) = (&world.a, &world.a.member);
@@ -105,11 +120,27 @@ impl Library {
         // As on a server that has run for a while.
         db.run("ANALYZE", &[]).await?;
 
-        let handle = Db::from_pool(db.pool().clone());
-        let state = AppState::new(handle, Config::for_tests());
-        let router = zettel_server::router(state.clone());
-        let ana = Asker::new(router, a.id, ana);
-        Ok(Self { db, state, ana })
+        let (state, ana) = serve(&db, &world.a, cache);
+        Ok(Self {
+            db,
+            workspace: world.a,
+            state,
+            ana,
+        })
+    }
+
+    /// The first answer comes before all pages are read, and says so.
+    pub(super) async fn until_ready(&self) -> Result<()> {
+        while self.ana.search("plan").await?.0.index != IndexState::Ready {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(())
+    }
+
+    /// Another server takes its place.
+    pub(super) async fn restart(&mut self, cache: Option<&Path>) {
+        self.state.search().stop().await;
+        (self.state, self.ana) = serve(&self.db, &self.workspace, cache);
     }
 
     pub(super) async fn close(self) -> Result<()> {

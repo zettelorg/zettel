@@ -81,7 +81,8 @@ async fn what_somebody_types_is_found_by_others_until_it_is_taken_away() -> Resu
     assert_eq!(hit.url, url);
 
     let shell = sign_in(&stage.server, &a.owner.email, "a").await?;
-    let at_shell: SearchResponse = answer_of(&shell, "pages search --text quince").await?;
+    let at_shell: SearchResponse =
+        answer_of(&shell, "pages search --text quince --no-after").await?;
     assert_eq!(at_shell.hits.first().map(|hit| hit.page.id), Some(page));
     let secret = a.api_token(&stage.db, &a.admin, TokenScope::Read).await?;
     let assistant = Assistant::connect(&stage.server.url(), &secret, Speaks::Newest).await?;

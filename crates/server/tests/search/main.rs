@@ -5,6 +5,7 @@
 
 mod corpus;
 mod quality;
+mod speed;
 
 use std::time::{Duration, Instant};
 
@@ -63,4 +64,18 @@ impl Asker {
         let answer = serde_json::from_slice(&body).context("not an answer")?;
         Ok((answer, took))
     }
+}
+
+fn spread(mut times: Vec<Duration>) -> String {
+    times.sort_unstable();
+    let time = |percent: usize| {
+        let at = times.len().saturating_sub(1) * percent / 100;
+        times.get(at).copied().unwrap_or_default()
+    };
+    format!(
+        "median {:.1?}, p95 {:.1?}, worst {:.1?}",
+        time(50),
+        time(95),
+        time(100)
+    )
 }
