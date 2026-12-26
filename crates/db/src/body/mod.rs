@@ -15,7 +15,8 @@
 //! out, so there is no order among those.
 //!
 //! It is written on connections of its own, so that requests cannot keep it waiting, and read on theirs: a
-//! hundred people who open pages must not keep others' text from being saved either.
+//! hundred people who open pages must not keep others' text from being saved either. That includes the empty
+//! row that a page gets when it is first opened.
 //!
 //! **Nobody here asks whether somebody may do this, or has agreed to it.** [`seed_body`] writes in a
 //! transaction of the workspace, which asks when it is committed. The others do not: whoever calls them has
