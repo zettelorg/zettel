@@ -204,10 +204,19 @@ impl Peer {
 
 /// Every character that somebody typed and nobody deleted, in order of its value.
 pub(crate) fn surviving(peers: &[Peer]) -> Vec<char> {
+    not_deleted(peers, |block_is_gone| !block_is_gone)
+}
+
+/// Every character that died with its block and that nobody who deleted the block had seen.
+pub(crate) fn unseen(peers: &[Peer]) -> Vec<char> {
+    not_deleted(peers, |block_is_gone| block_is_gone)
+}
+
+fn not_deleted(peers: &[Peer], wanted: impl Fn(bool) -> bool) -> Vec<char> {
     let deleted = |letter| peers.iter().any(|peer| peer.deleted.contains(letter));
     let gone = |block| peers.iter().any(|peer| peer.deleted_blocks.contains(block));
     let typed = peers.iter().flat_map(|peer| &peer.typed);
-    let found = typed.filter(|(letter, block)| !deleted(letter) && !gone(block));
+    let found = typed.filter(|(letter, block)| !deleted(letter) && wanted(gone(block)));
     let mut letters: Vec<_> = found.map(|(letter, _)| *letter).collect();
     letters.sort_unstable();
     letters

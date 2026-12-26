@@ -63,6 +63,7 @@ mod member;
 mod newtypes;
 mod secret;
 mod sharing;
+mod sso;
 mod text;
 mod time;
 mod token;
@@ -79,7 +80,7 @@ pub use account::{
     ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, ResetPassword, SessionDevice,
     SessionInfo, SessionState, UpdateProfile,
 };
-pub use admin::{AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
+pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audit::{AuditAction, AuditEntry, AuditPage};
 pub use blocks::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
@@ -102,9 +103,16 @@ pub use member::{Group, GroupInput, Member, Person, UpdateMember};
 pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SetupToken};
 pub use sharing::AccessLevel;
+pub use sso::{
+    AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupRule, LinkState,
+    NewAccounts, PasswordSignIn, PasswordState, PendingConnection, ProviderCheck, ProviderLink,
+    SignInMethods, SsoFailure, SsoOverview, SsoProvider, SsoRedirect, SsoSettings, StartSso,
+    UnlinkedAccount,
+};
 pub use text::{
     DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, PageTitle, PasswordInput,
-    Position, SpaceName, TakeoverReason, TextError, TokenName, WorkspaceName, WorkspaceSlug,
+    Position, ProviderKey, ProviderName, ReturnPath, SpaceName, TakeoverReason, TextError,
+    TokenName, WorkspaceName, WorkspaceSlug,
 };
 pub use time::Timestamp;
 pub use token::{ApiToken, CreatedApiToken, NewApiToken, TokenLifetime, TokenScope};
@@ -167,5 +175,6 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     token::export(&config)?;
     audit::export(&config)?;
     sharing::export(&config)?;
+    sso::export(&config)?;
     event::export(&config)
 }

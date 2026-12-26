@@ -104,7 +104,10 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         ApiErrorCode::Unauthenticated | ApiErrorCode::InvalidCredentials => {
             StatusCode::UNAUTHORIZED
         }
-        ApiErrorCode::Forbidden | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
+        ApiErrorCode::Forbidden
+        | ApiErrorCode::Reauthenticate
+        | ApiErrorCode::PasswordSignInOff
+        | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
         ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
         ApiErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
         ApiErrorCode::Conflict

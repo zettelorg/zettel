@@ -5,11 +5,11 @@ use std::collections::VecDeque;
 use proptest::prelude::*;
 use zettel_doc::engine::{
     Applied, ClientId, Config, DocEngine, Edit, Element, Node, NodePath, OctoEngine, Stored,
-    TextRun, Tree,
+    TextRun, Tree, UnseenRanges, unseen_text,
 };
 
-use crate::documents::{client, empty, loaded};
-use crate::peers::{Letters, Peer, Random, surviving};
+use crate::documents::{client, config, empty, loaded};
+use crate::peers::{Letters, Peer, Random, surviving, unseen};
 
 /// A server with a log, and editors that it relays to, each update once it is in the log. What an
 /// editor sends arrives in order, though late and sometimes twice.
@@ -23,6 +23,8 @@ struct Room {
     incoming: Vec<VecDeque<Vec<u8>>>,
     /// On the way to each editor.
     outgoing: Vec<Vec<Vec<u8>>>,
+    /// The text that the server says died without anybody having decided so.
+    unseen: String,
 }
 
 impl Room {
@@ -35,6 +37,7 @@ impl Room {
             peers: (1..=peers).map(Peer::new).collect(),
             incoming: (0..peers).map(|_| VecDeque::new()).collect(),
             outgoing: (0..peers).map(|_| Vec::new()).collect(),
+            unseen: String::new(),
         }
     }
 
@@ -57,13 +60,26 @@ impl Room {
         let from = client(peer as u64 + 1);
         match self.server.apply_update(&update, from).unwrap() {
             Applied::Unchanged => {}
-            Applied::Changed { cleanup, .. } => {
+            Applied::Changed { cleanup, unseen } => {
+                if !unseen.is_empty() {
+                    let texts = self.unseen_text(&update, &unseen);
+                    self.unseen.push_str(&texts);
+                }
                 self.relay(update);
                 if let Some(cleanup) = cleanup {
                     self.relay(cleanup);
                 }
             }
         }
+    }
+
+    fn unseen_text(&self, update: &[u8], ranges: &UnseenRanges) -> String {
+        let before = Stored {
+            snapshot: self.snapshot.as_deref(),
+            log: self.log.iter().map(Vec::as_slice).collect(),
+        };
+        let found = unseen_text(&before, update, ranges, config()).unwrap();
+        found.into_iter().map(|unseen| unseen.text).collect()
     }
 
     fn peer_receives(&mut self, peer: usize) {
@@ -204,6 +220,13 @@ proptest! {
 
         let tree = room.server.tree().unwrap();
         prop_assert_eq!(letters(&tree), surviving(&room.peers));
+        // Every letter that died without anybody having seen it is reported, once. So is one that
+        // somebody deletes later, before hearing that it is gone, but none that is still there.
+        let mut lost: Vec<_> = room.unseen.chars().collect();
+        lost.sort_unstable();
+        prop_assert!(lost.windows(2).all(|pair| pair[0] != pair[1]), "{:?}", lost);
+        prop_assert!(unseen(&room.peers).iter().all(|letter| lost.contains(letter)));
+        prop_assert!(lost.iter().all(|letter| !tree.plain_text().contains(*letter)));
         for peer in &room.peers {
             let copy = loaded(Some(&peer.everything()), &[]);
             prop_assert_eq!(&copy.tree().unwrap(), &tree);

@@ -6,8 +6,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use sha2::{Digest, Sha256};
 
+use super::lib0::{write_buffer, write_uint};
 use super::value::{AttrValue, Attributes, OpaqueValue};
-use super::wire::{write_buffer, write_uint};
 
 /// y-tiptap folds the hash in an overlapping mark's name to this many bytes.
 const HASH_BYTES: usize = 6;

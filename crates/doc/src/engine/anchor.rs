@@ -1,7 +1,7 @@
 //! Places in text that stay put while others edit: Yjs relative positions.
 
+use super::lib0::{Reader, WireError};
 use super::update::ROOT;
-use super::wire::{Reader, WireError};
 
 /// A Yjs relative position, as `Y.encodeRelativePosition` writes it and as y-tiptap makes one for
 /// each end of a selection.

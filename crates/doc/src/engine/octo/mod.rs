@@ -3,7 +3,10 @@
 mod convert;
 mod range;
 mod read;
+mod unseen;
 mod write;
+
+pub use unseen::unseen_text;
 
 use std::any::Any as Payload;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -23,7 +26,7 @@ use super::places::Places;
 use super::size::SizeBudget;
 use super::snapshot::{Snapshot, Stored};
 use super::tree::Revision;
-use super::unseen::{Ranges, UnseenRanges};
+use super::unseen::{Ranges, UnseenRanges, new_text};
 use super::update::{ROOT, UpdateScan, scan};
 use super::{Applied, ClientId, Config, DocEngine, Edit, Tree};
 
@@ -114,7 +117,8 @@ fn read_limits(bytes: usize, structs: usize) -> ReadLimits {
 
 impl DocEngine for OctoEngine {
     fn load(client: ClientId, stored: &Stored<'_>, config: Config) -> Result<Self, LoadError> {
-        let mut engine = Self::empty(client, config)?;
+        let options = DocOptions::from_identity(client.get(), String::new());
+        let mut engine = Self::empty(options, config)?;
         engine.load_stored(stored)?;
         engine.subscribe();
         engine.check_nesting()?;
@@ -136,6 +140,15 @@ impl DocEngine for OctoEngine {
         let applied = self.apply_decoded(decoded, update, &found, news);
         self.is_broken = applied.is_err();
         Ok(applied?)
+    }
+
+    fn new_text(&self, update: &[u8]) -> String {
+        let found = scan(update, self.config.limits.update_structs);
+        let new = found.map(|found| new_text(&found, &self.clocks));
+        new.unwrap_or_default()
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect()
     }
 
     fn clients(&self) -> usize {
@@ -200,8 +213,17 @@ impl Drop for OctoEngine {
 }
 
 impl OctoEngine {
-    fn empty(client: ClientId, config: Config) -> Result<Self, Fault> {
-        let doc = DocOptions::from_identity(client.get(), String::new()).build();
+    /// Loads a document for a last look: what was deleted since the snapshot is still in it.
+    fn load_with_garbage(stored: &Stored<'_>, config: Config) -> Result<Self, LoadError> {
+        let options = DocOptions::from_identity(ClientId::random().get(), String::new());
+        let mut engine = Self::empty(options.auto_gc(false), config)?;
+        engine.load_stored(stored)?;
+        engine.check_nesting()?;
+        Ok(engine)
+    }
+
+    fn empty(options: DocOptions, config: Config) -> Result<Self, Fault> {
+        let doc = options.build();
         Ok(Self {
             root: sound(|| doc.get_or_create_xml_fragment(ROOT))?,
             doc,

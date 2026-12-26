@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use zettel_api::AuditEntryId;
+use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
 use crate::AppState;
@@ -102,6 +103,20 @@ pub(crate) struct Before {
 pub(crate) struct Client {
     pub(crate) ip: Option<IpAddr>,
     pub(crate) user_agent: Option<String>,
+}
+
+impl Client {
+    /// A session for whoever signs in with this request.
+    pub(crate) fn new_session<'a>(
+        &'a self,
+        token: &'a SecretHash<SessionSecret>,
+    ) -> NewSession<'a> {
+        NewSession {
+            token,
+            ip: self.ip,
+            user_agent: self.user_agent.as_deref(),
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for Client {

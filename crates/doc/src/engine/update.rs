@@ -10,7 +10,7 @@ use std::ops::Range;
 use serde_json::Value as Json;
 
 use super::error::Refusal;
-use super::wire::{MAX_SAFE_INTEGER, Reader, WireError};
+use super::lib0::{MAX_SAFE_INTEGER, Reader, WireError};
 
 /// The one root type of a document, the name Tiptap uses unless told otherwise.
 pub(super) const ROOT: &str = "default";

@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use super::wire::WireError;
+use super::lib0::WireError;
 
 /// Why something was turned away. The document is exactly as it was before.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

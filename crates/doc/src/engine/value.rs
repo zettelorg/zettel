@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value as Json};
 
-use super::wire::MAX_SAFE_INTEGER;
+use super::lib0::MAX_SAFE_INTEGER;
 
 /// A number as JavaScript has it, so never infinite and never "not a number".
 ///

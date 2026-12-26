@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use serde_json::Value as Json;
 
 use super::client::ClientId;
-use super::wire::{Reader, WireError, write_buffer, write_uint};
+use super::lib0::{Reader, WireError, write_buffer, write_uint};
 
 /// The state of one client.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +23,7 @@ impl AwarenessEntry {
     /// When `state` is not a JSON object, on which every browser would throw, or when `clock` is
     /// larger than JavaScript can hold.
     pub fn new(client: ClientId, clock: u64, state: Option<String>) -> Result<Self, WireError> {
-        if clock > super::wire::MAX_SAFE_INTEGER {
+        if clock > super::lib0::MAX_SAFE_INTEGER {
             return Err(WireError::NumberTooLarge);
         }
         let state = match state {
