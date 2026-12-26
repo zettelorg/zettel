@@ -3,18 +3,19 @@
 
 use std::collections::HashMap;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
 use zettel_api::{
     AccessLevel, AccessListId, Grantee, GroupId, PageId, ParentRef, TokenScope, UserId,
 };
-use zettel_db::{Channel, Db, Reach, Scope, SecretHash};
+use zettel_db::{Db, Reach, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
 use crate::support::{scope, world};
+use crate::tenancy::program;
 
 /// One page in a random forest. Numbers are cut to what there is.
 #[derive(Debug, Clone)]
@@ -205,13 +206,6 @@ impl Forest {
             (true, false) => Some(level.min(AccessLevel::View)),
         }
     }
-}
-
-/// Whoever holds the API token with this secret.
-async fn program(db: &Db, workspace: &Fixture, secret: String) -> Result<Scope> {
-    let secret = SecretHash::of(&zettel_api::ApiTokenSecret::try_from(secret)?);
-    let token = db.principal_by_token(&secret, Channel::Rest).await?;
-    Ok(db.enter(&token.context("no token")?, workspace.id).await?)
 }
 
 /// `person` in `here`, against what they should see there and that they see nothing of `elsewhere`.

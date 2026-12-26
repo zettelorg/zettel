@@ -9,12 +9,6 @@ use super::{Area, Case, in_workspace, no_body, no_query};
 /// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
 /// get shorter.
 const NOT_BUILT: &[&str] = &[
-    "GET /api/workspaces/{workspace_id}/spaces",
-    "POST /api/workspaces/{workspace_id}/spaces",
-    "PATCH /api/workspaces/{workspace_id}/spaces/{space_id}",
-    "DELETE /api/workspaces/{workspace_id}/spaces/{space_id}",
-    "GET /api/workspaces/{workspace_id}/spaces/{space_id}/access",
-    "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access",
     "GET /api/workspaces/{workspace_id}/pages/{page_id}/access",
     "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access",
     "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict",

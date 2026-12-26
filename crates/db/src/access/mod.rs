@@ -4,6 +4,7 @@
 //! code. Outside this crate they are of no use: whatever changes something takes a
 //! `WorkspaceTx`, which only this crate can open.
 
+mod chain;
 mod entries;
 mod grants;
 mod invite_rights;
@@ -11,8 +12,10 @@ mod level;
 mod lists;
 mod orphans;
 mod restrict;
+mod space_order;
 mod spaces;
 
+pub(crate) use chain::chain_cte;
 pub use invite_rights::can_be_accepted;
 pub(crate) use invite_rights::prune_page_invites;
 pub use level::ReadableLists;

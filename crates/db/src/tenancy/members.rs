@@ -12,6 +12,8 @@ use crate::codec::decode;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
 
+pub(crate) const NO_MEMBER: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such member");
+
 /// Members of the workspace `$1`.
 macro_rules! members {
     ($more_columns:literal, $rest:literal) => {
@@ -91,7 +93,7 @@ async fn target(
     .bind(user.0)
     .fetch_optional(conn)
     .await?;
-    let row = row.ok_or(Refusal::new(ApiErrorCode::NotFound, "no such member"))?;
+    let row = row.ok_or(NO_MEMBER)?;
     let others = if row.has_other_owners {
         OtherOwners::Some
     } else {

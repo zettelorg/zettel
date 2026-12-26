@@ -15,6 +15,8 @@ const MOST_GROUPS: i64 = 200;
 const TOO_MANY: Refusal =
     Refusal::new(ApiErrorCode::Conflict, "a workspace has at most 200 groups");
 
+pub(crate) const NO_GROUP: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such group");
+
 /// Groups of the workspace `$1`, with their members.
 macro_rules! groups {
     ($rest:literal) => {
@@ -58,8 +60,7 @@ async fn group(
         .bind(id.0)
         .fetch_optional(conn)
         .await?;
-    row.ok_or(Refusal::new(ApiErrorCode::NotFound, "no such group"))?
-        .try_into()
+    row.ok_or(NO_GROUP)?.try_into()
 }
 
 impl Db {

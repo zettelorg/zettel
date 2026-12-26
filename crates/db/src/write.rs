@@ -33,6 +33,7 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use tokio::sync::oneshot;
 use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug};
 
+use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
 use crate::{
@@ -257,6 +258,18 @@ impl LockedTx {
         self.open.commit(committed).await
     }
 
+    /// The role that `user` has in the workspace, or `None` for somebody who is no member.
+    pub(crate) async fn role_of(&mut self, user: UserId) -> Result<Option<WorkspaceRole>, DbError> {
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT role FROM memberships WHERE workspace_id = $1 AND user_id = $2",
+        )
+        .bind(self.workspace.0)
+        .bind(user.0)
+        .fetch_optional(self.conn())
+        .await?;
+        role.as_deref().map(decode).transpose()
+    }
+
     /// Makes `user` a member, logs and announces it, and goes on in their name. The only place that
     /// adds a membership, so none can be added unseen.
     ///
@@ -346,6 +359,11 @@ impl WorkspaceTx {
 
     pub(crate) async fn commit(self) -> Result<(), DbError> {
         self.locked.commit().await
+    }
+
+    /// See [`LockedTx::role_of`].
+    pub(crate) async fn role_of(&mut self, user: UserId) -> Result<Option<WorkspaceRole>, DbError> {
+        self.locked.role_of(user).await
     }
 
     /// Who writes, with the role they have now.

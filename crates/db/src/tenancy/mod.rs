@@ -8,9 +8,10 @@ mod members;
 mod tokens;
 mod workspaces;
 
+pub(crate) use groups::NO_GROUP;
 pub use invite_accept::Invitee;
 pub(crate) use invites::end_all_invites_of;
-pub(crate) use members::person;
+pub(crate) use members::{NO_MEMBER, person};
 
 use crate::access::prune_page_invites;
 use crate::write::WorkspaceTx;
