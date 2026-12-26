@@ -1,0 +1,92 @@
+# Common English words that say little about what is wanted, folded.
+#
+# From https://snowballstem.org/algorithms/english/stop.txt, whose terms are in filler-
+# words.COPYRIGHT.
+# Taken: articles, pronouns, conjunctions, question words, the plainest prepositions and forms of
+# "to be", "to have" and "can". Left out: what turns or narrows the meaning ("not", "against",
+# "only"), and what is an everyday word with a meaning of its own, in English or in German ("down",
+# "same", "own").
+# Added: "can" and "will", which that list leaves out, as they are in every other question.
+a
+am
+an
+and
+are
+as
+at
+be
+because
+been
+being
+but
+by
+can
+could
+did
+do
+does
+dont
+for
+from
+had
+has
+have
+he
+her
+him
+his
+how
+hows
+i
+if
+im
+in
+into
+is
+it
+its
+ive
+me
+my
+of
+on
+or
+our
+she
+should
+so
+than
+that
+thats
+the
+their
+them
+then
+there
+theres
+these
+they
+this
+those
+to
+was
+we
+were
+what
+whats
+when
+whens
+where
+wheres
+which
+while
+who
+whos
+why
+whys
+will
+with
+would
+you
+your
+youre

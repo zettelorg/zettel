@@ -1,9 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc cc1ec321d1df781b963b1a7dcea11afaad692fa75f5bfbe51fd4f05a15d733ba # shrinks to turns = [Search(6, 0), Put(7, 0, 4), Put(7, 1, 0), Commit, Remove(11), Put(1, 2, 5), Put(3, 3, 4), Remove(11), Search(1, 1), Put(3, 1, 5), Commit, Put(5, 2, 3), Search(6, 4), Put(6, 0, 1), Search(6, 0), Search(3, 1), Put(7, 2, 1), Search(7, 2), Search(6, 0), Commit, Commit, Commit, Commit, Search(1, 4), Put(11, 3, 1), Search(2, 1), Remove(4), Remove(4), Search(7, 1), Search(4, 3)], is_tight = false
-cc 38c6dce4ca70c46c759fb50dad2e1af595fcb45a2d79691aee7c8a62fc625933 # shrinks to turns = [Put(0, 0, 0), Commit, Search(1, 0), Search(2, 0)], is_tight = false
-cc 0d02fd298de97cffd837fc973e3dc1f206a1daa2f88b29e0a5327844017d5c1d # shrinks to turns = [Put(0, 0, 0), Put(7, 0, 0), Commit, Put(7, 0, 0), Search(7, 0), Commit, Search(7, 0)], is_tight = false
