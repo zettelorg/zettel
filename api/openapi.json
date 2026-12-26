@@ -443,6 +443,7 @@
           "sso_admin_revoked",
           "workspace_renamed",
           "member_joined",
+          "member_joined_by_group",
           "member_role_changed",
           "member_removed",
           "member_left",
@@ -5794,7 +5795,7 @@
     },
     "/api/workspaces/{workspace_id}/members/{user_id}": {
       "delete": {
-        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.",
+        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`): they join again at their next sign-in\nthere. Take them out of the group first, or disable the account.",
         "operationId": "remove_member",
         "parameters": [
           {

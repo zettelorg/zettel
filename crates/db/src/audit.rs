@@ -26,6 +26,12 @@ pub enum WorkspaceAudit<'a> {
         user: UserId,
         role: WorkspaceRole,
     },
+    /// A group of the sign-in provider brought them in. Somebody whom an admin has just removed can come
+    /// back this way, so it has to be told apart.
+    MemberJoinedByGroup {
+        user: UserId,
+        role: WorkspaceRole,
+    },
     MemberRoleChanged {
         user: UserId,
         from: WorkspaceRole,
@@ -194,6 +200,9 @@ impl WorkspaceAudit<'_> {
                 detailed(A::WorkspaceRenamed, workspace.0, to.as_str())
             }
             Self::MemberJoined { user, role } => detailed(A::MemberJoined, user.0, role.as_str()),
+            Self::MemberJoinedByGroup { user, role } => {
+                detailed(A::MemberJoinedByGroup, user.0, role.as_str())
+            }
             Self::MemberRoleChanged { user, from, to } => {
                 let change = format!("{} → {}", from.as_str(), to.as_str());
                 detailed(A::MemberRoleChanged, user.0, &change)

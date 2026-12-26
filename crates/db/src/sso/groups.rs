@@ -66,7 +66,7 @@ impl Db {
         if !lock_enabled(tx.conn(), user).await? {
             return Ok(());
         }
-        match tx.join(user, role.into()).await {
+        match tx.join_by_group(user, role.into()).await {
             Err(DbError::Refused(Refusal::ALREADY_A_MEMBER)) => Ok(()),
             tx => tx?.commit().await,
         }
