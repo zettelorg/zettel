@@ -33,7 +33,13 @@ At a quarter past three it makes a backup named after the day, such as `Monday.d
 always seven. If something goes wrong, the older ones stay as they are, and what is there of the new one is in `new.dump`.
 The user of this list has to be allowed to use Docker.
 
-Look at the dates of the files now and then. Nobody tells you when the job has stopped.
+Nobody tells you when the job has stopped. This says how old the newest backup is, and fails if it is older than two days, or if there is none:
+
+```sh
+sh scripts/backup-age.sh backups
+```
+
+If you have something that watches over your machine already, let it run this once a day. A failure is an exit code of 1.
 
 ## Test a backup
 
@@ -79,8 +85,9 @@ docker compose run --rm zettel verify
 It says how far it is every few seconds. 100,000 pages took it about a minute, with 100 MB of memory. With `--workspace family` at the end it
 looks only at the workspace with the address `family`.
 
-To see a page that it names, open any page of the same workspace. Take the last 32 characters of the address away, and put the id
-there, without its hyphens. If Zettel cannot show the page either, get its text [out of a backup](#look-into-a-backup).
+To get to a page that it names, open any page of the same workspace. Take the last 32 characters of the address away, and put the id
+there, without its hyphens. The page offers its last readable text, and says when that is from. Whoever may change the page can recover it
+with that. If that is too old, or there is none, get the text [out of a backup](#look-into-a-backup).
 
 It does not look at the older versions of pages, and it cannot know about a page that is missing from the backup altogether.
 

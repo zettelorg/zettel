@@ -13,7 +13,8 @@
 #  5. `down` and `up`: all of it is still there.
 #
 # Nothing is mounted, and the one published port is any that is free, so it works against a remote
-# (Docker-in-Docker) daemon too. Needs `docker compose`.
+# (Docker-in-Docker) daemon too. Compose is a tool of mise here, the same one
+# everywhere, and not the plugin that docker may have.
 #
 # The search index is not in a backup, and the server makes it anew. ZETTEL_DRILL_SEARCH=1 looks for the
 # deleted page by its text; it is off while the server has no search.
@@ -24,8 +25,9 @@ source scripts/ci/lib.sh
 
 image=${ZETTEL_IMAGE:-zettel:dev}
 search=${ZETTEL_DRILL_SEARCH:-0}
-if ! docker compose version >/dev/null; then
-  echo "drill: there is no \`docker compose\` here" >&2
+# Looked up here: in the folder below, mise knows no tools of this repository.
+if ! compose_program=$(mise which docker-cli-plugin-docker-compose); then
+  echo "drill: Compose is not installed; \`mise run ci:compose\` does it" >&2
   exit 2
 fi
 if ! docker image inspect "$image" >/dev/null; then
@@ -47,12 +49,18 @@ ZETTEL_PUBLIC_URL=http://localhost:8080
 ZETTEL_LISTEN=127.0.0.1:
 ZETTEL_IMAGE=${image}
 ENV
+repo=$PWD
 cd "$folder"
 export COMPOSE_PROJECT_NAME=$run
 
+# What `docker compose` is on a machine with the plugin, in the version of .mise/config.toml.
+compose() {
+  "$compose_program" "$@"
+}
+
 cleanup() {
   docker rm --force --volumes "$browser" >/dev/null 2>&1 || true
-  docker compose down --volumes >/dev/null 2>&1 || true
+  compose down --volumes >/dev/null 2>&1 || true
   rm -rf "$folder"
 }
 trap cleanup EXIT
@@ -60,8 +68,8 @@ trap 'exit 130' INT TERM
 
 fail() {
   echo "drill: $1" >&2
-  docker compose ps >&2 || true
-  docker compose logs >&2 || true
+  compose ps >&2 || true
+  compose logs >&2 || true
   docker logs "$browser" >&2 || true
   exit 1
 }
@@ -72,7 +80,7 @@ step() {
 }
 
 in_db() {
-  docker compose exec -T db "$@"
+  compose exec -T db "$@"
 }
 
 # told STEP: waits until the browser says how far it is.
@@ -92,15 +100,30 @@ tell() {
 # What it says is in $said.
 verify() {
   local status=0
-  said=$(docker compose --progress quiet run --rm --no-deps -T -e "DATABASE_URL=postgres://zettel@db:5432/$2" zettel verify 2>&1) ||
+  said=$(compose --progress quiet run --rm --no-deps -T -e "DATABASE_URL=postgres://zettel@db:5432/$2" zettel verify 2>&1) ||
     status=$?
   echo "$said"
   [[ $status -eq $1 ]] || fail "zettel verify ended with ${status} and not with ${1}"
 }
 
+# What tells people that their backups have stopped: a new one, an old one, and one that never got finished.
+check_age() {
+  local age="$repo/scripts/backup-age.sh"
+  mkdir backups
+  ! sh "$age" backups || fail "an empty folder has a backup"
+  cp zettel.dump backups/new.dump
+  ! sh "$age" backups || fail "a backup that is not finished counts"
+  cp zettel.dump backups/Monday.dump
+  touch -d '49 hours ago' backups/Monday.dump
+  ! sh "$age" backups || fail "an old backup is new enough"
+  cp zettel.dump backups/Tuesday.dump
+  touch -d '47 hours ago' backups/Tuesday.dump
+  [[ "$(sh "$age" backups)" == *"Tuesday.dump, 47 hours old." ]] || fail "a new backup is too old"
+}
+
 step "a new server"
-docker compose up --detach --wait --no-build || fail "it did not start"
-link=$(docker compose logs zettel | grep "Set up Zettel" | tail -n 1)
+compose up --detach --wait --no-build || fail "it did not start"
+link=$(compose logs zettel | grep "Set up Zettel" | tail -n 1)
 setup_token=${link##*/setup#}
 [[ "$setup_token" =~ ^[0-9a-f]{64}$ ]] || fail "there is no setup link in the log"
 
@@ -112,6 +135,7 @@ told ready
 in_db pg_dump --username zettel --format custom zettel >zettel.dump || fail "pg_dump failed"
 tell dumped
 echo "the backup has $(wc -c <zettel.dump) bytes"
+check_age
 told typed
 
 step "the backup is tried out beside the running server"
@@ -134,14 +158,14 @@ verify 2 zettel_nowhere
 in_db dropdb --username zettel zettel_check
 
 step "the backup takes the place of the database"
-docker compose stop zettel
+compose stop zettel
 in_db psql --quiet --username zettel --dbname postgres --command "ALTER DATABASE zettel RENAME TO zettel_before"
 in_db createdb --username zettel zettel
 in_db pg_restore --username zettel --dbname zettel --exit-on-error --single-transaction <zettel.dump ||
   fail "the backup could not be put back"
 # A new container, so nothing is left of what the old one had in its memory or its temporary files.
-docker compose rm --force zettel
-docker compose up --detach --wait --no-build || fail "it did not start on the restored database"
+compose rm --force zettel
+compose up --detach --wait --no-build || fail "it did not start on the restored database"
 tell restored
 if [[ "$search" != 1 ]]; then
   echo "NOT TESTED: whether search finds the restored pages, because the server has no search yet (ZETTEL_DRILL_SEARCH=1)"
@@ -154,8 +178,8 @@ verify 0 zettel
 before=$(head -n 2 <<<"$said")
 
 step "down and up"
-docker compose down
-docker compose up --detach --wait --no-build || fail "it did not start again"
+compose down
+compose up --detach --wait --no-build || fail "it did not start again"
 verify 0 zettel
 # The pages and the files. How much the server has left to do can be something else.
 [[ "$(head -n 2 <<<"$said")" == "$before" ]] || fail "it is not the same as before"
