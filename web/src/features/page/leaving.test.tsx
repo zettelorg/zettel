@@ -223,9 +223,11 @@ describe("what is put into the title", () => {
     expect(field).not.toHaveAttribute("maxlength");
     fireEvent.change(field, { target: { value: "x".repeat(4390) } });
     expect(field).toHaveValue("x".repeat(500));
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "A title holds 500 characters. The last 3,890 of what you put in were left out.",
-    );
+    expect(
+      screen.getByText(
+        "A title holds 500 characters. The last 3,890 of what you put in were left out.",
+      ),
+    ).toHaveAttribute("role", "status");
     fireEvent.change(field, { target: { value: "Plan B" } });
     expect(screen.queryByText(/A title holds/)).not.toBeInTheDocument();
   });

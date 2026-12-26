@@ -15,7 +15,10 @@ describe("the icon of a page", () => {
     const { user } = await open(addressOf(plan.node), served);
     await titleField();
     await user.click(screen.getByRole("button", { name: "Add icon" }));
-    expect(await screen.findByRole("searchbox", { name: "Search emoji" })).toBeInTheDocument();
+    // Also the first time, when the picker's code arrives after its popup has opened.
+    await waitFor(async () =>
+      expect(await screen.findByRole("searchbox", { name: "Search emoji" })).toHaveFocus(),
+    );
     // Searching, and choosing with the keyboard, need a browser that lays the list out
     // (e2e/page.spec.ts). The first row is drawn here too.
     await user.click(await screen.findByRole("gridcell", { name: "Grinning face" }));
