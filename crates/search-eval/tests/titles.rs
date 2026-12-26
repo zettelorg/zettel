@@ -1,9 +1,9 @@
 //! The quality gate of the title search.
 
-use zettel_search_eval::corpus::Corpus;
+use zettel_search_eval::corpus::{Corpus, ana_can_read};
 use zettel_search_eval::judge::{Outcome, judge};
 use zettel_search_eval::score::Tally;
-use zettel_search_eval::titles::{expected_hits, independent_queries, index, queries, readable};
+use zettel_search_eval::titles::{all, expected_hits, independent_queries, index, queries};
 
 /// Pages of all workspaces, of which Ana reads 14,231. The example `titles` measures larger ones, which
 /// take too long to make in a debug build. The same floor holds at 125,000.
@@ -25,8 +25,14 @@ fn line(what: &str, tally: &Tally) -> String {
 #[test]
 fn titles_are_found_and_no_hidden_one_is() {
     let corpus = Corpus::new(1, PAGES).unwrap();
-    let pages: Vec<_> = readable(&corpus).collect();
-    let index = index(&pages);
+    // As in a browser whose person has just lost access to some of the pages.
+    let pages: Vec<_> = all(&corpus).collect();
+    let mut index = index(&pages);
+    let hidden = pages.iter().filter(|page| !ana_can_read(page.list));
+    let hidden: Vec<u32> = hidden.map(|page| page.number).collect();
+    assert!(!hidden.is_empty());
+    let titles = pages.len() - hidden.len();
+    index.patch([], hidden);
     let search = |text: &str| -> Vec<u32> {
         index
             .search(text)
@@ -39,7 +45,7 @@ fn titles_are_found_and_no_hidden_one_is() {
     let tally = |outcome: &Outcome| outcome.report.words.clone();
     println!(
         "{} titles\n{}\n{}",
-        pages.len(),
+        titles,
         line("own", &tally(&own)),
         line("independent", &tally(&independent))
     );
