@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 
 import { inlineNodeAsText, isInlineNode } from "../schema/inline";
+import { isAlive, spansIn } from "./changes";
 import { type Context, findPlace, type Match } from "./context";
 import {
   inCode,
@@ -11,11 +12,10 @@ import {
   sizeOfAll,
   textItems,
 } from "./inlinePieces";
+import { type Link, linksTo, SpanSet } from "./spans";
 
 export const holdsInlineContent = (element: Y.XmlElement): boolean =>
   element.nodeName === "textBlock" || element.nodeName === "codeBlock";
-
-const isAlive = (item: Y.Item): boolean => !item.deleted;
 
 /** The strings a text shows, with their marks. */
 export const liveText = (text: Y.XmlText): { text: string; marks: Record<string, unknown> }[] =>
@@ -113,10 +113,10 @@ function childAt(element: Y.XmlElement, offset: number): { index: number; within
 }
 
 /** Makes a place for an inline node: what is behind it in its text is written again. */
-export function splitAt(element: Y.XmlElement, offset: number): void {
+export function splitAt(element: Y.XmlElement, offset: number): Link[] {
   const { index, within } = childAt(element, offset);
   const child = index < element.length ? element.get(index) : null;
-  if (child instanceof Y.XmlText && within > 0) splitText(element, index, child, within);
+  return child instanceof Y.XmlText && within > 0 ? splitText(element, index, child, within) : [];
 }
 
 function insertPiece(element: Y.XmlElement, offset: number, piece: InlinePiece): void {
@@ -138,7 +138,7 @@ function insertPiece(element: Y.XmlElement, offset: number, piece: InlinePiece):
 }
 
 /** Moves what follows `at` into a text of its own. */
-function splitText(element: Y.XmlElement, index: number, text: Y.XmlText, at: number): void {
+function splitText(element: Y.XmlElement, index: number, text: Y.XmlText, at: number): Link[] {
   const tail: { text: string; marks: Record<string, unknown> }[] = [];
   let position = 0;
   for (const { text: run, marks } of liveText(text)) {
@@ -146,9 +146,13 @@ function splitText(element: Y.XmlElement, index: number, text: Y.XmlText, at: nu
       tail.push({ text: run.slice(Math.max(at - position, 0)), marks });
     position += run.length;
   }
-  if (tail.length === 0) return;
+  if (tail.length === 0) return [];
   const rest = new Y.XmlText();
   element.insert(index + 1, [rest]);
   for (const run of tail) rest.insert(rest.length, run.text, { ...run.marks });
+  const wasThere = spansIn(text, isAlive);
   text.delete(at, text.length - at);
+  const stays = new SpanSet(spansIn(text, isAlive));
+  const moved = wasThere.flatMap((span) => [...stays.without(span)]);
+  return linksTo(moved, spansIn(rest, isAlive));
 }

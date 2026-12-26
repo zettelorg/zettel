@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
+import { deleteBlocks, moveDown } from "../flat/moving";
+import { splitBlock } from "../flat/text";
+import { onLocalUpdate, stopCapturing, type } from "../fuzz/client";
+import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
+import { block } from "../fuzz/seed";
 import { setAttributes } from "./inlinePieces";
 import { bodyOf } from "./body";
 import { MergeGuard } from "./mergeGuard";
+
+closeClientsAfterEach();
 
 const textOf = (block: Y.XmlElement): string =>
   block
@@ -65,7 +72,7 @@ describe("a copy that was deleted because of another one", () => {
     const [hers, his] = [ana.add("x", "text"), bob.add("x", "text")];
     ana.guard.applyUpdate(his, "remote");
     expect(ana.blocks).toEqual(["x:text"]);
-    if (isStored) ana.guard.allStored();
+    if (isStored) ana.guard.stored();
     ana.guard.applyUpdate(bob.delete(0), "remote");
     return { ana, bob, hers };
   }
@@ -188,4 +195,114 @@ describe("the block that an author's page made for lost text, and the server's o
       .flatMap((one) => (one instanceof Y.XmlElement ? [textOf(one)] : []));
     expect(texts.toSorted()).toEqual(["ab", "abc"]);
   });
+});
+
+describe("a line that two people moved at once, before all of that is stored", () => {
+  it("stays away when somebody deletes it and something else changes", () => {
+    const pair = new Pair(
+      ["First", "Milk", "Eggs", "End"].map((text, at) => block(`b${at}`, text)),
+    );
+    runAt(pair.a, 1, 0, moveDown);
+    runAt(pair.b, 1, 0, moveDown);
+    expect(pair.merged()).toBe("First | Eggs | Milk | End");
+    pair.b.guard.stored();
+    runAt(pair.a, 2, 0, deleteBlocks);
+    pair.sync();
+    runAt(pair.b, 2, 0, deleteBlocks);
+    expect(pair.merged()).toBe("First | Eggs");
+  });
+
+  it("stays away when whoever wrote it undoes that", () => {
+    const pair = new Pair([block("w", "First"), block("z", "End")]);
+    const content = [{ type: "text", text: "Milk" }];
+    pair.a.editor.commands.insertContentAt(7, { type: "textBlock", content });
+    stopCapturing(pair.a);
+    pair.sync();
+    runAt(pair.a, 1, 0, moveDown);
+    runAt(pair.b, 1, 0, moveDown);
+    expect(pair.merged()).toBe("First | End | Milk");
+    pair.b.guard.stored();
+    for (let step = 0; step < 2; step++) pair.a.editor.commands.undo();
+    expect(outline(pair.a)).toBe("First | End");
+    runAt(pair.b, 0, 0, deleteBlocks);
+    expect(pair.merged()).toBe("End");
+  });
+});
+
+it("a line that two people moved and one of them deletes later stays away, although the other one types on", () => {
+  const pair = new Pair(["First", "Milk", "Eggs"].map((text, at) => block(`b${at}`, text)));
+  runAt(pair.a, 1, 0, moveDown);
+  runAt(pair.b, 1, 0, moveDown);
+  const made = [pair.a, pair.b].map((client) => {
+    const changes = { count: 0 };
+    onLocalUpdate(client, () => (changes.count += 1));
+    return { client, changes };
+  });
+  expect(pair.merged()).toBe("First | Eggs | Milk");
+  const stored = made.map(({ changes: { count } }) => count);
+  for (const { client } of made) type(client, 0, 0, "!");
+  // The move and what became of it is stored, and the last letters are not.
+  for (const [index, { client, changes }] of made.entries()) {
+    client.guard.stored({ except: changes.count - (stored[index] ?? 0) });
+  }
+  runAt(pair.b, 2, 0, deleteBlocks);
+  expect(pair.merged()).toBe("!!First | Eggs");
+});
+
+describe("a line that two people move at once, and both type in it before they hear of that", () => {
+  function typed(one: string, other: string): string {
+    const pair = new Pair(["First", "Milk", "Eggs"].map((text, at) => block(`b${at}`, text)));
+    for (const [person, text] of [
+      [pair.a, one],
+      [pair.b, other],
+    ] as const) {
+      runAt(person, 1, 0, moveDown);
+      type(person, 2, 4, text);
+    }
+    // Each gets both changes of the other one at once.
+    pair.sync({ asBatch: true });
+    return pair.merged();
+  }
+
+  it.each([
+    [" an", " banana"],
+    ["a", "banana"],
+    ["s", " and eggs"],
+  ])("keeps what each of them typed: '%s' and '%s'", (one, other) => {
+    for (const texts of [
+      [one, other],
+      [other, one],
+    ] as const) {
+      const page = typed(...texts);
+      expect(page).toContain(`Milk${one}`);
+      expect(page).toContain(`Milk${other}`);
+      expect(page.split("Milk")).toHaveLength(3);
+    }
+  });
+});
+
+it.each(["older", "younger"])(
+  "a line that two people move keeps what is left of the %s one after a split",
+  (which) => {
+    const pair = new Pair(["First", "Milk", "Eggs"].map((text, at) => block(`b${at}`, text)));
+    const [one, other] = which === "older" ? [pair.b, pair.a] : [pair.a, pair.b];
+    runAt(one, 1, 0, moveDown);
+    type(one, 2, 0, "an ");
+    runAt(other, 1, 0, moveDown);
+    type(other, 2, 0, "a");
+    runAt(other, 2, 1, splitBlock);
+    pair.sync({ asOne: true });
+    expect(pair.merged().split(" | ").toSorted()).toEqual(
+      ["Eggs", "First", "Milk", "a", "an Milk"].toSorted(),
+    );
+  },
+);
+
+it("a line that somebody has only moved adds nothing to one in which somebody has typed", () => {
+  const pair = new Pair(["First", "Milk", "Eggs"].map((text, at) => block(`b${at}`, text)));
+  runAt(pair.a, 1, 0, moveDown);
+  runAt(pair.b, 1, 0, moveDown);
+  type(pair.a, 2, 4, " and bread");
+  pair.sync({ asBatch: true });
+  expect(pair.merged()).toBe("First | Eggs | Milk and bread");
 });

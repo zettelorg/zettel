@@ -352,7 +352,7 @@ export class Session {
       this.outbox.settle(frame);
     }
     this.outbox.settled();
-    if (!this.hasUnsent) this.body.guard.allStored();
+    this.body.guard.stored({ except: this.outbox.list.changes });
     this.changed();
   }
 

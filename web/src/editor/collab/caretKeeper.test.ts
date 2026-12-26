@@ -78,3 +78,15 @@ it("a selection goes along as a whole", () => {
   const { state } = pair.a.editor;
   expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe("words");
 });
+
+it("goes with an emoji, not with another one that begins with the same half", () => {
+  const [emoji, other] = ["\u{1f600}", "\u{1f601}"];
+  const pair = new Pair([block("x", "one"), block("y", emoji)]);
+  select(pair.a, 1, 0);
+  const { state, view } = pair.b.editor;
+  const [start, end] = [state.doc.child(0).nodeSize + 1, state.doc.content.size - 1];
+  view.dispatch(state.tr.insertText(other, start, end).insertText(emoji, 4));
+  pair.sync();
+  const { doc, selection } = pair.a.editor.state;
+  expect(doc.textBetween(1, selection.from)).toBe("one");
+});

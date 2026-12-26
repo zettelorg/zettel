@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 
-import { both, nothing, type Parts } from "./edits";
+import { both, type Meaning, noMeaning } from "./edits";
 import type { Joined } from "./joinTexts";
 import type { DeleteSet } from "./lostContent";
 import type { Copy, PutBack } from "./rescue";
@@ -12,33 +12,27 @@ export interface Entry {
   deletions: DeleteSet;
 }
 
-/** What is known of an entry of one of the two stacks. */
-interface Known {
-  /** What the edit had added to the page. An undo takes that back. */
-  added: Parts;
-  /**
-   * What the undo or the redo that made the entry has brought back. The step that reverts it takes that
-   * away again, and nothing else: the page is then as it was before.
-   */
-  revived: Parts;
-}
-
 /** What each entry was meant to do. It passes from one stack to the other. */
-export class Edits {
-  private readonly known = new WeakMap<object, Known>();
+export class Meanings {
+  private readonly known = new WeakMap<object, Meaning>();
 
-  get(entry: object | null): Known {
-    return (entry && this.known.get(entry)) ?? { added: nothing(), revived: nothing() };
+  get(entry: object | null): Meaning {
+    return (entry && this.known.get(entry)) ?? noMeaning();
   }
 
-  set(entry: object, known: Known): void {
-    this.known.set(entry, known);
+  set(entry: object, meaning: Meaning): void {
+    this.known.set(entry, meaning);
   }
 
   /** Yjs makes one entry of edits that follow each other quickly. */
-  extend(entry: object, added: Parts): void {
+  extend(entry: object, more: Partial<Meaning>): void {
     const known = this.get(entry);
-    this.set(entry, { ...known, added: both(known.added, added) });
+    const { added, removed, discarded } = { ...noMeaning(), ...more };
+    this.set(entry, {
+      added: both(known.added, added),
+      removed: both(known.removed, removed),
+      discarded: [...known.discarded, ...discarded],
+    });
   }
 }
 
@@ -107,7 +101,9 @@ export function adopt(
   stack: readonly Entry[],
   client: number,
   again: readonly Again[],
-  edits: Edits,
+  meanings: Meanings,
+  /** What the step that reverts the entry takes away. */
+  taken: "added" | "removed" = "added",
 ): void {
   for (const entry of stack) {
     const own = again.map(({ copies, around, block }) => ({
@@ -121,6 +117,6 @@ export function adopt(
     added.clients.set(client, parts);
     entry.insertions = Y.mergeDeleteSets([entry.insertions, added]);
     const blocks = own.flatMap((one) => (one.block && one.parts.length > 0 ? [one.block] : []));
-    edits.extend(entry, { text: [], blocks: new Set(blocks) });
+    meanings.extend(entry, { [taken]: { text: [], blocks: new Set(blocks) } });
   }
 }

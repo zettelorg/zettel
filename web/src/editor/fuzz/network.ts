@@ -19,7 +19,7 @@ export interface Network {
  */
 export class Shuffle implements Network {
   readonly excused = { links: "", plain: "" };
-  private readonly queue: { to: Client; update: Uint8Array }[] = [];
+  private queue: { to: Client; update: Uint8Array }[] = [];
   private readonly clients: readonly Client[];
 
   constructor(clients: readonly Client[]) {
@@ -32,7 +32,13 @@ export class Shuffle implements Network {
 
   deliver(pick: number): boolean {
     const [next] = this.queue.splice(Math.floor(pick * this.queue.length), 1);
-    next?.to.receive([next.update]);
+    // Now and then all that waits for somebody comes at once, as after an interruption.
+    const isAll = (pick * 1000) % 1 < 0.2;
+    const also = this.queue.filter(({ to }) => isAll && to === next?.to);
+    this.queue = this.queue.filter((one) => !also.includes(one));
+    next?.to.receive([next, ...also].map(({ update }) => update));
+    // Everybody has everything, which is as good as stored.
+    if (this.queue.length === 0) for (const { guard } of this.clients) guard.stored();
     return next !== undefined;
   }
 

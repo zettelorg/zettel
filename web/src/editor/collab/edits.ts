@@ -27,10 +27,20 @@ export interface Parts {
 
 export const nothing = (): Parts => ({ text: [], blocks: new Set() });
 
+export const noMeaning = (): Meaning => ({ added: nothing(), removed: nothing(), discarded: [] });
+
 export const both = (one: Parts, other: Parts): Parts => ({
   text: [...one.text, ...other.text],
   blocks: new Set([...one.blocks, ...other.blocks]),
 });
+
+/** What somebody meant with an edit. All else that it writes was there before, and is there after it. */
+export interface Meaning {
+  added: Parts;
+  removed: Parts;
+  /** The part of the removed text of which the page showed nothing afterwards, not even a copy. */
+  discarded: Span[];
+}
 
 /** An edit of the page that the binding has written to Yjs. */
 export interface Write {
@@ -147,35 +157,41 @@ function* rewritten(transaction: Y.Transaction, { changes, page, before, after }
   }
 }
 
-/** The names of the blocks that were not on the page before. */
-function newBlocks(ids: readonly (string | null)[], page: Node): Set<string> {
-  const before = new Set(ids);
-  const added = page.children.flatMap((node) => {
-    const id = idOf(node);
-    return id === null || before.has(id) ? [] : [originalId(id)];
-  });
-  const names = new Set(added.length > 0 ? ids.map((id) => id && originalId(id)) : []);
-  return new Set(added.filter((name) => !names.has(name)));
+type Ids = readonly (string | null)[];
+
+/** The names of the blocks that are in the first list, and not in the second one. */
+function namesOnlyIn(ids: Ids, others: Ids): Set<string> {
+  const known = new Set(others);
+  const own = ids.flatMap((id) => (id === null || known.has(id) ? [] : [originalId(id)]));
+  const names = new Set(own.length > 0 ? others.map((id) => id && originalId(id)) : []);
+  return new Set(own.filter((name) => !names.has(name)));
 }
 
 /**
- * Reads what somebody has added to the page. All else that an edit writes was there before:
- * ProseMirror has kept it, and Yjs has deleted it and written it again. So this also learns which text
- * is a copy of which. Must run in `afterTransaction`.
+ * Reads what somebody has added to the page and removed from it. ProseMirror has kept all the rest, and
+ * Yjs has deleted it and written it again. So this also learns which text is a copy of which. Must run
+ * in `afterTransaction`.
  */
-export function readAdded(transaction: Y.Transaction, write: Write, lineage: Lineage): Parts {
-  const old = new SpanSet(contentOf(deletedItems(transaction, transaction.deleteSet)));
-  const again = new SpanSet([]);
+export function readMeaning(transaction: Y.Transaction, write: Write, lineage: Lineage): Meaning {
+  const deleted = contentOf(deletedItems(transaction, transaction.deleteSet));
+  const [old, again] = [new SpanSet(deleted), new SpanSet([])];
   for (const { from, to } of rewritten(transaction, write)) {
     for (const part of old.within(from)) {
       const copy = partOf(to, part.clock - from.clock, part.len);
       lineage.add(part, copy);
+      again.add(part);
       again.add(copy);
     }
   }
-  const written = contentOf(addedItems(transaction));
+  const meant = (spans: readonly Span[]) => spans.flatMap((span) => [...again.without(span)]);
+  const now = write.page.children.map(idOf);
+  const removed = meant(deleted);
   return {
-    text: written.flatMap((span) => [...again.without(span)]),
-    blocks: newBlocks(write.ids, write.page),
+    added: {
+      text: meant(contentOf(addedItems(transaction))),
+      blocks: namesOnlyIn(now, write.ids),
+    },
+    removed: { text: removed, blocks: namesOnlyIn(write.ids, now) },
+    discarded: lineage.missingOf(removed).map(({ span }) => span),
   };
 }

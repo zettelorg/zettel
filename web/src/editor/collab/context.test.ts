@@ -36,6 +36,16 @@ it.each([
   ["abcd|", "abcXd", "abcXd|"],
   ["one two X| three", "one two", "one two|"],
   ["one 👍|", "🌅 one", "🌅 one|"],
+  // The letter with its accent is another one.
+  ["e|x", "e\u0301", "e\u0301|"],
 ])("the place in %s is in %s at %s", (from, to, expected) => {
   expect(found(from, to)).toBe(expected);
+});
+
+it("the surroundings of a place begin and end with a whole character", () => {
+  const [accented, flag] = ["e\u0301", "\u{1f1e9}\u{1f1ea}"];
+  const [before, after] = [accented + "a".repeat(31), "a".repeat(31) + flag];
+  const context = contextAt(units(`--${before}${after}--`), 2 + before.length);
+  expect(context.before.join("")).toBe(before);
+  expect(context.after.join("")).toBe(after);
 });
