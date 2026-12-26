@@ -43,7 +43,7 @@ function slowServer(session: () => SessionState, invite: () => InvitePreview) {
 
 const invite = (viewer: InviteViewer): InvitePreview => ({
   workspace_name: "Work",
-  role: "member",
+  grant: { kind: "workspace", role: "member" },
   invited_by: "Bob",
   expires_at: testTime("2027-01-03T12:00:00Z"),
   viewer,

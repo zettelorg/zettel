@@ -1058,6 +1058,9 @@
           "expires_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "grant": {
+            "$ref": "#/components/schemas/InvitePreviewGrant"
+          },
           "invited_by": {
             "oneOf": [
               {
@@ -1068,9 +1071,6 @@
               }
             ]
           },
-          "role": {
-            "$ref": "#/components/schemas/InviteRole"
-          },
           "viewer": {
             "$ref": "#/components/schemas/InviteViewer"
           },
@@ -1080,11 +1080,50 @@
         },
         "required": [
           "workspace_name",
-          "role",
+          "grant",
           "expires_at",
           "viewer"
         ],
         "type": "object"
+      },
+      "InvitePreviewGrant": {
+        "description": "What an invite gives, as far as its link tells before it is accepted.",
+        "oneOf": [
+          {
+            "description": "Membership in the workspace. There is nothing in it for somebody who is a member.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Access to one page, and a place in the workspace as a guest for somebody who is not in it. Which\npage is not said: the link may have gone to the wrong person.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "InviteRole": {
         "description": "The role an invite gives. An owner is promoted, never invited.",
@@ -4005,7 +4044,7 @@
     },
     "/api/auth/invites/preview": {
       "post": {
-        "description": "`link_invalid`: the invite is unknown, used, expired or withdrawn, or its\ncreator could not make it any more.",
+        "description": "Of an invite to a single page it tells that it is one, and not which page.\n\n`link_invalid`: the invite is unknown, used, expired or withdrawn, or its\ncreator could not make it any more.",
         "operationId": "preview_invite",
         "requestBody": {
           "content": {

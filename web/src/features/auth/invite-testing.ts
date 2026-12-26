@@ -22,7 +22,7 @@ export function anInvite(
 ): InvitePreview {
   return {
     workspace_name: "Work",
-    role: "member",
+    grant: { kind: "workspace", role: "member" },
     invited_by: "Bob",
     expires_at: testTime("2027-01-03T12:00:00Z"),
     viewer,
@@ -32,6 +32,9 @@ export function anInvite(
 
 export const toAnyone = () => anInvite({ viewer: "anonymous" });
 export const toAna = () => anInvite({ viewer: "signed_in", display_name: "Ana" });
+
+/** To a single page of the workspace, which it does not name. */
+export const toPage = (viewer: InviteViewer) => anInvite(viewer, { grant: { kind: "page" } });
 
 /** Opens the page and waits until it shows what came of the link. */
 export async function open(path = `/invite#${token}`) {

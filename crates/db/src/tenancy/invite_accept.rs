@@ -80,6 +80,12 @@ struct OpenInviteRow {
     level: Option<i16>,
 }
 
+impl OpenInviteRow {
+    fn grant(&self) -> Result<InviteGrant, DbError> {
+        invite_grant(&self.role, self.page_id, self.level)
+    }
+}
+
 /// The half of [`usable_invite`] that takes a statement of its own: an invite to a page works only while
 /// its maker has full access to the page, and the page is not in the trash.
 async fn require_page(
@@ -128,7 +134,7 @@ impl OpenInvite {
             workspace: WorkspaceId(row.workspace_id),
             id: InviteId(row.id),
             maker: UserId(row.created_by),
-            grant: invite_grant(&row.role, row.page_id, row.level)?,
+            grant: row.grant()?,
         };
         require_page(conn, found.workspace, found.maker, found.grant).await?;
         Ok(found)
@@ -204,7 +210,7 @@ impl TryFrom<PreviewRow> for InvitePreview {
         };
         Ok(Self {
             workspace_name: decode(row.workspace_name)?,
-            role: decode(row.invite.role.as_str())?,
+            grant: row.invite.grant()?.into(),
             invited_by: Some(decode(row.invited_by)?),
             expires_at: row.expires_at.into(),
             viewer,
@@ -240,7 +246,7 @@ impl Db {
         .await?;
         let row = row.ok_or(Refusal::LINK_INVALID)?;
         let invite = &row.invite;
-        let grant = invite_grant(&invite.role, invite.page_id, invite.level)?;
+        let grant = invite.grant()?;
         let (workspace, maker) = (WorkspaceId(invite.workspace_id), UserId(invite.created_by));
         require_page(&mut conn, workspace, maker, grant).await?;
         row.try_into()
