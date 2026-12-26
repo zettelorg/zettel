@@ -11,7 +11,7 @@ import type {
   WorkspaceId,
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { refusals, settle, type Secret } from "@/features/settings";
+import { refusals, settle, shownHere, type Secret } from "@/features/settings";
 
 import { atLeastLevel } from "./levels";
 import { guestInvitesQuery, pageAccessQuery, pageQuery, spacesQuery } from "./queries";
@@ -69,7 +69,6 @@ export function usePageGrants(page_id: PageId) {
     send: (grant: SetGrant) =>
       request(`PUT ${P}/access`, { path: { workspace_id: id, page_id }, body: grant }),
     lists: listsOf(id, page_id),
-    handles: grantRefusals.handles,
   });
 }
 
@@ -81,7 +80,7 @@ export function useRestrict(page_id: PageId) {
     mutationFn: (keep: RestrictKeep) =>
       request(`POST ${P}/access/restrict`, { path: { workspace_id: id, page_id }, body: { keep } }),
     onSettled: (_nothing, error) => settle(client, error, ...listsOf(id, page_id)),
-    meta: { handles: modeRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -92,7 +91,7 @@ export function useInherit(page_id: PageId) {
   return useMutation({
     mutationFn: () => request(`POST ${P}/access/inherit`, { path: { workspace_id: id, page_id } }),
     onSettled: (_nothing, error) => settle(client, error, ...listsOf(id, page_id)),
-    meta: { handles: modeRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -133,7 +132,7 @@ export function useCreateGuestInvite(page_id: PageId, show: Show) {
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
     onSettled: (_nothing, error) => settle(client, error, keys.pageInvites(id, page_id)),
-    meta: { handles: modeRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -159,7 +158,7 @@ export function useRenewGuestLink(page_id: PageId, show: Show) {
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
     onSettled: (_nothing, error) => settle(client, error, keys.pageInvites(id, page_id)),
-    meta: { handles: renewRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -176,6 +175,6 @@ export function useRevokeGuestInvite(page_id: PageId) {
       }),
     onSettled: (_nothing, error) =>
       settle(client, error, keys.pageInvites(id, page_id), keys.access(id, page_id)),
-    meta: { handles: revokeRefusals.handles },
+    meta: shownHere,
   });
 }

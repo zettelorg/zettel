@@ -91,7 +91,7 @@ export function aPage(changes: Partial<Page["node"]> = {}): Page {
       id: page_id,
       space_id: general,
       placement: { at: "child", parent_id: testId("PageId", 9) },
-      position: positions[0],
+      position: null,
       title: "Plan",
       icon: null,
       level: "full",

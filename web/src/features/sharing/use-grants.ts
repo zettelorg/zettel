@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
 
-import type { ApiErrorCode, SetGrant } from "@/api/types";
-import { settle, useAttempts } from "@/features/settings";
+import type { SetGrant } from "@/api/types";
+import { settle, shownHere, useAttempts } from "@/features/settings";
 
 import { granteeKey } from "./grantees";
 
@@ -10,8 +10,6 @@ export interface GrantSending {
   send: (grant: SetGrant) => Promise<unknown>;
   /** What to ask the server for again afterwards, whatever came of the change. */
   lists: readonly QueryKey[];
-  /** The refusals the list explains itself, so that no toast says them a second time. */
-  handles: readonly ApiErrorCode[];
 }
 
 /**
@@ -19,7 +17,7 @@ export interface GrantSending {
  * server has answered and the list was loaded again: until then the line is busy, and after a
  * refusal it is as it was, with the reason under it. Several changes run at the same time.
  */
-export function useGrants({ send, lists, handles }: GrantSending) {
+export function useGrants({ send, lists }: GrantSending) {
   const client = useQueryClient();
   const rows = useAttempts<string>();
   const { mutate } = useMutation({
@@ -34,7 +32,8 @@ export function useGrants({ send, lists, handles }: GrantSending) {
       await settle(client, error, ...lists);
       rows.failed(granteeKey(grantee), error);
     },
-    meta: { handles },
+    // A refusal is said under the line it is about.
+    meta: shownHere,
   });
   return { attempts: rows.attempts, change: mutate };
 }

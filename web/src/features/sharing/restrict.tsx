@@ -2,7 +2,7 @@ import { Lock } from "lucide-react";
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 
 import type { PageId, RestrictKeep } from "@/api/types";
-import { Confirm, failureOf } from "@/features/settings";
+import { Confirm, said } from "@/features/settings";
 import { Button, FormError, Icon, Switch } from "@/ui";
 
 import { modeRefusals, useInherit, useParentName, useRestrict } from "./use-page-sharing";
@@ -77,7 +77,7 @@ function KeepChoice({ page, onDone }: ChoiceProps) {
           </label>
         ))}
       </fieldset>
-      <FormError>{failureOf(restrict.error, modeRefusals)?.message}</FormError>
+      <FormError>{restrict.error !== null && said(restrict.error, modeRefusals)}</FormError>
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={onDone} disabled={restrict.isPending}>
           Cancel

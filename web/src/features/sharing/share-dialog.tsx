@@ -5,7 +5,7 @@ import { errorCode, errorMessage } from "@/api/errors";
 import { keys } from "@/api/keys";
 import type { AccessLevel, PageId, PageSharing, SharingMode, WorkspaceEvent } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
-import { failureOf, SecretDialog, type Secret } from "@/features/settings";
+import { said, SecretDialog, type Secret } from "@/features/settings";
 import { Button, Callout, Dialog, FormError, Skeleton } from "@/ui";
 
 import { AccessLines, type LineEditing } from "./access-lines";
@@ -97,7 +97,7 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
     const refusedForMore = errorCode(error) === "inherited_access_is_wider";
     return (
       <>
-        {failureOf(error, grantRefusals)?.message ?? "Try again."}
+        {said(error, grantRefusals)}
         {refusedForMore && !restricted && (
           <Button size="sm" className="mt-2 flex" onClick={() => setChoosing(true)}>
             Restrict this page

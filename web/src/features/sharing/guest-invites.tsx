@@ -1,16 +1,8 @@
 import { useId, useState } from "react";
 
+import { messageAt } from "@/api/form-problem";
 import type { GuestLevel, Invite, InviteLifetime, PageId } from "@/api/types";
-import {
-  Confirm,
-  errorAt,
-  errorBeside,
-  failureOf,
-  FormDialog,
-  RowMenu,
-  When,
-  type Secret,
-} from "@/features/settings";
+import { Confirm, FormDialog, problemIn, RowMenu, When, type Secret } from "@/features/settings";
 import { MenuItem, Select, Tag, TextField } from "@/ui";
 
 import { guestLevels, levelMeans, levelNames } from "./levels";
@@ -57,14 +49,14 @@ export function GuestInviteDialog({
   const [label, setLabel] = useState(email);
   const [lifetime, setLifetime] = useState<InviteLifetime>("week");
   const create = useCreateGuestInvite(page, onCreated);
-  const failure = failureOf(create.error, modeRefusals);
+  const problem = problemIn(create.error, { inputs: { label: "label" } }, modeRefusals);
   return (
     <FormDialog
       title="Invite a guest"
       description={`Makes a link that lets one person open “${title}” and the pages under it, and nothing else. Nothing is sent: copy the link and give it to them. Anyone who has it can use it, once.`}
       submitLabel="Create invite"
       pending={create.isPending}
-      error={errorBeside(failure, ["label"])}
+      error={messageAt(problem, "form")}
       onSubmit={() => create.mutate({ level, label: label.trim(), lifetime })}
       onClose={onClose}
     >
@@ -82,7 +74,7 @@ export function GuestInviteDialog({
         maxLength={100}
         autoComplete="off"
         description="Tells this invite from others in the list. Only people with full access to the page see it."
-        error={errorAt(failure, "label")}
+        error={messageAt(problem, "label")}
       />
       <Select
         label="The link works for"
