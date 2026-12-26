@@ -6,6 +6,7 @@ use std::pin::pin;
 use anyhow::anyhow;
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt as _, stream};
+use tokio::sync::SemaphorePermit;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use zettel_api::WorkspaceId;
@@ -14,6 +15,10 @@ use super::store::{BlobRef, ByteRange, CHUNK_BYTES, PutError};
 use crate::{Db, DbError};
 
 const CHUNK: u64 = CHUNK_BYTES as u64;
+
+/// How many chunks are written or read at the same time, for everybody together. Each needs a connection for a
+/// moment, and there are 20 for all requests: whoever opens a page must not wait behind the files of others.
+pub(crate) const CHUNKS_AT_ONCE: usize = 8;
 
 /// How many chunks one statement deletes: 64 MiB, a fraction of a second.
 const DELETED_AT_ONCE: i64 = 256;
@@ -54,9 +59,16 @@ pub(super) async fn put<E>(
     Ok(())
 }
 
+/// Waits until it is this one's turn, without a connection.
+async fn turn(db: &Db) -> Result<SemaphorePermit<'_>, DbError> {
+    let turn = db.chunk_turns.acquire().await;
+    turn.map_err(|closed| DbError::Internal(closed.into()))
+}
+
 /// Stores one piece, without waiting until it is on the disk. That is safe: the commit that makes a file of
 /// the pieces waits for all that was committed before it, and without that one they are of no use.
 async fn insert(db: &Db, blob: &BlobRef, seq: i32, data: &[u8]) -> Result<(), DbError> {
+    let _turn = turn(db).await?;
     sqlx::query(
         "INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
          SELECT $1, $2, $3, $4 WHERE set_config('synchronous_commit', 'off', TRUE) IS NOT NULL",
@@ -143,6 +155,7 @@ pub(super) fn read(
 }
 
 async fn fetch(db: &Db, workspace: WorkspaceId, id: Uuid, slice: Slice) -> Result<Bytes, DbError> {
+    let _turn = turn(db).await?;
     let int = |number: u64| i32::try_from(number).map_err(|error| DbError::Internal(error.into()));
     let found: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT substring(data FROM $4 FOR $5) FROM blob_chunks

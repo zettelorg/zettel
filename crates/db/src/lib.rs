@@ -51,7 +51,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
-use tokio::sync::broadcast;
+use tokio::sync::{Semaphore, broadcast};
 use tokio_util::task::TaskTracker;
 
 use crate::last_used::LastUsed;
@@ -68,6 +68,8 @@ pub struct Db {
     /// For saving what people type, and what is made from it in the background: requests that take every
     /// connection of the other pool must not keep it waiting, nor the other way round.
     body_pool: PgPool,
+    /// For the chunks of files, which must not take every connection either.
+    chunk_turns: Arc<Semaphore>,
     hub: Hub,
     queue: Queue,
     last_used: LastUsed,
@@ -89,6 +91,7 @@ impl Db {
         Self {
             pool,
             body_pool,
+            chunk_turns: Arc::new(Semaphore::new(files::CHUNKS_AT_ONCE)),
             hub: Hub::new(),
             queue: Queue::default(),
             last_used: LastUsed::default(),

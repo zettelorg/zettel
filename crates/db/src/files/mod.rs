@@ -14,6 +14,8 @@ mod read;
 mod store;
 mod upload;
 
+pub(crate) use pg_chunks::CHUNKS_AT_ONCE;
+
 pub use incoming::{DEAD_AFTER, Incoming};
 pub use read::FileOnPage;
 pub use store::{BlobRef, BlobStore, ByteRange, CHUNK_BYTES, PutError, Sha256Hash, Stored};

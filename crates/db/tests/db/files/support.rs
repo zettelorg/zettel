@@ -145,10 +145,14 @@ pub(super) async fn read(
 
 /// A server with one connection to the database.
 pub(super) async fn with_one_connection(stage: &Stage) -> Result<Db> {
-    let one = PgPoolOptions::new()
-        .max_connections(1)
+    with_connections(stage, 1).await
+}
+
+pub(super) async fn with_connections(stage: &Stage, number: u32) -> Result<Db> {
+    let pool = PgPoolOptions::new()
+        .max_connections(number)
         .acquire_timeout(Duration::from_secs(3))
         .connect(&stage.test_db.url())
         .await?;
-    Ok(Db::from_pool(one))
+    Ok(Db::from_pool(pool))
 }

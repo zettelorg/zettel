@@ -4,11 +4,13 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use bytes::Bytes;
+use futures_util::future::join_all;
 use futures_util::{StreamExt as _, stream};
 use zettel_db::DbError;
 use zettel_db::files::{ByteRange, CHUNK_BYTES, PutError};
 
-use super::support::{Stage, content, put, read, stored, with_one_connection};
+use super::support::{Stage, content, put, read, stored, with_connections, with_one_connection};
+use crate::support::eventually;
 
 #[tokio::test]
 async fn bytes_come_out_as_they_went_in() -> Result<()> {
@@ -118,6 +120,45 @@ async fn a_slow_sender_holds_no_connection() -> Result<()> {
         done = others => done?,
     }
     drop(upload);
+    db.close().await;
+    stage.close().await
+}
+
+/// The disk is slow, and many people send and read files.
+#[tokio::test]
+async fn files_leave_connections_for_everything_else() -> Result<()> {
+    let stage = Stage::new().await?;
+    let content = content(CHUNK_BYTES);
+    let file = stage
+        .send(&stage.member, stage.pages.root, &content)
+        .await?;
+    let db = with_connections(&stage, 10).await?;
+    let level = zettel_api::AccessLevel::View;
+    let page = db
+        .page_access(&stage.member, stage.pages.root, level)
+        .await?;
+    let blob = &db.file_on_page(&page, file.id).await?.blob;
+    let mut held = stage.test_db.pool().begin().await?;
+    sqlx::query("LOCK TABLE blob_chunks IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await?;
+    let reading = join_all((0..30).map(|_| read(blob, 0..CHUNK_BYTES)));
+    let others = async {
+        let waiting = "SELECT pid::text FROM pg_locks WHERE NOT granted
+                        AND relation = 'blob_chunks'::regclass";
+        eventually(async || Ok(stage.test_db.texts(waiting, &[]).await?.len() >= 8)).await?;
+        for _ in 0..10 {
+            db.ping().await?;
+        }
+        held.rollback().await?;
+        anyhow::Ok(())
+    };
+    let (read, others) = tokio::join!(reading, others);
+    others?;
+    assert!(
+        read.into_iter()
+            .all(|read| read.is_ok_and(|read| read == content))
+    );
     db.close().await;
     stage.close().await
 }

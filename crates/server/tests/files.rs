@@ -203,7 +203,7 @@ async fn a_file_comes_back_as_it_was_sent() -> Result<()> {
     let answer = rig.upload(member, page, sent.clone()).await?;
     assert_eq!(answer.status(), StatusCode::CREATED);
     let file: StoredFile = answer.json().await?;
-    assert_eq!(rig.listed(member, page).await?, [file.clone()]);
+    assert_eq!(rig.listed(member, page).await?, std::slice::from_ref(&file));
     assert!(rig.download(member, page, file.id).await? == sent);
     let path = format!("{}/{}", rig.files(page), file.id.0);
     let part = rig
@@ -301,7 +301,10 @@ async fn a_server_that_is_killed_leaves_no_half_file_and_the_next_one_cleans_up(
     rig.zettel = Zettel::start(&rig.db).await?;
     let member = &rig.world.a.member;
     // Stored before the crash, although no single chunk of it waited for the disk.
-    assert_eq!(rig.listed(member, page).await?, [whole.clone()]);
+    assert_eq!(
+        rig.listed(member, page).await?,
+        std::slice::from_ref(&whole)
+    );
     assert!(rig.download(member, page, whole.id).await? == content(CHUNK + 1));
     // It could be somebody's who is still sending, to another server.
     assert_eq!(rig.under_way().await?, "1");
@@ -328,8 +331,14 @@ async fn a_server_that_is_told_to_stop_gives_uploads_up_in_time() -> Result<()> 
     becomes("4", async || rig.chunks().await).await?;
     let began = Instant::now();
     rig.zettel.signal("-TERM").await?;
+    let is_closed = async || {
+        Ok(TcpStream::connect(rig.zettel.address)
+            .await
+            .is_err()
+            .to_string())
+    };
+    becomes("true", is_closed).await?;
     // One that is about to end can do so.
-    tokio::time::sleep(Duration::from_millis(500)).await;
     nearly.send(&sent[CHUNK..]).await?;
     assert_eq!(nearly.status().await?, "HTTP/1.1 201 Created");
     assert_eq!(endless.status().await?, "HTTP/1.1 503 Service Unavailable");
