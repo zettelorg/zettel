@@ -1,60 +1,30 @@
-import { act, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { InvitePreview, InviteViewer, SessionState } from "@/api/types";
-import { completeSignIn } from "@/app/session";
-import { leaveFor } from "@/lib/leave";
 import { readStored } from "@/lib/storage";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
-import { testId, testSlug, testTime } from "@/test/ids";
-import { aPerson, aWorkspace, signedIn } from "@/test/people";
-import { renderApp } from "@/test/render-app";
+import { aPerson, signedIn } from "@/test/people";
 import { passwordOnly } from "@/test/sign-in";
 
+import {
+  anonymous,
+  createButton,
+  fillIn,
+  heading,
+  open,
+  toAnyone,
+  token,
+  work,
+} from "./invite-testing";
 import { inviteLink } from "./use-invite";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
-
-const token = "1f".repeat(32);
 
 // The page keeps the token of its link for as long as the document lives.
 afterEach(() => {
   inviteLink.forget();
 });
-const anonymous = (): SessionState => ({ state: "anonymous" });
-const work = aWorkspace({ id: testId("WorkspaceId", 2), name: "Work", slug: testSlug("work") });
-
-function anInvite(viewer: InviteViewer, changes: Partial<InvitePreview> = {}): InvitePreview {
-  return {
-    workspace_name: "Work",
-    role: "member",
-    invited_by: "Bob",
-    expires_at: testTime("2027-01-03T12:00:00Z"),
-    viewer,
-    ...changes,
-  };
-}
-
-const toAnyone = () => anInvite({ viewer: "anonymous" });
-const toAna = () => anInvite({ viewer: "signed_in", display_name: "Ana" });
-
-async function open(path = `/invite#${token}`) {
-  const app = renderApp(path);
-  await screen.findByRole("heading", { level: 1, name: /^(?!Join a workspace)/ });
-  return { ...app, user: userEvent.setup() };
-}
-
-async function fillIn(user: ReturnType<typeof userEvent.setup>) {
-  // The form comes once the server has said which ways in it has.
-  await user.type(await screen.findByLabelText("Your name"), "Cy");
-  await user.type(screen.getByLabelText("Email address"), "cy@example.org");
-  await user.type(screen.getByLabelText("Password"), "correct horse battery");
-}
-
-const createButton = () => screen.getByRole("button", { name: "Create account and join" });
-const heading = () => screen.getByRole("heading", { level: 1 });
 
 describe("an invite opened by someone who is not signed in", () => {
   it("says who invites to what, and asks the server with the token of the link only", async () => {
@@ -76,11 +46,19 @@ describe("an invite opened by someone who is not signed in", () => {
 
   it("makes the account, signs it in and opens the workspace", async () => {
     let session = anonymous();
+    let used = false;
+    const answer = deferred();
     const api = mockApi({
       "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": () => session,
-      "POST /api/auth/invites/preview": toAnyone,
+      "GET /api/session": async () => {
+        // Slow, so that what the page shows while the new account is signed in can be seen.
+        if (used) await answer.promise;
+        return session;
+      },
+      // As the server does: an invite that was accepted is over.
+      "POST /api/auth/invites/preview": () => (used ? apiFailure("link_invalid") : toAnyone()),
       "POST /api/auth/invites/accept": () => {
+        used = true;
         session = signedIn({ display_name: "Cy", workspaces: [work] });
         return work;
       },
@@ -89,7 +67,13 @@ describe("an invite opened by someone who is not signed in", () => {
     await fillIn(user);
     await user.click(createButton());
 
+    // The form stays, busy, until the workspace is open. Nothing asks about the used invite.
+    await waitFor(() => expect(api.calls("GET /api/session")).toHaveLength(2));
+    expect(createButton()).toHaveAttribute("aria-busy", "true");
+    answer.resolve();
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/work"));
+    expect(screen.queryByText(/no longer works/)).not.toBeInTheDocument();
+    expect(api.calls("POST /api/auth/invites/preview")).toHaveLength(1);
     expect(api.calls("POST /api/auth/invites/accept")).toEqual([
       {
         path: null,
@@ -210,110 +194,6 @@ describe("an invite opened by someone who is not signed in", () => {
     );
     // Not a second account.
     expect(api.calls("POST /api/auth/invites/accept")).toHaveLength(1);
-  });
-});
-
-describe("an invite opened by someone who is signed in", () => {
-  it("joins with the account that is signed in, and opens the workspace", async () => {
-    const api = mockApi({
-      "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": () => signedIn(),
-      "POST /api/auth/invites/preview": toAna,
-      "POST /api/auth/invites/accept": () => work,
-    });
-    const { user, router } = await open();
-    expect(heading()).toHaveTextContent("Join Work");
-    await user.click(screen.getByRole("button", { name: "Join as Ana" }));
-
-    await waitFor(() => expect(router.state.location.pathname).toBe("/w/work"));
-    expect(api.calls("POST /api/auth/invites/accept")).toEqual([
-      { path: null, query: {}, body: { token, account: { kind: "current" } } },
-    ]);
-    // The new workspace is known without asking who is signed in once more.
-    expect(api.calls("GET /api/session")).toHaveLength(1);
-  });
-
-  it("has a way out for somebody else at this browser, and one for not joining now", async () => {
-    const api = mockApi({
-      "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": () => signedIn(),
-      "POST /api/auth/invites/preview": toAna,
-      "POST /api/auth/logout": () => null,
-    });
-    const { user } = await open();
-    expect(screen.getByText(/Not Ana\?/)).toBeInTheDocument();
-    // Signing out forgets the link, which the page says before anybody does it.
-    expect(screen.getByText(/open the invite link again/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Zettel without joining" })).toHaveAttribute(
-      "href",
-      "/",
-    );
-
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
-    await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/login?signed_out"));
-    expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
-    expect(api.calls("POST /api/auth/invites/accept")).toEqual([]);
-  });
-
-  it("asks about the invite again as whoever signs in meanwhile", async () => {
-    const api = mockApi({
-      "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": anonymous,
-      "POST /api/auth/invites/preview": toAnyone,
-    });
-    await open();
-    await screen.findByLabelText("Your name");
-
-    api.mock({ "POST /api/auth/invites/preview": toAna });
-    await act(() => completeSignIn(aPerson()));
-    expect(await screen.findByRole("button", { name: "Join as Ana" })).toBeInTheDocument();
-    expect(api.calls("POST /api/auth/invites/preview")).toHaveLength(2);
-  });
-
-  it("asks to sign in again when the session ended meanwhile, and joins nothing by itself", async () => {
-    const api = mockApi({
-      "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": () => signedIn(),
-      "POST /api/auth/invites/preview": toAna,
-      "POST /api/auth/invites/accept": () => apiFailure("unauthenticated"),
-      "POST /api/auth/login": () => aPerson(),
-    });
-    const { user } = await open();
-    await user.click(screen.getByRole("button", { name: "Join as Ana" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Sign in again" });
-    expect(dialog).toBeInTheDocument();
-    expect(api.calls("POST /api/auth/invites/accept")).toHaveLength(1);
-  });
-
-  it("shows the workspace to someone who is in it already", async () => {
-    mockApi({
-      "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": () => signedIn(),
-      "POST /api/auth/invites/preview": () =>
-        anInvite({ viewer: "member", slug: testSlug("family") }, { workspace_name: "Family" }),
-    });
-    await open();
-    expect(heading()).toHaveTextContent("You are already in Family");
-    expect(screen.getByRole("link", { name: "Open Family" })).toHaveAttribute("href", "/w/family");
-  });
-
-  it("finds out that the person became a member meanwhile", async () => {
-    const api = mockApi({
-      "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": () => signedIn(),
-      "POST /api/auth/invites/preview": toAna,
-      "POST /api/auth/invites/accept": () => apiFailure("conflict"),
-    });
-    const { user } = await open();
-    api.mock({
-      "POST /api/auth/invites/preview": () => anInvite({ viewer: "member", slug: work.slug }),
-    });
-    await user.click(screen.getByRole("button", { name: "Join as Ana" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "You are already in Work" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/mocked conflict/i)).not.toBeInTheDocument();
   });
 });
 

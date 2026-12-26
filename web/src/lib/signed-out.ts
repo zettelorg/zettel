@@ -15,6 +15,11 @@ export function markSignedOut(): void {
   writeStored(mark, "yes");
 }
 
+/** Somebody signed in: the note has done its work. */
+export function clearSignedOut(): void {
+  writeStored(mark, null);
+}
+
 /** Whether somebody signed out in this browser and nobody has signed in since. */
 export function signedOutHere(): boolean {
   return readStored(mark) !== null;

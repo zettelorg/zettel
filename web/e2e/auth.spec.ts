@@ -11,6 +11,7 @@ import {
   setupLink,
   signIn,
   whoAmI,
+  workspaceId,
 } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 
@@ -141,32 +142,50 @@ test("a reset link sets a new password once, and ends the sessions that were ope
   ).toBeVisible();
 });
 
-test("a name that is one long word fits a narrow screen", async ({ page, browser }) => {
+test("names that are one long word fit a narrow screen", async ({ page, browser }) => {
   const long = "W".repeat(60);
+  const longPerson = { name: "N".repeat(60), email: "n@example.org", password: newPassword };
+  const invite = async (workspace: string) => {
+    const made = await call(page, "POST /api/workspaces/{workspace_id}/invites", {
+      path: { workspace_id: workspace },
+      body: { role: "member", label: "", lifetime: "day" },
+    });
+    expect(made.status).toBe(201);
+    return pathOf(read(made.body, "link", "url"));
+  };
+
   await page.setViewportSize({ width: 390, height: 800 });
   await signIn(page, { ...ana, password: newPassword });
   const made = await call(page, "POST /api/workspaces", { body: { name: long, slug: "wide" } });
   expect(made.status).toBe(201);
-  const invited = await call(page, "POST /api/workspaces/{workspace_id}/invites", {
-    path: { workspace_id: read(made.body, "id") },
-    body: { role: "member", label: "", lifetime: "day" },
-  });
-  expect(invited.status).toBe(201);
-  const invite = pathOf(read(invited.body, "link", "url"));
+  const toWide = await invite(read(made.body, "id"));
+  const toFamily = await invite(await workspaceId(page, "family"));
 
   await page.goto("/w/wide");
   await expect(page.getByRole("main").getByRole("heading", { level: 1, name: long })).toBeVisible();
   await expectFits(page);
 
   // To a member: the page that names the workspace twice, once on its button.
-  await page.goto(invite);
+  await page.goto(toWide);
   await expect(page.getByRole("link", { name: `Open ${long}` })).toBeVisible();
   await expectFits(page);
 
+  // To a stranger: the heading, and the form under it.
   const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
   const stranger = await context.newPage();
-  await stranger.goto(invite);
+  await stranger.goto(toWide);
   await expect(stranger.getByRole("heading", { level: 1, name: `Join ${long}` })).toBeVisible();
   await expect(stranger.getByRole("button", { name: "Create account and join" })).toBeVisible();
+  await expectFits(stranger);
+
+  // To somebody who is signed in, with a name as long: on the button, and in the lines around it.
+  await stranger.goto(toFamily);
+  await fillAccount(stranger, longPerson);
+  await stranger.getByRole("button", { name: "Create account and join" }).click();
+  await expect(stranger).toHaveURL(/\/w\/family$/);
+  await stranger.goto(toWide);
+  await expect(stranger.getByRole("button", { name: `Join as ${longPerson.name}` })).toBeVisible();
+  await expect(stranger.getByText(`Not ${longPerson.name}?`, { exact: false })).toBeVisible();
+  await expect(stranger.getByRole("button", { name: "Sign out" })).toBeVisible();
   await expectFits(stranger);
 });

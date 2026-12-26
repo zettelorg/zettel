@@ -52,7 +52,12 @@ export function takeLinkFragment(location: { pathname: string; searchStr: string
 
 /** What the link to this page carried, kept for as long as the document lives, or `null`. */
 export function useLinkFragment(path: LinkPath): HeldFragment | null {
-  return useSyncExternalStore(subscribe, () => held.get(path) ?? null);
+  return useSyncExternalStore(subscribe, () => heldLinkFragment(path));
+}
+
+/** The same for code that runs before any page is drawn. */
+export function heldLinkFragment(path: LinkPath): HeldFragment | null {
+  return held.get(path) ?? null;
 }
 
 /** Drops what a link carried, once it is used up. */
