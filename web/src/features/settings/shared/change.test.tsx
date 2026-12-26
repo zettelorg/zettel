@@ -181,21 +181,43 @@ describe("a change whose place has gone", () => {
     expect(toasts("Ana was not renamed. The server about conflict")).toHaveLength(0);
   });
 
-  it("leaves it to the confirm dialog when only a dialog makes the change", async () => {
-    const answer = deferred();
-    const { leave } = show(
-      async () => {
-        await answer.promise;
-        return null;
-      },
-      { notDone: "said_by_dialog" },
+  it("is left to the confirm dialog that asked for it, which says it itself", async () => {
+    let failed: unknown = null;
+    function Asked() {
+      const change = useChange({
+        send: (_input: Rename) => Promise.reject<null>(refused("conflict")),
+        row: ({ id }) => id,
+        notDone: ({ name }) => `${name} was not renamed.`,
+      });
+      const ask = () => {
+        change.confirmed({ id: "1", name: "Ana" }).catch((error: unknown) => {
+          failed = change.explain({ id: "1", name: "Ana" }, error);
+        });
+      };
+      return (
+        <>
+          <Failures of={change.failures} />
+          <button type="button" onClick={ask}>
+            Confirm
+          </button>
+        </>
+      );
+    }
+    const client = freshQueryClient();
+    const around = (rows: ReactNode) => (
+      <QueryClientProvider client={client}>
+        <UiProvider>{rows}</UiProvider>
+      </QueryClientProvider>
     );
-    click("Rename Ana");
-    await screen.findByText("Ana is waiting");
-    leave();
-    answer.reject(refused("conflict"));
+    const { rerender } = render(around(<Asked />));
+    click("Confirm");
 
+    // The dialog gets the whole sentence, and the list does not say it as well.
+    await waitFor(() => expect(failed).toBe("Ana was not renamed. The server about conflict"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // Nor does a toast when the page goes right after.
+    rerender(around(null));
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.queryAllByRole("heading", { hidden: true })).toHaveLength(0);
+    expect(toasts("Ana was not renamed. The server about conflict")).toHaveLength(0);
   });
 });

@@ -9,6 +9,7 @@ import { useChange } from "../shared/change";
 import { showAtOnce } from "../shared/optimistic";
 import { refusals, refusalsAbout } from "../shared/refusals";
 import { settle } from "../shared/settle";
+import { useWhileHere } from "../shared/viewer";
 
 export function useGroups() {
   const { id } = useWorkspace();
@@ -19,38 +20,28 @@ export function useGroups() {
   });
 }
 
-/** What a name is saved for: a group that is there, or one that is to be made. */
-interface Naming {
-  name: string;
-  renaming: boolean;
-}
-
 /**
- * What saving a name is refused for. The server answers `conflict` for a name that is taken,
- * naming the field, and for a workspace that is full, naming none. Only a group that is there
- * can be gone: "not found" for a new one is about the workspace, which the server's words say.
+ * What saving a name is refused for, about the name that was sent. The server answers `conflict`
+ * for a name that is taken, naming the field, and for a workspace that is full, naming none.
+ * "Not found" is about the group only while the viewer is still in the workspace, which
+ * `useWhileHere` asks first.
  */
-export const nameRefusals = refusalsAbout<Naming>(
+export const nameRefusals = refusalsAbout<string>(
   [
     "conflict",
-    ({ name }, field) =>
+    (name, field) =>
       field === "name"
         ? `A group called ${name} exists already. Choose another name.`
         : "A workspace has at most 200 groups. Delete one that is no longer needed, then make this one.",
   ],
-  [
-    "not_found",
-    ({ renaming }) =>
-      renaming
-        ? "This group is gone: someone has deleted it in the meantime."
-        : "This workspace is not there for you any more.",
-  ],
+  ["not_found", () => "This group is gone: someone has deleted it in the meantime."],
 );
 
 /** Makes a group, or renames `group` when there is one. */
 export function useSaveGroup(group: Group | null) {
   const { id } = useWorkspace();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: (name: string) =>
       group === null
@@ -66,7 +57,7 @@ export function useSaveGroup(group: Group | null) {
       group === null
         ? `The group ${name} was not made.`
         : `The group ${group.name} was not renamed.`,
-    known: (name) => nameRefusals.about({ name, renaming: group !== null }),
+    known: (name) => whileHere(nameRefusals.about(name)),
     settled: (_group, error) => settle(client, error, keys.groups(id)),
   });
 }
@@ -77,12 +68,14 @@ export const deleteRefusals = refusals(["not_found", "This group is gone already
 export function useDeleteGroup() {
   const { id } = useWorkspace();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: (group: Group) =>
       request("DELETE /api/workspaces/{workspace_id}/groups/{group_id}", {
         path: { workspace_id: id, group_id: group.id },
       }),
-    notDone: "said_by_dialog",
+    notDone: (group) => `The group ${group.name} was not deleted.`,
+    known: () => whileHere(deleteRefusals),
     settled: (_nothing, error) => settle(client, error, keys.groups(id)),
   });
 }
@@ -116,6 +109,7 @@ export function useGroupMembership(group: Group) {
   const path = { workspace_id: id, group_id: group.id };
   const groups = keys.groups(id);
   const scope = `group-membership:${group.id}`;
+  const whileHere = useWhileHere();
   const within = (change: Membership) => (all: Group[]) =>
     all.map((one) => (one.id === group.id ? withMembership(one, change) : one));
   return useChange({
@@ -131,7 +125,7 @@ export function useGroupMembership(group: Group) {
     row: ({ person }) => person.user_id,
     notDone: ({ person, inGroup }) =>
       `${person.display_name} was not ${inGroup ? "added to" : "removed from"} ${group.name}.`,
-    known: () => membershipRefusals,
+    known: () => whileHere(membershipRefusals),
     early: (change) =>
       showAtOnce(client, groups, within(change), within({ ...change, inGroup: !change.inGroup })),
     settled: (_nothing, error) => {

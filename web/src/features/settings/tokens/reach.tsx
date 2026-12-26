@@ -1,20 +1,25 @@
 import type { ApiToken, McpWrites, TokenReach, TokenScope } from "@/api/types";
 import { Callout, Checkbox, FormError } from "@/ui";
 
-import { scopes } from "./scopes";
+import { adds, scopes } from "./scopes";
+
+const order = ["read", "write", "full", "admin"] as const satisfies TokenScope[];
+
+/** "a, b and c" */
+function listed(parts: readonly string[]): string {
+  const last = parts.at(-1) ?? "";
+  return parts.length < 2 ? last : `${parts.slice(0, -1).join(", ")} and ${last}`;
+}
 
 /**
- * What a token with each scope lets whoever holds it do beyond reading, or `null` when it only
- * reads. It is what an AI assistant can be talked into, once it may write.
+ * Everything a token with `scope` lets whoever holds it do beyond reading, each scope including
+ * the ones before it, or `null` when it only reads. It is what an AI assistant can be talked
+ * into, once it may write.
  */
-const harm: Record<TokenScope, string | null> = {
-  read: null,
-  write:
-    "copy anything you can read into any page you can write, also one that guests read, and move pages or put them in the trash",
-  full: "copy anything you can read into any page you can write, also one that guests read, share pages with other people, and delete pages for good",
-  admin:
-    "copy anything you can read into any page you can write, also one that guests read, delete pages for good, and add or remove members",
-};
+function harmOf(scope: TokenScope): string | null {
+  const parts = order.slice(0, order.indexOf(scope) + 1).flatMap((one) => adds[one]);
+  return parts.length === 0 ? null : listed(parts);
+}
 
 /**
  * Where a new token may go, from what the form holds. Today that is always the whole workspace:
@@ -22,7 +27,7 @@ const harm: Record<TokenScope, string | null> = {
  * The server refuses the consent for a token that only reads, so it is never sent with one.
  */
 export function chosenReach(scope: TokenScope, mcp: McpWrites): TokenReach {
-  return { kind: "workspace", mcp: harm[scope] === null ? "refused" : mcp };
+  return { kind: "workspace", mcp: harmOf(scope) === null ? "refused" : mcp };
 }
 
 const consent: Record<McpWrites, boolean> = { refused: false, allowed: true };
@@ -43,7 +48,7 @@ export interface ReachFieldsProps {
  * The box is not a lock, and the form says so: the API and the command line never ask about it.
  */
 export function ReachFields({ scope, mcp, onMcpChange, error }: ReachFieldsProps) {
-  const risk = harm[scope];
+  const risk = harmOf(scope);
   return (
     <div className="flex flex-col gap-3">
       {risk !== null && (

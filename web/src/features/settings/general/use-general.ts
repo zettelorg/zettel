@@ -9,11 +9,13 @@ import { useMe, useWorkspace } from "@/app/session";
 import { useChange } from "../shared/change";
 import { refusalsAbout } from "../shared/refusals";
 import { settle } from "../shared/settle";
+import { useWhileHere } from "../shared/viewer";
 
 /** Saves a new name. The session is asked again, so that every screen shows it. */
 export function useRenameWorkspace() {
   const { id } = useWorkspace();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: (name: string) =>
       request("PATCH /api/workspaces/{workspace_id}", {
@@ -21,6 +23,7 @@ export function useRenameWorkspace() {
         body: { name },
       }),
     notDone: (name) => `The workspace was not renamed to ${name}.`,
+    known: () => whileHere(),
     settled: (_workspace, error) => settle(client, error, keys.session),
   });
 }
@@ -48,15 +51,17 @@ export const leaveRefusals = refusalsAbout<string>([
 
 /** Takes the person out of the workspace. It waits for the server: there is no way back in. */
 export function useLeaveWorkspace() {
-  const { id } = useWorkspace();
+  const { id, name } = useWorkspace();
   const { user_id } = useMe();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: () =>
       request("DELETE /api/workspaces/{workspace_id}/members/{user_id}", {
         path: { workspace_id: id, user_id },
       }),
-    notDone: "said_by_dialog",
+    notDone: () => `You are still in ${name}.`,
+    known: () => whileHere(leaveRefusals.about(name)),
     done: useDeparture(id),
     settled: (_nothing, error) => settle(client, error),
   });
@@ -66,6 +71,7 @@ export function useLeaveWorkspace() {
 export function useDeleteWorkspace() {
   const { id, slug, name } = useWorkspace();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: () =>
       request("DELETE /api/workspaces/{workspace_id}", {
@@ -73,6 +79,7 @@ export function useDeleteWorkspace() {
         query: { confirm: slug },
       }),
     notDone: () => `${name} was not deleted.`,
+    known: () => whileHere(),
     done: useDeparture(id),
     // Refused for lack of rights: somebody has taken the owner's role away meanwhile.
     settled: (_nothing, error) => settle(client, error),

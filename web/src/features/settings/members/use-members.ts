@@ -10,6 +10,7 @@ import { useChange } from "../shared/change";
 import { refusalsAbout } from "../shared/refusals";
 import { atLeast, roleNames } from "../shared/roles";
 import { settle } from "../shared/settle";
+import { useViewerNow, useWhileHere } from "../shared/viewer";
 
 /** The members of a workspace, by name. Guests may not ask for it. */
 export function membersQuery(workspace: WorkspaceId) {
@@ -44,11 +45,15 @@ export function useProviderNames(): readonly string[] {
   return methods.data?.providers.map(({ name }) => name) ?? [];
 }
 
-/** Whom a refusal is about, where, and what the viewer is there now. */
+/** Whom a refusal is about, and where. */
 interface About {
   person: string;
   workspace: string;
-  viewer: WorkspaceRole;
+  /**
+   * The viewer's role as the session has it when the sentence is said. A refusal has the session
+   * asked again first, so this is the answer and not what the screen was drawn with.
+   */
+  viewer: () => WorkspaceRole | null;
 }
 
 const gone = ({ person }: About) =>
@@ -56,12 +61,13 @@ const gone = ({ person }: About) =>
 
 /**
  * Why the viewer may not: because of what they tried, or because they are no longer an admin.
- * The session is asked again after such a refusal, so `viewer` is the role they have now.
+ * Someone who is no longer in the workspace at all is told so before these are asked.
  */
-const notAllowed = (about: About, ownersOnly: string) =>
-  atLeast(about.viewer, "admin")
-    ? ownersOnly
-    : `Your own role in ${about.workspace} has changed: you are ${roleNames[about.viewer].toLowerCase()} now, and only admins and owners do this.`;
+function notAllowed(about: About, ownersOnly: string): string {
+  const role = about.viewer();
+  if (role === null || atLeast(role, "admin")) return ownersOnly;
+  return `Your own role in ${about.workspace} has changed: you are ${roleNames[role].toLowerCase()} now, and only admins and owners do this.`;
+}
 
 export const roleRefusals = refusalsAbout<About>(
   [
@@ -82,16 +88,24 @@ export interface RoleChange {
   role: WorkspaceRole;
 }
 
+/** What a sentence about one member needs, with the viewer's role read when it is said. */
+function useAbout(): (member: Member) => About {
+  const { name } = useWorkspace();
+  const viewer = useViewerNow();
+  return (member) => ({ person: member.display_name, workspace: name, viewer });
+}
+
 /**
  * Gives someone another role. The list shows it only once the server has answered: a role that
  * was shown and then taken back would have told someone they may do what they may not. It says,
  * person by person, whose change is on its way and whose was refused.
  */
 export function useChangeRole() {
-  const workspace = useWorkspace();
-  const { id } = workspace;
+  const { id } = useWorkspace();
   const me = useMe();
   const client = useQueryClient();
+  const about = useAbout();
+  const whileHere = useWhileHere();
   return useChange({
     send: ({ member, role }: RoleChange) =>
       request("PATCH /api/workspaces/{workspace_id}/members/{user_id}", {
@@ -100,12 +114,7 @@ export function useChangeRole() {
       }),
     row: ({ member }) => member.user_id,
     notDone: ({ member }) => `${member.display_name}'s role was not changed.`,
-    known: ({ member }) =>
-      roleRefusals.about({
-        person: member.display_name,
-        workspace: workspace.name,
-        viewer: workspace.role,
-      }),
+    known: ({ member }) => whileHere(roleRefusals.about(about(member))),
     done: (changed, { member }) => {
       // The answer is the member as they are now, so the list shows it without waiting again.
       client.setQueryData<Member[]>(keys.members(id), (members) =>
@@ -143,12 +152,15 @@ export const removalRefusals = refusalsAbout<About>(
 export function useRemoveMember() {
   const { id } = useWorkspace();
   const client = useQueryClient();
+  const about = useAbout();
+  const whileHere = useWhileHere();
   return useChange({
     send: (member: Member) =>
       request("DELETE /api/workspaces/{workspace_id}/members/{user_id}", {
         path: { workspace_id: id, user_id: member.user_id },
       }),
-    notDone: "said_by_dialog",
+    notDone: (member) => `${member.display_name} was not removed.`,
+    known: (member) => whileHere(removalRefusals.about(about(member))),
     // Their groups, and the invites they made, change with them.
     settled: (_nothing, error) => settle(client, error, keys.workspace(id)),
   });

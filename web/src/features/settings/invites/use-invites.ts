@@ -9,6 +9,7 @@ import { useChange } from "../shared/change";
 import { refusals } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
 import { settle } from "../shared/settle";
+import { useWhileHere } from "../shared/viewer";
 
 /** Where a new link goes: into the state of the screen, and nowhere else. */
 type Show = (secret: Secret) => void;
@@ -31,6 +32,7 @@ export function called(invite: Pick<Invite, "label">): string {
 export function useCreateInvite(show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: async (invite: NewInvite) => {
       const { link } = await request("POST /api/workspaces/{workspace_id}/invites", {
@@ -40,6 +42,7 @@ export function useCreateInvite(show: Show) {
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
     notDone: () => "The invite was not made.",
+    known: () => whileHere(),
     settled: (_nothing, error) => settle(client, error, keys.invites(id)),
   });
 }
@@ -58,6 +61,7 @@ export const renewRefusals = refusals(
 export function useRenewLink(show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: async (invite: Invite) => {
       const link = await request("POST /api/workspaces/{workspace_id}/invites/{invite_id}/link", {
@@ -65,7 +69,8 @@ export function useRenewLink(show: Show) {
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
-    notDone: "said_by_dialog",
+    notDone: () => "No new link was made.",
+    known: () => whileHere(renewRefusals),
     settled: (_nothing, error) => settle(client, error, keys.invites(id)),
   });
 }
@@ -78,37 +83,35 @@ export const revokeRefusals = refusals(
   ["not_found", gone],
 );
 
-/** What ending an invite shares, whether a dialog asked first or the row did it at once. */
-function useEndInvite() {
+/** What ending an invite is called for each state: an open one is revoked, the rest removed. */
+const ending: Record<Invite["status"]["status"], string> = {
+  pending: "revoked",
+  expired: "removed",
+  accepted: "removed",
+};
+
+/**
+ * Ends an invite: revokes an open one, from its dialog, or takes an expired one off the list at
+ * once. The row goes when the server says so, not before. Several can be on their way.
+ */
+export function useEndInvite() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return {
+  const whileHere = useWhileHere();
+  return useChange({
     send: (invite: Invite) =>
       request("DELETE /api/workspaces/{workspace_id}/invites/{invite_id}", {
         path: { workspace_id: id, invite_id: invite.id },
       }),
-    // After a refusal too: the list was out of date, and now shows why.
-    settled: (_nothing: null | undefined, error: Error | null) =>
-      settle(client, error, keys.invites(id), keys.members(id)),
-  };
-}
-
-/** Ends an open invite, from its dialog. The row goes when the server says so, not before. */
-export function useRevokeInvite() {
-  return useChange({ ...useEndInvite(), notDone: "said_by_dialog" });
-}
-
-/** Takes an expired invite off the list, at once. Several can be on their way. */
-export function useRemoveInvite() {
-  return useChange({
-    ...useEndInvite(),
     row: (invite) => invite.id,
-    notDone: (invite) =>
-      invite.label === ""
-        ? "The invite was not removed."
-        : `The invite ${called(invite)} was not removed.`,
-    known: () => revokeRefusals,
+    notDone: (invite) => {
+      const which = invite.label === "" ? "The invite" : `The invite ${called(invite)}`;
+      return `${which} was not ${ending[invite.status.status]}.`;
+    },
+    known: () => whileHere(revokeRefusals),
     // Gone already is what was wanted. The list, asked again, shows it.
     wanted: ["not_found"],
+    // After a refusal too: the list was out of date, and now shows why.
+    settled: (_nothing, error) => settle(client, error, keys.invites(id), keys.members(id)),
   });
 }

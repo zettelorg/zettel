@@ -8,6 +8,7 @@ import { Select, TextField } from "@/ui";
 import { FormDialog } from "../shared/form-dialog";
 import { problemIn } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
+import { useWhileHere } from "../shared/viewer";
 import { chosenReach, ReachFields } from "./reach";
 import { lifetimeOrder, lifetimes, scopes, scopesFor } from "./scopes";
 import { scopeRefusals, useCreateToken } from "./use-tokens";
@@ -29,10 +30,11 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const [mcp, setMcp] = useState<McpWrites>("refused");
   const [lifetime, setLifetime] = useState<TokenLifetime>("quarter");
   const create = useCreateToken(onCreated);
+  const whileHere = useWhileHere();
   const problem = problemIn(
     create.error,
     { inputs: { name: "name", reach: "reach" } },
-    scopeRefusals.about(workspace.name),
+    whileHere(scopeRefusals.about(workspace.name)),
   );
   const typed = name.trim();
   return (

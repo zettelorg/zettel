@@ -111,7 +111,7 @@ describe("a new token", () => {
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Everything, and administer" }));
     expect(form).toHaveTextContent(
-      "Everything “Read, write, share and delete” does. Also does what only admins may: members, groups, the workspace's name and the audit log.",
+      "Everything “Read, write, share and delete” does. Also changes people's roles and who is in which group, makes spaces, renames the workspace, and reads the invites and the audit log.",
     );
   });
 

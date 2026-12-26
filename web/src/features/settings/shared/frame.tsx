@@ -79,6 +79,15 @@ export interface SettingsPageProps {
   children?: ReactNode;
 }
 
+/** The first control in the row that now stands where one was, or in the last row. */
+function nextInList(
+  place: { body: HTMLTableSectionElement; index: number } | null,
+): HTMLElement | null {
+  if (!place?.body.isConnected) return null;
+  const next = place.body.rows[Math.min(place.index, place.body.rows.length - 1)];
+  return next?.querySelector<HTMLElement>("button, a[href], [role='combobox']") ?? null;
+}
+
 /**
  * Gives focus a place to go when what had it is taken off the page: a row that was removed, the
  * button of a menu in it, a dialog whose opener is gone. Without this the next Tab would start at
@@ -89,8 +98,9 @@ function useFocusKept(
   page: RefObject<HTMLElement | null>,
   fallback: () => HTMLElement | null | undefined,
 ) {
-  // What had focus last, in the page or in one of its dialogs.
+  // What had focus last, in the page or in one of its dialogs, and the row of a list it was in.
   const last = useRef<Element | null>(null);
+  const row = useRef<{ body: HTMLTableSectionElement; index: number } | null>(null);
   const check = useRef<() => void>(() => undefined);
   useEffect(() => {
     check.current = () => {
@@ -100,7 +110,9 @@ function useFocusKept(
         // Gone, not left: somebody who clicks on nothing keeps their place.
         if (lost && last.current !== null && !last.current.isConnected) {
           last.current = null;
-          fallback()?.focus();
+          // The row that takes the place of the one that went, so that a long list stays where
+          // it is. Without one, the heading, and without scrolling up to it.
+          (nextInList(row.current) ?? fallback())?.focus({ preventScroll: true });
         }
       });
     };
@@ -115,6 +127,14 @@ function useFocusKept(
   return {
     onFocus: ({ target }: { target: Element }) => {
       last.current = target;
+      const inRow = target.closest("tr");
+      const body = inRow?.parentElement;
+      if (inRow instanceof HTMLTableRowElement && body instanceof HTMLTableSectionElement) {
+        row.current = { body, index: inRow.sectionRowIndex };
+      } else if (page.current?.contains(target) === true) {
+        // Somewhere else on the page. A dialog or a menu opened from a row keeps the row.
+        row.current = null;
+      }
     },
     onBlur: () => check.current(),
   };
