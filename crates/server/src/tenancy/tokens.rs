@@ -4,14 +4,13 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{ApiToken, ApiTokenId, CreatedApiToken, NewApiToken, WorkspaceId};
+use zettel_api::{ApiToken, ApiTokenId, ApiTokenSecret, CreatedApiToken, NewApiToken, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{AnyMemberSession, FullMemberSession, Scoped};
+use crate::auth::{AnyMemberSession, FullMemberSession, Scoped, random_bytes};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct TokenPath {
@@ -33,10 +32,10 @@ pub(crate) struct TokenPath {
     )
 )]
 pub(crate) async fn api_tokens(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberSession>,
 ) -> Result<Json<Vec<ApiToken>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().api_tokens(&scope).await?))
 }
 
 /// Makes an API token: access to this workspace for a program, in the caller's
@@ -58,11 +57,13 @@ pub(crate) async fn api_tokens(
     )
 )]
 pub(crate) async fn create_api_token(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberSession>,
-    Body(_body): Body<NewApiToken>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    Body(new): Body<NewApiToken>,
 ) -> Result<(StatusCode, Json<CreatedApiToken>), AppError> {
-    Err(not_built())
+    let secret = ApiTokenSecret::from_bytes(&random_bytes()?);
+    let token = state.db().create_api_token(&scope, &new, &secret).await?;
+    Ok((StatusCode::CREATED, Json(CreatedApiToken { token, secret })))
 }
 
 /// Revokes one of the caller's own API tokens.
@@ -81,11 +82,10 @@ pub(crate) async fn create_api_token(
     )
 )]
 pub(crate) async fn revoke_api_token(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
-    PathParams(TokenPath {
-        token_id: _token_id,
-    }): PathParams<TokenPath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberSession>,
+    PathParams(TokenPath { token_id }): PathParams<TokenPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().revoke_api_token(&scope, token_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
