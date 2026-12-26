@@ -31,7 +31,7 @@ function toNode({ id, text, indent, table }: SeedBlock): JSONContent {
   return { type: "table", attrs, content };
 }
 
-const SEED_CLIENT = 1;
+export const SEED_CLIENT = 1;
 
 /** A stored page. Its client id is fixed, because Yjs orders conflicting changes by it. */
 export function storedPage(content: JSONContent[]): Uint8Array {

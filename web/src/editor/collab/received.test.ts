@@ -1,34 +1,13 @@
 import { expect, it } from "vitest";
-
-import { moveBlock } from "../flat/moving";
+import { deleteBlocks, moveBlock } from "../flat/moving";
 import { splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
 import { type Client, select, stopCapturing, type } from "../fuzz/client";
-import { closeClientsAfterEach, Pair, runAt } from "../fuzz/pair";
+import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
+import { found, textOf } from "../fuzz/found";
 import { block } from "../fuzz/seed";
-import { blocksOf } from "./blocks";
-import { bodyOf } from "./body";
-import { isAlive, spansIn } from "./changes";
-import { Lineage } from "./lineage";
-import { Received } from "./received";
-import { spansOf } from "./spans";
 
 closeClientsAfterEach();
-
-/** What of the text that was in the first block Ana finds in Bob's copy of it, by its length. */
-function found(pair: Pair, change: (bob: Client) => void): number[] {
-  const body = bodyOf(pair.a.doc);
-  const lineage = new Lineage(body);
-  const received = new Received(body, lineage);
-  pair.a.doc.on("afterTransaction", (transaction) => received.observe(transaction));
-  const [first] = blocksOf(body);
-  const before = first ? spansIn(first, isAlive) : [];
-  change(pair.b);
-  pair.sync({ asBatch: true });
-  return before.map((span) =>
-    spansOf(lineage.aliveOf(span).toDeleteSet()).reduce((sum, { len }) => sum + len, 0),
-  );
-}
 
 const move = (bob: Client) => runAt(bob, 0, 0, moveBlock(0, { before: 2, indent: 0 }));
 
@@ -60,7 +39,33 @@ it("finds the letters in a block that was written again twice before anybody hea
   pair.sync();
   const twice = (bob: Client) => {
     runAt(bob, 0, 0, turnInto({ kind: "code" }));
+    type(bob, 0, 2, "--");
     runAt(bob, 0, 0, turnInto({ kind: "paragraph" }));
   };
   expect(found(pair, twice)).toEqual([4]);
+});
+
+it("takes no half of an emoji for that of another one", () => {
+  const pair = new Pair([block("x", "😀!"), block("y", "a longer line")]);
+  const typed = (bob: Client) => {
+    move(bob);
+    select(bob, 1, 0, 3);
+    // Both emoji have the same first half.
+    bob.editor.view.dispatch(bob.editor.state.tr.insertText("😁"));
+  };
+  expect(found(pair, typed)).toEqual([0]);
+  expect(outline(pair.a)).toBe("a longer line | 😁");
+});
+
+it("takes a block for no copy that somebody wrote anew with the name of one that is gone", () => {
+  const pair = new Pair([block("x", "Notes and more"), block("y", "end")]);
+  const text = textOf(pair);
+  const again = (bob: Client) => {
+    runAt(bob, 0, 0, deleteBlocks);
+    pair.sync();
+    const { doc, schema, tr } = bob.editor.state;
+    const line = schema.node("textBlock", { id: "x", kind: "paragraph" }, [schema.text("Notes")]);
+    bob.editor.view.dispatch(tr.insert(doc.content.size, line));
+  };
+  expect(found(pair, again, text)).toEqual([0]);
 });

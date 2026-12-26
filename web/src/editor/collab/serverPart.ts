@@ -33,8 +33,11 @@ interface Placed {
   end: number;
 }
 
-/** The characters of a block. */
-function charactersOf(units: readonly string[]): Placed[] {
+/**
+ * The characters of a block as the server counts them, which are those of Rust: the emoji of a family
+ * are several, and its accents too.
+ */
+function scalarsOf(units: readonly string[]): Placed[] {
   const chars: Placed[] = [];
   for (const [index, unit] of units.entries()) {
     const last = chars.at(-1);
@@ -81,7 +84,7 @@ function writtenByServer(home: Y.XmlElement): Placed[] {
   const own = writtenByMaker(home);
   if (!least || least.length >= own.length) return own;
   // Where that is now has to be looked for.
-  const present = charactersOf(units(home));
+  const present = scalarsOf(units(home));
   let next = 0;
   return least.map(({ char }) => {
     const found = present.findIndex((other, index) => index >= next && other.char === char);

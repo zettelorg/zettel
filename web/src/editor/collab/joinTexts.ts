@@ -3,16 +3,10 @@ import * as Y from "yjs";
 import { elementIn } from "./blocks";
 import { isAlive, spansIn } from "./changes";
 import { liveText } from "./inlineContent";
-import { partOf, sideBySide, type Span } from "./spans";
-
-/** Text that was written again, before and now. */
-interface Again {
-  from: Span;
-  to: Span;
-}
+import { type Link, linksTo, type Span } from "./spans";
 
 export interface Joined {
-  copies: Again[];
+  copies: Link[];
   /** The text that is gone, without what was in it. */
   emptied: Span;
 }
@@ -39,16 +33,13 @@ function findPair(block: Y.XmlElement): Pair | null {
 }
 
 /** Writes the second one again at the end of the first one. */
-function append(doc: Y.Doc, first: Y.XmlText, second: Y.XmlText): Again[] {
+function append(doc: Y.Doc, first: Y.XmlText, second: Y.XmlText): Link[] {
   const old = spansIn(second, isAlive);
   const clock = Y.getState(doc.store, doc.clientID);
   // A copy, because Yjs adds to the object.
   for (const { text, marks } of liveText(second)) first.insert(first.length, text, { ...marks });
   const added = spansIn(first, ({ id }) => id.client === doc.clientID && id.clock >= clock);
-  return Array.from(sideBySide(old, added), ({ one, at, other, otherAt, len }) => ({
-    from: partOf(one, at, len),
-    to: partOf(other, otherAt, len),
-  }));
+  return linksTo(old, added);
 }
 
 /**

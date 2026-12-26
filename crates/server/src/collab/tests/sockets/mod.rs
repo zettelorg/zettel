@@ -28,6 +28,7 @@ use super::rig::ms;
 use super::store::FakeStore;
 use crate::collab::Setup;
 use crate::collab::socket::PagePace;
+use crate::http::Pace;
 use crate::{AppState, Collab, Config, Cpu, Memory};
 
 /// A small server.
@@ -48,10 +49,14 @@ pub(super) struct Rig {
 /// Whoever is still kept waiting there waits for ever, and the test fails.
 pub(super) fn patient() -> Setup {
     let for_ever = Duration::from_hours(1);
+    let open = Pace {
+        silence: for_ever,
+        ..Pace::default()
+    };
     let pace = PagePace {
+        open,
         first_frame: for_ever,
         stalled: for_ever,
-        ..PagePace::default()
     };
     let setup = Setup::new(MEMORY);
     Setup { pace, ..setup }
@@ -86,10 +91,15 @@ impl Rig {
 
     /// The next server on the same database, after this one has stopped.
     pub(super) async fn restart(self) -> Result<Self> {
+        self.restart_with(patient()).await
+    }
+
+    pub(super) async fn restart_with(self, setup: Setup) -> Result<Self> {
         self.state.collab().stop().await;
         self.state.db().close().await;
         let store = self.store.next_server();
-        Self::start(self.test_db, self.world, self.pages, store, patient()).await
+        let start = Self::start(self.test_db, self.world, self.pages, store, setup);
+        Box::pin(start).await
     }
 
     async fn start(

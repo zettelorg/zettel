@@ -109,6 +109,18 @@ export class Lineage {
     return alive;
   }
 
+  /** The parts of these spans of which the page has nothing, not even a copy. */
+  missingOf(spans: readonly Span[], isThere = isAlive): Copied[] {
+    return spans.flatMap((span) =>
+      [...this.rootsOf(span)].flatMap((copy) =>
+        [...this.aliveOf(copy.root, isThere).without(copy.root)].map((root) => ({
+          span: ofRoot(copy, root),
+          root,
+        })),
+      ),
+    );
+  }
+
   private forget(root: Span, dead: ReadonlySet<Copied>): void {
     for (const key of stepsOf(root)) {
       const left = this.copies.get(key)?.filter((copy) => !dead.has(copy));
@@ -126,6 +138,10 @@ export class Lineage {
     }
   }
 }
+
+/** What parts of the page were first typed as. */
+export const rootsOf = (lineage: Lineage, spans: readonly Span[]): Span[] =>
+  spans.flatMap((span) => Array.from(lineage.rootsOf(span), ({ root }) => root));
 
 function* stepsOf({ client, clock, len }: Span): Generator<string> {
   for (let step = Math.floor(clock / STEP); step * STEP < clock + len; step++) {

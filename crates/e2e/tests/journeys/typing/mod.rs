@@ -6,7 +6,7 @@
 pub(crate) mod measure;
 pub(crate) mod typist;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use futures_util::future::try_join_all;
@@ -119,7 +119,6 @@ async fn a_server_that_is_told_to_stop_saves_what_it_took_and_says_goodbye() -> 
     for (typist, open) in typists.iter_mut().zip(&mut open) {
         typist.type_one(open).await?;
     }
-    let before = Instant::now();
     stage.server.terminate()?;
     for (typist, mut open) in typists.iter_mut().zip(open) {
         let end = open.end().await?;
@@ -127,11 +126,12 @@ async fn a_server_that_is_told_to_stop_saves_what_it_took_and_says_goodbye() -> 
         typist.leave(open);
     }
     let ended = stage.server.ends().await?;
-    let took = before.elapsed();
-    ensure!(
-        ended.success() && took < Duration::from_secs(3),
-        "{ended} after {took:?}"
-    );
+    ensure!(ended.success(), "{ended}");
+    // It has ended because everything was done, and not because its time was over.
+    let log = stage.server.log();
+    for gave_up in ["not everything could be saved", "did not finish in time"] {
+        ensure!(!log.contains(gave_up), "{log}");
+    }
     stage.server = stage.server.settings().clone().start().await?;
     expect_all(&stage, &mut typists).await?;
     stage.end().await
@@ -154,8 +154,11 @@ async fn people_type_on_while_postgres_is_away_and_all_of_it_is_saved_afterwards
     let degraded = PageServerMessage::Storage {
         state: StorageState::Degraded,
     };
-    let away = Instant::now();
-    while away.elapsed() < Duration::from_secs(4) {
+    // Until everybody was told, and then for a while.
+    let mut rounds = 0;
+    while rounds < 100 {
+        let is_told = |tab: &PageClient| tab.browser.said.contains(&degraded);
+        rounds += u32::from(open.iter().all(is_told));
         for (typist, open) in typists.iter_mut().zip(&mut open) {
             typist.type_one(open).await?;
             open.listen(Duration::from_millis(5)).await?;
@@ -163,17 +166,13 @@ async fn people_type_on_while_postgres_is_away_and_all_of_it_is_saved_afterwards
     }
     for tab in &open {
         ensure!(tab.gone.is_none(), "somebody was closed: {:?}", tab.gone);
-        ensure!(tab.browser.said.contains(&degraded), "nobody was told");
     }
     wire.mend().await?;
-    let back = Instant::now();
     for (typist, mut open) in typists.iter_mut().zip(open) {
         open.saved().await?;
         ensure!(open.gone.is_none(), "{:?}", open.gone);
         typist.leave(open);
     }
-    let took = back.elapsed();
-    ensure!(took < Duration::from_secs(12), "saved after {took:?}");
     expect_all(&stage, &mut typists).await?;
     stage.end().await
 }

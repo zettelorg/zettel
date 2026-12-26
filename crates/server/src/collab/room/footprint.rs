@@ -1,8 +1,15 @@
 //! The memory that a page takes for as long as it is open, and because of whom.
 //!
-//! What was there counts for somebody who has the page open: at first whoever opened it, and when they leave,
-//! somebody who stays. What is written counts for whoever writes it, also when they have left. So nobody can use up
-//! what others have by filling their pages.
+//! What was there counts for everybody who has the page open, in even parts, and when the last ones leave, still for
+//! them. What is written while it is open counts for whoever writes it, also when they have left. So:
+//!
+//! - **Nobody uses up what others have by filling their pages.**
+//! - **Nobody gets small by opening pages of others:** each one adds its part. They get smaller only if others open
+//!   their pages, who then have the rest.
+//! - **Nobody makes others large by leaving, or small by coming, beyond what those have open themselves.** At most a
+//!   page counts for somebody as if they had it alone, and the sum of all parts is always the whole page.
+//! - The page of a team is a small thing for each of them, as it should be: of all pages, it is the one that the
+//!   most people would miss.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -20,6 +27,13 @@ pub(in crate::collab) struct Shares {
 }
 
 impl Shares {
+    /// What was claimed for these accounts together, before the page is there.
+    pub(super) fn among(accounts: &[UserId], bytes: usize) -> Self {
+        let mut shares = Self::default();
+        shares.add(accounts, bytes);
+        shares
+    }
+
     pub(in crate::collab) fn all(&self) -> usize {
         self.all
     }
@@ -28,19 +42,15 @@ impl Shares {
         self.accounts.get(&account).copied().unwrap_or_default()
     }
 
-    /// Who has most of it.
-    pub(in crate::collab) fn largest(&self) -> Option<(UserId, usize)> {
-        let accounts = self
-            .accounts
-            .iter()
-            .map(|(account, bytes)| (*account, *bytes));
-        accounts.max_by_key(|(_, bytes)| *bytes)
+    pub(in crate::collab) fn accounts(&self) -> impl Iterator<Item = (UserId, usize)> {
+        self.accounts.iter().map(|(who, bytes)| (*who, *bytes))
     }
 
-    fn add(&mut self, account: Option<UserId>, bytes: usize) {
+    /// So much for all of these together.
+    fn add(&mut self, accounts: &[UserId], bytes: usize) {
         self.all += bytes;
-        if let Some(account) = account {
-            *self.accounts.entry(account).or_default() += bytes;
+        for account in accounts {
+            *self.accounts.entry(*account).or_default() += bytes.div_ceil(accounts.len());
         }
     }
 }
@@ -49,7 +59,8 @@ impl Shares {
 pub(super) struct Footprint {
     ledger: Ledger,
     handle: Arc<Handle>,
-    keeper: Option<UserId>,
+    /// Those who have it open, or had it last.
+    keepers: Vec<UserId>,
     /// The document as it was when it was loaded or weighed last, and the room.
     kept: Load,
     /// How much of that is the document.
@@ -60,30 +71,20 @@ pub(super) struct Footprint {
 }
 
 impl Footprint {
-    /// `kept` was claimed for whoever opens the page, and has room for a document of this weight.
+    /// `kept` was claimed for those who wait for the page, and has room for a document of this weight.
     pub(super) fn new(ledger: Ledger, handle: Arc<Handle>, kept: Load, document: usize) -> Self {
-        let footprint = Self {
+        let mut footprint = Self {
             ledger,
-            keeper: handle.opener,
+            keepers: Vec::new(),
             handle,
             kept,
             document,
             written: BTreeMap::new(),
             grown: 0,
         };
+        footprint.look_who_is_there();
         footprint.publish();
         footprint
-    }
-
-    fn payer(&self, account: Option<UserId>) -> Payer {
-        Payer {
-            workspace: self.handle.body.workspace_id(),
-            account,
-        }
-    }
-
-    pub(super) fn keeper(&self) -> Option<UserId> {
-        self.keeper
     }
 
     /// What the document takes, with everything that was written since it was weighed.
@@ -92,12 +93,14 @@ impl Footprint {
         self.document + written.sum::<usize>()
     }
 
-    /// Somebody else has the page open, and whoever it counted for has not.
-    pub(super) fn hand_over(&mut self, to: UserId) {
-        self.keeper = Some(to);
-        let owners = self.payer(self.keeper).owners(Purpose::Have);
-        self.kept.hand_over(owners);
-        self.publish();
+    /// Divides what was there among those who have the page open now.
+    pub(super) fn look_who_is_there(&mut self) {
+        let there = self.handle.people();
+        if !there.is_empty() && there != self.keepers {
+            self.kept.share_among(&there);
+            self.keepers = there;
+            self.publish();
+        }
     }
 
     /// The document has `grown` by this since the room was opened. What is new was written by `author`, or by the
@@ -109,7 +112,11 @@ impl Footprint {
         }
         self.grown = grown;
         if let Some(author) = author {
-            let owners = self.payer(Some(author)).owners(Purpose::Write);
+            let payer = Payer {
+                workspace: self.handle.body.workspace_id(),
+                account: Some(author),
+            };
+            let owners = payer.owners(Purpose::Write);
             let empty = || self.ledger.weigh(owners, 0);
             let theirs = self.written.entry(author).or_insert_with(empty);
             theirs.set(theirs.amount() + more);
@@ -158,9 +165,9 @@ impl Footprint {
 
     fn publish(&self) {
         let mut shares = Shares::default();
-        shares.add(self.keeper, self.kept.amount());
+        shares.add(&self.keepers, self.kept.amount());
         for (author, theirs) in &self.written {
-            shares.add(Some(*author), theirs.amount());
+            shares.add(&[*author], theirs.amount());
         }
         *self.handle.shares() = shares;
     }

@@ -124,6 +124,17 @@ impl<'a> Guest<'a> {
 
     async fn claim(&self, bytes: usize) -> Result<Load, End> {
         let visit = self.table.visit;
+        let most = visit.rooms.pools.moving.most();
+        if bytes > most {
+            let page = visit.body.page_id().0;
+            tracing::error!(
+                ?page,
+                bytes,
+                most,
+                "a page is too large for this server to send"
+            );
+            return Err(End::Closed(CloseReason::TooLargeHere));
+        }
         let load = visit.rooms.claim_moving(visit.payer(), bytes, FOR_READERS);
         // It is about what other tabs have not read, and not about how many there are.
         load.await

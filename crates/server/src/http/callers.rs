@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use anyhow::anyhow;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
@@ -16,7 +17,7 @@ use zettel_api::{ApiTokenId, UserId};
 use zettel_db::{Channel, ClientInfo, Credential, DbError, Principal};
 
 use super::rate_limit::Network;
-use super::turns::{Room, Turn, Turns};
+use super::turns::{Missed, Room, Turn, Turns};
 use super::{Client, is_api};
 use crate::AppState;
 use crate::app_error::AppError;
@@ -132,9 +133,9 @@ impl Callers {
         let account = (Lane::Account(caller.user), PER_ACCOUNT);
         let programs = (Lane::Programs(caller.user), PER_PROGRAMS);
         if caller.token.is_some() {
-            self.turns.turn(&[programs, account], PATIENCE).await
+            Ok(self.turns.turn(&[programs, account], PATIENCE).await?)
         } else {
-            self.turns.turn(&[account], PATIENCE).await
+            Ok(self.turns.turn(&[account], PATIENCE).await?)
         }
     }
 
@@ -149,7 +150,15 @@ impl Callers {
             (Lane::Strangers(network), room)
         };
         let lanes: Vec<_> = Network::around(client.ip).map(lane).collect();
-        self.turns.turn(&lanes, PATIENCE).await
+        let turn = self.turns.turn(&lanes, PATIENCE).await;
+        turn.map_err(|missed| match missed {
+            // Each of those before asks the database one short question. If that takes so long, nobody asks too
+            // often, and the database is slow.
+            Missed::TooLate => {
+                DbError::Unavailable(anyhow!("it did not say who others are")).into()
+            }
+            Missed::NoRoom => missed.into(),
+        })
     }
 }
 

@@ -11,9 +11,10 @@
 //!   them.
 //! - What is left is for everything else, such as connections.
 //!
-//! For pages, and for what is on its way, nobody gets more than what is left for everybody else: see `ledger.rs`. If something
-//! is missing for a page, those that nobody has open any more go first, and at once. After that, whoever has far
-//! more than the one who asks loses one: see `claim.rs`.
+//! For pages, and for what is on its way, nobody gets more than what is left for everybody else: see `ledger.rs`. If
+//! something is missing for a page, those that nobody has open any more go first, and at once. After that, whoever has
+//! far more than the one who asks loses one: see `claim.rs`. Whose a page is that many have open, `room/footprint.rs`
+//! says.
 
 mod claim;
 mod content;
@@ -26,7 +27,7 @@ mod slow;
 pub(super) use claim::{FOR_READERS, FOR_SAVES};
 pub(crate) use content::ForContent;
 pub(super) use jobs::{Job, Jobs};
-pub(super) use ledger::{Amounts, Ledger, Load, Owner, Payer, Purpose};
+pub(super) use ledger::{Amounts, Ledger, Load, Owner, Party, Payer, Purpose};
 pub(super) use making_way::{Candidate, Occupied};
 pub(super) use slow::SlowReaders;
 

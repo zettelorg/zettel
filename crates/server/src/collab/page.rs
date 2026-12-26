@@ -34,8 +34,9 @@ impl Collab {
         let Some(rooms) = &self.rooms else {
             return Err(EditRefused::Ended(CloseReason::Restarting));
         };
-        let seat = rooms.seat(body, Some(author)).map_err(EditRefused::Ended)?;
-        seat.opened().await.map_err(EditRefused::Ended)?;
+        let ended = |why| EditRefused::Ended(rooms.as_told_to(Some(author), body, why));
+        let seat = rooms.seat(body, Some(author)).map_err(ended)?;
+        seat.opened().await.map_err(ended)?;
         Ok(OpenPage { seat, author })
     }
 
