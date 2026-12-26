@@ -5,8 +5,8 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, CopyableLink, CreatedInvite, Invite, InvitePreview, InviteRole, OrphanedAccess,
-    PageSharing, SharingMode, TokenScope, WorkspaceRole, WorkspaceSummary,
+    ApiErrorCode, CopyableLink, CreatedInvite, Invite, OrphanedAccess, PageSharing, SharingMode,
+    TokenScope, WorkspaceRole, WorkspaceSummary,
 };
 use zettel_test_support::fixtures::PageWorld;
 
@@ -148,7 +148,8 @@ async fn a_guest_comes_in_with_a_link_to_one_page() -> Result<()> {
         !text.contains("Salaries") && !text.contains(&pages.restricted.0.to_string()),
         "{text}"
     );
-    assert_eq!(shown.json::<InvitePreview>()?.role, InviteRole::Guest);
+    let shown: Value = shown.json()?;
+    assert_eq!(shown["grant"], json!({ "kind": "page" }));
     let accept = json!({ "token": secret(&renewed)?, "account": { "kind": "current" } });
     let joined = send(&app, &world.outsider, Method::POST, ACCEPT, accept.clone()).await?;
     assert_eq!(

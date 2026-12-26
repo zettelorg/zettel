@@ -11,7 +11,9 @@ import { testId, testSlug } from "./test/ids";
 import { aPerson, aWorkspace, signedIn } from "./test/people";
 import { renderApp } from "./test/render-app";
 import { emptySettings } from "./test/settings";
+import { emptySharing } from "./test/sharing";
 import { passwordOnly } from "./test/sign-in";
+import { mockSockets } from "./test/socket-mock";
 
 vi.mock("./lib/leave", () => ({ leaveFor: vi.fn() }));
 
@@ -62,12 +64,15 @@ describe("where a path leads", () => {
     ["/w/family/trash", "Trash"],
     ["/w/family/p/budget-0190000000007000800000000000000a", "Page"],
   ])("%s is a screen of its own, in the shell", async (path, title) => {
+    // The trash listens to the workspace for what changes in it.
+    mockSockets();
     mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () =>
         signedIn({ instance_role: "admin", workspaces: [aWorkspace({ role: "owner" })] }),
       "GET /api/admin/sso": () => ({ password: "everyone", providers: [], unlinked: [] }),
       ...emptySettings,
+      ...emptySharing,
     });
     renderApp(path);
     const main = within(await screen.findByRole("main"));

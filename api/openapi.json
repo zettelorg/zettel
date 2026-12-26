@@ -1112,6 +1112,9 @@
           "expires_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "grant": {
+            "$ref": "#/components/schemas/InvitePreviewGrant"
+          },
           "invited_by": {
             "oneOf": [
               {
@@ -1122,9 +1125,6 @@
               }
             ]
           },
-          "role": {
-            "$ref": "#/components/schemas/InviteRole"
-          },
           "viewer": {
             "$ref": "#/components/schemas/InviteViewer"
           },
@@ -1134,11 +1134,50 @@
         },
         "required": [
           "workspace_name",
-          "role",
+          "grant",
           "expires_at",
           "viewer"
         ],
         "type": "object"
+      },
+      "InvitePreviewGrant": {
+        "description": "What an invite gives, as far as its link tells before it is accepted.",
+        "oneOf": [
+          {
+            "description": "Membership in the workspace. There is nothing in it for somebody who is a member.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Access to one page, and a place in the workspace as a guest for somebody who is not in it. Which\npage is not said: the link may have gone to the wrong person.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "InviteRole": {
         "description": "The role an invite gives. An owner is promoted, never invited.",
@@ -1735,6 +1774,7 @@
             ]
           },
           "page_count": {
+            "description": "How many pages open with it, those in the trash included. Pages in a space that stand alone are\nnot among them. 0 for a space without any others.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -2778,7 +2818,7 @@
             "type": "object"
           },
           {
-            "description": "One member's own. It cannot be renamed, shared or deleted.",
+            "description": "One member's own. It cannot be renamed or shared, and not deleted while that member is in the\nworkspace.",
             "properties": {
               "kind": {
                 "enum": [
@@ -4085,7 +4125,7 @@
     },
     "/api/auth/invites/preview": {
       "post": {
-        "description": "`link_invalid`: the invite is unknown, used, expired or withdrawn, or its\ncreator could not make it any more.",
+        "description": "Of an invite to a single page it tells that it is one, and not which page.\n\n`link_invalid`: the invite is unknown, used, expired or withdrawn, or its\ncreator could not make it any more.",
         "operationId": "preview_invite",
         "requestBody": {
           "content": {
@@ -6311,7 +6351,7 @@
     },
     "/api/workspaces/{workspace_id}/orphans": {
       "get": {
-        "description": "They have no title here, because an admin may not see what is in them.",
+        "description": "They have no title here, because an admin may not see what is in them. A space is also listed\nwhen it has no pages.",
         "operationId": "list_orphans",
         "parameters": [
           {
@@ -7479,7 +7519,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": {
       "delete": {
-        "description": "`conflict`: it has been accepted. `not_found` also for an invite to another page or to the whole\nworkspace.",
+        "description": "`not_found` also for an invite to another page or to the whole workspace. `conflict`: it has been\naccepted, and whoever used it has access to the page now.",
         "operationId": "revoke_guest_invite",
         "parameters": [
           {
@@ -8092,7 +8132,7 @@
     },
     "/api/workspaces/{workspace_id}/spaces/{space_id}": {
       "delete": {
-        "description": "`conflict`: it is private, or it still has pages. Those in the trash count, also the ones the\ncaller cannot see.",
+        "description": "`conflict`: it is private and its owner is still in the workspace, or it still has pages. Those in\nthe trash count, also the ones the caller cannot see.",
         "operationId": "delete_space",
         "parameters": [
           {
@@ -8151,7 +8191,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "`conflict`: a private space keeps its name, and has no place among the others. `bad_request`: `before` or `after` names a space\nthe caller cannot open.",
+        "description": "`conflict`: a private space keeps its name, and has no place among the others. `bad_request`:\n`before` or `after` names a space the caller cannot open.",
         "operationId": "change_space",
         "parameters": [
           {

@@ -63,6 +63,7 @@ export type { InviteId } from "./generated/InviteId";
 export type { InviteLabel } from "./generated/InviteLabel";
 export type { InviteLifetime } from "./generated/InviteLifetime";
 export type { InvitePreview } from "./generated/InvitePreview";
+export type { InvitePreviewGrant } from "./generated/InvitePreviewGrant";
 export type { InviteRole } from "./generated/InviteRole";
 export type { InviteStatus } from "./generated/InviteStatus";
 export type { InviteToken } from "./generated/InviteToken";

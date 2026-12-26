@@ -10,7 +10,7 @@ use zettel_db::{Committed, Db, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree, World};
 
-use super::{person, remove, sees, set, touches};
+use super::{new_space, person, remove, sees, set, touches};
 use crate::support::{run, scope, world};
 use crate::tenancy::{announced, code, log, tenant_rows};
 
@@ -345,5 +345,117 @@ async fn one_admin_takes_it_over_and_only_an_admin() -> Result<()> {
     .await?;
     let taken = db.take_over(&was_admin, pages.private.list, &why()?).await;
     assert_eq!(code(taken), Some(ApiErrorCode::Forbidden));
+    test_db.close().await
+}
+
+/// Nobody could rename it, share it or delete it any more, and whoever is not on its list would not even
+/// know that it is there.
+#[tokio::test]
+async fn a_space_without_pages_is_listed_and_taken_over_like_any_other() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = &world.a;
+    let admin = scope(&db, &a.admin, a.id).await?;
+    let owner = scope(&db, &a.owner, a.id).await?;
+    let made = db.create_space(&admin, &new_space("Gifts", None)?).await?;
+    let tree = Tree::new(&test_db, a);
+    // A page that stands alone is not the space's, and is not given away with it.
+    let alone = tree
+        .page(ParentRef::Space { space_id: made.id }, "Alone")
+        .await?;
+    let alone_list = tree.restrict(alone).await?;
+    tree.grant(alone_list, person(&a.member), AccessLevel::Full)
+        .await?;
+    assert_eq!(db.orphans(&owner).await?, []);
+    db.change_role(&owner, a.admin.id, WorkspaceRole::Guest)
+        .await?;
+
+    let listed = db.orphans(&owner).await?;
+    let [space] = &listed[..] else {
+        anyhow::bail!("not one: {listed:?}");
+    };
+    assert_eq!(space.place, OrphanPlace::Space { space_id: made.id });
+    assert_eq!((space.page_count, last_owner(space)), (0, Some(a.admin.id)));
+    assert!(!format!("{listed:?}").contains("Gifts"), "{listed:?}");
+    db.take_over(&owner, space.access_list_id, &why()?).await?;
+    assert_eq!(sees(&test_db, &db, &owner).await?, ["space Gifts full"]);
+    assert_eq!(
+        log(&test_db, a.id).await?.last().map(String::as_str),
+        Some("access_taken_over Ana has left")
+    );
+    assert_eq!(db.orphans(&owner).await?, []);
+    test_db.close().await
+}
+
+/// While its owner is there, it is theirs, whoever has taken it over.
+#[tokio::test]
+async fn a_private_space_can_be_deleted_once_it_is_empty_and_its_owner_has_left() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let a = &world.a;
+    let owner = scope(&db, &a.owner, a.id).await?;
+    let conflict = Some(ApiErrorCode::Conflict);
+    let space = pages.private.id;
+    db.change_role(&owner, a.member.id, WorkspaceRole::Guest)
+        .await?;
+    let empty = "DELETE FROM pages WHERE id = $1::uuid";
+    let diary = pages.diary.0.to_string();
+    db.take_over(&owner, pages.private.list, &why()?).await?;
+    let keep = Tree::new(&test_db, a)
+        .page(pages.private.top(), "Kept")
+        .await?;
+    test_db.run(empty, &[&diary]).await?;
+    // It has a page, and then it has none but still an owner.
+    assert_eq!(code(db.delete_space(&owner, space).await), conflict);
+    test_db.run(empty, &[&keep.0.to_string()]).await?;
+    assert_eq!(code(db.delete_space(&owner, space).await), conflict);
+    let back = Tree::new(&test_db, a)
+        .page(pages.private.top(), "Back")
+        .await?;
+    db.remove_member(&owner, a.member.id).await?;
+    assert_eq!(
+        code(db.delete_space(&owner, space).await),
+        conflict,
+        "a page"
+    );
+    test_db.run(empty, &[&back.0.to_string()]).await?;
+    // It still cannot become something else.
+    let name = super::spaces::rename("Ours")?;
+    assert_eq!(code(db.edit_space(&owner, space, &name).await), conflict);
+    let guest = set(person(&a.guest), AccessLevel::View);
+    assert_eq!(
+        code(db.set_space_grant(&owner, space, guest).await),
+        conflict
+    );
+    db.delete_space(&owner, space).await?;
+    let seen = sees(&test_db, &db, &owner).await?;
+    assert!(!seen.contains(&"space Private full".to_owned()), "{seen:?}");
+    test_db.close().await
+}
+
+/// Whoever took it over is gone too, and it is empty: another admin can clear it away. One whose owner is
+/// there is not listed, because it would be of no use to anybody else.
+#[tokio::test]
+async fn an_empty_private_space_is_listed_only_when_it_is_nobodys() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = left_behind(&test_db, &world, &db).await?;
+    let a = &world.a;
+    let owner = scope(&db, &a.owner, a.id).await?;
+    let admin = scope(&db, &a.admin, a.id).await?;
+    let theirs = Tree::new(&test_db, a).private_space(&world.both).await?;
+    db.take_over(&admin, pages.private.list, &why()?).await?;
+    let empty = "DELETE FROM pages WHERE id = $1::uuid";
+    test_db.run(empty, &[&pages.diary.0.to_string()]).await?;
+    for gone in [&a.admin, &world.both] {
+        db.change_role(&owner, gone.id, WorkspaceRole::Guest)
+            .await?;
+    }
+    let listed = db.orphans(&owner).await?;
+    let lists: Vec<_> = listed.iter().map(|orphan| orphan.access_list_id).collect();
+    assert!(lists.contains(&pages.private.list), "{listed:?}");
+    assert!(!lists.contains(&theirs.list), "{listed:?}");
+    let refused = db.take_over(&owner, theirs.list, &why()?).await;
+    assert_eq!(code(refused), Some(ApiErrorCode::NotFound));
+    db.take_over(&owner, pages.private.list, &why()?).await?;
+    db.delete_space(&owner, pages.private.id).await?;
     test_db.close().await
 }

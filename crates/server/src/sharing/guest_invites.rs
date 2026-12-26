@@ -93,8 +93,8 @@ pub(crate) async fn create_guest_invite(
 
 /// Withdraws an invite to a page, so that its link stops working.
 ///
-/// `conflict`: it has been accepted. `not_found` also for an invite to another page or to the whole
-/// workspace.
+/// `not_found` also for an invite to another page or to the whole workspace. `conflict`: it has been
+/// accepted, and whoever used it has access to the page now.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}",

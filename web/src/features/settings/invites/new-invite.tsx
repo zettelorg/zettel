@@ -6,22 +6,13 @@ import { useWorkspace } from "@/app/session";
 import { Select, TextField } from "@/ui";
 
 import { FormDialog } from "../shared/form-dialog";
+import { lifetimeOptions } from "../shared/lifetimes";
 import { problemIn } from "../shared/refusals";
 import { roleMeans, roleNames } from "../shared/roles";
 import type { Secret } from "../shared/secret";
 import { useCreateInvite } from "./use-invites";
 
 const roles = ["member", "guest", "admin"] as const satisfies InviteRole[];
-
-const lifetimes: Record<InviteLifetime, string> = {
-  day: "1 day",
-  week: "7 days",
-  month: "30 days",
-};
-
-const lifetimeOptions = (["day", "week", "month"] as const satisfies InviteLifetime[]).map(
-  (value) => ({ value, label: lifetimes[value] }),
-);
 
 export interface NewInviteDialogProps {
   /** Takes the link of the invite that was made, and closes this form. */

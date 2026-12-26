@@ -11,4 +11,9 @@ export type OrphanedAccess = { access_list_id: AccessListId, place: OrphanPlace,
 /**
  * `null` when it is not known, or once that account is deleted.
  */
-last_owner: Person | null, page_count: number, };
+last_owner: Person | null, 
+/**
+ * How many pages open with it, those in the trash included. Pages in a space that stand alone are
+ * not among them. 0 for a space without any others.
+ */
+page_count: number, };
