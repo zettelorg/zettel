@@ -7302,7 +7302,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": {
       "delete": {
-        "description": "`not_found` also for an invite to another page or to the whole workspace.",
+        "description": "`conflict`: it has been accepted. `not_found` also for an invite to another page or to the whole\nworkspace.",
         "operationId": "revoke_guest_invite",
         "parameters": [
           {
@@ -7344,6 +7344,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
