@@ -4,10 +4,11 @@ import type * as Y from "yjs";
 
 import type { FileId, PageId, StoredFile } from "@/api/types";
 
-import { blockId, blocksOf, originalId } from "../../collab/blocks";
+import { blockId, blocksOf } from "../../collab/blocks";
 import { bodyOf } from "../../collab/body";
 import { createStore, type Store } from "../store";
-import { createKnown, fileIdOf, type KnownFiles } from "./known";
+import { createKnown, fileIdOf, holdsFile, type KnownFiles } from "./known";
+import { originOf } from "./origins";
 
 /** A file on its way to the page, or one that did not get there. Never part of the document. */
 export type Upload =
@@ -17,6 +18,8 @@ export type Upload =
       /** The picture as the browser holds it, to show until the server has it. */
       preview: string | null;
       sent: number;
+      /** Whether it failed in a way that may pass, and waits to be sent again by itself. */
+      isWaiting: boolean;
       stop: () => void;
     }
   | { is: "failed"; file: File; why: string };
@@ -27,21 +30,37 @@ export interface Copy {
   is: "copying" | "failed";
 }
 
+/** How large a picture is, in its own pixels. */
+export interface Shape {
+  width: number;
+  height: number;
+}
+
 /**
  * What is known of the files of one document, and what is on its way to it. It belongs to the
  * document and not to an editor: a file that arrives after its editor was closed still gets into
  * its block, and an editor that is opened meanwhile shows how far it is.
  */
 export interface PageRecord {
-  /** By the id of the block each is for: a block that somebody moves is still found. */
+  /**
+   * By the id of the block each was first sent for: a block that somebody moves is still found, and
+   * its copies find it through `origins`.
+   */
   uploads: Store<ReadonlyMap<string, Upload>>;
+  /** For each copy of a block that waits for a file, the block the file was first sent for. */
+  origins: Map<string, string>;
   /** By the id each file has on the page it is copied from. */
   copies: Store<ReadonlyMap<FileId, Copy>>;
   known: KnownFiles;
-  /** The file each block was sent, by block id, to give it to the block again. */
+  /** The file each block was sent, by the id of the block it was first sent for, to give it again. */
   placed: Map<string, StoredFile>;
   /** What each copied file is on this page, by its id on the other one. */
   copied: Map<FileId, StoredFile>;
+  /**
+   * How large each picture was when it was last seen, by the id of its file, or by the address of
+   * its preview while it is on its way: the room for it is kept before it has loaded again.
+   */
+  shapes: Map<string, Shape>;
 }
 
 /**
@@ -57,8 +76,6 @@ const records = new WeakMap<Y.Doc, PageRecord>();
 export const docOf = (editor: Editor): Y.Doc | null =>
   ySyncPluginKey.getState(editor.state)?.doc ?? null;
 
-const holdsFiles = (block: Y.XmlElement): boolean => ["image", "file"].includes(block.nodeName);
-
 interface Owed {
   file: StoredFile;
   /** Whether the block takes the name the server stored, as after an upload. */
@@ -67,24 +84,25 @@ interface Owed {
 
 /** The file a block is to name according to the record, when it does not name it yet. */
 function owedTo(record: PageRecord, block: Y.XmlElement): Owed | null {
-  if (!holdsFiles(block)) return null;
+  if (!holdsFile(block.nodeName)) return null;
   const now = fileIdOf(block.getAttribute("fileId"));
   const copy = now === null ? undefined : record.copied.get(now);
   if (copy) return { file: copy, named: false };
   const id = blockId(block);
-  const sent = now === null && id !== null ? record.placed.get(originalId(id)) : undefined;
+  const sent = now === null && id !== null ? record.placed.get(originOf(record, id)) : undefined;
   return sent ? { file: sent, named: block.nodeName === "file" } : null;
 }
 
 /**
- * Gives every block the file that the record has for it: the one that was sent for it, or the copy
- * of the one it names from another page. Blocks are found in the document itself, by their id or by
- * the file they name, so nothing here depends on an editor, a position or a selection, and a block
- * that is gone gets nothing. The change is no step of undo.
+ * Gives every block the file that the record has for it: the one that was sent for it or for the
+ * block it is a copy of, or the copy of the one it names from another page. Blocks are found in the
+ * document itself, by their id or by the file they name, so nothing here depends on an editor, a
+ * position or a selection, and a block that is gone gets nothing. The change is no step of undo, and
+ * a document that is gone is not written to.
  */
 export function settle(doc: Y.Doc): void {
-  const record = records.get(doc);
-  if (!record || doc.isDestroyed) return;
+  if (doc.isDestroyed) return;
+  const record = recordOf(doc);
   const owing = blocksOf(bodyOf(doc)).flatMap((block) => {
     const owed = owedTo(record, block);
     return owed ? [{ block, owed }] : [];
@@ -126,14 +144,11 @@ function settleAgain(doc: Y.Doc, record: PageRecord): void {
 /** Ends what is on its way when the document goes: no answer could be written anywhere. */
 function endWith(doc: Y.Doc, record: PageRecord): void {
   doc.on("destroy", () => {
-    const uploads = [...record.uploads.get().values()];
+    for (const upload of record.uploads.get().values()) {
+      if (upload.is === "uploading") upload.stop();
+    }
     record.uploads.set(new Map());
     record.copies.set(new Map());
-    for (const upload of uploads) {
-      if (upload.is !== "uploading") continue;
-      if (upload.preview !== null) URL.revokeObjectURL(upload.preview);
-      upload.stop();
-    }
   });
 }
 
@@ -143,10 +158,12 @@ export function recordOf(doc: Y.Doc): PageRecord {
   if (made) return made;
   const record: PageRecord = {
     uploads: createStore<ReadonlyMap<string, Upload>>(new Map()),
+    origins: new Map(),
     copies: createStore<ReadonlyMap<FileId, Copy>>(new Map()),
     known: createKnown(),
     placed: new Map(),
     copied: new Map(),
+    shapes: new Map(),
   };
   records.set(doc, record);
   settleAgain(doc, record);

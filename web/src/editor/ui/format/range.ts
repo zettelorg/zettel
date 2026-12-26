@@ -3,7 +3,7 @@ import type { ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 
 import { parseHref } from "../../schema/href";
-import { keep, type Kept, type Range, rangeOf } from "../kept";
+import { keep, type Kept, type Range } from "../kept";
 import { canEdit } from "../steps";
 import { createStore, type Store } from "../store";
 
@@ -91,11 +91,13 @@ export function editLink(editor: Editor, { editing }: FormatState): boolean {
   return true;
 }
 
-/** Closes the field of a link whose text is gone, or whose page may no longer be changed. */
-function closeWhenGone(editor: Editor, { editing }: FormatState): void {
-  const open = editing.get();
-  if (!open) return;
-  if (!canEdit(editor) || rangeOf(editor.state, open.kept) === null) editing.set(null);
+/**
+ * Closes the field of a link on a page that may no longer be changed. Nothing else closes it for the
+ * person who types in it: with the field gone the next letters of the address would go into the page.
+ * A field whose text is gone says so itself.
+ */
+function closeWhenReadOnly(editor: Editor, { editing }: FormatState): void {
+  if (editing.get() && !canEdit(editor)) editing.set(null);
 }
 
 function watchMouse(editor: Editor, { isMarking }: FormatState) {
@@ -125,12 +127,9 @@ export function follow(href: string | null): void {
 export const Formatting = Extension.create<{ state: FormatState | null }>({
   name: "formatting",
   addOptions: () => ({ state: null }),
-  onTransaction() {
-    if (this.options.state) closeWhenGone(this.editor, this.options.state);
-  },
   // A page that may no longer be changed says so without a transaction.
   onUpdate() {
-    if (this.options.state) closeWhenGone(this.editor, this.options.state);
+    if (this.options.state) closeWhenReadOnly(this.editor, this.options.state);
   },
   // Whoever goes back into the text has left the field, and would not see what Apply did there.
   onFocus() {

@@ -6,21 +6,41 @@ import type { MakeBlockView } from "../blocks/views";
 import type { FilesContext } from "./context";
 import { FileBlock } from "./FileBlock";
 import { ImageBlock } from "./ImageBlock";
-import type { FilePartProps } from "./pieces";
+import { keepKeyboard } from "./keyboard";
+import { backToText, CONTROLS, type FilePartProps } from "./pieces";
 
 import "./files.css";
-
-/** What in such a block is worked by itself: a button, a field, a link, the handle for the width. */
-const OWN = 'button, input, a, [role="slider"]';
 
 /**
  * The element of a block that holds a file. A click on the picture itself goes to the text, which
  * chooses the block; only the controls keep their clicks and keys.
  */
 class FileBlockView extends ReactBlockView {
+  private readonly stopKeeping = keepKeyboard(this.mount, (byPointer) => this.handOn(byPointer));
+
   override stopEvent(event: Event): boolean {
     const { target } = event;
-    return target instanceof Element && target.closest(OWN) !== null;
+    return target instanceof Element && target.closest(CONTROLS) !== null;
+  }
+
+  /**
+   * The control that had the keyboard is gone. Whoever worked it by the keyboard goes on with the
+   * button that stands in the block now, or with the block itself, chosen in the text; whoever
+   * pressed it with the mouse goes on writing. A block that is gone leaves the keyboard to the text.
+   */
+  private handOn(byPointer: boolean): void {
+    const { editor, mount, getPos } = this;
+    if (editor.isDestroyed) return;
+    const stays = mount.isConnected && !byPointer;
+    const next = stays ? mount.querySelector<HTMLElement>("button:not(:disabled)") : null;
+    if (next) next.focus();
+    else if (stays) backToText({ editor, getPos });
+    else editor.view.focus();
+  }
+
+  override destroy(): void {
+    super.destroy();
+    this.stopKeeping();
   }
 }
 

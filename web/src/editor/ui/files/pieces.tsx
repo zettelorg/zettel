@@ -13,6 +13,7 @@ import { useCanEdit } from "../useCanEdit";
 import { type FilesContext, type PageFiles, pageFilesOf } from "./context";
 import { type FileBlockKind, pickInto } from "./insert";
 import { plainName } from "./names";
+import { originOf } from "./origins";
 import type { Upload } from "./record";
 import { upload } from "./uploads";
 
@@ -24,20 +25,25 @@ export interface FilePartProps extends BlockPartProps {
 
 export const NOT_HERE = "This file is not on this page";
 
+/** What in such a block is worked by itself: a button, a field, a link, the handle for the width. */
+export const CONTROLS = 'button, input, a, [role="slider"]';
+
 /** The files of the page this block is on, or `null` for a page that has none. */
 export const pageOf = ({ editor, context }: FilePartProps): PageFiles | null =>
   pageFilesOf(editor, context.files);
 
 const NO_UPLOADS = createStore<ReadonlyMap<string, Upload>>(new Map());
 
-/** The upload of this block, if one runs or has failed. */
+/** The upload of this block or of the block it is a copy of, if one runs or has failed. */
 export function useUpload(part: FilePartProps): Upload | null {
-  const uploads = useStore(pageOf(part)?.record.uploads ?? NO_UPLOADS);
-  return uploads.get(idOf(part.node) ?? "") ?? null;
+  const record = pageOf(part)?.record;
+  const uploads = useStore(record?.uploads ?? NO_UPLOADS);
+  const id = idOf(part.node);
+  return (record && id !== null ? uploads.get(originOf(record, id)) : null) ?? null;
 }
 
 /** Gives the keyboard back to the text, with the block chosen as it was when its controls were entered. */
-export function backToText({ editor, getPos }: FilePartProps): void {
+export function backToText({ editor, getPos }: Pick<FilePartProps, "editor" | "getPos">): void {
   const pos = getPos();
   const { state, view } = editor;
   if (pos !== undefined) view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos)));
@@ -82,8 +88,18 @@ export function Name({ className, children }: NameProps) {
   return <bdi className={className}>{plainName(children)}</bdi>;
 }
 
-/** How far the file is, in a bar and in a number, with the way to stop it. */
-export function Uploading({ upload: running }: { upload: Extract<Upload, { is: "uploading" }> }) {
+export const AGAIN_SOON = "Trying again soon";
+
+interface UploadingProps {
+  part: FilePartProps;
+  upload: Extract<Upload, { is: "uploading" }>;
+}
+
+/**
+ * How far the file is, in a bar and in a number, with the way to stop it. One that did not get
+ * through and is sent again by itself says so in place of the number.
+ */
+export function Uploading({ part, upload: running }: UploadingProps) {
   const done = percent(running.sent, running.file.size);
   return (
     <div className="blk-upload">
@@ -98,8 +114,8 @@ export function Uploading({ upload: running }: { upload: Extract<Upload, { is: "
       >
         <div className="blk-progress-bar" style={{ inlineSize: `${done}%` }} />
       </div>
-      <span className="blk-upload-percent">{done}%</span>
-      <Button size="sm" variant="ghost" onClick={running.stop}>
+      <span className="blk-upload-percent">{running.isWaiting ? AGAIN_SOON : `${done}%`}</span>
+      <Button size="sm" variant="ghost" onKeyDown={leaveOnEscape(part)} onClick={running.stop}>
         Cancel
       </Button>
     </div>
@@ -127,6 +143,7 @@ export function Failed({ part, upload: failed }: FailedProps) {
         size="sm"
         disabled={!mayEdit}
         iconStart={<Icon icon={RefreshCw} size="sm" />}
+        onKeyDown={leaveOnEscape(part)}
         onClick={() => {
           if (id !== null && page) upload(page.doc, page.store, id, failed.file);
         }}
@@ -138,6 +155,7 @@ export function Failed({ part, upload: failed }: FailedProps) {
         variant="ghost"
         disabled={!mayEdit}
         iconStart={<Icon icon={X} size="sm" />}
+        onKeyDown={leaveOnEscape(part)}
         onClick={() => removeBlock(part)}
       >
         Remove

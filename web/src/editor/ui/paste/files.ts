@@ -1,12 +1,13 @@
 import type { Editor } from "@tiptap/core";
-import type { Slice } from "@tiptap/pm/model";
+import { Fragment, type Node, Slice } from "@tiptap/pm/model";
 
 import { parseId } from "@/api/boundary";
 import type { FileId, PageId } from "@/api/types";
 
 import { pageFilesOf } from "../files/context";
 import { copyHere } from "../files/copies";
-import { fileIdOf } from "../files/known";
+import { fileIdOf, holdsFile } from "../files/known";
+import { idForCopy } from "../files/origins";
 import type { PageRecord } from "../files/record";
 import type { FileStore } from "../files/store";
 import { canEdit } from "../steps";
@@ -74,4 +75,38 @@ export function copyPasted(
     if (from !== undefined) wanted.set(file, from);
   }
   copyHere(page, wanted);
+}
+
+/** For each block with a file in copied HTML, the id of the block it was copied from. */
+export type CopiedFrom = readonly (string | null)[];
+
+const HOLDS_FILE = 'div[data-type="image"], div[data-type="file"]';
+
+/**
+ * Reads from HTML that is about to be pasted which block each of its blocks with a file was copied
+ * from, in their order. The clipboard keeps the id of a block, though a pasted block never takes it.
+ */
+export function readCopiedFrom(html: string): CopiedFrom {
+  if (!html.includes("data-id")) return [];
+  const blocks = parsePasted(html).querySelectorAll<HTMLElement>(HOLDS_FILE);
+  return Array.from(blocks, (block) => block.dataset["id"] ?? null);
+}
+
+/**
+ * Sees to pasted blocks that were copied or cut while their file was on its way: each waits for
+ * the same file as the block it was copied from, shows how far it is, and gets it when it has
+ * arrived. Such a block is given its id here, to be found again. Anything else is pasted as it is,
+ * and so is everything when the blocks cannot be told apart by their order.
+ */
+export function followCopied(record: PageRecord, slice: Slice, copiedFrom: CopiedFrom): Slice {
+  if (copiedFrom.length === 0) return slice;
+  const blocks = slice.content.content;
+  const holders = blocks.filter((node) => holdsFile(node.type.name));
+  if (holders.length !== copiedFrom.length) return slice;
+  const named = blocks.map((node): Node => {
+    const from = copiedFrom[holders.indexOf(node)] ?? null;
+    const id = from === null ? null : idForCopy(record, from);
+    return id === null ? node : node.type.create({ ...node.attrs, id }, node.content, node.marks);
+  });
+  return new Slice(Fragment.fromArray(named), slice.openStart, slice.openEnd);
 }

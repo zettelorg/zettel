@@ -5,9 +5,10 @@ import { isApple, modKey } from "@/lib/platform";
 import { MenuItem, MenuSeparator, MenuSub } from "@/ui";
 
 import { idOf } from "../../flat/model";
-import { deleteBlocks, duplicateBlocks, moveDown, moveUp } from "../../flat/moving";
+import { duplicateBlocks, moveDown, moveUp } from "../../flat/moving";
 import { turnInto } from "../../flat/turnInto";
 import { colourName, COLOURS } from "../format/colours";
+import { deleteChosen } from "../select/deleting";
 import { TEXT_CHOICES } from "../slash/catalogue";
 import { TableMenuItems } from "../table/TableMenu";
 import { useEditorValue } from "../useEditorValue";
@@ -98,7 +99,7 @@ export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
         tone="danger"
         shortcut="Del"
         aria-keyshortcuts="Delete"
-        onClick={() => onBlock(editor, id, "delete", deleteBlocks)}
+        onClick={() => onBlock(editor, id, "delete", deleteChosen)}
       >
         Delete
       </MenuItem>

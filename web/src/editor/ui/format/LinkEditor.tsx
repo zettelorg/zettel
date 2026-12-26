@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type SyntheticEvent,
 } from "react";
 
@@ -16,7 +17,7 @@ import { rangeOf } from "../kept";
 import { asAddress } from "../paste/address";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
-import { applyLink, linkKept, withMod } from "./marks";
+import { applyLink, backToText, linkKept, withMod } from "./marks";
 import { useCanEdit } from "../useCanEdit";
 import {
   editLink,
@@ -29,6 +30,9 @@ import {
 
 const surface = `${floating} rounded-md border border-line bg-surface text-sm text-ink shadow-md`;
 
+const REFUSED = "A link cannot lead there. Use an address that starts with https://.";
+const GONE = "The text for this link is gone.";
+
 interface FieldProps {
   editor: Editor;
   link: LinkEdit;
@@ -37,25 +41,37 @@ interface FieldProps {
 
 /**
  * The address of a link, typed. Only an address a link may lead to is taken, and it is put on the
- * text where that is when Apply is pressed: others may have written around it meanwhile.
+ * text where that is when Apply is pressed: others may have written around it meanwhile. The field
+ * never goes by itself while somebody types in it. When its text is gone it says so, and waits to be
+ * closed.
  */
 function LinkField({ editor, link, onClose }: FieldProps) {
   const [typed, setTyped] = useState(link.href ?? "");
   const [isRefused, setRefused] = useState(false);
-  const where = useCallback<Where>((state) => rangeOf(state, link.kept), [link]);
+  const isGone = useEditorValue(editor, (state) => rangeOf(state, link.kept) === null);
+  // Without its text the field stays with the caret, which is where that text was.
+  const where = useCallback<Where>(
+    (state) => rangeOf(state, link.kept) ?? { from: state.selection.from, to: state.selection.to },
+    [link],
+  );
   const place = useFloating(editor, where);
   const close = () => {
     onClose();
-    editor.view.focus();
+    backToText(editor, rangeOf(editor.state, link.kept));
+  };
+  /** Escape closes the field from wherever the focus is in it. */
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape") close();
   };
   const field = useRef<HTMLInputElement>(null);
   // The field is why the editor opened: typing goes on in it at once.
   useEffect(() => field.current?.focus(), []);
-  // Whatever closes the field, the focus that was in it goes back to the text, and is not lost.
+  // Whatever else closes the field, the focus that was in it goes back to the text, and is not lost.
+  // Nobody chose that moment, so nothing is left marked for the next letter to replace.
   useLayoutEffect(() => {
     const form = field.current?.form;
     return () => {
-      if (form?.contains(document.activeElement)) editor.view.focus();
+      if (form?.contains(document.activeElement) && !editor.isDestroyed) backToText(editor, null);
     };
   }, [editor]);
   const submit = (event: SyntheticEvent) => {
@@ -65,8 +81,7 @@ function LinkField({ editor, link, onClose }: FieldProps) {
       setRefused(true);
       return;
     }
-    onClose();
-    linkKept(editor, link.kept, address);
+    if (linkKept(editor, link.kept, address)) onClose();
   };
   return (
     <div
@@ -75,29 +90,42 @@ function LinkField({ editor, link, onClose }: FieldProps) {
       aria-label="Link"
       className={`${surface} w-[min(22rem,calc(100vw-24px))] p-2`}
     >
-      <form onSubmit={submit} className="flex items-end gap-2">
-        <TextField
-          ref={field}
-          label="Address"
-          placeholder="https://"
-          value={typed}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") close();
-          }}
-          error={
-            isRefused
-              ? "A link cannot lead there. Use an address that starts with https://."
-              : undefined
-          }
-          onChange={(event) => {
-            setTyped(event.target.value);
-            setRefused(false);
-          }}
-          className="min-w-0 flex-1"
-        />
-        <Button type="submit" variant="primary">
-          {typed.trim() === "" && link.href !== "" ? "Remove" : "Apply"}
-        </Button>
+      <form onSubmit={submit} className="flex flex-col gap-2">
+        <div className="flex items-end gap-2">
+          <TextField
+            ref={field}
+            label="Address"
+            placeholder="https://"
+            value={typed}
+            onKeyDown={onKeyDown}
+            error={isRefused ? REFUSED : undefined}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              setRefused(false);
+            }}
+            className="min-w-0 flex-1"
+          />
+          {/* Still a stop for the Tab key when it cannot be pressed: the focus may be on it. */}
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={isGone}
+            focusableWhenDisabled
+            onKeyDown={onKeyDown}
+          >
+            {typed.trim() === "" && link.href !== "" ? "Remove" : "Apply"}
+          </Button>
+        </div>
+        <div className={isGone ? "flex items-center justify-between gap-2" : "sr-only"}>
+          <p role="status" className="text-xs text-ink-muted">
+            {isGone ? GONE : ""}
+          </p>
+          {isGone && (
+            <Button variant="ghost" size="sm" onClick={close} onKeyDown={onKeyDown}>
+              Cancel
+            </Button>
+          )}
+        </div>
       </form>
     </div>
   );

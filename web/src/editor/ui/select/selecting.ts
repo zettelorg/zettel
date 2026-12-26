@@ -1,6 +1,7 @@
 import "./select.css";
 
 import { Extension } from "@tiptap/core";
+import type { Slice } from "@tiptap/pm/model";
 import {
   type Command,
   type EditorState,
@@ -8,16 +9,16 @@ import {
   Plugin,
   PluginKey,
   Selection,
-  TextSelection,
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
-import { readBlocks } from "../../flat/model";
+import { type FlatBlock, readBlocks } from "../../flat/model";
 import { readOutline } from "../../flat/outline";
 import { closedToggles } from "../../flat/outlinePlugin";
-import { deleteBlocks, duplicateBlocks } from "../../flat/moving";
-import { runAsStep, type StepName } from "../steps";
-import { BlockSelection, blockSelection } from "./blockSelection";
+import { duplicateBlocks } from "../../flat/moving";
+import { runAsStep } from "../steps";
+import { BlockSelection, blockSelection, holdsBlocks } from "./blockSelection";
+import { cutChosen, deleteChosen } from "./deleting";
 
 const chosen = ({ selection }: EditorState): BlockSelection | null =>
   selection instanceof BlockSelection ? selection : null;
@@ -73,19 +74,32 @@ function enter(view: EditorView, event: KeyboardEvent): boolean {
 }
 
 /**
- * An input method writes its word over whatever is selected, and cannot be stopped. So the blocks are
- * left before the word begins: the caret goes to the end of the text of the block chosen last, or
- * to the nearest text when that block has none.
+ * The block that whole blocks are held by: the one chosen last, or the one that is selected by
+ * itself. `null` while the selection is in text.
  */
-function leaveToWrite(view: EditorView): void {
-  const block = lastChosen(view.state);
-  if (!block) return;
+function lastHeld(state: EditorState): FlatBlock | null {
+  if (!holdsBlocks(state)) return null;
+  const { selection } = state;
+  const index =
+    selection instanceof BlockSelection ? selection.headIndex : selection.$from.index(0);
+  return readBlocks(state.doc)[index] ?? null;
+}
+
+/**
+ * Text that cannot be stopped is written over whatever is selected. So the blocks are left before
+ * it arrives: the caret goes to the end of the text of the block held last, or to the nearest text
+ * when that block has none. Tells whether the selection is in text now.
+ */
+function leaveToWrite(view: EditorView): boolean {
+  const block = lastHeld(view.state);
+  if (!block) return true;
   const $end = view.state.doc.resolve(block.node.isLeaf ? block.end : block.end - 1);
   const caret = Selection.findFrom($end, -1, true) ?? Selection.findFrom($end, 1, true);
   if (caret) view.dispatch(view.state.tr.setSelection(caret));
+  return caret !== null;
 }
 
-/** A paste or a drop over chosen blocks replaces them, as it replaces marked text. */
+/** Blocks that are pasted or dropped over chosen blocks replace them, as they replace marked text. */
 const REPLACES = new Set(["insertFromPaste", "insertFromDrop"]);
 
 /**
@@ -95,7 +109,7 @@ const REPLACES = new Set(["insertFromPaste", "insertFromDrop"]);
 function refuseInput(view: EditorView, event: InputEvent): boolean {
   const { inputType } = event;
   const isText = inputType.startsWith("insert") && !REPLACES.has(inputType);
-  if (chosen(view.state) === null || !isText) return false;
+  if (!holdsBlocks(view.state) || !isText) return false;
   if (!event.cancelable || inputType.includes("Composition")) {
     leaveToWrite(view);
     return false;
@@ -104,8 +118,28 @@ function refuseInput(view: EditorView, event: InputEvent): boolean {
   return true;
 }
 
+/**
+ * Text that is pasted is written where Enter would put the caret, as if it were typed there. Only
+ * whole blocks take the place of whole blocks. Tells whether the paste is refused: on a page
+ * without any text there is nowhere to write it.
+ */
+function refusePaste(view: EditorView, pasted: Slice): boolean {
+  const isText = pasted.openStart > 0;
+  return holdsBlocks(view.state) && isText && !leaveToWrite(view);
+}
+
 const isPlain = (event: KeyboardEvent): boolean =>
   !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+
+/**
+ * A key while whole blocks are held. Enter leaves chosen blocks, and a letter writes over nothing.
+ * Tells whether the key ends here.
+ */
+function heldKey(view: EditorView, event: KeyboardEvent): boolean {
+  if (!holdsBlocks(view.state)) return false;
+  if (event.key === "Enter") return isPlain(event) && enter(view, event);
+  return event.key.length === 1 && !event.ctrlKey && !event.metaKey;
+}
 
 /** The index of the next block in that direction that is shown. A closed toggle hides its own. */
 function neighbour(state: EditorState, from: number, by: 1 | -1): number | null {
@@ -135,12 +169,6 @@ const selectAll: Command = (state, dispatch) => {
   return true;
 };
 
-/** Only while blocks are chosen: in the text, the key means what it always means. */
-const whileChosen =
-  (command: Command): Command =>
-  (state, dispatch, view) =>
-    chosen(state) !== null && command(state, dispatch, view);
-
 const KEYS: Record<string, Command> = {
   Escape: (state, dispatch) => leaveBlocks(state, dispatch) || selectBlocks(state, dispatch),
   ArrowUp: step(-1, false),
@@ -150,12 +178,8 @@ const KEYS: Record<string, Command> = {
   "Mod-a": selectAll,
 };
 
-/** What changes the page. Each is a step of its own for undo, however fast it follows the last key. */
-const CHANGES: Record<string, readonly [StepName, Command]> = {
-  Backspace: ["delete", whileChosen(deleteBlocks)],
-  Delete: ["delete", whileChosen(deleteBlocks)],
-  "Mod-d": ["duplicate", duplicateBlocks],
-};
+/** The keys that delete what is selected, with whatever is held down beside them. */
+const DELETING = ["Backspace", "Delete", "Mod-Backspace", "Mod-Delete", "Shift-Backspace"];
 
 const key = new PluginKey<DecorationSet>("blockSelecting");
 
@@ -171,62 +195,76 @@ function marks(state: EditorState): DecorationSet {
 }
 
 /**
- * Blocks chosen as a whole, by the keyboard: Escape chooses the block with the caret, the arrows go
- * on from there, Shift reaches further, and Delete, duplicate and move work on what is chosen.
+ * Enter with a key held beside it means something for whole blocks or nothing: it ticks a to-do and
+ * opens a toggle, and it never breaks a line in their place. So it ends here, below the keys that
+ * say what a block is and above those that write.
  */
-export const BlockSelecting = Extension.create({
-  name: "blockSelecting",
-  priority: 960,
-  addKeyboardShortcuts() {
-    const { editor } = this;
-    const plainly = (command: Command) => () =>
-      command(editor.state, (tr) => editor.view.dispatch(tr), editor.view);
-    const asStep =
-      ([step, command]: readonly [StepName, Command]) =>
-      () =>
-        runAsStep(editor, step, command);
-    return {
-      ...Object.fromEntries(
-        Object.entries(KEYS).map(([name, command]) => [name, plainly(command)]),
-      ),
-      ...Object.fromEntries(
-        Object.entries(CHANGES).map(([name, change]) => [name, asStep(change)]),
-      ),
-    };
-  },
+const HeldBlocksStay = Extension.create({
+  name: "heldBlocksStay",
+  priority: 940,
   addProseMirrorPlugins: () => [
-    new Plugin<DecorationSet>({
-      key,
-      state: {
-        init: (_, state) => marks(state),
-        apply: (tr, value, _before, state) =>
-          tr.docChanged || tr.selectionSet ? marks(state) : value,
-      },
+    new Plugin({
       props: {
-        decorations: (state) => key.getState(state),
-        // A key that is a letter would otherwise write over everything that is chosen.
-        handleTextInput: (view) => chosen(view.state) !== null,
-        handleKeyDown: (view, event) => {
-          if (chosen(view.state) === null) return false;
-          if (event.key === "Enter" && isPlain(event)) return enter(view, event);
-          return event.key.length === 1 && !event.ctrlKey && !event.metaKey;
-        },
-        handleDOMEvents: {
-          compositionstart: (view) => {
-            leaveToWrite(view);
-            return false;
-          },
-          beforeinput: refuseInput,
-        },
+        handleKeyDown: (view, event) =>
+          event.key === "Enter" && !isPlain(event) && holdsBlocks(view.state),
       },
     }),
   ],
 });
 
-export const isChoosingBlocks = (state: EditorState): boolean => chosen(state) !== null;
-
-/** The caret at the start of the text of the block at `index`, if it has text. */
-export function caretInto(state: EditorState, index: number): Selection | null {
-  const block = readBlocks(state.doc)[index];
-  return block?.node.isTextblock ? TextSelection.create(state.doc, block.pos + 1) : null;
-}
+/**
+ * Blocks chosen as a whole, by the keyboard: Escape chooses the block with the caret, the arrows go
+ * on from there, Shift reaches further, and Delete, duplicate and move work on what is chosen.
+ *
+ * Whole blocks that are held, chosen here or selected one at a time like a picture, are never
+ * written over: not by a letter, a word of an input method, pasted text or a line break. Text is
+ * written in text, and what takes blocks away says so: Delete, a cut, blocks pasted in their place.
+ */
+export const BlockSelecting = Extension.create({
+  name: "blockSelecting",
+  priority: 960,
+  addExtensions: () => [HeldBlocksStay],
+  addKeyboardShortcuts() {
+    const { editor } = this;
+    const plainly = (command: Command) => () =>
+      command(editor.state, (tr) => editor.view.dispatch(tr), editor.view);
+    // Only while whole blocks are held: in the text the key deletes a letter, which is typing and
+    // no step of its own.
+    const deleting = () => holdsBlocks(editor.state) && runAsStep(editor, "delete", deleteChosen);
+    // What changes the page is a step of its own for undo, however fast it follows the last key.
+    return {
+      ...Object.fromEntries(
+        Object.entries(KEYS).map(([name, command]) => [name, plainly(command)]),
+      ),
+      ...Object.fromEntries(DELETING.map((name) => [name, deleting])),
+      "Mod-d": () => runAsStep(editor, "duplicate", duplicateBlocks),
+    };
+  },
+  addProseMirrorPlugins() {
+    const { editor } = this;
+    return [
+      new Plugin<DecorationSet>({
+        key,
+        state: {
+          init: (_, state) => marks(state),
+          apply: (tr, value, _before, state) =>
+            tr.docChanged || tr.selectionSet ? marks(state) : value,
+        },
+        props: {
+          decorations: (state) => key.getState(state),
+          handleTextInput: (view) => holdsBlocks(view.state),
+          handleKeyDown: heldKey,
+          handlePaste: (view, _event, pasted) => refusePaste(view, pasted),
+          handleDOMEvents: {
+            compositionstart: (view) => {
+              leaveToWrite(view);
+              return false;
+            },
+            beforeinput: refuseInput,
+            cut: (_view, event) => cutChosen(editor, event),
+          },
+        },
+      }),
+    ];
+  },
+});

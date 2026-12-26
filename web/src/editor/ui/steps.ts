@@ -3,54 +3,12 @@ import type { Command } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 
 import { type FlatBlock, idOf, readBlocks, subtreeEnd } from "../flat/model";
+import type { StepName } from "./stepNames";
+
+export { STEPS, type StepName } from "./stepNames";
 
 /** Whether this person may change the page. Somebody who may only read sees the same blocks. */
 export const canEdit = (editor: Editor): boolean => !editor.isDestroyed && editor.isEditable;
-
-/**
- * Everything that is one step of the undo history: one name for each thing a person does to a page
- * that is not plain typing. Whoever adds a name has to add its row to the two tables that go through
- * all of them, `steps.test.ts` and the browser's `blocks-caret.spec.ts`, or neither compiles.
- */
-export const STEPS = [
-  // A block is made or becomes another one.
-  "block",
-  "markdown",
-  "addBelow",
-  "turnInto",
-  "blockColour",
-  // Blocks as a whole.
-  "duplicate",
-  "moveUp",
-  "moveDown",
-  "indent",
-  "outdent",
-  "delete",
-  "dragBlocks",
-  // What a block has beside its text.
-  "tick",
-  "language",
-  "table",
-  "files",
-  "removeFile",
-  "width",
-  "description",
-  "pageLink",
-  "subpage",
-  // Text.
-  "mark",
-  "markKey",
-  "textColour",
-  "link",
-  "typedLink",
-  // The clipboard and the mouse.
-  "paste",
-  "pasteLink",
-  "cut",
-  "dropText",
-] as const;
-
-export type StepName = (typeof STEPS)[number];
 
 /** How many steps are being made in each editor right now. One step can be made of several changes. */
 const open = new WeakMap<Editor, number>();

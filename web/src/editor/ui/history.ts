@@ -38,47 +38,57 @@ function asked(event: KeyboardEvent): "undo" | "redo" | null {
   return key === "y" && !event.shiftKey ? "redo" : null;
 }
 
+/** What each field of a control said when the keyboard came to it. */
+type Entered = WeakMap<Field, string>;
+
 /**
  * The browser keeps a history of its own for everything that can be edited in the window, and would
  * undo typing in the page with it: as a deletion that goes to everybody and is itself a new step. It
  * never runs here. A field of a control keeps it for its own typing, and for nothing older.
  */
+function stopOwnUndo(event: InputEvent, entered: Entered): void {
+  if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return;
+  const field = fieldOf(event.target);
+  const hasOwn = field !== null && field.value !== entered.get(field);
+  if (!hasOwn || event.inputType === "historyRedo") event.preventDefault();
+}
+
+/** The keys for undo and redo, pressed on a control: they mean the page, as they do in its text. */
+function passKeys(event: KeyboardEvent, editor: Editor): void {
+  const wanted = asked(event);
+  const { target } = event;
+  if (wanted === null || !(target instanceof Element) || fieldOf(target)) return;
+  const { dom } = editor.view;
+  const isInText = dom.contains(target) && target.closest("[data-block-control]") === null;
+  if (isInText) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (wanted === "undo") editor.commands.undo();
+  else editor.commands.redo();
+}
+
+/** A button of a block that the mouse pressed gives the keyboard back to the text. */
+function giveFocusBack(event: MouseEvent, editor: Editor): void {
+  const { target } = event;
+  const button = target instanceof Element ? target.closest("[data-block-control] button") : null;
+  if (event.detail === 0 || !button || button.hasAttribute("aria-haspopup")) return;
+  queueMicrotask(() => {
+    if (document.activeElement === button && !editor.isDestroyed) editor.view.focus();
+  });
+}
+
 function guard(editor: Editor) {
   const { dom } = editor.view;
   // What is drawn over the text stands beside it, under the same parent.
   const around = dom.parentElement ?? dom;
-  const entered = new WeakMap<Field, string>();
+  const entered: Entered = new WeakMap();
   const onFocus = (event: FocusEvent) => {
     const field = fieldOf(event.target);
     if (field) entered.set(field, field.value);
   };
-  const onBeforeInput = (event: InputEvent) => {
-    if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return;
-    const field = fieldOf(event.target);
-    const hasOwn = field !== null && field.value !== entered.get(field);
-    if (!hasOwn || event.inputType === "historyRedo") event.preventDefault();
-  };
-  /** The keys for undo and redo, pressed on a control: they mean the page, as they do in its text. */
-  const onKeyDown = (event: KeyboardEvent) => {
-    const wanted = asked(event);
-    const { target } = event;
-    if (wanted === null || !(target instanceof Element) || fieldOf(target)) return;
-    const isInText = dom.contains(target) && target.closest("[data-block-control]") === null;
-    if (isInText) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (wanted === "undo") editor.commands.undo();
-    else editor.commands.redo();
-  };
-  /** A button of a block that the mouse pressed gives the keyboard back to the text. */
-  const onClick = (event: MouseEvent) => {
-    const { target } = event;
-    const button = target instanceof Element ? target.closest("[data-block-control] button") : null;
-    if (event.detail === 0 || !button || button.hasAttribute("aria-haspopup")) return;
-    queueMicrotask(() => {
-      if (document.activeElement === button && !editor.isDestroyed) editor.view.focus();
-    });
-  };
+  const onBeforeInput = (event: InputEvent) => stopOwnUndo(event, entered);
+  const onKeyDown = (event: KeyboardEvent) => passKeys(event, editor);
+  const onClick = (event: MouseEvent) => giveFocusBack(event, editor);
   around.addEventListener("focusin", onFocus, true);
   around.addEventListener("beforeinput", onBeforeInput, true);
   around.addEventListener("keydown", onKeyDown, true);

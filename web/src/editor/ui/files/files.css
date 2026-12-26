@@ -38,6 +38,19 @@
     inline-size: 100%;
   }
 
+  /* A picture that nobody has seen yet has no shape to keep room for. It gets that of a photograph
+     as wide as the line or as its own width says, so that it is loaded only near what is seen, and
+     the text below it moves once at most. One that was seen before keeps its own shape, from the
+     width and height written on it. */
+  .blk-figure[data-unshaped]:not([data-sized]) {
+    inline-size: 100%;
+  }
+
+  .blk-figure[data-unshaped] > .blk-picture {
+    inline-size: 100%;
+    aspect-ratio: 3 / 2;
+  }
+
   /* The handle for the width: a bar at the far side of the picture, 40px wide for a finger. */
   .blk-resize {
     position: absolute;

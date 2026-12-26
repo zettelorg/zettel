@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import type { Slice } from "@tiptap/pm/model";
 import { type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 
+import { behind } from "../format/marks";
 import { asOneStep } from "../steps";
 import { asAddress } from "./address";
 
@@ -28,7 +29,7 @@ function linking(state: EditorState, typed: string, href: string): Transaction |
   if (!link || $from.parent.type.spec.code || !$from.parent.inlineContent) return null;
   const marked = markedText(state);
   // Over marked words the address goes on them: a mark, so the words are nobody's new text.
-  if (marked) return state.tr.addMark(marked.from, marked.to, link);
+  if (marked) return behind(state.tr.addMark(marked.from, marked.to, link), marked);
   if (!state.selection.empty) return null;
   return state.tr.replaceSelectionWith(state.schema.text(typed.trim(), [link]), false);
 }

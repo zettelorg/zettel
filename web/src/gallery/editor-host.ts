@@ -1,4 +1,5 @@
 import { parseId } from "@/api/boundary";
+import { ApiError } from "@/api/errors";
 import type { FileId, PageId, StoredFile } from "@/api/types";
 
 import type { FileStore, PageDirectory, PageEntry } from "../editor/ui";
@@ -72,6 +73,9 @@ const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve,
 export function demoFiles(failures: number): FileStore {
   const files = new Map<FileId, { stored: StoredFile; url: string }>();
   let failed = 0;
+  let isRefusing = false;
+  // A browser test asks for this: every upload is refused from then on, as too large a file is.
+  Object.assign(window, { zettelFiles: { refuse: () => (isRefusing = true) } });
   return {
     page: DEMO_PAGE,
     url: (id) => files.get(id)?.url ?? `/missing-file-${id}`,
@@ -82,6 +86,14 @@ export function demoFiles(failures: number): FileStore {
         await wait(120);
         if (signal.aborted) throw new DOMException("The upload was stopped", "AbortError");
         on.progress((file.size * step) / 4);
+      }
+      if (isRefusing) {
+        const body = {
+          code: "payload_too_large",
+          message: "The file is too large",
+          field: null,
+        } as const;
+        throw new ApiError(413, "The file is too large", body);
       }
       if (failed < failures) {
         failed += 1;

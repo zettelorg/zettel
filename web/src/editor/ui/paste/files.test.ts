@@ -1,5 +1,5 @@
 import { act, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CopiedFile, FileId, PageId, StoredFile } from "@/api/types";
 import { testId } from "@/test/ids";
@@ -293,6 +293,7 @@ describe("a file that the server cannot be asked about", () => {
   });
 
   it("is not called missing for a picture that does not load, until the server has said so", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const files = pageStore(pageA, []);
     files.asked.list = "fails";
     const { a } = pair(["image:", "text"], files.store);
@@ -302,19 +303,28 @@ describe("a file that the server cannot be asked about", () => {
         state.tr.setNodeAttribute(0, "fileId", cat).setNodeAttribute(0, "alt", "A cat"),
       );
     });
-    act(() => {
-      drawn(a).getByRole("img").dispatchEvent(new Event("error"));
-    });
-    await allSettled();
+    const breakPicture = async () => {
+      act(() => {
+        drawn(a).getByRole("img").dispatchEvent(new Event("error"));
+      });
+      await allSettled();
+    };
+    // It is loaded again by itself a few times: the connection may be back by then.
+    for (const wait of [1_000, 3_000, 10_000]) {
+      await breakPicture();
+      expect(drawn(a).queryByText(UNCHECKED)).toBeNull();
+      expect(drawn(a).queryByText(NOT_HERE)).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(wait);
+      });
+    }
+    await breakPicture();
     expect(drawn(a).getByText(UNCHECKED)).toBeInTheDocument();
     expect(drawn(a).queryByText(NOT_HERE)).toBeNull();
     files.asked.list = "answers";
     act(() => drawn(a).getByRole("button", { name: "Try again" }).click());
     // The picture is tried again, and only when it fails once more is it what the server says.
-    act(() => {
-      drawn(a).getByRole("img").dispatchEvent(new Event("error"));
-    });
-    await allSettled();
+    await breakPicture();
     expect(drawn(a).getByText(NOT_HERE)).toBeInTheDocument();
     expect(fileIds(a)[0]).toBe(cat);
   });

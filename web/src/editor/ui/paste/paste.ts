@@ -41,7 +41,8 @@ export interface PasteOptions {
 
 /** The plugin of `PasteCleaning`, for an editor that is open already. */
 export function pastePlugin(editor: Editor, files: FileStore | null): Plugin {
-  // Read from the HTML of a paste, for the blocks that are made of it a moment later.
+  // Read from the HTML of a paste, for the blocks that are made of it a moment later. Only pasted
+  // HTML makes blocks with files, and each such paste reads its own.
   let sources: Sources = new Map();
   return new Plugin({
     props: {
@@ -50,10 +51,8 @@ export function pastePlugin(editor: Editor, files: FileStore | null): Plugin {
         return cleanHtml(html);
       },
       handlePaste: (_view, _event, slice) => {
-        const from = sources;
-        sources = new Map();
         if (pasteAddress(editor, slice)) return true;
-        copyPasted(editor, files, slice, from);
+        copyPasted(editor, files, slice, sources);
         // The blocks themselves are pasted like anything else, now.
         return false;
       },

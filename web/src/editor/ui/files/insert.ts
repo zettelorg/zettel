@@ -4,10 +4,10 @@ import type { Command } from "@tiptap/pm/state";
 
 import { showToast } from "@/ui";
 
-import { readBlocks, subtreeEnd } from "../../flat/model";
+import { readBlocks } from "../../flat/model";
 import { createRandomId } from "../../schema/ids";
 import { insertBeside } from "../slash/insert";
-import { blockWithId, canEdit, runAsStep } from "../steps";
+import { belowFamily, blockWithId, canEdit, runAsStep } from "../steps";
 import { type FilesContext, pageFilesOf } from "./context";
 import { upload } from "./uploads";
 
@@ -31,9 +31,9 @@ const putBelow =
   (state, dispatch) => {
     const blocks = readBlocks(state.doc);
     const block = blocks[Math.min(index, blocks.length - 1)];
-    const last = block && blocks[subtreeEnd(blocks, block.index) - 1];
     const nodes = made.map((one) => blockFor(state.schema, one, block?.indent ?? 0));
-    dispatch?.(state.tr.insert(last?.end ?? 0, nodes).scrollIntoView());
+    const below = block ? belowFamily(blocks, block) : 0;
+    dispatch?.(state.tr.insert(below, nodes).scrollIntoView());
     return true;
   };
 

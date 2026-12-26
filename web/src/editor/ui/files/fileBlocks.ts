@@ -5,8 +5,12 @@ import type { EditorView, NodeViewConstructor } from "@tiptap/pm/view";
 import type { Portals } from "../blocks/portals";
 import { blockIndexOf } from "../handle/held";
 import { parsePasted } from "../paste/depth";
-import type { FilesContext } from "./context";
+import { type CopiedFrom, followCopied, readCopiedFrom } from "../paste/files";
+import { type FilesContext, pageFilesOf } from "./context";
+import { nameDuplicates } from "./duplicated";
 import { insertFiles } from "./insert";
+import { holdsFile } from "./known";
+import { CONTROLS } from "./pieces";
 import { fileViews } from "./views";
 
 /** The mark ProseMirror puts on what it copies. Its own HTML is pasted as blocks, not as files. */
@@ -58,10 +62,9 @@ export function dropped(
 function enterBlock(view: EditorView): boolean {
   const { selection } = view.state;
   if (!(selection instanceof NodeSelection)) return false;
-  if (!["image", "file"].includes(selection.node.type.name)) return false;
+  if (!holdsFile(selection.node.type.name)) return false;
   const block = view.nodeDOM(selection.from);
-  const first =
-    block instanceof Element ? block.querySelector('button, input, a, [role="slider"]') : null;
+  const first = block instanceof Element ? block.querySelector(CONTROLS) : null;
   if (!(first instanceof HTMLElement)) return false;
   first.focus();
   return true;
@@ -70,7 +73,10 @@ function enterBlock(view: EditorView): boolean {
 /** By this name the plugin is found, to give an open editor another one. */
 const key = new PluginKey("fileBlocks");
 
-/** What makes pictures and files work in an editor: how they are drawn, dropped, pasted and entered. */
+/**
+ * What makes pictures and files work in an editor: how they are drawn, dropped, pasted and entered,
+ * and that a copy of a block whose file is on its way waits for the same file.
+ */
 export function filePlugin(editor: Editor, context: FilesContext, portals: Portals): Plugin {
   const views = Object.entries(fileViews(context, portals));
   const nodeViews = Object.fromEntries(
@@ -79,10 +85,26 @@ export function filePlugin(editor: Editor, context: FilesContext, portals: Porta
       (node, _view, getPos) => make({ node, editor, getPos }),
     ]),
   );
+  const recordNow = () => pageFilesOf(editor, context.files)?.record ?? null;
+  // Read from the HTML of a paste, for the blocks that are made of it a moment later.
+  let copiedFrom: CopiedFrom = [];
   return new Plugin({
     key,
+    appendTransaction: (transactions, _before, state) => {
+      const record = recordNow();
+      return record && nameDuplicates(record, transactions, state);
+    },
     props: {
       nodeViews,
+      transformPastedHTML: (html) => {
+        copiedFrom = readCopiedFrom(html);
+        return html;
+      },
+      transformPasted: (slice) => {
+        const [from, record] = [copiedFrom, recordNow()];
+        copiedFrom = [];
+        return record ? followCopied(record, slice, from) : slice;
+      },
       handlePaste: (_view, event) => pasted(editor, context, event.clipboardData),
       // A block of the page that is dragged is moved by the text itself.
       handleDrop: (_view, event, _slice, moved) =>

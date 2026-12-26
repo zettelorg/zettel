@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
 
+import { ApiError } from "@/api/errors";
 import type { FileId, StoredFile } from "@/api/types";
 import { testId } from "@/test/ids";
 
@@ -54,6 +55,10 @@ export function fakeFiles(listed: StoredFile[] = []) {
 }
 
 export type FakeFiles = ReturnType<typeof fakeFiles>;
+
+/** A failure that would be the same next time: nothing is sent again by itself after it. */
+export const refusal = (): ApiError => new ApiError(500, "POST failed");
+export const REFUSED = "Something went wrong on the server";
 
 /** A paste as the browser sends it: files, and the HTML that came with them. jsdom has no such event. */
 export function pasteFiles({ editor }: OpenPage, files: File[], html = ""): boolean {

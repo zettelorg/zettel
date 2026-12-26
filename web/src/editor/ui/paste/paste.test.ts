@@ -95,6 +95,67 @@ describe("an address that is pasted alone", () => {
   });
 });
 
+describe("a paste right after typing", () => {
+  const undo = ({ editor }: OpenPage) => {
+    act(() => {
+      editor.commands.undo();
+    });
+  };
+
+  /** A page with "aa " typed just now behind "start ". */
+  function typed(): OpenPage {
+    const page = openForPaste(["start "]);
+    caretAt(page, [0, 6]);
+    typeText(page, "aa ");
+    return page;
+  }
+
+  it("is taken back alone, and so is what is typed behind it", () => {
+    const page = typed();
+    pastePlain(page, "PASTED");
+    typeText(page, " on");
+    expect(shown(page)).toEqual(["start aa PASTED on"]);
+    undo(page);
+    expect(shown(page)).toEqual(["start aa PASTED"]);
+    undo(page);
+    expect(shown(page)).toEqual(["start aa "]);
+    undo(page);
+    expect(shown(page)).toEqual(["start "]);
+  });
+
+  it("is taken back alone when it is blocks of another program", () => {
+    const page = typed();
+    paste(page, "<h2>Title</h2><ul><li>item</li></ul>");
+    expect(shown(page)).toEqual(["start aa Title", "bulleted:item"]);
+    typeText(page, "s");
+    undo(page);
+    expect(shown(page)).toEqual(["start aa Title", "bulleted:item"]);
+    undo(page);
+    expect(shown(page)).toEqual(["start aa "]);
+  });
+
+  it("is taken back alone when it is an address that became a link", () => {
+    const page = typed();
+    pastePlain(page, "https://example.org/a");
+    expect(runs(page, 0)).toEqual(["start aa ", "https://example.org/a:link"]);
+    undo(page);
+    expect(runs(page, 0)).toEqual(["start aa "]);
+  });
+
+  it("is taken back alone when it is an address put on marked words", () => {
+    const page = typed();
+    caretAt(page, [0, 6], [0, 8]);
+    pastePlain(page, "https://example.org/a");
+    expect(runs(page, 0)).toEqual(["start ", "aa:link", " "]);
+    caretAt(page, [0, 9]);
+    typeText(page, "b");
+    undo(page);
+    expect(runs(page, 0)).toEqual(["start ", "aa:link", " "]);
+    undo(page);
+    expect(runs(page, 0)).toEqual(["start aa "]);
+  });
+});
+
 describe("the ids of pasted blocks", () => {
   it("are new ones, whatever the HTML says", () => {
     const page = openForPaste(["a", "b"]);

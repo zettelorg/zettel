@@ -120,7 +120,7 @@ export function FileBlock(part: FilePartProps) {
   const upload = useUpload(part);
   const page = pageOf(part);
   const file = fileIdOf(part.node.attrs["fileId"]);
-  if (upload?.is === "uploading") return <Uploading upload={upload} />;
+  if (upload?.is === "uploading") return <Uploading part={part} upload={upload} />;
   if (upload) return <Failed part={part} upload={upload} />;
   if (page && file !== null) return <Named part={part} page={page} file={file} />;
   const name = nameOf(part);

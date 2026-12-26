@@ -120,3 +120,61 @@ export async function lines(page: Page, ...texts: string[]): Promise<void> {
     await page.keyboard.type(text);
   }
 }
+
+/** A picture of one red dot. */
+const DOT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** Asks for a picture in the line with the caret, which has to be empty, and gives it a file. */
+export async function addPicture(page: Page): Promise<Locator> {
+  await page.keyboard.type("/image");
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.press("Enter");
+  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
+  return page.locator('[data-block="image"]').last();
+}
+
+/** Makes the server refuse every upload from now on, for good: the file is too large for it. */
+export async function refuseUploads(page: Page): Promise<void> {
+  if (TEST_PAGE !== undefined) {
+    await page.evaluate("window.zettelFiles.refuse()");
+    return;
+  }
+  const body = { code: "payload_too_large", message: "The file is too large", field: null };
+  await page.route(/\/files\?name=/, (route) =>
+    route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify(body) }),
+  );
+}
+
+/** Marks so many letters before the caret. */
+export async function markBack(page: Page, letters: number): Promise<void> {
+  for (let step = 0; step < letters; step++) await page.keyboard.press("Shift+ArrowLeft");
+  // The editor hears of a caret that the browser moved a moment after the key.
+  await page.evaluate("new Promise(requestAnimationFrame)");
+}
+
+/** Chooses from the menu of the block with the caret, which the keyboard opens. */
+export async function fromBlockMenu(page: Page, ...entries: string[]): Promise<void> {
+  await page.keyboard.press("ControlOrMeta+/");
+  for (const entry of entries) {
+    await page.getByRole("menuitem", { name: new RegExp(`^${entry}`) }).click();
+  }
+}
+
+/** Takes the block at `index` by its grip and lets it go at the top of the block at `above`. */
+export async function dragBlock(page: Page, index: number, above: number): Promise<void> {
+  await blocks(page).nth(index).hover();
+  const grip = await page.getByRole("button", { name: "Block actions" }).boundingBox();
+  const target = await blocks(page).nth(above).boundingBox();
+  if (!grip || !target) throw new Error("The blocks are not drawn");
+  // Straight up or down, beside the text: the pointer never has to be over the words.
+  const x = grip.x + grip.width / 2;
+  await page.mouse.move(x, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, grip.y + grip.height / 2 + 12, { steps: 3 });
+  await page.mouse.move(x, target.y + 2, { steps: 8 });
+  await expect(page.locator("[data-drop-line]")).toBeVisible();
+  await page.mouse.up();
+}

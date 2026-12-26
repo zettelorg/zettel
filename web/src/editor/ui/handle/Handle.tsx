@@ -2,12 +2,14 @@ import type { Editor } from "@tiptap/core";
 import { GripVertical, Plus } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 
+import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { cx, Icon, Menu, Tooltip } from "@/ui";
 
 import { addBelow } from "./actions";
 import { BlockMenuItems } from "./BlockMenu";
-import { gripDrags, indentStep } from "./drag";
+import { gripDrags } from "./drag";
 import { blockElement, type HandleState, type Held } from "./held";
+import { lineAt } from "./place";
 import { useStore } from "../store";
 
 /** As wide as the "+" and the grip together, with the gap to the text. */
@@ -79,28 +81,23 @@ function Grip({ editor, held, state }: GripProps) {
   );
 }
 
-/** The line that shows where dragged blocks would land, moved in as far as their depth there. */
+/**
+ * The line that shows where dragged blocks would land, moved in as far as their depth there. Its dot
+ * is at the end the blocks there begin at.
+ */
 function DropLine({ editor, state }: { editor: Editor; state: HandleState }) {
   const place = useStore(state.drop);
   if (!place) return null;
-  const page = editor.view.dom.getBoundingClientRect();
-  const blocks = editor.view.dom.children;
-  const below = blocks.item(place.before)?.getBoundingClientRect();
-  const above = blocks.item(place.before - 1)?.getBoundingClientRect();
-  const top = below && above ? (above.bottom + below.top) / 2 : (below?.top ?? above?.bottom ?? 0);
-  const left = page.left + place.indent * indentStep(editor);
+  const { dir, ...box } = lineAt(editor, place);
   return (
     <div
       aria-hidden="true"
       data-drop-line=""
-      style={{ top: top - 1, left, width: Math.max(page.right - left, 0) }}
-      className="pointer-events-none fixed z-(--layer-overlay) h-0.5 rounded-full bg-accent before:absolute before:-top-[3px] before:-left-1 before:size-2 before:rounded-full before:border-2 before:border-accent before:bg-canvas"
+      dir={dir}
+      style={box}
+      className="pointer-events-none fixed z-(--layer-overlay) h-0.5 rounded-full bg-accent before:absolute before:-start-1 before:-top-[3px] before:size-2 before:rounded-full before:border-2 before:border-accent before:bg-canvas"
     />
   );
-}
-
-function useNarrow(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(width < 760px)").matches;
 }
 
 /**
@@ -111,7 +108,7 @@ function useNarrow(): boolean {
 export function Handle({ editor, state }: { editor: Editor; state: HandleState }) {
   const held = useStore(state.held);
   const dragged = useStore(state.dragged);
-  const isNarrow = useNarrow();
+  const isNarrow = useMediaQuery(NARROW_QUERY);
   // Read while drawing: the handle is drawn when the pointer moves, long after the page was laid out.
   const block = held ? blockElement(editor, held.id) : null;
   const place = block ? placeOf(block, isNarrow) : null;

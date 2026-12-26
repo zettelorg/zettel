@@ -1,11 +1,20 @@
 import type { Editor } from "@tiptap/core";
-import { type Command, TextSelection } from "@tiptap/pm/state";
+import { type Command, type EditorState, TextSelection } from "@tiptap/pm/state";
 
 import type { BlockColor } from "@/api/types";
 
-import { readBlocks, subtreeEnd, touchedRun } from "../../flat/model";
+import { type FlatBlock, readBlocks, touchedRun } from "../../flat/model";
 import { blockSelection, isAmongChosen } from "../select/blockSelection";
-import { asOneStep, blockWithId, canEdit, runAsStep, type StepName } from "../steps";
+import {
+  asOneStep,
+  belowFamily,
+  blockWithId,
+  canEdit,
+  idAt,
+  runAsStep,
+  type StepName,
+} from "../steps";
+import { openMenu } from "../suggest/suggest";
 
 /**
  * How far a command of the menu reaches. Moving, copying and deleting take the blocks below along;
@@ -14,9 +23,22 @@ import { asOneStep, blockWithId, canEdit, runAsStep, type StepName } from "../st
 export type Reach = "family" | "alone";
 
 /**
+ * Whether the selection means the block already: the caret or marked text is in it and nowhere
+ * else, or it is one of the chosen blocks. A command then finds the block by the selection as it
+ * is, and whoever was writing there goes on where they were.
+ */
+function isMeant(state: EditorState, block: FlatBlock): boolean {
+  const { selection } = state;
+  const isWrittenIn =
+    selection instanceof TextSelection && selection.from > block.pos && selection.to < block.end;
+  return isWrittenIn || isAmongChosen(state, block.index);
+}
+
+/**
  * Does something to the block with that id, or to all chosen blocks when it is one of them. The
  * menu that asks for it may have been open for a while: the block is looked up now, and when
- * somebody has deleted it meanwhile nothing is done.
+ * somebody has deleted it meanwhile nothing is done. The selection is moved to the block only when
+ * it is elsewhere.
  */
 export function onBlock(
   editor: Editor,
@@ -28,7 +50,7 @@ export function onBlock(
   const block = blockWithId(editor, id);
   if (!block || !canEdit(editor)) return;
   const { state, view } = editor;
-  if (!isAmongChosen(state, block.index)) {
+  if (!isMeant(state, block)) {
     const isAlone = reach === "alone" && block.node.isTextblock;
     const meant = isAlone
       ? TextSelection.create(state.doc, block.pos + 1)
@@ -60,26 +82,55 @@ const lineBelow =
   (state, dispatch) => {
     const blocks = readBlocks(state.doc);
     const block = blocks[index];
-    const last = blocks[subtreeEnd(blocks, index) - 1];
-    if (!block || !last) return false;
-    const tr = state.tr.insert(last.end, state.schema.node("textBlock", { indent: block.indent }));
-    dispatch?.(tr.setSelection(TextSelection.create(tr.doc, last.end + 1)).scrollIntoView());
+    if (!block) return false;
+    const at = belowFamily(blocks, block);
+    const tr = state.tr.insert(at, state.schema.node("textBlock", { indent: block.indent }));
+    dispatch?.(tr.setSelection(TextSelection.create(tr.doc, at + 1)).scrollIntoView());
     return true;
   };
 
+/** What "+" types to open the menu of blocks. */
+const SIGN = "/";
+
+/**
+ * Takes the sign away again when its line holds nothing else: the person asked for a block and
+ * chose none. It was never theirs, so it goes without a step of its own in the undo history, and
+ * what undo takes back is the line.
+ */
+function takeBack(editor: Editor, id: string | null): void {
+  const line = editor.isDestroyed ? null : blockWithId(editor, id);
+  if (!line || !canEdit(editor) || line.node.textContent !== SIGN) return;
+  const { state, view } = editor;
+  const sign = state.tr.delete(line.pos + 1, line.end - 1);
+  view.dispatch(sign.setMeta("addToHistory", false));
+}
+
+/** Waits until the menu that "+" opened in that line has closed, and then looks at what is left. */
+function takeBackUnused(editor: Editor, id: string | null): void {
+  const look = () => {
+    if (openMenu(editor.state)) return;
+    editor.off("transaction", look);
+    // A choice takes the sign away itself, right after it has closed the menu.
+    queueMicrotask(() => takeBack(editor, id));
+  };
+  editor.on("transaction", look);
+  look();
+}
+
 /**
  * The "+" of the handle: an empty line below the block, with the menu of blocks open in it. An empty
- * line is used as it is.
+ * line is used as it is. Closed without a choice, the menu leaves the line empty.
  */
 export function addBelow(editor: Editor, id: string): void {
   const block = blockWithId(editor, id);
   if (!block) return;
   const isEmptyLine = block.node.type.name === "textBlock" && block.node.content.size === 0;
-  asOneStep(editor, "addBelow", () => {
+  const isDone = asOneStep(editor, "addBelow", () => {
     const chain = editor.chain().focus();
     if (isEmptyLine) chain.setTextSelection(block.pos + 1);
     else chain.command(({ state, dispatch }) => lineBelow(block.index)(state, dispatch));
     // Typed, so that the menu opens as if the person had typed it.
-    chain.insertContent("/").run();
+    chain.insertContent(SIGN).run();
   });
+  if (isDone) takeBackUnused(editor, idAt(editor, editor.state.selection.$head.index(0)));
 }
