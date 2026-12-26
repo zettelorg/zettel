@@ -1,40 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
-
 import { responseBody } from "./boundary";
-import type { GetPath, GetRoutes } from "./routes";
+import { ApiError, errorBehaviour } from "./errors";
+import { routeUrl, type AnyInput, type RouteInput, type RouteTable } from "./route";
 import type { ApiErrorBody, ApiErrorCode } from "./types";
 
 /**
- * Every `ApiErrorCode`, as a runtime set. `satisfies` makes this exhaustive in
- * both directions: a new Rust variant (after `mise run gen`) fails `tsc` here
- * until it is listed, and so does a stale one.
+ * The only module that uses the network. `request.ts` and `events.ts` are how the rest of the UI
+ * reaches it.
  */
-const apiErrorCodes = {
-  bad_request: true,
-  unauthenticated: true,
-  invalid_credentials: true,
-  forbidden: true,
-  cross_origin: true,
-  not_found: true,
-  conflict: true,
-  email_taken: true,
-  slug_taken: true,
-  last_owner: true,
-  last_admin: true,
-  last_full_access: true,
-  inherited_access_is_wider: true,
-  access_would_change: true,
-  page_trashed: true,
-  parent_trashed: true,
-  link_invalid: true,
-  payload_too_large: true,
-  rate_limited: true,
-  internal: true,
-  unavailable: true,
-} as const satisfies Record<ApiErrorCode, true>;
 
 function isApiErrorCode(value: unknown): value is ApiErrorCode {
-  return typeof value === "string" && Object.hasOwn(apiErrorCodes, value);
+  return typeof value === "string" && Object.hasOwn(errorBehaviour, value);
 }
 
 /**
@@ -58,60 +33,47 @@ async function readErrorBody(res: Response): Promise<ApiErrorBody | null> {
   }
 }
 
+/** `Retry-After` in seconds. The header may also hold a date, which our server never sends. */
+function retryAfter(res: Response): number | null {
+  const value = res.headers.get("Retry-After");
+  return value !== null && /^\d+$/.test(value) ? Number(value) : null;
+}
+
+async function toApiError(what: string, res: Response): Promise<ApiError> {
+  const body = await readErrorBody(res);
+  const detail = body ? `${body.code}: ${body.message}` : res.statusText;
+  const message = `${what} failed: ${res.status} ${detail}`.trim();
+  return new ApiError(res.status, message, body, retryAfter(res));
+}
+
 /**
- * Non-2xx response from the API. `body` is the server's typed error when the
- * response carried one, and `null` when it did not (a proxy error page, a
- * gateway timeout), so callers can branch on `body?.code`.
+ * A typed `request` over a table of routes. The route decides what goes in and what comes out;
+ * `request.ts` holds the one for this app's own API.
  */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: ApiErrorBody | null;
-
-  constructor(status: number, message: string, body: ApiErrorBody | null = null) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-
-  /** The server's error code, if the response carried an `ApiErrorBody`. */
-  get code(): ApiErrorCode | null {
-    return this.body?.code ?? null;
-  }
+export function createRequest<Routes extends RouteTable<Routes>>() {
+  return async function request<Route extends keyof Routes & string>(
+    route: Route,
+    input: RouteInput<Routes[Route]>,
+    signal?: AbortSignal,
+  ): Promise<Routes[Route]["response"]> {
+    const parts: AnyInput = input;
+    const { method, path, url } = routeUrl(route, parts);
+    const headers = new Headers({ Accept: "application/json" });
+    const init: RequestInit = { method, headers };
+    if (signal !== undefined) init.signal = signal;
+    if (parts.body != null) {
+      headers.set("Content-Type", "application/json");
+      init.body = JSON.stringify(parts.body);
+    }
+    const res = await fetch(url, init);
+    if (!res.ok) throw await toApiError(`${method} ${path}`, res);
+    return responseBody<Routes, Route>(route, res.status === 204 ? null : await res.json());
+  };
 }
 
-/** Typed GET against the app's own API. The path decides the type: see `GetRoutes`. */
-export async function getJson<Path extends GetPath>(
-  path: Path,
-  init?: RequestInit,
-): Promise<GetRoutes[Path]> {
-  const headers = new Headers(init?.headers);
-  headers.set("Accept", "application/json");
-  const res = await fetch(path, { ...init, headers });
-  if (!res.ok) {
-    const body = await readErrorBody(res);
-    const detail = body ? `${body.code}: ${body.message}` : res.statusText;
-    throw new ApiError(res.status, `GET ${path} failed: ${res.status} ${detail}`.trim(), body);
-  }
-  return responseBody(path, await res.json());
-}
-
-export const queryKeys = {
-  info: ["api", "info"] as const,
-  health: ["api", "health"] as const,
-};
-
-export function useInfo() {
-  return useQuery({
-    queryKey: queryKeys.info,
-    queryFn: ({ signal }) => getJson("/api/info", { signal }),
-  });
-}
-
-export function useHealth() {
-  return useQuery({
-    queryKey: queryKeys.health,
-    queryFn: ({ signal }) => getJson("/api/health", { signal }),
-    refetchInterval: 15_000,
-  });
+/** Opens a WebSocket to a path on the server that sent this page. */
+export function openSocket(path: string): WebSocket {
+  const url = new URL(path, window.location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return new WebSocket(url);
 }

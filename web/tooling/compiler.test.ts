@@ -42,22 +42,6 @@ describe("branded ids", () => {
   });
 });
 
-describe("getJson", () => {
-  const prelude = `import { getJson } from "./api/client"; import type { Info } from "./api/types";`;
-
-  it("answers with the route's own type", () => {
-    const code = `export const info: Promise<Info> = getJson("/api/info");`;
-    expect(compileErrors(prelude + code)).toEqual([]);
-  });
-
-  it("refuses a response type of the caller's own and an unknown path", () => {
-    expect(compileErrors(`${prelude} void getJson<{ mine: string }>("/api/info");`)).toEqual([
-      2344,
-    ]);
-    expect(compileErrors(`${prelude} void getJson("/api/nope");`)).toEqual([WRONG_ARGUMENT]);
-  });
-});
-
 describe("tsconfig strictness", () => {
   it.each([
     ["exactOptionalPropertyTypes", "export const a: { b?: string } = { b: undefined };", 2375],

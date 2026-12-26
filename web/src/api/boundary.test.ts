@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { parseId, parseText } from "./boundary";
+import { parseId, parseText, restored } from "./boundary";
 import source from "./boundary.ts?raw";
 import type { WorkspaceId, WorkspaceSummary } from "./types";
 
@@ -70,4 +70,25 @@ describe("parseText", () => {
       expect(parseText("WorkspaceSlug", raw)).toBeNull();
     },
   );
+});
+
+describe("restored", () => {
+  const saved = { timestamp: 1, buster: "v1", clientState: { mutations: [], queries: [] } };
+
+  it("accepts what the query cache saved", () => {
+    expect(restored(saved)).toBe(saved);
+  });
+
+  it.each([
+    undefined,
+    null,
+    "text",
+    {},
+    { ...saved, timestamp: "1" },
+    { ...saved, buster: undefined },
+    { ...saved, clientState: null },
+    { ...saved, clientState: { mutations: [] } },
+  ])("drops anything else: %j", (other) => {
+    expect(restored(other)).toBeNull();
+  });
 });

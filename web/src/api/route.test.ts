@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+
+import { routeUrl } from "./route";
+
+describe("routeUrl", () => {
+  it("splits the route into its method and path", () => {
+    expect(routeUrl("GET /api/session", {})).toEqual({
+      method: "GET",
+      path: "/api/session",
+      url: "/api/session",
+    });
+  });
+
+  it("percent-encodes path parameters", () => {
+    const { url } = routeUrl("PUT /api/groups/{group_id}/members/{user_id}", {
+      path: { group_id: "a/b?c#d", user_id: "é &" },
+    });
+    expect(url).toBe("/api/groups/a%2Fb%3Fc%23d/members/%C3%A9%20%26");
+  });
+
+  it("refuses a path parameter that is missing or would climb out of the path", () => {
+    const route = "GET /api/pages/{page_id}";
+    expect(() => routeUrl(route, { path: {} })).toThrow("page_id");
+    expect(() => routeUrl(route, { path: { page_id: "" } })).toThrow("page_id");
+    expect(() => routeUrl(route, { path: { page_id: ".." } })).toThrow("page_id");
+  });
+
+  it("leaves out null query values and encodes the others", () => {
+    const { path, url } = routeUrl("GET /api/audit", {
+      query: { before: null, after: "a&b", limit: 5 },
+    });
+    expect(url).toBe("/api/audit?after=a%26b&limit=5");
+    expect(path).toBe("/api/audit");
+    expect(routeUrl("GET /api/audit", { query: { before: null } }).url).toBe("/api/audit");
+  });
+
+  it("joins an array with commas", () => {
+    const { url } = routeUrl("GET /api/pages", { query: { ids: ["a", "b,c", "d"] } });
+    expect(url).toBe("/api/pages?ids=a,b%2Cc,d");
+  });
+});

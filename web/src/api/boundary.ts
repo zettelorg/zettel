@@ -1,4 +1,7 @@
-import type { GetPath, GetRoutes } from "./routes";
+import type { PersistedClient } from "@tanstack/react-query-persist-client";
+
+import type { WorkspaceEvent } from "./pending-event";
+import type { RouteTable } from "./route";
 import type {
   AccessListId,
   ApiTokenId,
@@ -84,10 +87,65 @@ export function parseText<Brand extends keyof WireTexts>(
 }
 
 /**
- * The body of a successful `GET path`, for `client.ts` alone (eslint refuses it elsewhere). Trusted,
- * not validated: the types are generated from the Rust ones (`check:gen` fails CI on drift), and
- * `tooling/routes.test.ts` holds each path to the type the server documents for it.
+ * The body of a successful answer from `route`, for `client.ts` alone (eslint refuses it elsewhere).
+ * Trusted, not validated: the table of routes is generated from the Rust types and the documented
+ * routes, and `check:gen` fails CI when it is out of date. No assertion is needed: a route's answer
+ * is bounded by `unknown` only, so TypeScript takes any value for it.
  */
-export function responseBody<Path extends GetPath>(_path: Path, json: unknown): GetRoutes[Path] {
-  return json as GetRoutes[Path];
+export function responseBody<Routes extends RouteTable<Routes>, Route extends keyof Routes>(
+  _route: Route,
+  json: unknown,
+): Routes[Route]["response"] {
+  return json;
+}
+
+/** Every event, with whether it lists pages. */
+const events = {
+  ready: false,
+  resync: false,
+  pages_changed: true,
+  pages_removed: true,
+  tree_changed: false,
+  access_changed: false,
+  spaces_changed: false,
+  members_changed: false,
+  workspace_changed: false,
+  favorites_changed: false,
+} as const satisfies Record<WorkspaceEvent["type"], boolean>;
+
+const isId = (value: unknown) => typeof value === "string" && uuid.test(value);
+
+/**
+ * Reads one frame of the workspace socket, or `null` when it is not an event this build knows, as
+ * from a server that is newer than this page.
+ */
+export function socketEvent(frame: unknown): WorkspaceEvent | null {
+  if (typeof frame !== "string") return null;
+  let event: unknown;
+  try {
+    event = JSON.parse(frame);
+  } catch {
+    return null;
+  }
+  if (typeof event !== "object" || event === null || !("type" in event)) return null;
+  const { type } = event;
+  if (typeof type !== "string" || !Object.hasOwn(events, type)) return null;
+  const listsPages = events[type as WorkspaceEvent["type"]];
+  const ids = "page_ids" in event && Array.isArray(event.page_ids) ? event.page_ids : null;
+  if (listsPages && !ids?.every(isId)) return null;
+  return event as WorkspaceEvent;
+}
+
+/**
+ * A query cache read back from this browser's disk, or `null` when it is not one. Only its outline
+ * is checked: what is inside was a response once, and the `buster` drops a cache of another build.
+ */
+export function restored(saved: unknown): PersistedClient | null {
+  if (typeof saved !== "object" || saved === null) return null;
+  if (!("timestamp" in saved && "buster" in saved && "clientState" in saved)) return null;
+  const { timestamp, buster, clientState } = saved;
+  if (typeof timestamp !== "number" || typeof buster !== "string") return null;
+  if (typeof clientState !== "object" || clientState === null) return null;
+  const whole = "queries" in clientState && "mutations" in clientState;
+  return whole ? (saved as PersistedClient) : null;
 }
