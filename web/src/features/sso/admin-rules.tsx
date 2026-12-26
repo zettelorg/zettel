@@ -27,9 +27,16 @@ function Rule({ setting, children }: RuleProps) {
   );
 }
 
+/** What a rule does not do, and what to do about it: the part an admin learns the hard way. */
+function Aside({ children }: { children: ReactNode }) {
+  return <span className="mt-1 block text-sm text-ink-muted">{children}</span>;
+}
+
+const inDays = (days: number) => (days === 1 ? "1 day" : `${days} days`);
+
 /** A name somebody chose, in a sentence of ours. */
 function Name({ children }: { children: string }) {
-  return <strong className="font-semibold break-words">{children}</strong>;
+  return <strong className="font-semibold wrap-anywhere">{children}</strong>;
 }
 
 const newAccounts = {
@@ -101,9 +108,11 @@ function WorkspaceRules({
           <JoinRule rule={rule} provider={provider} />
         </span>
       ))}
-      <span className="mt-1 block text-sm text-ink-muted">
-        Leaving a group removes nobody from a workspace: remove them in the workspace as well.
-      </span>
+      <Aside>
+        To take somebody out of a workspace, take them out of both. Leaving the group alone removes
+        nobody from a workspace, and somebody removed only from the workspace joins again at their
+        next sign-in.
+      </Aside>
     </Rule>
   );
 }
@@ -131,12 +140,16 @@ export function Rules({ settings, password }: RulesProps) {
         <Rule setting={`ZETTEL_OIDC_ADMIN_GROUP=${adminGroup}`}>
           Members of the group <Name>{adminGroup}</Name> are admins of this server while they are
           signed in through {name}.
+          <Aside>
+            Somebody taken out of the group stays an admin in a session that is open, until they
+            next sign in through {name}: {inDays(days)} at most. To end it at once, also remove
+            their admin role under Users.
+          </Aside>
         </Rule>
       )}
       <WorkspaceRules rules={settings.workspaces} provider={name} />
       <Rule setting={`ZETTEL_OIDC_SESSION_DAYS=${days}`}>
-        A session that began at {name} ends after {days} {days === 1 ? "day" : "days"}. Signing in
-        again takes one click.
+        A session that began at {name} ends after {inDays(days)}. Signing in again takes one click.
       </Rule>
       <Rule>
         While {name} is down, a password still works at{" "}

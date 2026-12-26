@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { KeyRound } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { errorMessage } from "@/api/errors";
 import type {
   PasswordSignIn,
   ProviderCheck,
@@ -10,7 +11,16 @@ import type {
   UnlinkedAccount,
 } from "@/api/types";
 import { PageHeading } from "@/lib/page-heading";
-import { Badge, Button, Callout, CopyField, EmptyState, Spinner, type BadgeTone } from "@/ui";
+import {
+  Badge,
+  Button,
+  Callout,
+  CopyField,
+  EmptyState,
+  FormError,
+  Spinner,
+  type BadgeTone,
+} from "@/ui";
 
 import { Rules } from "./admin-rules";
 import { Section } from "./frame";
@@ -30,11 +40,14 @@ interface ProviderProps {
   settings: SsoSettings;
   password: PasswordSignIn;
   checking: boolean;
+  /** Why asking again failed, while what is on the page is still the answer from before. */
+  failure: Error | null;
   onCheck: () => void;
 }
 
 const standings = {
-  working: { tone: "ok", label: "Working" },
+  // Not "working": only a sign-in shows that, because only a sign-in sends the client secret.
+  working: { tone: "ok", label: "Answers" },
   failing: { tone: "danger", label: "Not working" },
 } as const satisfies Record<ProviderCheck["state"], { tone: BadgeTone; label: string }>;
 
@@ -44,7 +57,9 @@ function CheckResult({ check, name }: { check: ProviderCheck; name: ProviderName
     case "working":
       return (
         <p className="text-base text-pretty">
-          This server reached {name} just now, and it answers as it should.
+          This server reached {name} just now and read its settings and signing keys. The client
+          secret was not tried: only a sign-in does that. If signing in fails although {name}{" "}
+          answers, look at the secret first.
         </p>
       );
     case "failing":
@@ -60,7 +75,7 @@ function CheckResult({ check, name }: { check: ProviderCheck; name: ProviderName
 }
 
 /** Whether the provider answers, and as whom this server knows it. */
-function Standing({ settings, checking, onCheck }: Omit<ProviderProps, "password">) {
+function Standing({ settings, checking, failure, onCheck }: Omit<ProviderProps, "password">) {
   const { name, check } = settings;
   const { tone, label } = standings[check.state];
   return (
@@ -71,6 +86,10 @@ function Standing({ settings, checking, onCheck }: Omit<ProviderProps, "password
           <Fact label="Issuer">{settings.issuer}</Fact>
           <Fact label="Client ID">{settings.client}</Fact>
         </dl>
+        <FormError>
+          {failure !== null &&
+            `Could not ask again. ${errorMessage(failure)} What this page shows is from the last time it worked.`}
+        </FormError>
         <div>
           <Button loading={checking} onClick={onCheck}>
             Check again
@@ -173,7 +192,7 @@ function Unlinked(props: UnlinkedProps) {
             <tbody>
               {accounts.map(({ user_id: id, display_name: name, email }) => (
                 <tr key={id} className="border-b border-line">
-                  <th scope="row" className="py-2.5 pr-4 text-left font-medium break-words">
+                  <th scope="row" className="py-2.5 pr-4 text-left font-medium wrap-anywhere">
                     {name}
                   </th>
                   <td className="py-2.5 wrap-anywhere text-ink-muted">{email}</td>
@@ -262,6 +281,7 @@ function Overview() {
           settings={settings}
           password={password}
           checking={overview.isRefetching}
+          failure={overview.error}
           onCheck={() => void overview.refetch()}
         />
       ))}
