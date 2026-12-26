@@ -50,7 +50,12 @@ export function usePaletteFocus(open: boolean) {
     if (pressed?.closest("[data-palette-part]") != null) box.current?.focus();
   }, []);
 
-  return [take, giveBack, toBox] as const;
+  /** Puts the caret at `at` in the box. */
+  const caretTo = useCallback((at: number) => {
+    box.current?.setSelectionRange(at, at);
+  }, []);
+
+  return [take, giveBack, toBox, caretTo] as const;
 }
 
 /** A press on the palette that is on nothing to press leaves the focus in the box. */

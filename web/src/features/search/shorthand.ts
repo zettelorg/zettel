@@ -1,7 +1,5 @@
-import type { PageId, SpaceId, TagId, UserId } from "@/api/types";
-
-import { readRange } from "./dates";
-import { chips, type Chip, type Named } from "./filters";
+import { chips, type Chip, type Match, type Named } from "./filters";
+import type { Lookup, OpenFilter, PickerKind } from "./known";
 
 /**
  * Filters written into the text: `tag:recipes`, `by:ana`, `in:"Project X"`, `edited:week`. This is
@@ -12,51 +10,57 @@ import { chips, type Chip, type Named } from "./filters";
 export const shorthandNames = ["in", "space", "tag", "by", "edited", "created", "title"] as const;
 export type ShorthandName = (typeof shorthandNames)[number];
 
-/** The names that are followed by one of a list: of pages, spaces, tags, people, or days. */
-export type PickerKind = Exclude<ShorthandName, "title">;
-
-/** Who and what a name after a colon can mean. Each answers `null` for a name it does not know. */
-export interface Lookup {
-  page: (title: string) => Named<PageId> | null;
-  space: (name: string) => Named<SpaceId> | null;
-  tag: (name: string) => Named<TagId> | null;
-  person: (name: string) => Named<UserId> | null;
-}
-
-/** A filter that is being typed: its name, and what was typed after the colon so far. */
-export interface OpenFilter {
+/**
+ * Why a filter that was written out is no filter, and stays words:
+ * - `none`: nothing is called so;
+ * - `several`: more than one thing has this in its name;
+ * - `unavailable`: the list it would be in could not be had;
+ * - `no_days`: it does not say when.
+ */
+export interface Unread {
   kind: PickerKind;
   typed: string;
-  /** The piece of the text it is, as it was typed. */
-  raw: string;
+  why: "none" | "several" | "unavailable" | "no_days";
 }
 
 export interface Shorthand {
-  /** What is left to look for, as it was typed. */
+  /** What the box holds: the text without the filters that were read. */
+  box: string;
+  /** What is left to look for: the box without the filter that is being typed. */
   text: string;
   /** The filters that were written out in full, in their order, each once. */
   chips: readonly Chip[];
-  /** The filter at the end of the text that is not finished yet, to offer a list for. */
+  /** The filter that is being typed, where the caret is, to offer a list for. */
   open: OpenFilter | null;
+  /** The filters that were written out and not understood. They are in the text, as words. */
+  unread: readonly Unread[];
+  /**
+   * The kinds of filters that name something of a list which is still on its way. They are in the
+   * text as they were typed, and nothing may be asked until the list is there: it is not known
+   * what to ask.
+   */
+  pending: readonly PickerKind[];
+  /** Where the caret is in the box, when it was at `caret` in what was typed. */
+  caret: number;
 }
 
-/** The chip for a name and its value, or `null` when the value means nothing. */
-function chipFor(kind: PickerKind, value: string, lookup: Lookup): Chip | null {
-  const named = <Id>(found: Named<Id> | null, chip: (named: Named<Id>) => Chip) =>
-    found === null ? null : chip(found);
+/** A filter of this kind and value, or why it is none, or none yet. */
+function read(kind: PickerKind, value: string, lookup: Lookup): Chip | Unread["why"] | "loading" {
+  const chip = <Id>(found: Match<Id>, make: (named: Named<Id>) => Chip) =>
+    found.found === "one" ? make(found.named) : found.found;
   switch (kind) {
     case "in":
-      return named(lookup.page(value), chips.below);
+      return chip(lookup.page(value), chips.below);
     case "space":
-      return named(lookup.space(value), chips.space);
+      return chip(lookup.space(value), chips.space);
     case "tag":
-      return named(lookup.tag(value), chips.tag);
+      return chip(lookup.tag(value), chips.tag);
     case "by":
-      return named(lookup.person(value), chips.by);
+      return chip(lookup.person(value), chips.by);
     case "edited":
     case "created": {
-      const within = readRange(value);
-      return within === null ? null : chips[kind](within);
+      const within = lookup.days(value);
+      return within === null ? "no_days" : chips[kind](within);
     }
   }
 }
@@ -65,7 +69,7 @@ function chipFor(kind: PickerKind, value: string, lookup: Lookup): Chip | null {
 const PIECES = /\s+|[^\s"]+(?:"[^"]*"?)?|"[^"]*"?/g;
 
 /** `name:value` with a name that is known. The value keeps its quotes. */
-function readPiece(piece: string): { name: ShorthandName; value: string } | null {
+function named(piece: string): { name: ShorthandName; value: string } | null {
   const colon = piece.indexOf(":");
   const typed = piece.slice(0, colon).toLowerCase();
   const name = shorthandNames.find((known) => known === typed);
@@ -79,62 +83,111 @@ function unquoted(value: string): { value: string; closed: boolean } {
   return { value: value.slice(1, closed ? -1 : undefined), closed };
 }
 
-/** What a piece of the text is: words to look for, a filter, or one that is being typed. */
+/** What a piece of the text is. */
 type Piece =
+  /** Words to look for. */
   | { is: "text" }
   /** A filter, and what of the piece stays text: after `title:` its value does. */
   | { is: "chip"; chip: Chip; left: string }
-  | { is: "open"; open: OpenFilter };
+  /** A filter that is being typed. */
+  | { is: "open"; kind: PickerKind; typed: string }
+  | { is: "unread"; unread: Unread }
+  | { is: "pending"; kind: PickerKind };
 
-/** Reads one piece. `last` says that nothing follows it, so it may still be typed. */
-function readFilter(piece: string, last: boolean, lookup: Lookup): Piece {
-  const read = readPiece(piece);
-  if (read === null) return { is: "text" };
-  if (read.name === "title") return { is: "chip", chip: chips.titleOnly(), left: read.value };
-  const { value, closed } = unquoted(read.value);
-  if (last && !closed) return { is: "open", open: { kind: read.name, typed: value, raw: piece } };
-  const chip = chipFor(read.name, value, lookup);
-  return chip === null ? { is: "text" } : { is: "chip", chip, left: "" };
+interface Where {
+  /** The caret is in this piece, or at its end: it is being typed. */
+  typing: boolean;
+  /** Only white space stands before it. */
+  first: boolean;
 }
 
+/** Reads one piece that is no white space. */
+function readPiece(piece: string, { typing, first }: Where, lookup: Lookup): Piece {
+  const filter = named(piece);
+  if (filter === null) return { is: "text" };
+  if (filter.name === "title") {
+    // "the title: Dune" is a sentence. At the start, or with its word attached, it is a filter.
+    const meant = filter.value !== "" || first;
+    return meant ? { is: "chip", chip: chips.titleOnly(), left: filter.value } : { is: "text" };
+  }
+  const { value, closed } = unquoted(filter.value);
+  const kind = filter.name;
+  // With the caret after closed quotes it is finished. Anywhere else in it, it is being typed.
+  if (typing && !(closed && value !== "")) return { is: "open", kind, typed: value };
+  const found = read(kind, value, lookup);
+  if (typeof found !== "string") return { is: "chip", chip: found, left: "" };
+  if (found === "loading") return { is: "pending", kind };
+  return { is: "unread", unread: { kind, typed: value, why: found } };
+}
+
+/** What was read so far. */
+interface Reading {
+  chips: Chip[];
+  unread: Unread[];
+  pending: PickerKind[];
+}
+
+/** Notes what a piece was, and answers with what of it stays in the box: all of it, or its end. */
+function keep(piece: string, is: Piece, into: Reading): string {
+  switch (is.is) {
+    case "chip":
+      into.chips.push(is.chip);
+      return is.left;
+    case "unread":
+      into.unread.push(is.unread);
+      return piece;
+    case "pending":
+      into.pending.push(is.kind);
+      return piece;
+    case "text":
+    case "open":
+      return piece;
+  }
+}
+
+/** How far into what is left of a piece the caret is, when it was `into` the piece as typed. */
+const within = (into: number, piece: string, left: string) =>
+  Math.min(Math.max(into - (piece.length - left.length), 0), left.length);
+
 /**
- * Reads the filters out of what somebody typed.
+ * Reads the filters out of what somebody typed, with the caret at `caret`.
  *
- * - `name:value` is a filter when the name is one of `shorthandNames` and the value means
- *   something: a tag, a space, a person or a page that `lookup` knows, or days. Anything else stays
- *   text, word for word.
- * - The last piece, while nothing follows it, is still being typed: it is `open`, and no text.
+ * - `name:value` is a filter when the name is one of `shorthandNames` and the value means one
+ *   thing: a tag, a space, a person or a page by its name, or by a part of it that nothing else
+ *   has, or days. It leaves the text. Anything else stays text, word for word, and `unread` says
+ *   why it was no filter.
+ * - The piece the caret is in is still being typed: it is `open`, and stays where it is.
  *   A value in quotes that are closed is finished.
  * - `title:` asks for titles only, and what follows the colon stays text.
  * - Quoted words and `-word` are the server's to read, and stay as they are.
  */
-export function parseShorthand(text: string, lookup: Lookup): Shorthand {
-  const pieces = text.match(PIECES) ?? [];
-  const found: Chip[] = [];
-  const kept: string[] = [];
+export function parseShorthand(text: string, lookup: Lookup, caret = text.length): Shorthand {
+  const read: Reading = { chips: [], unread: [], pending: [] };
+  let [box, words] = ["", ""];
   let open: OpenFilter | null = null;
+  let at = 0;
+  let moved: number | null = null;
   /** After a piece that was taken out, the white space that followed it goes too. */
   let taken = false;
 
-  pieces.forEach((piece, at) => {
+  for (const piece of text.match(PIECES) ?? []) {
+    const end = at + piece.length;
     const space = piece.trim() === "";
-    if (!(space && taken)) taken = false;
-    else {
-      taken = false;
-      return;
-    }
-    const read: Piece = space
-      ? { is: "text" }
-      : readFilter(piece, at === pieces.length - 1, lookup);
-    if (read.is === "text") kept.push(piece);
-    else if (read.is === "open") open = read.open;
-    else {
-      found.push(read.chip);
-      kept.push(read.left);
-      taken = read.left === "";
-    }
-  });
+    const dropped: boolean = space && taken;
+    const where = { typing: caret > at && caret <= end, first: words.trim() === "" };
+    const is: Piece = space ? { is: "text" } : readPiece(piece, where, lookup);
+    const left: string = dropped ? "" : keep(piece, is, read);
+    taken = !dropped && is.is === "chip" && left === "";
+    if (moved === null && caret <= end) moved = box.length + within(caret - at, piece, left);
+    if (is.is === "open") open = { kind: is.kind, typed: is.typed, raw: piece, at: box.length };
+    else words += left;
+    box += left;
+    at = end;
+  }
 
-  const unique = found.filter((chip, at) => found.findIndex(({ key }) => key === chip.key) === at);
-  return { text: kept.join(""), chips: unique, open };
+  const { chips: found, unread, pending } = read;
+  const unique = found.filter(
+    (chip, nth) => found.findIndex(({ key }) => key === chip.key) === nth,
+  );
+  return { box, text: words, chips: unique, open, unread, pending, caret: moved ?? box.length };
 }

@@ -44,7 +44,8 @@ describe("a filter that is written out in the box", () => {
     model.type("soup tag:recipes ");
     expect(labels()).toEqual(["Tag: recipes"]);
     expect(model.view().text).toBe("soup ");
-    expect(texts.asked()).toEqual({ text: "soup ", filters: [tagged] });
+    // A space at the end of the words is no other question.
+    expect(texts.asked()).toEqual({ text: "soup", filters: [tagged] });
   });
 
   it("is added to those that are there, each once", () => {
@@ -122,8 +123,8 @@ describe("with a filter chosen", () => {
     pass(REST_MS);
     pass(ANNOUNCE_MS);
     expect(model.view()).toMatchObject({ note: "nothing", rows: [] });
-    expect(model.view().announcement).toBe("Nothing found with these filters");
-    model.clearChips();
+    expect(model.view().announcement).toBe("Nothing found with these filters.");
+    model.removeChip(null);
     answer("bud", budget);
     expect(model.view().chips).toEqual([]);
     expect(drawn()).toEqual(["pages:01"]);
@@ -156,13 +157,13 @@ describe("a filter that is being typed", () => {
     const { model, texts, titles, offered, drawn } = filtering();
     model.type("soup tag:");
     expect(model.view()).toMatchObject({ picking: "tag", text: "soup tag:" });
-    expect(offered()).toEqual(["Recipes", "Drafts"]);
+    expect(offered()).toEqual(["recipes", "drafts"]);
     expect(drawn()).toEqual(["pick_tag:01", "pick_tag:02"]);
     expect(model.view().selected).toBe(`choice:tag:${recipes.id}`);
     expect(texts.asked()).toBeNull();
     expect(titles.ask).toHaveBeenLastCalledWith("");
     model.type("soup tag:dr");
-    expect(offered()).toEqual(["Drafts"]);
+    expect(offered()).toEqual(["drafts"]);
   });
 
   it("becomes a chip with Enter, and the words before it are looked for again", () => {
@@ -172,7 +173,7 @@ describe("a filter that is being typed", () => {
     expect(labels()).toEqual(["Tag: drafts"]);
     expect(model.view()).toMatchObject({ picking: null, text: "soup " });
     expect(texts.asked()).toEqual({
-      text: "soup ",
+      text: "soup",
       filters: [{ filter: "tag", tag_id: drafts.id }],
     });
     expect(opened).toEqual([]);
@@ -195,6 +196,7 @@ describe("a filter that is being typed", () => {
     model.type("edited:");
     expect(offered()).toEqual([
       "Today",
+      "Yesterday",
       "In the last 7 days",
       "In the last 30 days",
       "In the last 365 days",
