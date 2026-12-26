@@ -1,0 +1,87 @@
+import { useRouter } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef } from "react";
+
+import { request } from "@/api/request";
+import type { PageId, PageNode } from "@/api/types";
+import { useWorkspace } from "@/app/session";
+import type { PageDirectory, PageEntry } from "@/editor";
+import { pagePath, pageRef, type Tree, useTree } from "@/features/tree";
+
+import { shownName } from "./names";
+
+/** How many pages a search in the text of a page offers. */
+const OFFERED = 20;
+
+function entryOf(tree: Tree, node: PageNode): PageEntry {
+  const above = tree.ancestors(node.id).map(({ title }) => shownName(title));
+  return { id: node.id, title: node.title, icon: node.icon, place: above.join(" / ") };
+}
+
+/** The pages whose title has every word of `query`, those that begin with it first. */
+export function searchPages(tree: Tree, query: string): PageEntry[] {
+  const words = query.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+  const found = [...tree.byId.values()].filter(({ title }) => {
+    const lower = title.toLocaleLowerCase();
+    return words.every((word) => lower.includes(word));
+  });
+  const first = words[0] ?? "";
+  const rank = ({ title }: PageNode) => (title.toLocaleLowerCase().startsWith(first) ? 0 : 1);
+  return found
+    .sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title))
+    .slice(0, OFFERED)
+    .map((node) => entryOf(tree, node));
+}
+
+/**
+ * The pages of the workspace as the text of a page needs them: for links to pages, whose titles
+ * follow the tree. It is the same object for as long as the page is, so that the editor is not made
+ * anew when a title changes: it hears of that through `subscribe`.
+ */
+export function usePageDirectory(page: PageId): PageDirectory {
+  const state = useTree();
+  const tree = state.status === "ready" ? state.tree : null;
+  const { id: workspace, slug } = useWorkspace();
+  const router = useRouter();
+  const now = useRef(tree);
+  const listeners = useRef(new Set<() => void>());
+  useEffect(() => {
+    now.current = tree;
+    for (const listener of [...listeners.current]) listener();
+  }, [tree]);
+  return useMemo<PageDirectory>(() => {
+    const nodeOf = (id: PageId) => now.current?.byId.get(id);
+    return {
+      find: (id) => {
+        const node = nodeOf(id);
+        return node === undefined || now.current === null ? null : entryOf(now.current, node);
+      },
+      subscribe: (listener) => {
+        listeners.current.add(listener);
+        return () => listeners.current.delete(listener);
+      },
+      search: (query) => (now.current === null ? [] : searchPages(now.current, query)),
+      href: (id) => pagePath(slug, nodeOf(id) ?? { id, title: "" }),
+      open: (id) => {
+        const node = nodeOf(id) ?? { id, title: "" };
+        void router.navigate({
+          to: "/w/$slug/p/$pageRef",
+          params: { slug, pageRef: pageRef(node) },
+        });
+      },
+      // Not through the tree's own way of making a page: that one opens the new page, and this
+      // one is made to be linked from the text that is being written.
+      createSubpage: async () => {
+        const made = await request("POST /api/workspaces/{workspace_id}/pages", {
+          path: { workspace_id: workspace },
+          body: {
+            parent: { in: "page", page_id: page },
+            order: { to: "last" },
+            title: "",
+            icon: null,
+          },
+        });
+        return made.node.id;
+      },
+    };
+  }, [page, workspace, slug, router]);
+}

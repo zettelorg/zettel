@@ -2,9 +2,11 @@ import { CancelledError, queryOptions, useSuspenseQuery } from "@tanstack/react-
 import { notFound, useParams } from "@tanstack/react-router";
 
 import { resumeWorkspaceEvents } from "@/api/events";
+import { closeAllBodies, KeptOpen, resumeBodies } from "@/editor";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
+import { onSessionEnd } from "@/lib/session-end";
 import { markSignedOut } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 
@@ -230,6 +232,7 @@ async function askAnew(): Promise<void> {
 function welcomeBack(): void {
   signInPrompt.close();
   resumeWorkspaceEvents();
+  resumeBodies();
   void queryClient.invalidateQueries();
 }
 
@@ -270,11 +273,28 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
 }
 
 /**
+ * Closes the pages that are open. `false` when the person, shown what is not saved on them, chose to
+ * stay: then nothing has happened, and nothing is to be said.
+ */
+async function pagesClosed(): Promise<boolean> {
+  try {
+    await closeAllBodies();
+    return true;
+  } catch (error) {
+    if (error instanceof KeptOpen) return false;
+    throw error;
+  }
+}
+
+/**
  * Ends the session, erases this browser's copy of the data and loads the login page, in every tab.
+ * Pages with changes that are not saved are asked about first, and the person may stay.
  * When the server cannot be told, the person is still signed in: this throws and the page stays,
  * but nothing remains on disk. Call it through `useMutation`, which then shows the error.
  */
 export async function signOut(): Promise<void> {
+  // First of all: a page may hold changes that the server has not stored, and they would be gone.
+  if (!(await pagesClosed())) return;
   try {
     await request("POST /api/auth/logout", {});
   } catch (error) {
@@ -297,7 +317,10 @@ function followOtherTab(person: string | null): void {
       // Every page that loads says this, so it means a sign-in only to a page that waits for one.
       if (signInPrompt.isOpen()) welcomeBack();
       // The dialog may have been dismissed. Without a socket that waits this does nothing.
-      else resumeWorkspaceEvents();
+      else {
+        resumeWorkspaceEvents();
+        resumeBodies();
+      }
       break;
     case "gone":
       void startAgain(signedOut);
@@ -326,9 +349,12 @@ function checkRestored({ persisted }: PageTransitionEvent): void {
 export function watchPerson(): () => void {
   leaving = false;
   const stop = onPersonChange(followOtherTab);
+  // The socket of a page hears of the end of a session as the workspace's does.
+  const stopHearing = onSessionEnd(sessionEnded);
   window.addEventListener("pageshow", checkRestored);
   return () => {
     stop();
+    stopHearing();
     window.removeEventListener("pageshow", checkRestored);
   };
 }

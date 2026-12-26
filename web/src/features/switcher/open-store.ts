@@ -36,10 +36,12 @@ export function useSwitcherOpening(): Opening {
   return useSyncExternalStore(subscribe, () => state);
 }
 
-/** Ctrl or Cmd + K, and nothing else held. Pressed again, it closes. */
+/** Ctrl or Cmd + K, nothing else held, and nobody else's. Pressed again, it closes. */
 function onKey(event: KeyboardEvent): void {
   if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
   if (event.altKey || event.shiftKey || event.isComposing) return;
+  // Something has taken the key for itself, as the text of a page does for a link over marked words.
+  if (event.defaultPrevented) return;
   event.preventDefault();
   set(!state.open);
 }
