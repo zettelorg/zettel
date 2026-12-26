@@ -11,6 +11,14 @@ use zettel_api::{AccessLevel, AccessListId, UserId, WorkspaceId};
 use crate::codec::decode;
 use crate::{Db, DbError, Reach, Scope};
 
+/// The highest level that somebody with `$role` ever has: a guest never has full access.
+macro_rules! highest_level {
+    ($role:literal) => {
+        concat!("CASE WHEN ", $role, " = 'guest' THEN 30 ELSE 40 END")
+    };
+}
+pub(crate) use highest_level;
+
 /// The start of every statement that depends on what somebody can read: `WITH … readable AS (…)`,
 /// which has a row `(id, level)` for each access list they can read, and none for the others. Join
 /// it with `r.id = p.access_list_id`. Go on with a `SELECT`, or with a comma and another `WITH` query.
@@ -36,7 +44,8 @@ use crate::{Db, DbError, Reach, Scope};
 /// follows, and the level is computed for every page instead of every list.
 macro_rules! readable_cte {
     () => {
-        "WITH RECURSIVE me AS (
+        concat!(
+            "WITH RECURSIVE me AS (
            SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2
          ), granted AS (
            SELECT g.access_list_id AS id, g.level FROM access_grants g
@@ -63,13 +72,16 @@ macro_rules! readable_cte {
              JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = inside.id
          ), readable AS (
            SELECT mine.id, LEAST(max(mine.level), $3::smallint,
-                    CASE WHEN me.role = 'guest' THEN 30 ELSE 40 END,
+                    ",
+            $crate::access::highest_level!("me.role"),
+            ",
                     CASE WHEN mine.id IN (SELECT id FROM inside WHERE adds_people)
                          THEN 10 ELSE 40 END)::smallint AS level
              FROM mine CROSS JOIN me
             WHERE $4::uuid IS NULL OR mine.id IN (SELECT id FROM inside)
             GROUP BY mine.id, me.role
          ) "
+        )
     };
 }
 pub(crate) use readable_cte;

@@ -20,16 +20,21 @@
 
 mod browser;
 pub mod container;
+mod cookies;
 mod db_name;
 pub mod fixtures;
 pub mod page_client;
+#[cfg(unix)]
+pub mod shell;
+pub mod socket;
 mod template;
 mod test_db;
 
 pub use browser::{Browser, lines};
+pub use cookies::Cookies;
 pub use db_name::DbName;
 pub use page_client::PageClient;
-pub use template::{MIGRATOR, TEMPLATE_DB, build_template};
+pub use template::{MIGRATOR, TEMPLATE_DB, build_template, migrations};
 pub use test_db::{TestDb, unreachable_pool};
 
 /// Environment variable holding the admin connection URL (a superuser, or a

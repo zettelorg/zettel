@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pause, restTimers } from "./rest";
+import { heldTimers, pause, restTimers } from "./rest";
 
 import { request } from "../api/request";
 import { mockApi, takeUnmockedCalls } from "./api-mock";
@@ -34,6 +34,21 @@ describe("a timer that a test leaves behind", () => {
   it("never runs: not in the next test, and not after the last one", async () => {
     await later();
     expect(left.timers).toBe(0);
+  });
+});
+
+describe("a timer that has run or was cleared", () => {
+  it("is forgotten, with all that its callback holds", async () => {
+    const before = heldTimers();
+    const said: string[] = [];
+    setTimeout((word: string) => said.push(word), 0, "ran");
+    const cleared = setTimeout(() => said.push("cleared"), 0);
+    expect(heldTimers()).toBe(before + 2);
+    clearTimeout(cleared);
+    expect(heldTimers()).toBe(before + 1);
+    await pause(20);
+    expect(said).toEqual(["ran"]);
+    expect(heldTimers()).toBe(before);
   });
 });
 

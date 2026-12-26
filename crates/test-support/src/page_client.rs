@@ -5,16 +5,15 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use futures_util::{SinkExt as _, StreamExt as _};
-use tokio::net::{TcpSocket, TcpStream};
+use tokio::net::TcpStream;
 use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
-use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue, StatusCode, header};
-use tokio_tungstenite::tungstenite::{Bytes, Error, Message};
+use tokio_tungstenite::tungstenite::http::{HeaderName, StatusCode, header};
+use tokio_tungstenite::tungstenite::{Bytes, Message};
 use zettel_api::{AccessLevel, EditRefusal, PageId, PageServerMessage, WorkspaceId};
 
-use crate::Browser;
 use crate::fixtures::Actor;
+use crate::{Browser, socket};
 
 /// Longer than anything here takes, even on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -45,6 +44,10 @@ pub struct PageClient {
 }
 
 /// Opens the socket of a page as `actor` at a browser, or returns the status of the refusal.
+///
+/// # Errors
+///
+/// Fails if there is no HTTP answer.
 pub async fn connect(
     at: Address,
     actor: &Actor,
@@ -54,31 +57,21 @@ pub async fn connect(
     connect_with(at, (header::COOKIE, &cookie), receive_buffer).await
 }
 
+/// The same with this header.
+///
+/// # Errors
+///
+/// Fails if there is no HTTP answer.
 pub async fn connect_with(
     at: Address,
-    (name, value): (HeaderName, &str),
+    credential: (HeaderName, &str),
     receive_buffer: u32,
 ) -> Result<Result<WebSocketStream<TcpStream>, StatusCode>> {
-    let Address {
-        server,
-        workspace,
-        page,
-    } = at;
-    let (workspace, page) = (workspace.0, page.0);
-    let uri = format!("ws://{server}/api/workspaces/{workspace}/pages/{page}/socket");
-    let mut request = uri.into_client_request()?;
-    let headers = request.headers_mut();
-    headers.insert(name, HeaderValue::from_str(value)?);
+    let (workspace, page) = (at.workspace.0, at.page.0);
+    let path = format!("/api/workspaces/{workspace}/pages/{page}/socket");
     // What a browser says of a page of this server.
-    headers.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
-    let socket = TcpSocket::new_v4()?;
-    socket.set_recv_buffer_size(receive_buffer)?;
-    let stream = socket.connect(server).await?;
-    match tokio_tungstenite::client_async(request, stream).await {
-        Ok((stream, _)) => Ok(Ok(stream)),
-        Err(Error::Http(refused)) => Ok(Err(refused.status())),
-        Err(other) => Err(other.into()),
-    }
+    let origin = (HeaderName::from_static("sec-fetch-site"), "same-origin");
+    socket::connect(at.server, &path, &[credential, origin], receive_buffer).await
 }
 
 impl PageClient {

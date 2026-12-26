@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zettel_db::Db;
 
+use crate::activity::ReadCounts;
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::collab::Collab;
 use crate::config::Config;
@@ -26,6 +27,7 @@ pub struct AppState {
     cpu: Cpu,
     collab: Collab,
     files: Files,
+    read_counts: Arc<ReadCounts>,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
     sockets: TaskTracker,
@@ -63,6 +65,7 @@ impl AppState {
             hasher: PasswordHasher::default(),
             limits: Arc::default(),
             event_sockets: EventSockets::default(),
+            read_counts: Arc::default(),
             shutdown: CancellationToken::new(),
             sockets: TaskTracker::new(),
         }
@@ -136,6 +139,11 @@ impl AppState {
     #[must_use]
     pub fn files(&self) -> &Files {
         &self.files
+    }
+
+    /// What programs have read, until it is stored.
+    pub(crate) fn read_counts(&self) -> &ReadCounts {
+        &self.read_counts
     }
 
     /// The provider people can sign in through, if there is one.

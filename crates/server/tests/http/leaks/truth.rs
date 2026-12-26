@@ -1,0 +1,417 @@
+//! Who may open what, worked out a second time: from the rows alone, going from page to page up to the
+//! space. It never looks at the list that a page has stored, which is what the server goes by.
+
+use std::collections::BTreeSet;
+
+use anyhow::{Context as _, Result};
+use serde::Deserialize;
+use uuid::Uuid;
+use zettel_test_support::TestDb;
+
+use super::people::Caller;
+
+pub(super) const VIEW: i16 = 10;
+pub(super) const EDIT: i16 = 30;
+pub(super) const FULL: i16 = 40;
+
+const STATE: &str = "SELECT json_build_object(
+  'members', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'user', user_id,
+      'role', role) ORDER BY workspace_id, user_id), '[]') FROM memberships),
+  'grouped', (SELECT coalesce(json_agg(json_build_array(group_id, user_id)
+      ORDER BY group_id, user_id), '[]') FROM group_members),
+  'groups', (SELECT coalesce(json_agg(json_build_array(workspace_id, id) ORDER BY id), '[]') FROM groups),
+  'spaces', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id, 'name', name,
+      'owner', owner_id) ORDER BY id), '[]') FROM spaces),
+  'lists', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
+      'space', space_id, 'page', page_id, 'stands_alone', inherits_from IS NULL) ORDER BY id), '[]')
+      FROM access_lists),
+  'grants', (SELECT coalesce(json_agg(json_build_object('list', access_list_id, 'user', user_id,
+      'group', group_id, 'level', level) ORDER BY access_list_id, user_id, group_id), '[]')
+      FROM access_grants),
+  'pages', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
+      'space', space_id, 'parent', parent_id, 'title', title, 'trash_root', trash_root_id)
+      ORDER BY id), '[]') FROM pages),
+  'invites', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
+      'page', page_id, 'level', level) ORDER BY id), '[]') FROM invites),
+  'tokens', (SELECT coalesce(json_agg(json_build_object('id', id, 'user', user_id, 'space', space_id)
+      ORDER BY id), '[]') FROM api_tokens),
+  'sessions', (SELECT coalesce(json_agg(json_build_array(id, user_id) ORDER BY id), '[]') FROM sessions),
+  'log', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
+      'actor', actor_id, 'subject', subject_id, 'detail', detail) ORDER BY id), '[]') FROM audit_log),
+  'programs_did', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
+      'user', user_id, 'token', token_id, 'subject', subject_id) ORDER BY id), '[]') FROM token_activity),
+  'server_log', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM instance_audit_log),
+  'accounts', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM users))::text";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Member {
+    workspace: Uuid,
+    user: Uuid,
+    role: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Space {
+    pub(super) workspace: Uuid,
+    pub(super) id: Uuid,
+    pub(super) name: String,
+    pub(super) owner: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct List {
+    pub(super) workspace: Uuid,
+    pub(super) id: Uuid,
+    space: Uuid,
+    page: Option<Uuid>,
+    /// Nothing above it counts. True for the list of a space as well.
+    stands_alone: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Grant {
+    list: Uuid,
+    user: Option<Uuid>,
+    group: Option<Uuid>,
+    level: i16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Page {
+    pub(super) workspace: Uuid,
+    pub(super) id: Uuid,
+    pub(super) space: Uuid,
+    pub(super) parent: Option<Uuid>,
+    pub(super) title: String,
+    /// The page it went to the trash with.
+    pub(super) trash_root: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Invite {
+    pub(super) workspace: Uuid,
+    pub(super) id: Uuid,
+    pub(super) page: Option<Uuid>,
+    pub(super) level: Option<i16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Token {
+    id: Uuid,
+    user: Uuid,
+    /// The only one it may go into.
+    space: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct LogLine {
+    workspace: Uuid,
+    id: Uuid,
+    actor: Option<Uuid>,
+    subject: Option<Uuid>,
+    detail: Option<String>,
+}
+
+/// What a program asked for, also if it was refused.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Asked {
+    workspace: Uuid,
+    id: Uuid,
+    user: Uuid,
+    token: Uuid,
+    subject: Option<Uuid>,
+}
+
+/// What is stored, at one moment.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Truth {
+    members: Vec<Member>,
+    grouped: Vec<(Uuid, Uuid)>,
+    pub(super) groups: Vec<(Uuid, Uuid)>,
+    pub(super) spaces: Vec<Space>,
+    pub(super) lists: Vec<List>,
+    grants: Vec<Grant>,
+    pub(super) pages: Vec<Page>,
+    pub(super) invites: Vec<Invite>,
+    tokens: Vec<Token>,
+    sessions: Vec<(Uuid, Uuid)>,
+    log: Vec<LogLine>,
+    programs_did: Vec<Asked>,
+    server_log: Vec<Uuid>,
+    accounts: Vec<Uuid>,
+    /// Everybody who was ever in a workspace. What they made still names them.
+    #[serde(skip)]
+    ever: BTreeSet<(Uuid, Uuid)>,
+}
+
+/// Everything that an answer to somebody may name.
+#[derive(Debug, Default)]
+pub(super) struct Known {
+    pub(super) ids: BTreeSet<Uuid>,
+    /// Titles of pages and names of spaces.
+    pub(super) marks: BTreeSet<String>,
+}
+
+impl Known {
+    pub(super) fn and(mut self, other: Self) -> Self {
+        self.ids.extend(other.ids);
+        self.marks.extend(other.marks);
+        self
+    }
+}
+
+impl Truth {
+    pub(super) async fn read(db: &TestDb) -> Result<Self> {
+        let rows = db.texts(STATE, &[]).await?;
+        let row = rows.into_iter().flatten().next().context("no rows")?;
+        let mut truth: Self = serde_json::from_str(&row)?;
+        let members = truth.members.iter();
+        truth.ever = members.map(|it| (it.workspace, it.user)).collect();
+        Ok(truth)
+    }
+
+    /// What is stored now, after `self`.
+    pub(super) async fn next(&self, db: &TestDb) -> Result<Self> {
+        let mut truth = Self::read(db).await?;
+        truth.ever.extend(&self.ever);
+        Ok(truth)
+    }
+
+    /// Whether nothing else is stored than in `other`, but for the note that a program asked for something.
+    pub(super) fn is_unchanged_in(&self, other: &Self) -> bool {
+        let programs_did = self.programs_did.clone();
+        *self
+            == Self {
+                programs_did,
+                ..other.clone()
+            }
+    }
+
+    pub(super) fn role(&self, workspace: Uuid, user: Uuid) -> Option<&str> {
+        let mut members = self.members.iter();
+        let member = members.find(|it| it.workspace == workspace && it.user == user)?;
+        Some(member.role.as_str())
+    }
+
+    pub(super) fn page(&self, id: Uuid) -> Option<&Page> {
+        self.pages.iter().find(|page| page.id == id)
+    }
+
+    fn list_of_space(&self, space: Uuid) -> Option<&List> {
+        let mut lists = self.lists.iter();
+        lists.find(|list| list.page.is_none() && list.space == space)
+    }
+
+    /// The lists that count for a page, the nearest first.
+    fn lists_of(&self, page: &Page) -> Vec<&List> {
+        let mut found = Vec::new();
+        let mut at = Some(page);
+        while let Some(page) = at {
+            let own = self.lists.iter().find(|list| list.page == Some(page.id));
+            found.extend(own);
+            if own.is_some_and(|list| list.stands_alone) {
+                return found;
+            }
+            if page.parent.is_none() {
+                found.extend(self.list_of_space(page.space));
+            }
+            at = page.parent.and_then(|parent| self.page(parent));
+        }
+        found
+    }
+
+    /// The most that `lists` give somebody in a browser. Zero is nothing.
+    fn most(&self, workspace: Uuid, user: Uuid, lists: &[&List]) -> i16 {
+        let Some(role) = self.role(workspace, user) else {
+            return 0;
+        };
+        let is_guest = role == "guest";
+        let counts = |grant: &&Grant| match (grant.user, grant.group) {
+            (Some(one), _) => one == user,
+            (None, Some(group)) => self.grouped.contains(&(group, user)),
+            (None, None) => !is_guest,
+        };
+        let on_them = |grant: &&Grant| lists.iter().any(|list| list.id == grant.list);
+        let grants = self.grants.iter().filter(on_them).filter(counts);
+        let most = grants.map(|grant| grant.level).max().unwrap_or(0);
+        if is_guest { most.min(EDIT) } else { most }
+    }
+
+    /// What somebody in a browser may do with a page.
+    pub(super) fn person_on_page(&self, user: Uuid, page: &Page) -> i16 {
+        self.most(page.workspace, user, &self.lists_of(page))
+    }
+
+    fn person_on_space(&self, user: Uuid, space: &Space) -> i16 {
+        let list = self.list_of_space(space.id);
+        list.map_or(0, |list| self.most(space.workspace, user, &[list]))
+    }
+
+    /// Whether a program can still sign in. Everybody at a browser can.
+    pub(super) fn is_signed_in(&self, caller: &Caller) -> bool {
+        let is_there = |id| self.tokens.iter().any(|token| token.id == id);
+        caller.token().is_none_or(is_there)
+    }
+
+    /// What `caller` may do with a page: no more than a token's scope, and with one for a single space
+    /// only what is shared through that space. What is shared beyond it can be read at most, and what stands
+    /// alone not at all.
+    pub(super) fn on_page(&self, caller: &Caller, page: &Page) -> i16 {
+        if !self.is_signed_in(caller) {
+            return 0;
+        }
+        let level = self.person_on_page(caller.user, page).min(caller.ceiling);
+        let Some(space) = caller.only_in else {
+            return level;
+        };
+        let lists = self.lists_of(page);
+        let through_the_space = lists.last().is_some_and(|list| list.page.is_none());
+        match (page.space == space && through_the_space, lists.len()) {
+            (false, _) => 0,
+            (true, 1) => level,
+            (true, _) => level.min(VIEW),
+        }
+    }
+
+    pub(super) fn on_space(&self, caller: &Caller, space: &Space) -> i16 {
+        let is_elsewhere = caller.only_in.is_some_and(|only| only != space.id);
+        if is_elsewhere || !self.is_signed_in(caller) {
+            return 0;
+        }
+        self.person_on_space(caller.user, space).min(caller.ceiling)
+    }
+
+    /// Whether this is a page or a space that `caller` may not know of when they ask in `workspace`: it is not
+    /// theirs to open, or in another one.
+    pub(super) fn hides(&self, workspace: Uuid, caller: &Caller, id: Uuid) -> bool {
+        if let Some(page) = self.page(id) {
+            return page.workspace != workspace || self.on_page(caller, page) == 0;
+        }
+        let mut spaces = self.spaces.iter();
+        let space = spaces.find(|space| space.id == id);
+        space.is_some_and(|it| it.workspace != workspace || self.on_space(caller, it) == 0)
+    }
+
+    /// Whether nobody has full access to what this list is about any more.
+    pub(super) fn is_orphaned(&self, list: &List) -> bool {
+        let page = list.page.and_then(|page| self.page(page));
+        let members = self.members.iter();
+        let mut members = members.filter(|member| member.workspace == list.workspace);
+        list.stands_alone
+            && !members.any(|member| {
+                let level = match page {
+                    Some(page) => self.person_on_page(member.user, page),
+                    None => self.most(list.workspace, member.user, &[list]),
+                };
+                level == FULL
+            })
+    }
+
+    /// Everything in every workspace that an answer to `caller` may name.
+    pub(super) fn known(&self, caller: &Caller) -> Known {
+        let mut known = Known::default();
+        if !self.is_signed_in(caller) {
+            return known;
+        }
+        known.ids.insert(caller.user);
+        let sessions = self.sessions.iter().filter(|it| it.1 == caller.user);
+        known.ids.extend(sessions.map(|it| it.0));
+        // With the space that they chose for a token, whatever they may do there now.
+        for token in self.tokens.iter().filter(|it| it.user == caller.user) {
+            known.ids.insert(token.id);
+            known.ids.extend(token.space);
+        }
+        if caller.runs_the_server {
+            known.ids.extend(&self.accounts);
+            known.ids.extend(&self.server_log);
+        }
+        let workspaces: BTreeSet<_> = self.members.iter().map(|it| it.workspace).collect();
+        for workspace in workspaces {
+            let is_open = caller.only_with.is_none_or(|only| only == workspace);
+            if let Some(role) = self.role(workspace, caller.user).filter(|_| is_open) {
+                known = known.and(self.known_in(workspace, caller, role));
+            }
+        }
+        known
+    }
+
+    fn known_in(&self, workspace: Uuid, caller: &Caller, role: &str) -> Known {
+        let mut known = Known::default();
+        known.ids.insert(workspace);
+        let ever = self.ever.iter().filter(|it| it.0 == workspace);
+        known.ids.extend(ever.map(|it| it.1));
+        for page in self.pages.iter().filter(|it| it.workspace == workspace) {
+            let level = self.on_page(caller, page);
+            if level > 0 {
+                known.ids.insert(page.id);
+                known.marks.extend(marks(&page.title));
+            }
+            if level == FULL {
+                let mut invites: Vec<_> = self.invites.iter().collect();
+                invites.retain(|invite| invite.page == Some(page.id));
+                known.ids.extend(invites.iter().map(|invite| invite.id));
+            }
+        }
+        for space in self.spaces.iter().filter(|it| it.workspace == workspace) {
+            if self.on_space(caller, space) > 0 {
+                known.ids.insert(space.id);
+                known.marks.extend(marks(&space.name));
+            }
+        }
+        // What their own programs named, whatever they may do with it now. But where a page was before
+        // is only for those who can see that place.
+        let own = self.programs_did.iter();
+        for asked in own.filter(|it| it.workspace == workspace && it.user == caller.user) {
+            known.ids.extend([asked.id, asked.token]);
+            known.ids.extend(asked.subject);
+        }
+        if role != "guest" {
+            let groups = self.groups.iter().filter(|it| it.0 == workspace);
+            known.ids.extend(groups.map(|it| it.1));
+        }
+        if matches!(role, "admin" | "owner") {
+            self.known_to_admins(workspace, caller, &mut known);
+        }
+        known
+    }
+
+    /// The log, invites to the workspace, and lists that nobody has. An admin reads the name of a space they
+    /// cannot open only where the log has a line about what they did with it themselves.
+    fn known_to_admins(&self, workspace: Uuid, caller: &Caller, known: &mut Known) {
+        for line in self.log.iter().filter(|it| it.workspace == workspace) {
+            known.ids.insert(line.id);
+            let detail = line.detail.as_deref().unwrap_or_default();
+            if line.actor == Some(caller.user) {
+                known.marks.extend(marks(detail));
+            }
+            // Neither a page nor a space, so somebody who was there, or a thing without a title.
+            let is_plain = marks(detail).is_empty()
+                && (line.subject).is_some_and(|id| !self.hides(workspace, caller, id));
+            if is_plain || line.actor == Some(caller.user) {
+                known.ids.extend(line.subject);
+            }
+        }
+        let invites = self.invites.iter();
+        let invites = invites.filter(|it| it.workspace == workspace && it.page.is_none());
+        known.ids.extend(invites.map(|invite| invite.id));
+        // Where it is, so that they can go there once they have taken it over, but not what it is called.
+        for list in self.lists.iter().filter(|it| it.workspace == workspace) {
+            if self.is_orphaned(list) {
+                known.ids.insert(list.id);
+                known.ids.insert(list.page.unwrap_or(list.space));
+            }
+        }
+    }
+}
+
+/// The words in a text that belong to one page or space and to nothing else: `SECRET-12.` and `ROOM-3.`
+pub(super) fn marks(text: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for word in ["SECRET-", "ROOM-"] {
+        for (at, _) in text.match_indices(word) {
+            let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);
+            found.insert(text[at..end].to_owned());
+        }
+    }
+    found
+}

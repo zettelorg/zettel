@@ -14,7 +14,7 @@ pub use secret::random_bytes;
 pub(crate) use ending::{CredentialEnd, credential_end, has_token, session_of};
 pub(crate) use principal::{
     AsInstanceAdmin, Caller, CurrentProgram, CurrentSession, MaybeSession, Presented,
-    PresentedSession, presented,
+    PresentedSession, ai_client, presented,
 };
 pub(crate) use scoped::{
     AnyMember, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,

@@ -9,6 +9,7 @@ mod files;
 mod http_rules;
 mod identity;
 mod leaks;
+mod mcp;
 mod me;
 mod meta;
 mod openapi;

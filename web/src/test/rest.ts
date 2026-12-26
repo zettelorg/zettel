@@ -8,9 +8,10 @@
 const system = {
   setTimeout: globalThis.setTimeout,
   setInterval: globalThis.setInterval,
+  clearTimeout: globalThis.clearTimeout,
 };
 
-const timeouts = new Set<ReturnType<typeof setTimeout>>();
+const timeouts = new Set<Parameters<typeof clearTimeout>[0]>();
 const intervals = new Set<ReturnType<typeof setInterval>>();
 
 /** Above zero while the page itself is setting a timer for its next frame. */
@@ -41,11 +42,21 @@ export function watchTimers(): void {
   const define = (name: string, value: unknown) => {
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
   };
-  define("setTimeout", (...args: Parameters<typeof setTimeout>) => {
+  type Callback = (...given: unknown[]) => void;
+  define("setTimeout", (callback: Callback, ms?: number, ...rest: unknown[]) => {
     if (resting && framing === 0) return system.setTimeout(nothing, 0);
-    const timer = system.setTimeout(...args);
-    if (framing === 0) timeouts.add(timer);
+    if (framing > 0) return system.setTimeout(callback, ms, ...rest);
+    // One that has run is forgotten, with all that its callback holds: a long test sets very many.
+    const timer = system.setTimeout(() => {
+      timeouts.delete(timer);
+      callback(...rest);
+    }, ms);
+    timeouts.add(timer);
     return timer;
+  });
+  define("clearTimeout", (timer: Parameters<typeof clearTimeout>[0]) => {
+    timeouts.delete(timer);
+    system.clearTimeout(timer);
   });
   define("setInterval", (...args: Parameters<typeof setInterval>) => {
     if (resting && framing === 0) return system.setTimeout(nothing, 0);
@@ -64,7 +75,12 @@ export function watchTimers(): void {
   });
 }
 
-/** Ends every timer that was set since the last time, whether or not it has run. */
+/** How many timers are kept in mind to be ended later. */
+export function heldTimers(): number {
+  return timeouts.size + intervals.size;
+}
+
+/** Ends every timer that was set since the last time and may still run. */
 export function clearTimers(): void {
   for (const timer of timeouts) clearTimeout(timer);
   for (const timer of intervals) clearInterval(timer);

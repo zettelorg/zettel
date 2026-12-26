@@ -62,6 +62,8 @@ impl Db {
     ) -> Result<Page, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
+        // With the title that it has had.
+        tx.tell_writing(live.space_id(), Some(page)).await?;
         store(&mut tx, &live, edit).await?;
         let edited = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;

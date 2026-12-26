@@ -11,6 +11,8 @@ use crate::profile::{Chosen, Target};
 /// Looks after a session that came with an answer. A route that needs a session gives it a new secret: the
 /// profile keeps that instead of the old one, which is worth nothing now. Any other route made a session for
 /// an account that is new, and nobody could use it from here.
+///
+/// If this fails, the answer is still to be shown: what was asked for is done.
 pub(crate) async fn settle(
     client: &Client<'_>,
     target: &Target,

@@ -59,6 +59,10 @@ deny = [
   { name = "zettel-db", wrappers = [
     "zettel-server",
   ], reason = "only the server has the database; everything else calls its routes" },
+  # The protocol changes often. One crate knows the library that speaks it.
+  { name = "rmcp", wrappers = [
+    "zettel-mcp",
+  ], reason = "only zettel-mcp speaks MCP; call it instead" },
   # sqlx's own parts, so nobody goes around the rule above by naming one. The wrappers are the
   # crates inside sqlx that use each part; a sqlx release that rearranges them fails here.
   { name = "sqlx-core", wrappers = [

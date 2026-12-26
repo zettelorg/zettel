@@ -1,0 +1,53 @@
+/* Links to pages: in a line, and as a block of their own. */
+@layer components {
+  .ProseMirror .page-link,
+  .ProseMirror .blk-page {
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration-color: var(--line-strong);
+  }
+
+  .ProseMirror .page-link {
+    white-space: nowrap;
+  }
+
+  .ProseMirror .page-link:hover,
+  .ProseMirror .blk-page:hover {
+    text-decoration-color: var(--accent-text);
+  }
+
+  .ProseMirror [data-unreadable] {
+    color: var(--ink-muted);
+    text-decoration: none;
+    cursor: default;
+  }
+
+  .page-link-icon {
+    display: inline-block;
+    inline-size: 0.95em;
+    block-size: 0.95em;
+    margin-inline-end: 0.2em;
+    vertical-align: -0.12em;
+    color: var(--ink-muted);
+    line-height: 1;
+  }
+
+  .page-link-icon .blk-glyph {
+    stroke-width: 1.7;
+  }
+
+  .ProseMirror .blk-page {
+    flex: 1;
+    min-width: 0;
+    padding: 0.2rem 0.375rem;
+    margin-inline: -0.375rem;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ProseMirror .blk-page:hover {
+    background: var(--hover);
+  }
+}

@@ -134,7 +134,7 @@ async fn a_provider_that_is_down_is_unavailable_and_nothing_else_is() -> Result<
     let mut browser = Browser::default();
     let answer = browser.post(&rig.app, START, sign_in("/")).await?;
     assert_eq!(answer.refused_as()?, (503, ApiErrorCode::Unavailable));
-    assert!(browser.cookies.is_empty());
+    assert!(browser.cookies.kept.is_empty());
     let methods = browser.get(&rig.app, "/api/auth/methods").await?;
     assert_eq!(methods.status, StatusCode::OK);
     assert!(rig.me(&mut Browser::of(&rig.ana)).await?.is_some());

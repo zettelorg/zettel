@@ -1,0 +1,85 @@
+/* A block of code, in the design "Still": a sunken fill, no line around it, and few colours. Each is
+   a token with a contrast of at least 4.5 to 1 on that fill in both themes; the least is `--ok` in
+   the light one, with 4.75. */
+@layer components {
+  .ProseMirror > .blk[data-block="codeBlock"] {
+    display: block;
+  }
+
+  .blk-code {
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    background: var(--sunken);
+  }
+
+  .blk-code > pre {
+    margin: 0;
+    padding: 0.5rem 0.875rem 0.875rem;
+    overflow-x: auto;
+    font-family: var(--font-code);
+    font-size: 0.8438rem;
+    line-height: 1.6;
+    tab-size: 4;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+
+  /* Not the chip that code in a sentence is. */
+  .ProseMirror .blk-code code {
+    display: block;
+    min-inline-size: max-content;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font: inherit;
+  }
+
+  .tok-keyword {
+    color: var(--accent-text);
+  }
+
+  .tok-string {
+    color: var(--warn);
+  }
+
+  .tok-comment {
+    color: var(--ink-muted);
+    font-style: italic;
+  }
+
+  .tok-number {
+    color: var(--tag-rose-ink);
+  }
+
+  .tok-title {
+    color: var(--tag-blue-ink);
+  }
+
+  .tok-type {
+    color: var(--ok);
+  }
+
+  .tok-attr {
+    color: var(--tag-violet-ink);
+  }
+
+  .tok-meta {
+    color: var(--ink-muted);
+  }
+
+  .tok-added {
+    color: var(--ok);
+  }
+
+  .tok-removed {
+    color: var(--danger);
+  }
+
+  .tok-strong {
+    font-weight: 650;
+  }
+
+  .tok-emphasis {
+    font-style: italic;
+  }
+}

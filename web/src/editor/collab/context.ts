@@ -94,13 +94,18 @@ function isTelling({ run }: Trail, wanted: readonly string[]): boolean {
   return run.length >= TELLING || run.length === wanted.length || run.some(isRare);
 }
 
-/** The nearest trail that shows the place. What is right next to it does if more of it follows. */
-function follow(trails: readonly Trail[], wanted: readonly string[]): Trail | null {
+/**
+ * The nearest trail that shows the place. What is right next to it does if more of it follows. One that
+ * is far away does if it is most of the `size` characters that the block has now.
+ */
+function follow(trails: readonly Trail[], wanted: readonly string[], size: number): Trail | null {
   const [next] = trails;
   const telling = trails.find(
-    (trail) => isTelling(trail, wanted) && trail.run.length >= trail.missing,
+    (trail) =>
+      isTelling(trail, wanted) &&
+      (trail.run.length >= trail.missing || trail.run.length * 2 > size),
   );
-  const isComplete = trails.reduce((size, { run }) => size + run.length, 0) === wanted.length;
+  const isComplete = trails.reduce((sum, { run }) => sum + run.length, 0) === wanted.length;
   if (next && isComplete) return next;
   return telling && next?.missing === 0 ? next : (telling ?? null);
 }
@@ -128,8 +133,8 @@ const agreementOn = ([next]: readonly Trail[], neighbour: number): number =>
   next?.missing === 0 && next.found === neighbour ? sizeOf(next.run) : 0;
 
 /**
- * Where in `units` the place is now: next to what was next to it, or to what is left near it. At the
- * end if nothing is, and never inside a word that it was not in before.
+ * Where in `units` the place is now: next to what was next to it, or to what is left near it. If nothing
+ * is, at the end, or at the start if it was there. Never inside a word that it was not in before.
  */
 export function findPlace(units: readonly string[], context: Context): Match {
   const present = charactersOf(units);
@@ -142,9 +147,13 @@ export function findPlace(units: readonly string[], context: Context): Match {
     left: trailsOn(alignment, before, before.length - 1, -1),
     right: trailsOn(alignment, after, before.length, 1),
   };
-  const [left, right] = [follow(sides.left, before), follow(sides.right, after)];
+  const [left, right] = [
+    follow(sides.left, before, present.length),
+    follow(sides.right, after, present.length),
+  ];
+  const atWorst = before.length === 0 && after.length > 0 ? 0 : present.length;
   const isLeft = left && weightOf(left) >= (right ? weightOf(right) : -Infinity);
-  let place = isLeft ? left.found + 1 : (right?.found ?? present.length);
+  let place = isLeft ? left.found + 1 : (right?.found ?? atWorst);
   const isBetween = [left, right].every((trail) => trail?.missing === 0);
   if (!isBetween) place = outsideWord(present, place);
   const agreement = agreementOn(sides.left, place - 1) + agreementOn(sides.right, place);
