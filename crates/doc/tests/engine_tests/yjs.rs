@@ -25,7 +25,6 @@ use crate::crafted::hex;
 use crate::documents::{apply, block, client, config, loaded};
 use crate::fixtures::{DIRECTORY, Fixture, tree_json, write};
 use crate::peers::Random;
-use crate::plain_text::PlainText as _;
 
 const DUELS: [u64; 4] = [1, 2, 3, 4];
 const ROUNDS: usize = 30;

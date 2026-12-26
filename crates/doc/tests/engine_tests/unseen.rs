@@ -12,6 +12,7 @@ use crate::documents::{
 };
 use crate::fixtures::Fixture;
 use crate::peers::{Peer, merge};
+use crate::plain_text::PlainText as _;
 
 /// Ana has typed into three blocks. Bob, who has not seen that, deletes one, moves one, or turns
 /// one into code, and his update names only what he saw.
