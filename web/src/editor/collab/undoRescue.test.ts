@@ -280,9 +280,6 @@ it("a redo brings text back that was put back before the undo", () => {
   expect(pair.merged()).toBe("one |  four");
   pair.b.editor.commands.undo();
   expect(pair.merged()).toContain("three four");
-  // Ana tidies up the empty block that this has left.
-  runAt(pair.a, 1, 0, deleteBlocks);
-  pair.sync();
   pair.b.editor.commands.redo();
   expect(pair.merged()).toContain(" four");
 });
@@ -310,7 +307,7 @@ describe("a redo of something that somebody else has moved on since", () => {
     pair.b.editor.commands.insertContentAt(7, content);
     const settle = () => {
       pair.sync();
-      for (const person of [pair.a, pair.b]) person.guard.allStored();
+      for (const person of [pair.a, pair.b]) person.guard.stored();
     };
     settle();
     change(pair.a);
@@ -381,10 +378,10 @@ describe("a redo of something that somebody else has moved on since", () => {
     const hers = images(pair.b).find(({ attrs }) => attrs["alt"] === "A cat");
     moveDown(pair.b, hers?.at ?? -1);
     pair.sync();
-    for (const person of [pair.a, pair.b]) person.guard.allStored();
+    for (const person of [pair.a, pair.b]) person.guard.stored();
     pair.a.editor.commands.undo();
     pair.sync();
-    for (const person of [pair.a, pair.b]) person.guard.allStored();
+    for (const person of [pair.a, pair.b]) person.guard.stored();
     pair.a.editor.commands.redo();
     pair.sync();
     expect(alts().toSorted()).toEqual(["A cat", "Tom"]);

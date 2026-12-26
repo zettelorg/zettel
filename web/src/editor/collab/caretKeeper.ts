@@ -5,11 +5,13 @@ import type { EditorView } from "@tiptap/pm/view";
 import type * as Y from "yjs";
 
 import { readCaret } from "../flat/nativeCaret";
+import { charactersOf } from "./characters";
 import { type Context, contextAt, findPlace } from "./context";
 import { placeIn, units } from "./inlineContent";
 import type { MergeGuard } from "./mergeGuard";
 import { blockId, originalId } from "./blocks";
 import { holdersOf } from "./textSlots";
+import { UndoCaret } from "./undoCaret";
 
 /** A block or a cell with text: its element, and the position where its content begins. */
 interface Holder {
@@ -54,9 +56,7 @@ function endAt(holders: readonly Holder[], pos: number): End | null {
 
 /** The units next to a place that make up a character, or are a whole inline node. */
 function neighbours({ before, after }: Context): [string | undefined, string | undefined] {
-  const isWhole = (unit = "") => !/^[\ud800-\udfff]$/.test(unit);
-  const left = isWhole(before.at(-1)) ? before.at(-1) : before.slice(-2).join("");
-  return [left, isWhole(after[0]) ? after[0] : after.slice(0, 2).join("")];
+  return [charactersOf(before).at(-1), charactersOf(after)[0]];
 }
 
 /**
@@ -119,7 +119,6 @@ function follow(end: End, before: readonly Holder[], after: readonly Holder[]): 
 
 /** Remembers the selection, and gives back what puts it where its text went. */
 function keep(view: EditorView, body: Y.XmlFragment): () => void {
-  readCaret(view);
   const { selection, doc } = view.state;
   if (!(selection instanceof TextSelection)) return () => undefined;
   const before = holdersIn(doc, body);
@@ -157,7 +156,14 @@ export const CaretKeeper = Extension.create<{
       new Plugin({
         view: (view) => {
           if (!guard || !body) throw new Error("CaretKeeper needs a guard and its body");
-          return { destroy: guard.aroundChanges(() => keep(view, body)) };
+          const stops = [
+            guard.aroundChanges(() => {
+              readCaret(view);
+              return keep(view, body);
+            }),
+            new UndoCaret(view, () => keep(view, body)).start(),
+          ];
+          return { destroy: () => stops.forEach((stop) => stop()) };
         },
       }),
     ];

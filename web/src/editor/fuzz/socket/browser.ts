@@ -7,6 +7,8 @@ import type { Join, Point, ToBrowser, ToServer } from "./messages";
 interface Unsettled {
   update: Uint8Array;
   putBack: readonly ClockRange[];
+  /** How many edits it was made of. */
+  edits: number;
   /** On this socket. */
   number: number | null;
 }
@@ -58,7 +60,7 @@ export class Browser {
   private sendRecent(): void {
     if (this.recent.length === 0) return;
     const update = Y.mergeUpdates(this.recent);
-    this.unsettled.push({ update, putBack: this.putBack, number: null });
+    this.unsettled.push({ update, putBack: this.putBack, edits: this.recent.length, number: null });
     this.recent = [];
     this.putBack = [];
     this.sendUnsettled();
@@ -135,7 +137,8 @@ export class Browser {
 
   private settle(received: number): void {
     this.unsettled = this.unsettled.filter(({ number }) => number === null || number > received);
-    if (this.isSaved) this.client.guard.allStored();
+    const waiting = this.unsettled.reduce((sum, { edits }) => sum + edits, this.recent.length);
+    this.client.guard.stored({ except: waiting });
   }
 
   /** Whether there is anything here that is neither on the server nor still to be sent. */

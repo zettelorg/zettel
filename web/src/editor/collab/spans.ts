@@ -56,6 +56,11 @@ export class SpanSet {
     spans.splice(from, to - from, { client: span.client, clock, len: end - clock });
   }
 
+  /** All that is in the set. */
+  spans(): Span[] {
+    return [...this.clients.values()].flat();
+  }
+
   /** The parts of the span that are in the set. */
   *within(span: Span): Generator<Span> {
     const spans = this.clients.get(span.client) ?? [];
@@ -69,6 +74,11 @@ export class SpanSet {
 
   has(span: Span): boolean {
     return this.within(span).next().done !== true;
+  }
+
+  /** Whether all of the span is in the set. */
+  covers(span: Span): boolean {
+    return this.without(span).next().done === true;
   }
 
   /** The parts that are not. */
@@ -92,6 +102,12 @@ export class SpanSet {
     }
     return set;
   }
+}
+
+/** Text that was written again: where it was, and where it is. */
+export interface Link {
+  from: Span;
+  to: Span;
 }
 
 /** What two lists of the same things have in common, however each of them is divided. */
@@ -119,6 +135,24 @@ export const partOf = ({ client, clock }: Span, at: number, len: number): Span =
   clock: clock + at,
   len,
 });
+
+/** The last `len` characters of a text. */
+export function lastOf(spans: readonly Span[], len: number): Span[] {
+  let left = len;
+  const last = spans.toReversed().flatMap((span) => {
+    const size = Math.min(left, span.len);
+    left -= size;
+    return size > 0 ? [partOf(span, span.len - size, size)] : [];
+  });
+  return last.toReversed();
+}
+
+/** The links from one text to a copy of it, whichever parts each of them is in. */
+export const linksTo = (old: readonly Span[], now: readonly Span[]): Link[] =>
+  Array.from(sideBySide(old, now), ({ one, at, other, otherAt, len }) => ({
+    from: partOf(one, at, len),
+    to: partOf(other, otherAt, len),
+  }));
 
 /** The parts of a span by the Yjs items they are in. */
 export function* itemsIn(store: Y.Doc["store"], { client, clock, len }: Span) {

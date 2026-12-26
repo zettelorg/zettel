@@ -6,11 +6,14 @@ import type { DeleteSet } from "./lostContent";
 import { firstNot, type Span } from "./spans";
 
 /** What this client added in a transaction, and nobody else can have. */
-export function addedItems({ doc, beforeState }: Y.Transaction): Y.Item[] {
+export function addedItems({ doc, beforeState, afterState }: Y.Transaction): Y.Item[] {
   const structs = doc.store.clients.get(doc.clientID) ?? [];
-  const from = beforeState.get(doc.clientID) ?? 0;
+  const placeOf = (state: Map<number, number>) => {
+    const clock = state.get(doc.clientID) ?? 0;
+    return firstNot(structs, ({ id }) => id.clock < clock);
+  };
   return structs
-    .slice(firstNot(structs, ({ id }) => id.clock < from))
+    .slice(placeOf(beforeState), placeOf(afterState))
     .flatMap((one) => (one instanceof Y.Item ? [one] : []));
 }
 

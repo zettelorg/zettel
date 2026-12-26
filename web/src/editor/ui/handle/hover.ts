@@ -4,77 +4,51 @@ import { Plugin } from "@tiptap/pm/state";
 import { isTouch } from "../floating";
 import { BlockSelection } from "../select/blockSelection";
 import { blockWithId, canEdit, idAt } from "../steps";
-import { type Drags, isBlockDrag, watchDrags } from "./drag";
-import { blockIndexOf, type HandleState } from "./held";
-import { isBeside } from "./place";
+import { type HandleState, isBlockDrag } from "./held";
+import type { LazyHandle } from "./lazy";
 
-const HANDLE = "[data-block-handle]";
-
-/** The block on the line of the pointer: the margin beside a block belongs to it. */
-function blockUnder(editor: Editor, { clientX, clientY }: MouseEvent): string | null {
-  if (!isBeside(editor, clientX)) return null;
-  const box = editor.view.dom.getBoundingClientRect();
-  const inside = Math.min(Math.max(clientX, box.left + 2), box.right - 2);
-  const index = blockIndexOf(editor, document.elementFromPoint(inside, clientY));
-  return index === null ? null : idAt(editor, index);
+/**
+ * What follows the pointer and the drags of an editor, once it has been fetched. The editor tells
+ * it when the page has changed under a drag, and ends it.
+ */
+export interface Pointing {
+  changed: () => void;
+  destroy: () => void;
 }
 
 /** Puts the handle at the block with that id, or takes it away. */
-function hold({ held }: HandleState, id: string | null): void {
+export function hold({ held }: HandleState, id: string | null): void {
   if (id !== (held.get()?.id ?? null)) held.set(id === null ? null : { id, menu: false });
-}
-
-function follow(editor: Editor, state: HandleState, drags: Drags) {
-  const { held, dragged } = state;
-  let frame = 0;
-  let last: MouseEvent | null = null;
-  const place = () => {
-    frame = 0;
-    const event = last;
-    // The handle stays where it is while its menu is open, and while its block is dragged.
-    if (!event || held.get()?.menu || dragged.get()) return;
-    // On its way to the handle the pointer leaves the block.
-    if (event.target instanceof Element && event.target.closest(HANDLE)) return;
-    hold(state, canEdit(editor) ? blockUnder(editor, event) : null);
-  };
-  const onMove = (event: MouseEvent) => {
-    last = event;
-    frame ||= requestAnimationFrame(place);
-  };
-  // A drag scrolls the page itself. The handle is what is dragged, so it stays, and the line that
-  // shows where the blocks would land is drawn again where that place is now.
-  const onScroll = () => {
-    if (dragged.get()) drags.scrolled();
-    else if (!held.get()?.menu) held.set(null);
-  };
-  document.addEventListener("mousemove", onMove, { passive: true });
-  document.addEventListener("scroll", onScroll, { passive: true, capture: true });
-  return {
-    destroy: () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("scroll", onScroll, { capture: true });
-    },
-  };
 }
 
 /**
  * After every change of the editor. Whatever stays open knows its block by id and goes when the
  * block is gone: an open menu closes, a drag ends. Else writing takes the handle away, except on a
  * touch screen, where it stands at the block with the caret.
+ *
+ * A menu that was asked for before what draws it has come is given up by whoever goes on, in the
+ * text or with the caret: it must not open under somebody's hands a moment later. Escape is such a
+ * step too, since it chooses the block the caret is in.
  */
-function settle(editor: Editor, state: HandleState, drags: Drags, isChanged: boolean): void {
+function settle(
+  editor: Editor,
+  state: HandleState,
+  pointing: Pointing | null,
+  changed: { doc: boolean; caret: boolean },
+): void {
   const { held, dragged } = state;
-  if (isChanged && dragged.get()) drags.changed();
+  if (changed.doc && dragged.get()) pointing?.changed();
   if (dragged.get()) return;
   const now = held.get();
   if (now?.menu) {
-    if (isChanged && blockWithId(editor, now.id) === null) held.set(null);
+    const isGone = changed.doc && blockWithId(editor, now.id) === null;
+    const wentOn = pointing === null && (changed.doc || changed.caret);
+    if (isGone || wentOn) held.set(null);
     return;
   }
   const { $head } = editor.state.selection;
   if (isTouch() && $head.depth > 0) hold(state, idAt(editor, $head.index(0)));
-  else if (isChanged) held.set(null);
+  else if (changed.doc) held.set(null);
 }
 
 /** The block the menu opens for from the keyboard: the one with the caret, or chosen last. */
@@ -86,43 +60,83 @@ function blockOfKeyboard(editor: Editor): string | null {
 }
 
 /**
- * Says which block the handle stands at: the one on the line of the pointer. Writing takes the
- * handle away, as the pointer is in the way of the text then. A finger has no pointer to move, so
- * on a touch screen the handle stands at the block with the caret. A page that may only be read
- * has no handle and no menu of a block: there is nothing in them for its reader.
+ * Fetches what draws the handle as soon as the editor stands, so that it is there before anybody
+ * reaches for it, and starts it when it has come. When it could not be fetched, writing goes on
+ * without it, and it is asked for once more whenever the pointer comes to the text or presses it.
  */
-export const HandleHover = Extension.create<{ state: HandleState | null }>({
+function fetching(editor: Editor, state: HandleState, lazy: LazyHandle) {
+  let pointing: Pointing | null = null;
+  const giveUp = lazy.whenHere((parts) => {
+    pointing = parts.pointing(editor, state);
+  });
+  const { dom } = editor.view;
+  dom.addEventListener("pointerenter", lazy.demand);
+  dom.addEventListener("pointerdown", lazy.demand);
+  lazy.want();
+  return {
+    pointing: () => pointing,
+    destroy: () => {
+      giveUp();
+      dom.removeEventListener("pointerenter", lazy.demand);
+      dom.removeEventListener("pointerdown", lazy.demand);
+      pointing?.destroy();
+    },
+  };
+}
+
+export interface HandleHoverOptions {
+  state: HandleState | null;
+  lazy: LazyHandle | null;
+}
+
+/**
+ * Says which block the handle stands at: the one on the line of the pointer, which what is fetched
+ * later follows. Writing takes the handle away, as the pointer is in the way of the text then. A
+ * finger has no pointer to move, so on a touch screen the handle stands at the block with the
+ * caret. A page that may only be read has no handle and no menu of a block: there is nothing in
+ * them for its reader.
+ *
+ * What a key or a drop asks is answered here, in the editor's own file: the key that opens the
+ * menu of a block, and a drop of blocks that the browser must not paste.
+ */
+export const HandleHover = Extension.create<HandleHoverOptions>({
   name: "handleHover",
-  addOptions: () => ({ state: null }),
+  addOptions: () => ({ state: null, lazy: null }),
   addKeyboardShortcuts() {
     const { editor } = this;
-    const { state } = this.options;
+    const { state, lazy } = this.options;
     return {
       "Mod-/": () => {
         const id = state && canEdit(editor) ? blockOfKeyboard(editor) : null;
-        if (id !== null) state?.held.set({ id, menu: true });
-        return id !== null;
+        if (id === null) return false;
+        state?.held.set({ id, menu: true });
+        // The menu hangs from the handle: asked for again here, if it could not be fetched.
+        lazy?.demand();
+        return true;
       },
     };
   },
   addProseMirrorPlugins() {
     const { editor } = this;
-    const { state } = this.options;
-    if (!state) return [];
+    const { state, lazy } = this.options;
+    if (!state || !lazy) return [];
     return [
       new Plugin({
         view: () => {
-          const drags = watchDrags(editor, state);
-          const following = follow(editor, state, drags);
+          const fetched = fetching(editor, state, lazy);
           return {
             update: (view, before) => {
-              if (canEdit(editor)) settle(editor, state, drags, view.state.doc !== before.doc);
-              else state.held.set(null);
+              if (!canEdit(editor)) {
+                state.held.set(null);
+                return;
+              }
+              const changed = {
+                doc: view.state.doc !== before.doc,
+                caret: !view.state.selection.eq(before.selection),
+              };
+              settle(editor, state, fetched.pointing(), changed);
             },
-            destroy: () => {
-              following.destroy();
-              drags.destroy();
-            },
+            destroy: fetched.destroy,
           };
         },
         props: {

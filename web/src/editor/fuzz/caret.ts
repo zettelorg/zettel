@@ -1,5 +1,6 @@
 import { type EditorState, TextSelection } from "@tiptap/pm/state";
 
+import { wholePosition } from "./client";
 import { isEqualLetter } from "./tally";
 import { TRACKED } from "./trace";
 import { onlyPlace, readView, type View } from "./view";
@@ -29,6 +30,11 @@ function charactersAround({ selection }: EditorState): Around | null {
   });
   return around;
 }
+
+/** Whether one end of the selection is in the middle of an emoji, or between a letter and its accent. */
+export const isInsideCharacter = ({ doc, selection }: EditorState): boolean =>
+  selection instanceof TextSelection &&
+  [selection.anchor, selection.head].some((pos) => wholePosition(doc, pos) !== pos);
 
 /** Where somebody was about to type. */
 export interface CaretPlace {

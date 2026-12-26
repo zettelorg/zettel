@@ -1,15 +1,16 @@
 import type * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
-import { blocksOf } from "../collab/blocks";
+import { blocksOf, originalId } from "../collab/blocks";
+import { idOf } from "../flat/model";
 import type { Client } from "./client";
-import { countCharacters, Entries } from "./entries";
+import { type Allowed, countCharacters, Entries } from "./entries";
 import type { OperationName } from "./operations";
 import { Order } from "./order";
 import { History } from "./placement";
 import { Tally } from "./tally";
 import { TRACKED } from "./trace";
-import { followers, onlyPlace, readView, type View } from "./view";
+import { followers, onlyPlace, readView, type Sighting, type View } from "./view";
 
 /** Operations whose purpose is to remove text. */
 const DELETING: ReadonlySet<OperationName> = new Set([
@@ -46,6 +47,8 @@ function imagesByAlt(doc: Y.Doc): Map<string, Y.XmlElement> {
 export interface Verdict {
   lost: Map<string, string>;
   duplicated: Map<string, string>;
+  /** Why something is missing that nobody has lost. */
+  excused: string[];
   unmarked: string[];
   scrambled: string[];
 }
@@ -56,20 +59,22 @@ export interface Verdict {
  * A character counts as deleted only if some client could see it, that client's own operation made
  * it disappear, and the operation is a deletion, or the undo or redo of an entry that typed or
  * deleted it. Splitting, joining, moving, turning into something and pasting write text again; they
- * never excuse a loss. Text that nobody saw deleted must be there at the end. Where people saw two
- * copies, each may have deleted another one. And who deletes one of two decides about the character:
- * the other one can be on its way out, because a page or the server has made one copy of two.
+ * never excuse a loss. Text that nobody saw deleted must be there at the end. Whoever sees two copies
+ * and deletes one has not deleted the text, but whoever undoes that they had typed it has, even if a copy
+ * is left. An undo that brings a text back takes back the deletion of that person, and no other one's
+ * that they have not heard of. What everybody sees once all has arrived counts as never deleted.
  *
  * The description of an image is an attribute, and Yjs lets a move win over a change to one. So it
  * has to be there only when the image was moved together with it.
  */
 export class Oracle {
   private readonly author = new Map<string, number>();
-  private readonly deleted = new Set<string>();
-  /** How many copies of a character anybody ever saw, and how many were deleted on purpose. */
-  private readonly copies = new Map<string, { seen: number; deleted: number }>();
-  /** Characters of which somebody saw several copies and deleted only some. */
-  private readonly halved = new Set<string>();
+  /** By who has deleted it. */
+  private readonly deleted = new Map<string, Set<number>>();
+  /** Who deleted a character once, or one of two copies. Says nothing of whether it is lost. */
+  private readonly cut = new Map<string, Set<number>>();
+  /** Who has taken one of several copies away, whatever with. */
+  private readonly halved = new Map<string, Set<number>>();
   private readonly entries = new Entries();
   private readonly tally = new Tally();
   private readonly typedIn = new Map<string, string>();
@@ -82,6 +87,9 @@ export class Oracle {
   /** Descriptions of images, and those of them that nobody has moved with their image. */
   private readonly alts = new Set<string>();
   private readonly loose = new Set<string>();
+  /** Page links that somebody has torn where they were an address, in code. They come and go whole. */
+  private readonly tornLinks = new Set<string>();
+  private readonly links = new Set<string>();
 
   /** The page as everybody finds it. */
   begin(text: string): void {
@@ -92,7 +100,6 @@ export class Oracle {
   add(text: string, author: number): void {
     for (const [char] of text.matchAll(TRACKED)) {
       this.author.set(char, author);
-      this.copies.set(char, { seen: 1, deleted: 0 });
     }
   }
 
@@ -133,13 +140,19 @@ export class Oracle {
     const images = imagesByAlt(client.doc);
     const page = countCharacters(client.editor.state.doc);
     this.order.learn(before);
-    const undoable = this.entries.observe(client, name, () =>
+    const allowed = this.entries.observe(client, name, () =>
       this.history.record(bodyOf(client.doc), name, act),
     );
     // An image goes with one Backspace, and is not text.
-    const mayRemove = (char: string) =>
-      DELETING.has(name) || undoable.has(char) || this.alts.has(char);
-    this.tally.observe(page, countCharacters(client.editor.state.doc), mayRemove);
+    const mayTake = (char: string) =>
+      allowed ? allowed.takes.has(char) : DELETING.has(name) || this.alts.has(char);
+    const now = countCharacters(client.editor.state.doc);
+    this.tally.observe(page, now, mayTake);
+    if (name === "typeAgain") {
+      const { $from } = client.editor.state.selection;
+      const line = $from.depth > 0 ? idOf($from.node(1)) : null;
+      this.tally.typed(page, now, client.index, originalId(line ?? ""));
+    }
     for (const [char, image] of imagesByAlt(client.doc)) {
       const old = images.get(char);
       if (old && old !== image) this.loose.delete(char);
@@ -151,9 +164,67 @@ export class Oracle {
     this.learn(before, after);
     this.forgetTorn(before, after, name);
     this.forgetMarks(after);
-    return [...before].flatMap(([char, { length: seen }]) =>
-      this.countDeleted(char, seen, after.get(char)?.length ?? 0, mayRemove(char)) ? [char] : [],
-    );
+    return [
+      ...this.taken(client.index, before, after, mayTake),
+      ...(allowed ? this.reverted(client.index, before, after, allowed) : []),
+    ];
+  }
+
+  /** Notes what went away, and returns what must not. */
+  private taken(
+    person: number,
+    before: View,
+    after: View,
+    mayTake: (char: string) => boolean,
+  ): string[] {
+    const wrong: string[] = [];
+    for (const [char, places] of before) {
+      const left = after.get(char)?.length ?? 0;
+      if (left >= places.length) continue;
+      if (left > 0) this.noteHalved(char, person);
+      if (mayTake(char)) this.noteCut(char, person, places);
+      if (left > 0) continue;
+      if (mayTake(char)) this.noteDeleted(char, person);
+      else if (!this.goesAlong(char)) wrong.push(`took ${char}`);
+    }
+    return wrong;
+  }
+
+  /** The description of a picture goes with that, whoever wrote it, and a torn page link with its rest. */
+  private goesAlong(char: string): boolean {
+    if (this.alts.has(char)) this.loose.add(char);
+    return this.alts.has(char) || this.tornLinks.has(char);
+  }
+
+  private noteCut(char: string, person: number, places: readonly Sighting[]): void {
+    this.cut.set(char, (this.cut.get(char) ?? new Set()).add(person));
+    if (this.links.has(char) && !places.some(({ isLink }) => isLink)) this.tornLinks.add(char);
+  }
+
+  private noteHalved(char: string, person: number): void {
+    this.halved.set(char, (this.halved.get(char) ?? new Set()).add(person));
+  }
+
+  private noteDeleted(char: string, person: number): void {
+    this.deleted.set(char, (this.deleted.get(char) ?? new Set()).add(person));
+  }
+
+  /** Notes what an undo or a redo has done, and returns what was to stay away. */
+  private reverted(
+    person: number,
+    before: View,
+    after: View,
+    { takes, brings }: Allowed,
+  ): string[] {
+    for (const char of takes) {
+      const [old, left] = [before.get(char)?.length ?? 0, after.get(char)?.length ?? 0];
+      if (left < old) this.noteDeleted(char, person);
+    }
+    const back = [...after.keys()].filter((char) => !before.has(char));
+    for (const char of back) if (brings.has(char)) this.deleted.get(char)?.delete(person);
+    // A picture comes back with what it said then, next to the one that somebody has described since.
+    const wrong = back.filter((char) => !brings.has(char) && !this.alts.has(char));
+    return wrong.filter((char) => !this.tornLinks.has(char)).map((char) => `brought back ${char}`);
   }
 
   private learn(before: View, after: View): void {
@@ -164,6 +235,7 @@ export class Oracle {
         continue;
       }
       this.typedIn.set(char, place.block);
+      if (place.isLink) this.links.add(char);
       if (place.isItalic) this.italic.add(char);
       if (place.isAlt) {
         this.alts.add(char);
@@ -172,32 +244,13 @@ export class Oracle {
     }
   }
 
-  /** True when all of the character went away and nobody meant that. */
-  private countDeleted(char: string, seen: number, left: number, isMeant: boolean): boolean {
-    const count = this.copies.get(char) ?? { seen, deleted: 0 };
-    const deleted = Math.max(seen - left, 0);
-    const isAllowed = deleted > 0 && isMeant;
-    this.copies.set(char, {
-      seen: Math.max(count.seen, seen),
-      deleted: count.deleted + (isAllowed ? deleted : 0),
-    });
-    if (left > 0) {
-      if (isAllowed) this.halved.add(char);
-      return false;
-    }
-    if (isAllowed) this.deleted.add(char);
-    return !isAllowed;
-  }
-
-  private mayBeMissing(char: string, { links }: Excused): boolean {
-    const { seen, deleted } = this.copies.get(char) ?? { seen: 1, deleted: 0 };
-    return (
-      this.deleted.has(char) ||
-      deleted >= seen ||
-      this.halved.has(char) ||
-      this.loose.has(char) ||
-      links.includes(char)
-    );
+  /**
+   * Why a character may be missing although nobody deleted it. What somebody writes about an
+   * image is an attribute of the block, and a page link only its author's page can put back.
+   */
+  private excuseFor(char: string, { links }: Excused): string | null {
+    if (this.loose.has(char)) return "description of an image";
+    return links.includes(char) ? "page link of a page that is closed" : null;
   }
 
   /**
@@ -227,8 +280,7 @@ export class Oracle {
     return this.order.scrambled(view).flatMap(([first, second]) => {
       if ([first, second].some((char) => onlyPlace(view, char)?.isLink)) return [];
       // It came back in somebody else's copy. Its neighbours knew it as gone.
-      if ([first, second].some((char) => this.deleted.has(char) || this.halved.has(char)))
-        return [];
+      if ([first, second].some((char) => this.cut.has(char))) return [];
       const authors = [this.author.get(first), this.author.get(second)];
       const isShared =
         (!authors.includes(-1) && authors[0] !== authors[1]) ||
@@ -237,22 +289,41 @@ export class Oracle {
     });
   }
 
-  judge(client: Client, excused: Excused): Verdict {
-    const view = readView(client.editor.state.doc);
-    const lost = new Map(this.tally.lost(client).map((char) => [char, "one of equal lines"]));
-    const duplicated = new Map<string, string>();
-    for (const char of this.author.keys()) {
-      const count = view.get(char)?.length ?? 0;
-      if (count === 0 && !this.mayBeMissing(char, excused)) {
-        lost.set(char, this.history.whyLost(char));
-      }
-      if (count > 1) duplicated.set(char, this.history.whyDuplicated(char));
-    }
-    const unmarked = [...this.italic].filter((char) => {
+  /** What was typed in italics and has none any more. */
+  private unmarked(view: View, { plain }: Excused): string[] {
+    return [...this.italic].filter((char) => {
       const place = onlyPlace(view, char);
       if (this.torn.has(this.typedIn.get(char) ?? "")) return false;
-      return place && !place.isItalic && !place.isCode && !excused.plain.includes(char);
+      return place && !place.isItalic && !place.isCode && !plain.includes(char);
     });
-    return { lost, duplicated, unmarked, scrambled: this.scrambled(view) };
+  }
+
+  /**
+   * Two people who see a text twice can each take one away at once, one of them with an undo. The guard
+   * leaves one, if it knows that they are the same. A page that was opened since does not.
+   */
+  private whyLost(char: string): string {
+    const people = new Set([...(this.cut.get(char) ?? []), ...(this.halved.get(char) ?? [])]);
+    return people.size > 1 ? "two people each took a copy away" : this.history.whyLost(char);
+  }
+
+  judge(client: Client, known: Excused): Verdict {
+    const view = readView(client.editor.state.doc);
+    const lost = this.tally.lost(client);
+    const duplicated = new Map<string, string>();
+    const excused = [...this.tornLinks].map(() => "page link of which a part was deleted");
+    for (const char of this.author.keys()) {
+      const count = view.get(char)?.length ?? 0;
+      if (count === 0 && !this.deleted.get(char)?.size) {
+        const why = this.excuseFor(char, known);
+        if (why === null) lost.set(char, this.whyLost(char));
+        else excused.push(why);
+      }
+      // Everybody sees it, whoever had deleted it.
+      if (count > 0) this.deleted.delete(char);
+      if (count > 1) duplicated.set(char, this.history.whyDuplicated(char));
+    }
+    const unmarked = this.unmarked(view, known);
+    return { lost, duplicated, excused, unmarked, scrambled: this.scrambled(view) };
   }
 }

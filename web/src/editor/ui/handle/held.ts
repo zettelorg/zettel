@@ -30,6 +30,16 @@ export interface HandleState {
   dragged: Store<Dragged | null>;
 }
 
+/** What the browser is told is dragged. It holds nothing: the blocks never leave their editor. */
+export const CARRIED = "application/x-zettel-blocks";
+
+/**
+ * Whether what is dropped was taken by a grip. The drop itself says so, and nothing has to be
+ * remembered for it: a drag whose end nobody heard must never keep later drops from the text.
+ */
+export const isBlockDrag = (event: DragEvent): boolean =>
+  event.dataTransfer?.types.includes(CARRIED) === true;
+
 export const createHandleState = (): HandleState => ({
   held: createStore<Held | null>(null),
   drop: createStore<DropPlace | null>(null),

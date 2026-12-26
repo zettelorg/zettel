@@ -12,7 +12,15 @@ import {
   refuseUploads,
   shown,
 } from "./blocks-page.ts";
-import { blockMenu, loading, marked, picture, type Row, withPicture } from "./blocks-row.ts";
+import {
+  beside,
+  blockMenu,
+  loading,
+  marked,
+  picture,
+  type Row,
+  withPicture,
+} from "./blocks-row.ts";
 
 const bar = (page: Page) => page.getByRole("toolbar", { name: "Formatting" });
 const firstLink = (page: Page) => blocks(page).first().locator("a");
@@ -32,7 +40,7 @@ export const ROWS: Record<StepName, Row> = {
   },
   addBelow: {
     page: ["one", "two"],
-    late: "at once",
+    late: beside("Add a block below"),
     act: async (page) => {
       await blocks(page).first().hover();
       await page.getByRole("button", { name: "Add a block below" }).click();
@@ -114,7 +122,7 @@ export const ROWS: Record<StepName, Row> = {
   },
   dragBlocks: {
     page: ["one", "two", "three"],
-    late: "at once",
+    late: beside("Block actions"),
     act: (page) => dragBlock(page, 2, 0),
     then: ["three", "one", "two"],
   },

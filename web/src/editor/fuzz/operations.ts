@@ -9,10 +9,12 @@ import { joinWithAbove, splitBlock } from "../flat/text";
 import { type Target, turnInto } from "../flat/turnInto";
 import { type Client, linesOf, pasteText, run, stopCapturing, wholePosition } from "./client";
 import { deleteChosen } from "../ui/select/deleting";
+import { EQUAL_LINES, isEqualText } from "./tally";
 import { applyLinkField, chooseFromMenu, openLinkField, openMenu } from "./held";
 
 const EVERYTHING = [
   ["type", 30],
+  ["typeAgain", 0],
   ["typeItalic", 4],
   ["link", 3],
   ["describeImage", 3],
@@ -109,6 +111,22 @@ export const OPERATION_MIXES = {
     ["indent", 1],
   ],
   /**
+   * Lines that say the same are written again by everybody, and the same is typed once more. Whoever
+   * gets that has to find out which is a copy of which.
+   */
+  copying: [
+    ["typeAgain", 22],
+    ["moveUp", 8],
+    ["moveDown", 8],
+    ["drop", 8],
+    ["turnIntoCode", 6],
+    ["split", 5],
+    ["join", 5],
+    ["deleteBlock", 4],
+    ["undo", 20],
+    ["redo", 14],
+  ],
+  /**
    * A menu or a field is opened, the others go on, and only then the command comes. It may touch
    * nothing but what it was opened for.
    */
@@ -139,6 +157,8 @@ export interface Operation {
   extra: number;
   /** Whether it follows so closely on the one before that both are undone together. */
   isQuick?: boolean;
+  /** Whether it is done where the caret is by then, and not at `line` and `offset`. */
+  isHere?: boolean;
 }
 
 interface Context {
@@ -156,6 +176,14 @@ function placeCaret({ editor }: Client, { line, offset }: Operation): boolean {
   if (!target) return false;
   const pos = wholePosition(doc, target.start + Math.floor(offset * (target.size + 1)));
   editor.view.dispatch(tr.setSelection(TextSelection.create(doc, pos)));
+  return true;
+}
+
+/** Leaves the caret where the selection ends, so that nothing is typed over. */
+function dropRange({ editor: { state, view } }: Client): boolean {
+  const { selection, tr } = state;
+  if (!(selection instanceof TextSelection)) return false;
+  view.dispatch(tr.setSelection(TextSelection.create(state.doc, selection.head)));
   return true;
 }
 
@@ -208,6 +236,14 @@ const running =
 const RUNNERS: Record<OperationName, Runner> = {
   type: ({ client: { editor }, extra, newText }) => {
     editor.view.dispatch(editor.state.tr.insertText(newText(1 + Math.floor(extra * 3))));
+  },
+  typeAgain: ({ client: { editor }, extra }) => {
+    const { doc, tr } = editor.state;
+    // Also the end of one, as a split or a deletion leaves it.
+    const texts = doc.children
+      .flatMap(({ textContent }) => [textContent, textContent.slice(1)])
+      .filter(isEqualText);
+    editor.view.dispatch(tr.insertText(pick([texts[0] ?? EQUAL_LINES[0], ...texts], extra)));
   },
   typeItalic: ({ client: { editor }, newText }) => {
     const { schema, selection, tr } = editor.state;
@@ -280,7 +316,8 @@ export function perform(client: Client, operation: Operation, newText: Context["
   const first = addFirstBlock(view.state);
   if (first) view.dispatch(first);
   if (operation.name !== "undo" && operation.name !== "redo") {
-    if (!placeCaret(client, operation)) return;
+    const isPlaced = operation.isHere === true && dropRange(client);
+    if (!isPlaced && !placeCaret(client, operation)) return;
     if (operation.isQuick !== true) stopCapturing(client);
   }
   RUNNERS[operation.name]({ client, extra: operation.extra, newText });
