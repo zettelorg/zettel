@@ -1,0 +1,95 @@
+/* The carets of the others on a page, and what they have selected. The colour is one of the eight
+   that the server gives people, the same for a person everywhere. */
+@layer components {
+  .caret-1 {
+    --caret: var(--cursor-1);
+  }
+  .caret-2 {
+    --caret: var(--cursor-2);
+  }
+  .caret-3 {
+    --caret: var(--cursor-3);
+  }
+  .caret-4 {
+    --caret: var(--cursor-4);
+  }
+  .caret-5 {
+    --caret: var(--cursor-5);
+  }
+  .caret-6 {
+    --caret: var(--cursor-6);
+  }
+  .caret-7 {
+    --caret: var(--cursor-7);
+  }
+  .caret-8 {
+    --caret: var(--cursor-8);
+  }
+
+  /* As wide as nothing, without an edge of its own: a border here would keep the letters on both
+     sides from joining, as they do in Arabic. The line is drawn beside the place. */
+  .caret {
+    position: relative;
+    pointer-events: none;
+  }
+
+  .caret::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: -1px;
+    inline-size: 2px;
+    background: var(--caret);
+  }
+
+  /* The name stands above the line where the caret is, and steps back once it has been read: a
+     page that several people type in is not covered in labels. It is placed by its edges, since
+     nothing around the text may be moved by a transform. */
+  .caret-name {
+    position: absolute;
+    inset-block-start: -1.5em;
+    inset-inline-start: -1px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border-end-start-radius: 0;
+    background: var(--caret);
+    color: var(--on-cursor);
+    font-family: var(--font-ui);
+    font-size: 0.6875rem;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: 0;
+    text-decoration: none;
+    white-space: nowrap;
+    user-select: none;
+    animation: caret-name 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  /* From an attribute, so that it is no text of the page. It keeps the direction of its own script. */
+  .caret-name::after {
+    content: attr(data-name);
+    unicode-bidi: plaintext;
+  }
+
+  .caret-range {
+    background: color-mix(in srgb, var(--caret) 22%, transparent);
+  }
+
+  @keyframes caret-name {
+    0%,
+    72% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .caret-name {
+      animation-duration: 0.01ms;
+      animation-delay: 3.2s;
+    }
+  }
+}

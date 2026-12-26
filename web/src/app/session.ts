@@ -3,17 +3,20 @@ import { notFound, useParams } from "@tanstack/react-router";
 import { createContext, use } from "react";
 
 import { resumeWorkspaceEvents } from "@/api/events";
+import { resumeBodies, unsavedWork } from "@/editor";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
+import { onSessionEnd } from "@/lib/session-end";
 import { markSignedOut, markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { startSettlingSignOut } from "./owed-sign-out";
+import { pagesClosed } from "./pages-closed";
 import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
-import { announcePerson, onPersonChange } from "./tabs";
+import { announcePerson, joinTabs } from "./tabs";
 
 export { eraseLocalData, useSessionEnded };
 
@@ -250,6 +253,7 @@ async function askAnew(): Promise<void> {
 function welcomeBack(): void {
   signInPrompt.signedIn();
   resumeWorkspaceEvents();
+  resumeBodies();
   void queryClient.invalidateQueries();
 }
 
@@ -291,12 +295,15 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
 
 /**
  * Signs the person out of this browser: erases its copy of their data, and loads the login page,
- * in every tab. The server is told on the way out and nobody waits for its answer: the person is
- * signed out here whatever it does. A note says that it is owed the news until it has answered.
- * The login page tells it again if it must, says so when it cannot, and holds every sign-in
- * until the session is ended.
+ * in every tab. Pages with changes that are not saved are asked about first, and the person may stay.
+ *
+ * The server is told on the way out and nobody waits for its answer: the person is signed out here
+ * whatever it does. A note says that it is owed the news until it has answered. The login page tells
+ * it again if it must, says so when it cannot, and holds every sign-in until the session is ended.
  */
 export async function signOut(): Promise<void> {
+  // First of all: a page may hold changes that the server has not stored, and they would be gone.
+  if (!(await pagesClosed())) return;
   announcePerson(null);
   try {
     // A disk that is somebody else's by now is theirs, and so is the session behind the cookie.
@@ -321,7 +328,10 @@ function followOtherTab(person: string | null): void {
       // Every page that loads says this, so it means a sign-in only to a page that waits for one.
       if (signInPrompt.isOpen() || signInPrompt.hasEnded()) welcomeBack();
       // The dialog may have been dismissed. Without a socket that waits this does nothing.
-      else resumeWorkspaceEvents();
+      else {
+        resumeWorkspaceEvents();
+        resumeBodies();
+      }
       break;
     case "gone":
       void startAgain(signedOut);
@@ -366,10 +376,13 @@ function checkRestored({ persisted }: PageTransitionEvent): void {
 /** Keeps this page in step with who the browser is signed in as, until the result is called. */
 export function watchPerson(): () => void {
   leaving = false;
-  const stop = onPersonChange(followOtherTab);
+  const stop = joinTabs({ person: followOtherTab, work: unsavedWork });
+  // The socket of a page hears of the end of a session as the workspace's does.
+  const stopHearing = onSessionEnd(sessionEnded);
   window.addEventListener("pageshow", checkRestored);
   return () => {
     stop();
+    stopHearing();
     window.removeEventListener("pageshow", checkRestored);
   };
 }

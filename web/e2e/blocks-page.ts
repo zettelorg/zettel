@@ -1,6 +1,15 @@
 import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 
-import { call, claim, fillAccount, newPerson, pathOf, read, workspaceId } from "./support/app.ts";
+import {
+  call,
+  claim,
+  fillAccount,
+  newPerson,
+  pathOf,
+  read,
+  signIn,
+  workspaceId,
+} from "./support/app.ts";
 
 /**
  * What the browser tests of the blocks share: `blocks`, `blocks-edits`, `blocks-together` and
@@ -16,18 +25,23 @@ const TEST_PAGE = process.env["ZETTEL_EDITOR_PAGE"];
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 
-let claimed = false;
+/**
+ * Brings Ana to her workspace: the first time by setting the server up, after that by signing in,
+ * since every test has a browser of its own. The server is asked which it is, and not a variable
+ * here: after a failed test the next one runs in a new process, which knows nothing of the last.
+ */
+async function arrive(page: Page): Promise<void> {
+  const { body } = await call(page, "GET /api/session");
+  if (read(body, "state") === "setup_required") await claim(page, ana, "Family");
+  else await signIn(page, ana);
+}
 
 /** Opens an empty page and puts the caret in it. `room` lets a second tab edit the same page. */
 export async function openPage(page: Page, room?: string): Promise<Locator> {
   if (TEST_PAGE !== undefined) {
     await page.goto(room === undefined ? TEST_PAGE : `${TEST_PAGE}&room=${room}`);
-  } else if (!claimed) {
-    await claim(page, ana, "Family");
-    claimed = true;
-    await page.getByRole("button", { name: "New page", exact: true }).click();
   } else {
-    await page.goto("/");
+    await arrive(page);
     await page.getByRole("button", { name: "New page", exact: true }).click();
   }
   const text = page.getByRole("textbox", { name: "Page text" });

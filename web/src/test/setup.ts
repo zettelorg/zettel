@@ -69,7 +69,7 @@ afterEach(async () => {
   clearTimers();
   resetDom();
   // Both live outside React, so they would still be open in the next test.
-  signInPrompt.close();
+  signInPrompt.signedIn();
   dismissToast();
   window.localStorage.clear();
   window.sessionStorage.clear();

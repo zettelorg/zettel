@@ -1,6 +1,7 @@
 import { Outlet, useParams, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
+import { BodyNotices, loadEditor } from "@/editor";
 import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
@@ -12,6 +13,9 @@ import { AccountMenu } from "./AccountMenu";
 import { AwayFinder } from "./away-finder";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
+
+/** How long the code of the editor waits for a quiet moment at most. */
+const IDLE_AT_LATEST_MS = 3000;
 
 // With the other screens that come before a workspace, and loaded when somebody asks for it.
 const NewWorkspaceDialog = lazy(async () => ({
@@ -33,6 +37,21 @@ function useDrawer() {
     [router],
   );
   return [open, setOpen] as const;
+}
+
+/**
+ * Fetches the code of the editor once the shell has nothing else to do, so that the first page
+ * that is opened finds it there. A browser that cannot say when it is idle waits a moment instead.
+ */
+function useEditorAhead(): void {
+  useEffect(() => {
+    if ("requestIdleCallback" in window) {
+      const asked = window.requestIdleCallback(loadEditor, { timeout: IDLE_AT_LATEST_MS });
+      return () => window.cancelIdleCallback(asked);
+    }
+    const timer = setTimeout(loadEditor, IDLE_AT_LATEST_MS);
+    return () => clearTimeout(timer);
+  }, []);
 }
 
 /**
@@ -58,6 +77,7 @@ export function Shell() {
   const [creating, setCreating] = useState(false);
   const newWorkspace = useCallback(() => setCreating(true), []);
   usePageIntent();
+  useEditorAhead();
 
   return (
     <ShellFrame value={true}>
@@ -94,6 +114,8 @@ export function Shell() {
               </>
             }
           >
+            {/* Above the screen, inside what scrolls: it stays in view and covers nothing. */}
+            <BodyNotices />
             <Outlet />
           </AppShell>
           {open === undefined && <AwayFinder workspace={home} />}

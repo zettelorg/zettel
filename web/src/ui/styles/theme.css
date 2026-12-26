@@ -36,6 +36,12 @@
   --color-warn-soft: var(--warn-soft);
   --color-cursor-1: var(--cursor-1);
   --color-cursor-2: var(--cursor-2);
+  --color-cursor-3: var(--cursor-3);
+  --color-cursor-4: var(--cursor-4);
+  --color-cursor-5: var(--cursor-5);
+  --color-cursor-6: var(--cursor-6);
+  --color-cursor-7: var(--cursor-7);
+  --color-cursor-8: var(--cursor-8);
   --color-on-cursor: var(--on-cursor);
   --color-scrim: var(--scrim);
   --color-tag-grey-bg: var(--tag-grey-bg);

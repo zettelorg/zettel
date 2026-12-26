@@ -35,8 +35,16 @@
   --ok-soft: #e2f3ea;
   --warn: #8a5a00;
   --warn-soft: #fbeccb;
+  /* One for each of the eight colours the server gives the people on a page. Each carries
+     --on-cursor at 4.5:1 or more, and none is the accent, which marks what is one's own. */
   --cursor-1: #c2410c;
   --cursor-2: #0f766e;
+  --cursor-3: #be123c;
+  --cursor-4: #1d4ed8;
+  --cursor-5: #15803d;
+  --cursor-6: #7e22ce;
+  --cursor-7: #854d0e;
+  --cursor-8: #0e7490;
   --on-cursor: #ffffff;
   --scrim: rgb(20 19 17 / 0.4);
   --tag-grey-bg: #eceae6;
@@ -90,6 +98,12 @@
   --warn-soft: #43330f;
   --cursor-1: #fb923c;
   --cursor-2: #2dd4bf;
+  --cursor-3: #fb7185;
+  --cursor-4: #60a5fa;
+  --cursor-5: #4ade80;
+  --cursor-6: #c084fc;
+  --cursor-7: #facc15;
+  --cursor-8: #22d3ee;
   --on-cursor: #171615;
   --scrim: rgb(0 0 0 / 0.56);
   --tag-grey-bg: #33322f;
