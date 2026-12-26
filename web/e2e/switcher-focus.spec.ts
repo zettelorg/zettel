@@ -90,7 +90,7 @@ test("the selected row is in sight wherever the arrow keys take it", async ({ pa
   // The first five, and a row that asks for the rest: down to it, and Enter.
   const pages = page.getByRole("group", { name: "Pages" }).getByRole("option");
   await expect(pages).toHaveCount(6);
-  for (let step = 1; step <= 6; step += 1) await page.keyboard.press("ArrowDown");
+  for (let step = 1; step <= 5; step += 1) await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("option", { selected: true })).toHaveText(/^All \d+ pages/);
   await page.keyboard.press("Enter");
   await expect.poll(() => pages.count()).toBeGreaterThanOrEqual(20);
@@ -278,6 +278,8 @@ test("on a phone, Close is large enough for a finger", async ({ browser }) => {
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
+    // As every other test here: nothing is measured half way through a transition.
+    reducedMotion: "reduce",
   });
   await signIn(phone, ana);
   await phone.getByRole("button", { name: "Search" }).tap();
