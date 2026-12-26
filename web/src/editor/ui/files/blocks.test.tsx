@@ -184,13 +184,20 @@ describe("a file that is not on this page", () => {
     size_bytes: 1_250_000,
   };
 
-  it("shows the description of a picture that cannot be loaded", () => {
+  it("shows the description of a picture that cannot be loaded, once the page has said it has no such file", async () => {
     const files = fakeFiles();
     openFiles(pageOf(picture({ fileId: fileNumber(7), alt: "A cat on a roof" })), files.store);
     const image = screen.getByRole("img", { name: "A cat on a roof" });
     expect(image).toHaveAttribute("loading", "lazy");
+    // A picture that loads asks nobody.
+    expect(files.store.list).not.toHaveBeenCalled();
     fireEvent.error(image);
     expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByText("A cat on a roof")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_HERE)).toBeNull();
+    await settle();
+    await settle();
+    expect(files.store.list).toHaveBeenCalledTimes(2);
     expect(screen.getByText("A cat on a roof")).toBeInTheDocument();
     expect(screen.getByText(NOT_HERE)).toBeInTheDocument();
   });

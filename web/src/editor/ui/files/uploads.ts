@@ -1,39 +1,12 @@
-import type { Editor } from "@tiptap/core";
-import type { Node } from "@tiptap/pm/model";
+import type * as Y from "yjs";
 
 import { errorMessage } from "@/api/errors";
-import type { StoredFile } from "@/api/types";
 
-import { originalId } from "../../collab/blocks";
-import { idOf, readBlocks } from "../../flat/model";
-import { asOneStep } from "../steps";
-import { type FilesContext, fileIdOf, nowKnown, setUpload, type Upload } from "./context";
+import { nowKnown } from "./known";
+import { type PageRecord, recordOf, settle, type Upload } from "./record";
+import type { FileStore } from "./store";
 
-/** The blocks that are the one with this id, or a copy of it that a merge left. */
-const blocksOf = (doc: Node, id: string) =>
-  readBlocks(doc).filter(({ node }) => {
-    const own = idOf(node);
-    return own !== null && originalId(own) === id;
-  });
-
-const holdsFiles = (node: Node): boolean => ["image", "file"].includes(node.type.name);
-
-/**
- * Gives the block its file, by attributes alone. A block that is gone gets nothing, and nothing
- * else is changed for it; one that has a file already keeps it.
- */
-export function place(editor: Editor, block: string, file: StoredFile): boolean {
-  if (editor.isDestroyed) return false;
-  const { tr } = editor.state;
-  for (const { node, pos } of blocksOf(tr.doc, block)) {
-    if (!holdsFiles(node) || fileIdOf(node.attrs["fileId"]) !== null) continue;
-    tr.setNodeAttribute(pos, "fileId", file.id);
-    if (node.type.name === "file") tr.setNodeAttribute(pos, "name", file.name);
-  }
-  if (!tr.docChanged) return false;
-  asOneStep(editor, () => editor.view.dispatch(tr));
-  return true;
-}
+type Running = Extract<Upload, { is: "uploading" }>;
 
 const isStopped = (error: unknown): boolean =>
   error instanceof DOMException && error.name === "AbortError";
@@ -41,42 +14,80 @@ const isStopped = (error: unknown): boolean =>
 const previewOf = (file: File): string | null =>
   file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
 
+const isSame = (now: Upload | undefined, running: Running): boolean =>
+  now?.is === "uploading" && now.stop === running.stop;
+
+/** Writes how far an upload is, as long as it is still the upload of its block. */
+function tell(record: PageRecord, block: string, running: Running): void {
+  const all = record.uploads.get();
+  if (isSame(all.get(block), running)) record.uploads.set(new Map(all).set(block, running));
+}
+
 /**
- * Sends the file for the block with that id. The block shows how far it is; when the file has
- * arrived the block is looked up again, as it may have been moved, or deleted, meanwhile.
+ * Ends an upload in whatever way: its picture is given back to the browser, and its block shows
+ * what `left` says, or nothing more. An upload that another one has replaced ends unseen.
  */
-export function upload(editor: Editor, context: FilesContext, block: string, file: File): void {
-  const { files } = context;
-  if (!files) return;
+function end(record: PageRecord, block: string, running: Running, left: Upload | null): void {
+  if (running.preview !== null) URL.revokeObjectURL(running.preview);
+  const all = new Map(record.uploads.get());
+  if (!isSame(all.get(block), running)) return;
+  if (left) all.set(block, left);
+  else all.delete(block);
+  record.uploads.set(all);
+}
+
+/**
+ * Sends the file for the block with that id, for the document and not for an editor: it goes on
+ * when the editor is closed, and when the file has arrived the block is looked up in the document,
+ * wherever it is by then. A block that is gone gets nothing, and nothing else is changed for it.
+ */
+export function upload(doc: Y.Doc, files: FileStore, block: string, file: File): void {
+  if (doc.isDestroyed) return;
+  const record = recordOf(doc);
+  const before = record.uploads.get().get(block);
+  if (before?.is === "uploading") before.stop();
   const stopper = new AbortController();
-  const preview = context.uploads.get().get(block)?.preview ?? previewOf(file);
-  const running = (sent: number) =>
-    setUpload(context, block, {
-      is: "uploading",
-      file,
-      preview,
-      sent,
-      stop: () => stopper.abort(),
-    });
-  running(0);
-  files.upload(file, { progress: running }, stopper.signal).then(
+  const stop = () => stopper.abort();
+  const first: Running = { is: "uploading", file, preview: previewOf(file), sent: 0, stop };
+  record.uploads.set(new Map(record.uploads.get()).set(block, first));
+  const progress = (sent: number) => tell(record, block, { ...first, sent });
+  files.upload(file, { progress }, stopper.signal).then(
     (stored) => {
-      nowKnown(context, stored);
-      context.placed.set(block, stored);
-      place(editor, block, stored);
-      setUpload(context, block, null);
+      nowKnown(record.known, [stored]);
+      record.placed.set(block, stored);
+      settle(doc);
+      end(record, block, first, null);
     },
     (error: unknown) => {
-      const failed: Upload = { is: "failed", file, preview, why: errorMessage(error) };
-      setUpload(context, block, isStopped(error) ? null : failed);
+      const failed: Upload = { is: "failed", file, why: errorMessage(error) };
+      end(record, block, first, isStopped(error) ? null : failed);
     },
   );
 }
 
+/** What a live session asks of the files of a document. */
+export interface Uploads {
+  /** How many files are on their way: uploads that run, and copies from other pages. */
+  pending: () => number;
+  /** Calls back whenever that may have changed. Returns how to stop. */
+  subscribe: (listener: () => void) => () => void;
+}
+
 /**
- * Somebody who moves a block at the moment its file arrives moves a copy without the file. Whoever
- * sent the file knows which block it was for, and gives it to the copy.
+ * The files that are on their way to a document. While there are any, whoever holds the document
+ * keeps it open and connected, and asks before the tab is closed: the answer is written into the
+ * document, and a document that is gone by then loses the file.
  */
-export function placeAgain(editor: Editor, context: FilesContext): void {
-  for (const [block, file] of context.placed) place(editor, block, file);
+export function uploadsOf(doc: Y.Doc): Uploads {
+  const { uploads, copies } = recordOf(doc);
+  const count = (all: Iterable<{ is: string }>, is: string) =>
+    [...all].filter((one) => one.is === is).length;
+  return {
+    pending: () =>
+      count(uploads.get().values(), "uploading") + count(copies.get().values(), "copying"),
+    subscribe: (listener) => {
+      const stops = [uploads.subscribe(listener), copies.subscribe(listener)];
+      return () => stops.forEach((stop) => stop());
+    },
+  };
 }

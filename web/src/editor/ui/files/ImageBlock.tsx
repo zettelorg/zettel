@@ -4,7 +4,9 @@ import { type ReactNode, useRef, useState } from "react";
 import type { FileId } from "@/api/types";
 import { Icon } from "@/ui";
 
-import { fileIdOf, type Upload } from "./context";
+import { useCanEdit } from "../useCanEdit";
+import type { PageFiles } from "./context";
+import { fileIdOf } from "./known";
 import {
   backToText,
   Empty,
@@ -12,9 +14,14 @@ import {
   type FilePartProps,
   leaveOnEscape,
   Missing,
+  pageOf,
+  Unsure,
   Uploading,
   useUpload,
+  Waiting,
 } from "./pieces";
+import type { Upload } from "./record";
+import { COPYING, UNCHECKED, UNCOPIED, useStanding } from "./standing";
 import { useWidth, WIDTH } from "./width";
 
 const altOf = (part: FilePartProps): string => {
@@ -25,7 +32,10 @@ const altOf = (part: FilePartProps): string => {
 /** What a screen reader says for a picture that nobody has described yet. */
 const UNDESCRIBED = "Image without a description";
 
-/** The words for a picture, for those who cannot see it. Written when the field is left. */
+/**
+ * The words for a picture, for those who cannot see it. Written when the field is left, as a step
+ * of undo of its own.
+ */
 function Description({ part }: { part: FilePartProps }) {
   const alt = altOf(part);
   const [draft, setDraft] = useState<string | null>(null);
@@ -73,10 +83,35 @@ interface PictureProps {
   children?: ReactNode;
 }
 
-/** The picture at its width, with the handle that changes it. */
+type HandleProps = Pick<ReturnType<typeof useWidth>, "width" | "handle">;
+
+/** The handle at the side of a picture, which changes its width. */
+function WidthHandle({ part, width, handle }: { part: FilePartProps } & HandleProps) {
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label="Width"
+      aria-orientation="horizontal"
+      aria-valuemin={WIDTH.min}
+      aria-valuemax={WIDTH.max}
+      aria-valuenow={width}
+      aria-valuetext={`${width} percent`}
+      className="blk-resize"
+      {...handle}
+      onKeyDown={(event) => {
+        leaveOnEscape(part)(event);
+        handle.onKeyDown(event);
+      }}
+    />
+  );
+}
+
+/** The picture at its width. Whoever may change the page gets the handle that changes it. */
 function Picture({ part, src, onBroken, children }: PictureProps) {
   const room = useRef<HTMLDivElement>(null);
   const { width, isSized, handle } = useWidth(part, room);
+  const mayEdit = useCanEdit(part.editor);
   return (
     <div ref={room} className="blk-figure-room">
       <figure
@@ -93,22 +128,7 @@ function Picture({ part, src, onBroken, children }: PictureProps) {
           draggable={false}
           onError={onBroken}
         />
-        <div
-          role="slider"
-          tabIndex={0}
-          aria-label="Width"
-          aria-orientation="horizontal"
-          aria-valuemin={WIDTH.min}
-          aria-valuemax={WIDTH.max}
-          aria-valuenow={width}
-          aria-valuetext={`${width} percent`}
-          className="blk-resize"
-          {...handle}
-          onKeyDown={(event) => {
-            leaveOnEscape(part)(event);
-            handle.onKeyDown(event);
-          }}
-        />
+        {mayEdit && <WidthHandle part={part} width={width} handle={handle} />}
         {children}
       </figure>
     </div>
@@ -119,12 +139,8 @@ const glyph = <Icon icon={ImageIcon} size="lg" />;
 const gone = <Icon icon={ImageOff} />;
 
 function Sending({ part, upload }: { part: FilePartProps; upload: Upload }) {
-  const status =
-    upload.is === "uploading" ? (
-      <Uploading upload={upload} />
-    ) : (
-      <Failed part={part} upload={upload} />
-    );
+  if (upload.is === "failed") return <Failed part={part} upload={upload} />;
+  const status = <Uploading upload={upload} />;
   if (upload.preview === null) return status;
   return (
     <Picture part={part} src={upload.preview}>
@@ -133,22 +149,56 @@ function Sending({ part, upload }: { part: FilePartProps; upload: Upload }) {
   );
 }
 
-/** A picture: on its way, failed, shown, missing, or still to be chosen. */
-export function ImageBlock(part: FilePartProps) {
-  const upload = useUpload(part);
-  const { files } = part.context;
+const UNLOADED = "This picture could not be loaded";
+const CHECKING = "Checking…";
+
+interface NamedProps {
+  part: FilePartProps;
+  page: PageFiles;
+  file: FileId;
+}
+
+/**
+ * A block that names a picture. It is shown from its address. Only when that fails is the page
+ * asked whether it has the file, and a page that cannot be asked has not said no.
+ */
+function Named({ part, page, file }: NamedProps) {
   const [broken, setBroken] = useState<FileId | null>(null);
-  const file = fileIdOf(part.node.attrs["fileId"]);
-  if (upload) return <Sending part={part} upload={upload} />;
-  if (files && file !== null && broken !== file) {
+  const isBroken = broken === file;
+  const { shown, again } = useStanding(page, file, isBroken);
+  const mayEdit = useCanEdit(part.editor);
+  const text = altOf(part) || "Image";
+  if (shown === "copying") return <Waiting icon={glyph} text={text} note={COPYING} />;
+  if (shown === "uncopied") {
+    const copy = mayEdit ? again : null;
+    return <Unsure part={part} icon={gone} text={text} note={UNCOPIED} again={copy} />;
+  }
+  if (!isBroken) {
     return (
-      <Picture part={part} src={files.url(file, "inline")} onBroken={() => setBroken(file)}>
-        <Description part={part} />
+      <Picture part={part} src={page.store.url(file, "inline")} onBroken={() => setBroken(file)}>
+        {mayEdit && <Description part={part} />}
       </Picture>
     );
   }
+  if (shown === "missing") return <Missing icon={gone} text={text} />;
+  if (shown === "unknown") return <Waiting icon={gone} text={text} note={CHECKING} />;
+  const load = () => {
+    again();
+    setBroken(null);
+  };
+  const note = shown === "here" ? UNLOADED : UNCHECKED;
+  return <Unsure part={part} icon={gone} text={text} note={note} again={load} />;
+}
+
+/** A picture: on its way, failed, named, or still to be chosen. */
+export function ImageBlock(part: FilePartProps) {
+  const upload = useUpload(part);
+  const page = pageOf(part);
+  const file = fileIdOf(part.node.attrs["fileId"]);
+  if (upload) return <Sending part={part} upload={upload} />;
+  if (page && file !== null) return <Named part={part} page={page} file={file} />;
   const alt = altOf(part);
-  if (files && file === null && alt === "") {
+  if (page && alt === "") {
     return (
       <Empty part={part} kind="image" icon={glyph}>
         Add an image
