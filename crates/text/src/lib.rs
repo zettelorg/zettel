@@ -6,6 +6,7 @@
 //! | Need                                 | Entry point                      |
 //! | ------------------------------------ | -------------------------------- |
 //! | what a page is indexed by            | [`page_tokens`]                  |
+//! | how the index names stems and parts  | [`stem_token`], [`part_token`]   |
 //! | the words of a title                 | [`title_words`]                  |
 //! | what a user typed                    | [`parse_query`]                  |
 //! | its terms, one by one                | [`SearchQuery::terms`]           |
@@ -99,6 +100,7 @@ mod stem;
 mod symbol;
 mod terms;
 mod token;
+mod tokens;
 mod window;
 mod words;
 
@@ -114,6 +116,7 @@ pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet,
 pub use stem::stem;
 pub use symbol::is_symbol;
 pub use terms::{Need, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};
+pub use tokens::{is_word_token, part_token, stem_token};
 pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_tokens, title_words};
 
 /// The version of the analyzer's output.
