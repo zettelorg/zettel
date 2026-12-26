@@ -327,13 +327,16 @@ fn a_step_is_small_and_counts_with_the_memory_that_it_takes() {
     let batch = slot.freeze(Instant::now()).unwrap();
     end(&slot, &batch, SaveResult::Saved);
     assert_eq!(slot.unsaved(), Unsaved::default());
+    // It keeps the text, to write it out when something has gone from it.
+    let before = slot.held();
+    assert!((1_000_000..1_010_000).contains(&before));
     for seq in 2..102 {
         slot.push(with(seq, vec![less(&made, u64::from(seq) * 2)]));
     }
-    assert!(slot.held() < 100_000);
-    // One of the texts is written out, however many letters went.
+    assert!(slot.held() < before + 100_000);
+    // That is once, however many letters went.
     let _batch = slot.freeze(Instant::now()).unwrap();
-    assert!((1_000_000..1_200_000).contains(&slot.held()));
+    assert!((before + 1_000_000..before + 1_100_000).contains(&slot.held()));
 }
 
 #[test]
