@@ -251,3 +251,10 @@ container_logs() {
     docker logs "$name" >&2 || true
   done
 }
+
+# Builds the image with the browser of the browser tests, and prints its id. The builder is that of the
+# daemon itself: any other one has to send it the whole image, browsers included.
+build_browser_image() {
+  docker buildx build --builder "$(docker context show)" --load --quiet \
+    --tag zettel-e2e:dev --file web/e2e/Dockerfile .
+}

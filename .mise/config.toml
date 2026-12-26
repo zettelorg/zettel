@@ -353,6 +353,12 @@ description = "Browser tests (web/e2e) against the container image, each spec fi
 depends = ["build:image"]
 run = "bash scripts/ci/e2e.sh"
 
+[tasks."test:restore"]
+description = "Use compose.yaml as docs/install.md and docs/backup.md say, restore a backup made while somebody types, and verify it (CI gate). Needs Docker with Compose"
+# `bash scripts/ci/restore-drill.sh` runs it against the image as it was last built.
+depends = ["build:image"]
+run = "bash scripts/ci/restore-drill.sh"
+
 [tasks."bench:ui"]
 description = "How long a person waits in a workspace of 10,000 pages, against the budget itself: ZETTEL_E2E_PAGES=100000 mise run bench:ui"
 # The same times as in test:e2e, where three times the budget is allowed. It uses the image as it was last built.
@@ -479,4 +485,5 @@ depends = [
   "check:bundle",
   "build:image",
   "test:e2e",
+  "test:restore",
 ]

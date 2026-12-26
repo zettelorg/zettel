@@ -59,10 +59,8 @@ report() {
   container_logs "${run}-pg" "$server"
 }
 
-# The builder of the daemon itself: any other one has to send it the whole image, browsers included.
 echo "building the image with the browser"
-browser_image=$(docker buildx build --builder "$(docker context show)" --load --quiet \
-  --tag zettel-e2e:dev --file web/e2e/Dockerfile .)
+browser_image=$(build_browser_image)
 
 docker network create "$run" >/dev/null
 if ! start_postgres "$run" "$pg_tag"; then

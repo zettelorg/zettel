@@ -22,7 +22,8 @@
 #   build   compiles every Rust test binary once, into the cache
 #   test    runs them against a Postgres container
 #   web     formatting, eslint, tsc, vitest, vite build and its size, the Renovate config
-#   image   docker only: the Dockerfile built, smoke-tested and driven by a browser (never pushed)
+#   image   docker only: the Dockerfile built, smoke-tested, driven by a browser, and restored from a backup
+#           (never pushed)
 #   ci      one stable name to mark as the required status check in branch protection
 #
 # The cache only makes jobs faster: without the secrets (a fork's pull request) or with the server
@@ -278,6 +279,8 @@ jobs:
       # Asks for the image again, which the builder still has. Without the credentials: a browser test
       # needs none.
       - run: mise run test:e2e
+      # Restores a backup of a server that somebody is using, in half a minute.
+      - run: mise run test:restore
 
   # The single required status check. `if: always()` so it reports (red) even when a dependency
   # failed or was cancelled — a skipped required check reads as "pending" forever on some forges,
