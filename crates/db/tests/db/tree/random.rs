@@ -130,7 +130,7 @@ impl Run<'_> {
         let trashed = pages.filter(|(_, node)| node.trash_root.is_some());
         let trashed: Vec<PageId> = trashed.map(|(page, _)| *page).collect();
         match index.checked_rem(trashed.len()) {
-            Some(at) if index % 5 > 0 => trashed.get(at).copied(),
+            Some(at) if !index.is_multiple_of(5) => trashed.get(at).copied(),
             Some(_) | None => self.page(index),
         }
     }
