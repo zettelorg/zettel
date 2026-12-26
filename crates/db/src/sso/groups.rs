@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use zettel_api::{InviteRole, UserId, WorkspaceId, WorkspaceSlug};
 
-use super::proof::lock_enabled;
+use crate::identity::locks::lock_enabled;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal};
 

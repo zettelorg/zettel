@@ -10,7 +10,7 @@ use uuid::Uuid;
 use zettel_api::{ConnectionId, ConnectionKind, EmailAddress, SsoFailure, UserId, is_hex_secret};
 
 use super::person::ProviderPerson;
-use super::proof::{Connecting, Proof, hold_own_session};
+use super::proof::{Connecting, Proof};
 use super::sign_in::{SsoOutcome, SsoRules, SsoSession, begin_session};
 use crate::codec::decode;
 use crate::identity::sessions::end_replaced;
@@ -290,7 +290,7 @@ async fn require_asker(
     let (holds, refusal) = match (&connecting.with, by) {
         (Proof::Session(asked), ConfirmedBy::Session(principal)) => {
             let is_same = *asked == principal.session_id();
-            let holds = is_same && hold_own_session(conn, principal).await?;
+            let holds = is_same && connecting.still_holds(conn).await?;
             (holds, Refusal::SIGN_IN_FIRST)
         }
         (Proof::Password(_), ConfirmedBy::Password { .. }) => (

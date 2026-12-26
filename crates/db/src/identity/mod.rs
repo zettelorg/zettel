@@ -2,6 +2,7 @@
 
 mod accounts;
 mod admin;
+pub(crate) mod locks;
 mod own_sessions;
 mod reset_links;
 mod resets;
