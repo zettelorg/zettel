@@ -30,7 +30,8 @@ typos (`Ctrl K`), a REST API with a [command line](docs/ztl.md) for all of it, a
 AI assistants can work with your notes, with your rights.
 
 **It is young.** Search in the text of pages, the import from Trilium and the guide for backups are nearly there. Page
-history, databases, comments and public links are planned. Until there is a first release, keep a copy of what matters.
+history, databases, comments and public links are planned, and
+[the issues](https://git.example.org/perf3ct/zettel/issues) say how far each of them is. Until there is a first release, keep a copy of what matters.
 
 ## Run it
 
