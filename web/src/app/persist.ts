@@ -88,6 +88,8 @@ export class CacheKeeper {
       if (type === "added" || type === "updated" || type === "removed")
         this.#heard(query.queryHash);
     });
+    // A page that is about to go writes what was still waiting.
+    window.addEventListener("pagehide", () => void this.flush());
     try {
       await this.#restore();
     } catch {
@@ -254,9 +256,9 @@ const keeper = new CacheKeeper({
 
 /**
  * Call it before the first question of who is signed in, and wait for it: the answer may be on
- * this browser's disk. It also starts the saving, and a page that is about to go saves once more.
+ * this browser's disk. The first call reads the copy back and starts the saving; every later one
+ * has nothing left to wait for.
  */
 export function restoreCache(): Promise<void> {
-  window.addEventListener("pagehide", () => void keeper.flush(), { once: true });
   return keeper.start();
 }
