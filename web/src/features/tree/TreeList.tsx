@@ -84,10 +84,13 @@ function keyAt(target: EventTarget): string | null {
   return row?.getAttribute("data-row") ?? null;
 }
 
-/** A link, a button or a field on a row has its own answer to a click. */
+/**
+ * Whether a click is left to what was clicked: a button or a field on the row, and a link that is
+ * to open somewhere else, in a new tab or window.
+ */
 function hasOwnAnswer(event: MouseEvent): boolean {
-  const own = event.target instanceof Element && event.target.closest("a, button, input") !== null;
-  return own || event.ctrlKey || event.metaKey || event.shiftKey;
+  const own = event.target instanceof Element && event.target.closest("button, input") !== null;
+  return own || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
 }
 
 function rowElement(tree: HTMLElement | null, key: string): HTMLElement | null {
@@ -182,6 +185,9 @@ export function TreeList(props: TreeListProps) {
   function onClick(event: MouseEvent) {
     const row = list.rows[list.index.get(keyAt(event.target) ?? "") ?? -1];
     if (row === undefined || row.kind === "label" || hasOwnAnswer(event)) return;
+    // A link on the row says where it leads, for the browser's own ways of opening it. A plain
+    // click is the owner's to carry out, as Enter is.
+    event.preventDefault();
     onIntent({ do: "activate", row });
   }
 

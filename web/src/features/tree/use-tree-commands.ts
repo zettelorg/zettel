@@ -1,13 +1,15 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 
 import type { ParentRef } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { showToast } from "@/ui";
 
-import { stepMove, type Drop, type RowList, type Step } from "./drop-target";
+import type { TreeActions } from "./actions";
+import type { Drop } from "./drop-target";
 import { parentKey } from "./model";
-import { pageRef } from "./page-ref";
+import { pagePath, pageRef } from "./page-ref";
 import type { MenuEvents } from "./row-menu";
 import type { ItemRow, PageRow } from "./rows";
 import type { RowEvents } from "./sidebar-rows";
@@ -15,19 +17,117 @@ import type { KeyIntent } from "./tree-keys";
 import { useTreeActions } from "./use-tree-actions";
 import type { TreeUi } from "./use-tree-ui";
 
-/** Opens the row `key`, so that what was put into it is seen. */
+export interface TreeCommands {
+  rows: Omit<RowEvents, "attach" | "menu">;
+  /** All of the menu but the steps up and down, which depend on the rows as they are. */
+  menu: Omit<MenuEvents, "step">;
+  /** What Enter, a click and F2 do. */
+  intent: (intent: Extract<KeyIntent, { do: "activate" | "rename" }>) => void;
+  /** A page was dropped, or moved a step: `null` when there is nowhere to go. */
+  move: (row: PageRow, drop: Drop | null) => void;
+}
+
+/** What the commands are carried out with. The same objects for as long as the workspace is. */
+interface Tools {
+  actions: TreeActions;
+  router: AnyRouter;
+  slug: string;
+  ui: Pick<TreeUi, "toggle" | "unfold" | "rename" | "move">;
+}
+
+/** Opens the row of `parent`, so that what was put into it is seen. */
 function unfolding(parent: ParentRef) {
   const key = parentKey(parent);
   return parent.in === "page" ? { pages: [key], groups: [] } : { pages: [], groups: [key] };
 }
 
-export interface TreeCommands {
-  rows: Omit<RowEvents, "attach" | "menu">;
-  menu: MenuEvents;
-  /** What Enter, F2 and the arrows with Alt do. */
-  intent: (intent: Exclude<KeyIntent, { do: "focus" | "toggle" }>) => void;
-  /** A page was dropped. */
-  drop: (row: PageRow, drop: Drop) => void;
+function add({ actions, ui }: Tools, parent: ParentRef): void {
+  ui.unfold(unfolding(parent));
+  actions.create.mutate({ parent, order: { to: "last" } });
+}
+
+function move({ actions, ui }: Tools, row: PageRow, drop: Drop | null): void {
+  if (drop === null) return;
+  if ("on" in drop.mark && drop.mark.on !== row.key) ui.unfold(unfolding(drop.parent));
+  actions.move.mutate({ page: row.node.id, parent: drop.parent, order: drop.order });
+}
+
+async function duplicate({ actions }: Tools, row: PageRow): Promise<void> {
+  const copy = await actions.duplicate.mutateAsync({ page: row.node.id, subpages: "all" });
+  const skipped = copy.skipped_restricted;
+  if (skipped === 0) return;
+  const pages =
+    skipped === 1 ? "1 restricted page below it was" : `${skipped} restricted pages below it were`;
+  showToast({ title: "Copied", description: `${pages} left out of the copy.` });
+}
+
+const linkTo = ({ slug }: Tools, row: PageRow) =>
+  new URL(pagePath(slug, row.node), window.location.href);
+
+async function copyLink(tools: Tools, row: PageRow): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(linkTo(tools, row).href);
+    showToast({ title: "Link copied" });
+  } catch {
+    showToast({ title: "The link could not be copied.", tone: "danger" });
+  }
+}
+
+function activate({ router, slug, ui }: Tools, row: ItemRow): void {
+  if (row.kind === "group") {
+    if (row.twist !== "none") ui.toggle(row.key);
+    return;
+  }
+  void router.navigate({ to: "/w/$slug/p/$pageRef", params: { slug, pageRef: pageRef(row.node) } });
+}
+
+function rowEvents(tools: Tools): TreeCommands["rows"] {
+  const { actions, ui } = tools;
+  return {
+    slug: tools.slug,
+    toggle: ui.toggle,
+    add: (_key, parent) => {
+      add(tools, parent);
+    },
+    renamed: (row, title) => {
+      ui.rename(null);
+      if (title !== null && title !== row.node.title) {
+        actions.rename.mutate({ page: row.node.id, title });
+      }
+    },
+  };
+}
+
+function menuEvents(tools: Tools): TreeCommands["menu"] {
+  const { actions, ui } = tools;
+  return {
+    openInTab: (row) => void window.open(linkTo(tools, row), "_blank", "noopener"),
+    copyLink: (row) => void copyLink(tools, row),
+    add: (row) => {
+      if (row.kind === "page") add(tools, { in: "page", page_id: row.node.id });
+      else if (row.self.in === "space") add(tools, row.self);
+    },
+    // The menu gives focus back as it closes. The field must take it after that, or lose it.
+    rename: (row) => setTimeout(() => ui.rename(row.key), 0),
+    // A failure is said by whoever shows failed requests.
+    duplicate: (row) => void duplicate(tools, row).catch(() => undefined),
+    moveTo: (row) => ui.move(row.node.id),
+    trash: (row) => actions.trash.mutate({ page: row.node.id }),
+  };
+}
+
+function commands(tools: Tools): TreeCommands {
+  return {
+    rows: rowEvents(tools),
+    menu: menuEvents(tools),
+    intent: (intent) => {
+      if (intent.do === "activate") activate(tools, intent.row);
+      else tools.ui.rename(intent.row.key);
+    },
+    move: (row, drop) => {
+      move(tools, row, drop);
+    },
+  };
 }
 
 /**
@@ -35,85 +135,13 @@ export interface TreeCommands {
  * the tree's actions. The functions are the same on every draw, so a row is drawn again only
  * when it changed itself.
  */
-export function useTreeCommands(list: RowList, ui: TreeUi): TreeCommands {
+export function useTreeCommands(ui: TreeUi): TreeCommands {
   const actions = useTreeActions();
   const router = useRouter();
   const { slug } = useWorkspace();
-  const now = useRef(list);
-  useEffect(() => {
-    now.current = list;
-  });
-  const { toggle, unfold, rename: setRenaming, move: setMoving } = ui;
-
-  return useMemo(() => {
-    const address = (row: PageRow) =>
-      ({ to: "/w/$slug/p/$pageRef", params: { slug, pageRef: pageRef(row.node) } }) as const;
-    const href = (row: PageRow) => new URL(router.buildLocation(address(row)).href, location.href);
-
-    const add = (parent: ParentRef) => {
-      unfold(unfolding(parent));
-      actions.create.mutate({ parent, order: { to: "last" } });
-    };
-    const move = (row: PageRow, drop: Drop | null) => {
-      if (drop === null) return;
-      if ("on" in drop.mark && drop.mark.on !== row.key) unfold(unfolding(drop.parent));
-      actions.move.mutate({ page: row.node.id, parent: drop.parent, order: drop.order });
-    };
-    const step = (row: PageRow, by: Step) => move(row, stepMove(now.current, row, by));
-    const duplicate = async (row: PageRow) => {
-      const copy = await actions.duplicate.mutateAsync({ page: row.node.id, subpages: "all" });
-      const skipped = copy.skipped_restricted;
-      if (skipped > 0) {
-        const pages =
-          skipped === 1
-            ? "1 restricted page below it was"
-            : `${skipped} restricted pages below it were`;
-        showToast({ title: "Copied", description: `${pages} left out of the copy.` });
-      }
-    };
-    const copyLink = (row: PageRow) =>
-      navigator.clipboard.writeText(href(row).href).then(
-        () => showToast({ title: "Link copied" }),
-        () => showToast({ title: "The link could not be copied.", tone: "danger" }),
-      );
-    const activate = (row: ItemRow) => {
-      if (row.kind === "page") void router.navigate(address(row));
-      else if (row.twist !== "none") toggle(row.key);
-    };
-
-    return {
-      rows: {
-        slug,
-        toggle,
-        add: (_key, parent) => add(parent),
-        renamed: (row, title) => {
-          setRenaming(null);
-          if (title !== null && title !== row.node.title) {
-            actions.rename.mutate({ page: row.node.id, title });
-          }
-        },
-      },
-      menu: {
-        openInTab: (row) => void window.open(href(row), "_blank", "noopener"),
-        copyLink: (row) => void copyLink(row),
-        add: (row) => {
-          if (row.kind === "page") add({ in: "page", page_id: row.node.id });
-          else if (row.self.in === "space") add(row.self);
-        },
-        // The menu gives focus back as it closes. The field must take it after that, or lose it.
-        rename: (row) => setTimeout(() => setRenaming(row.key), 0),
-        // A failure is said by whoever shows failed requests.
-        duplicate: (row) => void duplicate(row).catch(() => undefined),
-        moveTo: (row) => setMoving(row.node.id),
-        step,
-        trash: (row) => actions.trash.mutate({ page: row.node.id }),
-      },
-      intent: (intent) => {
-        if (intent.do === "activate") activate(intent.row);
-        else if (intent.do === "rename") setRenaming(intent.row.key);
-        else step(intent.row, intent.step);
-      },
-      drop: move,
-    };
-  }, [actions, router, slug, toggle, unfold, setRenaming, setMoving]);
+  const { toggle, unfold, rename, move: moveTo } = ui;
+  return useMemo(
+    () => commands({ actions, router, slug, ui: { toggle, unfold, rename, move: moveTo } }),
+    [actions, router, slug, toggle, unfold, rename, moveTo],
+  );
 }

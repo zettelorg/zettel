@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
 
-import { pageIdOf, pageRef } from "./page-ref";
+import { pageIdOf, pagePath, pageRef } from "./page-ref";
 
 const id = testId("PageId", 0xabc);
 const hex = "0190000000007000800000000000" + "0abc";
@@ -39,4 +39,13 @@ describe("pageIdOf", () => {
       expect(pageIdOf(ref)).toBeNull();
     },
   );
+});
+
+describe("pagePath", () => {
+  it("is the address the router gives the page", () => {
+    expect(pagePath("family", { id, title: "Plan" })).toBe(`/w/family/p/plan-${hex}`);
+    expect(pagePath("family", { id, title: "Über uns" })).toBe(
+      `/w/family/p/${encodeURIComponent("über-uns")}-${hex}`,
+    );
+  });
 });

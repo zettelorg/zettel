@@ -1,17 +1,26 @@
 import { useParams } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 
 import type { PageId, Space } from "@/api/types";
 import { useMe } from "@/app/session";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ContextMenu } from "@/ui";
 
 import { DropLine } from "./DropLine";
-import type { RowList } from "./drop-target";
+import { stepMove, type RowList, type Step } from "./drop-target";
 import { parentKey, parentOf, type Tree } from "./model";
 import { pageIdOf } from "./page-ref";
 import { useSpaces } from "./places";
 import { hasMenu, RowMenu } from "./row-menu";
-import { flatten, indexRows, type ItemRow, type Row } from "./rows";
+import { flatten, indexRows, type ItemRow, type PageRow, type Row } from "./rows";
 import { GroupRowView, LabelRowView, PageRowView, type RowEvents } from "./sidebar-rows";
 import type { TreeView } from "./store";
 import { useLive, useTreeView } from "./tree";
@@ -106,7 +115,11 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
 
   const rowHeight = useRowHeight();
   const frame = useRef<HTMLDivElement>(null);
-  const commands = useTreeCommands(list, ui);
+  const commands = useTreeCommands(ui);
+  /** The keyboard's way of dragging: one step among the rows as they are now. */
+  const step = (row: PageRow, by: Step) => {
+    commands.move(row, stepMove(list, row, by));
+  };
   const menu = useRowMenu(list, ui.focus);
   const drag = useTreeDrag(
     list,
@@ -114,7 +127,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
       () => frame.current?.querySelector<HTMLElement>("[role=tree]")?.parentElement ?? null,
       [],
     ),
-    commands.drop,
+    commands.move,
     ui.focus,
   );
   const on = useMemo<RowEvents>(
@@ -122,15 +135,19 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
     [commands.rows, menu.openAt, drag.attach],
   );
   const dropOn = drag.mark !== null && "on" in drag.mark ? drag.mark.on : null;
+  // A finger points at nothing before it touches, so every row keeps its buttons there.
+  const touch = useMediaQuery("(pointer: coarse)");
+  const [pointed, setPointed] = useState<string | null>(null);
+  const onPointerOver = (event: PointerEvent) => {
+    const over = event.target instanceof Element ? event.target.closest("[data-row]") : null;
+    setPointed(over?.getAttribute("data-row") ?? null);
+  };
   const currentKey = current === null ? null : pageKey(current);
 
   const draw = (row: Row, { style, tabIndex }: RowSlot) => {
-    const placed = {
-      top: Number(style.top),
-      height: Number(style.height),
-      tabStop: tabIndex === 0,
-      on,
-    };
+    const tabStop = tabIndex === 0;
+    const buttons = touch || tabStop || row.key === pointed || row.key === menu.openKey;
+    const placed = { top: Number(style.top), height: Number(style.height), tabStop, buttons, on };
     switch (row.kind) {
       case "label":
         return <LabelRowView key={row.key} row={row} top={placed.top} height={placed.height} />;
@@ -155,7 +172,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
 
   return (
     <ContextMenu
-      menu={<RowMenu row={menu.row} on={commands.menu} />}
+      menu={<RowMenu row={menu.row} on={{ ...commands.menu, step }} />}
       onOpenChange={menu.onOpenChange}
       className="flex min-h-0 flex-1 flex-col"
     >
@@ -164,6 +181,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
         ref={frame}
         role="presentation"
         onContextMenu={menu.onContextMenu}
+        onPointerOver={onPointerOver}
         className="flex min-h-0 flex-1 flex-col"
       >
         <TreeList
@@ -172,7 +190,10 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
           focused={ui.focused ?? currentKey}
           onFocus={ui.focus}
           onToggle={ui.toggle}
-          onIntent={commands.intent}
+          onIntent={(intent) => {
+            if (intent.do === "step") step(intent.row, intent.step);
+            else commands.intent(intent);
+          }}
           reveal={currentKey === null ? null : { key: currentKey, token: currentKey }}
           overlay={<DropLine mark={drag.mark} rowHeight={rowHeight} />}
         >
@@ -215,7 +236,7 @@ export function PageTree({ ui }: { ui: TreeUi }) {
     return <TreeStatus failed={view.failed} onRetry={store.reload} />;
   }
   return (
-    <div className="mt-1 flex min-h-40 flex-1 flex-col">
+    <div className="my-1 flex min-h-40 flex-1 flex-col">
       <LoadedTree ui={ui} view={view} spaces={spaces} />
       <TreeNotice view={view} spaces={spaces} />
     </div>

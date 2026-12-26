@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { ChevronRight, Ellipsis, Plus } from "lucide-react";
 import { memo, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 
@@ -6,7 +5,7 @@ import type { PageNode, PageTitle, ParentRef } from "@/api/types";
 import { cx, Icon } from "@/ui";
 
 import { canEdit, UNTITLED } from "./names";
-import { pageRef } from "./page-ref";
+import { pagePath } from "./page-ref";
 import type { PendingKind } from "./pending";
 import { RenameField } from "./RenameField";
 import {
@@ -41,6 +40,11 @@ interface Placed {
   height: number;
   /** Whether Tab stops on this row. */
   tabStop: boolean;
+  /**
+   * Whether the row's buttons are in the document: when it is pointed at, focused or touched.
+   * They are hidden otherwise, and a row is drawn faster without them.
+   */
+  buttons: boolean;
   on: RowEvents;
 }
 
@@ -104,7 +108,7 @@ export const GroupRowView = memo(function GroupRowView({ row, drop, ...placed }:
         {row.name}
       </span>
       {heading && <SectionTwist open={row.twist !== "closed"} />}
-      {addable && (
+      {addable && placed.buttons && (
         <RowActions>
           <RowButton icon={Plus} label={`New page in ${row.name}`} onClick={add} />
         </RowActions>
@@ -153,16 +157,11 @@ function PageLink({ node, slug, made }: { node: PageNode; slug: string; made: bo
   );
   const className = "flex h-full min-w-0 flex-1 items-center gap-1.5 outline-none";
   if (!made) return <span className={className}>{content}</span>;
+  // A plain link, and not the router's: a row is drawn on every scroll. The tree hears the click.
   return (
-    <Link
-      to="/w/$slug/p/$pageRef"
-      params={{ slug, pageRef: pageRef(node) }}
-      tabIndex={-1}
-      draggable={false}
-      className={className}
-    >
+    <a href={pagePath(slug, node)} tabIndex={-1} draggable={false} className={className}>
       {content}
-    </Link>
+    </a>
   );
 }
 
@@ -207,7 +206,7 @@ export const PageRowView = memo(function PageRowView(props: PageRowProps) {
       ) : (
         <>
           <PageLink node={node} slug={on.slug} made={pending !== "create"} />
-          {pending !== "create" && <PageButtons row={row} on={on} />}
+          {pending !== "create" && props.buttons && <PageButtons row={row} on={on} />}
         </>
       )}
     </div>

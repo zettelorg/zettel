@@ -12,7 +12,7 @@ import type { GroupRow, Twist } from "./rows";
  * token `--row-h`, less a hair of air to the next one.
  */
 export const treeRow =
-  "group/row absolute inset-x-0 flex items-center gap-1.5 rounded-sm pr-1 text-ink-muted outline-none select-none hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-text aria-[current=page]:bg-selected aria-[current=page]:font-semibold aria-[current=page]:text-selected-ink aria-busy:opacity-60 aria-disabled:opacity-50";
+  "group/row absolute inset-x-0 flex items-center gap-1.5 rounded-sm pr-1 text-ink-muted select-none hover:bg-hover hover:text-ink data-menu:bg-hover data-menu:text-ink focus-visible:-outline-offset-2 aria-[current=page]:bg-selected aria-[current=page]:font-semibold aria-[current=page]:text-selected-ink aria-busy:opacity-60 aria-disabled:opacity-50";
 
 /** The room before a row's content: the sidebar's edge, and one step for each level it is moved in. */
 export const indentOf = (steps: number) => 6 + steps * 16;
