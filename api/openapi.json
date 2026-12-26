@@ -3105,7 +3105,7 @@
         "type": "string"
       },
       "TokenReach": {
-        "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA program that reads everything and writes somewhere can carry a private page to where other\npeople read it. One for a single space cannot: whoever reads what it writes can also read\neverything it reads.",
+        "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA program that reads everything and writes somewhere can carry a private page to where other\npeople read it. One for a single space cannot: whoever reads what it writes can also read\neverything it reads.\n\nA field that does not belong to the kind is refused: whoever names a space next to `workspace`\nmust not get a token for everything.",
         "oneOf": [
           {
             "description": "This space only, without its restricted pages. The token ends with the space.",

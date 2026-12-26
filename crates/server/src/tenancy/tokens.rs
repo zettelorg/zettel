@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{ApiToken, ApiTokenId, ApiTokenSecret, CreatedApiToken, NewApiToken, WorkspaceId};
+use zettel_db::Refusal;
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -66,7 +67,7 @@ pub(crate) async fn create_api_token(
 ) -> Result<(StatusCode, Json<CreatedApiToken>), AppError> {
     if !new.reach.fits(new.scope) {
         return Err(AppError::BadRequest {
-            message: "this scope does not go with this reach".to_owned(),
+            message: Refusal::WRONG_REACH.message.to_owned(),
             field: Some("reach".to_owned()),
         });
     }

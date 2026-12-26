@@ -55,8 +55,11 @@ impl TokenLifetime {
 /// A program that reads everything and writes somewhere can carry a private page to where other
 /// people read it. One for a single space cannot: whoever reads what it writes can also read
 /// everything it reads.
+///
+/// A field that does not belong to the kind is refused: whoever names a space next to `workspace`
+/// must not get a token for everything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TokenReach {
     /// This space only, without its restricted pages. The token ends with the space.
     Space { space_id: SpaceId },
@@ -173,6 +176,9 @@ mod tests {
             serde_json::json!(null),
             serde_json::json!({ "kind": "workspace" }),
             serde_json::json!({ "kind": "space" }),
+            // Somebody who names a space means that space, whatever else they say.
+            serde_json::json!({ "kind": "workspace", "mcp": "allowed", "space_id": SpaceId::generate() }),
+            serde_json::json!({ "kind": "space", "space_id": SpaceId::generate(), "mcp": "allowed" }),
         ] {
             assert!(new(unclear.clone()).is_err(), "{unclear}");
         }

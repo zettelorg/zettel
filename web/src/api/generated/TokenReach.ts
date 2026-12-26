@@ -8,5 +8,8 @@ import type { SpaceId } from "./SpaceId";
  * A program that reads everything and writes somewhere can carry a private page to where other
  * people read it. One for a single space cannot: whoever reads what it writes can also read
  * everything it reads.
+ *
+ * A field that does not belong to the kind is refused: whoever names a space next to `workspace`
+ * must not get a token for everything.
  */
 export type TokenReach = { "kind": "space", space_id: SpaceId, } | { "kind": "workspace", mcp: McpWrites, };

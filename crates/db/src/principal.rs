@@ -5,7 +5,8 @@ use std::net::IpAddr;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    ApiTokenId, ApiTokenSecret, InstanceRole, SessionId, SpaceId, TokenScope, UserId, WorkspaceId,
+    ApiTokenId, ApiTokenSecret, InstanceRole, McpWrites, SessionId, SpaceId, TokenReach,
+    TokenScope, UserId, WorkspaceId,
 };
 
 use crate::codec::decode;
@@ -248,6 +249,18 @@ impl TryFrom<SessionRow> for SessionPrincipal {
     }
 }
 
+/// What a token's owner agreed to, from the columns `space_id` and `mcp_writes_everywhere`.
+pub(crate) fn stored_reach(space_id: Option<Uuid>, mcp_writes_everywhere: bool) -> TokenReach {
+    let mcp = if mcp_writes_everywhere {
+        McpWrites::Allowed
+    } else {
+        McpWrites::Refused
+    };
+    space_id.map_or(TokenReach::Workspace { mcp }, |space| TokenReach::Space {
+        space_id: SpaceId(space),
+    })
+}
+
 impl TokenRow {
     /// Whoever sent a request with this token by `channel`.
     ///
@@ -255,13 +268,20 @@ impl TokenRow {
     /// workspace only reads there, unless whoever made it agreed otherwise. This is the one place that
     /// says so: everything further down goes by the scope it finds.
     fn on(self, channel: Channel) -> Result<Principal, DbError> {
-        let reach = self
-            .space_id
-            .map_or(Reach::Workspace, |space| Reach::Space(SpaceId(space)));
-        let scope = match (channel, reach) {
-            (Channel::Mcp, Reach::Workspace) if !self.mcp_writes_everywhere => TokenScope::Read,
-            (Channel::Rest | Channel::Mcp, Reach::Workspace | Reach::Space(_)) => {
-                decode(self.scope.as_str())?
+        let agreed = stored_reach(self.space_id, self.mcp_writes_everywhere);
+        let own_scope = decode(self.scope.as_str())?;
+        let (reach, scope) = match (agreed, channel) {
+            (TokenReach::Space { space_id }, Channel::Rest | Channel::Mcp) => {
+                (Reach::Space(space_id), own_scope)
+            }
+            (
+                TokenReach::Workspace {
+                    mcp: McpWrites::Refused,
+                },
+                Channel::Mcp,
+            ) => (Reach::Workspace, TokenScope::Read),
+            (TokenReach::Workspace { .. }, Channel::Rest | Channel::Mcp) => {
+                (Reach::Workspace, own_scope)
             }
         };
         Ok(Principal {
