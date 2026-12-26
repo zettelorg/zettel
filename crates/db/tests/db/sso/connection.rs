@@ -1,6 +1,7 @@
 //! The ways into one's own account, and taking one away.
 
 use anyhow::{Context as _, Result};
+use tokio::task::JoinSet;
 use zettel_api::{
     ApiErrorCode, Disconnect, InstanceRole, LinkState, PasswordSignIn, PasswordState, SsoFailure,
 };
@@ -9,7 +10,8 @@ use zettel_db::{AccountSignal, Committed};
 use zettel_test_support::fixtures::{Actor, ISSUER};
 
 use super::support::{Claims, GROUP, Server, why};
-use crate::support::{refused_as, run, session};
+use crate::identity::still_waits;
+use crate::support::{refused_as, run, session, session_hash};
 
 const EVERYONE: PasswordSignIn = PasswordSignIn::Everyone;
 
@@ -157,6 +159,11 @@ async fn a_provider_with_a_new_address_keeps_its_people() -> Result<()> {
     server.root.connect(pool, ISSUER, None).await?;
     let clash = db.move_issuer(ISSUER, NEW).await;
     assert_eq!(refused_as(clash), Some(ApiErrorCode::Conflict));
+    // The same account with another person counts as well: it would have two connections.
+    let other = "UPDATE identities SET subject = 'somebody else' WHERE issuer = $1";
+    server.test.run(other, &[ISSUER]).await?;
+    let clash = db.move_issuer(ISSUER, NEW).await;
+    assert_eq!(refused_as(clash), Some(ApiErrorCode::Conflict));
     let left = "SELECT subject FROM identities WHERE issuer = 'https://new.example.org/'";
     assert_eq!(server.count(left).await?, 2);
     server.test.close().await
@@ -180,5 +187,32 @@ async fn an_admin_sees_who_is_not_connected() -> Result<()> {
     let unlinked = server.db.unlinked_accounts(&root, ISSUER).await?;
     let names: Vec<&str> = unlinked.iter().map(|it| it.display_name.as_str()).collect();
     assert_eq!(names, ["Ana"]);
+    server.test.close().await
+}
+
+/// Signing out waits for a change that this session is in the middle of, and does not end it halfway.
+#[tokio::test]
+async fn a_session_does_not_end_while_it_changes_the_account() -> Result<()> {
+    let server = Server::new().await?;
+    let pool = server.test.pool();
+    server.ana.connect(pool, ISSUER, None).await?;
+    let ana = server.principal(&server.ana).await?;
+    let mut stop = pool.begin().await?;
+    sqlx::query("LOCK TABLE identities IN SHARE MODE")
+        .execute(&mut *stop)
+        .await?;
+    let mut tasks = JoinSet::new();
+    let db = server.db.clone();
+    tasks.spawn(async move { db.disconnect_identity(&ana, ISSUER, EVERYONE).await });
+    still_waits(&server.test, &mut tasks, 1).await?;
+    let (db, secret) = (server.db.clone(), session_hash(&server.ana)?);
+    tasks.spawn(async move { db.end_session(&secret).await });
+    still_waits(&server.test, &mut tasks, 2).await?;
+    stop.rollback().await?;
+    while let Some(done) = tasks.join_next().await {
+        done??;
+    }
+    assert_eq!(server.log().await?, ["sso_disconnected Ana"]);
+    assert!(session(&server.db, &server.ana).await?.is_none());
     server.test.close().await
 }

@@ -1,7 +1,7 @@
 //! Where a browser goes after the provider.
 
 use axum::response::{IntoResponse as _, Redirect, Response};
-use zettel_api::{ReturnPath, SsoFailure};
+use zettel_api::SsoFailure;
 
 use crate::AppState;
 use crate::auth::{HostCookie, SetCookie};
@@ -13,8 +13,8 @@ pub(super) struct Landing {
 }
 
 impl Landing {
-    /// Signed in.
-    pub(super) fn at(path: ReturnPath, session: SetCookie) -> Self {
+    /// Signed in. `path` is one of this app.
+    pub(super) fn at(path: impl Into<String>, session: SetCookie) -> Self {
         Self {
             path: path.into(),
             cookie: Some(session),

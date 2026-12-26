@@ -46,7 +46,8 @@ pub(crate) async fn groups(
 
 /// Creates an empty group.
 ///
-/// `conflict`: a group with this name exists, whatever its case.
+/// `conflict`: a group with this name exists, whatever its case (`field` is
+/// `name`), or the workspace has 200 groups, which is the most.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/groups",

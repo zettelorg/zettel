@@ -1,0 +1,158 @@
+//! The tree, single pages and the trash.
+
+use axum::http::StatusCode;
+use serde_json::json;
+
+use super::world::Caller;
+use super::{Area, Case, in_workspace, no_body, no_query};
+
+/// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
+/// get shorter.
+const NOT_BUILT: &[&str] = &[
+    "GET /api/workspaces/{workspace_id}/tree",
+    "GET /api/workspaces/{workspace_id}/pages",
+    "POST /api/workspaces/{workspace_id}/pages",
+    "GET /api/workspaces/{workspace_id}/pages/{page_id}",
+    "PATCH /api/workspaces/{workspace_id}/pages/{page_id}",
+    "POST /api/workspaces/{workspace_id}/pages/{page_id}/move",
+    "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate",
+    "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash",
+    "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore",
+    "DELETE /api/workspaces/{workspace_id}/pages/{page_id}",
+    "GET /api/workspaces/{workspace_id}/trash",
+];
+
+pub(super) fn area() -> Area {
+    Area {
+        cases: cases(),
+        not_built: NOT_BUILT,
+    }
+}
+
+fn cases() -> Vec<Case> {
+    vec![
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/tree",
+            path: in_workspace,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Guest,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/pages",
+            path: in_workspace,
+            query: |w| format!("?ids={}", w.pages.extended.0),
+            body: no_body,
+            caller: Caller::Guest,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages",
+            path: in_workspace,
+            query: no_query,
+            body: |w| json!({ "parent": { "in": "page", "page_id": w.pages.root }, "order": { "to": "last" }, "title": "New", "icon": null }),
+            caller: Caller::Member,
+            success: StatusCode::CREATED,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/pages/{page_id}",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.extended.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: no_body,
+            caller: Caller::Guest,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "PATCH /api/workspaces/{workspace_id}/pages/{page_id}",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.child.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |_| json!({ "edit": "set_title", "title": "Money" }),
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/move",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.child.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.team.id }, "order": { "to": "first" }, "access_change": "ask" }),
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.child.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |_| json!({ "subpages": "all" }),
+            caller: Caller::Member,
+            success: StatusCode::CREATED,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.child.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.trashed.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |_| json!({ "to": "original" }),
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "DELETE /api/workspaces/{workspace_id}/pages/{page_id}",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.trashed.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: no_body,
+            caller: Caller::Owner,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/trash",
+            path: in_workspace,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Guest,
+            success: StatusCode::OK,
+        },
+    ]
+}

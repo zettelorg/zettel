@@ -28,6 +28,7 @@ uuid = { workspace = true }
 zettel-api = { workspace = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 # `io-util`, `net`: a proxy that goes silent. `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
 # Postgres for the query tests; see crates/test-support and .config/nextest.toml.

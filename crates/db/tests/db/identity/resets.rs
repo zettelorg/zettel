@@ -1,13 +1,12 @@
 //! Choosing a new password with a link.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, ApiTokenId, NewPassword, PasswordInput, ResetToken, TokenScope};
 use zettel_db::{AccountSignal, Committed, PasswordHash, SecretHash};
 use zettel_test_support::fixtures::ISSUER;
 
+use super::still_waits;
 use crate::support::{refused_as, run, session, world};
 
 const NEW: &str = "battery staple";
@@ -107,8 +106,7 @@ async fn a_token_made_during_a_reset_does_not_survive_it() -> Result<()> {
         let (db, link, new) = (db.clone(), link(&world.reset_token)?, new_hash()?);
         async move { db.reset_password(&link, &new).await }
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(resetting.try_join_next().is_none(), "it did not wait");
+    still_waits(&test_db, &mut resetting, 1).await?;
     sqlx::query(
         "INSERT INTO api_tokens
             (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at)

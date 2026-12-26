@@ -148,20 +148,33 @@ async fn people_stay_connected_when_the_provider_gets_a_new_address() -> Result<
     let test_db = TestDb::new().await?;
     let ana = Actor::create(test_db.pool(), "Ana", InstanceRole::User).await?;
     ana.connect(test_db.pool(), ISSUER, None).await?;
-    let new = "https://new.example.org/";
+    let (_, new) = PROVIDER[0];
     let bind = "127.0.0.1:0";
+    let connected = async || test_db.texts("SELECT issuer FROM identities", &[]).await;
+
+    // To an address that the next start would take for another provider.
+    let strange = ["sso-move-issuer", ISSUER, new.trim_end_matches('/')];
+    let nowhere = ["sso-move-issuer", ISSUER, new];
+    for (arguments, settings) in [(strange, &PROVIDER[..]), (nowhere, &[])] {
+        let mut command = command(&test_db, bind);
+        let refused = finish(command.args(arguments).envs(settings.iter().copied())).await?;
+        assert_eq!(refused.status.code(), Some(1), "{arguments:?}");
+        let said = String::from_utf8(refused.stderr)?;
+        assert!(said.contains("is not ZETTEL_OIDC_ISSUER"), "{said}");
+        assert_eq!(connected().await?, [Some(ISSUER.to_owned())]);
+    }
+
     let without_slash = ["sso-move-issuer", ISSUER.trim_end_matches('/'), new];
-    let wrong = zettel(&test_db, bind, &without_slash).await?;
+    let wrong = finish(command(&test_db, bind).args(without_slash).envs(PROVIDER)).await?;
     assert_eq!(wrong.status.code(), Some(1));
     assert!(String::from_utf8(wrong.stderr)?.contains("nobody is connected"));
 
-    let moved = zettel(&test_db, bind, &["sso-move-issuer", ISSUER, new]).await?;
+    let right = ["sso-move-issuer", ISSUER, new];
+    let moved = finish(command(&test_db, bind).args(right).envs(PROVIDER)).await?;
     assert!(moved.status.success(), "{moved:?}");
     let said = String::from_utf8(moved.stdout)?;
-    assert_eq!(said, "Accounts moved to https://new.example.org/: 1\n");
-    let issuer = "SELECT issuer FROM identities";
-    let issuer = test_db.texts(issuer, &[]).await?;
-    assert_eq!(issuer, [Some(new.to_owned())]);
+    assert_eq!(said, format!("Accounts moved to {new}: 1\n"));
+    assert_eq!(connected().await?, [Some(new.to_owned())]);
     test_db.close().await
 }
 

@@ -1,0 +1,153 @@
+//! Making, changing, moving and copying pages.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use zettel_api::{
+    DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit, PageId, WorkspaceId,
+};
+
+use crate::app_error::AppError;
+use crate::auth::{AnyMember, Scoped};
+use crate::error::Refusals;
+use crate::http::{Body, PathParams};
+use crate::pages::PagePath;
+use crate::stub::not_built;
+use crate::{ApiError, AppState};
+
+/// Makes a page in a space or below another page.
+///
+/// It takes `edit` on the page or the space it goes in. `page_trashed`: the parent is in the
+/// trash. `bad_request`: `before` or `after` names no page in that place that the caller can see.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("add")),
+        ("x-level" = json!("edit")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+    ),
+    request_body = NewPage,
+    responses(
+        (status = 201, description = "The new page", body = Page),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn create_page(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMember>,
+    Body(_body): Body<NewPage>,
+) -> Result<(StatusCode, Json<Page>), AppError> {
+    Err(not_built())
+}
+
+/// Changes the title or the icon of a page.
+///
+/// `page_trashed`: the page is in the trash.
+#[utoipa::path(
+    patch,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    request_body = PageEdit,
+    responses(
+        (status = 200, description = "The changed page", body = Page),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn change_page(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    Body(_body): Body<PageEdit>,
+) -> Result<Json<Page>, AppError> {
+    Err(not_built())
+}
+
+/// Moves a page, and everything below it, to another place.
+///
+/// It takes `edit` on the page and on where it goes. A move that changes who can see the page
+/// takes `full` on it as well, and consent: with `ask` it answers `access_would_change` and moves
+/// nothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new
+/// parent is in the trash.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/move",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    request_body = MovePage,
+    responses(
+        (status = 200, description = "The page in its new place", body = Page),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn move_page(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    Body(_body): Body<MovePage>,
+) -> Result<Json<Page>, AppError> {
+    Err(not_built())
+}
+
+/// Copies a page next to the original, with or without the pages below it.
+///
+/// It takes `edit` on the page or the space the original is in. Nobody's access is copied: the
+/// copy inherits from its parent, and the copy of a restricted page belongs to the caller alone.
+/// `forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.
+/// `page_trashed`: the page is in the trash.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("add")),
+        ("x-level" = json!("view")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    request_body = DuplicatePage,
+    responses(
+        (status = 201, description = "The copy", body = DuplicatedPage),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn duplicate_page(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    Body(_body): Body<DuplicatePage>,
+) -> Result<(StatusCode, Json<DuplicatedPage>), AppError> {
+    Err(not_built())
+}

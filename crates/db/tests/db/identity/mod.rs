@@ -33,7 +33,11 @@ async fn own_reset(db: &TestDb, actor: &Actor) -> Result<Transaction<'static, Po
 
 /// Returns once `count` statements wait for a lock, as Postgres says, and makes sure that none of the
 /// tasks has got past it.
-async fn still_waits<T: 'static>(db: &TestDb, tasks: &mut JoinSet<T>, count: usize) -> Result<()> {
+pub(crate) async fn still_waits<T: 'static>(
+    db: &TestDb,
+    tasks: &mut JoinSet<T>,
+    count: usize,
+) -> Result<()> {
     let waiting = "SELECT pid::text FROM pg_stat_activity
                     WHERE datname = current_database() AND wait_event_type = 'Lock'";
     for _ in 0..600 {

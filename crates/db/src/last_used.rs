@@ -208,12 +208,19 @@ mod tests {
         assert!(db.last_used.notes().waiting.is_empty());
         lock.rollback().await?;
 
-        db.note_use(Used::Session(world.both.session), ClientInfo::default());
-        db.commits.wait().await;
+        // On a busy machine it may take longer than the limit again. Then the next use is noted.
         let fresh = "SELECT user_id::text FROM sessions
                       WHERE last_seen_at > now() - interval '1 minute'";
-        let fresh = test_db.texts(fresh, &[]).await?;
-        assert_eq!(fresh, [Some(world.both.id.0.to_string())]);
+        let mut found = Vec::new();
+        for _ in 0..20 {
+            db.note_use(Used::Session(world.both.session), ClientInfo::default());
+            db.commits.wait().await;
+            found = test_db.texts(fresh, &[]).await?;
+            if !found.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(found, [Some(world.both.id.0.to_string())]);
         test_db.close().await
     }
 }

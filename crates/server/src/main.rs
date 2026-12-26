@@ -107,9 +107,19 @@ async fn print_reset_link(email: &EmailAddress) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Moving nobody is a failure: most likely, a `/` at the end is missing.
+/// Moving nobody is a failure: most likely, a `/` at the end is missing. So is moving anywhere but to the
+/// provider in the settings: the next start would end every session that began there, and nobody could
+/// sign in through it.
 async fn move_issuer(old: &str, new: &str) -> anyhow::Result<()> {
-    let db = connect(&Config::from_env()?).await?;
+    let config = Config::from_env()?;
+    let set = config.sso.as_ref().map(|sso| sso.issuer.as_str());
+    ensure!(
+        set == Some(new),
+        "{new:?} is not ZETTEL_OIDC_ISSUER, which is {}. Set it to the new address first, exactly as \
+         the provider writes it",
+        set.unwrap_or("not set")
+    );
+    let db = connect(&config).await?;
     let moved = db.move_issuer(old, new).await?;
     db.close().await;
     ensure!(moved > 0, "nobody is connected under {old:?}");
