@@ -1,12 +1,13 @@
 //! How words begin.
 //!
 //! In a large workspace ten thousands of words begin with one letter, and everybody who searches types one
-//! first. So an index also has, for each page, how often a word on it begins with some letter or some two.
+//! first. So an index also has, for each page, how often a word on it begins with some one, two or three
+//! letters.
 
 use zettel_text::{is_word_token, part_token};
 
 /// The longest beginning that is stored, in letters. Longer ones have few enough words to read each.
-const LONGEST: usize = 2;
+const LONGEST: usize = 3;
 
 /// Whether the pages with a word that begins with `token` are stored under it.
 pub(crate) fn is_stored(token: &str) -> bool {
@@ -42,10 +43,11 @@ mod tests {
     #[test]
     fn every_stored_beginning_is_one_of_the_word() {
         let of = |token: &str| starts(token).map(str::to_owned).collect::<Vec<_>>();
-        assert_eq!(of("été"), ["é", "ét"]);
+        assert_eq!(of("étés"), ["é", "ét", "été"]);
         assert_eq!(of("東京"), ["東", "東京"]);
         assert_eq!(of("a"), ["a"]);
-        assert_eq!(of(&part_token("name")), [part_token("n"), part_token("na")]);
+        let of_name = ["n", "na", "nam"].map(part_token);
+        assert_eq!(of(&part_token("name")), of_name);
         assert_eq!(of(&stem_token("run")), [""; 0]);
         for token in ["naming", "東京", "a"]
             .map(str::to_owned)
@@ -54,7 +56,7 @@ mod tests {
         {
             assert!(starts(&token).all(is_stored), "{token}");
         }
-        assert!(!is_stored("abc") && !is_stored(&part_token("abc")) && !is_stored(""));
+        assert!(!is_stored("abcd") && !is_stored(&part_token("abcd")) && !is_stored(""));
         assert!(!is_stored(&part_token("")) && !is_stored(&stem_token("a")));
     }
 }

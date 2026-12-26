@@ -237,24 +237,40 @@ impl Segment {
         Ok(())
     }
 
-    /// Adds the first `most` words that begin with `start` and that a readable page has.
+    /// Adds the first `most` words that begin with `start` and that a readable page has. A beginning can have
+    /// ten thousands of words, and no list is read further than that.
     pub(crate) fn beginning_with(
         &self,
         start: &str,
         most: usize,
         found: &mut BTreeSet<String>,
     ) -> tantivy::Result<()> {
-        self.each_word(Look::FromStart, Beginning(start), |word, info, pages| {
-            let is_late = found.last().is_some_and(|last| *word >= **last);
-            let is_readable = self.is_on_any(info, pages, |_| true)?;
-            if is_readable && (found.len() < most || !is_late) {
-                found.insert(word.to_owned());
+        let index = &self.vocabulary.index;
+        let mut pages = PagesWith::new(index);
+        for list in self.lists.iter() {
+            let first = format!("{}{start}", list.as_str());
+            let mut tokens = index.terms().range().ge(&first).into_stream()?;
+            let mut of_list = 0;
+            while of_list < most
+                && let Some((token, info)) = tokens.next()
+                && token.starts_with(first.as_bytes())
+                && let Some((_, word)) = split(token)
+                && (found.len() < most || found.last().is_none_or(|last| word < last.as_str()))
+            {
+                #[cfg(test)]
+                crate::testing::looked_at_a_word();
+                let mut is_readable = false;
+                pages.each(info, |doc, _| is_readable |= self.readable.has(doc))?;
+                if is_readable {
+                    of_list += 1;
+                    found.insert(word.to_owned());
+                }
                 if found.len() > most {
                     found.pop_last();
                 }
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 
     /// Whether a word is on a readable page that is wanted. Those pages are what is counted as work: how many
@@ -291,8 +307,8 @@ impl Segment {
         })
     }
 
-    /// Passes on where each token stands that is `token`, or for [`WordEnd::Open`] begins with it, if one of
-    /// the pages in `docs` has it.
+    /// Passes on where each token stands that is `token`, or for [`WordEnd::Open`] begins with it. Of those in
+    /// texts only the ones that a page in `docs` has, because very many words can begin alike.
     pub(crate) fn each_places<'s>(
         &'s self,
         part: Part,
@@ -320,11 +336,8 @@ impl Segment {
             }
         }
         let words = self.words(part);
-        let mut pages = PagesWith::new(&words.index);
         for token in tokens {
-            if let Some(info) = words.info(&token)?
-                && self.is_on_any(&info, &mut pages, |doc| docs.has(doc))?
-            {
+            if let Some(info) = words.info(&token)? {
                 let option = IndexRecordOption::WithFreqsAndPositions;
                 let postings = words.index.read_postings_from_terminfo(&info, option)?;
                 visit(Places::new(&self.readable, &self.effort, postings))?;

@@ -208,7 +208,10 @@ fn a_word_of_a_removed_title_leaves_no_trace() {
     let mut patched = index(&["Budget 2026", "Marigold budget"]);
     patched.patch([], [1]);
     assert_eq!(patched.count("marigold", WordEnd::Open), 0);
-    assert_eq!(patched.similar("marigodl", Errors::One, WordEnd::Whole), []);
+    assert_eq!(
+        patched.similar("marigodl", Errors::One, WordEnd::Whole, FirstLetter::Any),
+        []
+    );
     assert_eq!(patched.pages(), 1);
     assert_eq!(found(&patched, "marigodl"), NONE);
 }
@@ -219,7 +222,7 @@ fn counts_are_of_pages() {
     assert_eq!(index.count("run", WordEnd::Whole), 1);
     assert_eq!(index.count("wifi", WordEnd::Whole), 1);
     assert_eq!(index.count_forms("run"), 3);
-    let similar = index.similar("runing", Errors::One, WordEnd::Whole);
+    let similar = index.similar("runing", Errors::One, WordEnd::Whole, FirstLetter::Any);
     assert_eq!(similar.len(), 1);
     assert_eq!((similar[0].word.as_str(), similar[0].pages), ("running", 1));
 }

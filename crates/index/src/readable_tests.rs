@@ -261,8 +261,9 @@ fn with_hidden(hidden: usize, limits: Limits) -> Index {
     index
 }
 
-const ASKED: [&str; 9] = [
+const ASKED: [&str; 10] = [
     "mar",
+    "marg",
     "m",
     "marigolt ",
     "margold",
@@ -289,7 +290,8 @@ fn a_search_does_not_look_at_the_words_of_others() {
         };
         let (expected, found) = (ask(&alone), ask(&others));
         assert!(expected == found, "{text}: {} and {}", expected.1, found.1);
-        assert!(expected.1 > 0 || text == "m", "{text}");
+        // So short a beginning is looked up like a word.
+        assert!(expected.1 > 0 || text.len() < 4, "{text}");
     }
 }
 

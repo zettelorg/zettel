@@ -7,10 +7,9 @@
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-/// The most entries and places of one search, all its steps together. On an idle machine that takes about a
-/// second. The heaviest search that was measured, sixteen of the commonest words over 356,000 readable
-/// pages, needs a third of it.
-pub(crate) const MOST: u64 = 200_000_000;
+/// The most entries and places of one search, all its steps together. The heaviest search that was measured,
+/// sixteen of the commonest words over 356,000 readable pages, needs a fifth of it.
+pub(crate) const MOST: u64 = 100_000_000;
 
 #[derive(Debug)]
 pub(crate) struct Effort {

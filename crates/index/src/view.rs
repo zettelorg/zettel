@@ -9,14 +9,14 @@ use tantivy::{DocId, Term};
 use tantivy_fst::Automaton;
 use zettel_find::constants::WORDS_OF_A_BEGINNING;
 use zettel_find::{
-    Errors, Form, Likeness, Pattern, PhraseWord, Similar, Speller, Vocabulary, WordEnd,
+    Errors, FirstLetter, Form, Likeness, Pattern, PhraseWord, Similar, Speller, Vocabulary, WordEnd,
 };
 use zettel_text::is_word_token;
 
 use crate::broken::{Broken, reading};
 use crate::effort::Effort;
 use crate::forms::{Inside, Shares, Stored, Times, both, count, stored};
-use crate::listed::Beginning;
+use crate::listed::{Beginning, BeginningLike};
 use crate::people::People;
 use crate::schema::{Fields, reversed};
 use crate::segment::{Look, Part, Segment};
@@ -44,6 +44,8 @@ struct Memory {
     in_titles: HashMap<Asked, Arc<Shares>>,
     /// The first words with a beginning. A query has few unfinished words, so there is always room.
     beginnings: HashMap<String, Arc<[String]>>,
+    /// The words that are like a typed one: few, and at most two answers for each word of a query.
+    like: HashMap<(String, WordEnd, FirstLetter), Like>,
     /// What had no room. Which segments of an answer have some depends on how the pages are spread over the
     /// files, so reading it again is not counted as work.
     without_room: HashSet<Asked>,
@@ -63,6 +65,9 @@ impl Memory {
         has_room
     }
 }
+
+/// Words that may be misspellings of another within so many errors, each with the number of its pages.
+type Like = (Errors, Arc<BTreeMap<String, u32>>);
 
 /// What a view was asked, and about which segment.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -99,6 +104,7 @@ impl ReadableView {
                 times: HashMap::new(),
                 in_titles: HashMap::new(),
                 beginnings: HashMap::new(),
+                like: HashMap::new(),
                 without_room: HashSet::new(),
                 size: 0,
                 most: most_answers,
@@ -234,6 +240,7 @@ impl ReadableView {
         for segment in &self.segments {
             segment.beginning_with(start, WORDS_OF_A_BEGINNING, &mut words)?;
         }
+        self.effort.spend(words.len())?;
         let words: Arc<[String]> = words.into_iter().collect();
         let mut memory = self.memory();
         memory
@@ -285,15 +292,45 @@ impl ReadableView {
         &self,
         look: Look,
         word: &str,
-        most: Errors,
-        end: WordEnd,
+        (most, end): (Errors, WordEnd),
+        first: FirstLetter,
     ) -> tantivy::Result<BTreeMap<String, u32>> {
         let term = Term::from_field_text(self.fields.text, word);
         let query = match end {
             WordEnd::Whole => FuzzyTermQuery::new(term, most.count(), true),
             WordEnd::Open => FuzzyTermQuery::new_prefix(term, most.count(), true),
         };
-        self.words(look, &query.automaton()?)
+        let like = query.automaton()?;
+        match first {
+            FirstLetter::Any => self.words(look, &like),
+            FirstLetter::Same => {
+                let first = word.chars().next().map_or(0, char::len_utf8);
+                let start = Beginning(word.get(..first).unwrap_or_default());
+                self.words(look, &BeginningLike { start, word: like })
+            }
+        }
+    }
+
+    /// The same from the start of words. What begins like the typed word includes what is like it as a whole.
+    fn like_from_start(
+        &self,
+        word: &str,
+        (most, end): (Errors, WordEnd),
+        first: FirstLetter,
+    ) -> tantivy::Result<Arc<BTreeMap<String, u32>>> {
+        for known in [WordEnd::Open, end] {
+            let asked = (word.to_owned(), known, first);
+            if let Some((errors, like)) = self.memory().like.get(&asked)
+                && *errors >= most
+            {
+                return Ok(Arc::clone(like));
+            }
+        }
+        let like = Arc::new(self.like(Look::FromStart, word, (most, end), first)?);
+        let known = (most, Arc::clone(&like));
+        let mut memory = self.memory();
+        memory.like.insert((word.to_owned(), end, first), known);
+        Ok(like)
     }
 
     /// The words that `automaton` accepts, each with the number of its pages.
@@ -314,8 +351,8 @@ impl ReadableView {
 
     /// Counts the errors in words that are likely to be similar. The automata only find what may be meant. What
     /// an error is, one place decides.
-    fn spelled(mut speller: Speller, like: BTreeMap<String, u32>) -> Vec<Similar> {
-        let similar = like.into_iter().filter_map(|(word, pages)| {
+    fn spelled(mut speller: Speller, like: impl Iterator<Item = (String, u32)>) -> Vec<Similar> {
+        let similar = like.filter_map(|(word, pages)| {
             let errors = speller.errors(&word)?;
             Some(Similar {
                 word,
@@ -343,9 +380,10 @@ impl Vocabulary for ReadableView {
         self.count_all(&Form::Stem(stem.to_owned()))
     }
 
-    fn similar(&self, word: &str, most: Errors, end: WordEnd) -> Vec<Similar> {
-        let like = self.or_trouble(|| self.like(Look::FromStart, word, most, end));
-        Self::spelled(Speller::new(word, most, end), like)
+    fn similar(&self, word: &str, most: Errors, end: WordEnd, first: FirstLetter) -> Vec<Similar> {
+        let like = self.or_trouble(|| self.like_from_start(word, (most, end), first));
+        let like = like.iter().map(|(word, pages)| (word.clone(), *pages));
+        Self::spelled(Speller::new(word, most, end, first), like)
     }
 
     fn ending_with(&self, part: &str) -> Vec<(String, u32)> {
@@ -359,9 +397,11 @@ impl Vocabulary for ReadableView {
 
     fn ending_like(&self, word: &str, most: Errors) -> Vec<Similar> {
         let end = reversed(word);
-        let like = self.or_trouble(|| self.like(Look::FromEnd, &end, most, WordEnd::Open));
-        let like = like.into_iter();
-        let like = like.map(|(word, pages)| (reversed(&word), pages)).collect();
+        let like = self
+            .or_trouble(|| self.like(Look::FromEnd, &end, (most, WordEnd::Open), FirstLetter::Any));
+        let like = like
+            .into_iter()
+            .map(|(word, pages)| (reversed(&word), pages));
         Self::spelled(Speller::of_ends(word, most), like)
     }
 }

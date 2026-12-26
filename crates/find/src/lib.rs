@@ -68,6 +68,6 @@ pub use tally::{Mean, Tally};
 pub use terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
 pub use title::{Title, TitleMatch, has_form, match_title};
 pub use understand::{understand, understand_in_parts};
-pub use vocabulary::{Errors, Similar, Vocabulary};
+pub use vocabulary::{Errors, FirstLetter, Similar, Vocabulary};
 pub use wording::Wording;
 pub use zettel_text::{Need, Pattern, PhraseWord, WordEnd};

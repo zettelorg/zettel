@@ -15,7 +15,7 @@ use crate::found::FoundBy;
 use crate::score::{Days, Visits};
 use crate::spelling::Speller;
 use crate::stage::Certainty;
-use crate::vocabulary::{Errors, Similar, Vocabulary};
+use crate::vocabulary::{Errors, FirstLetter, Similar, Vocabulary};
 
 pub use marks::Mark;
 
@@ -181,8 +181,8 @@ impl Vocabulary for TitleIndex {
         self.lexicon.count_forms(stem).min(self.pages())
     }
 
-    fn similar(&self, word: &str, most: Errors, end: WordEnd) -> Vec<Similar> {
-        self.lexicon.similar(Speller::new(word, most, end))
+    fn similar(&self, word: &str, most: Errors, end: WordEnd, first: FirstLetter) -> Vec<Similar> {
+        self.lexicon.similar(Speller::new(word, most, end, first))
     }
 
     /// None. Each word of a title is compared with what was typed, and all with it inside are found.

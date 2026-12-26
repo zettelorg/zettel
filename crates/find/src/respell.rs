@@ -4,9 +4,8 @@ use zettel_text::{Pattern, WordEnd, stem};
 
 use crate::best::best;
 use crate::constants::{
-    COST_BEGINNING, COST_COMMON, COST_FIRST_LETTER, FORM, LEAST_RARITY, MUCH_COMMONER, ONE_ERROR,
-    ONLY_BEGINNING, OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS, TWO_ERRORS,
-    TWO_ERRORS_IF_NEEDED,
+    COST_BEGINNING, COST_COMMON, FORM, LEAST_RARITY, MUCH_COMMONER, ONE_ERROR, ONLY_BEGINNING,
+    OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS, TWO_ERRORS, TWO_ERRORS_IF_NEEDED,
 };
 use crate::inside;
 use crate::quality::is_long_enough;
@@ -14,7 +13,7 @@ use crate::share::Share;
 use crate::split::split;
 use crate::terms::{Alternative, Form, Term, Terms, is_rare};
 use crate::understand::weigh;
-use crate::vocabulary::{Errors, Similar, Vocabulary};
+use crate::vocabulary::{Errors, FirstLetter, Similar, Vocabulary};
 
 /// What came of looking for other spellings.
 #[derive(Debug, Clone, PartialEq)]
@@ -127,14 +126,33 @@ fn beginning(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Option<(u
 /// The most likely words that `typed` is a misspelling of, the best first.
 fn guesses(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Vec<Guess> {
     let length = typed.text.chars().count();
-    let most = match length {
-        TWO_ERRORS.. => Errors::Two,
-        ONE_ERROR.. => Errors::One,
-        _ => return Vec::new(),
+    let most = match (length, doubt) {
+        (..ONE_ERROR, _) => return Vec::new(),
+        (_, Doubt::Rare(_)) | (..TWO_ERRORS, _) => Errors::One,
+        (_, Doubt::Unknown | Doubt::FormsOnly) => Errors::Two,
     };
-    let mut guesses = guesses_within(most, typed, doubt, words);
-    if guesses.is_empty() && doubt == Doubt::Unknown && length >= TWO_ERRORS_IF_NEEDED {
-        guesses = guesses_within(Errors::Two, typed, doubt, words);
+    let at_worst = if doubt == Doubt::Unknown && length >= TWO_ERRORS_IF_NEEDED {
+        Errors::Two
+    } else {
+        most
+    };
+    let look = |most, end, first| words.similar(&typed.text, most, end, first);
+    // Looking takes long, so it is done once for both numbers of errors. The longer words come first: the
+    // whole ones are among them, and are remembered.
+    let same = FirstLetter::Same;
+    let longer = match (doubt, typed.end) {
+        (Doubt::Rare(_), _) | (_, WordEnd::Whole) => Vec::new(),
+        (Doubt::Unknown | Doubt::FormsOnly, WordEnd::Open) => look(at_worst, WordEnd::Open, same),
+    };
+    let whole = look(at_worst, WordEnd::Whole, same);
+    let within = |most| guesses_within(most, typed, doubt, (&whole, &longer));
+    let mut guesses = within(most);
+    if guesses.is_empty() {
+        guesses = within(at_worst);
+    }
+    if guesses.is_empty() && doubt == Doubt::Unknown {
+        let whole = look(Errors::One, WordEnd::Whole, FirstLetter::Any);
+        guesses = guesses_within(Errors::One, typed, doubt, (&whole, &[]));
     }
     best(guesses, SPELLINGS, |guess| {
         (guess.cost(), guess.found.word.clone())
@@ -142,26 +160,19 @@ fn guesses(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Vec<Guess> 
     .collect()
 }
 
+/// Those with at most so many errors, of the words that are similar as a whole or begin like that.
 fn guesses_within(
     most: Errors,
     typed: &Pattern,
     doubt: Doubt,
-    words: &dyn Vocabulary,
+    (whole, longer): (&[Similar], &[Similar]),
 ) -> Vec<Guess> {
-    let whole = match doubt {
-        Doubt::Unknown | Doubt::FormsOnly => words.similar(&typed.text, most, WordEnd::Whole),
-        Doubt::Rare(_) => words.similar(&typed.text, Errors::One, WordEnd::Whole),
-    };
-    let longer = match (doubt, typed.end) {
-        (Doubt::Rare(_), _) | (_, WordEnd::Whole) => Vec::new(),
-        (Doubt::Unknown | Doubt::FormsOnly, WordEnd::Open) => {
-            let mut longer = words.similar(&typed.text, most, WordEnd::Open);
-            longer.retain(|longer| whole.iter().all(|whole| whole.word != longer.word));
-            longer
-        }
-    };
+    let is_near = |found: &&Similar| found.errors <= most;
+    let whole: Vec<&Similar> = whole.iter().filter(is_near).collect();
+    let is_longer = |longer: &&Similar| whole.iter().all(|whole| whole.word != longer.word);
+    let longer = longer.iter().filter(is_near).filter(is_longer);
     let own_stem = stem(&typed.text);
-    let is_wanted = |found: &Similar| {
+    let is_wanted = |found: &&Similar| {
         let is_form = || own_stem.is_some() && stem(&found.word) == own_stem;
         found.word.chars().all(char::is_alphabetic)
             && match doubt {
@@ -174,31 +185,30 @@ fn guesses_within(
     };
     let first = typed.text.chars().next();
     let guess = |is_beginning| {
-        move |found: Similar| Guess {
+        move |found: &Similar| Guess {
             has_other_first_letter: found.word.chars().next() != first,
-            found,
+            found: found.clone(),
             is_beginning,
         }
     };
-    let whole = whole.into_iter().filter(is_wanted).map(guess(false));
-    whole
-        .chain(longer.into_iter().filter(is_wanted).map(guess(true)))
-        .collect()
+    let longer = longer.filter(is_wanted).map(guess(true));
+    let whole = whole.iter().copied().filter(is_wanted);
+    whole.map(guess(false)).chain(longer).collect()
 }
 
 impl Guess {
     /// The lower, the likelier.
     fn cost(&self) -> f64 {
         let common = f64::from(self.found.pages.max(1)).ln();
-        self.sum([1.0, COST_FIRST_LETTER, COST_BEGINNING]) - COST_COMMON * common
+        self.sum(1.0, 0.0, COST_BEGINNING) - COST_COMMON * common
     }
 
     fn credit(&self) -> Share {
-        Share::new(1.0 - self.sum([PER_ERROR, OTHER_FIRST_LETTER, ONLY_BEGINNING]))
+        Share::new(1.0 - self.sum(PER_ERROR, OTHER_FIRST_LETTER, ONLY_BEGINNING))
     }
 
     /// What is wrong with it, at so much for each error, another first letter, and a missing end.
-    fn sum(&self, [error, first_letter, beginning]: [f64; 3]) -> f64 {
+    fn sum(&self, error: f64, first_letter: f64, beginning: f64) -> f64 {
         let if_so = |is_so, value| if is_so { value } else { 0.0 };
         error * f64::from(self.found.errors.count())
             + if_so(self.has_other_first_letter, first_letter)

@@ -116,6 +116,34 @@ impl<A: Automaton> Automaton for Among<'_, A> {
     }
 }
 
+/// Accepts the words that `word` accepts and that begin with a text.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BeginningLike<'t, A> {
+    pub(crate) start: Beginning<'t>,
+    pub(crate) word: A,
+}
+
+impl<A: Automaton> Automaton for BeginningLike<'_, A> {
+    type State = (Option<usize>, A::State);
+
+    fn start(&self) -> Self::State {
+        (self.start.start(), self.word.start())
+    }
+
+    fn is_match(&self, (start, word): &Self::State) -> bool {
+        self.start.is_match(start) && self.word.is_match(word)
+    }
+
+    fn can_match(&self, (start, word): &Self::State) -> bool {
+        self.start.can_match(start) && self.word.can_match(word)
+    }
+
+    fn accept(&self, (start, word): &Self::State, letter: u8) -> Self::State {
+        let start = self.start.accept(start, letter);
+        (start, self.word.accept(word, letter))
+    }
+}
+
 /// Accepts everything that begins with a text.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Beginning<'t>(pub(crate) &'t str);

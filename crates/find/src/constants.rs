@@ -106,9 +106,7 @@ pub const ONLY_BEGINNING: f64 = 0.1;
 
 // ── Which other spellings are tried first ─────────────────────────────────────────────────────────
 
-/// An error counts 1. This is what another first letter counts.
-pub const COST_FIRST_LETTER: f64 = 0.7;
-/// What it counts if only the beginning of the word was typed.
+/// An error counts 1. This is what it counts if only the beginning of the word was typed.
 pub const COST_BEGINNING: f64 = 0.6;
 /// How much a common word is preferred, times the logarithm of its pages.
 pub const COST_COMMON: f64 = 0.12;
