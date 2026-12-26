@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, bail, ensure};
+use futures_util::future::try_join_all;
 use serde_json::Value;
 use uuid::Uuid;
 use zettel_api::ImportItemFilter;
@@ -213,6 +214,19 @@ impl Reading<'_> {
     }
 }
 
+impl Tally {
+    fn add(&mut self, other: Self) {
+        self.answers += other.answers;
+        self.refusals += other.refusals;
+        for (route, count) in other.shown {
+            *self.shown.entry(route).or_default() += count;
+        }
+    }
+}
+
+/// How many people read at a time: as many as the database of a test has connections.
+const READERS: usize = 4;
+
 /// Reads every route as everybody and fails with everything that is wrong. `workspace` is in every path.
 pub(super) async fn everything(
     stage: &Stage,
@@ -221,27 +235,14 @@ pub(super) async fn everything(
     tally: &mut Tally,
 ) -> Result<()> {
     let mut problems = Vec::new();
-    for caller in &stage.callers {
-        let mut reading = Reading {
-            db: &stage.db,
-            app: App::new(&stage.db),
-            asked: 0,
-            truth,
-            caller,
-            known: truth.known(caller),
-            workspace,
-            tally,
-        };
-        for operation in described::catalog()?.operations() {
-            // A socket has no answer to read here, and what it sends has a test of its own.
-            let is_read = operation.method == Method::Get
-                && !matches!(operation.answer, Documented::Socket | Documented::Redirect);
-            if is_read && let Err(problem) = reading.read(operation).await {
-                problems.push(format!("{}: {problem:#}", operation.path));
-            }
+    for some in stage.callers.chunks(READERS) {
+        let mut readers = Vec::new();
+        for caller in some {
+            readers.push(everything_as(stage, workspace, truth, caller));
         }
-        if let Err(problem) = complete(stage, workspace, truth, caller).await {
-            problems.push(format!("{}: {problem:#}", caller.name));
+        for (read, wrong) in try_join_all(readers).await? {
+            tally.add(read);
+            problems.extend(wrong);
         }
     }
     ensure!(
@@ -251,6 +252,38 @@ pub(super) async fn everything(
         problems.join("\n")
     );
     Ok(())
+}
+
+/// What one of them reads, and what is wrong with it.
+async fn everything_as(
+    stage: &Stage,
+    workspace: Uuid,
+    truth: &Truth,
+    caller: &Caller,
+) -> Result<(Tally, Vec<String>)> {
+    let (mut tally, mut problems) = (Tally::default(), Vec::new());
+    let mut reading = Reading {
+        db: &stage.db,
+        app: App::new(&stage.db),
+        asked: 0,
+        truth,
+        caller,
+        known: truth.known(caller),
+        workspace,
+        tally: &mut tally,
+    };
+    for operation in described::catalog()?.operations() {
+        // A socket has no answer to read here, and what it sends has a test of its own.
+        let is_read = operation.method == Method::Get
+            && !matches!(operation.answer, Documented::Socket | Documented::Redirect);
+        if is_read && let Err(problem) = reading.read(operation).await {
+            problems.push(format!("{}: {problem:#}", operation.path));
+        }
+    }
+    if let Err(problem) = complete(stage, workspace, truth, caller).await {
+        problems.push(format!("{}: {problem:#}", caller.name));
+    }
+    Ok((tally, problems))
 }
 
 /// The id and the level of everything in a list.

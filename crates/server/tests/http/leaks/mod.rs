@@ -13,6 +13,7 @@ mod truth;
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use tokio::task::JoinSet;
 use zettel_api::ApiErrorCode;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld};
@@ -97,19 +98,43 @@ fn setting(name: &str, usual: u64) -> Result<u64> {
 /// How many more worlds there may be, until every kind of change was made.
 const MORE_WORLDS: u64 = 4;
 
+/// How many worlds at a time.
+const AT_ONCE: usize = 4;
+
+/// Goes through these worlds, some at a time: each has a database of its own.
+async fn go_through(mut worlds: impl Iterator<Item = u64>, changes: &mut Changes) -> Result<()> {
+    let mut going = JoinSet::new();
+    loop {
+        while going.len() < AT_ONCE
+            && let Some(seed) = worlds.next()
+        {
+            going.spawn(async move {
+                let mut changes = Changes::new();
+                world(seed, 80, &mut changes).await?;
+                anyhow::Ok(changes)
+            });
+        }
+        let Some(more) = going.join_next().await else {
+            return Ok(());
+        };
+        for (what, (made, refused)) in more?? {
+            let all = changes.entry(what).or_default();
+            *all = (all.0 + made, all.1 + refused);
+        }
+    }
+}
+
 /// `ZETTEL_LEAK_WORLDS=200 mise run test:leaks` goes through more worlds, from `ZETTEL_LEAK_FIRST` on. A world
 /// that failed is made again by its number.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn whatever_happens_nobody_learns_what_they_cannot_open() -> Result<()> {
     let first = setting("ZETTEL_LEAK_FIRST", 1)?;
-    let worlds = setting("ZETTEL_LEAK_WORLDS", 2)?;
+    let last = first + setting("ZETTEL_LEAK_WORLDS", 2)?;
     let mut changes = Changes::new();
-    for seed in first..first + worlds + MORE_WORLDS {
+    go_through(first..last, &mut changes).await?;
+    if stage_is_varied(&changes).is_err() {
         // What is rare may not happen in the first ones, and any change to the fixtures shuffles them.
-        if seed >= first + worlds && stage_is_varied(&changes).is_ok() {
-            break;
-        }
-        world(seed, 80, &mut changes).await?;
+        go_through(last..last + MORE_WORLDS, &mut changes).await?;
     }
     println!("made and refused: {changes:?}");
     let made: u32 = changes.values().map(|(made, _)| made).sum();
