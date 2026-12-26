@@ -5345,6 +5345,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "The API token of this request, with its workspace and whose it is.",
@@ -7499,6 +7502,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "How many people can read a page, and how many of them are guests.",
@@ -8860,6 +8866,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
