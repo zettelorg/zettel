@@ -179,7 +179,7 @@ async fn two_claims_at_once_make_one_admin() -> Result<()> {
         let (db, claim) = (db.clone(), Claim::by(name)?);
         both.spawn(async move { claim.send(&db, &token(1)).await });
     }
-    still_waits(&mut both).await;
+    still_waits(&test_db, &mut both, 2).await?;
     holding.rollback().await?;
 
     let mut refused = Vec::new();

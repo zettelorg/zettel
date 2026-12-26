@@ -116,7 +116,7 @@ async fn a_link_waits_for_an_account_that_is_being_disabled() -> Result<()> {
         let by = ResetIssuer::Admin(&root, user);
         handle.create_reset(by, &token(1)).await
     });
-    still_waits(&mut making).await;
+    still_waits(&test_db, &mut making, 1).await?;
     disabling.commit().await?;
     let refused = making.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
@@ -150,7 +150,7 @@ async fn somebody_who_is_no_admin_any_more_makes_no_link() -> Result<()> {
             let by = ResetIssuer::Admin(&root, user);
             handle.create_reset(by, &token(1)).await
         });
-        still_waits(&mut making).await;
+        still_waits(&test_db, &mut making, 1).await?;
         removing.commit().await?;
         let refused = making.join_next().await.context("no task")??;
         assert_eq!(
@@ -177,7 +177,7 @@ async fn an_admin_whose_own_password_is_being_reset_makes_no_link() -> Result<()
         let by = ResetIssuer::Admin(&intruder, user);
         handle.create_reset(by, &token(1)).await
     });
-    still_waits(&mut making).await;
+    still_waits(&test_db, &mut making, 1).await?;
     resetting.commit().await?;
     let refused = making.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));

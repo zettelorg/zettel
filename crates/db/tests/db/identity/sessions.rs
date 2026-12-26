@@ -117,7 +117,7 @@ async fn a_sign_in_does_not_outlive_a_reset_or_a_disabled_account() -> Result<()
                     .await
             }
         });
-        still_waits(&mut signing_in).await;
+        still_waits(&test_db, &mut signing_in, 1).await?;
         other.commit().await?;
         let refused = signing_in.join_next().await.context("no task")??;
         assert_eq!(
@@ -156,7 +156,7 @@ async fn an_admin_who_loses_the_role_meanwhile_gets_no_session() -> Result<()> {
             db.start_session(user, &password, session, admins).await
         }
     });
-    still_waits(&mut signing_in).await;
+    still_waits(&test_db, &mut signing_in, 1).await?;
     other.commit().await?;
     let refused = signing_in.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::PasswordSignInOff));

@@ -10,7 +10,7 @@ use sqlx::{Postgres, Transaction};
 use tokio::task::JoinSet;
 use zettel_api::{
     ApiErrorCode, ApiTokenSecret, NewApiToken, NewPassword, PasswordSignIn, ResetToken,
-    TokenLifetime, TokenName, TokenScope, UserChange,
+    TokenLifetime, TokenName, TokenScope, UserChange, UserId,
 };
 use zettel_db::{Db, DbError, InstanceAdmin, PasswordHash, ResetIssuer, Scope, SecretHash};
 use zettel_test_support::TestDb;
@@ -30,16 +30,18 @@ enum Ending {
 }
 
 /// The owner's reset link is made already, so only the ending itself is under way.
-async fn end(db: Db, ending: Ending, admin: InstanceAdmin, world: World) -> Result<(), DbError> {
+async fn end(
+    db: Db,
+    ending: Ending,
+    admin: InstanceAdmin,
+    owner: UserId,
+    new: PasswordHash,
+) -> Result<(), DbError> {
     match ending {
-        Ending::Reset => {
-            let new = NewPassword::try_from("battery staple".to_owned());
-            let new = new.map_err(|error| DbError::Internal(error.into()))?;
-            db.reset_password(&link(), &PasswordHash::of(&new)).await
-        }
+        Ending::Reset => db.reset_password(&link(), &new).await,
         Ending::Disable => {
-            let (user, policy) = (world.a.owner.id, PasswordSignIn::Everyone);
-            let done = db.change_user(&admin, user, UserChange::Disable, policy);
+            let policy = PasswordSignIn::Everyone;
+            let done = db.change_user(&admin, owner, UserChange::Disable, policy);
             done.await.map(drop)
         }
     }
@@ -75,6 +77,8 @@ struct Case {
     db: Db,
     admin: InstanceAdmin,
     owner: Scope,
+    /// Made before anything runs: hashing blocks the thread that all of a test runs on.
+    new: PasswordHash,
 }
 
 impl Case {
@@ -92,7 +96,13 @@ impl Case {
             db,
             admin,
             owner,
+            new: PasswordHash::of(&NewPassword::try_from("battery staple".to_owned())?),
         })
+    }
+
+    fn end(&self, ending: Ending) -> impl Future<Output = Result<(), DbError>> + use<> {
+        let (admin, new) = (self.admin.clone(), self.new.clone());
+        end(self.db.clone(), ending, admin, self.world.a.owner.id, new)
     }
 
     async fn tokens(&self) -> Result<i64> {
@@ -112,12 +122,11 @@ async fn a_write_that_waits_for_the_end_of_its_session_is_refused() -> Result<()
         let log = "LOCK TABLE instance_audit_log IN SHARE MODE";
         let log = hold_log(case.test_db.pool(), log).await?;
         let mut ends = JoinSet::new();
-        let (admin, world) = (case.admin.clone(), case.world.clone());
-        ends.spawn(end(case.db.clone(), ending, admin, world));
-        still_waits(&mut ends).await;
+        ends.spawn(case.end(ending));
+        still_waits(&case.test_db, &mut ends, 1).await?;
         let mut writes = JoinSet::new();
         writes.spawn(make_token(case.db.clone(), case.owner.clone()));
-        still_waits(&mut writes).await;
+        still_waits(&case.test_db, &mut writes, 2).await?;
         log.commit().await?;
 
         let both = async {
@@ -145,11 +154,10 @@ async fn the_end_of_a_session_waits_for_its_write_and_sees_what_that_made() -> R
         let log = hold_log(case.test_db.pool(), log).await?;
         let mut writes = JoinSet::new();
         writes.spawn(make_token(case.db.clone(), case.owner.clone()));
-        still_waits(&mut writes).await;
+        still_waits(&case.test_db, &mut writes, 1).await?;
         let mut ends = JoinSet::new();
-        let (admin, world) = (case.admin.clone(), case.world.clone());
-        ends.spawn(end(case.db.clone(), ending, admin, world));
-        still_waits(&mut ends).await;
+        ends.spawn(case.end(ending));
+        still_waits(&case.test_db, &mut ends, 2).await?;
         log.commit().await?;
 
         let both = async {

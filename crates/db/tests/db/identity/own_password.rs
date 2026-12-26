@@ -104,7 +104,7 @@ async fn a_password_is_not_changed_with_what_was_true_before() -> Result<()> {
         let mut changing = JoinSet::new();
         let (handle, new) = (db.clone(), new.clone());
         changing.spawn(async move { handle.change_password(&this, &old, &new).await });
-        still_waits(&mut changing).await;
+        still_waits(&test_db, &mut changing, 1).await?;
         other.commit().await?;
         let refused = changing.join_next().await.context("no task")??;
         assert_eq!(refused_as(refused), Some(code), "{sql}");

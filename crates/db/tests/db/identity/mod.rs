@@ -29,8 +29,17 @@ async fn own_reset(db: &TestDb, actor: &Actor) -> Result<Transaction<'static, Po
     Ok(tx)
 }
 
-/// Gives the tasks time to run into a lock, and makes sure that none of them gets past it.
-async fn still_waits<T: 'static>(tasks: &mut JoinSet<T>) {
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(tasks.try_join_next().is_none(), "it did not wait");
+/// Returns once `count` statements wait for a lock, as Postgres says, and makes sure that none of the
+/// tasks has got past it.
+async fn still_waits<T: 'static>(db: &TestDb, tasks: &mut JoinSet<T>, count: usize) -> Result<()> {
+    let waiting = "SELECT pid::text FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    for _ in 0..600 {
+        assert!(tasks.try_join_next().is_none(), "it did not wait");
+        if db.texts(waiting, &[]).await?.len() >= count {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    anyhow::bail!("{count} statements should wait for a lock")
 }

@@ -348,7 +348,7 @@ async fn somebody_who_stopped_being_an_admin_changes_nothing_more() -> Result<()
                     .await
             }
         });
-        still_waits(&mut changing).await;
+        still_waits(&people.db, &mut changing, 1).await?;
         other.commit().await?;
         let refused = changing.join_next().await.context("no task")??;
         assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden), "{end}");
@@ -410,7 +410,7 @@ async fn an_admin_whose_own_password_is_being_reset_changes_nothing() -> Result<
         let done = other.change_user(&intruder, user, what, PasswordSignIn::Everyone);
         done.await.map(drop)
     });
-    still_waits(&mut changing).await;
+    still_waits(&people.db, &mut changing, 1).await?;
     resetting.commit().await?;
     let refused = changing.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
