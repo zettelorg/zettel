@@ -133,7 +133,7 @@ async fn compare(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
         .filter(|page| page.is_listed())
         .map(|page| (PageId(page.id), page.level(), page.restore()))
         .collect();
-    let listed = db.trash(scope).await?;
+    let listed = db.trash(scope, None).await?.pages;
     assert!(listed.is_sorted_by_key(|page| std::cmp::Reverse(page.at)));
     let mut listed: Vec<_> = listed
         .iter()

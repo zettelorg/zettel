@@ -9,7 +9,6 @@ import { testId } from "@/test/ids";
 import { ShareButton } from "./ShareButton";
 import {
   anEntry,
-  aPage,
   ben,
   design,
   general,
@@ -151,7 +150,9 @@ describe("who can open a page", () => {
 });
 
 describe("without full access", () => {
-  const readOnly = () => serveSharing(restricted, {}, aPage({ level: "edit" }));
+  // What the reader can do is said with the list.
+  const readOnly = () =>
+    serveSharing({ ...restricted, mine: { level: "edit", source: { from: "everyone" } } });
 
   it("shows the list and offers no change", async () => {
     readOnly();

@@ -969,12 +969,18 @@ Lists the spaces the caller can open, team spaces first, in their order.
 }
 
 === list_trashed_pages
-Lists what the caller can see of the trash, newest first, at most 500 pages.
+Lists what the caller can see of the trash, newest first and 500 pages at a time.
 
 {"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
-  "properties": {},
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "trash-cursor",
+      "type": "string"
+    }
+  },
   "required": [],
   "type": "object"
 }

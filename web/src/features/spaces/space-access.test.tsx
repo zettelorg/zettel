@@ -27,8 +27,9 @@ const entries: AccessEntry[] = [
 function serve(more: MockHandlers = {}) {
   let now = entries;
   const served = serveSpaces("owner", [general, ops], {
-    [`GET ${S}/access`]: () => ({
-      mine: { level: "full", source: { from: "here" } },
+    // Ops is the space where Ana can only look.
+    [`GET ${S}/access`]: ({ path: { space_id } }) => ({
+      mine: { level: space_id === ops.id ? "view" : "full", source: { from: "everyone" } },
       entries: now,
     }),
     ...more,
@@ -101,7 +102,7 @@ describe("who can open a space", () => {
     // Everybody at once is asked about first.
     expect(api.calls(`PUT ${S}/access`)).toHaveLength(0);
     const confirm = await screen.findByRole("alertdialog", {
-      name: "Remove Everyone in Family from this space?",
+      name: "Remove everyone in Family from this space?",
     });
     expect(confirm).toHaveTextContent(
       "Members can then open this space only if they are on the list by name or through a group.",

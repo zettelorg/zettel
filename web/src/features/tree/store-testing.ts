@@ -9,7 +9,7 @@ import { aPart, aSpace, inPage, inSpace, manualSource, type aNode } from "./test
  */
 export function aStore(holdSpaces = false) {
   const server = manualSource([aSpace(1)], holdSpaces);
-  const hooks = { gone: vi.fn(), saved: vi.fn(), spaces: vi.fn() };
+  const hooks = { gone: vi.fn(), saved: vi.fn(), spaces: vi.fn(), appeared: vi.fn() };
   const retry = vi.fn();
   const store = new TreeStore(server.source, hooks, retry);
   const views: TreeView[] = [];

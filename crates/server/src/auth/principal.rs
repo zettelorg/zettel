@@ -18,10 +18,23 @@ use crate::http::client_info;
 
 /// What a request shows to prove who sent it.
 #[derive(Debug)]
-enum Presented {
+pub(crate) enum Presented {
     Nothing,
     Session(SecretHash<SessionSecret>),
     Token(SecretHash<ApiTokenSecret>),
+}
+
+impl Presented {
+    /// The SHA-256 of the secret, if there is one.
+    pub(crate) fn hash(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Nothing => None,
+            Self::Session(secret) => Some(secret.as_bytes()),
+            Self::Token(secret) => Some(secret.as_bytes()),
+        }?
+        .try_into()
+        .ok()
+    }
 }
 
 /// Reads the credentials without asking the database.
@@ -29,7 +42,7 @@ enum Presented {
 /// The cookie counts only without an `Authorization` header, even a useless one. The cross-site
 /// rule lets a request with that header pass, so if its cookie counted too, any junk in the header
 /// would switch that rule off.
-fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
+pub(crate) fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
     let mut authorization = headers.get_all(header::AUTHORIZATION).iter();
     match (authorization.next(), authorization.next()) {
         (None, _) => cookie.read(headers).map_or(Presented::Nothing, |secret| {
@@ -68,29 +81,6 @@ fn channel(parts: &Parts) -> Channel {
     channel.unwrap_or(Channel::Rest)
 }
 
-/// The program with this API token. Every request that gets this far counts for the token's limit, but for
-/// one that a tool makes: the request that called the tool has been counted by [`ai_client`].
-async fn program(
-    secret: &SecretHash<ApiTokenSecret>,
-    parts: &Parts,
-    state: &AppState,
-) -> Result<Option<Principal>, AppError> {
-    let channel = channel(parts);
-    let program = state.db().principal_by_token(secret, channel).await?;
-    match channel {
-        Channel::Rest => count(program.as_ref(), state)?,
-        Channel::Mcp => {}
-    }
-    Ok(program)
-}
-
-fn count(program: Option<&Principal>, state: &AppState) -> Result<(), AppError> {
-    match program.map(Principal::credential) {
-        Some(Credential::Token { id, .. }) => state.limits().token(*id),
-        Some(Credential::Session { .. }) | None => Ok(()),
-    }
-}
-
 /// Whoever sent the request, a person or a program.
 pub(super) async fn principal(
     parts: &Parts,
@@ -101,12 +91,14 @@ pub(super) async fn principal(
         Presented::Session(secret) => {
             Ok(session(&secret, parts, state).await?.map(Principal::from))
         }
-        Presented::Token(secret) => program(&secret, parts, state).await,
+        Presented::Token(secret) => Ok(state
+            .db()
+            .principal_by_token(&secret, channel(parts))
+            .await?),
     }
 }
 
-/// The AI client that sent the request to `/api/mcp`. A session cookie does not count there. The request
-/// counts for the token's limit, and stands for all that its tools ask for.
+/// The AI client that sent the request to `/api/mcp`. A session cookie does not count there.
 pub(crate) async fn ai_client(
     parts: &Parts,
     state: &AppState,
@@ -114,9 +106,7 @@ pub(crate) async fn ai_client(
     let Presented::Token(secret) = presented(&parts.headers, state.session_cookie()) else {
         return Ok(None);
     };
-    let program = state.db().principal_by_token(&secret, Channel::Mcp).await?;
-    count(program.as_ref(), state)?;
-    Ok(program)
+    Ok(state.db().principal_by_token(&secret, Channel::Mcp).await?)
 }
 
 /// Whoever sent the request, for a connection that outlives it and has to look them up again. List it
@@ -180,7 +170,11 @@ impl FromRequestParts<AppState> for CurrentSession {
         let person = match presented(&parts.headers, state.session_cookie()) {
             Presented::Nothing => None,
             Presented::Session(secret) => session(&secret, parts, state).await?,
-            Presented::Token(secret) => match program(&secret, parts, state).await? {
+            Presented::Token(secret) => match state
+                .db()
+                .principal_by_token(&secret, channel(parts))
+                .await?
+            {
                 None => None,
                 Some(_program) => {
                     return Err(AppError::refused(

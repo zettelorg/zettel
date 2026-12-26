@@ -1,8 +1,5 @@
 //! Whoever sent a request, as far as this crate has to know.
 
-use std::fmt;
-use std::sync::Arc;
-
 use axum::http::HeaderValue;
 use zettel_api::{SpaceId, TokenScope, WorkspaceId};
 
@@ -19,15 +16,4 @@ pub struct Caller {
     pub reach: Option<SpaceId>,
     /// The header as it was sent.
     pub authorization: HeaderValue,
-    /// For the calls that this token may have at the same time.
-    pub places: Arc<dyn Places>,
-}
-
-/// Holds a place until it is dropped.
-pub type Place = Box<dyn Send>;
-
-/// Counts what runs at the same time.
-pub trait Places: Send + Sync + fmt::Debug {
-    /// A place for one more call, if there is one.
-    fn take(&self) -> Option<Place>;
 }

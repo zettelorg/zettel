@@ -195,12 +195,7 @@ impl ServerHandler for Zettel {
             let message = format!("there is no tool {:?}", request.name);
             return Err(ErrorData::invalid_params(message, None));
         };
-        let Some(place) = caller.places.take() else {
-            return Ok(answered(Err(Failure::too_many_calls())));
-        };
         let work = async {
-            // It is given back when the work is done or given up, whatever becomes of the client.
-            let _place = place;
             let api = Api {
                 router: &self.api,
                 caller,

@@ -49,7 +49,12 @@ beforeEach(async () => {
   const server = manualSource();
   store = new TreeStore(
     server.source,
-    { gone: () => undefined, saved: () => undefined, spaces: () => undefined },
+    {
+      gone: () => undefined,
+      saved: () => undefined,
+      spaces: () => undefined,
+      appeared: () => undefined,
+    },
     () => undefined,
   );
   store.reload();

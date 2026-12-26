@@ -33,7 +33,11 @@ pub(crate) fn around(app: Router, state: &AppState) -> Router {
     // This is the only place that says so, and nothing in a request can.
     let for_ai_clients = app.clone().layer(Extension(Channel::Mcp));
     let endpoint = match tools(for_ai_clients) {
-        Ok(endpoint) => endpoint.route_layer(from_fn_with_state(state.clone(), admit)),
+        // The last one is the first that a request meets. It holds a turn of the account until the answer is
+        // there, also for whatever its tools ask for inside.
+        Ok(endpoint) => endpoint
+            .route_layer(from_fn_with_state(state.clone(), let_in))
+            .route_layer(from_fn_with_state(state.clone(), http::admit)),
         Err(problem) => {
             // The tests do not let this pass. If it happens all the same, the rest still works.
             tracing::error!(error = ?problem, "AI clients cannot connect");
@@ -53,7 +57,7 @@ fn framed(endpoint: MethodRouter) -> Router {
 }
 
 /// Lets a request in that comes with a valid token, and with options that exist.
-async fn admit(State(state): State<AppState>, request: Request, next: Next) -> Response {
+async fn let_in(State(state): State<AppState>, request: Request, next: Next) -> Response {
     match admitted(&state, request).await {
         Ok(request) => next.run(request).await,
         Err(refusal) => refused(refusal),
@@ -87,15 +91,13 @@ fn refused(refusal: ApiError) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use axum::body::{Body, to_bytes};
     use axum::http::StatusCode;
     use axum::routing::get;
     use serde_json::{Value, json};
     use tokio::time::Instant;
     use tower::ServiceExt as _;
-    use zettel_api::{ApiTokenId, TokenScope, WorkspaceId};
+    use zettel_api::{TokenScope, WorkspaceId};
     use zettel_db::Db;
     use zettel_mcp::Caller;
     use zettel_test_support::unreachable_pool;
@@ -110,7 +112,6 @@ mod tests {
             scope: TokenScope::Read,
             reach: None,
             authorization: HeaderValue::from_static("Bearer x"),
-            places: Arc::new(http::Limits::default().calls_by_ai(ApiTokenId::generate())),
         };
         framed(tools(app).unwrap())
             .layer(Extension(caller))

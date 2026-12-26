@@ -15,8 +15,8 @@ use axum::response::Response;
 use zettel_api::{ApiTokenId, EmailAddress, UserId};
 
 use super::Client;
+use super::callers::Callers;
 use super::connections::Connections;
-use super::shares::{Share, Shares};
 use crate::AppState;
 use crate::app_error::AppError;
 
@@ -55,9 +55,6 @@ const PER_TOKEN_CHANGES: Rate = Rate {
     size: 60,
     refill: Duration::from_secs(10),
 };
-
-/// How many tools an AI client runs at the same time with one API token.
-const CALLS_AT_ONCE: usize = 8;
 
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
 /// at a provider. They share one limit per address. A provider's own calls are not among them: one
@@ -123,7 +120,7 @@ pub struct Limits {
     own_passwords: Buckets<UserId>,
     tokens: Buckets<ApiTokenId>,
     changes_by_ai: Buckets<ApiTokenId>,
-    calls_by_ai: Shares<ApiTokenId>,
+    pub(super) callers: Callers,
     connections: Connections,
 }
 
@@ -136,7 +133,7 @@ impl Default for Limits {
             own_passwords: Buckets::new(PER_PASSWORD),
             tokens: Buckets::new(PER_TOKEN),
             changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
-            calls_by_ai: Shares::default(),
+            callers: Callers::default(),
             connections: Connections::default(),
         }
     }
@@ -169,18 +166,24 @@ impl Limits {
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 
+    /// Leaves this token without a request for a minute, however slow a test is.
+    #[cfg(test)]
+    pub(super) fn exhaust(&self, token: ApiTokenId) {
+        let in_a_minute = Instant::now() + Duration::from_secs(60);
+        let full_at = in_a_minute + PER_TOKEN.refill * PER_TOKEN.size;
+        self.tokens.lock().insert(token, full_at);
+    }
+
+    /// When this token will have all of its requests again. Each one moves it by the same.
+    #[cfg(test)]
+    pub(super) fn token_is_full_at(&self, token: ApiTokenId) -> Option<Instant> {
+        self.tokens.lock().get(&token).copied()
+    }
+
     /// Counts a change that an AI client is about to make with this token.
     pub(crate) fn change_by_ai(&self, token: ApiTokenId) -> Result<(), AppError> {
         let taken = self.changes_by_ai.take(&token, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
-    }
-
-    /// The places for the tools that an AI client runs with this token.
-    pub(crate) fn calls_by_ai(&self, token: ApiTokenId) -> CallsByAi {
-        CallsByAi {
-            token,
-            open: self.calls_by_ai.clone(),
-        }
     }
 
     /// Counts an attempt by somebody who is signed in to prove that they know the password.
@@ -191,20 +194,6 @@ impl Limits {
         Ok(Attempt {
             counted: vec![(&self.own_passwords, user)],
         })
-    }
-}
-
-/// What one API token may run at the same time.
-#[derive(Debug)]
-pub(crate) struct CallsByAi {
-    token: ApiTokenId,
-    open: Shares<ApiTokenId>,
-}
-
-impl CallsByAi {
-    /// One more, if there is a place.
-    pub(crate) fn take(&self) -> Option<Share<ApiTokenId>> {
-        self.open.take(vec![(self.token, CALLS_AT_ONCE)])
     }
 }
 
@@ -438,19 +427,6 @@ mod tests {
             assert_eq!(buckets.take(&token, now + wait), Ok(()));
             assert_eq!(buckets.take(&token, now + wait), Err(wait));
         }
-    }
-
-    #[test]
-    fn a_token_runs_eight_tools_at_the_same_time_and_leaves_the_others_theirs() {
-        let limits = Limits::default();
-        let (token, other) = (ApiTokenId::generate(), ApiTokenId::generate());
-        let mut running: Vec<_> = (0..8)
-            .map(|_| limits.calls_by_ai(token).take().unwrap())
-            .collect();
-        assert!(limits.calls_by_ai(token).take().is_none());
-        assert!(limits.calls_by_ai(other).take().is_some());
-        running.pop();
-        assert!(limits.calls_by_ai(token).take().is_some());
     }
 
     #[test]

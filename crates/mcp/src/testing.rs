@@ -14,26 +14,16 @@ use serde_json::{Value, json};
 use zettel_api::{TokenScope, WorkspaceId};
 use zettel_ops::Catalog;
 
+use crate::Caller;
 use crate::api::Api;
 use crate::failure::Failure;
 use crate::finder::Finder;
 use crate::tools::Tools;
-use crate::{Caller, Place, Places};
 
 /// The document as it is committed, which `check:gen` holds to the routes.
 pub(crate) fn catalog_of_the_api() -> Catalog {
     let document = include_str!("../../../api/openapi.json");
     Catalog::read(&serde_json::from_str(document).unwrap()).unwrap()
-}
-
-/// As many as anybody asks for.
-#[derive(Debug)]
-struct Endless;
-
-impl Places for Endless {
-    fn take(&self) -> Option<Place> {
-        Some(Box::new(()))
-    }
 }
 
 /// A token for the whole workspace.
@@ -43,7 +33,6 @@ pub(crate) fn caller(scope: TokenScope) -> Caller {
         scope,
         reach: None,
         authorization: HeaderValue::from_static("Bearer ztl_pat_test"),
-        places: Arc::new(Endless),
     }
 }
 

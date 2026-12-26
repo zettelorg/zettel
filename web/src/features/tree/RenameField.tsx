@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import type { PageTitle } from "@/api/types";
 
@@ -12,17 +12,31 @@ export interface RenameFieldProps {
 }
 
 /**
+ * Takes focus with the whole title selected, once, when the field appears. It is one function
+ * for every field and every drawing: React calls a new function again each time the row is drawn,
+ * which would select everything anew while somebody is typing, and their next letter would
+ * replace all they had typed.
+ */
+function takeFocus(field: HTMLInputElement | null): void {
+  field?.focus();
+  field?.select();
+}
+
+/**
  * The title of a page, to type over, in place of the row's text. Enter and leaving the field keep
- * what was typed, Escape gives up. While an input method is still composing a character, Enter
- * belongs to it and keeps nothing.
+ * what was typed, Escape gives up. A field that is left as it was opened changes nothing: the
+ * title may be another one by then, set by somebody else, and theirs stays. While an input method
+ * is still composing a character, Enter belongs to it and keeps nothing.
  */
 export function RenameField({ title, onDone }: RenameFieldProps) {
+  // The title as it was when the field opened. `title` follows what others change meanwhile.
+  const [opened] = useState(title);
   // Enter takes the field away, which also takes focus from it: only the first of the two counts.
   const done = useRef(false);
   const finish = (next: PageTitle | null) => {
     if (done.current) return;
     done.current = true;
-    onDone(next);
+    onDone(next === opened ? null : next);
   };
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -35,12 +49,9 @@ export function RenameField({ title, onDone }: RenameFieldProps) {
 
   return (
     <input
-      ref={(field) => {
-        field?.focus();
-        field?.select();
-      }}
+      ref={takeFocus}
       aria-label="Title of the page"
-      defaultValue={title}
+      defaultValue={opened}
       maxLength={LONGEST_TITLE}
       dir="auto"
       placeholder="Untitled"

@@ -11,7 +11,7 @@ import type { Drop } from "./drop-target";
 import { parentKey } from "./model";
 import { pagePath, pageRef } from "./page-ref";
 import type { MenuEvents } from "./row-menu";
-import type { ItemRow, PageRow } from "./rows";
+import { placeIn, type ItemRow, type PageRow } from "./rows";
 import type { RowEvents } from "./sidebar-rows";
 import type { KeyIntent } from "./tree-keys";
 import { useTreeActions } from "./use-tree-actions";
@@ -36,7 +36,7 @@ interface Tools {
 }
 
 /** Opens the row of `parent`, so that what was put into it is seen. */
-function unfolding(parent: ParentRef) {
+export function unfolding(parent: ParentRef) {
   const key = parentKey(parent);
   return parent.in === "page" ? { pages: [key], groups: [] } : { pages: [], groups: [key] };
 }
@@ -48,7 +48,8 @@ function add({ actions, ui }: Tools, parent: ParentRef): void {
 
 function move({ actions, ui }: Tools, row: PageRow, drop: Drop | null): void {
   if (drop === null) return;
-  if ("on" in drop.mark && drop.mark.on !== row.key) ui.unfold(unfolding(drop.parent));
+  // Wherever the page goes, it stays in sight: a closed page it is put into opens.
+  ui.unfold(unfolding(drop.parent));
   actions.move.mutate({ page: row.node.id, parent: drop.parent, order: drop.order });
 }
 
@@ -105,8 +106,8 @@ function menuEvents(tools: Tools): TreeCommands["menu"] {
     copyLink: (row) => void copyLink(tools, row),
     share: (row) => ui.share(row.node.id),
     add: (row) => {
-      if (row.kind === "page") add(tools, { in: "page", page_id: row.node.id });
-      else if (row.self.in === "space") add(tools, row.self);
+      const place = placeIn(row);
+      if (place !== null) add(tools, place);
     },
     // The menu gives focus back as it closes. The field must take it after that, or lose it.
     rename: (row) => setTimeout(() => ui.rename(row.key), 0),

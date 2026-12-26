@@ -89,6 +89,16 @@ export interface TreeDrag {
   mark: DropMark | null;
 }
 
+/** What a drag tells the tree. */
+export interface DragEvents {
+  /** A row was picked up. */
+  onStart: (key: string) => void;
+  /** It was let go where a page can go. */
+  onDrop: (row: PageRow, drop: Drop) => void;
+  /** The drag is over, however it ended. Called after `onDrop`. */
+  onEnd: () => void;
+}
+
 /**
  * Dragging the pages of the tree. A row is dragged by itself, a drop moves its page to where
  * `dropTarget` says, and the list scrolls when the pointer nears its edge. What the keyboard does
@@ -97,12 +107,11 @@ export interface TreeDrag {
 export function useTreeDrag(
   list: RowList,
   scroller: () => HTMLElement | null,
-  onDrop: (row: PageRow, drop: Drop) => void,
-  onStart: (key: string) => void,
+  on: DragEvents,
 ): TreeDrag {
-  const now = useRef({ list, scroller, onDrop, onStart });
+  const now = useRef({ list, scroller, on });
   useEffect(() => {
-    now.current = { list, scroller, onDrop, onStart };
+    now.current = { list, scroller, on };
   });
   const [drag, setDrag] = useState<Pick<TreeDrag, "source" | "mark">>({ source: null, mark: null });
 
@@ -142,7 +151,7 @@ export function useTreeDrag(
         canMonitor: ({ source }) => typeof source.data[ROW] === "string",
         onDragStart: ({ source }) => {
           const key = String(source.data[ROW]);
-          now.current.onStart(key);
+          now.current.on.onStart(key);
           setDrag({ source: key, mark: null });
           stopScrolling = scrollNearEdges(() => now.current.scroller(), pointer);
         },
@@ -161,7 +170,9 @@ export function useTreeDrag(
           const drop = dropFor(rows, source.data, location.current.dropTargets[0]?.data);
           const row = pageOf(rows, source.data[ROW]);
           end();
-          if (drop !== null && row !== null) now.current.onDrop(row, drop);
+          const { on: tell } = now.current;
+          if (drop !== null && row !== null) tell.onDrop(row, drop);
+          tell.onEnd();
         },
       }),
       end,

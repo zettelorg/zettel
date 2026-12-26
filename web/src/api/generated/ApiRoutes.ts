@@ -67,7 +67,8 @@ import type { Takeover } from "./Takeover";
 import type { TokenActivityId } from "./TokenActivityId";
 import type { TokenActivityPage } from "./TokenActivityPage";
 import type { TokenReads } from "./TokenReads";
-import type { TrashedPage } from "./TrashedPage";
+import type { TrashCursor } from "./TrashCursor";
+import type { TrashPart } from "./TrashPart";
 import type { TreePage } from "./TreePage";
 import type { UpdateMember } from "./UpdateMember";
 import type { UpdateProfile } from "./UpdateProfile";
@@ -127,7 +128,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/token-activity": { path: { workspace_id: WorkspaceId }; query: { before: TokenActivityId | null }; body: null; response: TokenActivityPage };
   "GET /api/workspaces/{workspace_id}/token-reads": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: TokenReads[] };
   "GET /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: ApiToken[] };
-  "GET /api/workspaces/{workspace_id}/trash": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: TrashedPage[] };
+  "GET /api/workspaces/{workspace_id}/trash": { path: { workspace_id: WorkspaceId }; query: { after: TrashCursor | null }; body: null; response: TrashPart };
   "GET /api/workspaces/{workspace_id}/tree": { path: { workspace_id: WorkspaceId }; query: { after: PageId | null }; body: null; response: TreePage };
   "PATCH /api/admin/users/{user_id}": { path: { user_id: UserId }; query: null; body: UpdateUser; response: AdminUser };
   "PATCH /api/me": { path: null; query: null; body: UpdateProfile; response: Me };

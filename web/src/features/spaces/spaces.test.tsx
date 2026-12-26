@@ -59,6 +59,22 @@ describe("the list of spaces", () => {
     expect(await actionsOf(user, "Private")).toEqual(["Change icon…"]);
   });
 
+  it("offers to delete a private space that nobody owns any more, and no other", async () => {
+    const user = userEvent.setup();
+    const left = aSpace({
+      id: testId("SpaceId", 7),
+      kind: { kind: "private", owner: null },
+      name: "Left behind",
+    });
+    serveSpaces("owner", [general, left, mine]);
+    renderApp(path);
+    expect(await row("Left behind")).toHaveTextContent(
+      "A private space whose owner has left the workspace.",
+    );
+    expect(await actionsOf(user, "Left behind")).toEqual(["Change icon…", "Delete…"]);
+    expect(await actionsOf(user, "Private")).toEqual(["Change icon…"]);
+  });
+
   it("lets only admins make a space", async () => {
     serveSpaces("member");
     renderApp(path);

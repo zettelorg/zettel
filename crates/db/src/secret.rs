@@ -124,7 +124,9 @@ impl<S> SecretHash<S> {
         self.hash.as_slice().ct_eq(stored).into()
     }
 
-    pub(crate) fn as_bytes(&self) -> &[u8] {
+    /// What is stored.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
         &self.hash
     }
 }

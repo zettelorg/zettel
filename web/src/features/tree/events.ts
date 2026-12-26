@@ -2,8 +2,9 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
 import { keys } from "@/api/keys";
-import type { PageId, WorkspaceId } from "@/api/types";
+import type { PageId, WorkspaceEvent, WorkspaceId } from "@/api/types";
 
+import { PATIENCE } from "./load";
 import { favoritesQuery, recentQuery } from "./queries";
 import type { TreeStore } from "./store";
 
@@ -11,6 +12,29 @@ import type { TreeStore } from "./store";
 export type WorkspaceEnd = "removed" | "deleted";
 
 const unseen = () => undefined;
+
+/** Settles when `work` does, in whichever way, and after `ms` at the latest. */
+function atMost(ms: number, work: Promise<unknown>): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    work.then(done, done);
+  });
+}
+
+/**
+ * Asks again for the favourites and the recent pages. They are kept whether or not a screen shows
+ * them, since the switcher reads them without asking. Whoever shows one shows a failure too.
+ */
+export function askPersonal(client: QueryClient, workspace: WorkspaceId): void {
+  void client.invalidateQueries({ queryKey: keys.favorites(workspace) });
+  void client.invalidateQueries({ queryKey: keys.recent(workspace) });
+  void client.query(favoritesQuery(workspace)).catch(unseen);
+  void client.query(recentQuery(workspace)).catch(unseen);
+}
 
 /** Forgets what is kept about pages that are gone for the reader, in every list that names them. */
 export function forgetPages(client: QueryClient, workspace: WorkspaceId, ids: readonly PageId[]) {
@@ -42,10 +66,28 @@ function handlers(
   // reads it without asking. Whoever shows one of them shows a failure too.
   const askFavorites = () => void client.query(favoritesQuery(workspace)).catch(unseen);
   const askRecent = () => void client.query(recentQuery(workspace)).catch(unseen);
-  /** Something was missed, or nothing is known yet: everything of the workspace is asked for anew. */
+  /**
+   * Asks who is signed in, and in which role: a role that changed is told by nothing else. It is
+   * done when the answer is there, and is not waited for longer than any other answer. A question
+   * that is already on its way is joined and never replaced: signing in asks it too, a moment
+   * before the socket is ready again, and whoever waits for that answer must get it. The price is
+   * that an answer asked for just before the change may be the one that is shown.
+   */
+  const askSession = () =>
+    atMost(
+      PATIENCE,
+      client.invalidateQueries({ queryKey: keys.session }, { cancelRefetch: false }),
+    );
+  let connected = false;
+  /**
+   * Something was missed, or nothing is known yet: everything of the workspace is asked for anew.
+   * The first time the page has only just asked who is signed in; after that the role is among
+   * what may have been missed.
+   */
   const everything = () => {
     outdated(keys.workspace(workspace));
-    store.reload();
+    store.reload(connected ? askSession() : null);
+    connected = true;
     askFavorites();
     askRecent();
   };
@@ -60,10 +102,15 @@ function handlers(
       store.removed(page_ids);
       forgetPages(client, workspace, page_ids);
     },
-    // The store reads the spaces with the tree, and puts both on screen in one step: after a
-    // change of access a space and its pages come and go together.
-    tree_changed: store.reload,
-    access_changed: store.reload,
+    tree_changed: () => {
+      store.treeChanged();
+    },
+    // What the reader may open has changed, and maybe their role with it. The tree, the spaces
+    // and the session are asked for at the same time and put on screen in one step: a space and
+    // its pages come and go together, with what the role lets the person do.
+    access_changed: () => {
+      store.reload(askSession());
+    },
     spaces_changed: () => {
       store.spacesChanged();
     },
@@ -88,14 +135,47 @@ function handlers(
   };
 }
 
-/** Listens to the workspace until the result is called. */
+/**
+ * The same handlers, and after each of them `heard`: for the other screens of the workspace,
+ * which listen to this connection instead of opening one of their own. Every event by name, so
+ * that a new one stops the build here until it is passed on too.
+ */
+function alsoTelling(own: EventHandlers, heard: (event: WorkspaceEvent) => void): EventHandlers {
+  const then =
+    <Event extends WorkspaceEvent>(first: (event: Event) => void) =>
+    (event: Event) => {
+      first(event);
+      heard(event);
+    };
+  return {
+    ready: then(own.ready),
+    resync: then(own.resync),
+    pages_changed: then(own.pages_changed),
+    pages_removed: then(own.pages_removed),
+    tree_changed: then(own.tree_changed),
+    access_changed: then(own.access_changed),
+    spaces_changed: then(own.spaces_changed),
+    members_changed: then(own.members_changed),
+    workspace_changed: then(own.workspace_changed),
+    favorites_changed: then(own.favorites_changed),
+    closed: (why) => own.closed(why),
+  };
+}
+
+/**
+ * Listens to the workspace until the result is called. `heard` gets every event after the tree
+ * has done its part: by then everything of the workspace is asked for again on `ready` and
+ * `resync`, so a listener has nothing to do for those two.
+ */
 export function watchWorkspace(
   client: QueryClient,
   workspace: WorkspaceId,
   store: TreeStore,
   onEnd: (why: WorkspaceEnd) => void,
+  heard: (event: WorkspaceEvent) => void,
 ): () => void {
-  const events = openWorkspaceEvents(workspace, handlers(client, workspace, store, onEnd));
+  const own = handlers(client, workspace, store, onEnd);
+  const events = openWorkspaceEvents(workspace, alsoTelling(own, heard));
   return () => {
     events.close();
   };

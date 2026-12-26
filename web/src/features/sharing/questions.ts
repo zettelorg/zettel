@@ -1,13 +1,14 @@
-import type { AccessLevel, UserId } from "@/api/types";
+import type { AccessLevel, AccessStanding } from "@/api/types";
 import type { Question } from "@/features/settings";
 
-import { granteeKey, type Directory } from "./grantees";
+import { granteeKey } from "./grantees";
 import { atLeastLevel, levelNames } from "./levels";
-import { isMe, lineKey, linesReaching, type Line } from "./lines";
+import { lineKey, type Line } from "./lines";
+import { reasonOf, type Here } from "./sources";
 import type { Granting } from "./use-grants";
 
 /** What the list is the list of, for the sentences about it. */
-export interface Place {
+export interface Place extends Here {
   /** As it reads in a sentence: "this page", "this space". */
   name: string;
   /** What the people on the list can open besides: " and the pages under it". */
@@ -21,10 +22,11 @@ export interface Asking {
   afterwards: string | null;
 }
 
+/** What the server said that a question is asked from. Nothing here is worked out about access. */
 export interface Situation {
   lines: readonly Line[];
-  directory: Directory;
-  me: UserId;
+  /** What the reader can do, and why. */
+  mine: AccessStanding;
   place: Place;
 }
 
@@ -36,58 +38,42 @@ const verbs: Record<AccessLevel, string> = {
   full: "share, restrict and delete",
 };
 
+const isFull = (level: AccessLevel | null) => level !== null && atLeastLevel(level, "full");
+
 /** The level a change leaves on its line, or `null` when it takes the line off the list. */
 function levelAfter({ grant }: Granting): AccessLevel | null {
   return grant.change.change === "set" ? grant.change.level : null;
 }
 
-const isFull = (level: AccessLevel | null) => level !== null && atLeastLevel(level, "full");
-
-/** Whether the reader's own line gives them full access, whatever happens to other lines. */
-function fullByName({ lines, me }: Situation): boolean {
-  const mine = lines.find(({ grantee }) => isMe(grantee, me));
-  if (mine === undefined) return false;
-  return isFull(mine.direct) || (mine.inherited && isFull(mine.level));
+/** The higher of two levels, where `null` is no access at all. */
+function higher(one: AccessLevel | null, other: AccessLevel | null): AccessLevel | null {
+  if (one === null || other === null) return one ?? other;
+  return atLeastLevel(one, other) ? one : other;
 }
 
-/** Why the reader's full access goes with a change, and what they keep. */
-function lossWords(mine: boolean, left: AccessLevel | null, name: string, place: Place) {
-  const kept =
-    left === null
-      ? `You may no longer be able to open ${place.name} at all.`
-      : `You will still be able to ${verbs[left]} ${place.name}.`;
-  const why = mine
-    ? `You have full access to ${place.name} through ${name}.`
-    : `Who is in ${name} could not be loaded, so your own full access to ${place.name} may come from it.`;
-  return { why, kept };
+function lineOf(granting: Granting, { lines }: Situation): Line | undefined {
+  return lines.find((line) => lineKey(line) === granteeKey(granting.grant.grantee));
 }
 
 /**
- * Asks before the reader takes their own full access away: by lowering or removing the group, or
- * "everyone", that gives it to them. Nothing is asked when something else still gives it. When
- * the members of the group could not be loaded, it may be theirs, and that is asked too.
+ * Asks before the reader takes their own full access away. The server says what they keep
+ * without the line (`mine_without`); with a lower level on it they keep the higher of the two.
  */
 function ownLoss(granting: Granting, situation: Situation): Asking | null {
-  const { lines, directory, me, place } = situation;
-  const target = lines.find((line) => lineKey(line) === granteeKey(granting.grant.grantee));
-  if (target === undefined || !isFull(target.level)) return null;
-  if (isFull(levelAfter(granting)) || fullByName(situation)) return null;
-  const others = linesReaching(
-    me,
-    lines.filter((line) => line !== target),
-    directory,
-  );
-  if (isFull(others[0]?.level ?? null)) return null;
-  const mine = linesReaching(me, [target], directory).length > 0;
-  const unknown = target.grantee.kind === "group" && directory.groups === undefined;
-  if (!mine && !unknown) return null;
-  const left = levelAfter(granting) ?? others[0]?.level ?? null;
-  const { why, kept } = lossWords(mine, left, granting.name, place);
+  const { mine, place } = situation;
+  const direct = lineOf(granting, situation)?.direct ?? null;
+  if (direct === null || !isFull(mine.level)) return null;
+  const left = higher(direct.mine_without, levelAfter(granting));
+  if (isFull(left)) return null;
+  const kept =
+    left === null
+      ? `You will no longer be able to open ${place.name}.`
+      : `You will still be able to ${verbs[left]} ${place.name}.`;
   return {
     question: {
       tone: "danger",
       title: "Give up your own full access?",
-      description: `${why} After this you can no longer share it, restrict it or delete it for good, and you cannot take the change back yourself. ${kept}`,
+      description: `Your full access to ${place.name} comes from this line. After this you can no longer share it, restrict it or delete it for good, and you cannot take the change back yourself. ${kept}`,
       confirmLabel: "Change it and lose full access",
     },
     granting,
@@ -95,48 +81,77 @@ function ownLoss(granting: Granting, situation: Situation): Asking | null {
   };
 }
 
-/** Asks before everybody in the workspace gets access, or loses it, with one click. */
-function everyone(granting: Granting, { place }: Situation): Asking | null {
-  if (granting.grant.grantee.kind !== "everyone") return null;
-  const level = levelAfter(granting);
-  if (level === null) {
-    return {
-      question: {
-        tone: "danger",
-        title: `Remove ${granting.name} from ${place.name}?`,
-        description: `Members can then open ${place.name} only if they are on the list by name or through a group.`,
-        confirmLabel: "Remove everyone",
-      },
-      granting,
-      afterwards: null,
-    };
-  }
-  if (granting.as !== "add") return null;
+/** What somebody keeps without their line, as the server says it: how much, and why. */
+function stillWords(granting: Granting, without: AccessStanding, place: Place): string {
+  const reason = reasonOf(without.source, place);
+  // The reason starts a line elsewhere. Here it ends a sentence, and the names in it stay as they are.
+  const why = reason.charAt(0).toLocaleLowerCase() + reason.slice(1);
+  return `${granting.name} can still open ${place.name} with “${levelNames[without.level]}”, ${why}`;
+}
+
+/** "everyone in Family": the name as it reads inside a sentence, with the workspace's capital. */
+function inSentence(name: string): string {
+  return name.charAt(0).toLocaleLowerCase() + name.slice(1);
+}
+
+/** Asks before everybody in the workspace loses what the list gives them. */
+function everyoneRemoved(granting: Granting, line: Line | undefined, place: Place): Asking {
+  const without = line?.direct?.without ?? null;
+  const then =
+    without === null
+      ? `Members can then open ${place.name} only if they are on the list by name or through a group.`
+      : `${stillWords(granting, without, place)}.`;
   return {
     question: {
-      tone: "default",
-      title: `Share ${place.name} with ${granting.name.toLocaleLowerCase()}?`,
-      description: `Every member, now and later, will be able to ${verbs[level]} ${place.name}${place.reach}. Guests are not included.`,
-      confirmLabel: "Share with everyone",
+      tone: "danger",
+      title: `Remove ${inSentence(granting.name)} from ${place.name}?`,
+      description: then,
+      confirmLabel: "Remove everyone",
     },
     granting,
     afterwards: null,
   };
 }
 
-/** Asks before a removal that removes less than it seems to: the person can still get in. */
-function stillIn(granting: Granting, { lines, directory, place }: Situation): Asking | null {
-  const { grantee } = granting.grant;
-  if (grantee.kind !== "user" || levelAfter(granting) !== null) return null;
-  const line = lines.find((one) => lineKey(one) === granteeKey(grantee));
-  const [through] = linesReaching(grantee.user_id, lines, directory);
-  const above = line?.inherited === true && line.reason !== null ? line : undefined;
-  if (above === undefined && through === undefined) return null;
-  const how =
-    above === undefined
-      ? `through ${through?.name ?? "a group"}, with “${levelNames[through?.level ?? "view"]}”`
-      : `with “${levelNames[above.level]}” (${(above.reason ?? "").toLocaleLowerCase()})`;
-  const still = `${granting.name} can still open ${place.name} ${how}`;
+/**
+ * Asks before everybody in the workspace gets access, gets more, or loses it, with one click.
+ * Lowering what everybody has is what it looks like, and is not asked about.
+ */
+function everyone(granting: Granting, situation: Situation): Asking | null {
+  const { place } = situation;
+  if (granting.grant.grantee.kind !== "everyone") return null;
+  const line = lineOf(granting, situation);
+  const level = levelAfter(granting);
+  if (level === null) return everyoneRemoved(granting, line, place);
+  const now = line?.direct?.level ?? line?.level ?? null;
+  if (now !== null && (level === now || !atLeastLevel(level, now))) return null;
+  const adds = granting.as === "add";
+  return {
+    question: {
+      tone: "default",
+      title: adds
+        ? `Share ${place.name} with ${inSentence(granting.name)}?`
+        : `Give ${inSentence(granting.name)} “${levelNames[level]}”?`,
+      description: `Every member, now and later, will be able to ${verbs[level]} ${place.name}${place.reach}. Guests are not included.`,
+      confirmLabel: adds ? "Share with everyone" : "Give it to everyone",
+    },
+    granting,
+    afterwards: null,
+  };
+}
+
+/** Whether what somebody keeps comes through a group or everyone, so that no line of their own says it. */
+function comesFromAnotherLine({ source }: AccessStanding): boolean {
+  return source.from === "group" || source.from === "everyone";
+}
+
+/** Asks before a removal that removes less than it seems to: they can still get in. */
+function stillIn(granting: Granting, situation: Situation): Asking | null {
+  if (levelAfter(granting) !== null) return null;
+  const without = lineOf(granting, situation)?.direct?.without ?? null;
+  if (without === null) return null;
+  const { place } = situation;
+  const still = stillWords(granting, without, place);
   return {
     question: {
       tone: "default",
@@ -145,7 +160,10 @@ function stillIn(granting: Granting, { lines, directory, place }: Situation): As
       confirmLabel: "Remove what was given here",
     },
     granting,
-    afterwards: `${granting.name} is no longer on the list by name. ${still}.`,
+    // Somebody who stays on a list above keeps their line, which says so itself.
+    afterwards: comesFromAnotherLine(without)
+      ? `${granting.name} is no longer on the list by name. ${still}.`
+      : null,
   };
 }
 

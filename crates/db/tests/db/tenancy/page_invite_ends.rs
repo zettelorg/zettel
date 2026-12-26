@@ -11,7 +11,7 @@ use zettel_test_support::fixtures::{PageWorld, Tree};
 
 use super::invites::{link, made};
 use super::page_invites::{INVALID, guest_invite, page_invites};
-use super::{DISABLE, ENABLE, code, until_waiting};
+use super::{DISABLE, ENABLE, code, log, until_waiting};
 use crate::access::{person, remove, set};
 use crate::support::{principal, run, scope, session, world};
 
@@ -176,6 +176,8 @@ async fn an_invite_ends_with_the_page_and_with_a_new_password_of_its_maker() -> 
     let hash = SecretHash::of(&ResetToken::try_from(world.reset_token.clone())?);
     let password = PasswordHash::of(&NewPassword::try_from("correct horse".to_owned())?);
     db.reset_password(&hash, &password).await?;
+    let log = log(&test_db, world.a.id).await?;
+    assert_eq!(log, ["page_invite_revoked"], "without naming the page");
     assert_eq!(code(db.preview_invite(&made(&token)?, None).await), INVALID);
     assert_eq!(test_db.texts(open, &[&id]).await?, []);
     test_db.close().await

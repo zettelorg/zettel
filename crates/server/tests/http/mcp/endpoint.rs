@@ -2,10 +2,12 @@
 
 use std::io;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use axum::http::{HeaderMap, Method, header};
 use serde_json::{Value, json};
+use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, TokenScope};
 use zettel_server::{Config, Mcp};
 use zettel_test_support::fixtures::PageWorld;
@@ -226,6 +228,39 @@ async fn an_ai_client_without_consent_or_a_space_only_reads() -> Result<()> {
         let shared = json!({ "page_id": pages.root, "keep": "nobody" });
         let told = assistant.insist("restrict_page", shared).await?;
         assert_eq!(told.code(), "forbidden", "sharing takes more");
+    }
+    db.close().await
+}
+
+/// A call holds one of the few turns that an account has, and asks the application for more inside. If those
+/// needed turns of their own, a handful of calls at once would wait for each other.
+#[tokio::test]
+async fn many_calls_at_once_wait_for_their_turn_and_not_for_themselves() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let pages = PageWorld::create(&db, &world.a).await?;
+    let token = trusted(&db, &world.a, &world.a.owner, TokenScope::Write).await?;
+    let assistant = Assistant::new(&app, token);
+    let ask = |assistant: Assistant| async move {
+        // Four requests inside, two of them at the same time.
+        assistant
+            .call("get_page", json!({ "page_id": pages.child }))
+            .await
+    };
+    // Some leave before they have their answer, and take no turn along.
+    let mut leaving = JoinSet::new();
+    for _ in 0..20 {
+        leaving.spawn(tokio::time::timeout(
+            Duration::from_millis(1),
+            ask(assistant.clone()),
+        ));
+    }
+    while leaving.join_next().await.is_some() {}
+    let mut asking = JoinSet::new();
+    for _ in 0..40 {
+        asking.spawn(ask(assistant.clone()));
+    }
+    while let Some(told) = asking.join_next().await {
+        assert_eq!(told??.code(), "done");
     }
     db.close().await
 }

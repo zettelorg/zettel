@@ -6,13 +6,12 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::get;
 use serde_json::json;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tower::ServiceExt as _;
 use zettel_api::TokenScope;
 
 use super::*;
+use crate::Shown;
 use crate::testing::{caller, catalog_of_the_api};
-use crate::{Place, Places, Shown};
 
 /// How a client speaks: since 2026-07-28 every request stands for itself, and before that it began with
 /// `initialize`.
@@ -272,43 +271,11 @@ async fn a_request_that_is_too_large_is_refused() {
     }
 }
 
-/// Eight for a token, as the server has it.
-#[derive(Debug)]
-struct Eight(Arc<Semaphore>);
-
-impl Places for Eight {
-    fn take(&self) -> Option<Place> {
-        let permit: Option<OwnedSemaphorePermit> = self.0.clone().try_acquire_owned().ok();
-        permit.map(|permit| Box::new(permit) as Place)
-    }
-}
-
-fn with_places() -> (Caller, Arc<Semaphore>) {
-    let places = Arc::new(Semaphore::new(8));
-    let caller = Caller {
-        places: Arc::new(Eight(places.clone())),
-        ..caller(TokenScope::Read)
-    };
-    (caller, places)
-}
-
-/// Waits until `is_so`, or fails.
-async fn eventually(is_so: impl Fn() -> bool) {
-    for _ in 0..500 {
-        if is_so() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(2)).await;
-    }
-    panic!("it never happened");
-}
-
 /// `rmcp` runs a call in a task of its own, which goes on for nobody.
 #[tokio::test]
 async fn a_client_that_leaves_stops_its_call() {
     for era in ERAS {
         let (began, wrote) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
-        let (caller, places) = with_places();
         let slow = {
             let (began, wrote) = (began.clone(), wrote.clone());
             move || {
@@ -321,14 +288,13 @@ async fn a_client_that_leaves_stops_its_call() {
                 }
             }
         };
-        let app = endpoint(api(slow), caller);
+        let app = endpoint(api(slow), caller(TokenScope::Read));
         let left = tokio::time::timeout(
             Duration::from_millis(50),
             app.clone().oneshot(call(era, "list_groups")),
         );
         assert!(left.await.is_err(), "it did not wait");
         assert_eq!(began.load(SeqCst), 1);
-        eventually(|| places.available_permits() == 8).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(wrote.load(SeqCst), 0, "{era:?}: it went on");
         // Whoever stays gets the answer.
@@ -341,54 +307,15 @@ async fn a_client_that_leaves_stops_its_call() {
 }
 
 #[tokio::test]
-async fn a_panic_is_answered_and_gives_its_place_back() {
+async fn a_panic_is_answered() {
     for era in ERAS {
-        let (caller, places) = with_places();
-        let app = endpoint(api(|| async { panic!("a bug") }), caller);
+        let app = endpoint(api(|| async { panic!("a bug") }), caller(TokenScope::Read));
         let answer = tokio::time::timeout(Duration::from_secs(5), async {
             result(&app, call(era, "list_groups")).await
         });
         let answer = answer.await.unwrap();
         assert_eq!(answer["structuredContent"]["code"], "internal");
-        assert_eq!(places.available_permits(), 8);
     }
-}
-
-#[tokio::test]
-async fn the_ninth_call_at_the_same_time_is_refused() {
-    let (caller, places) = with_places();
-    let gate = Arc::new(Semaphore::new(0));
-    let wait = gate.clone();
-    let app = endpoint(
-        api(move || {
-            let gate = wait.clone();
-            async move {
-                gate.acquire().await.unwrap().forget();
-                json!([])
-            }
-        }),
-        caller,
-    );
-    let mut running = tokio::task::JoinSet::new();
-    for _ in 0..8 {
-        let app = app.clone();
-        running.spawn(async move { result(&app, call(Era::New, "list_groups")).await });
-    }
-    eventually(|| places.available_permits() == 0).await;
-    let ninth = result(&app, call(Era::New, "list_groups")).await;
-    let refusal = &ninth["structuredContent"];
-    assert_eq!(
-        (&ninth["isError"], &refusal["code"]),
-        (&json!(true), &json!("rate_limited"))
-    );
-    assert_eq!(refusal["retry_after"], 1);
-    // What is no call takes no place.
-    result(&app, request(Era::New, "tools/list", json!({}))).await;
-    gate.add_permits(8);
-    while let Some(answer) = running.join_next().await {
-        assert_eq!(answer.unwrap()["isError"], false);
-    }
-    assert_eq!(places.available_permits(), 8);
 }
 
 /// The server has `Options` from the address.

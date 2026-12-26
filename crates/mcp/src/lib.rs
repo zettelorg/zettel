@@ -30,7 +30,7 @@ mod testing;
 mod text;
 mod tools;
 
-pub use caller::{Caller, Place, Places};
+pub use caller::Caller;
 pub use input::Fault;
 pub use options::{BadOption, Options, Shown};
 pub use serve::service;

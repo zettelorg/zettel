@@ -1,5 +1,6 @@
 //! What happens to every request and response, whatever the route.
 
+mod callers;
 mod client_ip;
 mod connections;
 mod extract;
@@ -8,12 +9,15 @@ mod layers;
 mod origin;
 mod rate_limit;
 mod shares;
+mod turns;
 
+pub(crate) use callers::admit;
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{Before, Body, Client, PathParams, Query};
 pub(crate) use origin::is_from_elsewhere;
-pub(crate) use rate_limit::{CallsByAi, Limits};
+pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
+pub(crate) use turns::Lanes;
 
 use std::time::Duration;
 
@@ -40,6 +44,7 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // any answer, and the log covers all.
     let app = app
         .layer(from_fn_with_state(state.clone(), activity::follow))
+        .layer(from_fn_with_state(state.clone(), admit))
         .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
         .layer(from_fn_with_state(state, origin::same_origin_only))
         .layer(compression::layer())

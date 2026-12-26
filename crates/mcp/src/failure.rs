@@ -48,11 +48,6 @@ impl Failure {
         Self::with_code(ApiErrorCode::Internal.as_str(), message, None)
     }
 
-    pub(crate) fn too_many_calls() -> Self {
-        let message = "this token has too many calls running, wait for one to end".to_owned();
-        Self::with_code(ApiErrorCode::RateLimited.as_str(), message, None).and("retry_after", 1)
-    }
-
     /// What the API answered to a request, if it is an error of the API.
     pub(crate) fn from_api(body: Value) -> Option<Self> {
         let known: Result<ApiErrorBody, _> = serde_json::from_value(body.clone());

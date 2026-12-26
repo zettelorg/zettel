@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
-import { aWorkspace } from "@/test/people";
+import { aWorkspace, signedIn } from "@/test/people";
 
 import { aChild, aDetached, aNode, aPart, manyNodes } from "./testing";
 import { addressOf, mine, openTree, P, row, rowNames, showRows, W } from "./view-testing";
@@ -190,6 +190,18 @@ describe("what others change", () => {
     say({ type: "access_changed" });
     await waitFor(() => expect(rowNames()).toEqual(["Private", "Diary"]));
     expect(api.calls(`GET ${W}/spaces`)).toHaveLength(2);
+  });
+
+  it("asks who the person is now when access changed, and shows what their new role may do", async () => {
+    const { say, api } = await openTree({ pages: family });
+    expect(screen.getByRole("link", { name: "Settings and members" })).toBeInTheDocument();
+    const asked = api.calls("GET /api/session").length;
+    api.mock({
+      "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role: "guest" })] }),
+    });
+    say({ type: "access_changed" });
+    expect(await screen.findByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(api.calls("GET /api/session")).toHaveLength(asked + 1);
   });
 
   it("keeps focus in the tree when the page that had it is removed", async () => {

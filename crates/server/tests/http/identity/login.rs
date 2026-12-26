@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
+use serde_json::json;
 use zettel_api::{ApiErrorCode, Me, PasswordSignIn};
 use zettel_server::{Config, PublicUrl};
 use zettel_test_support::TestDb;
@@ -192,5 +193,28 @@ async fn a_server_that_is_too_busy_to_check_does_not_count_the_attempt() -> Resu
         assert_eq!(answer.refused_as()?, (429, ApiErrorCode::RateLimited));
     }
     assert_eq!(sign_in(&app, ana, PASSWORD).await?.status, StatusCode::OK);
+    db.close().await
+}
+
+#[tokio::test]
+async fn the_command_line_says_so_and_gets_a_shorter_session() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let app = App::new(&db);
+    for (kind, hours) in [("browser", "4320"), ("command_line", "12")] {
+        db.run("DELETE FROM sessions", &[]).await?;
+        let email = &world.a.guest.email;
+        let body = json!({ "email": email, "password": PASSWORD, "kind": kind });
+        let call = app.call(Method::POST, "/api/auth/login");
+        let answer = call.json(body.to_string()).send().await?;
+        assert_eq!(answer.status, StatusCode::OK);
+        let lasts =
+            "SELECT (extract(epoch FROM expires_at - created_at) / 3600)::int::text FROM sessions";
+        assert_eq!(
+            db.texts(lasts, &[]).await?,
+            [Some(hours.to_owned())],
+            "{kind}"
+        );
+    }
     db.close().await
 }
