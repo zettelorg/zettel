@@ -21,6 +21,7 @@ import * as sync from "y-protocols/sync";
 import * as Y from "yjs";
 import { Client, canonical, treeOf } from "./client.mjs";
 import { block, everyBlock, random, randomEdit } from "./edits.mjs";
+import { late } from "./late.mjs";
 import { schema } from "./schema.mjs";
 
 const encoded = (write) => {
@@ -355,53 +356,4 @@ save("messages", messages());
   ]);
 }
 
-/**
- * Ana types here and there in a block that somebody has deleted, corrects some of it, and hears of
- * the deletion only after that. All of it comes as one update. For every place where she typed, the
- * letters that are left are listed as Yjs shows them, with their clocks.
- */
-{
-  const records = [];
-  for (let seed = 1; seed <= 60; seed++) {
-    const r = random(seed);
-    const author = new Client(1);
-    const lines = ["first", "second"].map((id) =>
-      schema.node("textBlock", { id }, schema.text(`seen in ${id}`)),
-    );
-    author.edit((tr) => tr.insert(0, lines));
-    const [ana, bob] = [11, 12].map((id) => new Client(id));
-    const base = author.take();
-    for (const bytes of base) for (const reader of [ana, bob]) reader.receive(bytes);
-    bob.edit((tr) => tr.delete(0, tr.doc.child(0).nodeSize));
-    const text = ana.root.get(0).get(0);
-    const edits = seed === 1 ? 2 : 2 + r.below(9);
-    for (let edit = 0; edit < edits; edit++) {
-      const end = ana.content.child(0).content.size;
-      const at = seed === 1 ? (edit === 0 ? end : 0) : r.below(end + 1);
-      if (edit > 0 && seed > 1 && r.chance(0.3)) {
-        ana.edit((tr) => tr.delete(1 + at, 1 + Math.min(end, at + 1 + r.below(4))));
-      } else {
-        const word =
-          seed === 1 ? ["hello ", " world"][1 - edit] : `${r.pick(["ab", "øc", "de"])}${edit}`;
-        ana.edit((tr) =>
-          tr.insert(1 + at, schema.text(word, r.chance(0.2) ? [schema.mark("bold")] : [])),
-        );
-      }
-    }
-    records.push(["case", String(seed)]);
-    records.push(...base.map(update));
-    records.push(...bob.take().map((bytes) => ["deletion", bytes]));
-    records.push(["late", Y.mergeUpdates(ana.take())]);
-    // What she typed next to each other, whatever became of it, is one place.
-    let isInPlace = false;
-    for (let item = text._start; item; item = item.right) {
-      const isHers = item.id.client === 11;
-      if (isHers && !isInPlace) records.push(["place", ""]);
-      isInPlace = isHers;
-      if (isHers && !item.deleted && item.content instanceof Y.ContentString) {
-        records.push(["clock", String(item.id.clock)], ["letters", item.content.str]);
-      }
-    }
-  }
-  save("late", records);
-}
+save("late", late());
