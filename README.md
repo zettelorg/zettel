@@ -74,7 +74,7 @@ counts as unset.
 | `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port  |
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
 | `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
-| `RUST_LOG`               | `info,rmcp=warn`            | log filter                                            |
+| `RUST_LOG`               | `info`                      | log filter                                            |
 
 **AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).
 

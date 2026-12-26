@@ -137,11 +137,11 @@ fn text(name: &str, value: Option<OsString>) -> anyhow::Result<Option<String>> {
     Ok(Some(value).filter(|value| !value.trim().is_empty()))
 }
 
-/// What to log when `RUST_LOG` does not say. The library that speaks MCP has three lines at `info` for every
-/// single request, and says what goes wrong at `warn`.
-const DEFAULT_LOG: &str = "info,rmcp=warn";
+/// The library that speaks MCP. It writes several lines for every request, with whatever a client has sent in
+/// them, at any length: a program could fill the disk. The server has a line of its own for each call.
+const TALKATIVE: &str = "rmcp";
 
-/// What to log, from `RUST_LOG`: `info,rmcp=warn` when it is unset or empty.
+/// What to log, from `RUST_LOG`: `info` when it is unset or empty. Nothing from `rmcp`, unless it is named.
 ///
 /// # Errors
 ///
@@ -152,7 +152,10 @@ pub fn log_filter_from_env() -> anyhow::Result<EnvFilter> {
 }
 
 fn log_filter(raw: Option<OsString>) -> anyhow::Result<EnvFilter> {
-    let filter = text("RUST_LOG", raw)?.unwrap_or_else(|| DEFAULT_LOG.to_owned());
+    let mut filter = text("RUST_LOG", raw)?.unwrap_or_else(|| "info".to_owned());
+    if !filter.contains(TALKATIVE) {
+        filter = format!("{filter},{TALKATIVE}=off");
+    }
     EnvFilter::builder().parse(&filter).with_context(|| {
         format!("RUST_LOG={filter:?} is not a log filter such as info,zettel_db=debug")
     })
@@ -294,11 +297,19 @@ mod tests {
         let filter = |raw: Option<&str>| log_filter(raw.map(OsString::from));
         for unset in [None, Some(""), Some(" ")] {
             let filter = filter(unset).unwrap().to_string();
-            assert!(filter.contains("rmcp=warn"), "{unset:?}: {filter}");
+            assert!(filter.contains("rmcp=off"), "{unset:?}: {filter}");
             assert!(filter.split(',').any(|part| part == "info"), "{filter}");
         }
         let set = filter(Some("warn,zettel_db=debug")).unwrap().to_string();
-        assert!(set.contains("zettel_db=debug"), "{set}");
+        assert!(
+            set.contains("zettel_db=debug") && set.contains("rmcp=off"),
+            "{set}"
+        );
+        let named = filter(Some("info,rmcp=debug")).unwrap().to_string();
+        assert!(
+            named.contains("rmcp=debug") && !named.contains("off"),
+            "{named}"
+        );
         for bad in ["zettel=loud", "warn,a=b=c"] {
             let error = format!("{:#}", filter(Some(bad)).unwrap_err());
             assert!(error.contains("RUST_LOG"), "{error}");

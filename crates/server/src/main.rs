@@ -19,7 +19,7 @@
 //!   HTTPS, except on this machine. README.md lists the rest of `ZETTEL_OIDC_…`.
 //! - `ZETTEL_PASSWORD_SIGN_IN` — whose password signs them in: `everyone` (default) or `admins`.
 //! - `ZETTEL_MCP` — whether AI clients can connect at `/api/mcp`: `on` (default) or `off`.
-//! - `RUST_LOG` — tracing filter (default `info,rmcp=warn`).
+//! - `RUST_LOG` — tracing filter (default `info`; the MCP library is silent unless `rmcp` is named).
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
