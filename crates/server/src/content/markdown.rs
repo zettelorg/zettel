@@ -56,13 +56,15 @@ pub(crate) async fn read_page(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<MarkdownBody>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
-    let Content { at, blocks } = stored::read(&state, &page.await?).await?;
+    let (Content { at, blocks }, turn) = stored::read(&state, &page.await?).await?;
     let mut book = NameBook::new(state.db(), &scope);
     book.learn(&blocks).await?;
     let names = book.names().clone();
-    let rendered = state
-        .cpu()
-        .run(Lane::Interactive, move || render(&blocks, &names));
+    let rendered = state.cpu().run(Lane::Interactive, move || {
+        let rendered = render(&blocks, &names);
+        drop((blocks, turn));
+        rendered
+    });
     let Rendered {
         markdown,
         lost,

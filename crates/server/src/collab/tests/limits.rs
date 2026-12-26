@@ -5,11 +5,10 @@ use std::time::Duration;
 use anyhow::Result;
 use tokio::time::Instant;
 use zettel_api::{EditRefusal, PageServerMessage, UserId};
-use zettel_collab::{CloseReason, EditRefused, Plan, StoredBody};
+use zettel_collab::{CloseReason, StoredBody};
 use zettel_doc::engine::{ClientId, DocEngine as _, Edit, Element, OctoEngine, TextRun};
 use zettel_doc::schema::engine_config;
 use zettel_test_support::Browser;
-use zettel_test_support::fixtures::paragraph;
 
 use super::rig::{Rig, Tab, ms, stored};
 use super::store::Fate;
@@ -168,21 +167,22 @@ async fn the_log_of_an_account_has_an_end_for_the_day() -> Result<()> {
 async fn what_programs_add_counts_as_what_their_owner_types() -> Result<()> {
     let rig = Rig::new(2).await?;
     let mallory = UserId::generate();
-    let line = || Plan::append(vec![paragraph("more")], drop);
     let page = rig.collab.open(rig.bodies[0], mallory).await.unwrap();
     for mib in [100, 100, 56] {
-        page.edit(mib * MIB, line()).await.unwrap();
+        page.spend(mib * MIB).unwrap();
     }
-    assert_eq!(page.edit(MIB, line()).await, Err(EditRefused::Busy));
-    // On every page, and for nobody else.
+    let wait = page.spend(MIB).unwrap_err();
+    assert!((ms(56_000)..ms(57_000)).contains(&wait), "{wait:?}");
+    // On every page, for programs and for people, and for nobody else.
     let other = rig.collab.open(rig.bodies[1], mallory).await.unwrap();
-    assert_eq!(other.edit(MIB, line()).await, Err(EditRefused::Busy));
+    assert_eq!(other.spend(MIB), Err(wait));
+    let mut tab = rig.join(0, mallory, Browser::new(1)?).await?;
+    tab.write("typed").await?;
+    assert_eq!(tab.end().await?, CloseReason::Busy);
     let ana = rig.collab.open(rig.bodies[0], UserId::generate()).await;
-    ana.unwrap().edit(MIB, line()).await.unwrap();
-    assert_eq!(stored(&rig, 0), 4);
-    // Some of it is back after a while.
-    tokio::time::sleep(Duration::from_secs(60)).await;
-    page.edit(MIB, line()).await.unwrap();
+    ana.unwrap().spend(MIB).unwrap();
+    tokio::time::sleep(wait).await;
+    page.spend(MIB).unwrap();
     Ok(())
 }
 

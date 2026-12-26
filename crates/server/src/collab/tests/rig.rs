@@ -77,7 +77,7 @@ impl Rig {
         author: UserId,
         plan: Plan,
     ) -> Result<BodyPoint, EditRefused> {
-        self.collab.open(body, author).await?.edit(0, plan).await
+        self.collab.open(body, author).await?.edit(plan).await
     }
 
     /// Somebody new opens a page to edit it.

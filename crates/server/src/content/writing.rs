@@ -24,7 +24,7 @@ use zettel_db::{PageAccess, Scope};
 use zettel_doc::blocks::{Extent, held};
 
 use super::refused::{BODY_CHANGED, Reached, cannot_write, refused, unwritable};
-use super::stored::{self, Content};
+use super::stored::{self, Content, Turn};
 use crate::app_error::AppError;
 use crate::collab::{BodyStore, OpenPage};
 use crate::{AppState, Lane};
@@ -94,7 +94,8 @@ impl<'a> Writing<'a> {
     /// told the author.
     pub(super) async fn append(&self, blocks: Vec<Block>) -> Result<BodyPoint, AppError> {
         self.agree(TextChange::Append).await?;
-        let edited = self.edit(held(&blocks), |tell| Plan::append(blocks, tell));
+        self.spend(held(&blocks))?;
+        let edited = self.edit(|tell| Plan::append(blocks, tell));
         // This plan fits every version.
         edited.await?.ok_or(BODY_CHANGED.into())
     }
@@ -106,12 +107,13 @@ impl<'a> Writing<'a> {
         change: &C,
     ) -> Result<(BodyPoint, C::Note), AppError> {
         for _ in 0..TRIES {
-            let current = Arc::new(stored::read(self.state, &self.page).await?);
+            let (current, turn) = stored::read(self.state, &self.page).await?;
+            let current = Arc::new(current);
             if expected != Expected::Any && expected != Expected::Version(current.at) {
                 return Err(BODY_CHANGED.into());
             }
             let (wanted, note) = change.make(&current).await?;
-            match (self.put(current, wanted).await?, expected) {
+            match (self.put(current, wanted, turn).await?, expected) {
                 (Some(at), _) => return Ok((at, note)),
                 (None, Expected::Version(_)) => return Err(BODY_CHANGED.into()),
                 (None, Expected::Any) => {}
@@ -126,6 +128,7 @@ impl<'a> Writing<'a> {
         &self,
         current: Arc<Content>,
         wanted: Wanted,
+        turn: Turn,
     ) -> Result<Option<BodyPoint>, AppError> {
         let have = Arc::clone(&current);
         let measured = self.state.cpu().run(Lane::Interactive, move || {
@@ -133,13 +136,22 @@ impl<'a> Writing<'a> {
             (extent, wanted)
         });
         let (extent, Wanted { blocks, new_bytes }) = measured.await?;
+        drop(turn);
         self.agree(TextChange::Rewrite(extent)).await?;
         let at = current.at;
-        if current.blocks != blocks {
+        let is_changed = current.blocks != blocks;
+        let kept = if is_changed { held(&current.blocks) } else { 0 };
+        self.spend(new_bytes + kept)?;
+        if is_changed {
             self.keep(current).await?;
         }
-        self.edit(new_bytes, |tell| Plan::replace(at, blocks, tell))
-            .await
+        self.edit(|tell| Plan::replace(at, blocks, tell)).await
+    }
+
+    /// Everything that is stored counts, the version that is kept as well.
+    fn spend(&self, bytes: usize) -> Result<(), AppError> {
+        let spent = self.room.spend(bytes);
+        spent.map_err(|wait| AppError::RateLimited { wait })
     }
 
     /// The last look at what the caller may do. After this there is nothing to wait for but the version that is
@@ -163,17 +175,13 @@ impl<'a> Writing<'a> {
     }
 
     /// Gives a plan to the room. `None`: the page is another version than the one that it was made for.
-    async fn edit(
-        &self,
-        new_bytes: usize,
-        plan: impl FnOnce(Tell) -> Plan,
-    ) -> Result<Option<BodyPoint>, AppError> {
+    async fn edit(&self, plan: impl FnOnce(Tell) -> Plan) -> Result<Option<BodyPoint>, AppError> {
         let (tell, told) = oneshot::channel();
         let plan = plan(Box::new(move |planned| {
             // Whoever asked may have stopped waiting.
             let _ = tell.send(planned);
         }));
-        let refusal = match self.room.edit(new_bytes, plan).await {
+        let refusal = match self.room.edit(plan).await {
             Ok(at) => return Ok(Some(at)),
             Err(refusal) => refusal,
         };
