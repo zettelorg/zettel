@@ -83,6 +83,19 @@ fn a_provider_needs_three_things_and_the_rest_has_defaults() {
     assert_eq!(config.auto_redirect, AutoRedirect::On);
 }
 
+#[test]
+fn white_space_around_what_is_compared_does_not_count() {
+    let config = sso(&[
+        (ISSUER, " https://auth.example.org/\n"),
+        (CLIENT_ID, "zettel "),
+        (ADMIN_GROUP, "\tzettel admins "),
+    ]);
+    let provider = config.provider();
+    assert_eq!(provider.issuer, "https://auth.example.org/");
+    assert_eq!(provider.admin_group, Some("zettel admins"));
+    assert_eq!(config.client_id, "zettel");
+}
+
 /// Each names the variable to change.
 #[test]
 fn a_value_that_cannot_work_stops_the_server_and_is_named() {
@@ -90,6 +103,8 @@ fn a_value_that_cannot_work_stops_the_server_and_is_named() {
         (ISSUER, "auth.example.org"),
         (ISSUER, "http://auth.example.org/"),
         (ISSUER, "http://192.168.1.5/"),
+        (ISSUER, "https://auth.example.org/a b/"),
+        (ISSUER, "https://auth.exam\nple.org/"),
         (ISSUER, "https://ana:hunter2@auth.example.org/"),
         (CLIENT_ID, ""),
         (CLIENT_SECRET, ""),

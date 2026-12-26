@@ -10,3 +10,5 @@
 
 pub(crate) mod accounts;
 mod settle;
+
+pub use settle::Provider;
