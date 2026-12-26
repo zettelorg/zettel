@@ -50,18 +50,7 @@ impl Actor {
         .bind(PASSWORD_HASH)
         .execute(pool)
         .await?;
-
-        let session = SessionId::generate();
-        let session_token = hex::encode(random_bytes(session.0));
-        sqlx::query(
-            "INSERT INTO sessions (id, user_id, token_sha256, expires_at)
-             VALUES ($1, $2, $3, now() + interval '1 day')",
-        )
-        .bind(session.0)
-        .bind(id.0)
-        .bind(stored_hash(&session_token))
-        .execute(pool)
-        .await?;
+        let (session, session_token) = sign_in(pool, id).await?;
         Ok(Self {
             id,
             email,
@@ -69,6 +58,35 @@ impl Actor {
             session_token,
         })
     }
+
+    /// The same person at another browser: the same account with a second session.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the session cannot be stored.
+    pub async fn elsewhere(&self, pool: &PgPool) -> anyhow::Result<Self> {
+        let (session, session_token) = sign_in(pool, self.id).await?;
+        Ok(Self {
+            session,
+            session_token,
+            ..self.clone()
+        })
+    }
+}
+
+async fn sign_in(pool: &PgPool, user: UserId) -> anyhow::Result<(SessionId, String)> {
+    let session = SessionId::generate();
+    let token = hex::encode(random_bytes(session.0));
+    sqlx::query(
+        "INSERT INTO sessions (id, user_id, token_sha256, expires_at)
+         VALUES ($1, $2, $3, now() + interval '1 day')",
+    )
+    .bind(session.0)
+    .bind(user.0)
+    .bind(stored_hash(&token))
+    .execute(pool)
+    .await?;
+    Ok((session, token))
 }
 
 /// 32 bytes that differ for every id. Good enough for a test's secrets.

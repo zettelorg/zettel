@@ -75,6 +75,24 @@ counts as unset.
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
 | `RUST_LOG`               | `info`                      | log filter                                            |
 
+Single sign-on with an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER` is set. It needs
+`ZETTEL_PUBLIC_URL` with `https` (or `http` on `localhost`), and the address
+`<ZETTEL_PUBLIC_URL>/api/auth/sso/oidc/callback` registered at the provider.
+
+| Variable                    | Default                | Meaning                                                                      |
+| --------------------------- | ---------------------- | ---------------------------------------------------------------------------- |
+| `ZETTEL_OIDC_ISSUER`        | none                   | the provider's name for itself, exactly as in its discovery document         |
+| `ZETTEL_OIDC_CLIENT_ID`     | required               | this server's name at the provider                                           |
+| `ZETTEL_OIDC_CLIENT_SECRET` | required               | its secret; or a file that holds it in `ZETTEL_OIDC_CLIENT_SECRET_FILE`      |
+| `ZETTEL_OIDC_NAME`          | `single sign-on`       | what the button calls the provider                                           |
+| `ZETTEL_OIDC_SCOPES`        | `openid profile email` | some providers need `groups` as well                                         |
+| `ZETTEL_OIDC_NEW_ACCOUNTS`  | `invited`              | who gets an account at the first sign-in: `invited` or `anyone`              |
+| `ZETTEL_OIDC_ADMIN_GROUP`   | none                   | the provider's group whose members are admins of this server                 |
+| `ZETTEL_OIDC_WORKSPACES`    | none                   | `group=workspace:role, …`: who joins what when they sign in; `*` is everyone |
+| `ZETTEL_OIDC_SESSION_DAYS`  | `7`                    | how long a session that began at the provider lasts, 1 to 180                |
+| `ZETTEL_OIDC_AUTO_REDIRECT` | `false`                | whether the sign-in page goes to the provider by itself                      |
+| `ZETTEL_PASSWORD_SIGN_IN`   | `everyone`             | `admins`: only admins still sign in with a password                          |
+
 ## Database & tests
 
 The server connects a pool to `DATABASE_URL` and applies the migrations

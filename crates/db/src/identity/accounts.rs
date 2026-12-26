@@ -31,15 +31,21 @@ struct MembershipRow {
 }
 
 impl Db {
-    /// The signed-in account and its workspaces.
+    /// The signed-in account and its workspaces. Whether it is an admin depends on the session too:
+    /// see [`SessionPrincipal::instance_role`].
     ///
     /// # Errors
     ///
     /// Fails if a query fails, or as `unauthenticated` if the account is gone.
     pub async fn me(&self, principal: &SessionPrincipal) -> Result<Me, DbError> {
-        self.account(principal.user_id()).await
+        Ok(Me {
+            instance_role: principal.instance_role(),
+            ..self.account(principal.user_id()).await?
+        })
     }
 
+    /// The account with the role that another admin gave it, which is the one it has after signing
+    /// in with a password.
     pub(super) async fn account(&self, user_id: UserId) -> Result<Me, DbError> {
         let row: Option<AccountRow> =
             sqlx::query_as("SELECT email, display_name, instance_role FROM users WHERE id = $1")
