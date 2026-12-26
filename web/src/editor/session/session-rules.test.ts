@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fromHex } from "./hex";
+import { PATIENCE } from "@/lib/patience";
+
 import { SILENCE_MS } from "./link";
 import { ana as anaPerson, ben, FakeServer } from "./testing/fake-server";
 import { encodeMessage } from "./testing/server-codec";
@@ -164,6 +166,24 @@ describe("a server that says nothing", () => {
     await server.quiet(false);
     expect(server.sockets).toHaveLength(2);
     expect(ana.save()).toEqual({ is: "saved" });
+  });
+
+  it("is not waited for longer than a request when its socket does not even open", async () => {
+    vi.useFakeTimers();
+    const server = new FakeServer();
+    server.isSwallowing = true;
+    const ana = openView(server);
+    await server.quiet(false);
+    vi.advanceTimersByTime(PATIENCE - 1);
+    expect(server.last.ended).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(server.last.ended).toBe("browser");
+    expect(ana.session.view.phase).toEqual({ is: "offline", waiting: "retry" });
+    // The network is back: the next socket opens, and the text is there.
+    server.isSwallowing = false;
+    ana.session.wake();
+    await server.quiet(false);
+    expect(ana.lines()).toEqual(["first", "second"]);
   });
 
   it("is not given up while it says anything at all", async () => {

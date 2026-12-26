@@ -1,5 +1,6 @@
 import type { Frame, PageSocket, PageSocketHandlers } from "@/api/page-socket";
 import { wasGood } from "@/lib/backoff";
+import { PATIENCE } from "@/lib/patience";
 
 import type { CompositionGate } from "../collab/composition";
 
@@ -14,7 +15,7 @@ export interface LinkHost {
   frame: (bytes: Uint8Array) => void;
   /** `held`: the connection was a good one. */
   closed: (code: number, held: boolean) => void;
-  /** The server said nothing for too long. */
+  /** The server said nothing for too long, or the socket did not open in the time a request gets. */
   silent: () => void;
 }
 
@@ -45,6 +46,8 @@ export class Link {
       });
     };
     this.joinedAt = null;
+    // A network that swallows everything leaves a socket opening for minutes, long after it is back.
+    this.listen(PATIENCE);
     this.socket = this.host.connect({
       opened: () => heard(() => this.host.opened()),
       frame: (bytes) =>
@@ -90,8 +93,8 @@ export class Link {
   }
 
   /** Starts the wait for the server's next word anew. */
-  private listen(): void {
+  private listen(patience = SILENCE_MS): void {
     clearTimeout(this.silenceTimer);
-    this.silenceTimer = setTimeout(() => this.host.silent(), SILENCE_MS);
+    this.silenceTimer = setTimeout(() => this.host.silent(), patience);
   }
 }

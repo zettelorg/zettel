@@ -67,6 +67,8 @@ export class FakeServer implements SocketHost {
   autosave: boolean;
   /** Whether a connection gets through at all. */
   isUp = true;
+  /** Whether the network swallows everything: a socket neither opens nor fails. */
+  isSwallowing = false;
   /** Whether it answers a Join. */
   isAnswering = true;
   schemaVersion: number = DOC_SCHEMA_VERSION;
@@ -99,6 +101,7 @@ export class FakeServer implements SocketHost {
     return (_workspace, _page, on) => {
       const socket = new FakeSocket(this, on, who, level);
       this.sockets.push(socket);
+      if (this.isSwallowing) return socket.browser;
       if (this.isUp) socket.opened();
       else socket.drop(1006);
       return socket.browser;
