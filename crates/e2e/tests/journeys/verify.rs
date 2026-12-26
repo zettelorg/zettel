@@ -67,12 +67,24 @@ async fn what_is_damaged_is_named_and_the_command_fails() -> Result<()> {
     let ran = verify(&settings, &[]).await?;
     ensure!(ran.code == 0, "{ran:?}");
 
-    // Every fault by itself, with what is said about it.
+    // One fault after the other, with what is said about it. The files first: as long as every page opens, only they
+    // make the command fail.
     let (child, root) = (pages.child.0.to_string(), pages.root.0.to_string());
     let file = bodies.file.0.to_string();
     let page = |id: &str, wrong: &str| format!("Page {id}: {wrong}.\n");
     let on = format!("File {file} on page {}", pages.extended.0);
     for (break_it, id, said) in [
+        (
+            "UPDATE blob_chunks SET data = set_byte(data, 0, 0) WHERE blob_id =
+               (SELECT blob_id FROM files WHERE id = $1::uuid)",
+            &file,
+            format!("{on}: its content is not what was stored.\n"),
+        ),
+        (
+            "DELETE FROM blob_chunks WHERE blob_id = (SELECT blob_id FROM files WHERE id = $1::uuid)",
+            &file,
+            format!("{on}: a part of it is missing.\n"),
+        ),
         (
             "DELETE FROM page_doc_update WHERE page_id = $1::uuid AND seq = 1",
             &child,
@@ -85,22 +97,12 @@ async fn what_is_damaged_is_named_and_the_command_fails() -> Result<()> {
             &root,
             page(&root, "its text cannot be read"),
         ),
-        (
-            "UPDATE blob_chunks SET data = set_byte(data, 0, 0) WHERE blob_id =
-               (SELECT blob_id FROM files WHERE id = $1::uuid)",
-            &file,
-            format!("{on}: its content is not what was stored.\n"),
-        ),
-        (
-            "DELETE FROM blob_chunks WHERE blob_id = (SELECT blob_id FROM files WHERE id = $1::uuid)",
-            &file,
-            format!("{on}: a part of it is missing.\n"),
-        ),
     ] {
         assert_eq!(db.run(break_it, &[id]).await?, 1, "{break_it}");
         let ran = verify(&settings, &[]).await?;
         assert_eq!(ran.code, 1, "{ran:?}");
         assert!(ran.out.contains(&said), "{said}: {ran:?}");
+        assert!(ran.out.contains("Damaged: 1.\n"), "{ran:?}");
     }
     // Only the other workspace, in which nothing is wrong.
     let ran = verify(&settings, &["--workspace", world.b.slug.as_str()]).await?;

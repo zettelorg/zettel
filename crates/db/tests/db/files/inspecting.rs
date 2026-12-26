@@ -56,7 +56,7 @@ async fn files_of_every_size_are_whole_and_uploads_are_left_out() -> Result<()> 
 #[tokio::test]
 async fn bytes_that_are_missing_or_changed_are_noticed_and_have_a_place() -> Result<()> {
     let stage = Stage::new().await?;
-    let size = 3 * CHUNK_BYTES;
+    let size = 2 * CHUNK_BYTES + 100;
     let page = stage.pages.root;
     let file = stage.send(&stage.member, page, &content(size)).await?;
     let blob = of_size(&stage, size).await?;
@@ -77,7 +77,7 @@ async fn bytes_that_are_missing_or_changed_are_noticed_and_have_a_place() -> Res
         // As large as before in all, and cut in other places.
         (
             "UPDATE blob_chunks c SET data = CASE seq WHEN 0 THEN substring(data FROM 2) ELSE data || '\\x00' END
-               FROM blobs b WHERE b.id = c.blob_id AND size_bytes = $1::bigint AND seq < 1",
+               FROM blobs b WHERE b.id = c.blob_id AND size_bytes = $1::bigint AND seq <> 1",
             BlobDamage::Size,
         ),
         (
@@ -89,7 +89,7 @@ async fn bytes_that_are_missing_or_changed_are_noticed_and_have_a_place() -> Res
         let saved = "CREATE TABLE saved AS SELECT * FROM blob_chunks";
         stage.test_db.run(saved, &[]).await?;
         let changed = stage.test_db.run(change, &[&size.to_string()]).await?;
-        assert_eq!(changed, 1, "{change}");
+        assert!(changed > 0, "{change}");
         let found = stage.db.inspect_blob(&blob).await?;
         assert_eq!(found, BlobState::Damaged(damage), "{change}");
         for sql in [

@@ -6,6 +6,7 @@ use anyhow::Result;
 use zettel_api::PageId;
 use zettel_db::body::{Damage, FollowUp, Inspected};
 use zettel_db::{Db, Walk, connect_to_inspect};
+use zettel_test_support::fixtures::Bodies;
 use zettel_test_support::open_page::lines;
 
 use super::support::Server;
@@ -47,6 +48,11 @@ async fn every_page_is_found_once_and_said_to_be_what_it_is() -> Result<()> {
     ] {
         assert_eq!(state(&inspect(&server, &db, page).await?), expected);
     }
+    // Nothing is missing on this one either, but some text has to go back.
+    let bodies = Bodies::new(&server.test_db, &server.world.a).await?;
+    bodies.note(pages.extended, "Deleted unseen").await?;
+    let found = inspect(&server, &db, pages.extended).await?;
+    assert_eq!(state(&found), "whole, waits");
     let Inspected::Whole { content, .. } = inspect(&server, &db, pages.child).await? else {
         panic!("not whole");
     };

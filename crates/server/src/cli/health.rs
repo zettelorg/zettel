@@ -19,7 +19,10 @@ const REQUEST: &[u8] = b"GET /api/health HTTP/1.1\r\nHost: localhost\r\nConnecti
 const WELL: &[u8] = b"HTTP/1.1 200 ";
 
 pub(crate) async fn run() -> Result<()> {
-    let address = reachable(Config::from_env()?.bind);
+    check(reachable(Config::from_env()?.bind)).await
+}
+
+async fn check(address: SocketAddr) -> Result<()> {
     let asked = tokio::time::timeout(LIMIT, ask(address)).await;
     let answer = asked.with_context(|| format!("no answer from {address} in time"))?;
     let answer = answer.with_context(|| format!("asking {address}"))?;
@@ -50,7 +53,34 @@ fn reachable(bind: SocketAddr) -> SocketAddr {
 
 #[cfg(test)]
 mod tests {
+    use tokio::net::TcpListener;
+
     use super::*;
+
+    #[tokio::test]
+    async fn only_a_good_answer_is_one() -> Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        for (answer, is_well) in [
+            ("HTTP/1.1 200 OK\r\n\r\n{}", true),
+            ("HTTP/1.1 500 Internal Server Error\r\n\r\n", false),
+            ("", false),
+        ] {
+            let server = async {
+                let (mut stream, _) = listener.accept().await?;
+                let mut request = vec![0; REQUEST.len()];
+                stream.read_exact(&mut request).await?;
+                assert_eq!(request, REQUEST);
+                stream.write_all(answer.as_bytes()).await
+            };
+            let (checked, served) = tokio::join!(check(address), server);
+            served?;
+            assert_eq!(checked.is_ok(), is_well, "{answer:?}: {checked:?}");
+        }
+        drop(listener);
+        assert!(check(address).await.is_err());
+        Ok(())
+    }
 
     #[test]
     fn a_server_that_listens_everywhere_is_asked_on_this_machine() {
