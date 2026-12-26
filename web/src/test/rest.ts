@@ -16,6 +16,19 @@ const intervals = new Set<ReturnType<typeof setInterval>>();
 /** Above zero while the page itself is setting a timer for its next frame. */
 let framing = 0;
 
+/** Whether no test is running, so that a timer set now could only run in a later one, or after all. */
+let resting = false;
+
+/**
+ * Between tests, a timer that some code sets never runs its callback. Code of an ended test can still
+ * get that far: a screen whose module arrives late goes on to draw itself.
+ */
+export function restTimers(isResting: boolean): void {
+  resting = isResting;
+}
+
+const nothing = () => undefined;
+
 /**
  * Notes every timer that is set from now on, by whatever code, so that `clearTimers` can end
  * those that a test leaves behind. Called once for a test file.
@@ -29,11 +42,13 @@ export function watchTimers(): void {
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
   };
   define("setTimeout", (...args: Parameters<typeof setTimeout>) => {
+    if (resting && framing === 0) return system.setTimeout(nothing, 0);
     const timer = system.setTimeout(...args);
     if (framing === 0) timeouts.add(timer);
     return timer;
   });
   define("setInterval", (...args: Parameters<typeof setInterval>) => {
+    if (resting && framing === 0) return system.setTimeout(nothing, 0);
     const timer = system.setInterval(...args);
     if (framing === 0) intervals.add(timer);
     return timer;

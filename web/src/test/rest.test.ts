@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { pause, restTimers } from "./rest";
+
 import { request } from "../api/request";
 import { mockApi, takeUnmockedCalls } from "./api-mock";
 import { deferred } from "./deferred";
@@ -32,6 +34,20 @@ describe("a timer that a test leaves behind", () => {
   it("never runs: not in the next test, and not after the last one", async () => {
     await later();
     expect(left.timers).toBe(0);
+  });
+});
+
+describe("a timer that is set between two tests", () => {
+  it("never runs, and those of a test do again", async () => {
+    let between = false;
+    let within = false;
+    restTimers(true);
+    setTimeout(() => (between = true), 0);
+    clearInterval(setInterval(() => (between = true), 0));
+    restTimers(false);
+    setTimeout(() => (within = true), 0);
+    await pause(20);
+    expect({ between, within }).toEqual({ between: false, within: true });
   });
 });
 
