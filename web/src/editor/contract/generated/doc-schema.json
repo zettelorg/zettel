@@ -136,18 +136,24 @@
   "marks": {
     "bold": {
       "attributes": {},
-      "excludes": ["bold"]
+      "excludes": [
+        "bold"
+      ]
     },
     "code": {
       "attributes": {},
-      "excludes": ["code"]
+      "excludes": [
+        "code"
+      ]
     },
     "color": {
       "attributes": {
         "background": null,
         "text": null
       },
-      "excludes": ["color"]
+      "excludes": [
+        "color"
+      ]
     },
     "comment": {
       "attributes": {
@@ -157,21 +163,29 @@
     },
     "italic": {
       "attributes": {},
-      "excludes": ["italic"]
+      "excludes": [
+        "italic"
+      ]
     },
     "link": {
       "attributes": {
         "href": null
       },
-      "excludes": ["link"]
+      "excludes": [
+        "link"
+      ]
     },
     "strike": {
       "attributes": {},
-      "excludes": ["strike"]
+      "excludes": [
+        "strike"
+      ]
     },
     "underline": {
       "attributes": {},
-      "excludes": ["underline"]
+      "excludes": [
+        "underline"
+      ]
     }
   },
   "text_kinds": [
