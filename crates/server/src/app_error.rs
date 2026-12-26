@@ -89,6 +89,16 @@ impl AppError {
         }
     }
 
+    pub(crate) fn no_json() -> Self {
+        Self::bad_request("expected a JSON body with `Content-Type: application/json`")
+    }
+
+    /// For a request with more bytes than its route takes.
+    pub(crate) fn too_large() -> Self {
+        let message = "the request body is too large";
+        Self::refused(ApiErrorCode::PayloadTooLarge, message)
+    }
+
     /// A refusal with fixed text.
     pub(crate) fn refused(code: ApiErrorCode, message: &'static str) -> Self {
         Refusal::new(code, message).into()
@@ -140,10 +150,7 @@ impl From<QueryRejection> for AppError {
 impl From<BytesRejection> for AppError {
     fn from(rejection: BytesRejection) -> Self {
         if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            return Self::refused(
-                ApiErrorCode::PayloadTooLarge,
-                "the request body is too large",
-            );
+            return Self::too_large();
         }
         Self::bad_request(rejection.body_text())
     }

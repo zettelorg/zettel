@@ -2,6 +2,7 @@ import { CatchBoundary, Outlet, useLocation } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { lazy, Suspense } from "react";
 
+import { BodyQuestions } from "@/editor";
 import { IconButton } from "@/ui";
 
 import { signInPrompt, useSignInPrompt } from "./sign-in-prompt";
@@ -45,6 +46,8 @@ export function RootLayout() {
   return (
     <>
       <Outlet />
+      {/* Asked over any screen, the ones for signing in included. */}
+      <BodyQuestions />
       {proof !== null && (
         <CatchBoundary getResetKey={() => "sign-in"} errorComponent={SignInNotice}>
           <Suspense>

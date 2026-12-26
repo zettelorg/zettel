@@ -33,9 +33,20 @@ const LARGE_THINGS: Places = Places {
     in_all: 64,
     for_each: 1,
 };
+/// Texts of more than 1 MiB on their way in, up to 8 MiB each. What they become is claimed when they are here.
+const SENDING: Places = Places {
+    in_all: 8,
+    for_each: 1,
+};
 /// Copies of pages. Each keeps what it has made: see [`most_of_copies`].
 const COPIES: Places = Places {
     in_all: 2,
+    for_each: 1,
+};
+
+/// Pages that are looked at because they are damaged. How much memory that takes nobody knows before.
+const RECOVERIES: Places = Places {
+    in_all: 1,
     for_each: 1,
 };
 
@@ -164,7 +175,9 @@ impl Claim {
 #[derive(Debug, Clone)]
 pub(crate) struct ContentTurns {
     large: Lines<UserId>,
+    sending: Lines<UserId>,
     copies: Lines<UserId>,
+    recoveries: Lines<UserId>,
     alone: Arc<Semaphore>,
     /// One for each name of a change.
     named: Lanes<([u8; 32], UserId)>,
@@ -174,7 +187,9 @@ impl Default for ContentTurns {
     fn default() -> Self {
         Self {
             large: Lines::new(LARGE_THINGS),
+            sending: Lines::new(SENDING),
             copies: Lines::new(COPIES),
+            recoveries: Lines::new(RECOVERIES),
             alone: Arc::new(Semaphore::new(1)),
             named: Lanes::default(),
         }
@@ -211,10 +226,22 @@ pub(super) async fn claim(state: &AppState, whose: Whose, bytes: usize) -> Resul
     Ok(Claim(Arc::new(held)))
 }
 
+/// Waits until this account may send a large text. Get it before any claim.
+pub(super) async fn sending(state: &AppState, account: UserId) -> Result<Turn, AppError> {
+    let until = Instant::now() + PATIENCE;
+    in_time(until, state.content_turns().sending.line(account).turn()).await
+}
+
 /// Waits until this account may copy pages. Get it before any claim.
 pub(super) async fn copying(state: &AppState, account: UserId) -> Result<Turn, AppError> {
     let until = Instant::now() + PATIENCE;
     in_time(until, state.content_turns().copies.line(account).turn()).await
+}
+
+/// Waits until nobody else looks at a damaged page. Get it before any claim.
+pub(super) async fn recovering(state: &AppState, account: UserId) -> Result<Turn, AppError> {
+    let until = Instant::now() + PATIENCE;
+    in_time(until, state.content_turns().recoveries.line(account).turn()).await
 }
 
 /// Waits until nobody else makes the change with this name. The same request can come again while the first one is on

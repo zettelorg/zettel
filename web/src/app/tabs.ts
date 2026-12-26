@@ -1,4 +1,6 @@
-import type { UnsavedWork } from "@/editor";
+import type { Elsewhere, UnsavedWork } from "@/editor";
+
+import { markWork, tabsWithWork } from "./work-mark";
 
 /**
  * What the tabs of one browser tell each other: who is signed in from now on, that they are there,
@@ -7,8 +9,10 @@ import type { UnsavedWork } from "@/editor";
 
 /** How long a tab has to say what it has. One that does not answer counts as having nothing. */
 export const ANSWER_WITHIN_MS = 1000;
+/** How long nothing has to be unsaved before the tab takes its mark away. */
+export const UNMARK_AFTER_MS = 500;
 
-const NOTHING: UnsavedWork = { pages: 0, uploads: 0 };
+const NOTHING: Elsewhere = { pages: 0, uploads: 0, silent: 0 };
 
 type Message =
   /** Who the browser is signed in as from now on: an account's id, or `null` after a sign-out. */
@@ -95,6 +99,8 @@ export interface TabHandlers {
   person: (person: string | null) => void;
   /** What this tab has that would be gone with a sign-out, for a tab that asks. */
   work: () => UnsavedWork;
+  /** Calls back whenever that may have changed. Returns how to stop. */
+  onWork: (listener: () => void) => () => void;
 }
 
 function hear(message: Message, on: TabHandlers): void {
@@ -116,6 +122,43 @@ function hear(message: Message, on: TabHandlers): void {
   }
 }
 
+/**
+ * Keeps the mark of this tab at what it has, for the tabs that ask while it cannot answer. The mark
+ * is set with the first unsaved letter, and taken away only when nothing has been unsaved for half
+ * a second: somebody who types has one mark for all of it, and not one for each letter, each of
+ * which is told to all other tabs. A page that goes takes its mark with it, however it goes, and one
+ * that comes back out of the browser's memory puts it back.
+ */
+function keepMarked(on: TabHandlers, signal: AbortSignal): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const has = () => {
+    const { pages, uploads } = on.work();
+    return pages + uploads > 0;
+  };
+  const rest = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const unmark = () => {
+    rest();
+    markWork(me, false);
+  };
+  const mark = () => {
+    if (has()) {
+      rest();
+      markWork(me, true);
+    } else timer ??= setTimeout(unmark, UNMARK_AFTER_MS);
+  };
+  window.addEventListener("pagehide", unmark, { signal });
+  window.addEventListener("pageshow", mark, { signal });
+  const stop = on.onWork(mark);
+  mark();
+  return () => {
+    stop();
+    unmark();
+  };
+}
+
 /** Joins the other tabs until the result is called. */
 export function joinTabs(on: TabHandlers): () => void {
   const joined = new BroadcastChannel("zettel");
@@ -132,7 +175,9 @@ export function joinTabs(on: TabHandlers): () => void {
   document.addEventListener("visibilitychange", hello, { signal });
   window.addEventListener("pagehide", () => post({ is: "roll", tab: me, says: "bye" }), { signal });
   hello();
+  const unmark = keepMarked(on, signal);
   return () => {
+    unmark();
     stop.abort();
     joined.close();
     others.clear();
@@ -142,26 +187,29 @@ export function joinTabs(on: TabHandlers): () => void {
 
 /**
  * Asks the other tabs what they have that is not saved, and answers with all of it together. Alone,
- * it answers at once. A tab that does not answer in time counts as having nothing, and is not waited
- * for again until it says that it is there.
+ * it answers at once. A tab that does not answer within a second is not waited for again until it
+ * says that it is there. If such a tab has said, by its mark, that it has unsaved work, it counts
+ * as `silent`: asleep or busy, with something that only the person can decide about.
  */
-export function askTabs(): Promise<UnsavedWork> {
-  if (channel === null || others.size === 0) return Promise.resolve(NOTHING);
+export async function askTabs(): Promise<Elsewhere> {
+  const marked = await tabsWithWork(me);
+  if (channel === null || (others.size === 0 && marked.size === 0)) return NOTHING;
   questions += 1;
   const question = questions;
-  const awaited = new Set(others);
+  const awaited = new Set([...others, ...marked]);
   return new Promise((resolve) => {
     let all = NOTHING;
     const done = () => {
       clearTimeout(timer);
       open.delete(question);
-      for (const silent of awaited) others.delete(silent);
-      resolve(all);
+      for (const tab of awaited) others.delete(tab);
+      const silent = [...awaited].filter((tab) => marked.has(tab)).length;
+      resolve({ ...all, silent });
     };
     const timer = setTimeout(done, ANSWER_WITHIN_MS);
     open.set(question, (from, work) => {
       if (!awaited.delete(from)) return;
-      all = { pages: all.pages + work.pages, uploads: all.uploads + work.uploads };
+      all = { ...all, pages: all.pages + work.pages, uploads: all.uploads + work.uploads };
       if (awaited.size === 0) done();
     });
     post({ is: "ask", tab: me, question });

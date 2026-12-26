@@ -49,25 +49,48 @@ pub struct NamedChange {
     request: [u8; 32],
 }
 
-impl NamedChange {
-    /// `address` is the path with its query. All three tell one request from another.
+/// The same while the request is still coming in. A large one need not be kept for this.
+#[derive(Debug, Clone)]
+pub struct NameOfChange {
+    key: ChangeKey,
+    request: Sha256,
+}
+
+impl NameOfChange {
+    /// `address` is the path with its query. Together with the body they tell one request from another.
     #[must_use]
-    pub fn new(key: ChangeKey, method: &str, address: &str, body: &[u8]) -> Self {
-        let key = key.0.as_bytes();
+    pub fn begin(key: ChangeKey, method: &str, address: &str) -> Self {
         // The key has a fixed length, and no method and no address has a line break in it.
         let request = Sha256::new()
-            .chain_update(key)
+            .chain_update(key.0.as_bytes())
             .chain_update(method)
             .chain_update("\n")
             .chain_update(address)
-            .chain_update("\n")
-            .chain_update(body)
-            .finalize()
-            .into();
-        Self {
-            key: Sha256::digest(key).into(),
-            request,
+            .chain_update("\n");
+        Self { key, request }
+    }
+
+    /// The next piece of the body.
+    pub fn add(&mut self, piece: &[u8]) {
+        self.request.update(piece);
+    }
+
+    #[must_use]
+    pub fn end(self) -> NamedChange {
+        NamedChange {
+            key: Sha256::digest(self.key.0.as_bytes()).into(),
+            request: self.request.finalize().into(),
         }
+    }
+}
+
+impl NamedChange {
+    /// Of a request that is there as a whole.
+    #[must_use]
+    pub fn new(key: ChangeKey, method: &str, address: &str, body: &[u8]) -> Self {
+        let mut name = NameOfChange::begin(key, method, address);
+        name.add(body);
+        name.end()
     }
 }
 

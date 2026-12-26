@@ -351,6 +351,19 @@ fn a_change_of_the_text_says_how_much_of_it_goes() {
             "Change the text of a page of 120 blocks: 1 changed, and 1 character is gone, \
              and 1 block has a link that leads elsewhere",
         ),
+        (
+            Extent {
+                things_gone: 30,
+                links_new: 1,
+                others_named: 2,
+                files_exchanged: 1,
+                formatted: 3,
+                ..extent(5, 0, 0, 0, 0)
+            },
+            "Change the text of a page of 120 blocks: 5 changed, and 30 mentions, links or files are gone, \
+             and 1 link is added, and 2 blocks name other people, and 1 block has another picture or file, \
+             and 3 blocks are formatted differently",
+        ),
     ] {
         let page = at("Family", &["Recipes", "Soup"]);
         let readers = people(5, 1);

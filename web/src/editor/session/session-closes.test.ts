@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { countSignIn, sessionOver } from "@/lib/session-end";
 
 import { ben, FakeServer } from "./testing/fake-server";
 import { openView, type PageView } from "./testing/view";
@@ -45,9 +47,10 @@ describe("a client id that is somebody else's (4409)", () => {
     expect(ana.offers).toEqual([
       expect.objectContaining({ why: "id_taken", text: " unsent", others: 0 }),
     ]);
-    // What was typed stays to be read until the new document has its text, and takes no typing.
+    // What was typed stays to be read until the new document has its text. For a moment it still
+    // takes typing, which is for the new one.
     expect(ana.lines()).toEqual(["first unsent", "second"]);
-    expect(ana.session.view.editable).toBe(false);
+    expect(ana.session.view.typing).toBe("held");
     // And nothing says "Saved" next to words that are saved nowhere.
     expect(ana.save()).toEqual({ is: "opening" });
     // The connection had failed before, so the next try waits. Here the network says it is back.
@@ -92,6 +95,31 @@ describe("a page that started over (4412)", () => {
     ana.session.wake();
     await server.quiet();
     expect(ana.lines()).toEqual(["first", "second"]);
+  });
+});
+
+describe("text that the guard has rescued and not placed yet", () => {
+  it("goes on into the document that takes the place of the one given up", async () => {
+    const { server, ana } = await opened();
+    const { body } = ana.session.view;
+    if (!body) throw new Error("The page has no text");
+    // As when a block was moved under her last letter, and the move waits for a change before it.
+    vi.spyOn(body.guard, "held").mockReturnValue([
+      {
+        client: body.doc.clientID,
+        erased: [],
+        blockId: "a",
+        indent: 0,
+        context: { before: Array.from("first"), after: [], offset: 5 },
+        after: null,
+        pieces: [{ clock: 0, piece: { type: "text", text: "!", marks: {} } }],
+      },
+    ]);
+    server.startOver();
+    await server.quiet();
+    expect(ana.lines().join("")).toContain("!");
+    expect(server.text().join("")).toContain("!");
+    expect(ana.save()).toEqual({ is: "saved" });
   });
 });
 
@@ -240,15 +268,39 @@ describe("a session that ended (4401)", () => {
     expect(ana.offers).toHaveLength(1);
   });
 
-  it("offers nothing a second time once somebody was asked to sign in", async () => {
+  it("takes no more typing, says that the person is signed out, and never that the connection is gone", async () => {
+    const { server, ana } = await opened();
+    server.closeAll(4401);
+    await server.quiet();
+    expect(ana.session.view.typing).toBe("closed");
+    expect(ana.save()).toEqual({ is: "signed_out" });
+    expect(ana.offers).toEqual([]);
+  });
+
+  it("is believed when the app says it, before this page's own socket has heard", async () => {
     const { server, ana } = await opened({ autosave: false });
     ana.type(0, 5, " mine");
     await server.quiet();
-    // The app heard of the end before this socket did.
-    ana.session.offerBeforeSignIn();
+    sessionOver.set(true);
+    expect(ana.session.view.typing).toBe("closed");
+    expect(ana.save()).toEqual({ is: "signed_out" });
+    expect(ana.offers.map(({ why, text }) => [why, text])).toEqual([["signed_out", " mine"]]);
+    // The socket hears it later: the same words are not offered a second time.
     server.closeAll(4401);
     await server.quiet();
-    expect(ana.offers.map(({ why }) => why)).toEqual(["signed_out"]);
+    expect(ana.offers).toHaveLength(1);
+    sessionOver.set(false);
+  });
+
+  it("is not asked about again when somebody signed in between the old socket's end and its word", async () => {
+    const { server, ana } = await opened();
+    // Another tab signed in again: every socket that opens from now on has the new session.
+    countSignIn();
+    server.closeAll(4401);
+    await server.quiet();
+    expect(ana.told.signedOut).toBe(0);
+    expect(ana.session.view.phase.is).toBe("live");
+    expect(server.sockets).toHaveLength(2);
   });
 });
 
@@ -281,6 +333,7 @@ describe("a page view that has to stop", () => {
     [4400, "invalid"],
     [4410, "unreadable"],
     [4413, "too_large"],
+    [4507, "too_large_here"],
     [4426, "other_schema"],
   ] as const)("%i: keeps the text to read, takes no typing, and offers", async (code, why) => {
     const { server, ana } = await opened({ autosave: false });
@@ -290,7 +343,7 @@ describe("a page view that has to stop", () => {
     await server.quiet();
     expect(ana.offers.map((offer) => [offer.why, offer.text])).toEqual([[why, " mine"]]);
     expect(ana.lines()).toEqual(["first mine", "second"]);
-    expect(ana.session.view.editable).toBe(false);
+    expect(ana.session.view.typing).toBe("closed");
     expect(ana.save()).toEqual({ is: "stopped", why, unsent: { text: " mine", others: 0 } });
   });
 

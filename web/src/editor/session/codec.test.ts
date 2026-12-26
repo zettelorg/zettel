@@ -8,7 +8,7 @@ import {
   encodeUpdate,
   type ServerFrame,
 } from "./codec";
-import { fromHex, toHex } from "./hex";
+import { fromHex, toHex } from "./testing/hex";
 import {
   decodeClientFrame,
   encodeServerFrame,

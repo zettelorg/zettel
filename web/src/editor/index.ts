@@ -3,7 +3,14 @@ import { createElement, lazy, type ReactNode, Suspense, useSyncExternalStore } f
 import type { PageId, PresentPerson, WorkspaceId } from "@/api/types";
 
 import type * as Code from "./editor";
-import { board, isNoWork, NO_WORK, type UnsavedWork } from "./session/board";
+import {
+  board,
+  type Elsewhere,
+  isNoWork,
+  NO_WORK,
+  NOWHERE,
+  type UnsavedWork,
+} from "./session/board";
 import type { SaveState } from "./session/save-state";
 
 /**
@@ -11,7 +18,7 @@ import type { SaveState } from "./session/save-state";
  * page is first asked for, so nothing here may import it but through `load`.
  */
 
-export { KeptOpen, type UnsavedWork } from "./session/board";
+export { KeptOpen, type Elsewhere, type UnsavedWork } from "./session/board";
 export type { UnsentText } from "./session/copy-offer";
 export type { StopReason } from "./session/machine";
 export type { SaveState } from "./session/save-state";
@@ -49,16 +56,27 @@ export function loadEditor(): void {
 export const PageBody = lazy(async () => ({ default: (await load()).PageBody }));
 
 const Notices = lazy(async () => ({ default: (await load()).Notices }));
+const Questions = lazy(async () => ({ default: (await load()).Questions }));
 
-const hasNotices = () => board.offers().length > 0 || board.leaving() !== null;
+const hasOffers = () => board.offers().length > 0;
+const isAsking = () => board.leaving() !== null;
 
 /**
- * Where unsent text is shown for copying, and where closing the pages over it is asked about. Mount
- * it once, over every screen: the page the text was typed on may not be shown any more.
+ * Where unsent text is shown for copying. Mount it once above the screens of somebody who is signed
+ * in: the page the text was typed on may not be shown any more.
  */
 export function BodyNotices(): ReactNode {
-  const has = useSyncExternalStore(board.subscribe, hasNotices);
+  const has = useSyncExternalStore(board.subscribe, hasOffers);
   return has ? createElement(Suspense, { fallback: null }, createElement(Notices)) : null;
+}
+
+/**
+ * Where the person is asked before what is unsaved goes from the browser. Mount it once over the
+ * whole app, the screens for signing in included.
+ */
+export function BodyQuestions(): ReactNode {
+  const has = useSyncExternalStore(board.subscribe, isAsking);
+  return has ? createElement(Suspense, { fallback: null }, createElement(Questions)) : null;
 }
 
 /** What a page says about its own changes. `opening` for a page that is not open. */
@@ -78,22 +96,56 @@ export function prefetchBody(workspace: WorkspaceId, page: PageId): void {
     .catch(unseen);
 }
 
+const nowhere = (): Promise<Elsewhere> => Promise.resolve(NOWHERE);
+
 /**
  * Closes every page, as before signing out, once nothing is unsaved here or where `elsewhere` looks
  * (the other tabs). What is not saved is shown, with the wait for it, and the person may go all the
  * same or stay: this rejects with `KeptOpen` when they stay.
  */
-export async function closeAllBodies(
-  elsewhere: () => Promise<UnsavedWork> = () => Promise.resolve(NO_WORK),
-): Promise<void> {
+export async function closeAllBodies(elsewhere: () => Promise<Elsewhere> = nowhere): Promise<void> {
   // Without the editor this tab has nothing. Another tab may, and the question is drawn by the editor.
-  if (loaded === null && isNoWork(await elsewhere())) return;
+  if (loaded === null && isClear(await elsewhere())) return;
   await (await load()).pool.closeAll(elsewhere);
 }
 
-/** What this tab has that would be gone with a sign-out, for another tab that is about to sign out. */
+/**
+ * Somebody else is about to sign in at this browser. If a tab has something unsaved of whoever was
+ * there before, the person is asked: this rejects with `KeptOpen` when they do not go on.
+ */
+export async function askBeforeTakingOver(elsewhere: () => Promise<Elsewhere>): Promise<void> {
+  if (loaded === null && isClear(await elsewhere())) return;
+  await (await load()).pool.leave("sign_in", elsewhere);
+}
+
+const isClear = (there: Elsewhere): boolean => isNoWork(there) && there.silent === 0;
+
+/** What this tab has that would be gone with a sign-out, for another tab that asks. */
 export function unsavedWork(): UnsavedWork {
   return loaded?.pool.work() ?? NO_WORK;
+}
+
+/** Calls back whenever what `unsavedWork` says may have changed. */
+export const onUnsavedWork = (listener: () => void): (() => void) => board.subscribe(listener);
+
+/**
+ * Opens a page anew that has stopped, when what stopped it is over: its text was recovered, say.
+ * Whoever looks at it sees the new one, without the window being loaded again. `false` when nothing
+ * was done: the page has not stopped, or it holds words that are not saved and were not put away,
+ * which would be gone. Loading the window anew asks about those.
+ */
+export function reopenBody(workspace: WorkspaceId, page: PageId): boolean {
+  return loaded?.pool.reopen(workspace, page) ?? false;
+}
+
+/**
+ * The person has dealt with what a stopped page holds unsaved: copied it, or said that they do not
+ * need it. Its offer is put away, so that `reopenBody` opens the page anew, and the browser asks
+ * no more about it before the tab goes. An older offer of the same page, of a document that was
+ * given up before it stopped, stays. It does nothing for a page that has not stopped.
+ */
+export function putAwayUnsent(page: PageId): void {
+  loaded?.pool.putAway(page);
 }
 
 /** The same person has signed in again: every page that waited for that goes on. */

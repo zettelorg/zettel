@@ -22,7 +22,7 @@ describe("backoff", () => {
 
 describe("a good connection", () => {
   it("is one that held for a minute", () => {
-    const now = Date.now();
+    const now = performance.now();
     expect(wasGood(null)).toBe(false);
     expect(wasGood(now - 59_000)).toBe(false);
     expect(wasGood(now - 60_000)).toBe(true);

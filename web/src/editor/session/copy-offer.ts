@@ -60,32 +60,99 @@ const since = ({ clock, text }: Run, from: number): Run => {
   return { clock: clock + skip, text: text.slice(skip) };
 };
 
+/** A block of the page, as far as an offer reads it. */
+export interface Block extends Listed {
+  nodeName: string;
+  getAttribute: (name: string) => unknown;
+}
+
+/** The blocks of a page, top to bottom, each with the item that holds it. */
+function* blocksOf(body: Listed): Generator<{ item: Y.Item; block: Block }> {
+  for (let item = body._start; item !== null; item = item.right) {
+    if (item.deleted || !(item.content instanceof Y.ContentType)) continue;
+    const { type } = item.content;
+    if (type instanceof Y.XmlElement) yield { item, block: type };
+  }
+}
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value !== "" ? value : null;
+
+/** What a block without text is called in an offer: a file by its name, a picture by its words. */
+function nameOf(block: Block): string | null {
+  if (block.nodeName === "file") return `File: ${text(block.getAttribute("name")) ?? "no name"}`;
+  if (block.nodeName !== "image") return null;
+  const alt = text(block.getAttribute("alt"));
+  return alt === null ? "A picture" : `Picture: ${alt}`;
+}
+
+/** Where this client's content begins in `updates`, or infinity when they bring none. */
+const firstClock = (updates: readonly Uint8Array[], client: number): number =>
+  Math.min(...updates.map((update) => Y.parseUpdateMeta(update).from.get(client) ?? Infinity));
+
+/** How each block of the page reads, by its id. */
+export const blockTexts = (body: Y.XmlFragment): Map<string, string> =>
+  new Map(
+    [...blocksOf(body)].flatMap(({ block }) => {
+      const id = text(block.getAttribute("id"));
+      return id === null ? [] : [[id, wholeText(block)]];
+    }),
+  );
+
+/**
+ * The blocks that this client made in `updates` and that read just as a block of the same id did
+ * `before`: they were moved, and nothing in them was written.
+ */
+export function movedIn(
+  body: Y.XmlFragment,
+  updates: readonly Uint8Array[],
+  before: ReadonlyMap<string, string>,
+): Set<Block> {
+  const client = body.doc?.clientID ?? 0;
+  const from = firstClock(updates, client);
+  const moved = [...blocksOf(body)].filter(({ item, block }) => {
+    const isMade = item.id.client === client && item.id.clock >= from;
+    return isMade && before.get(text(block.getAttribute("id")) ?? "") === wholeText(block);
+  });
+  return new Set(moved.map(({ block }) => block));
+}
+
 /**
  * What `updates`, the changes of this document's own client that are not stored, would have brought:
- * the words that are still on the page, and how many of the changes have none.
+ * the words that are still on the page, and how many of the changes have none. A file or a picture
+ * that they brought is named. Blocks in `skip` are left out.
  */
-export function unsentIn(body: Y.XmlFragment, updates: readonly Uint8Array[]): UnsentText {
+export function unsentIn(
+  body: Y.XmlFragment,
+  updates: readonly Uint8Array[],
+  skip: ReadonlySet<Block> = new Set(),
+): UnsentText {
   const client = body.doc?.clientID ?? 0;
   const spans = updates.map((update) => {
     const { from, to } = Y.parseUpdateMeta(update);
     return { from: from.get(client) ?? null, to: to.get(client) ?? 0 };
   });
-  const first = spans.find(({ from }) => from !== null)?.from ?? Number.POSITIVE_INFINITY;
+  const first = firstClock(updates, client);
   const lines: string[] = [];
   const typed: Run[] = [];
-  for (const place of runsOf(body, client)) {
-    const unsent = place.map((run) => since(run, first)).filter(({ text }) => text !== "");
-    if (unsent.length === 0) continue;
-    lines.push(unsent.map(({ text }) => text).join(""));
-    typed.push(...unsent);
+  for (const { item, block } of blocksOf(body)) {
+    if (skip.has(block)) continue;
+    const name = item.id.client === client && item.id.clock >= first ? nameOf(block) : null;
+    if (name !== null) lines.push(name);
+    for (const place of runsOf(block, client)) {
+      const unsent = place.map((run) => since(run, first)).filter((run) => run.text !== "");
+      if (unsent.length === 0) continue;
+      lines.push(unsent.map((run) => run.text).join(""));
+      typed.push(...unsent);
+    }
   }
   const hasWords = ({ from, to }: { from: number | null; to: number }) =>
-    from !== null && typed.some(({ clock, text }) => clock < to && clock + text.length > from);
+    from !== null && typed.some((run) => run.clock < to && run.clock + run.text.length > from);
   return { text: lines.join("\n"), others: spans.filter((span) => !hasWords(span)).length };
 }
 
-/** Everything that reads as text on the page, whoever typed it. */
-function wholeText(body: Y.XmlFragment): string {
+/** Everything that reads as text in a page or in a block of it, whoever typed it. */
+export function wholeText(body: Listed): string {
   const lines: string[] = [];
   const walk = (type: Listed): void => {
     let line = "";
@@ -108,6 +175,7 @@ export function textToOffer(
   body: Y.XmlFragment,
   why: OfferReason,
   updates: readonly Uint8Array[],
+  skip?: ReadonlySet<Block>,
 ): UnsentText {
-  return why === "restored" ? { text: wholeText(body), others: 0 } : unsentIn(body, updates);
+  return why === "restored" ? { text: wholeText(body), others: 0 } : unsentIn(body, updates, skip);
 }

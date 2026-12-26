@@ -3,12 +3,13 @@ import { GripVertical, Plus } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
-import { cx, Icon, Menu, MenuItem, Tooltip } from "@/ui";
+import { cx, Icon, Menu, MenuItem } from "@/ui";
 
 import type { LazyFormat } from "../format/lazy";
 import { addBelow } from "./actions";
 import { gripDrags } from "./drag";
 import { blockElement, type HandleState, type Held } from "./held";
+import { Hint } from "../hint";
 import { lineAt } from "./place";
 import { useStore } from "../store";
 
@@ -81,7 +82,7 @@ function Grip({ editor, held, state, menu }: GripProps) {
       side="bottom"
       align="start"
       trigger={
-        <Tooltip content="Drag to move. Click for the menu." side="bottom">
+        <Hint from={menu} content="Drag to move. Click for the menu." side="bottom">
           <button
             ref={grip}
             type="button"
@@ -97,7 +98,7 @@ function Grip({ editor, held, state, menu }: GripProps) {
           >
             <Icon icon={GripVertical} />
           </button>
-        </Tooltip>
+        </Hint>
       }
     >
       <Entries editor={editor} held={held} menu={menu} />
@@ -148,7 +149,7 @@ export function Handle({ editor, state, menu }: Omit<GripProps, "held">) {
           )}
         >
           {!isNarrow && (
-            <Tooltip content="Add a block below" side="bottom">
+            <Hint from={menu} content="Add a block below" side="bottom">
               <button
                 type="button"
                 aria-label="Add a block below"
@@ -158,7 +159,7 @@ export function Handle({ editor, state, menu }: Omit<GripProps, "held">) {
               >
                 <Icon icon={Plus} />
               </button>
-            </Tooltip>
+            </Hint>
           )}
           <Grip editor={editor} held={held} state={state} menu={menu} />
         </div>

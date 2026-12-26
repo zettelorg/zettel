@@ -59,8 +59,7 @@ impl Db {
         Ok(bodies.collect())
     }
 
-    /// Reads the text of a page and says what is wrong with it. Unlike [`Db::open_body`] it stores nothing, and
-    /// unlike [`Db::read_body`] it knows an empty page from one whose document is missing.
+    /// Reads the text of a page and says what is wrong with it. Unlike [`Db::open_body`] it stores nothing.
     ///
     /// # Errors
     ///
@@ -80,8 +79,7 @@ impl Db {
                         },
                     });
                 }
-                Found::Nothing if !self.was_edited(body).await? => None,
-                Found::Nothing => Some(Damage::Gap),
+                Found::Nothing => None,
                 Found::Known(damaged) | Found::New(damaged) => Some(damaged.damage),
             };
             // Last, so that a page which goes meanwhile is not taken for a damaged one.
@@ -92,16 +90,6 @@ impl Db {
             })
         })
         .await
-    }
-
-    /// Whether something was made from the text of a page, which therefore had some.
-    async fn was_edited(&self, body: &BodyRef) -> Result<bool, DbError> {
-        let edited = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM page_projection WHERE workspace_id = $1 AND page_id = $2)
-                 OR EXISTS (SELECT 1 FROM page_revision WHERE workspace_id = $1 AND page_id = $2)",
-        );
-        let edited = edited.bind(body.workspace.0).bind(body.page.0);
-        Ok(edited.fetch_one(&self.pool).await?)
     }
 
     /// Whether a page is there to stay. What was deleted and has very many rows is only marked at first, and then

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
 import { moveUp } from "../flat/moving";
@@ -25,7 +25,7 @@ describe("a session", () => {
     const [join] = server.last.joins;
     expect(join).toMatchObject({ schemaVersion: DOC_SCHEMA_VERSION, point: null });
     expect(ana.lines()).toEqual(["first", "second"]);
-    expect(ana.session.view.editable).toBe(true);
+    expect(ana.session.view.typing).toBe("open");
     expect(ana.save()).toEqual({ is: "saved" });
     expect(server.complaints).toEqual([]);
   });
@@ -79,6 +79,22 @@ describe("a session", () => {
       expect(ds.clients.size).toBe(0);
     }
     expect(server.text()).toEqual(["", "Ben second Ana"]);
+  });
+
+  it("tells the guard when everything is stored, and not before", async () => {
+    const { server, ana } = await opened({ autosave: false });
+    const { body } = ana.session.view;
+    if (!body) throw new Error("The page has no text");
+    const stored = vi.spyOn(body.guard, "allStored");
+    ana.type(0, 5, "!");
+    await server.quiet();
+    stored.mockClear();
+    server.ping();
+    await server.quiet();
+    expect(stored).not.toHaveBeenCalled();
+    server.save();
+    await server.quiet();
+    expect(stored).toHaveBeenCalled();
   });
 
   it("never turns the collecting of garbage on", async () => {

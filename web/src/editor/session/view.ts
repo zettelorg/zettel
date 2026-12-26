@@ -19,12 +19,17 @@ export interface SessionHooks {
   signedOut: () => void;
 }
 
+/**
+ * Whether `body` takes typing. `held`: it was given up a moment ago and is shown until the next one
+ * has its text. What is typed into it is put on offer.
+ */
+export type Typing = "open" | "held" | "closed";
+
 /** A page view as whoever draws it sees it. A new object whenever something in it has changed. */
 export interface View {
   /** The document to show, or `null` while there is no text to show. */
   body: Body | null;
-  /** Whether typing is taken. */
-  editable: boolean;
+  typing: Typing;
   level: AccessLevel | null;
   save: SaveState;
   phase: Phase;

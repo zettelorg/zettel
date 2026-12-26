@@ -40,3 +40,38 @@ export function signInHeld(): Promise<void> | null {
   if (waits.length === 0) return null;
   return Promise.allSettled(waits).then(() => undefined);
 }
+
+const watchers = new Set<() => void>();
+let isOver = false;
+let signIns = 0;
+
+/**
+ * Whether the session has ended under this page, and nobody has signed in since. What the page still
+ * shows is then to read and copy, and nothing more. The app says so, and everything below it reads it.
+ */
+export const sessionOver = {
+  is: (): boolean => isOver,
+  set: (next: boolean): void => {
+    if (isOver === next) return;
+    isOver = next;
+    for (const watcher of [...watchers]) watcher();
+  },
+  subscribe: (watcher: () => void): (() => void) => {
+    watchers.add(watcher);
+    return () => {
+      watchers.delete(watcher);
+    };
+  },
+};
+
+/**
+ * How often somebody has signed in again under this page. A socket notes it when it opens: one that
+ * is told later that its session is over, after the number has moved, heard of the session before
+ * that sign-in, and has only to connect again.
+ */
+export const signInCount = (): number => signIns;
+
+/** The same person has a session again. */
+export function countSignIn(): void {
+  signIns += 1;
+}

@@ -2,10 +2,12 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
-use tokio::io::AsyncWriteExt as _;
+use anyhow::{Context as _, Result};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
-use zettel_api::WorkspaceEvent;
+use zettel_api::{
+    ApiErrorBody, ApiErrorCode, MarkdownBody, WorkspaceEvent, WriteMarkdown, WrittenMarkdown,
+};
 use zettel_e2e::{CallError, Fault, Settings, Stage, Wire, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
@@ -109,5 +111,42 @@ async fn half_a_request_changes_nothing() -> Result<()> {
     .await?;
     let half = [Some("Half a name".to_owned())];
     assert!(!seen.iter().any(|name| *name == half), "{seen:?}");
+    stage.end().await
+}
+
+/// Somebody sends most of a long text, and then their line is gone without anybody being told. Nobody waits for
+/// them for long, and nothing of it is on the page.
+#[tokio::test]
+async fn whoever_stops_in_the_middle_of_a_long_text_is_told_that_nothing_was_changed() -> Result<()>
+{
+    let stage = Stage::new().await?;
+    let a = &stage.world.a;
+    let (page, most) = (stage.pages.child, "x".repeat(1_500_000));
+    let head = format!(
+        "PUT /api/workspaces/{}/pages/{}/markdown HTTP/1.1\r\nhost: x\r\ncookie: {}\r\nconnection: close\r\n\
+         sec-fetch-site: same-origin\r\ncontent-type: application/json\r\ncontent-length: 2000000\r\n\r\n",
+        a.id.0,
+        page.0,
+        a.member.cookie(),
+    );
+    let mut line = TcpStream::connect(stage.server.settings().address()).await?;
+    line.write_all(head.as_bytes()).await?;
+    line.write_all(most.as_bytes()).await?;
+    let mut answer = Vec::new();
+    line.read_to_end(&mut answer).await?;
+    let answer = String::from_utf8(answer)?;
+    let (head, body) = answer.split_once("\r\n\r\n").context("no answer")?;
+    assert!(head.starts_with("HTTP/1.1 400 "), "{head}");
+    let ApiErrorBody { code, message, .. } = serde_json::from_str(body)?;
+    assert_eq!(code, ApiErrorCode::BadRequest);
+    assert!(message.contains("nothing was changed"), "{message}");
+
+    let member = stage.member(&a.member)?;
+    let read = member.call("read_page", &[&page]).get::<MarkdownBody>();
+    assert_eq!(read.await?.markdown, "");
+    let markdown = "all of it ".repeat(150_000);
+    let write = member.call("write_page", &[&page]);
+    let write = write.body(&WriteMarkdown::Append { markdown });
+    write.get::<WrittenMarkdown>().await?;
     stage.end().await
 }

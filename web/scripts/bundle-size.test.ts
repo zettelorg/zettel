@@ -90,9 +90,9 @@ describe("every other file", () => {
 
   it("may be larger when it is the editor", () => {
     const chunks = { ...manifest, "src/editor.ts": { file: "assets/editor.js", name: "editor" } };
-    expect(check({ "assets/editor.js": 220 }, chunks).problems).toEqual([]);
-    expect(check({ "assets/editor.js": 221 }, chunks).problems).toEqual([
-      "assets/editor.js: 221.0 kB is over 220 kB",
+    expect(check({ "assets/editor.js": 216 }, chunks).problems).toEqual([]);
+    expect(check({ "assets/editor.js": 217 }, chunks).problems).toEqual([
+      "assets/editor.js: 217.0 kB is over 216 kB",
     ]);
   });
 });

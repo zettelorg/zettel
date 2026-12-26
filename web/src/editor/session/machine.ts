@@ -1,4 +1,5 @@
 import type { EditRefusal } from "@/api/types";
+import type { Refusal } from "@/api/why-refused";
 
 /**
  * What one page view does about its connection: when it joins, when it tries again, when it gives its
@@ -15,6 +16,7 @@ export type StopReason =
   | "update_too_large"
   | "document_full"
   | "too_large"
+  | "too_large_here"
   | "forbidden"
   | "gone"
   | "unreadable"
@@ -60,7 +62,7 @@ export interface State {
 }
 
 /** What `GET` for the page said, asked when its socket keeps closing without a reason. */
-export type PageAnswer = "there" | "signed_out" | "missing" | "damaged" | "unknown";
+export type PageAnswer = Refusal;
 
 export type Event =
   | { type: "opened" }
@@ -143,6 +145,7 @@ export const CLOSES: Readonly<Partial<Record<number, AfterClose>>> = {
   4412: { then: "fresh", offer: "started_over" },
   4413: stop("too_large"),
   4426: stop("other_schema"),
+  4507: stop("too_large_here"),
   // The account has so much open that the server has no room for more.
   [NO_ROOM]: { then: "again", atOnce: false, atLeast: BUDGET_WAIT },
 };
@@ -310,6 +313,15 @@ function lost(state: State): Step {
 const waitsFor = ({ phase }: State, waiting: Waiting): boolean =>
   phase.is === "offline" && phase.waiting === waiting;
 
+/** Whether it waits for the moment to connect again: after a while, or until there is room. */
+const waitsToTry = (state: State): boolean => waitsFor(state, "retry") || waitsFor(state, "room");
+
+/**
+ * Whether somebody who has signed in again is what it waits for. Also a page that waits to try
+ * again: its last try may have failed for want of a session.
+ */
+const waitsForSession = (state: State): boolean => waitsFor(state, "sign_in") || waitsToTry(state);
+
 type SocketEvent = Extract<Event, { type: "opened" | "ready" | "refused" | "closed" | "lost" }>;
 
 /** What follows from something the socket of a page view did or said. */
@@ -352,10 +364,14 @@ export function step(state: State, event: Event, having: Having): Step {
       if (phase.is !== "live") return stay(state);
       return startFresh({ ...state, failures: 0 }, "started_over", having, true);
     case "retry":
+      return connect(state, waitsToTry(state));
     case "wake":
-      return connect(state, waitsFor(state, "retry") || waitsFor(state, "room"));
+      // A socket that was opening when the network went may hang for long. A new one costs nothing.
+      if (phase.is === "connecting")
+        return { state, effects: [{ do: "disconnect" }, { do: "connect" }] };
+      return connect(state, waitsToTry(state));
     case "signed_in":
-      return connect(state, waitsFor(state, "sign_in"));
+      return connect(state, waitsForSession(state));
     case "answered":
       return answered(state, event.answer, having);
     case "opened":

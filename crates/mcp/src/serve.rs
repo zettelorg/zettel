@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::http::request::Parts;
+use axum::middleware::from_fn;
 use axum::routing::{MethodRouter, post_service};
 use futures_util::FutureExt as _;
 use rmcp::handler::server::ServerHandler;
@@ -17,16 +18,17 @@ use rmcp::model::{
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
-use serde_json::Value;
 use zettel_ops::Catalog;
 
 use crate::api::Api;
 use crate::caller::Caller;
+use crate::envelope::{Envelope, fill};
 use crate::failure::{Failure, ToolProblem};
 use crate::finder::Finder;
 use crate::instructions::instructions;
 use crate::options::Options;
-use crate::text::{capped, visible};
+use crate::reply::Reply;
+use crate::text::capped;
 use crate::tools::{NotATool, Tool, Tools};
 
 /// The largest request, in bytes. A request with the text of a page will need more.
@@ -70,7 +72,7 @@ pub fn service(api: Router, catalog: &Catalog, version: &str) -> Result<MethodRo
         .with_max_request_body_bytes(BODY_LIMIT);
     let sessions = Arc::new(NeverSessionManager::default());
     let service = StreamableHttpService::new(move || Ok(zettel.clone()), sessions, config);
-    Ok(post_service(service))
+    Ok(post_service(service).layer(from_fn(fill)))
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +87,7 @@ struct Admitted<'a> {
     caller: &'a Caller,
     options: Options,
     outer: &'a Parts,
+    envelope: &'a Envelope,
 }
 
 impl<'a> Admitted<'a> {
@@ -95,6 +98,7 @@ impl<'a> Admitted<'a> {
                 caller: outer.extensions.get()?,
                 options: *outer.extensions.get()?,
                 outer,
+                envelope: outer.extensions.get()?,
             })
         });
         admitted.ok_or_else(|| {
@@ -121,7 +125,7 @@ impl Zettel {
         named: Named<'_>,
         arguments: JsonObject,
         api: &Api<'_>,
-    ) -> Result<Value, Failure> {
+    ) -> Result<Reply, Failure> {
         match named {
             Named::Finder(finder) => finder.run(arguments, &self.tools, api).await,
             // The route would refuse it as well, but only if other people really could read the page then.
@@ -193,7 +197,12 @@ impl ServerHandler for Zettel {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let Admitted { caller, outer, .. } = Admitted::of(&context)?;
+        let Admitted {
+            caller,
+            outer,
+            envelope,
+            ..
+        } = Admitted::of(&context)?;
         let Some(named) = self.named(&request.name) else {
             let name = capped(&request.name);
             tracing::info!(?name, "an AI client called a tool that does not exist");
@@ -221,15 +230,15 @@ impl ServerHandler for Zettel {
         });
         let code = result.as_ref().err().map_or("done", Failure::code);
         tracing::info!(tool = %request.name, code, "an AI client called a tool");
-        Ok(answered(result))
+        Ok(answered(result, envelope))
     }
 }
 
-/// The same twice, as text and as JSON: some clients read only the one, some only the other.
-fn answered(result: Result<Value, Failure>) -> CallToolResponse {
+/// The answer goes into the envelope, and `rmcp` gets what stands for it.
+fn answered(result: Result<Reply, Failure>, envelope: &Envelope) -> CallToolResponse {
     let result = match result {
-        Ok(value) => CallToolResult::structured(visible(value)),
-        Err(failure) => CallToolResult::structured_error(visible(failure.into_body())),
+        Ok(reply) => CallToolResult::structured(envelope.keep(reply)),
+        Err(failure) => CallToolResult::structured_error(envelope.keep(failure.into())),
     };
     result.into()
 }
@@ -237,3 +246,7 @@ fn answered(result: Result<Value, Failure>) -> CallToolResponse {
 #[cfg(test)]
 #[path = "serve_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod memory_tests;

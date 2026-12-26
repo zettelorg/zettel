@@ -3,8 +3,6 @@ import { Plugin } from "@tiptap/pm/state";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { TooltipProvider } from "@/ui";
-
 /** Something drawn over the page for its blocks: a menu, a bar, a handle. */
 export interface LayerPart {
   name: string;
@@ -24,13 +22,7 @@ function mount(editor: Editor, parts: readonly LayerPart[]) {
   host.setAttribute(LAYER_NAME, "");
   (editor.view.dom.parentElement ?? document.body).append(host);
   const root = createRoot(host);
-  root.render(
-    <TooltipProvider>
-      {parts.map(({ name, Part }) => (
-        <Part key={name} editor={editor} />
-      ))}
-    </TooltipProvider>,
-  );
+  root.render(parts.map(({ name, Part }) => <Part key={name} editor={editor} />));
   return {
     destroy: () => {
       host.remove();

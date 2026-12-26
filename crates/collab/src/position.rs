@@ -46,6 +46,10 @@ impl LogSeq {
         Self(self.0.saturating_add(entries))
     }
 
+    pub(crate) const fn before(self) -> Self {
+        Self(self.0.saturating_sub(1))
+    }
+
     /// Past this, the page takes no more edits until it has started over.
     pub(crate) const LAST_FOR_EDITS: Self = Self(u32::MAX - (1 << 20));
 }

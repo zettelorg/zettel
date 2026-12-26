@@ -201,6 +201,29 @@ async fn copies_go_one_after_the_other_for_each_account() -> Result<()> {
     stage.close().await
 }
 
+/// The bytes are not claimed while they come in, and a slow sender may take its time.
+#[tokio::test]
+async fn an_account_sends_one_large_text_at_a_time_and_keeps_nobody_else_from_it() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (state, ana) = (&stage.state, stage.scope.user_id());
+    let first = sending(state, ana).await?;
+    assert!(sending(state, ana).now_or_never().is_none());
+    sending(state, UserId::generate())
+        .now_or_never()
+        .expect("he waits")?;
+    drop(first);
+    sending(state, ana).now_or_never().expect("she waits")?;
+    // Damaged pages are looked at one after the other, whoever asks.
+    let first = recovering(state, ana).await?;
+    assert!(
+        recovering(state, UserId::generate())
+            .now_or_never()
+            .is_none()
+    );
+    drop(first);
+    stage.close().await
+}
+
 /// It can still be read there, one large page after the other.
 #[tokio::test]
 async fn a_server_without_rooms_does_one_large_thing_at_a_time() -> Result<()> {

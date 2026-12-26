@@ -287,6 +287,7 @@ fn reason(why: CloseReason) -> &'static str {
         CloseReason::Unreadable => "the page is damaged",
         CloseReason::StartedOver => "the page has a new document",
         CloseReason::TooLarge => "too large",
+        CloseReason::TooLargeHere => "the page is too large for this server",
         CloseReason::OtherSchema => "another version of the document",
     }
 }

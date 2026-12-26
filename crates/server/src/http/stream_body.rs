@@ -6,24 +6,21 @@ use std::time::Duration;
 use axum::body::{Body, BodyDataStream};
 use axum::http::{HeaderMap, header};
 use bytes::{Bytes, BytesMut};
-use futures_util::{Stream, StreamExt as _, stream};
+use futures_util::{Stream, stream};
 use sha2::{Digest as _, Sha256};
-use tokio::time::{Instant, timeout};
-use zettel_db::files::{CHUNK_BYTES, LEAST_SPEED, PutError, Sha256Hash, Stored};
+use zettel_db::files::{CHUNK_BYTES, PutError, Sha256Hash, Stored};
 use zettel_doc::media::{MediaType, sniff};
 
+use super::speed::{Patience, Speed, Stopped};
 use crate::app_error::AppError;
 use crate::cpu::{Cpu, CpuPanic, Lane};
 
-/// How long nothing may come.
-const SILENCE: Duration = Duration::from_secs(30);
-
-/// How often it is looked at how much has come.
-const WINDOW: Duration = Duration::from_secs(60);
-
-/// What has to come in that time. Three at once are possible on a line of half a megabit, and nobody keeps a
-/// place for longer than a file takes at that speed.
-const PER_WINDOW: u64 = 60 * LEAST_SPEED as u64;
+/// Three files at once are possible on a line of half a megabit, and nobody keeps a place for longer than one takes
+/// at the least speed.
+const PATIENCE: Patience = Patience {
+    silence: Duration::from_secs(30),
+    window: Duration::from_secs(60),
+};
 
 /// Why a body did not come in as it should.
 #[derive(Debug, thiserror::Error)]
@@ -36,6 +33,15 @@ pub(crate) enum BodyError {
     TooSlow,
     #[error(transparent)]
     Hash(#[from] CpuPanic),
+}
+
+impl From<Stopped> for BodyError {
+    fn from(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::Broken(cause) => Self::Broken(cause),
+            Stopped::TooSlow => Self::TooSlow,
+        }
+    }
 }
 
 impl From<BodyError> for AppError {
@@ -65,35 +71,6 @@ pub(crate) fn announced(headers: &HeaderMap) -> Result<u64, AppError> {
     length.ok_or_else(|| AppError::bad_request("say with `Content-Length` how large the file is"))
 }
 
-/// Whether bytes come fast enough. Only the time counts for which the server waits for them, and not what it
-/// takes itself to store them.
-#[derive(Debug)]
-struct Pace {
-    waited: Duration,
-    came: u64,
-}
-
-impl Pace {
-    fn new() -> Self {
-        Self {
-            waited: Duration::ZERO,
-            came: 0,
-        }
-    }
-
-    fn note(&mut self, waited: Duration, bytes: usize) -> Result<(), BodyError> {
-        self.waited += waited;
-        self.came += bytes as u64;
-        if self.waited >= WINDOW {
-            if self.came < PER_WINDOW {
-                return Err(BodyError::TooSlow);
-            }
-            (self.waited, self.came) = (Duration::ZERO, 0);
-        }
-        Ok(())
-    }
-}
-
 /// A request body in pieces of [`CHUNK_BYTES`], but for the last one.
 pub(crate) struct Chunks {
     body: BodyDataStream,
@@ -107,7 +84,7 @@ pub(crate) struct Chunks {
     media: Option<MediaType>,
     /// Of all pieces so far. `None` while it is worked out, and after that failed.
     hash: Option<Sha256>,
-    pace: Pace,
+    speed: Speed,
     cpu: Cpu,
 }
 
@@ -122,7 +99,7 @@ impl Chunks {
             size: 0,
             media: None,
             hash: Some(Sha256::new()),
-            pace: Pace::new(),
+            speed: Speed::new(PATIENCE),
             cpu,
         }
     }
@@ -164,7 +141,8 @@ impl Chunks {
         self.piece.reserve(wanted - self.piece.len());
         while self.piece.len() < wanted {
             if self.rest.is_empty() {
-                self.rest = self.receive().await?.ok_or(BodyError::WrongSize)?;
+                let more = self.speed.next(&mut self.body).await?;
+                self.rest = more.ok_or(BodyError::WrongSize)?;
             }
             let fits = self.rest.len().min(wanted - self.piece.len());
             self.piece.extend_from_slice(&self.rest.split_to(fits));
@@ -194,24 +172,12 @@ impl Chunks {
     /// There must be nothing after what was announced.
     async fn end(&mut self) -> Result<Option<Bytes>, BodyError> {
         while self.rest.is_empty() {
-            let Some(more) = self.receive().await? else {
+            let Some(more) = self.speed.next(&mut self.body).await? else {
                 return Ok(None);
             };
             self.rest = more;
         }
         Err(BodyError::WrongSize)
-    }
-
-    /// Whatever comes next.
-    async fn receive(&mut self) -> Result<Option<Bytes>, BodyError> {
-        let asked = Instant::now();
-        let Ok(received) = timeout(SILENCE, self.body.next()).await else {
-            return Err(BodyError::TooSlow);
-        };
-        let received = received.transpose().map_err(BodyError::Broken)?;
-        let bytes = received.as_ref().map_or(0, Bytes::len);
-        self.pace.note(asked.elapsed(), bytes)?;
-        Ok(received)
     }
 }
 

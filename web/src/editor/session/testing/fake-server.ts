@@ -71,6 +71,7 @@ export class FakeServer implements SocketHost {
   isSwallowing = false;
   /** Whether it answers a Join. */
   isAnswering = true;
+  private readonly unanswered: (() => void)[] = [];
   schemaVersion: number = DOC_SCHEMA_VERSION;
   private generation = 1;
   private readonly room: Room;
@@ -210,7 +211,10 @@ export class FakeServer implements SocketHost {
 
   private join(socket: FakeSocket, join: Extract<ClientFrame, { type: "join" }>): void {
     socket.clientId = join.clientId;
-    if (!this.isAnswering) return;
+    if (!this.isAnswering) {
+      this.unanswered.push(() => this.join(socket, join));
+      return;
+    }
     if (join.schemaVersion !== this.schemaVersion) {
       socket.drop(4426);
       return;
@@ -235,6 +239,12 @@ export class FakeServer implements SocketHost {
       },
       (message) => this.send(socket, message),
     );
+  }
+
+  /** Answers from now on, and first the joins that it left without an answer. */
+  answer(): void {
+    this.isAnswering = true;
+    for (const join of this.unanswered.splice(0)) join();
   }
 
   private send(socket: FakeSocket, message: ToBrowser): void {

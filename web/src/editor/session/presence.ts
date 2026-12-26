@@ -48,6 +48,15 @@ export function caretTone(user: unknown): number {
  * person. A state without a person the server vouches for is left out: no caret is drawn for it.
  */
 class Carets extends Awareness {
+  constructor(doc: Y.Doc) {
+    super(doc);
+    // y-protocols forgets whoever was silent for 30 s, by a timer. A tab in the background has its
+    // timers slowed down and would see everybody come and go. The server says who leaves.
+    // The library types its timer as anything, so it is handed over as it is.
+    const timer: unknown = this._checkInterval;
+    Reflect.apply(clearInterval, undefined, [timer]);
+  }
+
   override getStates(): Map<number, Record<string, unknown>> {
     const drawn = new Map<number, Record<string, unknown>>();
     for (const [client, state] of this.states) {
@@ -130,6 +139,15 @@ export class Presence {
     );
   }
 
+  /**
+   * Says where this page view is on a socket that is new. Under a higher number than before: others
+   * take a state only when it is newer than the one they know, and they may know the last one.
+   */
+  renew(): void {
+    const state = this.awareness.getLocalState();
+    if (state !== null) this.awareness.setLocalState(state);
+  }
+
   /** Somebody looks at the page. From now on others see this page view. */
   show(): void {
     if (this.awareness.getLocalState() === null) this.awareness.setLocalState({});
@@ -151,6 +169,8 @@ export class Presence {
       (client) => client !== this.awareness.clientID,
     );
     removeAwarenessStates(this.awareness, others, FROM_SERVER);
+    // With them what was known of their numbers: on the next socket theirs may begin lower.
+    for (const client of others) this.awareness.meta.delete(client);
   }
 
   destroy(): void {

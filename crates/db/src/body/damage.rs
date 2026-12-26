@@ -1,15 +1,17 @@
 //! Bodies that cannot be read any more.
 
 use anyhow::anyhow;
-use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
+use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 use zettel_api::{LastGoodBody, PageVersion};
 use zettel_collab::Generation;
+use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use super::column::{generation_column, in_time, point};
 use super::json::read_blocks;
 use super::{BodyRef, Writer};
+use crate::codec::decode;
 use crate::{Db, DbError};
 
 /// What is wrong with a stored body.
@@ -90,19 +92,21 @@ impl Db {
             .bind(damaged.damage.as_str())
             .execute(&mut *tx)
             .await?;
+            let is_marked =
+                marked.rows_affected() == 1 || make_row(&mut tx, writer, body, damaged).await?;
             tx.commit().await?;
-            Ok(marked.rows_affected() == 1)
+            Ok(is_marked)
         })
         .await
     }
 
-    /// The newest content of a page that can still be read: the projection or the newest revision, whichever
-    /// is of the later generation and entry. Of a page whose body is damaged also what its log gives, if that
-    /// is there from the beginning and goes further. `None` if there is none of these.
+    /// The newest content that can still be read of a page whose body cannot: the projection, the newest revision,
+    /// or what its snapshot and its log give, whichever is of the latest generation and entry. `None` if there is
+    /// none of these, or this version can read none of them.
     ///
     /// # Errors
     ///
-    /// Fails if the query fails.
+    /// Fails if a query fails.
     pub async fn last_good(&self, body: &BodyRef) -> Result<Option<LastGoodBody>, DbError> {
         in_time(async {
             // The projection first if both are of the same entry. The newest that this version can read wins.
@@ -120,23 +124,47 @@ impl Db {
             .bind(body.page.0)
             .fetch_all(&self.pool)
             .await?;
-            let mut unreadable = None;
+            let mut known = None;
             for row in found {
                 match row.decode(body).await {
                     Ok(good) => {
-                        let newer = self.salvage(body, Some(&good)).await?;
-                        return Ok(newer.or(Some(good)));
+                        known = Some(good);
+                        break;
                     }
-                    Err(error) => unreadable = unreadable.or(Some(error)),
+                    Err(error) => {
+                        tracing::warn!(?error, page = ?body.page, "what was made of a page cannot be read");
+                    }
                 }
             }
-            match unreadable {
-                Some(error) => Err(error),
-                None => self.salvage(body, None).await,
-            }
+            self.salvage(body, known).await
         })
         .await
     }
+}
+
+/// The row itself may be gone. Whoever wants to recover the page needs one that says so.
+async fn make_row(
+    conn: &mut PgConnection,
+    writer: &Writer,
+    body: &BodyRef,
+    damaged: DamagedBody,
+) -> Result<bool, DbError> {
+    let made = sqlx::query(
+        "INSERT INTO page_doc
+             (workspace_id, page_id, generation, damage, snapshot_writer, schema_version)
+         SELECT workspace_id, id, $3, $4, $5, $6 FROM pages
+          WHERE workspace_id = $1 AND id = $2 FOR KEY SHARE
+         ON CONFLICT (workspace_id, page_id) DO NOTHING",
+    )
+    .bind(body.workspace.0)
+    .bind(body.page.0)
+    .bind(generation_column(damaged.generation)?)
+    .bind(damaged.damage.as_str())
+    .bind(writer.epoch().0)
+    .bind(decode::<_, i32>(DOC_SCHEMA_VERSION)?)
+    .execute(conn)
+    .await?;
+    Ok(made.rows_affected() == 1)
 }
 
 #[derive(FromRow)]
