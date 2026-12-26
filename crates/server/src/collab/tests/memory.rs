@@ -397,3 +397,41 @@ async fn a_change_by_the_server_has_the_same_limit() -> Result<()> {
     assert!(answer.is_ok(), "{answer:?}");
     Ok(())
 }
+
+/// One after the other takes what is left, and stays. Whoever comes after them finds as much as they have all the
+/// same, and nobody loses a letter.
+#[tokio::test]
+async fn whoever_has_far_more_than_others_loses_a_page_to_them() -> Result<()> {
+    let rig = Rig::with_memory(20, SMALL).await?;
+    let mut greedy = Vec::new();
+    for account in 0..6 {
+        let mallory = UserId::generate();
+        for number in 0..3 {
+            let page = account * 3 + number;
+            let Ok(mut tab) = rig.join(page, mallory, Browser::new(1)?).await else {
+                break;
+            };
+            // It may be refused, or lose this page to the next one.
+            let _ = fill(&mut tab, 3).await;
+            greedy.push((page, tab));
+        }
+    }
+    let mut ana = rig.open(18, 1).await?;
+    fill(&mut ana, 2).await?;
+    ana.write("as always").await?;
+    ana.saved().await?;
+    let mut closed = 0;
+    for (page, tab) in &mut greedy {
+        tab.listen(ms(50)).await?;
+        if let Some(why) = tab.closed {
+            assert_eq!(why, CloseReason::TooMuchOpen);
+            closed += 1;
+            // What was confirmed is there.
+            let lines = tab.lines().len() - tab.browser.unsettled() * LINES;
+            assert_eq!(stored(&rig, *page) * LINES, lines);
+        }
+    }
+    assert!(closed > 0, "nobody has made way");
+    assert!(open(&rig).taken(Owner::All) < 129 * MIB);
+    Ok(())
+}

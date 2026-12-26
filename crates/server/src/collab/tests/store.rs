@@ -326,7 +326,9 @@ impl FakeStore {
         // An error would mean that the store is gone.
         let _ = self.reads.subscribe().wait_for(|may| *may).await;
         let takes = *self.takes.lock().unwrap();
-        tokio::time::sleep(takes).await;
+        if !takes.is_zero() {
+            tokio::time::sleep(takes).await;
+        }
         self.reachable()?;
         Ok(self.page(body.page_id(), look))
     }

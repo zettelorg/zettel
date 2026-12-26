@@ -150,7 +150,8 @@ impl Live {
         let Some(room) = self.room.as_ref().filter(|room| may_go(room)) else {
             return false;
         };
-        let goes = self.rooms.registry.close(&self.handle);
+        // A page that is closed waits for nobody: a socket ends when its client has read what comes before that.
+        let goes = self.handle.is_closing() || self.rooms.registry.close(&self.handle);
         if goes && !room.is_settled() {
             // Somebody has to do that instead.
             self.rooms.left_behind.notify_one();
