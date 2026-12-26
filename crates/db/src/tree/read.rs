@@ -16,16 +16,25 @@ use crate::{Db, DbError, Refusal, Scope};
 const PART: u16 = 5000;
 
 /// A query for pages as their reader may know them: [`NodeRow`], with more columns and joins, and what
-/// comes after `WHERE p.workspace_id = $1 AND`. Its own values start at `$5`.
+/// comes after `WHERE workspace_id = $1 AND`, up to a `LIMIT`. Its own values start at `$5`.
 ///
-/// It asks with `IN (SELECT id FROM readable)` whether the space and the page above are readable, and
-/// not with a join. Before the first `ANALYZE` Postgres would join by nested loops, and 100,000 pages
-/// would take longer than a statement may.
+/// Two things here are for the planner, which cannot tell how much `readable` gives:
+///
+/// - The pages are chosen first, by themselves. Joined with the lists in one step, 5,000 of them in the
+///   order of their ids were found by comparing every page with every list, for each part of the tree.
+///   `IS TRUE` keeps the question whether a page is readable from being turned into such a join.
+/// - It asks with `IN (SELECT id FROM readable)` whether the space and the page above are readable. Before
+///   the first `ANALYZE` a join there took longer than a statement may.
 macro_rules! nodes {
     ($columns:literal, $joins:literal, $which:literal) => {
         concat!(
             readable_cte!(),
-            "SELECT p.id, CASE WHEN top.id IN (SELECT id FROM readable) THEN p.space_id END AS space_id,
+            ", chosen AS MATERIALIZED (
+               SELECT * FROM pages
+                WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
+            $which,
+            ")
+             SELECT p.id, CASE WHEN top.id IN (SELECT id FROM readable) THEN p.space_id END AS space_id,
                     p.parent_id,
                     coalesce(above.access_list_id IN (SELECT id FROM readable), FALSE)
                       AS parent_is_readable,
@@ -33,13 +42,12 @@ macro_rules! nodes {
                               IN (SELECT id FROM readable) THEN p.position END AS position,
                     p.title, p.icon, r.level, p.updated_at",
             $columns,
-            " FROM pages p JOIN readable r ON r.id = p.access_list_id
+            " FROM chosen p JOIN readable r ON r.id = p.access_list_id
               LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
               LEFT JOIN access_lists top
                 ON top.workspace_id = $1 AND top.space_id = p.space_id AND top.page_id IS NULL ",
             $joins,
-            " WHERE p.workspace_id = $1 AND ",
-            $which
+            " ORDER BY p.id"
         )
     };
 }
@@ -98,7 +106,7 @@ pub(super) async fn read_page(
            p.trashed_at, p.trashed_by, trasher.display_name AS trasher_name",
         "LEFT JOIN users creator ON creator.id = p.created_by
          LEFT JOIN users trasher ON trasher.id = p.trashed_by",
-        "p.id = $5"
+        "id = $5"
     );
     let found = as_reader::<FullRow>(sql, scope).bind(page.0);
     let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_PAGE)?;
@@ -131,7 +139,7 @@ impl Db {
         let sql = nodes!(
             "",
             "",
-            "p.trashed_at IS NULL AND ($5::uuid IS NULL OR p.id > $5) ORDER BY p.id LIMIT $6"
+            "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5) ORDER BY id LIMIT $6"
         );
         let rows = as_reader::<NodeRow>(sql, scope)
             .bind(after.map(|page| page.0))
@@ -151,11 +159,7 @@ impl Db {
         scope: &Scope,
         ids: &PageIds,
     ) -> Result<Vec<PageNode>, DbError> {
-        let sql = nodes!(
-            "",
-            "",
-            "p.trashed_at IS NULL AND p.id = ANY($5) ORDER BY p.id"
-        );
+        let sql = nodes!("", "", "trashed_at IS NULL AND id = ANY($5)");
         let ids: Vec<Uuid> = ids.as_slice().iter().map(|page| page.0).collect();
         let rows = as_reader::<NodeRow>(sql, scope).bind(ids);
         read_all(rows.fetch_all(&self.pool).await?)
