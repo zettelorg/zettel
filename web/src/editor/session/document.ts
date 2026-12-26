@@ -1,10 +1,12 @@
 import * as Y from "yjs";
 
+import type { Frame } from "@/api/page-socket";
 import type { AccessLevel } from "@/api/types";
 
 import { createBody, openBody, type PageBody as BodyParts } from "../collab/body";
 import type { ClockRange } from "../collab/rescue";
-import type { History } from "./codec";
+import { DOC_SCHEMA_VERSION } from "../schema/nodes";
+import { encodeJoin, type History, type Point } from "./codec";
 import { Presence } from "./presence";
 
 /** Marks what came from the network: it is not this page view's change, and is never sent. */
@@ -17,6 +19,15 @@ const WRITES = { view: false, comment: false, edit: true, full: true } as const 
 
 /** Whether the server lets this person change the page. Nobody may before it has said so. */
 export const mayWrite = (level: AccessLevel | null): boolean => level !== null && WRITES[level];
+
+/** The first frame of a socket: what this document has, and the last stored state it has all of. */
+export const joinOf = (doc: Y.Doc, point: Point | null): Frame =>
+  encodeJoin({
+    schemaVersion: DOC_SCHEMA_VERSION,
+    clientId: doc.clientID,
+    point,
+    stateVector: Y.encodeStateVector(doc),
+  });
 
 /** The document of a page view, and everything that is bound to it. */
 export interface Body extends BodyParts {

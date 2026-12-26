@@ -153,6 +153,77 @@ fn a_reader_is_told_and_goes_on_reading() {
     assert_eq!(logs(&rig.take(ana.peer))[0].entries.len(), 1);
 }
 
+/// Her edit was stored and she never heard of it. A refusal would say that it is not stored, and her
+/// browser would show it as lost.
+#[test]
+fn somebody_who_joins_again_as_a_reader_hears_that_their_edit_is_stored() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "text");
+    rig.send(&ana, update.clone());
+    rig.save_all();
+    let again = Tab {
+        peer: PeerId(9),
+        ..ana
+    };
+    rig.reserve(&again);
+    rig.enter(&again, AccessLevel::View);
+    rig.take(again.peer);
+    rig.send(&again, update);
+    assert_eq!(received(&rig.take(again.peer)), Some(1));
+}
+
+#[test]
+fn what_the_room_has_is_not_refused_to_somebody_who_may_no_longer_edit() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let stored = ana.editor.add_block(0, "a", "before");
+    rig.send(&ana, stored.clone());
+    rig.save_all();
+    let waiting = ana.editor.type_in(0, true, " and");
+    rig.send(&ana, waiting.clone());
+    let (peer, level) = (ana.peer, AccessLevel::View);
+    rig.input(Input::Level { peer, level });
+    rig.take(peer);
+
+    // Both are confirmed when everything that the room has taken is stored, as for an editor.
+    rig.send(&ana, stored);
+    rig.send(&ana, waiting);
+    assert!(rig.take(peer).is_empty());
+    rig.save_all();
+    assert_eq!(received(&rig.take(peer)), Some(4));
+
+    // What the room does not have is refused as before, and counted from there.
+    let new = ana.editor.type_in(0, true, " after");
+    rig.send(&ana, new);
+    let told = [refused(5, EditRefusal::NotAllowed)];
+    assert_eq!(messages(&rig.take(peer)), told);
+    rig.save_all();
+    assert_eq!(rig.text(), ["before and"]);
+}
+
+/// Nobody repeats for ever because they may only read.
+#[test]
+fn a_reader_who_repeats_an_old_update_forever_is_turned_away() {
+    let policy = Policy {
+        repeated_updates: 3,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "text");
+    rig.send(&ana, update.clone());
+    rig.save_all();
+    let (peer, level) = (ana.peer, AccessLevel::View);
+    rig.input(Input::Level { peer, level });
+    for _ in 0..3 {
+        rig.send(&ana, update.clone());
+    }
+    assert_eq!(rig.why_closed(&ana), None);
+    rig.send(&ana, update);
+    assert_eq!(rig.why_closed(&ana), Some(CloseReason::Busy));
+}
+
 #[test]
 fn a_level_that_is_the_same_is_not_news() {
     let mut rig = Rig::new();

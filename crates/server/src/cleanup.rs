@@ -1,8 +1,9 @@
-//! Tidying up once an hour, and when the server starts. The bytes of files go as soon as nobody has them.
+//! Tidying up once an hour, and when the server starts. What was deleted, and the bytes of files that nobody has,
+//! go at once.
 
 use std::time::Duration;
 
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{MissedTickBehavior, interval, sleep};
 use tokio_util::sync::CancellationToken;
 use zettel_db::Db;
 
@@ -14,11 +15,14 @@ pub(crate) async fn run(db: Db, stop: CancellationToken) {
     let work = async {
         let mut times = interval(EVERY);
         times.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut again = None;
         loop {
-            tokio::select! {
+            let later = again.unwrap_or(EVERY);
+            again = tokio::select! {
                 _ = times.tick() => db.clean_up().await,
-                () = db.chunks_dropped() => db.clean_up_dropped().await,
-            }
+                () = db.dropped() => db.clean_up_dropped().await,
+                () = sleep(later), if again.is_some() => db.clean_up_dropped().await,
+            };
         }
     };
     // `None`: it was stopped, the only way out.
@@ -30,9 +34,43 @@ mod tests {
     use anyhow::Result;
     use tokio::task::JoinSet;
     use zettel_test_support::TestDb;
-    use zettel_test_support::fixtures::World;
+    use zettel_test_support::fixtures::{PageWorld, Tree, World};
 
     use super::*;
+
+    /// What was deleted goes, also if it could not be removed at first, and nobody deletes anything else.
+    #[tokio::test]
+    async fn what_was_deleted_is_tried_again() -> Result<()> {
+        let test_db = TestDb::new().await?;
+        let world = World::create(&test_db).await?;
+        PageWorld::create(&test_db, &world.a).await?;
+        let tree = Tree::new(&test_db, &world.a);
+        tree.stop_removing().await?;
+        let mark = "UPDATE workspaces SET deleted_at = now() WHERE slug = 'a'";
+        assert_eq!(test_db.run(mark, &[]).await?, 1);
+        let stop = CancellationToken::new();
+        let mut jobs = JoinSet::new();
+        let pause = Duration::from_secs(1);
+        let db = Db::from_pool(test_db.pool().clone()).with_first_pause(pause);
+        jobs.spawn(run(db, stop.clone()));
+        let left = async || {
+            let left = "SELECT id::text FROM workspaces WHERE deleted_at IS NOT NULL";
+            test_db.texts(left, &[]).await
+        };
+        tokio::time::sleep(pause / 2).await;
+        assert_eq!(left().await?.len(), 1);
+        tree.go_on_removing().await?;
+        let gone = async {
+            while !left().await?.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            anyhow::Ok(())
+        };
+        tokio::time::timeout(10 * pause, gone).await??;
+        stop.cancel();
+        while jobs.join_next().await.is_some() {}
+        test_db.close().await
+    }
 
     #[tokio::test]
     async fn it_begins_at_once_and_ends_when_the_server_does() -> Result<()> {

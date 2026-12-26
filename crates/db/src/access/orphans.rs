@@ -94,6 +94,7 @@ const ORPHANS: &str = concat!(
     ", orphan AS (
        SELECT l.id, l.page_id, l.space_id, l.last_owner_id FROM access_lists l
         WHERE l.workspace_id = $1 AND l.inherits_from IS NULL AND ($2::uuid IS NULL OR l.id = $2)
+          AND l.deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM held h WHERE h.id = l.id)
      ), covered AS (
        SELECT id AS orphan_id, id FROM orphan

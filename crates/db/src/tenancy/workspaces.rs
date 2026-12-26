@@ -2,7 +2,8 @@
 
 use sqlx::PgConnection;
 use zettel_api::{
-    ApiErrorCode, Made, NewWorkspace, WorkspaceName, WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
+    ApiErrorCode, Made, NewWorkspace, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    WorkspaceSummary,
 };
 
 use crate::approval::Named;
@@ -20,7 +21,7 @@ pub(super) async fn summary(
     scope: &Scope,
 ) -> Result<WorkspaceSummary, DbError> {
     let row: Option<(String, String)> =
-        sqlx::query_as("SELECT name, slug FROM workspaces WHERE id = $1")
+        sqlx::query_as("SELECT name, slug FROM workspaces WHERE id = $1 AND deleted_at IS NULL")
             .bind(scope.workspace_id().0)
             .fetch_optional(conn)
             .await?;
@@ -31,6 +32,18 @@ pub(super) async fn summary(
         slug: decode(slug)?,
         role: scope.shown_role(),
     })
+}
+
+/// The pages of a workspace, in the trash or not. Those that were deleted before are none any more, also while they
+/// are being removed.
+async fn count_pages(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<i64, DbError> {
+    let sql = "SELECT count(*) FROM pages p
+                 JOIN access_lists l ON l.workspace_id = p.workspace_id AND l.id = p.access_list_id
+                WHERE p.workspace_id = $1 AND l.deleted_at IS NULL";
+    Ok(sqlx::query_scalar(sql)
+        .bind(workspace.0)
+        .fetch_one(conn)
+        .await?)
 }
 
 impl Db {
@@ -133,6 +146,8 @@ impl Db {
 
     /// Deletes the workspace and everything in it. `confirm` is its address, typed by the caller.
     ///
+    /// From then on nobody finds it, and its address is free. Its rows go afterwards: see `removal.rs`.
+    ///
     /// # Errors
     ///
     /// `forbidden` below owner, `bad_request` if `confirm` is not the address. Otherwise fails if a
@@ -142,9 +157,10 @@ impl Db {
         scope: &Scope,
         confirm: &WorkspaceSlug,
     ) -> Result<(), DbError> {
-        retry(|| self.delete_workspace_once(scope, confirm)).await?;
-        self.chunks_dropped.notify_one();
-        Ok(())
+        let deleted = retry(|| self.delete_workspace_once(scope, confirm)).await;
+        // Also if nobody knows whether it was stored.
+        self.dropped.notify_one();
+        deleted
     }
 
     async fn delete_workspace_once(
@@ -159,16 +175,27 @@ impl Db {
             let wrong = "`confirm` is not the address of this workspace";
             return Err(Refusal::new(ApiErrorCode::BadRequest, wrong).into());
         }
-        // Every table of a workspace refers to this row, and goes with it. Only the bytes of files stay,
-        // because there can be too many for one transaction: see `files/dropped.rs`.
-        sqlx::query("DELETE FROM workspaces WHERE id = $1")
+        let pages = decode(count_pages(tx.conn(), doomed.id).await?)?;
+        sqlx::query("UPDATE workspaces SET deleted_at = now() WHERE id = $1")
             .bind(doomed.id.0)
             .execute(tx.conn())
             .await?;
-        // In the server's log, because the workspace's own is gone.
+        // Nobody gets into a workspace without being a member, not even to look. With them go their tokens, and
+        // what was given to them.
+        sqlx::query("DELETE FROM invites WHERE workspace_id = $1")
+            .bind(doomed.id.0)
+            .execute(tx.conn())
+            .await?;
+        let members = sqlx::query("DELETE FROM memberships WHERE workspace_id = $1")
+            .bind(doomed.id.0)
+            .execute(tx.conn())
+            .await?;
+        // In the server's log, because the workspace's own goes with it.
         let entry = InstanceAudit::WorkspaceDeleted {
             workspace: doomed.id,
             name: &doomed.name,
+            pages,
+            members: members.rows_affected(),
         };
         entry
             .record(tx.conn(), Actor::Account(scope.user_id()))

@@ -376,3 +376,19 @@ async fn a_snapshot_that_postgres_cannot_read_is_damaged_and_can_be_replaced() -
     assert_eq!(server.lines(page).await?, ["Recovered"]);
     server.close().await
 }
+
+/// The lock that waits for the last save of a page ends before the page is there. Otherwise the first save, on
+/// another connection, could still find the page locked, and would be tried again after a pause.
+#[tokio::test]
+async fn a_page_that_has_just_been_opened_can_be_saved() -> Result<()> {
+    let server = Server::start().await?;
+    let pages = &server.pages;
+    let typed = [pages.root, pages.child, pages.restricted, pages.extended].map(async |page| {
+        for _ in 0..150 {
+            server.write(page, &["typed at once"]).await?;
+        }
+        anyhow::Ok(())
+    });
+    futures_util::future::try_join_all(typed).await?;
+    server.close().await
+}

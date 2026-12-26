@@ -97,6 +97,8 @@ pub(crate) async fn rename_workspace(
 
 /// Deletes the workspace and everything in it, for good.
 ///
+/// Nobody finds it from then on, and its address is free. Its text and files are erased within minutes.
+///
 /// `bad_request`: `confirm` is not the address of the workspace.
 #[utoipa::path(
     delete,

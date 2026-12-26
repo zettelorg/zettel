@@ -47,8 +47,13 @@ export function Bar({ editor, state, lazy }: ShownProps) {
   if (fetched.is !== "here") {
     return <BarRoom editor={editor} state={state} hasFailed={fetched.is === "failed"} />;
   }
-  const { FormatBar } = fetched.parts;
-  return <FormatBar editor={editor} state={state} />;
+  const { FormatBar, TooltipProvider } = fetched.parts;
+  // One delay for the buttons of the bar: once one tooltip is open, the next is there at once.
+  return (
+    <TooltipProvider>
+      <FormatBar editor={editor} state={state} />
+    </TooltipProvider>
+  );
 }
 
 /**
@@ -105,8 +110,12 @@ export function Links({ editor, state, lazy }: ShownProps) {
   const fetched = useStore(lazy.state);
   const editing = useStore(state.editing);
   if (fetched.is === "here") {
-    const { LinkEditor } = fetched.parts;
-    return <LinkEditor editor={editor} state={state} />;
+    const { LinkEditor, TooltipProvider } = fetched.parts;
+    return (
+      <TooltipProvider>
+        <LinkEditor editor={editor} state={state} />
+      </TooltipProvider>
+    );
   }
   return editing && <FieldRoom editor={editor} state={state} link={editing} />;
 }

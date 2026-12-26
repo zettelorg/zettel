@@ -86,7 +86,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     suggest: ({ editor }) => <SuggestMenu editor={editor} sources={sources} />,
   };
   const parts = Object.entries(drawn).map(([name, Part]) => ({ name, Part }));
-  const views = { pageBlock: pageBlockView(pages), codeBlock: codeBlockView(portals) };
+  const views = { pageBlock: pageBlockView(pages), codeBlock: codeBlockView(portals, formatLazy) };
   return [
     BlockViews.configure({ more: views }),
     PageLinks.configure({ pages }),

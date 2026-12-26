@@ -1,4 +1,4 @@
-import * as Y from "yjs";
+import type * as Y from "yjs";
 
 import type {
   AccessLevel,
@@ -8,25 +8,20 @@ import type {
   WorkspaceId,
 } from "@/api/types";
 import { backoff } from "@/lib/backoff";
+import { elapsed } from "@/lib/elapsed";
+import { sessionOver, signInCount } from "@/lib/session-end";
 
-import { bodyOf } from "../collab/body";
-import { DOC_SCHEMA_VERSION } from "../schema/nodes";
-import {
-  type CatchUp,
-  decodeServerFrame,
-  encodeAwareness,
-  encodeJoin,
-  type Point,
-  updatesIn,
-} from "./codec";
-import { textToOffer, unsentIn, type UnsentText } from "./copy-offer";
+import { type CatchUp, encodeAwareness, hear, type Point, updatesIn } from "./codec";
+import type { UnsentText } from "./copy-offer";
 import { Bodies } from "./bodies";
-import { applyStored, type Body, isRestored, makeBody, mayWrite } from "./document";
-import { type Effect, type Event, initial, type OfferReason, step } from "./machine";
+import { applyStored, type Body, isRestored, joinOf, makeBody, mayWrite } from "./document";
+import { type Effect, type Event, initial, step } from "./machine";
+import { Late } from "./late";
 import { Link } from "./link";
+import { Offering } from "./offering";
 import { Outbox } from "./outbox";
 import { type SaveState, saveStateOf } from "./save-state";
-import type { SessionHooks, View } from "./view";
+import type { SessionHooks, Typing, View } from "./view";
 
 export type { Body } from "./document";
 export type { Connect, SessionHooks, View } from "./view";
@@ -56,9 +51,10 @@ export class Session {
   private storage: StorageState = "ok";
   /** Changes that a reader's editor made by itself. The server never got them. */
   private stray = 0;
-  /** The document whose unsent changes were offered last. */
-  private offeredAt: Body | null = null;
-  private hasOfferedSignOut = false;
+  private readonly offering: Offering;
+  /** What is typed into a document that was given up a moment ago. */
+  readonly late: Late;
+  private readonly stopWatching: () => void;
   private isClosed = false;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly listeners = new Set<() => void>();
@@ -72,7 +68,15 @@ export class Session {
       connect: (on) => hooks.connect(workspace, page, on),
       gate: () => this.body.gate,
       opened: () => this.handle({ type: "opened" }),
-      frame: (bytes) => this.heard(bytes),
+      frame: (bytes) => {
+        hear(bytes, {
+          catchUp: (frame) => this.catchUp(frame),
+          told: (message) => this.told(message),
+          presence: (update) => this.body.presence.receive(update),
+          // The socket is given up, and the same is asked for again.
+          broken: () => this.handle({ type: "lost" }),
+        });
+      },
       closed: (code, held) => {
         this.dropped();
         this.handle({ type: "closed", code, held });
@@ -85,6 +89,15 @@ export class Session {
       changed: () => this.changed(),
     });
     this.bodies = new Bodies((former) => this.newBody(former));
+    this.offering = new Offering({
+      page,
+      doc: () => this.body.doc,
+      updates: () => this.outbox.list.updates(),
+      revision: () => this.outbox.revision,
+      offer: hooks.offer,
+    });
+    this.late = new Late({ page, offer: hooks.offer, changed: () => this.changed() });
+    this.stopWatching = sessionOver.subscribe(() => this.sessionChanged());
     this.run({ do: "connect" });
   }
 
@@ -103,13 +116,27 @@ export class Session {
   get view(): View {
     this.snapshot ??= {
       body: this.bodies.onScreen,
-      editable: this.bodies.hasText && mayWrite(this.level) && this.state.phase.is !== "stopped",
+      typing: this.typing,
       level: this.level,
       save: this.saveState(),
       phase: this.state.phase,
       present: this.body.presence.present,
     };
     return this.snapshot;
+  }
+
+  /** Whether the session has ended, as the app or this page's own socket was told. */
+  private get isSignedOut(): boolean {
+    const { phase } = this.state;
+    return sessionOver.is() || (phase.is === "offline" && phase.waiting === "sign_in");
+  }
+
+  /** After the session has ended the page is to read and copy: what is typed could never be saved. */
+  private get typing(): Typing {
+    const may = mayWrite(this.level) && !this.isSignedOut && this.state.phase.is !== "stopped";
+    if (may && this.bodies.hasText) return "open";
+    // A document that was given up and is still on screen takes typing for a moment more.
+    return may && this.late.isOpen && this.bodies.isRenewing ? "held" : "closed";
   }
 
   /** Whether it has changes that the server has not stored. */
@@ -119,8 +146,7 @@ export class Session {
 
   /** What of it is not stored, in words, or `null` when everything is. */
   get unsent(): UnsentText | null {
-    if (!this.hasUnsent) return null;
-    return unsentIn(bodyOf(this.body.doc), this.outbox.list.updates());
+    return this.offering.unsent;
   }
 
   /** The document that the socket fills, for whatever else belongs to it. */
@@ -135,22 +161,21 @@ export class Session {
 
   /** The same person has signed in again. */
   resume(): void {
-    this.hasOfferedSignOut = false;
     this.handle({ type: "signed_in" });
   }
 
   /** The network is back, or somebody looks at the tab again. */
   wake(): void {
     this.handle({ type: "wake" });
+    // A socket that is open may be dead without a word, after a sleep or on another network.
+    this.link.doubt(this.hasUnsent);
   }
 
-  /**
-   * Somebody is about to be asked to sign in. What is unsent is shown first, and only once: after
-   * that question nothing of this person may appear that was not there before.
-   */
-  offerBeforeSignIn(): void {
-    if (this.hasUnsent) this.offer("signed_out");
-    this.hasOfferedSignOut = true;
+  /** The app has heard that the session ended, or that somebody signed in again. */
+  private sessionChanged(): void {
+    if (sessionOver.is() && this.hasUnsent && !this.offering.isFollowing)
+      this.offering.make("signed_out");
+    this.changed();
   }
 
   /** Ends it. Whoever calls this has made sure of what is unsent. */
@@ -161,6 +186,8 @@ export class Session {
     this.dropped();
     clearTimeout(this.retryTimer);
     this.outbox.close();
+    this.late.close();
+    this.stopWatching();
     this.bodies.destroy();
     this.listeners.clear();
   }
@@ -171,6 +198,7 @@ export class Session {
     const body: Body = makeBody(former, {
       edited: (update) => {
         if (body === this.body) this.edited(update);
+        else this.late.edit(body.doc, update);
       },
       putBack: (clocks) => this.outbox.putBack(clocks),
       presence: (update) => {
@@ -186,26 +214,25 @@ export class Session {
    * and for whatever reason, so that no way to this place can leave it out.
    */
   private giveUp(): void {
-    if (this.hasUnsent && this.offeredAt !== this.body) this.offer("started_over");
+    if (this.hasUnsent && !this.offering.isKept) this.offering.make("started_over");
+    const [took, { doc }, before] = [this.typing === "open", this.body, this.outbox.list.updates()];
+    const why = this.offering.givenUp();
     this.outbox.list.clear();
     this.outbox.settled();
     this.bodies.renew();
+    if (took && this.bodies.isRenewing) this.late.begin(doc, why, before);
     this.point = null;
     this.caught = [];
     this.stray = 0;
   }
 
-  private offer(why: OfferReason): void {
-    if (why === "signed_out" && this.hasOfferedSignOut) return;
-    const unsent = textToOffer(bodyOf(this.body.doc), why, this.outbox.list.updates());
-    this.offeredAt = this.body;
-    if (why === "signed_out") this.hasOfferedSignOut = true;
-    this.hooks.offer({ page: this.page, document: this.body.doc.clientID, why, ...unsent });
-  }
-
   private edited(update: Uint8Array): void {
-    if (mayWrite(this.level)) this.outbox.edited(update);
-    else this.stray += 1;
+    if (!mayWrite(this.level)) {
+      this.stray += 1;
+      return;
+    }
+    this.outbox.edited(update);
+    this.link.typed();
   }
 
   private saveState(): SaveState {
@@ -214,9 +241,11 @@ export class Session {
       // A document that was given up may still be on screen. Nothing is said about it: it can
       // hold words that were offered and are saved nowhere.
       shown: this.bodies.hasText,
-      since: this.outbox.list.since,
+      signedOut: this.isSignedOut,
+      since: this.outbox.since,
+      apart: this.outbox.apart,
       storage: this.storage,
-      now: Date.now(),
+      now: elapsed(),
       unsent: () => this.unsent,
     });
   }
@@ -228,16 +257,19 @@ export class Session {
     const { state, effects } = step(this.state, event, { unsent: this.hasUnsent });
     this.state = state;
     for (const effect of effects) this.run(effect);
+    this.outbox.linked();
     this.changed();
   }
 
   private run(effect: Effect): void {
     switch (effect.do) {
       case "connect":
-        this.connect();
+        clearTimeout(this.retryTimer);
+        this.link.open();
         break;
       case "disconnect":
-        this.disconnect();
+        this.link.close();
+        this.dropped();
         break;
       case "join":
         this.join();
@@ -252,7 +284,7 @@ export class Session {
         );
         break;
       case "offer":
-        this.offer(effect.why);
+        this.offering.make(effect.why);
         break;
       case "fresh":
         this.giveUp();
@@ -262,7 +294,9 @@ export class Session {
         this.bodies.hide();
         break;
       case "sign_in":
-        this.hooks.signedOut();
+        // Told of a session that ended before somebody signed in again: only the socket is old.
+        if (signInCount() !== this.link.signIns) this.handle({ type: "signed_in" });
+        else this.hooks.signedOut();
         break;
       case "ask":
         void this.hooks.ask().then((answer) => this.handle({ type: "answered", answer }));
@@ -271,21 +305,14 @@ export class Session {
   }
 
   private changed(): void {
+    // What was typed late is on offer before anything else is said, such as that the session is over.
+    if (this.late.isOpen && this.typing === "closed") this.late.end();
+    this.offering.follow();
     this.snapshot = null;
     for (const listener of this.listeners) listener();
   }
 
   // The socket.
-
-  private connect(): void {
-    clearTimeout(this.retryTimer);
-    this.link.open();
-  }
-
-  private disconnect(): void {
-    this.link.close();
-    this.dropped();
-  }
 
   /** The socket is gone, by whoever's doing. */
   private dropped(): void {
@@ -297,38 +324,10 @@ export class Session {
     const { doc } = this.body;
     this.outbox.list.rejoin();
     this.link.joined();
-    this.link.send(
-      encodeJoin({
-        schemaVersion: DOC_SCHEMA_VERSION,
-        clientId: doc.clientID,
-        point: this.point,
-        stateVector: Y.encodeStateVector(doc),
-      }),
-    );
+    this.link.send(joinOf(doc, this.point));
   }
 
   // What the server says.
-
-  private heard(bytes: Uint8Array): void {
-    const frame = decodeServerFrame(bytes);
-    switch (frame.type) {
-      case "log":
-      case "document":
-        this.catchUp(frame);
-        break;
-      case "message":
-        this.told(frame.message);
-        break;
-      case "awareness":
-        this.body.presence.receive(frame.update);
-        break;
-      case "unreadable":
-        // A message of a kind this build does not know says nothing it needs. A broken frame may
-        // have held anything, so the socket is given up and the same is asked for again.
-        if (frame.of === "frame") this.handle({ type: "lost" });
-        break;
-    }
-  }
 
   private catchUp(frame: CatchUp): void {
     const { doc } = this.body;
@@ -350,7 +349,7 @@ export class Session {
     applyStored(this.body, updatesIn(frames), mayWrite(this.level));
     for (const frame of frames) {
       this.point = frame.point;
-      if (frame.type === "log") this.outbox.list.received(frame.received);
+      this.outbox.settle(frame);
     }
     this.outbox.settled();
     if (!this.hasUnsent) this.body.guard.allStored();
@@ -381,8 +380,8 @@ export class Session {
     const caught = this.caught;
     this.caught = [];
     this.take(caught);
+    this.late.end();
     this.bodies.ready();
-    this.hasOfferedSignOut = false;
     this.handle({ type: "ready" });
     this.bodies.announce();
     this.setLevel(level);

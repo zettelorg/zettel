@@ -73,6 +73,10 @@ impl Tail {
         }
     }
 
+    fn has(&self, update: &[u8]) -> bool {
+        self.rows.iter().any(|row| row.update.as_bytes() == update)
+    }
+
     /// All entries after `seq`, if the first of them is still here.
     fn after(&self, seq: LogSeq) -> Option<Vec<StoredRow>> {
         let next = seq.plus(1);
@@ -126,6 +130,19 @@ impl Log {
 
     pub(crate) fn is_all_stored(&self) -> bool {
         self.slot.is_empty()
+    }
+
+    /// Whether the room took just these bytes before, and has them stored or waiting to be. Of what
+    /// is stored only the newest entries are looked at.
+    pub(crate) fn has(&self, update: &OriginalUpdate) -> bool {
+        let bytes = update.as_bytes();
+        let is_waiting = || {
+            self.slot
+                .rows()
+                .iter()
+                .any(|row| row.update.as_bytes() == bytes)
+        };
+        self.tail.has(bytes) || is_waiting()
     }
 
     /// Names an entry that this room loaded last or wrote itself.

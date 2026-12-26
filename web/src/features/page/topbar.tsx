@@ -109,7 +109,8 @@ export function Breadcrumbs({ node }: { node: PageNode }) {
   const above = crumbsAbove(ancestors, ancestors[0] ?? node, spaces, me);
   const { first, hidden, last } = trail(above, room(narrow, middling));
   return (
-    <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+    // What has no room is cut off, and never drawn over what stands beside it in the top bar.
+    <nav aria-label="Breadcrumb" className="min-w-0 flex-1 overflow-hidden">
       <ol className="flex min-w-0 items-center gap-0.5 text-sm text-ink-muted">
         {first.map((crumb) => (
           <Step key={crumb.key} crumb={crumb} slug={slug} />

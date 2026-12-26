@@ -9,13 +9,14 @@ use zettel_api::{
 };
 use zettel_doc::blocks::held;
 
-use super::memory::{Claim, Size, Work};
+use super::incoming::PageText;
+use super::memory::{Claim, Size, Work, check_new};
 use super::stored::{self, Content};
 use super::writing::{Change, Expected, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams};
+use crate::http::PathParams;
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
@@ -85,10 +86,17 @@ pub(crate) async fn get_page_blocks(
 )]
 pub(crate) async fn write_page_blocks(
     State(state): State<AppState>,
-    PageScoped(scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Body(write): Body<WriteBody>,
+    text: PageText<WriteBody>,
 ) -> Result<Json<WrittenBody>, AppError> {
+    let PageText {
+        scope,
+        page_id,
+        text: write,
+        turn,
+    } = text;
+    let (WriteBody::Append { blocks } | WriteBody::Replace { blocks, .. }) = &write;
+    // They wait for the page to open, so they must not be much.
+    check_new(&state, Work::Blocks.takes(Size::of_blocks(blocks)))?;
     let page = Writing::begin(&state, &scope, page_id).await?;
     let at = match write {
         WriteBody::Append { blocks } => page.append(blocks).await?.unread(),
@@ -98,6 +106,7 @@ pub(crate) async fn write_page_blocks(
             page.replace(expected, &WholePage(blocks)).await?.0
         }
     };
+    drop(turn);
     let version = PageVersion::of(page_id, at);
     Ok(Json(WrittenBody { version }))
 }

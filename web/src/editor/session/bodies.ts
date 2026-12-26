@@ -29,6 +29,11 @@ export class Bodies {
     return this.isShown ? this.current : this.former;
   }
 
+  /** Whether a document that was given up is on screen, until the one after it has its text. */
+  get isRenewing(): boolean {
+    return !this.isHidden && !this.isShown && this.former !== null;
+  }
+
   /** Whether the current document has its text. */
   get hasText(): boolean {
     return this.isShown;
@@ -54,7 +59,7 @@ export class Bodies {
 
   /** Says where this page view is, if somebody looks at it. For when a socket begins to take that. */
   announce(): void {
-    if (this.views > 0) this.current.presence.tell();
+    if (this.views > 0) this.current.presence.renew();
   }
 
   /**
@@ -65,14 +70,15 @@ export class Bodies {
   renew(): void {
     const old = this.current;
     const held = old.guard.held();
-    if (this.former) destroyBody(this.former);
-    this.former = this.isShown ? old : null;
+    // Given up twice in a row, the document on screen is still the one that last had its text.
+    const shown = this.isShown ? old : this.former;
+    this.former = shown;
     this.current = this.make(old.doc);
     if (held.length > 0) this.current.guard.restore(held);
     // A file that is on its way to the old document arrives in the new one.
     passOn(old.doc, this.current.doc);
-    if (this.former === null) destroyBody(old);
-    else old.presence.leave();
+    if (old === shown) old.presence.leave();
+    else destroyBody(old);
     if (this.views > 0) this.current.presence.show();
     this.isShown = false;
   }

@@ -19,11 +19,6 @@ struct Dropped {
 }
 
 impl Db {
-    /// Waits until this server has dropped a blob, since this was called the last time.
-    pub async fn chunks_dropped(&self) {
-        self.chunks_dropped.notified().await;
-    }
-
     /// Deletes the bytes of all blobs that are gone, and returns how many blobs it were. It can be stopped
     /// at any time, and done again.
     ///

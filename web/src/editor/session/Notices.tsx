@@ -1,10 +1,12 @@
 import { Check, Copy, TriangleAlert, X } from "lucide-react";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 import { Button, Dialog, DialogClose, Icon, IconButton, TextArea, VisuallyHidden } from "@/ui";
 
 import { board, type Leaving } from "./board";
+import { copiedWords, useCopying } from "./copying";
 import type { CopyOffer, UnsentText } from "./copy-offer";
+import { isKept } from "./given-up";
 import type { OfferReason } from "./machine";
 
 const NOT_SAVED = "These edits were not saved";
@@ -47,6 +49,10 @@ const words = {
     title: NOT_SAVED,
     text: "The page has no room for more. Copy them before you reload it.",
   },
+  too_large_here: {
+    title: NOT_SAVED,
+    text: "The page is larger than this server can open. Copy them before you close it.",
+  },
   forbidden: {
     title: NOT_SAVED,
     text: "You can no longer open the page they were typed on. This is what the server did not get.",
@@ -65,29 +71,14 @@ const words = {
   },
 } as const satisfies Record<OfferReason, { title: string; text: string }>;
 
-/** "3 other changes were not saved": there are no words to show for them. */
+/**
+ * "3 other changes may not have been saved": there are no words to show for them. Not "were not":
+ * of a deletion that was on its way when the connection broke, nothing tells whether it arrived.
+ */
 export function othersLine(others: number): string | null {
   if (others === 0) return null;
-  const what = others === 1 ? "1 other change was" : `${others} other changes were`;
-  return `${what} not saved: text that was moved, deleted or formatted.`;
-}
-
-type Outcome = "none" | "copied" | "selected";
-
-const outcomeText: Record<Outcome, string> = {
-  none: "",
-  copied: "Copied",
-  selected: "Press Ctrl+C, or Cmd+C on a Mac, to copy.",
-};
-
-/** `false` when the browser refuses. It offers no clipboard at all to a page without HTTPS. */
-async function copy(value: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
+  const what = others === 1 ? "1 other change" : `${others} other changes`;
+  return `${what} may not have been saved: text that was moved, deleted or formatted.`;
 }
 
 /** As many lines as the text has, within what a panel has room for. */
@@ -96,14 +87,8 @@ const rowsFor = (text: string): number => Math.min(Math.max(text.split("\n").len
 /** The words that were not saved, to read, to select and to copy. */
 function Unsent({ unsent, label }: { unsent: UnsentText; label: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
-  const [outcome, setOutcome] = useState<Outcome>("none");
+  const { outcome, copy } = useCopying(() => box.current?.select());
   const others = othersLine(unsent.others);
-  const onCopy = async () => {
-    const copied = await copy(unsent.text);
-    // Where the button cannot copy, the text is selected for the keys that can.
-    if (!copied) box.current?.select();
-    setOutcome(copied ? "copied" : "selected");
-  };
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {unsent.text !== "" && (
@@ -122,12 +107,12 @@ function Unsent({ unsent, label }: { unsent: UnsentText; label: string }) {
               variant="primary"
               size="sm"
               iconStart={<Icon icon={outcome === "copied" ? Check : Copy} />}
-              onClick={() => void onCopy()}
+              onClick={() => void copy(unsent.text)}
             >
               Copy text
             </Button>
             <p role="status" className="text-xs text-ink-muted">
-              {outcomeText[outcome]}
+              {copiedWords[outcome]}
             </p>
           </div>
         </>
@@ -152,7 +137,8 @@ function Offer({ offer }: { offer: CopyOffer }) {
         </div>
         <IconButton
           icon={X}
-          label="Close, and drop this text"
+          // Only text whose document is gone goes with the offer. The other is still on its page.
+          label={isKept(offer) ? "Close, and drop this text" : "Close"}
           size="sm"
           onClick={() => board.closeOffer(offer.id)}
         />
@@ -177,38 +163,78 @@ export function waitingFor({
   if (elsewhere.uploads > 0) {
     lines.push(`In another tab, ${files(elsewhere.uploads)} still on the way to the server.`);
   }
+  if (elsewhere.silent > 0) {
+    lines.push("Another tab has changes that are not saved yet, and it does not answer.");
+  }
   return lines;
 }
 
+interface Asking {
+  title: string;
+  description: string;
+  stay: string;
+  go: string;
+}
+
+/** The words of the question, by what the person is about to do and whether waiting can help. */
+export function askingWords({ way, waits }: Pick<Leaving, "way" | "waits">): Asking {
+  if (way === "sign_in") {
+    return {
+      title: "Changes of somebody else are not saved",
+      description:
+        "They were made in this browser before you signed in. If you go on, they are gone from it.",
+      stay: "Not now",
+      go: "Sign in, and drop them",
+    };
+  }
+  const buttons = { stay: "Stay signed in", go: "Sign out now" };
+  if (waits) {
+    return {
+      ...buttons,
+      title: "Not everything is saved yet",
+      description:
+        "You are signed out as soon as it is. If you sign out now, what is not saved is gone from this browser.",
+    };
+  }
+  return {
+    ...buttons,
+    title: "This is not saved",
+    description:
+      "It cannot be saved any more, and after signing out it is gone from this browser. Copy what you need first.",
+  };
+}
+
 /**
- * The wait before the pages are closed, as when signing out, while something is not saved here or in
- * another tab. It ends by itself when everything is. Until then the person can go all the same, or stay.
+ * The question before what is unsaved goes from the browser, here or in another tab. While something
+ * may still be saved it is a wait that ends by itself. The person can go all the same, or stay.
  */
 function LeavingDialog({ leaving }: { leaving: Leaving }) {
   const stay = useRef<HTMLButtonElement>(null);
+  const asking = askingWords(leaving);
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open) leaving.decide(false);
       }}
-      title="Not everything is saved yet"
-      description="You are signed out as soon as it is. If you sign out now, what is not saved is gone from this browser."
+      title={asking.title}
+      description={asking.description}
       initialFocus={stay}
       footer={
         <>
           <DialogClose>
-            <Button ref={stay}>Stay signed in</Button>
+            <Button ref={stay}>{asking.stay}</Button>
           </DialogClose>
           <Button variant="danger" onClick={() => leaving.decide(true)}>
-            Sign out now
+            {asking.go}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
-        {leaving.unsent.map((unsent) => (
-          <Unsent key={unsent.page} unsent={unsent} label="Text that is not saved" />
+        {leaving.unsent.map((unsent, at) => (
+          // A page can be here twice: with what it has unsent now, and with text of before.
+          <Unsent key={`${unsent.page} ${at}`} unsent={unsent} label="Text that is not saved" />
         ))}
         {/* Said anew when it changes: a file arrives, another tab is done. */}
         <div role="status" className="flex flex-col gap-1 text-sm text-ink empty:hidden">
@@ -233,7 +259,6 @@ const leavingNow = () => board.leaving();
  */
 export function Notices() {
   const offers = useSyncExternalStore(board.subscribe, offersNow);
-  const leaving = useSyncExternalStore(board.subscribe, leavingNow);
   return (
     <>
       <VisuallyHidden>
@@ -252,7 +277,12 @@ export function Notices() {
           ))}
         </div>
       )}
-      {leaving !== null && <LeavingDialog leaving={leaving} />}
     </>
   );
+}
+
+/** The question before what is unsaved goes from the browser. It is asked over any screen. */
+export function Questions() {
+  const leaving = useSyncExternalStore(board.subscribe, leavingNow);
+  return leaving === null ? null : <LeavingDialog leaving={leaving} />;
 }

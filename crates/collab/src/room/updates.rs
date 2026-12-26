@@ -94,12 +94,17 @@ impl<E: DocEngine> Room<E> {
         if !takes_updates {
             return live.receipts.miss();
         }
-        if let Some(reason) = self.objection(id) {
-            return self.refuse(id, reason);
-        }
         let Some(account) = self.peers.get(id).map(Peer::account) else {
             return;
         };
+        if let Some(reason) = self.objection(id) {
+            // The room has it, whoever may write now. A refusal would say that it is not stored, and
+            // the browser would show stored text as lost.
+            if self.log.has(&update) {
+                return self.repeated(id, account, update.as_bytes().len());
+            }
+            return self.refuse(id, reason);
+        }
         let policy = &self.settings.policy;
         let is_too_much = self.work.is_too_much(account, self.now, policy);
         if is_too_much || !self.has_room_for(account, update.as_bytes().len()) {

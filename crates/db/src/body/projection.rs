@@ -287,7 +287,12 @@ impl Db {
     /// Fails if the query fails.
     pub async fn projected_body(&self, body: &BodyRef) -> Result<Option<ProjectedBody>, DbError> {
         let row: Option<ProjectedRow> = sqlx::query_as(
-            "SELECT d.page_id IS NOT NULL AS is_opened, p.generation, p.seq, p.writer,
+            "SELECT CASE WHEN d.page_id IS NOT NULL THEN TRUE ELSE
+                      EXISTS (SELECT 1 FROM page_projection
+                               WHERE workspace_id = g.workspace_id AND page_id = g.id)
+                      OR EXISTS (SELECT 1 FROM page_revision
+                                  WHERE workspace_id = g.workspace_id AND page_id = g.id)
+                    END AS is_opened, p.generation, p.seq, p.writer,
                     p.blocks::text AS blocks
                FROM pages g
                LEFT JOIN page_doc d ON d.workspace_id = g.workspace_id AND d.page_id = g.id
@@ -335,6 +340,7 @@ impl ProjectedBody {
 
 #[derive(FromRow)]
 struct ProjectedRow {
+    /// Or was once, and its document is lost.
     is_opened: bool,
     generation: Option<i32>,
     seq: Option<i64>,

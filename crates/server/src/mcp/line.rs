@@ -237,6 +237,11 @@ fn rewritten(extent: Extent) -> String {
         letters_gone,
         comments_gone,
         led_elsewhere,
+        links_new,
+        others_named,
+        files_exchanged,
+        things_gone,
+        formatted,
     } = extent;
     let page = match blocks {
         1 => "a page of 1 block".to_owned(),
@@ -256,23 +261,44 @@ fn rewritten(extent: Extent) -> String {
     if parts.is_empty() {
         return format!("Change nothing in the text of {page}");
     }
-    // What goes although the numbers before say little about it.
-    let count = |count: usize, one: &str, many: &str| match count {
+    // What the numbers before say little about. Whoever reads none of these knows that there is only more text.
+    let more = [
+        (letters_gone, "character is gone", "characters are gone"),
+        (comments_gone, "comment is gone", "comments are gone"),
+        (
+            things_gone,
+            "mention, link or file is gone",
+            "mentions, links or files are gone",
+        ),
+        (
+            led_elsewhere,
+            "block has a link that leads elsewhere",
+            "blocks have links that lead elsewhere",
+        ),
+        (links_new, "link is added", "links are added"),
+        (
+            others_named,
+            "block names another person",
+            "blocks name other people",
+        ),
+        (
+            files_exchanged,
+            "block has another picture or file",
+            "blocks have other pictures or files",
+        ),
+        (
+            formatted,
+            "block is formatted differently",
+            "blocks are formatted differently",
+        ),
+    ];
+    let more = more.into_iter().map(|(count, one, many)| match count {
         0 => String::new(),
         1 => format!(", and 1 {one}"),
         count => format!(", and {count} {many}"),
-    };
-    format!(
-        "Change the text of {page}: {}{}{}{}",
-        parts.join(", "),
-        count(letters_gone, "character is gone", "characters are gone"),
-        count(comments_gone, "comment is gone", "comments are gone"),
-        count(
-            led_elsewhere,
-            "block has a link that leads elsewhere",
-            "blocks have links that lead elsewhere"
-        ),
-    )
+    });
+    let more: String = more.collect();
+    format!("Change the text of {page}: {}{more}", parts.join(", "))
 }
 
 fn recovered(with: Beginning) -> String {

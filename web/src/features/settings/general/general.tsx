@@ -78,7 +78,7 @@ function DeleteDialog({
     <FormDialog
       tone="danger"
       title={`Delete ${name} for everyone?`}
-      description={`Every page, file, group and invite in ${name} is deleted, for all of its members. This cannot be undone.`}
+      description={`Every page, file, group and invite in ${name} is deleted, for all of its members. This cannot be undone. Nobody can open it from then on. Its text and files are erased from the server within minutes. Backups that were made before still have it.`}
       submitLabel="Delete workspace"
       pending={remove.isPending}
       ready={typed === slug}

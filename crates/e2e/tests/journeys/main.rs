@@ -4,6 +4,7 @@ mod access_ends;
 mod command_line;
 mod content;
 mod database_gone;
+mod deleting;
 #[cfg(test)]
 mod desk;
 mod dying;

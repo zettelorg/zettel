@@ -300,7 +300,14 @@ impl Db {
                         SELECT sum(octet_length(u.data)) FROM page_doc_update u
                          WHERE u.workspace_id = $1 AND u.page_id = d.page_id
                            AND u.generation = d.generation AND u.seq > d.snapshot_seq), 0) AS bytes
-               FROM page_doc d WHERE d.workspace_id = $1 AND d.page_id = ANY($2)",
+               FROM page_doc d WHERE d.workspace_id = $1 AND d.page_id = ANY($2)
+             UNION ALL
+             SELECT made.page_id, TRUE, 0
+               FROM (SELECT page_id FROM page_projection WHERE workspace_id = $1 AND page_id = ANY($2)
+                     UNION
+                     SELECT page_id FROM page_revision WHERE workspace_id = $1 AND page_id = ANY($2)) AS made
+              WHERE NOT EXISTS (SELECT 1 FROM page_doc d
+                                 WHERE d.workspace_id = $1 AND d.page_id = made.page_id)",
         )
         .bind(scope.workspace_id().0)
         .bind(ids)

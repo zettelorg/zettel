@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { board, KeptOpen, type UnsavedWork } from "./board";
-import { LOOK_AGAIN_MS, PREFETCH_MS, SETTLE_MS, WARM_PAGES } from "./pool";
-import { openPool as open, page, typeInto, W } from "./testing/pool";
+import { sessionOver } from "@/lib/session-end";
+import { whenTestEnds } from "@/test/rest";
+
+import { board, type Elsewhere, KeptOpen } from "./board";
+import { LOOK_AGAIN_MS, SETTLE_MS } from "./leaving";
+import { PREFETCH_MS, WARM_PAGES } from "./pool";
+import { openPages, openPool as open, page, typeInto, W } from "./testing/pool";
 
 afterEach(() => vi.useRealTimers());
 
@@ -16,27 +20,27 @@ describe("the pages that are kept open", () => {
     expect(site.server(page(1)).sockets).toHaveLength(1);
     first.release();
     second.release();
-    expect(pool.has(page(1))).toBe(true);
+    expect(pool.get(page(1)) !== null).toBe(true);
   });
 
   it("are five at most: the one that was used longest ago is closed for a sixth", async () => {
     const { site, pool } = open();
     for (let n = 1; n <= WARM_PAGES; n += 1) pool.hold(W, page(n)).release();
     await site.quiet();
-    expect(pool.size).toBe(WARM_PAGES);
+    expect(openPages(pool)).toBe(WARM_PAGES);
     // The first is looked at again, so the second is the one that goes.
     pool.hold(W, page(1)).release();
     pool.hold(W, page(6));
-    expect(pool.size).toBe(WARM_PAGES);
-    expect(pool.has(page(2))).toBe(false);
-    expect(pool.has(page(1))).toBe(true);
+    expect(openPages(pool)).toBe(WARM_PAGES);
+    expect(pool.get(page(2)) !== null).toBe(false);
+    expect(pool.get(page(1)) !== null).toBe(true);
     expect(site.server(page(2)).last.ended).toBe("browser");
   });
 
   it("are never closed while somebody looks at them, even when they are more than five", () => {
     const { pool } = open();
     for (let n = 1; n <= WARM_PAGES + 2; n += 1) pool.hold(W, page(n));
-    expect(pool.size).toBe(WARM_PAGES + 2);
+    expect(openPages(pool)).toBe(WARM_PAGES + 2);
   });
 
   it("stay open with changes that are not stored, whatever else is opened", async () => {
@@ -47,14 +51,14 @@ describe("the pages that are kept open", () => {
     typeInto(held.session, " unsent");
     held.release();
     for (let n = 2; n <= WARM_PAGES + 3; n += 1) pool.hold(W, page(n)).release();
-    expect(pool.has(page(1))).toBe(true);
-    expect(pool.hasUnsent).toBe(true);
-    expect(pool.size).toBe(WARM_PAGES);
+    expect(pool.get(page(1)) !== null).toBe(true);
+    expect(pool.work().pages > 0).toBe(true);
+    expect(openPages(pool)).toBe(WARM_PAGES);
     // Once they are stored, it is a page like the others.
     site.server(page(1)).save();
     await site.quiet();
     pool.hold(W, page(20)).release();
-    expect(pool.has(page(1))).toBe(false);
+    expect(pool.get(page(1)) !== null).toBe(false);
   });
 
   it("tell the board what each page says, and nothing of a page that was closed", async () => {
@@ -87,9 +91,9 @@ describe("a page that somebody points at", () => {
     const { site, pool } = open();
     pool.prefetch(W, page(1));
     vi.advanceTimersByTime(PREFETCH_MS - 1);
-    expect(pool.has(page(1))).toBe(true);
+    expect(pool.get(page(1)) !== null).toBe(true);
     vi.advanceTimersByTime(1);
-    expect(pool.has(page(1))).toBe(false);
+    expect(pool.get(page(1)) !== null).toBe(false);
     expect(site.server(page(1)).last.ended).toBe("browser");
   });
 
@@ -97,8 +101,8 @@ describe("a page that somebody points at", () => {
     const { pool } = open();
     pool.prefetch(W, page(1));
     pool.prefetch(W, page(2));
-    expect(pool.has(page(1))).toBe(false);
-    expect(pool.has(page(2))).toBe(true);
+    expect(pool.get(page(1)) !== null).toBe(false);
+    expect(pool.get(page(2)) !== null).toBe(true);
   });
 
   it("stays once it is opened: the click finds the socket that the pointer opened", async () => {
@@ -109,7 +113,7 @@ describe("a page that somebody points at", () => {
     const held = pool.hold(W, page(1));
     vi.advanceTimersByTime(PREFETCH_MS);
     pool.prefetch(W, page(2));
-    expect(pool.has(page(1))).toBe(true);
+    expect(pool.get(page(1)) !== null).toBe(true);
     expect(site.server(page(1)).sockets).toHaveLength(1);
     expect(held.session.view.save).toEqual({ is: "saved" });
   });
@@ -119,7 +123,7 @@ describe("a page that somebody points at", () => {
     pool.hold(W, page(1)).release();
     pool.prefetch(W, page(1));
     pool.prefetch(W, page(2));
-    expect(pool.has(page(1))).toBe(true);
+    expect(pool.get(page(1)) !== null).toBe(true);
   });
 });
 
@@ -130,7 +134,7 @@ describe("closing all pages, as before signing out", () => {
     pool.hold(W, page(2)).release();
     await site.quiet();
     await pool.closeAll();
-    expect(pool.size).toBe(0);
+    expect(openPages(pool)).toBe(0);
     expect(board.leaving()).toBeNull();
     expect(site.server(page(1)).last.ended).toBe("browser");
   });
@@ -143,15 +147,15 @@ describe("closing all pages, as before signing out", () => {
     typeInto(held.session, " late");
     const closed = pool.closeAll();
     await site.quiet();
-    expect(pool.size).toBe(1);
+    expect(openPages(pool)).toBe(1);
     site.server(page(1)).save();
     await closed;
-    expect(pool.size).toBe(0);
+    expect(openPages(pool)).toBe(0);
     expect(board.leaving()).toBeNull();
   });
 
   /** A page with changes that the server does not store, and the wait for them on screen. */
-  async function asked(elsewhere?: () => Promise<UnsavedWork>) {
+  async function asked(elsewhere?: () => Promise<Elsewhere>) {
     vi.useFakeTimers();
     const { site, pool } = open();
     site.options = { autosave: false };
@@ -172,17 +176,17 @@ describe("closing all pages, as before signing out", () => {
     expect(board.leaving()).toMatchObject({
       unsent: [{ page: page(1), text: " unsent", others: 0 }],
       uploads: 0,
-      elsewhere: { pages: 0, uploads: 0 },
+      elsewhere: { pages: 0, uploads: 0, silent: 0 },
     });
-    expect(pool.size).toBe(1);
+    expect(openPages(pool)).toBe(1);
   });
 
   it("keeps everything open when the person stays", async () => {
     const { pool, outcome } = await asked();
     board.leaving()?.decide(false);
     expect(await outcome).toBeInstanceOf(KeptOpen);
-    expect(pool.size).toBe(1);
-    expect(pool.hasUnsent).toBe(true);
+    expect(openPages(pool)).toBe(1);
+    expect(pool.work().pages > 0).toBe(true);
     expect(board.leaving()).toBeNull();
     // And nothing looks again later.
     await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 3);
@@ -193,18 +197,18 @@ describe("closing all pages, as before signing out", () => {
     const { pool, outcome } = await asked();
     board.leaving()?.decide(true);
     expect(await outcome).toBe("closed");
-    expect(pool.size).toBe(0);
+    expect(openPages(pool)).toBe(0);
   });
 
   it("goes on by itself as soon as everything is stored", async () => {
     const { site, pool, outcome } = await asked();
     site.server(page(1)).save();
     await site.quiet(false);
-    expect(pool.size).toBe(1);
+    expect(openPages(pool)).toBe(1);
     await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
     expect(await outcome).toBe("closed");
     expect(board.leaving()).toBeNull();
-    expect(pool.size).toBe(0);
+    expect(openPages(pool)).toBe(0);
   });
 
   it("waits for another tab that has something, and says so, though this one has nothing", async () => {
@@ -212,18 +216,18 @@ describe("closing all pages, as before signing out", () => {
     const { site, pool } = open();
     pool.hold(W, page(1));
     await site.quiet(false);
-    let there: UnsavedWork = { pages: 1, uploads: 2 };
+    let there: Elsewhere = { pages: 1, uploads: 2, silent: 0 };
     const closed = pool.closeAll(() => Promise.resolve(there));
     await vi.advanceTimersByTimeAsync(0);
     expect(board.leaving()).toMatchObject({ unsent: [], uploads: 0, elsewhere: there });
-    expect(pool.size).toBe(1);
+    expect(openPages(pool)).toBe(1);
     // The other tab is still at it a second later, and done after two.
     await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
     expect(board.leaving()).not.toBeNull();
-    there = { pages: 0, uploads: 0 };
+    there = { pages: 0, uploads: 0, silent: 0 };
     await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
     await closed;
-    expect(pool.size).toBe(0);
+    expect(openPages(pool)).toBe(0);
   });
 
   it("says how much this tab has, for a tab that asks", async () => {
@@ -245,7 +249,7 @@ describe("when somebody else is at the browser", () => {
     await site.quiet();
     typeInto(held.session, " theirs");
     pool.drop();
-    expect(pool.size).toBe(0);
+    expect(openPages(pool)).toBe(0);
     expect(board.offers()).toEqual([]);
     expect(board.leaving()).toBeNull();
   });
@@ -266,6 +270,9 @@ describe("before anybody is asked to sign in", () => {
     const held = pool.hold(W, page(1));
     await site.quiet();
     typeInto(held.session, " mine");
+    // The app hears of the end, says so, and asks what has to be seen first.
+    sessionOver.set(true);
+    whenTestEnds(() => sessionOver.set(false));
     const waited = vi.fn();
     void pool.beforeSignIn()?.then(waited);
     const [offer] = board.offers();
@@ -279,6 +286,21 @@ describe("before anybody is asked to sign in", () => {
     site.server(page(1)).closeAll(4401);
     await site.quiet();
     expect(board.offers()).toEqual([]);
+  });
+
+  it("an offer of text that is nowhere else has to be closed too, whatever it was offered for", async () => {
+    const { site, pool } = open();
+    site.options = { autosave: false };
+    const held = pool.hold(W, page(1));
+    await site.quiet();
+    typeInto(held.session, " lost");
+    await site.quiet();
+    site.server(page(1)).startOver();
+    await site.quiet();
+    expect(board.offers().map(({ why }) => why)).toEqual(["started_over"]);
+    sessionOver.set(true);
+    whenTestEnds(() => sessionOver.set(false));
+    expect(pool.beforeSignIn()).not.toBeNull();
   });
 
   it("goes on with every page once the same person is back", async () => {
