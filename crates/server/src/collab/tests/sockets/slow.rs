@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::io::AsyncReadExt as _;
 use tokio::net::TcpStream;
@@ -79,6 +79,25 @@ async fn whoever_is_ahead_of_the_saves_is_slowed_down_and_not_closed() -> Result
     while rig.stored(page, |page| page.rows.len()) < 1_500 {
         tokio::time::sleep(ms(20)).await;
     }
+    rig.stop().await
+}
+
+/// All that one account may have waiting is on other pages already.
+#[tokio::test]
+async fn whoever_has_too_much_unsaved_elsewhere_is_told_to_wait() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    let mut ana = rig.open(page, &a.owner, 2).await?;
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    let elsewhere = rooms.budgets.frame(a.id, a.member.id, 16 << 20);
+    ben.write("one letter more").await?;
+    assert_eq!(ben.end().await?, Gone::Closed(1013));
+    ana.write("no problem").await?;
+    ana.saved().await?;
+    drop(elsewhere);
+    let mut ben = PageClient::open(rig.at(page), &a.member, ben.browser).await?;
+    ben.saved().await?;
     rig.stop().await
 }
 

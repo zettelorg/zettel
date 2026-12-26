@@ -87,7 +87,8 @@ impl Watched {
             | WorkspaceSignal::MembersChanged
             | WorkspaceSignal::SpacesChanged(_)
             | WorkspaceSignal::BodyProjected(_)
-            | WorkspaceSignal::FavoritesChanged(_) => {}
+            | WorkspaceSignal::FavoritesChanged(_)
+            | WorkspaceSignal::TagsChanged => {}
         }
     }
 

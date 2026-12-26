@@ -203,6 +203,8 @@ pub(in crate::collab) struct FakeStore {
     is_away: Arc<watch::Sender<bool>>,
     /// Whether the answer is lost when a page gets a new document.
     loses_restarts: Arc<AtomicBool>,
+    /// How long a part of the log is on its way after it was read.
+    log_lag: Arc<Mutex<Duration>>,
     /// Reading waits while this is held back.
     reads: Arc<watch::Sender<bool>>,
 }
@@ -226,6 +228,7 @@ impl FakeStore {
             })),
             is_away: Arc::new(watch::Sender::new(false)),
             loses_restarts: Arc::default(),
+            log_lag: Arc::default(),
             reads: Arc::new(watch::Sender::new(true)),
         }
     }
@@ -254,6 +257,10 @@ impl FakeStore {
 
     pub(in crate::collab) fn lose_restarts(&self) {
         self.loses_restarts.store(true, Ordering::Relaxed);
+    }
+
+    pub(in crate::collab) fn delay_log(&self, lag: Duration) {
+        *self.log_lag.lock().unwrap() = lag;
     }
 
     pub(in crate::collab) fn hold_reads(&self, is_held: bool) {
@@ -408,7 +415,7 @@ impl BodyStore for FakeStore {
     }
 
     fn log_after(&self, body: BodyRef, _: Generation, after: LogSeq) -> Stored<'_, LogPage> {
-        Box::pin(self.read(body, move |page| {
+        let look = move |page: &mut Page| {
             let next = after.get() + 1;
             if page.cleaned_after.is_some_and(|last| after.get() >= last) {
                 return LogPage::Hole;
@@ -436,7 +443,13 @@ impl BodyStore for FakeStore {
                 },
                 (Some(_) | None, _) => LogPage::Hole,
             }
-        }))
+        };
+        Box::pin(async move {
+            let found = self.read(body, look).await;
+            let lag = *self.log_lag.lock().unwrap();
+            tokio::time::sleep(lag).await;
+            found
+        })
     }
 
     fn save_bodies(&self, batches: Vec<Arc<Batch>>) -> Stored<'_, Vec<BatchOutcome>, SaveError> {

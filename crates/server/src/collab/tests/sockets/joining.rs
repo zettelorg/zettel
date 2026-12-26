@@ -3,6 +3,7 @@
 use anyhow::Result;
 use axum::http::{StatusCode, header};
 use futures_util::SinkExt as _;
+use futures_util::future::try_join_all;
 use reqwest::Method;
 use serde_json::json;
 use tokio_tungstenite::tungstenite::Message;
@@ -202,6 +203,44 @@ async fn whoever_comes_back_after_the_log_was_cleaned_gets_the_page() -> Result<
     let mut lines = ben.lines();
     lines.sort();
     assert_eq!(lines, ["known", "missed", "typed on a train"]);
+    rig.stop().await
+}
+
+/// Others type faster than he reads: when he has the log, more has come than the room still has. So all of
+/// his tabs read on, and none of them waits for another one.
+#[tokio::test]
+async fn whoever_falls_behind_while_joining_reads_on() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ana = rig.open(page, &a.owner, 100).await?;
+    ana.write("known").await?;
+    ana.saved().await?;
+    let mut away = Vec::new();
+    for client in 1..=8 {
+        let tab = rig.open(page, &a.member, client).await?;
+        away.push(tab.browser);
+    }
+    ana.browser.type_into_first("y")?;
+    ana.send_all().await?;
+    ana.saved().await?;
+    rig.store.delay_log(ms(3_000));
+    let at = rig.at(page);
+    let coming = away
+        .into_iter()
+        .map(|browser| PageClient::open(at, &a.member, browser));
+    let typing = async {
+        // They have read the log by now.
+        tokio::time::sleep(ms(1_000)).await;
+        for _ in 0..600 {
+            ana.browser.type_into_first("x")?;
+        }
+        ana.send_all().await?;
+        ana.saved().await
+    };
+    let (tabs, ()) = tokio::try_join!(try_join_all(coming), typing)?;
+    for tab in tabs {
+        assert_eq!(tab.lines(), ana.lines());
+    }
     rig.stop().await
 }
 
