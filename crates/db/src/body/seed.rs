@@ -195,6 +195,21 @@ mod tests {
     use crate::body::{Opened, PageContent, start};
     use crate::write::tests::scope;
 
+    /// Whoever makes a page with all of its text goes past the room, which would say so.
+    #[test]
+    fn a_page_does_not_begin_with_more_blocks_than_it_may_have() {
+        let first = |count| {
+            let snapshot = seed(&[]).unwrap();
+            let blocks = vec![Block::new(BlockContent::Divider); count];
+            FirstBody::new(snapshot, &PageContent::new(blocks))
+        };
+        assert!(first(WIRE_LIMITS.page_blocks).is_ok());
+        let refused = first(WIRE_LIMITS.page_blocks + 1);
+        let is_said =
+            matches!(refused, Err(DbError::Refused(why)) if why == Refusal::TOO_MANY_BLOCKS);
+        assert!(is_said);
+    }
+
     #[tokio::test]
     async fn a_page_begins_with_content_and_is_settled() -> Result<()> {
         let test_db = TestDb::new().await?;
