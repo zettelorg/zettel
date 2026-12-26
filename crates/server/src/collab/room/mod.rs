@@ -13,16 +13,17 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use tokio::sync::{mpsc, oneshot};
 use zettel_api::{AccessLevel, BodyPoint, UserId};
-use zettel_collab::{CloseReason, EditRefused, Entering, PeerId, Plan, Reserve, StateVector};
+use zettel_collab::{CloseReason, EditRefused, Entering, PeerId, Plan, Reserve, Room, StateVector};
+use zettel_doc::engine::{OctoEngine, UpdateWeight};
 
-use super::Rooms;
 use super::memory::Load;
 use super::outbox::Outbox;
 use super::registry::{Handle, Stage};
+use super::{Rooms, SMALL};
+use crate::Lane;
 use crate::http::lines::Turn;
 pub(super) use footprint::Shares;
 use live::Live;
-use zettel_doc::engine::UpdateWeight;
 
 /// Somebody who was looked up comes in.
 #[derive(Debug)]
@@ -105,7 +106,24 @@ impl Drop for Leaving {
     }
 }
 
+/// Until this is dropped, whoever looks for memory is told that the room's is on its way.
+struct Memory {
+    rooms: Arc<Rooms>,
+    handle: Arc<Handle>,
+}
+
+impl Drop for Memory {
+    fn drop(&mut self) {
+        self.rooms.registry.is_free(&self.handle);
+    }
+}
+
 pub(super) async fn run(rooms: Arc<Rooms>, handle: Arc<Handle>, letters: mpsc::Receiver<ToRoom>) {
+    // Before everything else, so that it goes last.
+    let _memory = Memory {
+        rooms: Arc::clone(&rooms),
+        handle: Arc::clone(&handle),
+    };
     let mut leaving = Leaving {
         rooms: Arc::clone(&rooms),
         handle: Arc::clone(&handle),
@@ -122,7 +140,7 @@ pub(super) async fn run(rooms: Arc<Rooms>, handle: Arc<Handle>, letters: mpsc::R
             return;
         }
     };
-    let mut live = Live::new(rooms, Arc::clone(&handle), opened);
+    let mut live = Live::new(Arc::clone(&rooms), Arc::clone(&handle), opened);
     let end = live.run(letters).await;
     leaving.why = match end {
         End::Over(why) => why,
@@ -133,5 +151,18 @@ pub(super) async fn run(rooms: Arc<Rooms>, handle: Arc<Handle>, letters: mpsc::R
     live.saved.end();
     // Before the outboxes: a socket whose room is gone asks why.
     drop(leaving);
-    drop(live);
+    let (room, footprint) = live.into_memory();
+    free(&rooms, &handle, room).await;
+    drop(footprint);
+}
+
+/// A large document consists of a hundred thousand things, each of which is given back by itself.
+async fn free(rooms: &Rooms, handle: &Handle, room: Option<Box<Room<OctoEngine>>>) {
+    if handle.bytes() <= SMALL {
+        return;
+    }
+    if let Err(panic) = rooms.cpu.run(Lane::Interactive, move || drop(room)).await {
+        let page = handle.body.page_id().0;
+        tracing::error!(error = ?anyhow::Error::from(panic), ?page, "leaving a page has a fault");
+    }
 }

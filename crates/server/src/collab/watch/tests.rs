@@ -303,6 +303,10 @@ async fn a_look_at_everybody_without_an_answer_is_made_again() -> Result<()> {
     assert_eq!(next().await, None, "nobody has to be looked at");
     rig.watchers.look_at_everybody();
     assert_eq!(next().await, Some(1));
+    assert!(
+        matches!(rig.watchers.next_round(), Err(Some(at)) if at > crate::collab::now()),
+        "a database that is away is asked without a pause"
+    );
     assert_eq!(next().await, Some(1), "it was given up");
     rig.test_db.close().await
 }

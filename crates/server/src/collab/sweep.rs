@@ -1,4 +1,5 @@
-//! Work that a server which stopped has left undone, or a room that had to go in a hurry, and the log that nobody needs any more.
+//! Work that a server which stopped has left undone, or a room that had to go in a hurry, and the log that nobody
+//! needs any more.
 
 use std::sync::Arc;
 use std::time::Duration;

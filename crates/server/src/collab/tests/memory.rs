@@ -16,21 +16,21 @@ use crate::collab::memory::{Ledger, Owner, Payer, Purpose};
 
 const MIB: usize = 1 << 20;
 /// Then 128 MiB are for open pages, 16 of these for what is written, and 25 for what is on its way.
-const SMALL: Memory = Memory::from_mib(427);
+pub(super) const SMALL: Memory = Memory::from_mib(427);
 
-fn open(rig: &Rig) -> &Ledger {
+pub(super) fn open(rig: &Rig) -> &Ledger {
     &rig.rooms().pools.open
 }
 
-fn moving(rig: &Rig) -> &Ledger {
+pub(super) fn moving(rig: &Rig) -> &Ledger {
     &rig.rooms().pools.moving
 }
 
 /// So many lines of one letter take 4 MiB.
-const LINES: usize = 3_000;
+pub(super) const LINES: usize = 3_000;
 
 /// Pastes 4 MiB into a page, or as many times that.
-async fn fill(tab: &mut Tab, times: usize) -> Result<()> {
+pub(super) async fn fill(tab: &mut Tab, times: usize) -> Result<()> {
     for _ in 0..times {
         tab.browser.paste(&["x"; LINES])?;
         tab.send_all().await?;
@@ -38,7 +38,7 @@ async fn fill(tab: &mut Tab, times: usize) -> Result<()> {
     tab.saved().await
 }
 
-fn why(error: Option<anyhow::Error>) -> String {
+pub(super) fn why(error: Option<anyhow::Error>) -> String {
     error.map(|error| error.to_string()).unwrap_or_default()
 }
 
@@ -444,7 +444,7 @@ async fn whoever_has_far_more_than_others_loses_a_page_to_them() -> Result<()> {
         }
     }
     let mut ana = rig.open(18, 1).await?;
-    fill(&mut ana, 2).await?;
+    fill(&mut ana, 1).await?;
     ana.write("as always").await?;
     ana.saved().await?;
     let mut closed = 0;

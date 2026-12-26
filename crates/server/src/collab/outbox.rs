@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use zettel_collab::CloseReason;
 use zettel_collab::frames::is_document;
 
-use super::memory::{Amounts, Ledger, Load, Owner, Payer, Purpose};
+use super::memory::{Ledger, Load, Owner, Payer, Purpose};
 
 /// How many frames may wait for a client that does not read.
 const MOST_FRAMES: usize = 256;
@@ -134,11 +134,7 @@ impl Outbox {
         let waits = self.shared() + bytes;
         let owners = self.payer.account.map(Owner::Account);
         let owners: Vec<_> = owners.into_iter().collect();
-        let fits = || {
-            self.ledger
-                .would_fit(self.payer, Purpose::Have, bytes, Amounts::default())
-        };
-        let has_room = waits <= SHARED || fits().is_ok();
+        let has_room = waits <= SHARED || self.ledger.has_room(self.payer, Purpose::Have, bytes);
         let load = has_room.then(|| self.ledger.weigh(owners, bytes));
         self.push_frame(frame, load, bytes)
     }

@@ -98,7 +98,8 @@ fn what_is_refused_counts_for_nobody_and_says_whose_fault_it_is() {
         workspace: 300,
         all: 300,
     };
-    let would_fit = |going| ledger.would_fit(ana, Purpose::Have, 700, going);
+    let need = ledger.need(&ana.into(), Purpose::Have, 700);
+    let would_fit = |going| ledger.would_fit(need, going);
     assert_eq!(would_fit(NOTHING), Err(Shortage::OfAccount));
     assert_eq!(would_fit(going), Ok(()));
     drop(first);
@@ -117,7 +118,7 @@ fn what_is_refused_counts_for_nobody_and_says_whose_fault_it_is() {
 }
 
 #[test]
-fn what_is_weighed_counts_even_if_it_is_too_much_and_can_change_hands() {
+fn what_is_weighed_counts_even_if_it_is_too_much() {
     let ledger = Ledger::new(1_000);
     let home = WorkspaceId::generate();
     let (ana, ben) = (somebody(home), somebody(home));
@@ -127,12 +128,75 @@ fn what_is_weighed_counts_even_if_it_is_too_much_and_can_change_hands() {
     let freed = ledger.freed();
     load.set(100);
     assert!(freed.now_or_never().is_some(), "nobody was told");
+}
+
+#[test]
+fn what_many_share_counts_for_each_of_them_in_even_parts() {
+    let ledger = Ledger::new(1_000_000);
+    let home = WorkspaceId::generate();
+    let team: Vec<_> = (0..10).map(|_| UserId::generate()).collect();
+    let party = |accounts: &[UserId]| Party {
+        workspace: home,
+        accounts: accounts.to_vec(),
+    };
+    let of = |who: UserId| ledger.taken(Owner::Account(who));
+    let own = Payer {
+        workspace: home,
+        account: Some(team[0]),
+    };
+    let _own = ledger.take(own, Purpose::Have, 5_000).unwrap();
+    let mut load = ledger
+        .take_among(&party(&team), Purpose::Have, 30_000)
+        .unwrap();
+    // Whoever has something of their own has more with a page of others, and not less.
+    assert_eq!((of(team[0]), of(team[1])), (8_000, 3_000));
+    assert_eq!(ledger.taken(Owner::All), 35_000);
+    assert_eq!(ledger.taken(Owner::Workspace(home)), 35_000);
+    // Whoever stays has no more than if they had opened it alone.
     let freed = ledger.freed();
-    load.hand_over(ben.owners(Purpose::Have));
+    load.share_among(&team[1..3]);
     assert!(freed.now_or_never().is_some(), "nobody was told");
-    let taken = (ledger.taken(account(ana)), ledger.taken(account(ben)));
-    assert_eq!((taken, ledger.taken(Owner::All)), ((0, 100), 100));
-    assert_eq!(load.amount(), 100);
+    assert_eq!((of(team[0]), of(team[1]), of(team[3])), (5_000, 15_000, 0));
+    load.set(10_000);
+    assert_eq!((of(team[2]), ledger.taken(Owner::All)), (5_000, 15_000));
+    assert!(load.grow_to(home, 20_000));
+    assert_eq!((of(team[2]), load.amount()), (10_000, 20_000));
+    assert!(!load.grow_to(home, 900_000));
+    assert_eq!((of(team[2]), load.amount()), (10_000, 20_000));
+    drop((load, _own));
+    assert!(ledger.lock().is_empty());
+}
+
+/// Whoever has much already keeps nobody from the page that they all wait for, and together they get no more than there
+/// is for one who has nothing.
+#[test]
+fn a_party_gets_what_the_least_of_them_would_get() {
+    let ledger = Ledger::new(1_000_000);
+    let home = WorkspaceId::generate();
+    let greedy: Vec<_> = (0..4).map(|_| somebody(home)).collect();
+    let _loads = all_they_get(&ledger, &greedy, Purpose::Have);
+    let mut accounts = vec![greedy[0].account.unwrap()];
+    // 150,000 are left.
+    let take = |accounts: &[UserId], amount| {
+        let party = Party {
+            workspace: home,
+            accounts: accounts.to_vec(),
+        };
+        ledger.take_among(&party, Purpose::Have, amount).err()
+    };
+    assert_eq!(take(&accounts, 140_000), Some(Shortage::OfAccount));
+    accounts.extend((0..9).map(|_| UserId::generate()));
+    assert_eq!(take(&accounts, 140_000), None);
+    assert_eq!(take(&accounts, 160_000), Some(Shortage::OfAll));
+}
+
+#[test]
+fn the_most_for_one_page_is_what_an_empty_ledger_gives() {
+    let ledger = Ledger::with_reserve(1_000_000);
+    let ana = somebody(WorkspaceId::generate());
+    let most = ledger.most();
+    assert!(!ledger.has_room(ana, Purpose::Have, most + 1));
+    ledger.take(ana, Purpose::Have, most).unwrap();
 }
 
 /// Many frames arrive at the same moment, each on a thread of its own.

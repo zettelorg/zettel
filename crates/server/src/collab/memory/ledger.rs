@@ -29,6 +29,24 @@ pub(in crate::collab) struct Payer {
     pub(in crate::collab) account: Option<UserId>,
 }
 
+/// Everybody who has a page open, or waits for it. What it takes counts for each of them in even parts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::collab) struct Party {
+    pub(in crate::collab) workspace: WorkspaceId,
+    /// Nobody is the server itself.
+    pub(in crate::collab) accounts: Vec<UserId>,
+}
+
+impl From<Payer> for Party {
+    fn from(Payer { workspace, account }: Payer) -> Self {
+        let accounts = account.into_iter().collect();
+        Self {
+            workspace,
+            accounts,
+        }
+    }
+}
+
 /// What for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::collab) enum Purpose {
@@ -59,6 +77,46 @@ impl Payer {
             }
         }
         owners
+    }
+}
+
+/// What somebody asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Need {
+    /// Of a party, whoever has least. Nobody is kept from a page because somebody else is there who has much.
+    pub(super) payer: Payer,
+    purpose: Purpose,
+    amount: usize,
+    /// How many share it, and at least one.
+    pub(super) among: usize,
+}
+
+impl Need {
+    /// What each of them gets of it.
+    pub(super) fn part(self) -> usize {
+        self.amount.div_ceil(self.among)
+    }
+}
+
+/// Whom a load counts for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Owners {
+    /// All of it for each of these.
+    whole: Vec<Owner>,
+    /// And an even part of it for each of these accounts.
+    sharing: Vec<UserId>,
+}
+
+impl Owners {
+    fn of(party: &Party, purpose: Purpose) -> Self {
+        let mut whole = vec![Owner::All, Owner::Workspace(party.workspace)];
+        if purpose == Purpose::Write {
+            whole.extend(party.accounts.iter().copied().map(Owner::Writer));
+        }
+        Self {
+            whole,
+            sharing: party.accounts.clone(),
+        }
     }
 }
 
@@ -123,10 +181,21 @@ impl Ledger {
         purpose: Purpose,
         amount: usize,
     ) -> Result<Load, Shortage> {
+        self.take_among(&payer.into(), purpose, amount)
+    }
+
+    /// The same for all of these together.
+    pub(in crate::collab) fn take_among(
+        &self,
+        party: &Party,
+        purpose: Purpose,
+        amount: usize,
+    ) -> Result<Load, Shortage> {
         // One lock for asking and taking: many ask at the same moment.
         let mut taken = self.lock();
-        self.check(&taken, payer, purpose, amount, Amounts::default())?;
-        let owners = payer.owners(purpose);
+        let need = need(&taken, party, purpose, amount);
+        self.check(&taken, need, Amounts::default())?;
+        let owners = Owners::of(party, purpose);
         change(&mut taken, &owners, 0, amount);
         drop(taken);
         Ok(Load {
@@ -136,50 +205,66 @@ impl Ledger {
         })
     }
 
-    /// Whether that much can be taken once these amounts are given back.
-    pub(in crate::collab) fn would_fit(
-        &self,
-        payer: Payer,
-        purpose: Purpose,
-        amount: usize,
-        going: Amounts,
-    ) -> Result<(), Shortage> {
-        self.check(&self.lock(), payer, purpose, amount, going)
+    pub(super) fn need(&self, party: &Party, purpose: Purpose, amount: usize) -> Need {
+        need(&self.lock(), party, purpose, amount)
     }
 
-    fn check(
+    /// Whether that can be taken once these amounts are given back.
+    pub(super) fn would_fit(&self, need: Need, going: Amounts) -> Result<(), Shortage> {
+        self.check(&self.lock(), need, going)
+    }
+
+    /// Whether so much is there now.
+    pub(in crate::collab) fn has_room(
         &self,
-        taken: &Taken,
         payer: Payer,
         purpose: Purpose,
         amount: usize,
-        going: Amounts,
-    ) -> Result<(), Shortage> {
+    ) -> bool {
+        let taken = self.lock();
+        let need = need(&taken, &payer.into(), purpose, amount);
+        self.check(&taken, need, Amounts::default()).is_ok()
+    }
+
+    /// The most that there is for one page if nobody has anything else, however many have it open.
+    pub(in crate::collab) fn most(&self) -> usize {
+        3 * (self.size - self.for_writers) / 4
+    }
+
+    fn check(&self, taken: &Taken, need: Need, going: Amounts) -> Result<(), Shortage> {
         let of = |owner| taken.get(&owner).copied().unwrap_or_default();
+        let Need { payer, purpose, .. } = need;
         let reserve = match purpose {
             Purpose::Have => self.for_writers,
             Purpose::Write => 0,
         };
         let all = of(Owner::All).saturating_sub(going.all);
         let theirs = of(Owner::Workspace(payer.workspace)).saturating_sub(going.workspace);
+        // As if those who share it had taken their parts one after the other, and this were the last one.
+        let of_others = need.amount - need.part();
         let left = |given_back: usize| {
             let left = self
                 .size
                 .saturating_sub(all.saturating_sub(given_back) + reserve);
-            if payer.account.is_none() {
-                return left;
-            }
-            // A workspace may have three times as much as is left, which is three quarters of everything. So one
-            // is never enough to close the server to the others. What it takes is also not left any more.
-            (3 * left).saturating_sub(theirs.saturating_sub(given_back)) / 4
+            let left = if payer.account.is_none() {
+                left
+            } else {
+                // A workspace may have three times as much as is left, which is three quarters of everything. So one
+                // is never enough to close the server to the others. What it takes is also not left any more.
+                (3 * left).saturating_sub(theirs.saturating_sub(given_back)) / 4
+            };
+            left.checked_sub(of_others)
         };
         let mine = payer
             .account
             .map_or(0, |account| of(purpose.counts(account)));
         let mine = mine.saturating_sub(going.account);
-        if mine.saturating_add(amount) <= left(0) {
+        let fits = |mine: usize, left: Option<usize>| {
+            left.is_some_and(|left| mine.saturating_add(need.part()) <= left)
+        };
+        if fits(mine, left(0)) {
             Ok(())
-        } else if amount <= left(mine) {
+        } else if fits(0, left(mine)) {
             Err(Shortage::OfAccount)
         } else {
             Err(Shortage::OfAll)
@@ -190,7 +275,10 @@ impl Ledger {
     pub(in crate::collab) fn weigh(&self, owners: Vec<Owner>, amount: usize) -> Load {
         let mut load = Load {
             ledger: self.clone(),
-            owners,
+            owners: Owners {
+                whole: owners,
+                sharing: Vec::new(),
+            },
             amount: 0,
         };
         load.set(amount);
@@ -211,12 +299,7 @@ impl Ledger {
         accounts.collect()
     }
 
-    /// What of it counts when this one asks for more.
-    pub(super) fn has(&self, payer: Payer, purpose: Purpose) -> usize {
-        let owner = payer.account.map(|account| purpose.counts(account));
-        owner.map_or(0, |owner| self.taken(owner))
-    }
-
+    #[cfg(test)]
     pub(in crate::collab) fn taken(&self, owner: Owner) -> usize {
         self.lock().get(&owner).copied().unwrap_or_default()
     }
@@ -232,13 +315,36 @@ impl Ledger {
     }
 }
 
-fn change(taken: &mut Taken, owners: &[Owner], before: usize, after: usize) {
-    for owner in owners {
-        let amount = taken.entry(*owner).or_default();
+fn need(taken: &Taken, party: &Party, purpose: Purpose, amount: usize) -> Need {
+    let of = |account| taken.get(&purpose.counts(account)).copied();
+    let accounts = party.accounts.iter().copied();
+    let least = accounts.min_by_key(|account| of(*account).unwrap_or_default());
+    Need {
+        payer: Payer {
+            workspace: party.workspace,
+            account: least,
+        },
+        purpose,
+        amount,
+        among: party.accounts.len().max(1),
+    }
+}
+
+fn change(taken: &mut Taken, owners: &Owners, before: usize, after: usize) {
+    let mut count = |owner, before, after| {
+        let amount = taken.entry(owner).or_default();
         *amount = amount.saturating_sub(before).saturating_add(after);
         if *amount == 0 {
-            taken.remove(owner);
+            taken.remove(&owner);
         }
+    };
+    for owner in &owners.whole {
+        count(*owner, before, after);
+    }
+    let among = owners.sharing.len().max(1);
+    for account in &owners.sharing {
+        let account = Owner::Account(*account);
+        count(account, before.div_ceil(among), after.div_ceil(among));
     }
 }
 
@@ -246,7 +352,7 @@ fn change(taken: &mut Taken, owners: &[Owner], before: usize, after: usize) {
 #[derive(Debug)]
 pub(in crate::collab) struct Load {
     ledger: Ledger,
-    owners: Vec<Owner>,
+    owners: Owners,
     amount: usize,
 }
 
@@ -267,19 +373,31 @@ impl Load {
         self.amount = amount;
     }
 
-    /// Takes what is counted for the same owners.
-    pub(in crate::collab) fn merge(&mut self, mut other: Self) {
-        debug_assert_eq!(self.owners, other.owners);
-        self.amount += std::mem::take(&mut other.amount);
+    /// Counts more from now on, if there is so much for those who have it. `false`: it stays as it is.
+    pub(in crate::collab) fn grow_to(&mut self, workspace: WorkspaceId, amount: usize) -> bool {
+        let more = amount.saturating_sub(self.amount);
+        let mut taken = self.ledger.lock();
+        let party = Party {
+            workspace,
+            accounts: self.owners.sharing.clone(),
+        };
+        let need = need(&taken, &party, Purpose::Have, more);
+        let fits = self.ledger.check(&taken, need, Amounts::default()).is_ok();
+        if fits {
+            change(&mut taken, &self.owners, self.amount, amount);
+            drop(taken);
+            self.amount = amount;
+        }
+        fits
     }
 
-    /// It counts for these from now on.
-    pub(in crate::collab) fn hand_over(&mut self, owners: Vec<Owner>) {
+    /// From now on it counts for these accounts in even parts, instead of those who had it before.
+    pub(in crate::collab) fn share_among(&mut self, accounts: &[UserId]) {
         let mut taken = self.ledger.lock();
         change(&mut taken, &self.owners, self.amount, 0);
-        change(&mut taken, &owners, 0, self.amount);
+        self.owners.sharing = accounts.to_vec();
+        change(&mut taken, &self.owners, 0, self.amount);
         drop(taken);
-        self.owners = owners;
         self.ledger.freed.notify_waiters();
     }
 }

@@ -52,7 +52,10 @@ pub(super) async fn first_frame(stream: &mut Stream<'_>, rooms: &Rooms) -> Resul
 
 /// The next frame of the page. Each is one binary message, and any message shows that the client is there, a pong
 /// as well. After `silence` it is gone.
-async fn next_frame(stream: &mut Stream<'_>, silence: Duration) -> Result<Bytes, End> {
+async fn next_frame(
+    stream: &mut (impl futures_util::Stream<Item = Result<Message, Error>> + Unpin),
+    silence: Duration,
+) -> Result<Bytes, End> {
     loop {
         let Ok(message) = timeout(silence, stream.next()).await else {
             return Err(End::Left);
@@ -287,6 +290,11 @@ fn reason(why: CloseReason) -> &'static str {
         CloseReason::Unreadable => "the page is damaged",
         CloseReason::StartedOver => "the page has a new document",
         CloseReason::TooLarge => "too large",
+        CloseReason::TooLargeHere => "the page is too large for this server",
         CloseReason::OtherSchema => "another version of the document",
     }
 }
+
+#[cfg(test)]
+#[path = "wire_tests.rs"]
+mod tests;

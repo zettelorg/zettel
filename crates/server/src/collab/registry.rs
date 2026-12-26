@@ -1,8 +1,8 @@
 //! Which rooms are open, and who keeps them so.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 use tokio::sync::{Notify, mpsc, oneshot, watch};
@@ -33,18 +33,20 @@ pub(super) enum Stage {
 pub(super) struct Handle {
     pub(super) id: RoomId,
     pub(super) body: BodyRef,
-    pub(super) opener: Option<UserId>,
     inbox: mpsc::Sender<ToRoom>,
     stage: watch::Sender<Stage>,
     /// Of the document, as it is stored.
     bytes: AtomicUsize,
+    /// How many seats each account has.
+    people: Mutex<BTreeMap<UserId, usize>>,
     /// The memory that the room takes, and because of whom.
     shares: Mutex<Shares>,
     /// Others need its memory, so it goes as soon as it can, unless somebody comes.
     is_leaving: AtomicBool,
-    /// The same although somebody is there. Nobody new is let in.
-    is_closing: AtomicBool,
-    sent_away: Notify,
+    /// The same although somebody is there, because of what this account has. Nobody new is let in.
+    closed_for: OnceLock<UserId>,
+    /// Something of this has changed, or who is there.
+    news: Notify,
 }
 
 impl Handle {
@@ -73,8 +75,39 @@ impl Handle {
         self.is_leaving.load(Ordering::Relaxed)
     }
 
-    pub(super) fn is_closing(&self) -> bool {
-        self.is_closing.load(Ordering::Relaxed)
+    pub(super) fn closed_for(&self) -> Option<UserId> {
+        self.closed_for.get().copied()
+    }
+
+    /// Everybody who has a seat, each of them once.
+    pub(super) fn people(&self) -> Vec<UserId> {
+        self.seats().keys().copied().collect()
+    }
+
+    /// The same as for the shares.
+    fn seats(&self) -> MutexGuard<'_, BTreeMap<UserId, usize>> {
+        self.people.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn sit_down(&self, account: Option<UserId>) {
+        if let Some(account) = account {
+            *self.seats().entry(account).or_default() += 1;
+            self.news.notify_one();
+        }
+    }
+
+    fn stand_up(&self, account: Option<UserId>) {
+        let mut people = self.seats();
+        if let Some(account) = account
+            && let Some(seats) = people.get_mut(&account)
+        {
+            *seats -= 1;
+            if *seats == 0 {
+                people.remove(&account);
+            }
+            drop(people);
+            self.news.notify_one();
+        }
     }
 
     /// What `payer` would get if this room went.
@@ -88,9 +121,9 @@ impl Handle {
         }
     }
 
-    /// Ready when the room is to go.
-    pub(super) async fn sent_away(&self) {
-        self.sent_away.notified().await;
+    /// Ready when the room is to go, or somebody has come or left.
+    pub(super) async fn news(&self) {
+        self.news.notified().await;
     }
 
     /// How far the document of the room is, if it is exactly at this entry. Then `weight` is what it takes.
@@ -119,6 +152,9 @@ struct Entry {
 #[derive(Debug, Default)]
 pub(super) struct Registry {
     rooms: Mutex<HashMap<BodyRef, Entry>>,
+    /// Rooms that are over, and whose memory is not free yet. Whoever looks for more has to know that it is on its
+    /// way, or another page would go for the same.
+    going: Mutex<HashMap<RoomId, Arc<Handle>>>,
     ids: AtomicU64,
 }
 
@@ -133,13 +169,36 @@ impl Registry {
         self.rooms.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn going(&self) -> MutexGuard<'_, HashMap<RoomId, Arc<Handle>>> {
+        self.going.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The memory of a room that is over is free now.
+    pub(super) fn is_free(&self, handle: &Handle) {
+        self.going().remove(&handle.id);
+    }
+
+    /// Whether an account has another page open than this one.
+    fn has_another(&self, account: UserId, body: BodyRef) -> bool {
+        let rooms = self.lock();
+        let mut others = rooms.values().filter(|entry| entry.handle.body != body);
+        others.any(|entry| entry.handle.seats().contains_key(&account))
+    }
+
     pub(super) fn has(&self, body: BodyRef) -> bool {
         self.lock().contains_key(&body)
     }
 
-    /// The rooms that nobody is in, and what `payer` would get if they went.
+    /// The rooms that nobody is in, with those that are over, and what `payer` would get if they went.
     pub(super) fn empty(&self, payer: Payer) -> Vec<Candidate<Arc<Handle>>> {
         let rooms = self.lock();
+        let going = self.going();
+        let over = going.values().map(|handle| Candidate {
+            who: Arc::clone(handle),
+            since: now(),
+            amounts: handle.amounts(payer),
+            is_going: true,
+        });
         let empty = rooms.values().filter(|entry| entry.seats == 0);
         let candidate = |entry: &Entry| Candidate {
             who: Arc::clone(&entry.handle),
@@ -147,7 +206,7 @@ impl Registry {
             amounts: entry.handle.amounts(payer),
             is_going: entry.handle.is_leaving(),
         };
-        empty.map(candidate).collect()
+        empty.map(candidate).chain(over).collect()
     }
 
     /// The rooms that somebody is in.
@@ -157,19 +216,19 @@ impl Registry {
         let page = |entry: &Entry| Occupied {
             who: Arc::clone(&entry.handle),
             amounts: entry.handle.amounts(payer),
-            holder: entry.handle.shares().largest(),
-            is_going: entry.handle.is_closing(),
+            parts: entry.handle.shares().accounts().collect(),
+            is_going: entry.handle.closed_for().is_some(),
         };
         occupied.map(page).collect()
     }
 
-    /// Closes a page to everybody who has it open. It saves what it has before it goes.
-    pub(super) fn close_page(&self, handle: &Handle) {
+    /// Closes a page to everybody who has it open, because of what `account` has. It saves what it has before it goes.
+    pub(super) fn close_page(&self, handle: &Handle, account: UserId) {
         // Whoever takes a seat holds this lock too.
         let _rooms = self.lock();
         handle.is_leaving.store(true, Ordering::Relaxed);
-        handle.is_closing.store(true, Ordering::Relaxed);
-        handle.sent_away.notify_one();
+        handle.closed_for.get_or_init(|| account);
+        handle.news.notify_one();
     }
 
     /// Has a room go that nobody is in. It saves what it has before that.
@@ -181,7 +240,7 @@ impl Registry {
             .is_some_and(|entry| entry.handle.id == handle.id && entry.seats == 0)
         {
             handle.is_leaving.store(true, Ordering::Relaxed);
-            handle.sent_away.notify_one();
+            handle.news.notify_one();
         }
     }
 
@@ -200,8 +259,9 @@ impl Registry {
         let mut rooms = self.lock();
         let entry = rooms.get(&handle.body);
         let is_it = entry.is_some_and(|entry| entry.handle.id == handle.id && may_go(entry));
-        if is_it {
-            rooms.remove(&handle.body);
+        if is_it && let Some(entry) = rooms.remove(&handle.body) {
+            // While this lock is held, so that nobody finds it on neither of the two lists.
+            self.going().insert(handle.id, entry.handle);
         }
         is_it
     }
@@ -218,13 +278,29 @@ impl Registry {
 }
 
 impl Rooms {
-    /// A seat in the room of this page, which is opened if it is not open. It counts for `opener` then.
+    /// What to tell somebody who is refused a page, or loses it: that they have too much open only if there is
+    /// something else that they could close.
+    pub(super) fn as_told_to(
+        &self,
+        account: Option<UserId>,
+        body: BodyRef,
+        why: CloseReason,
+    ) -> CloseReason {
+        let could_close = || account.is_some_and(|who| self.registry.has_another(who, body));
+        if why == CloseReason::TooMuchOpen && !could_close() {
+            CloseReason::Busy
+        } else {
+            why
+        }
+    }
+
+    /// A seat in the room of this page for `account`, or for the server itself. The room is opened if it is not open.
     ///
     /// This waits for nothing: see [`Seat::opened`].
     pub(super) fn seat(
         self: &Arc<Self>,
         body: BodyRef,
-        opener: Option<UserId>,
+        account: Option<UserId>,
     ) -> Result<Seat, CloseReason> {
         let mut rooms = self.registry.lock();
         match self.helm.course().phase {
@@ -233,26 +309,27 @@ impl Rooms {
             Phase::Over(why) => return Err(why),
         }
         if let Some(entry) = rooms.get_mut(&body) {
-            if entry.handle.is_closing() {
+            if entry.handle.closed_for().is_some() {
                 return Err(CloseReason::Busy);
             }
             entry.seats += 1;
             entry.handle.is_leaving.store(false, Ordering::Relaxed);
-            return Ok(self.sit(&entry.handle));
+            return Ok(self.sit(&entry.handle, account));
         }
         let (inbox, letters) = mpsc::channel(INBOX + SOCKETS_ON_PAGE);
         let handle = Arc::new(Handle {
             id: RoomId(self.registry.next_id()),
             body,
-            opener,
             inbox,
             stage: watch::Sender::new(Stage::Opening),
             bytes: AtomicUsize::new(0),
+            people: Mutex::default(),
             shares: Mutex::default(),
             is_leaving: AtomicBool::new(false),
-            is_closing: AtomicBool::new(false),
-            sent_away: Notify::new(),
+            closed_for: OnceLock::new(),
+            news: Notify::new(),
         });
+        let seat = self.sit(&handle, account);
         let entry = Entry {
             handle: Arc::clone(&handle),
             seats: 1,
@@ -262,11 +339,13 @@ impl Rooms {
         drop(rooms);
         let run = room::run(Arc::clone(self), Arc::clone(&handle), letters);
         self.tasks.spawn(run);
-        Ok(self.sit(&handle))
+        Ok(seat)
     }
 
-    fn sit(self: &Arc<Self>, handle: &Arc<Handle>) -> Seat {
+    fn sit(self: &Arc<Self>, handle: &Arc<Handle>, account: Option<UserId>) -> Seat {
+        handle.sit_down(account);
         Seat {
+            account,
             rooms: Arc::clone(self),
             handle: Arc::clone(handle),
             leaving: None,
@@ -277,6 +356,7 @@ impl Rooms {
 /// Keeps a room open. When it is dropped, the room hears that its peer has left, if it had one.
 #[derive(Debug)]
 pub(super) struct Seat {
+    account: Option<UserId>,
     rooms: Arc<Rooms>,
     handle: Arc<Handle>,
     /// The place in the inbox is taken when somebody comes, so it is there when they go.
@@ -337,6 +417,7 @@ impl Drop for Seat {
             place.send(ToRoom::Leave(peer));
         }
         // After that, so that the room never thinks that it is empty and has somebody in it.
+        self.handle.stand_up(self.account);
         self.rooms.registry.stand_up(&self.handle);
     }
 }

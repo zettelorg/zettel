@@ -56,47 +56,49 @@ pub(super) fn who_goes<T>(
 pub(in crate::collab) struct Occupied<T> {
     pub(in crate::collab) who: T,
     pub(in crate::collab) amounts: Amounts,
-    /// Whoever has the largest part of it, and how much that is.
-    pub(in crate::collab) holder: Option<(UserId, usize)>,
+    /// How much of it each account has.
+    pub(in crate::collab) parts: HashMap<UserId, usize>,
     pub(in crate::collab) is_going: bool,
 }
 
-/// Those that have to be closed so that it `fits`, although people have them open. It is always the largest page of
-/// the account that has most, and only while that is `at_least` so much. `None`: that would not be enough.
+/// Those that have to be closed so that it `fits`, although people have them open, each with the account because of
+/// which it is. That is always the one that has most, only while that is `at_least` so much, and it loses the page of
+/// which it has the largest part. `None`: that would not be enough.
 pub(super) fn who_is_closed<T>(
     mut pages: Vec<Occupied<T>>,
     mut accounts: HashMap<UserId, usize>,
     at_least: usize,
     fits: impl Fn(Amounts) -> bool,
-) -> Option<Vec<T>> {
+) -> Option<Vec<(T, UserId)>> {
     let mut going = Amounts::default();
     pages
         .iter()
         .filter(|page| page.is_going)
         .for_each(|page| going.add(page.amounts));
     pages.retain(|page| !page.is_going);
-    pages.sort_by_key(|page| page.holder.map(|(_, part)| part));
     let mut closed = Vec::new();
     while !fits(going) {
-        // The largest one is the last.
-        let of = |holder| {
-            pages
-                .iter()
-                .rposition(|page| page.holder.is_some_and(|(who, _)| who == holder))
-        };
         let rich = accounts.iter().filter(|(_, amount)| **amount >= at_least);
-        let next = rich
-            .filter_map(|(who, amount)| Some((*amount, of(*who)?)))
-            .max();
-        let (_, index) = next?;
-        let page = pages.remove(index);
-        if let Some((holder, part)) = page.holder
-            && let Some(amount) = accounts.get_mut(&holder)
-        {
-            *amount = amount.saturating_sub(part);
+        let who = rich
+            .max_by_key(|(_, amount)| **amount)
+            .map(|(who, _)| *who)?;
+        let parts = pages.iter().map(|page| page.parts.get(&who));
+        let theirs = parts
+            .enumerate()
+            .filter_map(|(at, part)| Some((*part?, at)));
+        let Some((_, at)) = theirs.max() else {
+            // What they have is on its way into a page or out of it, and cannot be closed.
+            accounts.remove(&who);
+            continue;
+        };
+        let page = pages.swap_remove(at);
+        for (who, part) in &page.parts {
+            if let Some(amount) = accounts.get_mut(who) {
+                *amount = amount.saturating_sub(*part);
+            }
         }
         going.add(page.amounts);
-        closed.push(page.who);
+        closed.push((page.who, who));
     }
     Some(closed)
 }
@@ -156,7 +158,7 @@ mod tests {
                 all: part + 1,
                 ..Amounts::default()
             },
-            holder: Some((holder, part)),
+            parts: HashMap::from([(holder, part)]),
             is_going: false,
         };
         let pages = || {
@@ -169,7 +171,8 @@ mod tests {
         };
         let accounts = || HashMap::from([(ana, 60), (mallory, 100)]);
         let closed = |needs, at_least| {
-            who_is_closed(pages(), accounts(), at_least, |going| going.all >= needs)
+            let closed = who_is_closed(pages(), accounts(), at_least, |going| going.all >= needs);
+            closed.map(|pages| pages.into_iter().map(|(who, _)| who).collect::<Vec<_>>())
         };
         assert_eq!(closed(0, 0), Some(vec![]));
         assert_eq!(closed(40, 40), Some(vec!["his, large"]));
@@ -183,6 +186,40 @@ mod tests {
         going[1].is_going = true;
         let closed = who_is_closed(going, accounts(), 40, |going| going.all >= 60);
         assert_eq!(closed, Some(vec![]));
+    }
+
+    /// It is the largest of all, and each of them has little of it.
+    #[test]
+    fn the_page_of_a_team_stays_while_somebody_has_more_for_themselves() {
+        let team: Vec<_> = (0..10).map(|_| UserId::generate()).collect();
+        let (ana, ben) = (UserId::generate(), team[0]);
+        let page = |who, parts: HashMap<UserId, usize>| Occupied {
+            who,
+            amounts: Amounts {
+                all: parts.values().sum(),
+                ..Amounts::default()
+            },
+            parts,
+            is_going: false,
+        };
+        let pages = || {
+            vec![
+                page("the team's", team.iter().map(|who| (*who, 10)).collect()),
+                page("hers", HashMap::from([(ana, 40)])),
+                page("his own", HashMap::from([(ben, 35)])),
+            ]
+        };
+        let closed = |needs| {
+            let mut accounts = HashMap::from([(ana, 40)]);
+            accounts.extend(team.iter().map(|who| (*who, 10)));
+            // Nobody gets small by being on a large page with others: it is more, and not less.
+            accounts.insert(ben, 45);
+            who_is_closed(pages(), accounts, 10, |going| going.all >= needs)
+        };
+        assert_eq!(closed(30), Some(vec![("his own", ben)]));
+        assert_eq!(closed(70), Some(vec![("his own", ben), ("hers", ana)]));
+        let all = closed(100).unwrap();
+        assert_eq!(all.last().map(|(who, _)| *who), Some("the team's"));
     }
 
     #[test]
