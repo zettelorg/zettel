@@ -81,18 +81,25 @@ impl Stage {
     }
 }
 
-/// How often a test repeats what goes wrong only now and then: `usual`, or as often as `ZETTEL_E2E_ROUNDS`
-/// says.
+/// How many rounds one stage is good for. A workspace that only grows gets slow, and meets its limits.
+const ROUNDS_OF_A_STAGE: usize = 25;
+
+/// The rounds of a test that repeats what goes wrong only now and then: `usual` of them, or as many as
+/// `ZETTEL_E2E_ROUNDS` says. They come in parts, each for a [`Stage`] of its own.
 ///
 /// # Errors
 ///
 /// Fails if that is not a number.
-pub fn rounds(usual: u32) -> Result<u32> {
-    let Some(rounds) = std::env::var_os("ZETTEL_E2E_ROUNDS") else {
-        return Ok(usual);
+pub fn rounds(usual: u32) -> Result<Vec<Vec<u32>>> {
+    let count = match std::env::var_os("ZETTEL_E2E_ROUNDS") {
+        None => usual,
+        Some(rounds) => rounds
+            .to_str()
+            .and_then(|rounds| rounds.parse().ok())
+            .context("ZETTEL_E2E_ROUNDS is not a number")?,
     };
-    let rounds = rounds.to_str().and_then(|rounds| rounds.parse().ok());
-    rounds.context("ZETTEL_E2E_ROUNDS is not a number")
+    let all: Vec<u32> = (0..count).collect();
+    Ok(all.chunks(ROUNDS_OF_A_STAGE).map(<[u32]>::to_vec).collect())
 }
 
 /// See [`Stage::expect_sound_tree`].

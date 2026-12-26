@@ -53,10 +53,17 @@ async fn both_know_the_same_and_each_tells_of_its_own_changes() -> Result<()> {
 
 #[tokio::test]
 async fn one_may_die_while_both_are_written_to() -> Result<()> {
+    for rounds in rounds(3)? {
+        loses_one_of_two(rounds).await?;
+    }
+    Ok(())
+}
+
+async fn loses_one_of_two(rounds: Vec<u32>) -> Result<()> {
     let (mut stage, second) = stage().await?;
     // Two of the five write at the second server.
     let mut writers = Writer::several_at(&stage, &[stage.server.url(), second.url()]).await?;
-    for round in 0..rounds(3)? {
+    for round in rounds {
         let server = &mut stage.server;
         let kill = async || server.kill().await;
         writers = everybody_writes(&stage.db, writers, round, kill).await?;

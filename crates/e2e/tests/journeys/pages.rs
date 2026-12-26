@@ -55,7 +55,8 @@ impl Family {
     /// see now, those that were there before all this left out.
     ///
     /// Nobody can tell from silence that nothing will come. So the owner gives the workspace another name,
-    /// which everybody is told, and whatever was said before is all there is.
+    /// which everybody is told, and whatever was said before is all there is. Call it after every single
+    /// change: two that come close together may be told as one.
     async fn expect(
         &mut self,
         what: &str,
@@ -131,15 +132,21 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
         space_id: kitchen.id,
     };
     let recipes = owner.write_page(top, "Z recipes").await?;
+    let new = [changed(&[recipes])];
+    let (heard, seen): ([&[_]; 3], &[&str]) = ([&new, &new, &[]], &["Z recipes"]);
+    family.expect("a page", heard, [seen, seen, &[]]).await?;
     let below_recipes = ParentRef::Page { page_id: recipes };
     let soup = member.write_page(below_recipes, "Z soup").await?;
+    let new = [changed(&[soup])];
+    let (heard, seen): ([&[_]; 3], &[&str]) = ([&new, &new, &[]], &["Z recipes", "Z soup"]);
+    family.expect("below it", heard, [seen, seen, &[]]).await?;
     let below_soup = ParentRef::Page { page_id: soup };
     let broth = member.write_page(below_soup, "Z broth").await?;
+    let new = [changed(&[broth])];
     let all: &[&str] = &["Z broth", "Z recipes", "Z soup"];
     let soups: &[&str] = &["Z broth", "Z soup"];
-    let each = [changed(&[recipes]), changed(&[soup]), changed(&[broth])];
-    let heard = [&each[..], &each[..], &[]];
-    family.expect("three pages", heard, [all, all, &[]]).await?;
+    let heard: [&[_]; 3] = [&new, &new, &[]];
+    family.expect("and below", heard, [all, all, &[]]).await?;
 
     // The guest is let in half way down, and sees nothing of what is above.
     let to_guest = Grantee::User {
@@ -180,14 +187,14 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     };
     let restrict = owner.call("restrict_page", &[&soup]).body(&restrict);
     restrict.done().await?;
+    let heard: [&[_]; 3] = [&[], &[AccessChanged], &[AccessChanged]];
+    let rest: &[&str] = &["Z cookbook"];
+    family.expect("restricted", heard, [all, rest, &[]]).await?;
     rename(&owner, broth, "Z secret").await?;
     let edited = [changed(&[broth])];
-    let heard: [&[_]; 3] = [&edited, &[AccessChanged], &[AccessChanged]];
     let hers: &[&str] = &["Z cookbook", "Z secret", "Z soup"];
-    let rest: &[&str] = &["Z cookbook"];
-    family
-        .expect("restricted", heard, [hers, rest, &[]])
-        .await?;
+    let heard: [&[_]; 3] = [&edited, &[], &[]];
+    family.expect("in secret", heard, [hers, rest, &[]]).await?;
     for reader in [&member, &guest] {
         let hidden = reader.call("get_page", &[&soup]).get::<Page>().await;
         assert_eq!(refused(hidden)?, ApiErrorCode::NotFound);

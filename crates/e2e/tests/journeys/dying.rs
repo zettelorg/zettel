@@ -9,10 +9,17 @@ use crate::writing::{Fate, Writer, everybody_writes};
 
 #[tokio::test]
 async fn nothing_that_was_answered_is_lost_and_nothing_is_half_done() -> Result<()> {
+    for rounds in rounds(12)? {
+        is_killed(rounds).await?;
+    }
+    Ok(())
+}
+
+async fn is_killed(rounds: Vec<u32>) -> Result<()> {
     let mut stage = Stage::new().await?;
     let mut writers = Writer::several(&stage).await?;
     let mut fates = Vec::new();
-    for round in 0..rounds(12)? {
+    for round in rounds {
         let killed = async {
             let server = &mut stage.server;
             let kill = async || server.kill().await;

@@ -135,6 +135,13 @@ const TERMINATE: &str = "SELECT pg_terminate_backend(pid)::text FROM pg_stat_act
 
 #[tokio::test]
 async fn in_the_middle_of_much_work_no_answer_is_wrong() -> Result<()> {
+    for rounds in rounds(8)? {
+        loses_postgres(rounds).await?;
+    }
+    Ok(())
+}
+
+async fn loses_postgres(rounds: Vec<u32>) -> Result<()> {
     let db = TestDb::new().await?;
     let mut wire = Wire::to(db.server()).await?;
     let url = format!(
@@ -143,7 +150,7 @@ async fn in_the_middle_of_much_work_no_answer_is_wrong() -> Result<()> {
     );
     let stage = Stage::with(db, &Settings::new(&url)?).await?;
     let mut writers = Writer::several(&stage).await?;
-    for round in 0..rounds(8)? {
+    for round in rounds {
         let fails = async || {
             match round % 4 {
                 0 => {

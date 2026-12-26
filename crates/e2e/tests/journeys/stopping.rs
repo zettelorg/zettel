@@ -85,9 +85,16 @@ async fn whoever_has_the_page_open_is_told_and_nobody_is_waited_for() -> Result<
 
 #[tokio::test]
 async fn in_the_middle_of_much_work_everything_that_is_stored_is_answered() -> Result<()> {
+    for rounds in rounds(4)? {
+        is_stopped(rounds).await?;
+    }
+    Ok(())
+}
+
+async fn is_stopped(rounds: Vec<u32>) -> Result<()> {
     let mut stage = Stage::new().await?;
     let mut writers = Writer::several(&stage).await?;
-    for round in 0..rounds(4)? {
+    for round in rounds {
         let server = &mut stage.server;
         let stop = async || {
             server.terminate()?;
