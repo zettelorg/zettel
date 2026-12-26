@@ -50,13 +50,15 @@ export function Forms() {
         />
       </Specimen>
       <Specimen title="Checkbox">
-        <Checkbox>Unchecked</Checkbox>
-        <Checkbox defaultChecked>Checked</Checkbox>
-        <Checkbox indeterminate>Some subpages</Checkbox>
-        <Checkbox disabled>Disabled</Checkbox>
-        <Checkbox disabled defaultChecked>
-          Disabled, checked
-        </Checkbox>
+        <Checkbox label="Unchecked" />
+        <Checkbox label="Checked" defaultChecked />
+        <Checkbox label="Some subpages" indeterminate />
+        <Checkbox label="Disabled" disabled />
+        <Checkbox label="Disabled, checked" disabled defaultChecked />
+        <Checkbox
+          label="Include subpages"
+          description="Everything under this page is shared too."
+        />
       </Specimen>
       <Specimen title="Switch" className="grid max-w-md gap-2">
         <Switch
@@ -80,6 +82,14 @@ export function Forms() {
         <Select label="Role" options={levels} placeholder="Choose a role" className="w-44" />
         <Select label="Level" hideLabel variant="ghost" options={levels} defaultValue="comment" />
         <Select label="Locked" options={levels} defaultValue="view" disabled className="w-44" />
+        <Select
+          label="Default access"
+          options={levels}
+          placeholder="Choose a level"
+          description="For people added later."
+          error="Choose a level before inviting."
+          className="w-52"
+        />
       </Specimen>
       <Specimen title="FormError" note="For a whole form. It is announced when it appears.">
         <FormError>That email and password do not match an account.</FormError>

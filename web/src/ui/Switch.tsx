@@ -19,6 +19,7 @@ export function Switch({
   className,
   ...props
 }: SwitchProps) {
+  const labelId = useId();
   const descriptionId = useId();
   return (
     <label
@@ -28,15 +29,19 @@ export function Switch({
       )}
     >
       <span className={hideLabel ? "sr-only" : "min-w-0 flex-1"}>
-        <span className="block font-medium">{label}</span>
+        <span id={labelId} className="block font-medium">
+          {label}
+        </span>
         {description != null && (
           <span id={descriptionId} className="block text-xs text-ink-muted">
             {description}
           </span>
         )}
       </span>
+      {/* Named by the label's text alone, so the description is not read twice. */}
       <BaseSwitch.Root
         {...props}
+        aria-labelledby={labelId}
         aria-describedby={description == null ? undefined : descriptionId}
         className="relative h-5 w-8.5 shrink-0 rounded-full bg-ink-faint transition-colors after:absolute after:-inset-2 data-checked:bg-accent"
       >
