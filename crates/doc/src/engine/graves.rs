@@ -54,10 +54,7 @@ impl Graves {
         let mut new = Ranges::new();
         for (client, named) in named {
             let known = self.named.entry(*client).or_default();
-            let first: Vec<_> = named
-                .iter()
-                .flat_map(|range| add(known, range.clone()))
-                .collect();
+            let first = add(known, named);
             if !first.is_empty() {
                 new.insert(*client, first);
             }
