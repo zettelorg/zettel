@@ -6,14 +6,14 @@ use uuid::Uuid;
 use zettel_api::{Page, PageId, PageNode, PageState, SpaceId, TreePage};
 
 use super::locate::placement;
-use super::{PageAccess, PageIds};
+use super::{PageAccess, PageIds, part};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::{Db, DbError, Refusal, Scope};
 
 /// How many pages one part of the tree has.
-const PART: usize = 5000;
+const PART: u16 = 5000;
 
 /// A query for pages as their reader may know them: [`NodeRow`], with more columns and joins, and what
 /// comes after `WHERE p.workspace_id = $1 AND`. Its own values start at `$5`.
@@ -133,18 +133,12 @@ impl Db {
             "",
             "p.trashed_at IS NULL AND ($5::uuid IS NULL OR p.id > $5) ORDER BY p.id LIMIT $6"
         );
-        let limit = i32::try_from(PART + 1).map_err(|error| DbError::Internal(error.into()))?;
         let rows = as_reader::<NodeRow>(sql, scope)
             .bind(after.map(|page| page.0))
-            .bind(limit);
-        let mut pages: Vec<PageNode> = read_all(rows.fetch_all(&self.pool).await?)?;
-        let is_last = pages.len() <= PART;
-        pages.truncate(PART);
-        let last = pages.last().map(|page| page.id);
-        Ok(TreePage {
-            next: last.filter(|_| !is_last),
-            pages,
-        })
+            .bind(part::limit(PART));
+        let pages: Vec<PageNode> = read_all(rows.fetch_all(&self.pool).await?)?;
+        let (pages, next) = part::cut(pages, PART, |page| page.id);
+        Ok(TreePage { pages, next })
     }
 
     /// Those of `ids` that are live and that the caller can see, by id.

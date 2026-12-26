@@ -2,7 +2,6 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Group } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 
 import { ShareButton } from "./ShareButton";
@@ -20,7 +19,6 @@ import {
   renderInWorkspace,
   restricted,
   serveSharing,
-  W,
 } from "./testing";
 
 const fromGeneral = { from: "space", space_id: general, name: "General" } as const;
@@ -80,40 +78,62 @@ describe("what a line says somebody can do", () => {
     );
   });
 
-  it("counts what they get through a group, and names the group", async () => {
+  it("says through which group they get more, as the server says it", async () => {
     serveSharing({
       mode: "restricted",
       entries: [
-        restricted.entries[0] ?? anEntry({ kind: "user", user_id: ana }, "Ana"),
-        anEntry({ kind: "user", user_id: ben }, "Ben", { level: "view", direct: "view" }),
-        anEntry({ kind: "group", group_id: design }, "Design", { level: "edit", direct: "edit" }),
+        anEntry({ kind: "user", user_id: ana }, "Ana", { level: "full", direct: "full" }),
+        {
+          ...anEntry({ kind: "user", user_id: ben }, "Ben", { direct: "view" }),
+          level: "edit",
+          source: { from: "group", group_id: design, name: "Design" },
+        },
+        anEntry({ kind: "group", group_id: design }, "Design"),
       ],
     });
     const { dialog } = await open();
     const item = line(dialog, "Ben");
     expect(within(item).getByText("Can edit")).toBeInTheDocument();
-    expect(item).toHaveTextContent("Gets “Can edit” through the group Design");
-    expect(item).toHaveTextContent("Added here with “Can view”");
+    expect(item).toHaveTextContent("Through the group Design · Added here with “Can view”");
   });
 
-  it("stops at edit for a group that has only guests", async () => {
-    const guests: Group[] = [{ id: design, name: "Design", member_ids: [gus] }];
-    serveSharing(
-      {
-        mode: "restricted",
-        entries: [
-          restricted.entries[0] ?? anEntry({ kind: "user", user_id: ana }, "Ana"),
-          anEntry({ kind: "group", group_id: design }, "Design", { level: "full", direct: "full" }),
-        ],
-      },
-      { [`GET ${W}/groups`]: () => guests },
-    );
+  it("says that a group of guests stops at edit, as the server says it", async () => {
+    serveSharing({
+      mode: "restricted",
+      entries: [
+        anEntry({ kind: "user", user_id: ana }, "Ana", { level: "full", direct: "full" }),
+        {
+          ...anEntry({ kind: "group", group_id: design }, "Design", { direct: "full" }),
+          is_capped: true,
+        },
+        { ...anEntry({ kind: "user", user_id: gus }, "Gus", { direct: "full" }), is_capped: true },
+      ],
+    });
     const { dialog } = await open();
-    const item = line(dialog, "Design");
-    expect(within(item).getByText("Can edit")).toBeInTheDocument();
-    expect(item).toHaveTextContent(
-      "All its members are guests, who never get more than “Can edit”",
+    const group = line(dialog, "Design");
+    expect(within(group).getByText("Can edit")).toBeInTheDocument();
+    expect(group).toHaveTextContent(
+      "Added here with “Full access” · All its members are guests, who never get more than “Can edit”",
     );
+    // Said once: where the line is, and what it gives.
+    expect(group).not.toHaveTextContent("Added on this page");
+    expect(line(dialog, "Gus")).toHaveTextContent(
+      "Given more, but a guest never gets more than “Can edit”",
+    );
+  });
+
+  it("works nothing out from the groups: a line says what the server says", async () => {
+    // Ben is in Design, which edits. The server says "view", so that is what the line says.
+    serveSharing({
+      mode: "restricted",
+      entries: [
+        anEntry({ kind: "user", user_id: ben }, "Ben", { level: "view", direct: "view" }),
+        anEntry({ kind: "group", group_id: design }, "Design"),
+      ],
+    });
+    const { dialog } = await open();
+    expect(within(line(dialog, "Ben")).getByRole("combobox")).toHaveTextContent("Can view");
+    expect(line(dialog, "Ben")).not.toHaveTextContent("Design");
   });
 });
 

@@ -1,10 +1,10 @@
 import { useState } from "react";
 
 import { messageAt } from "@/api/form-problem";
+import { unknownOutcome } from "@/api/outcome";
 import type { AccessLevel, Space } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { FormDialog, problemIn } from "@/features/settings";
-import { unknownOutcome } from "@/features/sharing";
 import { Select, TextField } from "@/ui";
 
 import { editRefusals, useCreateSpace, useSpaceEdit } from "./use-spaces";

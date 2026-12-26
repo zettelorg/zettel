@@ -64,7 +64,8 @@ import type { SsoOverview } from "./SsoOverview";
 import type { SsoRedirect } from "./SsoRedirect";
 import type { StartSso } from "./StartSso";
 import type { Takeover } from "./Takeover";
-import type { TrashedPage } from "./TrashedPage";
+import type { TrashCursor } from "./TrashCursor";
+import type { TrashPart } from "./TrashPart";
 import type { TreePage } from "./TreePage";
 import type { UpdateMember } from "./UpdateMember";
 import type { UpdateProfile } from "./UpdateProfile";
@@ -122,7 +123,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: SpaceSharing };
   "GET /api/workspaces/{workspace_id}/spaces/{space_id}/audience": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: Audience };
   "GET /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: ApiToken[] };
-  "GET /api/workspaces/{workspace_id}/trash": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: TrashedPage[] };
+  "GET /api/workspaces/{workspace_id}/trash": { path: { workspace_id: WorkspaceId }; query: { after: TrashCursor | null }; body: null; response: TrashPart };
   "GET /api/workspaces/{workspace_id}/tree": { path: { workspace_id: WorkspaceId }; query: { after: PageId | null }; body: null; response: TreePage };
   "PATCH /api/admin/users/{user_id}": { path: { user_id: UserId }; query: null; body: UpdateUser; response: AdminUser };
   "PATCH /api/me": { path: null; query: null; body: UpdateProfile; response: Me };

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 
-import type { AccessLevel, GrantChange, UserId } from "@/api/types";
+import type { AccessLevel, AccessStanding, GrantChange, UserId } from "@/api/types";
 import { Confirm } from "@/features/settings";
 import { Callout } from "@/ui";
 
@@ -20,6 +20,8 @@ export interface GrantEditorProps {
   lines: readonly Line[];
   people: DirectoryState;
   me: UserId;
+  /** What the reader can do, and why, as the server says it with the list. */
+  mine: AccessStanding;
   grants: Grants;
   /**
    * Whether the reader may change the list now. `false` also while the list is out of date: a
@@ -47,6 +49,7 @@ export function GrantEditor({
   lines,
   people,
   me,
+  mine,
   grants,
   editable,
   removeLabel,
@@ -63,7 +66,7 @@ export function GrantEditor({
   );
 
   const make = (granting: Granting) => {
-    const question = questionFor(granting, { lines, directory: people.directory, me, place });
+    const question = questionFor(granting, { lines, mine, place });
     if (question === null) grants.change(granting);
     else setAsking(question);
   };
@@ -96,6 +99,7 @@ export function GrantEditor({
         label={label}
         lines={lines}
         directory={people.directory}
+        here={place}
         me={me}
         editing={editable ? editing : null}
       />
