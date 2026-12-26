@@ -11,6 +11,7 @@ import { Skeleton } from "@/ui";
 import { PageLink } from "./page-link";
 import { useFavourites, useRecent, type Kept } from "./personal";
 import { pathOf, shortPath, type Sources } from "./place";
+import { RoleLine, Ways } from "./ways";
 
 /** How many of the pages opened last the home screen lists. */
 const RECENT_LISTED = 12;
@@ -145,6 +146,7 @@ export function HomePanel() {
   return (
     <div className="mx-auto max-w-measure px-gutter py-10 shell:py-14">
       <PageHeading title={name} className="wrap-anywhere" />
+      <RoleLine />
       <List
         title="Recently opened"
         empty="The pages you open are listed here, the last one first."
@@ -161,6 +163,7 @@ export function HomePanel() {
         sources={sources}
         now={now}
       />
+      <Ways />
     </div>
   );
 }
