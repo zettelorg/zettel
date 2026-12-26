@@ -61,13 +61,17 @@ test("a block is dragged past the edge of the screen, and the handle is there ag
   await grip.hover();
   await page.mouse.down();
   const height = page.viewportSize()?.height ?? 720;
-  await page.mouse.move(400, 300, { steps: 4 });
+  // Over the text, wherever that is in the window: beside it nothing takes a block.
+  const text = await blocks(page).first().boundingBox();
+  if (!text) throw new Error("The first block is not drawn");
+  const x = text.x + 60;
+  await page.mouse.move(x, 300, { steps: 4 });
   // Held at the lower edge, the page scrolls under the pointer until its end is in view.
-  await page.mouse.move(400, height - 6, { steps: 4 });
+  await page.mouse.move(x, height - 6, { steps: 4 });
   await expect(blocks(page).last()).toBeInViewport({ timeout: 15_000 });
   const last = await blocks(page).last().boundingBox();
   if (!last) throw new Error("The last block is not drawn");
-  await page.mouse.move(400, last.y + last.height - 2, { steps: 3 });
+  await page.mouse.move(x, last.y + last.height - 2, { steps: 3 });
   await expect(page.locator("[data-drop-line]")).toBeVisible();
   await page.mouse.up();
   const texts = await shown(page);
