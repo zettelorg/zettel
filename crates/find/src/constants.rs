@@ -30,6 +30,9 @@ pub const LENGTH: f64 = 0.25;
 pub const USUAL_WORDS: f64 = 240.0;
 /// The typed words stand side by side in the text.
 pub const PROXIMITY: f64 = 0.8;
+/// So many of the typed words as [`VERBATIM_MOST`] stand in the text just as they were typed. Three do as
+/// much as a title with all of them, because three are hardly side by side by chance.
+pub const VERBATIM: f64 = 8.0;
 /// Strength of a word that is the name of whoever made the page. Below a word in the text.
 pub const BY_PERSON: Share = Share::new(0.35);
 /// The page was edited today.
@@ -59,7 +62,7 @@ pub const SCORE_STEPS: f64 = 1e9;
 pub const LEAST_RARITY: f64 = 0.1;
 /// The typed text is a title, and nothing but that. More than all that a page can have going for it
 /// otherwise, so that a pasted title always finds its page first.
-pub const WHOLE_TITLE: f64 = 5.0;
+pub const WHOLE_TITLE: f64 = 14.0;
 /// It has every word as typed.
 pub const WHOLE: f64 = 1.0;
 /// It has every word, but some only in another spelling.
@@ -142,6 +145,10 @@ pub const CANDIDATES: usize = 200;
 pub const ROUNDS: usize = 5;
 /// The most words with one beginning whose places in a text are compared.
 pub const WORDS_OF_A_BEGINNING: usize = 64;
+/// The fewest typed words side by side that count as the wording of a text.
+pub const VERBATIM_LEAST: usize = 3;
+/// More of them do not count for more.
+pub const VERBATIM_MOST: usize = 5;
 /// The most places of a word that are compared to see how near the typed words are.
 pub const PLACES: usize = 32;
 /// The most titles that the browser scores for one key.

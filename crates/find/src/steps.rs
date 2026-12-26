@@ -3,13 +3,15 @@
 use zettel_text::WordEnd;
 
 use crate::as_title::{AsTitle, Language};
+use crate::quality::Likeness;
 use crate::respell::{Respelled, respell};
 use crate::score::{BodyMatch, Score, Signals, Standing, score};
 use crate::stage::Stage;
-use crate::terms::{Form, Terms, Typing};
+use crate::terms::{Form, Reading, Terms, Typing};
 use crate::title::{Title, match_title};
 use crate::understand::{understand, understand_in_parts};
 use crate::vocabulary::Vocabulary;
+use crate::wording::Wording;
 
 /// What is left to try for a text. Each step allows more than the one before.
 #[derive(Debug)]
@@ -33,6 +35,8 @@ pub struct Step {
     pub terms: Terms,
     /// Set if the text is read as a title.
     title: Option<AsTitle>,
+    /// The text word for word, if it is long enough to have a wording.
+    pub wording: Option<Wording>,
     spelled: Vec<usize>,
 }
 
@@ -131,14 +135,29 @@ impl Steps {
             stage,
             terms,
             title: Some(title),
+            wording: None,
             spelled: Vec::new(),
         })
     }
 
     fn query(&self, stage: Stage) -> Option<Step> {
+        let mut terms = self.terms.clone()?;
+        if stage.missing() > 0 {
+            // It gives up a word already. With a guess at the others too, any page would do.
+            terms.likeness = Likeness::Certain;
+        }
+        let text = match &terms.reading {
+            Reading::AsTyped => &self.text,
+            Reading::OtherLayout(text) => text,
+        };
         Some(Step {
             stage,
-            terms: self.terms.clone()?,
+            wording: match (stage, self.language) {
+                (Stage::Typed, Language::ReadsAll) => Wording::new(text, self.typing),
+                // Later steps guess, and a run in a page that was guessed says little.
+                (_, Language::ReadsAll | Language::LeavesOut) => None,
+            },
+            terms,
             title: None,
             spelled: self.spelled.clone(),
         })
@@ -146,11 +165,17 @@ impl Steps {
 }
 
 impl Step {
-    /// The number of required terms that a page needs at least.
+    /// The number of required terms that a page needs at least. Once words may be missing, those that no
+    /// page has are not asked for: only they would be left out then.
     #[must_use]
     pub fn least(&self) -> usize {
-        let required = self.terms.required().count();
-        required.saturating_sub(self.stage.missing()).max(1)
+        let required = self.terms.required();
+        let known = self.terms.required().filter(|term| term.pages > 0);
+        let least = match self.stage.missing() {
+            0 => required.count(),
+            missing => known.count().min(required.count().saturating_sub(missing)),
+        };
+        least.max(1)
     }
 
     /// The score of a page by one of its names and its text. `None` if it is no result of this step.

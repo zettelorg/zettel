@@ -4,6 +4,7 @@
 use zettel_text::{Need, Pattern, PhraseWord, TitleWord, WordEnd, title_words};
 
 use crate::constants::LEAST_RARITY;
+use crate::quality::Likeness;
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Rarity, Reading, Term, Terms};
 
@@ -76,6 +77,7 @@ fn in_sequence(words: &[TitleWord], end: WordEnd) -> Option<Terms> {
         terms: vec![term],
         excluded: Vec::new(),
         reading: Reading::AsTyped,
+        likeness: Likeness::Guessed,
     })
 }
 

@@ -29,6 +29,8 @@ struct Sum {
     text: f64,
     present: f64,
     words: usize,
+    /// The best run of typed words. This one is no sum.
+    verbatim: Share,
 }
 
 /// Passes on every page that has enough of the terms, with what is to be expected of it.
@@ -89,6 +91,11 @@ impl Answers {
             answers.best(range, &mut best);
             for (sum, best) in sums.iter_mut().zip(&best) {
                 sum.add(*best, term.weight());
+            }
+        }
+        for (doc, share) in within(&self.runs, range) {
+            if let Some(sum) = place(*doc, range).and_then(|at| sums.get_mut(at)) {
+                sum.verbatim = *share;
             }
         }
         sums
@@ -180,6 +187,7 @@ impl Sum {
         let body = InText {
             answered: part(self.text),
             nearness: Share::NONE,
+            verbatim: self.verbatim,
             words: segment.columns.words(doc),
         };
         Outlook {

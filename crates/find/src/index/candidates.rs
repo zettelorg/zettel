@@ -7,7 +7,7 @@ use zettel_text::Pattern;
 use super::lexicon::Slot;
 use super::{TitleIndex, place};
 use crate::constants::TITLES_SCORED;
-use crate::quality::quality;
+use crate::quality::{Likeness, quality};
 use crate::score::{Outlook, Score, estimate};
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Term, Terms};
@@ -46,7 +46,7 @@ impl TitleIndex {
         let mut touched = Vec::new();
         let required = terms.terms.iter().filter(|term| term.is_required());
         for (number, term) in (1..).zip(required) {
-            self.answers(term, |slot, answer| {
+            self.answers(term, terms.likeness, |slot, answer| {
                 tallies.change(slot, |tally| {
                     if tally.terms == 0 {
                         touched.push(slot);
@@ -77,7 +77,7 @@ impl TitleIndex {
         // Optional terms find nothing, and only tell which rows are better.
         let optional = terms.terms.iter().filter(|term| !term.is_required());
         for (number, term) in (terms.terms.len() + 1..).zip(optional) {
-            self.answers(term, |slot, answer| {
+            self.answers(term, terms.likeness, |slot, answer| {
                 tallies.change(slot, |tally| tally.add(number, answer, term.weight()));
             });
         }
@@ -109,10 +109,10 @@ impl TitleIndex {
     }
 
     /// Passes on every row that answers the term, some more than once, with how well it does.
-    fn answers(&self, term: &Term, mut offer: impl FnMut(Slot, Answer)) {
+    fn answers(&self, term: &Term, likeness: Likeness, mut offer: impl FnMut(Slot, Answer)) {
         if let Some(typed) = &term.typed {
             for (id, word) in self.lexicon.words() {
-                if let Some(share) = quality(&typed.text, word, typed.end) {
+                if let Some(share) = quality(&typed.text, word, typed.end, likeness) {
                     for slot in self.lexicon.rows(id) {
                         offer(*slot, Answer { share, words: 1 });
                     }

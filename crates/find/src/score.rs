@@ -4,8 +4,8 @@ use std::cmp::Ordering;
 
 use crate::constants::{
     AUTHOR, BODY, DEPTH, DEPTH_MOST, FAVOURITE, LENGTH, MISSING_POWER, PROXIMITY, RECENCY,
-    RECENCY_HALF_LIFE, SCORE_STEPS, TITLE, TITLE_COVERAGE, TITLE_ORDER, USUAL_WORDS, VISITS,
-    VISITS_FULL, VISITS_HALF_LIFE, WHOLE, WHOLE_RESPELLED, WHOLE_TITLE,
+    RECENCY_HALF_LIFE, SCORE_STEPS, TITLE, TITLE_COVERAGE, TITLE_ORDER, USUAL_WORDS, VERBATIM,
+    VISITS, VISITS_FULL, VISITS_HALF_LIFE, WHOLE, WHOLE_RESPELLED, WHOLE_TITLE,
 };
 use crate::share::Share;
 use crate::terms::{Term, Terms};
@@ -28,6 +28,8 @@ pub struct BodyMatch {
     pub per_term: Vec<Share>,
     /// The number of terms over the length of the shortest stretch that has them all.
     pub nearness: Share,
+    /// The longest run of typed words in it, as [`Wording::share`](crate::Wording::share) counts it.
+    pub verbatim: Share,
     /// The length of the text.
     pub words: u32,
 }
@@ -204,6 +206,7 @@ fn relevance(signals: &Signals, terms: &Terms) -> f64 {
         body: body.map(|body| InText {
             answered: by_rarity(&body.per_term, terms),
             nearness: body.nearness,
+            verbatim: body.verbatim,
             words: body.words,
         }),
         present: by_rarity(&present, terms),
@@ -228,6 +231,8 @@ pub struct InText {
     pub answered: f64,
     /// See [`BodyMatch::nearness`].
     pub nearness: Share,
+    /// See [`BodyMatch::verbatim`].
+    pub verbatim: Share,
     /// The length of the text.
     pub words: u32,
 }
@@ -238,7 +243,9 @@ impl Answered {
             * (TITLE + TITLE_COVERAGE * self.coverage.get() + TITLE_ORDER * self.order.get());
         let in_body = self.body.map_or(0.0, |body| {
             let length = 1.0 + LENGTH * (f64::from(body.words) / USUAL_WORDS).ln_1p();
-            BODY * body.answered / length + PROXIMITY * body.nearness.get()
+            BODY * body.answered / length
+                + PROXIMITY * body.nearness.get()
+                + VERBATIM * body.verbatim.get()
         });
         let points = in_title + in_body;
         // Most pages have all of it, and a power takes longer than the rest.

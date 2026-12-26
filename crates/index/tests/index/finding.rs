@@ -83,6 +83,34 @@ fn an_exclusion_means_what_was_typed() {
     assert_eq!(typed("coffee java "), BTreeSet::from([1, 2]));
 }
 
+/// Every word is on every page, so only their order tells which page is meant.
+#[test]
+fn a_page_is_found_by_its_wording_among_thousands() {
+    let words = "it who on turned was the moon and when";
+    let mut sheets: Vec<Sheet> = (0..3_000)
+        .map(|number| with_text(number, "Turned", words))
+        .collect();
+    let old = |sheet| Sheet {
+        edited: -4_000,
+        ..sheet
+    };
+    let told = "it was the moon and he said who turned it on when they left";
+    sheets.push(old(with_text(5_000, "Sayings", told)));
+    let index = index(&sheets, 3);
+    for text in [
+        "who turned it on",
+        "who turned it on wh",
+        "said who turned it on when ",
+    ] {
+        assert_eq!(typed(&index, text)[0], 5_000, "{text}");
+    }
+    // Two words and the beginning of the third.
+    assert_eq!(typed(&index, "the moon an")[0], 0);
+    assert_eq!(typed(&index, "on when the")[0], 5_000);
+    // Not in this order, and only two of them side by side.
+    assert_ne!(typed(&index, "on it turned who")[0], 5_000);
+}
+
 /// Of very many equal pages those with the lowest ids stay, wherever they are in the files. Their places
 /// there depend on pages that somebody else wrote and this person cannot read.
 #[test]
@@ -361,6 +389,27 @@ fn a_filter_that_names_nothing_visible_finds_nothing() {
         ..Filters::default()
     };
     assert_eq!([count(edited(0..1)), count(edited(1..2))], [1, 0]);
+}
+
+/// "stornieren" is on no page, and nothing would be found if it had to be left out like any other word.
+#[test]
+fn a_word_that_no_page_has_is_not_asked_for() {
+    let sheets = [
+        with_text(1, "Flat", "the deposit is three rents"),
+        with_text(2, "Garage", "the deposit and the parking space"),
+        with_text(3, "Kitchen", "soup"),
+    ];
+    let index = index(&sheets, 1);
+    let found = |text, stage| {
+        let found = pages(&candidates(&view(&index), &asker(0), text, stage));
+        BTreeSet::from_iter(found)
+    };
+    let text = "xylotrope quellbrook deposit ";
+    assert_eq!(found(text, Stage::Typed), BTreeSet::new());
+    assert_eq!(found(text, Stage::OneDropped), BTreeSet::from([1, 2]));
+    // Of the words that are known, only one may be missing.
+    let text = "deposit parking space quellbrook ";
+    assert_eq!(found(text, Stage::OneDropped), BTreeSet::from([2]));
 }
 
 /// Whatever somebody pastes takes a moment and some memory, and no more.

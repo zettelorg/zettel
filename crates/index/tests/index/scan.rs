@@ -230,6 +230,37 @@ impl Scan {
         (places, best)
     }
 
+    /// The best run of the typed words, by trying every one at every place.
+    fn verbatim(&self, step: &Step) -> Share {
+        let Some(wording) = &step.wording else {
+            return Share::NONE;
+        };
+        let words = wording.words();
+        let places: Vec<Vec<u32>> = words
+            .iter()
+            .map(|word| {
+                let is_short = word.text.chars().count() < 3;
+                let end = if is_short { WordEnd::Whole } else { word.end };
+                self.word(
+                    &Pattern {
+                        end,
+                        ..word.clone()
+                    },
+                    false,
+                )
+            })
+            .collect();
+        let mut best = Share::NONE;
+        for first in 0..words.len() {
+            for start in &places[first] {
+                let next = (*start..).zip(&places[first..]);
+                let run = next.take_while(|(at, places)| places.contains(at));
+                best = best.max(wording.share(first..first + run.count()));
+            }
+        }
+        best
+    }
+
     fn body(&self, step: &Step, sheet: &Sheet, people: &[(u32, &str)]) -> BodyMatch {
         let terms = &step.terms.terms;
         let mut seen = Vec::new();
@@ -257,6 +288,7 @@ impl Scan {
         BodyMatch {
             per_term,
             nearness: nearness(seen, &step.terms),
+            verbatim: self.verbatim(step),
             words: u32::try_from(in_text.len()).unwrap(),
         }
     }

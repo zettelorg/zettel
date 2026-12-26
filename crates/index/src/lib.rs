@@ -27,6 +27,11 @@
 //! about an index ends in a rebuild and never in a repair: [`Index::open`] reads every byte once, and a panic or an
 //! error while reading becomes [`Broken::Damaged`]. All functions here block; run them where that is allowed.
 //!
+//! One thing cannot be caught. The files are mapped into memory, and the system ends a process that reads a
+//! mapped file behind its end. So somebody who cuts a file off while the index is open stops the whole
+//! server. Nothing is lost: no text is only here, and at the next start [`Index::open`] finds the damage and
+//! asks for a rebuild. Files that are deleted or replaced do no harm to an index that is open.
+//!
 //! Only this crate knows Tantivy, which stores the words. The rules for words are those of `zettel-text`, and
 //! those for understanding, matching and ranking are those of `zettel-find`, as in the browser.
 
@@ -47,6 +52,7 @@ mod pages_with;
 mod people;
 mod places;
 mod readable;
+mod runs;
 mod schema;
 mod sealed;
 mod search;

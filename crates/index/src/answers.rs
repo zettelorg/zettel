@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use tantivy::Term as IndexTerm;
 use zettel_api::UserId;
-use zettel_find::{Alternative, Form, Share, Stage, Step, Term};
+use zettel_find::{Alternative, Form, Likeness, Share, Stage, Step, Term};
 
 use crate::docs::{Docs, in_most};
 use crate::forms::{Inside, Shares, Times};
+use crate::runs::runs;
 use crate::schema::whole_name;
 use crate::segment::{Part, Segment};
 use crate::view::ReadableView;
@@ -22,6 +23,8 @@ pub(crate) struct Answers {
     pub(crate) docs: Docs,
     /// In the order of the terms.
     pub(crate) terms: Vec<TermAnswers>,
+    /// The pages that have several of the typed words side by side.
+    pub(crate) runs: Shares,
     pub(crate) look_in: LookIn,
 }
 
@@ -62,7 +65,9 @@ impl Answers {
                 | Stage::InParts
                 | Stage::Respelled
                 | Stage::OneDropped
-                | Stage::TwoDropped => TermAnswers::new(view, segment, term, &people, look_in),
+                | Stage::TwoDropped => {
+                    TermAnswers::new(view, segment, (term, step.terms.likeness), &people, look_in)
+                }
             }
         });
         let answers: Vec<TermAnswers> = answers.collect::<tantivy::Result<_>>()?;
@@ -79,9 +84,14 @@ impl Answers {
                 docs.remove(*doc);
             }
         }
+        let runs = match (&step.wording, look_in) {
+            (Some(wording), LookIn::Everything) => runs(view, segment, wording, &docs)?,
+            (Some(_), LookIn::Titles) | (None, _) => Shares::new(),
+        };
         Ok(Self {
             docs,
             terms: answers,
+            runs,
             look_in,
         })
     }
@@ -100,12 +110,12 @@ impl TermAnswers {
     fn new(
         view: &ReadableView,
         segment: &Segment,
-        term: &Term,
+        (term, likeness): (&Term, Likeness),
         people: &[UserId],
         look_in: LookIn,
     ) -> tantivy::Result<Self> {
         let words = match &term.typed {
-            Some(typed) => view.in_titles(segment, typed)?,
+            Some(typed) => view.in_titles(segment, typed, likeness)?,
             None => Arc::default(),
         };
         let mut in_titles = Vec::new();

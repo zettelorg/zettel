@@ -1,6 +1,6 @@
 //! How well a word of a title answers a typed word.
 
-use zettel_text::WordEnd;
+use zettel_text::{WordEnd, stem};
 
 use crate::constants::{
     INSIDE, NUMBER_PREFIX, OTHER_FORM, OTHER_LETTERS, PREFIX, SAME_LETTERS, SHORTEST_PART, STARTS,
@@ -8,11 +8,33 @@ use crate::constants::{
 };
 use crate::share::Share;
 
+/// What counts as another form of a word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Likeness {
+    /// Two words that begin alike. That is a guess, for languages without a stemmer: "kündigen" and
+    /// "Kündigung", but also "host" and "hostel".
+    Guessed,
+    /// Two words with one stem.
+    Certain,
+}
+
+impl Likeness {
+    fn allows(self, typed: &str, word: &str) -> bool {
+        match self {
+            Self::Guessed => true,
+            Self::Certain => {
+                let own = stem(typed);
+                own.is_some() && own == stem(word)
+            }
+        }
+    }
+}
+
 /// How well `word`, of a title, answers `typed`. `None` if it does not. Both are folded.
 ///
 /// This is the only place that decides it. Only the word itself gets [`Share::ALL`].
 #[must_use]
-pub fn quality(typed: &str, word: &str, end: WordEnd) -> Option<Share> {
+pub fn quality(typed: &str, word: &str, end: WordEnd, likeness: Likeness) -> Option<Share> {
     if typed == word {
         return Some(Share::ALL);
     }
@@ -24,7 +46,7 @@ pub fn quality(typed: &str, word: &str, end: WordEnd) -> Option<Share> {
     {
         return Some(with_typed(share, typed, word));
     }
-    if is_other_form(typed, word) {
+    if is_other_form(typed, word) && likeness.allows(typed, word) {
         return Some(OTHER_FORM);
     }
     let is_inside = !is_number(typed) && is_long_enough(typed) && word.contains(typed);
@@ -80,7 +102,8 @@ mod tests {
     use super::*;
 
     fn percent(typed: &str, word: &str, end: WordEnd) -> Option<f64> {
-        quality(typed, word, end).map(|share| (share.get() * 1_000.0).round() / 10.0)
+        quality(typed, word, end, Likeness::Guessed)
+            .map(|share| (share.get() * 1_000.0).round() / 10.0)
     }
 
     #[test]
@@ -122,6 +145,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_stem_makes_sure_that_two_words_are_forms_of_one() {
+        for (typed, word, is_certain) in [
+            ("restoring", "restore", true),
+            ("hostel", "host", false),
+            ("kundigung", "kundigen", false),
+            ("host", "hostel", true),
+            ("platzchen", "weihnachtsplatzchen", true),
+        ] {
+            let of = |likeness| quality(typed, word, WordEnd::Whole, likeness);
+            assert!(of(Likeness::Guessed).is_some(), "{typed} {word}");
+            assert_eq!(
+                of(Likeness::Certain).is_some(),
+                is_certain,
+                "{typed} {word}"
+            );
+        }
+    }
+
     fn end() -> impl Strategy<Value = WordEnd> {
         prop_oneof![Just(WordEnd::Whole), Just(WordEnd::Open)]
     }
@@ -134,9 +176,9 @@ mod tests {
             before in "[a-c]{0,3}",
             end in end(),
         ) {
-            prop_assert_eq!(quality(&typed, &typed, end), Some(Share::ALL));
+            prop_assert_eq!(quality(&typed, &typed, end, Likeness::Certain), Some(Share::ALL));
             for word in [format!("{typed}{rest}"), format!("{before}{typed}{rest}"), rest] {
-                let share = quality(&typed, &word, end).unwrap_or_default();
+                let share = quality(&typed, &word, end, Likeness::Guessed).unwrap_or_default();
                 prop_assert!(share == Share::ALL && word == typed || share < Share::ALL);
             }
         }

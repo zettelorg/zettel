@@ -78,6 +78,30 @@ fn words_are_left_out_when_little_is_found() {
 }
 
 #[test]
+fn a_guess_is_not_enough_once_a_word_is_missing() {
+    let index = index(&["Host", "Hostel in Bergen", "Porto"]);
+    // "Host" only looks like another form of it.
+    assert_eq!(found(&index, "hostel porto "), [2, 1]);
+    assert_eq!(found(&index, "hostel "), [1, 0]);
+}
+
+#[test]
+fn a_word_that_no_title_has_is_not_asked_for() {
+    let index = index(&["Garden plan", "Kitchen"]);
+    assert_eq!(found(&index, "unknown garden "), [0]);
+    assert_eq!(found(&index, "xylotrope quellbrook garden "), [0]);
+}
+
+#[test]
+fn umlauts_are_found_without_their_dots() {
+    let index = index(&["Weihnachtsplätzchen", "Müller", "Mueller GmbH"]);
+    assert_eq!(found(&index, "plaetzchen"), [0]);
+    assert_eq!(found(&index, "weihnachtsplaetz"), [0]);
+    // Somebody wrote it like that, so it is what was meant.
+    assert_eq!(found(&index, "mueller")[0], 2);
+}
+
+#[test]
 fn an_excluded_title_is_never_found() {
     let index = index(&["Coffee machine", "Espresso machine", "Machine for espresso"]);
     assert_eq!(found(&index, "machine -\"espresso machine\""), [2, 0]);

@@ -41,8 +41,10 @@ mod stage;
 mod steps;
 mod terms;
 mod title;
+mod umlauts;
 mod understand;
 mod vocabulary;
+mod wording;
 
 #[cfg(test)]
 mod testing;
@@ -50,7 +52,7 @@ mod testing;
 pub use body::{Seen, nearness, strength};
 pub use found::{Found, FoundBy, Hit, best_name};
 pub use index::{Mark, TitleHit, TitleIndex, TitleRow};
-pub use quality::quality;
+pub use quality::{Likeness, quality};
 pub use respell::{Respelled, respell};
 pub use score::{
     Authorship, BodyMatch, Days, Favourite, InText, Outlook, Score, Signals, Standing, Visits,
@@ -64,4 +66,5 @@ pub use terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
 pub use title::{Title, TitleMatch, has_form, match_title};
 pub use understand::{understand, understand_in_parts};
 pub use vocabulary::{Errors, Similar, Vocabulary};
+pub use wording::Wording;
 pub use zettel_text::{Need, Pattern, PhraseWord, WordEnd};

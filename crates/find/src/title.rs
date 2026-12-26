@@ -5,7 +5,7 @@ use std::ops::Range;
 use zettel_text::{Pattern, WordEnd, is_symbol};
 
 use crate::constants::ORDER_WITH_GAPS;
-use crate::quality::quality;
+use crate::quality::{Likeness, quality};
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Term, Terms};
 
@@ -81,14 +81,15 @@ pub fn has_form(form: &Form, title: Title<'_>) -> bool {
 
 /// The best answer to each term.
 pub(crate) fn answers<'a>(terms: &'a Terms, title: Title<'a>) -> Vec<Option<Answer<'a>>> {
-    terms.terms.iter().map(|term| answer(term, title)).collect()
+    let answer = |term| answer(term, title, terms.likeness);
+    terms.terms.iter().map(answer).collect()
 }
 
-fn answer<'a>(term: &'a Term, title: Title<'a>) -> Option<Answer<'a>> {
+fn answer<'a>(term: &'a Term, title: Title<'a>, likeness: Likeness) -> Option<Answer<'a>> {
     let mut best = term
         .typed
         .as_ref()
-        .and_then(|typed| typed_word(typed, title));
+        .and_then(|typed| typed_word(typed, title, likeness));
     for Alternative { form, credit } in &term.alternatives {
         // The first of equal answers stays.
         if best.as_ref().is_none_or(|best| *credit > best.share)
@@ -104,10 +105,10 @@ fn answer<'a>(term: &'a Term, title: Title<'a>) -> Option<Answer<'a>> {
 }
 
 /// The word of the title that answers a typed word best.
-fn typed_word<'a>(typed: &'a Pattern, title: Title<'a>) -> Option<Answer<'a>> {
+fn typed_word<'a>(typed: &'a Pattern, title: Title<'a>, likeness: Likeness) -> Option<Answer<'a>> {
     let mut best: Option<(Share, usize)> = None;
     for (at, word) in title.words.iter().enumerate() {
-        let share = quality(&typed.text, word, typed.end);
+        let share = quality(&typed.text, word, typed.end, likeness);
         if let Some(share) = share.filter(|share| best.is_none_or(|(best, _)| *share > best)) {
             best = Some((share, at));
         }

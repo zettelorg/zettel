@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use tantivy::DocId;
-use zettel_find::{Form, Pattern, PhraseWord, Share, WordEnd, quality};
+use zettel_find::{Form, Likeness, Pattern, PhraseWord, Share, WordEnd, quality};
 use zettel_text::{is_word_token, part_token, stem_token};
 
 use crate::docs::Docs;
@@ -74,14 +74,14 @@ impl Segment {
     }
 
     /// The pages with a word in a title that answers a typed one, with the best answer of each.
-    pub(crate) fn in_titles(&self, typed: &Pattern) -> tantivy::Result<Shares> {
+    pub(crate) fn in_titles(&self, typed: &Pattern, likeness: Likeness) -> tantivy::Result<Shares> {
         let mut tally = Tally::new(self);
         let answer = |token: &str| {
             is_word_token(token)
-                .then(|| quality(&typed.text, token, typed.end))
+                .then(|| quality(&typed.text, token, typed.end, likeness))
                 .flatten()
         };
-        self.each_title_word(answer, |doc, share| {
+        self.each_title_word(&typed.text, answer, |doc, share| {
             tally.change(doc, |best: &mut Share| *best = best.max(share));
         })?;
         Ok(tally.all())

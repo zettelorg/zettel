@@ -3,7 +3,10 @@ use zettel_text::Need;
 
 use super::*;
 use crate::body::strength;
+use crate::quality::Likeness;
+use crate::terms::Typing;
 use crate::terms::{Rarity, Reading, Term};
+use crate::wording::Wording;
 
 fn terms(pages: &[u32]) -> Terms {
     let term = |pages: &u32| Term {
@@ -17,6 +20,7 @@ fn terms(pages: &[u32]) -> Terms {
         terms: pages.iter().map(term).collect(),
         excluded: Vec::new(),
         reading: Reading::AsTyped,
+        likeness: Likeness::Guessed,
     }
 }
 
@@ -66,6 +70,7 @@ fn a_text_counts_less_the_longer_it_is() {
         body: Some(BodyMatch {
             per_term: shares(&[0.5]),
             nearness: Share::ALL,
+            verbatim: Share::NONE,
             words,
         }),
         ..page(&[0.0], 0.0)
@@ -73,6 +78,30 @@ fn a_text_counts_less_the_longer_it_is() {
     assert_eq!(points(&body(0), &[1]), 2.8);
     assert_eq!(points(&body(240), &[1]), 2.65);
     assert!(points(&body(24_000), &[1]) < 2.4);
+}
+
+#[test]
+fn three_words_as_typed_do_as_much_as_a_title() {
+    let wording = |words| {
+        let text = Wording::new("one of them was there", Typing::Finished).expect("five words");
+        Signals {
+            body: Some(BodyMatch {
+                per_term: shares(&[0.0]),
+                nearness: Share::NONE,
+                verbatim: text.share(0..words),
+                words: 0,
+            }),
+            ..page(&[0.0], 0.0)
+        }
+    };
+    let whole = points(&page(&[0.0], 0.0), &[1]);
+    // The page has the only term, or nothing would count.
+    let has = |words| {
+        let mut signals = wording(words);
+        signals.title.per_term = shares(&[1.0]);
+        points(&signals, &[1]) - whole
+    };
+    assert_eq!([has(2), has(3), has(5)], [4.0, 8.0, 12.0]);
 }
 
 #[test]
@@ -191,6 +220,7 @@ fn nothing_comes_before_the_title_itself() {
         body: Some(BodyMatch {
             per_term: vec![strength(usize::MAX, Share::ALL)],
             nearness: Share::ALL,
+            verbatim: Share::ALL,
             words: 0,
         }),
         ..title(Whole::AsTyped, loved)

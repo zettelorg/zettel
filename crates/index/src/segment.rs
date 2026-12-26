@@ -146,14 +146,15 @@ impl Segment {
         })
     }
 
-    /// Asks `wanted` about each word of the titles. For those it says something of, passes that on with
-    /// each readable page that has the word.
+    /// Asks `wanted` about each word of the titles that is anything like `typed`. For those it says
+    /// something of, passes that on with each readable page that has the word.
     pub(crate) fn each_title_word<T: Copy>(
         &self,
+        typed: &str,
         mut wanted: impl FnMut(&str) -> Option<T>,
         mut visit: impl FnMut(DocId, T),
     ) -> tantivy::Result<()> {
-        for word in self.title_words.iter() {
+        for word in self.title_words.like(typed) {
             if let Some(found) = wanted(word) {
                 self.each(Part::Title, word, WordEnd::Whole, |doc, _| {
                     visit(doc, found)

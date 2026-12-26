@@ -166,6 +166,7 @@ impl<'s> Matches<'s> {
             .map(|(body, answers)| BodyMatch {
                 per_term: answers.strengths(expected.doc),
                 nearness: body.nearness,
+                verbatim: body.verbatim,
                 words: body.words,
             });
         Ok(Candidate {

@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tantivy::query::FuzzyTermQuery;
 use tantivy::{DocId, Term};
 use zettel_find::constants::WORDS_OF_A_BEGINNING;
-use zettel_find::{Errors, Form, Pattern, PhraseWord, Similar, Speller, Vocabulary, WordEnd};
+use zettel_find::{
+    Errors, Form, Likeness, Pattern, PhraseWord, Similar, Speller, Vocabulary, WordEnd,
+};
 use zettel_text::is_word_token;
 
 use crate::broken::{Broken, reading};
@@ -41,7 +43,7 @@ pub struct ReadableView {
 struct Memory {
     times: HashMap<Asked, Arc<Times>>,
     /// By the number of the segment.
-    in_titles: HashMap<(usize, Pattern), Arc<Shares>>,
+    in_titles: HashMap<(usize, Pattern, Likeness), Arc<Shares>>,
     size: usize,
 }
 
@@ -133,7 +135,8 @@ impl ReadableView {
         self.remembered(segment, part, what, || segment.sequences(part, words))
     }
 
-    fn token_times(
+    /// The pages of a segment that have one token, or for [`WordEnd::Open`] one that begins with it.
+    pub(crate) fn token_times(
         &self,
         segment: &Segment,
         part: Part,
@@ -168,12 +171,13 @@ impl ReadableView {
         &self,
         segment: &Segment,
         typed: &Pattern,
+        likeness: Likeness,
     ) -> tantivy::Result<Arc<Shares>> {
-        let asked = (segment.number, typed.clone());
+        let asked = (segment.number, typed.clone(), likeness);
         if let Some(shares) = self.memory().in_titles.get(&asked) {
             return Ok(Arc::clone(shares));
         }
-        let shares = Arc::new(segment.in_titles(typed)?);
+        let shares = Arc::new(segment.in_titles(typed, likeness)?);
         let mut memory = self.memory();
         if memory.has_room(shares.len()) {
             memory.in_titles.insert(asked, Arc::clone(&shares));

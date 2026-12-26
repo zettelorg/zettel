@@ -41,6 +41,7 @@ fn terms(terms: Vec<Term>) -> Terms {
         terms,
         excluded: Vec::new(),
         reading: Reading::AsTyped,
+        likeness: Likeness::Guessed,
     }
 }
 

@@ -3,6 +3,7 @@
 use zettel_text::{Need, Pattern, PhraseWord, WordEnd};
 
 use crate::constants::{RARE_ONE_IN, RARE_PAGES};
+use crate::quality::Likeness;
 use crate::share::Share;
 
 /// A query, understood.
@@ -13,6 +14,8 @@ pub struct Terms {
     /// A page with one of these is no result.
     pub excluded: Vec<Form>,
     pub reading: Reading,
+    /// Which other forms of a typed word count in a title.
+    pub likeness: Likeness,
 }
 
 /// How the text was read.
