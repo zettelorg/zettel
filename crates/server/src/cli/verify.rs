@@ -4,7 +4,7 @@ use std::io::Write as _;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, bail};
 use zettel_api::{WorkspaceId, WorkspaceSlug};
 use zettel_db::Db;
 use zettel_server::Config;
