@@ -65,7 +65,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `check:bundle`                                                          | gzipped size caps of the built UI              |
 | `test`, `test:rust`, `test:ui`                                          | nextest / vitest                               |
 | `test:rust:e2e`                                                         | only the journeys of `crates/e2e`              |
+| `test:leaks`                                                            | random requests by everybody, for long         |
 | `test:e2e`                                                              | Playwright against the container image         |
+| `bench:ui`                                                              | how long a person waits in a large workspace   |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
@@ -164,6 +166,8 @@ membership. Take locks in this order: the workspace, then `users`.
    the documented status, and a list in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
+   A GET that brings a new kind of parameter or answer also gets its rule in `tests/http/leaks/`, which fails
+   without one: random people read everything there, and may see only what they can open.
    The 403 for other sites and the 413 are added to the document by `describe_layers`.
 6. If it takes a token, it is an MCP tool as well. `sweep/tools.rs` tries it with every wrong token. A person
    approves what a tool changes by one line, so the function in `zettel-db` that writes says what it does with one
@@ -192,6 +196,8 @@ membership. Take locks in this order: the workspace, then `users`.
 - **Browser tests:** `web/e2e/<name>.spec.ts`; each file gets a server and an empty database of its own.
   `claim`, `signIn`, `newPerson` in `support/app.ts`, `expectAccessible` in `support/axe.ts`. After
   `build:image`, `bash scripts/ci/e2e.sh <name>` runs one file. A skipped test fails the run.
+  `row`, `rows`, `join` and `makePage` are in `support/pages.ts`. A file `web/e2e/<name>.seed` fills the server
+  first. A new screen needs an entry in `support/screens.ts`, for the accessibility run.
 - Run `oxfmt` from the root (`mise run fmt`): elsewhere it does not see `.prettierignore` and rewrites
   the generated files.
 
