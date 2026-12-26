@@ -82,10 +82,9 @@ describe("a session", () => {
 
   it("tells the guard when everything is stored, and not before", async () => {
     const { server, ana } = await opened({ autosave: false });
-    const stored = vi.spyOn(
-      ana.session.view.body?.guard ?? { allStored: () => undefined },
-      "allStored",
-    );
+    const { body } = ana.session.view;
+    if (!body) throw new Error("The page has no text");
+    const stored = vi.spyOn(body.guard, "allStored");
     ana.type(0, 5, "!");
     await server.quiet();
     stored.mockClear();

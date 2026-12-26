@@ -329,7 +329,197 @@ test("7. Bob may only read for a while: his text takes no typing then, says noth
   expect(after).not.toContain("ignored");
 });
 
-test("8. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
+/** Run in the page, as text: the things of the top bar that lie over each other, by their names. */
+const overlapsInTheTopBar = `(() => {
+  const bar = document.querySelector("header");
+  const parts = [...(bar?.querySelectorAll("button, a, [data-save-state], [role=img]") ?? [])]
+    .map((part) => ({ part, box: part.getBoundingClientRect() }))
+    .filter(({ box }) => box.width > 0 && box.height > 0);
+  const name = (part) => part.getAttribute("aria-label") || part.getAttribute("title") || part.textContent;
+  const bad = [];
+  for (const [at, a] of parts.entries()) {
+    if (a.box.left < 0 || a.box.right > window.innerWidth + 0.5) bad.push(name(a.part) + " leaves the window");
+    for (const b of parts.slice(at + 1)) {
+      if (a.part.contains(b.part) || b.part.contains(a.part)) continue;
+      const apart = a.box.right <= b.box.left + 0.5 || b.box.right <= a.box.left + 0.5 ||
+        a.box.bottom <= b.box.top + 0.5 || b.box.bottom <= a.box.top + 0.5;
+      if (!apart) bad.push(name(a.part) + " over " + name(b.part));
+    }
+  }
+  return bad;
+})()`;
+
+const cy = { name: "Cy", email: "cy@example.org", password: "an admin with a passphrase" };
+
+test("8. on a phone, with two others on the page and words unsaved, nothing in the top bar lies over anything", async ({
+  browser,
+}) => {
+  const { anas } = pages();
+  const { anasLine } = connections();
+  await settled();
+  const cys = await join(anas, browser, cy, "member");
+  await cys.goto(new URL(anas.url()).pathname);
+  await expect(text(cys)).toBeVisible();
+  await expect(anas.getByRole("img", { name: "Also on this page: Bob, Cy" })).toBeVisible();
+  await anas.setViewportSize({ width: 390, height: 844 });
+  await caretAtEndOf(anas, 0);
+  await anasLine.break();
+  await anas.keyboard.type(" narrow");
+  await expect(said(anas)).toHaveAttribute("title", "Not saved yet: no connection");
+  expect(await anas.evaluate(overlapsInTheTopBar)).toEqual([]);
+  // The way out can be tapped, which it could not when the page's menu lay over it.
+  await anas.getByRole("button", { name: /^Account/ }).click();
+  await expect(anas.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+  await anas.keyboard.press("Escape");
+  await expectFits(anas);
+  await anasLine.mend();
+  await expectSaved(anas);
+  expect(await anas.evaluate(overlapsInTheTopBar)).toEqual([]);
+  await anas.setViewportSize({ width: 1280, height: 720 });
+  await cys.context().close();
+  await settled();
+});
+
+test("9. the page starts over in the middle of a word: every letter is on the page or on offer, and the caret stays", async () => {
+  const { anas } = pages();
+  const { anasLine } = connections();
+  const before = await settled();
+  await caretAtEndOf(anas, 1);
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const typing = anas.keyboard.type(letters, { delay: 30 });
+  await anas.waitForTimeout(250);
+  // From here on there is no document to type into, until the connection is mended.
+  anasLine.hold();
+  await anas.waitForTimeout(100);
+  await anasLine.break(4412);
+  await anas.waitForTimeout(250);
+  await anasLine.mend();
+  await typing;
+  const after = await settled();
+  const offers = anas.getByRole("textbox", { name: "Text that was not saved" });
+  const onOffer = (await offers.count()) > 0 ? await offers.first().inputValue() : "";
+  const onPage = after.join("\n");
+  const missing = Array.from(letters).filter(
+    (letter) => !onPage.includes(letter) && !onOffer.includes(letter),
+  );
+  expect(missing).toEqual([]);
+  expect(after).toHaveLength(before.length);
+  // She is still typing in the text, and what she types now is saved.
+  await expect(text(anas)).toBeFocused();
+  await anas.keyboard.type("!");
+  expect((await settled()).join()).toContain("!");
+  const panel = anas.getByRole("region", { name: "Text that was not saved" });
+  if (await panel.isVisible()) {
+    await panel.getByRole("button", { name: "Close, and drop this text" }).click();
+  }
+});
+
+test("10. text on offer that is nowhere else is asked about before a reload and before signing out", async () => {
+  const { anas } = pages();
+  const { anasLine } = connections();
+  await settled();
+  await caretAtEndOf(anas, 1);
+  anasLine.hold();
+  await anas.keyboard.type(" only-on-offer");
+  await anasLine.break(4412);
+  await anasLine.mend();
+  const panel = anas.getByRole("region", { name: "Text that was not saved" });
+  await expect(panel.getByRole("textbox")).toHaveValue(" only-on-offer");
+  await expectSaved(anas);
+
+  // The browser asks before the tab is loaded anew, and she stays.
+  const asked = anas.waitForEvent("dialog");
+  const reloading = anas.reload().catch(() => undefined);
+  const question = await asked;
+  expect(question.type()).toBe("beforeunload");
+  await question.dismiss();
+  await reloading;
+  await expect(panel.getByRole("textbox")).toHaveValue(" only-on-offer");
+
+  // Signing out shows it once more, and waits for nothing: it can never be saved.
+  await anas.getByRole("button", { name: /^Account/ }).click();
+  await anas.getByRole("menuitem", { name: "Sign out" }).click();
+  const dialog = anas.getByRole("dialog", { name: "This is not saved" });
+  await expect(dialog.getByRole("textbox")).toHaveValue(" only-on-offer");
+  await expectAccessible(anas);
+  await dialog.getByRole("button", { name: "Stay signed in" }).click();
+  await expect(dialog).toBeHidden();
+  expect(new URL(anas.url()).pathname).toContain("/p/");
+  await panel.getByRole("button", { name: "Close, and drop this text" }).click();
+  await expect(panel).toBeHidden();
+});
+
+test("11. a tab that is too busy to answer is not taken for one with nothing", async () => {
+  const { anas } = pages();
+  const { anasLine } = connections();
+  await settled();
+  const second = await anas.context().newPage();
+  await second.goto("/");
+  await expect(second.getByRole("button", { name: /^Account/ })).toBeVisible();
+  await caretAtEndOf(anas, 0);
+  anasLine.hold();
+  await anas.keyboard.type(" busy-tab");
+  await expect(said(anas)).toHaveAttribute("title", /^(Saving…|Not saved yet)$/);
+  // Its thread is taken for six seconds: it hears no question and gives no answer.
+  void anas.evaluate("(() => { const end = Date.now() + 6000; while (Date.now() < end); })()");
+  await second.getByRole("button", { name: /^Account/ }).click();
+  await second.getByRole("menuitem", { name: "Sign out" }).click();
+  const dialog = second.getByRole("dialog", { name: "Not everything is saved yet" });
+  await expect(dialog).toContainText(
+    "Another tab has changes that are not saved yet, and it does not answer.",
+  );
+  await dialog.getByRole("button", { name: "Stay signed in" }).click();
+  await second.close();
+  // Nobody was signed out, and the words are saved once the tab is itself again.
+  await expect(block(anas, 0)).toHaveText(/ busy-tab$/);
+  await anasLine.break();
+  await anasLine.mend();
+  await settled();
+});
+
+test("12. the session ends: the page says so, takes no typing, offers what was unsent, and saves it after signing in again", async () => {
+  const { anas, bobs } = pages();
+  const { anasLine } = connections();
+  await settled();
+  await caretAtEndOf(anas, 0);
+  anasLine.hold();
+  await anas.keyboard.type(" before-the-end");
+  // Her session is ended on the server, as when an admin ends it or it runs out.
+  const ended = await call(anas, "POST /api/auth/logout");
+  expect(ended.status).toBeLessThan(300);
+  const panel = anas.getByRole("region", { name: "Text that was not saved" });
+  await expect(panel.getByRole("textbox")).toHaveValue(" before-the-end");
+  await expect(said(anas)).toHaveAttribute("title", "You are signed out");
+  await expect(text(anas)).toHaveAttribute("contenteditable", "false");
+  // The question to sign in comes only when she has seen what was unsent.
+  await expect(anas.getByRole("dialog")).toBeHidden();
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  const dialog = anas.getByRole("dialog", { name: "Sign in again" });
+  await dialog.getByLabel("Email address").fill(ana.email);
+  await dialog.getByLabel("Password").fill(ana.password);
+  await anasLine.mend();
+  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  // The page goes on by itself: the words are saved, and Bob has them.
+  await expectSaved(anas);
+  await expect(block(bobs, 0)).toHaveText(/ before-the-end$/);
+  await expect(text(anas)).toHaveAttribute("contenteditable", "true");
+  await settled();
+});
+
+test("13. a clock of the day that goes back an hour holds nothing up", async () => {
+  const { anas } = pages();
+  await settled();
+  await anas.evaluate(
+    "(() => { const real = Date.now.bind(Date); Date.now = () => real() - 3600000; })()",
+  );
+  await caretAtEndOf(anas, 2);
+  await anas.keyboard.type(" back-in-time");
+  await expectSaved(anas);
+  expect((await settled()).join()).toContain("back-in-time");
+});
+
+test("14. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
   const { anas, bobs } = pages();
   const { anasLine } = connections();
   await settled();
