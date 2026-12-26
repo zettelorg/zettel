@@ -141,3 +141,31 @@ async fn only_admins_change_groups() -> Result<()> {
     assert!(log(&test_db, world.a.id).await?.is_empty());
     test_db.close().await
 }
+
+#[tokio::test]
+async fn a_workspace_has_at_most_200_groups() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    // With the one that is there, one is missing.
+    sqlx::query(
+        "INSERT INTO groups (workspace_id, id, name)
+         SELECT $1, uuidv7(), 'Group ' || n FROM generate_series(1, 198) n",
+    )
+    .bind(world.a.id.0)
+    .execute(test_db.pool())
+    .await?;
+    db.create_group(&admin, &name("The last")?).await?;
+    let refused = db.create_group(&admin, &name("One more")?).await;
+    let message = refused.as_ref().err().map(ToString::to_string);
+    assert_eq!(
+        message.as_deref(),
+        Some("a workspace has at most 200 groups")
+    );
+    assert_eq!(code(refused), Some(ApiErrorCode::Conflict));
+    // Those of another workspace do not count, and a deleted one makes room.
+    let elsewhere = scope(&db, &world.b.admin, world.b.id).await?;
+    db.create_group(&elsewhere, &name("One more")?).await?;
+    db.delete_group(&admin, world.a.group).await?;
+    db.create_group(&admin, &name("One more")?).await?;
+    test_db.close().await
+}

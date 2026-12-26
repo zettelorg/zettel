@@ -5,10 +5,10 @@ use zettel_api::{
     ApiErrorCode, Invite, InviteGrant, InviteId, InviteLabel, InviteLifetime, InviteRole,
     InviteStatus, InviteToken, NewInvite, TokenScope,
 };
-use zettel_db::{Db, Scope, SecretHash};
+use zettel_db::{Db, Invitee, Scope, SecretHash};
 
-use super::{announced, code, log, token_scope};
-use crate::support::{run, scope, world};
+use super::{announced, code, log, tenant_rows, token_scope, until_waiting};
+use crate::support::{run, scope, session, world};
 
 /// The link's secret number `n`.
 pub(super) fn link(n: u8) -> SecretHash<InviteToken> {
@@ -50,6 +50,9 @@ async fn invites_are_listed_newest_first_with_what_became_of_them() -> Result<()
            FROM memberships WHERE user_id = $1",
         "INSERT INTO invites (workspace_id, id, token_sha256, role, label, created_at, expires_at, accepted_at)
          SELECT workspace_id, uuidv7(), sha256('3'), 'member', 'long ago', now() - interval '40 days', now(), now() - interval '31 days'
+           FROM memberships WHERE user_id = $1",
+        "INSERT INTO invites (workspace_id, id, token_sha256, role, label, created_at, expires_at)
+         SELECT workspace_id, uuidv7(), sha256('4'), 'member', 'expired long ago', now() - interval '40 days', now() - interval '31 days'
            FROM memberships WHERE user_id = $1",
     ] {
         run(test_db.pool(), sql, &world.a.member).await?;
@@ -184,6 +187,52 @@ async fn invites_are_for_admins_and_stay_in_their_workspace() -> Result<()> {
             assert_eq!(refused, Some(ApiErrorCode::Forbidden));
         }
     }
+    assert!(log(&test_db, world.a.id).await?.is_empty());
+    test_db.close().await
+}
+
+/// Whoever used it is a member now, so withdrawing it would do nothing and the log would lie.
+#[tokio::test]
+async fn an_invite_that_was_accepted_cannot_be_withdrawn() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let outsider = session(&db, &world.outsider).await?.context("signed in")?;
+    let token = made(&world.a.invite_token)?;
+    db.accept_invite(&token, Invitee::Current(&outsider))
+        .await?;
+    let before = tenant_rows(&test_db, world.a.id).await?;
+    let refused = db.revoke_invite(&admin, world.a.invite).await;
+    assert_eq!(code(refused), Some(ApiErrorCode::Conflict));
+    assert_eq!(tenant_rows(&test_db, world.a.id).await?, before);
+
+    // One that has only expired can go.
+    let old = invite(&db, &admin, InviteRole::Guest, 1).await?;
+    sqlx::query("UPDATE invites SET expires_at = now() WHERE id = $1")
+        .bind(old.id.0)
+        .execute(test_db.pool())
+        .await?;
+    db.revoke_invite(&admin, old.id).await?;
+    test_db.close().await
+}
+
+/// A password reset of its maker deletes an invite without the lock of the workspace.
+#[tokio::test]
+async fn an_invite_that_ends_meanwhile_is_not_logged_as_withdrawn() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let mut reset = test_db.pool().begin().await?;
+    sqlx::query("DELETE FROM invites WHERE id = $1")
+        .bind(world.a.invite.0)
+        .execute(&mut *reset)
+        .await?;
+    let revoking = db.revoke_invite(&admin, world.a.invite);
+    let ending = async {
+        until_waiting(&test_db, 1).await?;
+        anyhow::Ok(reset.commit().await?)
+    };
+    let (revoked, ended) = tokio::join!(revoking, ending);
+    ended?;
+    assert_eq!(code(revoked), Some(ApiErrorCode::NotFound));
     assert!(log(&test_db, world.a.id).await?.is_empty());
     test_db.close().await
 }

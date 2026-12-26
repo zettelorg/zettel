@@ -272,6 +272,8 @@ async fn a_stranger_is_not_found_and_only_admins_learn_that() -> Result<()> {
         assert_eq!(code(removed), Some(ApiErrorCode::NotFound));
         let asked = db.remove_member(&guest, stranger).await;
         assert_eq!(code(asked), Some(ApiErrorCode::Forbidden));
+        let asked = db.change_role(&guest, stranger, role).await;
+        assert_eq!(code(asked), Some(ApiErrorCode::Forbidden));
     }
     for (who, target) in [
         (&world.a.member, world.a.guest.id),

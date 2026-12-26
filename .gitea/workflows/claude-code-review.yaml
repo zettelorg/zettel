@@ -432,6 +432,16 @@ jobs:
           { echo "text<<$d"; printf '%s\n' "$SYSTEM_PROMPT" | sed 's/\$[{][{]/$ {{/g'; echo "$d"; } \
             >> "$GITHUB_OUTPUT"
 
+      # The action writes the bot's token into the URL of `origin`, in the git directory. The model
+      # reads the checkout, so that directory moves out of it, to where nothing may be read (see
+      # `claude_args`). A one-line `.git` file stays behind, with which git works as before: the
+      # action still needs it, to take `.claude/` and CLAUDE.md from the base branch.
+      - name: Move the git directory out of the checkout
+        run: |
+          set -euo pipefail
+          git init --quiet --separate-git-dir="$RUNNER_TEMP/checkout.git"
+          [ -f .git ] || { echo "::error::the git directory is still in the checkout"; exit 1; }
+
       - name: Clear Claude Code locks
         run: rm -rf ~/.local/state/claude/locks
 
@@ -476,28 +486,31 @@ jobs:
           # WebFetch/WebSearch: the whole checkout is readable, and a fetched page is the largest
           # single context injection available.
           #
-          # No forge command is granted, not even one that only reads. A prefix rule such as
-          # `Bash(fjo api -X GET:*)` leaves every flag behind the prefix open: `-F q=@<file>` reads
-          # any file and sends it, `--jq env` prints the environment, `--output` writes a file, `-R`
-          # reaches every repository the token can. What the reviewer needs is in .review-input/.
+          # `--tools` is the whole set the session has: files and subagents, no shell, no network and
+          # nothing that writes. Without a grant Claude Code still runs commands it takes for
+          # harmless, `cat .git/config` and `git remote -v` among them. And a grant for one forge
+          # command, even to read, covers all its flags: some read any file, print the environment
+          # or write a file. What the reviewer needs from the forge is in .review-input/. Grep and
+          # Glob exist only while Bash does not: with Bash in the session, Claude Code 2.1.220 (the
+          # version the action installs) leaves them out.
           #
           # The file tools stop at the checkout. This job holds secrets the model must never read:
-          # fjo's credential store under RUNNER_TEMP, and the bot and OAuth tokens in the Claude
-          # process's own environment. A bare `Read` allow rule reaches any path, so the allow rule
-          # is `Read(./**)`: reads, Grep and Glob inside the working directory need no approval,
-          # anything outside it (a symlink resolving outside included) needs one, and a
-          # non-interactive run denies it. `/proc` and RUNNER_TEMP are denied outright on top (`//`
-          # is the absolute-path prefix; runner.temp starts with `/`), and so are the commands that
-          # can print the environment. `--setting-sources user` keeps the PR's own `.claude/`
-          # settings, hooks and CLAUDE.md out of the session, since they come from the checked-out
-          # PR head.
+          # fjo's credential store and the git directory under RUNNER_TEMP, and the bot and OAuth
+          # tokens in the Claude process's own environment. A bare `Read` allow rule reaches any
+          # path, so the allow rule is `Read(./**)`: reads, Grep and Glob inside the working
+          # directory need no approval, anything outside it (a symlink resolving outside included)
+          # needs one, and a non-interactive run denies it. `/proc` and RUNNER_TEMP are denied
+          # outright on top (`//` is the absolute-path prefix; runner.temp starts with `/`), and
+          # Bash and `.git` in case one of the measures above is lost. `--setting-sources user` keeps
+          # the PR's own `.claude/` settings, hooks and CLAUDE.md out of the session.
           claude_args: |
             --model claude-opus-5 \
             --max-turns ${{ steps.scope.outputs.max_turns || 150 }} \
             --agents '${{ steps.agents.outputs.AGENTS_JSON }}' \
             --setting-sources user \
+            --tools "Read,Grep,Glob,Task" \
             --allowedTools "Task,Read(./**)" \
-            --disallowedTools "Read(//proc/**),Read(/${{ runner.temp }}/**),Bash(fjo:*),Bash(jq:*),Bash(env:*),Bash(printenv:*)" \
+            --disallowedTools "Bash,Read(//proc/**),Read(/${{ runner.temp }}/**),Read(./.git/**)" \
             --json-schema '${{ steps.prompt.outputs.schema }}'
 
       # The reviewer's answer quotes PR text, and claude-post-review is a composite whose env the
