@@ -42,7 +42,7 @@ async fn a_reset_shuts_out_everybody_who_was_in() -> Result<()> {
     let mut signals = db.signals();
 
     let link = link(&world.reset_token)?;
-    let done = db.reset_password(&link, &new_hash()?).await?;
+    let done = db.reset_password(&link, &new_hash()?, None).await?;
     assert_eq!(done, ResetAccount::Enabled);
 
     for actor in [ana, &second] {
@@ -86,7 +86,7 @@ async fn a_reset_shuts_out_everybody_who_was_in() -> Result<()> {
     let log = test_db.texts(log, &[]).await?;
     assert_eq!(log, [Some("password_reset true".to_owned())]);
 
-    let again = db.reset_password(&link, &new_hash()?).await;
+    let again = db.reset_password(&link, &new_hash()?, None).await;
     assert_eq!(refused_as(again), Some(ApiErrorCode::LinkInvalid));
     test_db.close().await
 }
@@ -108,7 +108,7 @@ async fn a_token_made_during_a_reset_does_not_survive_it() -> Result<()> {
     let mut resetting = JoinSet::new();
     resetting.spawn({
         let (db, link, new) = (db.clone(), link(&world.reset_token)?, new_hash()?);
-        async move { db.reset_password(&link, &new).await }
+        async move { db.reset_password(&link, &new, None).await }
     });
     still_waits(&test_db, &mut resetting, 1).await?;
     sqlx::query(
@@ -138,18 +138,18 @@ async fn a_link_that_cannot_be_used_changes_nothing() -> Result<()> {
     let good = link(&world.reset_token)?;
     let unknown = SecretHash::of(&ResetToken::from_bytes(&[9; 32]));
     assert_eq!(
-        refused_as(db.reset_password(&unknown, &new).await),
+        refused_as(db.reset_password(&unknown, &new, None).await),
         Some(ApiErrorCode::LinkInvalid)
     );
     let expire = "UPDATE password_resets SET expires_at = now() WHERE user_id = $1";
     run(test_db.pool(), expire, ana).await?;
-    let refused = db.reset_password(&good, &new).await;
+    let refused = db.reset_password(&good, &new, None).await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::LinkInvalid));
     assert!(session(&db, ana).await?.is_some());
     let extend =
         "UPDATE password_resets SET expires_at = now() + interval '1 day' WHERE user_id = $1";
     run(test_db.pool(), extend, ana).await?;
-    db.reset_password(&good, &new).await?;
+    db.reset_password(&good, &new, None).await?;
     test_db.close().await
 }
 
@@ -160,7 +160,7 @@ async fn a_link_works_once_also_for_two_at_a_time() -> Result<()> {
     let mut both = JoinSet::new();
     for _ in 0..2 {
         let (db, new) = (db.clone(), new.clone());
-        both.spawn(async move { db.reset_password(&link, &new).await });
+        both.spawn(async move { db.reset_password(&link, &new, None).await });
     }
     let mut refused = Vec::new();
     while let Some(done) = both.join_next().await {
@@ -178,7 +178,9 @@ async fn a_reset_does_not_enable_the_account() -> Result<()> {
     let disable = "UPDATE users SET disabled_at = now() WHERE id = $1";
     run(test_db.pool(), disable, ana).await?;
     let new = new_hash()?;
-    let done = db.reset_password(&link(&world.reset_token)?, &new).await?;
+    let done = db
+        .reset_password(&link(&world.reset_token)?, &new, None)
+        .await?;
     assert_eq!(done, ResetAccount::Disabled);
 
     let email = EmailAddress::try_from(ana.email.clone())?;

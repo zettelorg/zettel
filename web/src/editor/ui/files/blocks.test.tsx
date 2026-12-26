@@ -134,6 +134,7 @@ describe("an upload", () => {
       code: "quota_exceeded",
       message: "the workspace has no room for this file",
       field: null,
+      made: null,
     });
     act(() => upload.fail(refused));
     await settle();

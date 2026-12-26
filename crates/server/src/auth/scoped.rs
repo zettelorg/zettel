@@ -6,8 +6,8 @@ use axum::extract::{FromRequestParts, MatchedPath, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
-use zettel_api::{TokenScope, WorkspaceId, WorkspaceRole};
-use zettel_db::{Authority, Channel, Credential, Principal, Refusal, Scope};
+use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
+use zettel_db::{Authority, Channel, Credential, DbError, Principal, Refusal, Scope};
 use zettel_mcp::Approval;
 use zettel_ops::Effect;
 
@@ -125,7 +125,7 @@ enum OneSpace {
 }
 
 /// Into the workspace in the path, and through the gate `G`. What a program is let in for is counted and
-/// written down, unless it only reads.
+/// written down, unless it only reads. So is what it is not let in for: its owner wants to see that most.
 async fn enter<G: Gate>(
     parts: &mut Parts,
     state: &AppState,
@@ -140,19 +140,79 @@ async fn enter<G: Gate>(
         return Err(Refusal::NO_WORKSPACE.into());
     };
     let scope = state.db().enter(&caller, workspace_id).await?;
-    scope.require(G::MIN_ROLE)?;
-    if !goes_far_enough(scope.authority(), G::TOKENS, &parts.method) {
-        return Err(Refusal::TOKEN_TOO_WEAK.into());
+    let approval = parts.extensions.get::<Approval>();
+    let standing = match approval {
+        Some(approval) if approval.is_in_vain() => Standing::InVain,
+        Some(_) | None => Standing::Open,
+    };
+    if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space, standing) {
+        return Err(not_let_in(&caller, &scope, parts, state, refusal.into()).await);
     }
-    if scope.is_confined() && one_space == OneSpace::IsNotEnough {
-        return Err(Refusal::CONFINED.into());
+    if let Err(error) = count_change(&caller, parts, state) {
+        return Err(not_let_in(&caller, &scope, parts, state, error).await);
     }
-    count_change(&caller, parts, state)?;
     let scope = activity::begin(scope, parts, state).await?;
     Ok(match parts.extensions.get::<Approval>() {
         Some(approval) => mcp::asking(scope, approval),
         None => scope,
     })
+}
+
+/// Writes down that a program is not let in, and returns why. A change that it has made before, with the same
+/// request, is none that it was refused: that one may have taken away what it would need now.
+async fn not_let_in(
+    caller: &Principal,
+    scope: &Scope,
+    parts: &mut Parts,
+    state: &AppState,
+    error: AppError,
+) -> AppError {
+    let code = match &error {
+        AppError::Database(DbError::Refused(refusal)) => refusal.code,
+        AppError::RateLimited { .. } => ApiErrorCode::RateLimited,
+        AppError::Database(
+            DbError::Unavailable(_)
+            | DbError::OutcomeUnknown(_)
+            | DbError::Constraint { .. }
+            | DbError::Internal(_),
+        )
+        | AppError::BadRequest { .. }
+        | AppError::PageBusy
+        | AppError::Within { .. }
+        | AppError::Internal(_) => return error,
+    };
+    if let Ok(Some(_)) = state.db().done_already(caller).await {
+        return Refusal::DONE_ALREADY.into();
+    }
+    activity::refused(scope, parts, state, code).await;
+    error
+}
+
+/// What the endpoint for AI clients knows of a call before the gate does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    Open,
+    /// The tool that was called takes more than the token of this caller, whatever the route takes: it
+    /// agrees that other people read a page afterwards, which the route asks about only where that happens.
+    InVain,
+}
+
+/// Whether somebody who is in the workspace gets through the gate `G`: by their role, by what their token
+/// may do, and by where it may go.
+fn pass<G: Gate>(
+    scope: &Scope,
+    method: &Method,
+    one_space: OneSpace,
+    standing: Standing,
+) -> Result<(), Refusal> {
+    scope.require(G::MIN_ROLE)?;
+    if standing == Standing::InVain || !goes_far_enough(scope.authority(), G::TOKENS, method) {
+        return Err(Refusal::TOKEN_TOO_WEAK);
+    }
+    if scope.is_confined() && one_space == OneSpace::IsNotEnough {
+        return Err(Refusal::CONFINED);
+    }
+    Ok(())
 }
 
 /// Counts what somebody is about to change, if there is a limit for that: for AI clients, whatever it is, and for

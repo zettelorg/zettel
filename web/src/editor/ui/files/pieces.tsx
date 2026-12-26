@@ -11,7 +11,7 @@ import { changeBlock } from "../steps";
 import { useCanEdit } from "../useCanEdit";
 import { type FilesContext, type PageFiles, pageFilesOf } from "./context";
 import { leaveOnEscape } from "./controls";
-import { pickInto } from "./insert";
+import { pickInto } from "./send";
 import type { FileBlockKind } from "./kinds";
 import { plainName } from "./names";
 import { originOf } from "./origins";

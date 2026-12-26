@@ -8,6 +8,7 @@ use zettel_api::{EmailAddress, SsoFailure, UserId, WorkspaceSlug};
 
 use super::person::{Known, ProviderPerson};
 use crate::identity::sessions::{end_replaced, insert_session};
+use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{
     Actor, Db, DbError, InstanceAudit, NewSession, SESSION_LIFETIME, SecretHash, SessionSecret,
@@ -80,7 +81,7 @@ impl Db {
         admit: Admit,
         session: SsoSession<'_>,
     ) -> Result<SsoOutcome, DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::SigningIn).await?;
         let user = match account_of(tx.conn(), person, admit).await? {
             Ok(user) => user,
             Err(why) => return Ok(SsoOutcome::Refused(why)),

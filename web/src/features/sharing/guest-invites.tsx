@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import { REMAKE } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
 import { unknownOutcome } from "@/api/outcome";
 import type { GuestLevel, Invite, InviteLifetime, PageId } from "@/api/types";
@@ -54,7 +55,7 @@ export function GuestInviteDialog({
     <FormDialog
       title="Invite a guest"
       description={`Makes a link that lets one person open ${named} and the pages under it, and nothing else. Nothing is sent: copy the link and give it to them. Anyone who has it can use it, once.`}
-      submitLabel="Create invite"
+      submitLabel={create.remakes ? REMAKE : "Create invite"}
       pending={create.isPending}
       error={unknownOutcome(create.error) ?? messageAt(problem, "form")}
       onSubmit={() => create.mutate({ level, label: label.trim(), lifetime })}

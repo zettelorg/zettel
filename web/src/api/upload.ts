@@ -1,7 +1,10 @@
 import { createTurns } from "@/lib/turns";
 
 import { createUpload, type UploadWatch } from "./client";
+import { fileOnPage } from "./done-before";
+import { ApiError, DoneBefore } from "./errors";
 import { limits } from "./limits";
+import { request } from "./request";
 import type { ApiRoutes, PageId, StoredFile, WorkspaceId } from "./types";
 
 /** The routes that take the bytes of a file. `request` is not made for them. */
@@ -40,5 +43,18 @@ export function uploadFile(
     query: { name: uploadName(file.name) },
     body: file,
   };
-  return inTurn(() => upload(route, input, on, signal), signal);
+  const send = async () => {
+    try {
+      return await upload(route, input, on, signal);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
+      // The file is there, and only the answer got lost: see `done-before.ts`.
+      const made = error.body?.made;
+      const stored =
+        made?.kind === "file" ? await fileOnPage(request, input.path, made.file_id) : null;
+      if (stored) return stored;
+      throw new DoneBefore(error, "news");
+    }
+  };
+  return inTurn(send, signal);
 }

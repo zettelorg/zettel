@@ -270,11 +270,12 @@ async fn a_program_reads_and_writes_as_far_as_its_token_goes() -> Result<()> {
         .await?;
     written.json::<Value>()?;
     // What became of it is in the list of whoever made the token.
+    // So is that the other one was refused.
     let outcomes = "SELECT outcome FROM token_activity WHERE operation = 'write_page'
-                     AND subject_id = $1::uuid ORDER BY id DESC";
+                     AND subject_id = $1::uuid ORDER BY outcome";
     for _ in 0..200 {
         let outcomes = stage.db.texts(outcomes, &[&page.0.to_string()]).await?;
-        if outcomes == [Some("done".to_owned())] {
+        if outcomes == ["done", "forbidden"].map(|outcome| Some(outcome.to_owned())) {
             return stage.close().await;
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;

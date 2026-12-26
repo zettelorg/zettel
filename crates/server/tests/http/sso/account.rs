@@ -2,10 +2,13 @@
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use zettel_api::{AccountSignIn, ApiErrorCode, LinkState, PasswordState, SsoOverview};
+use zettel_api::{
+    AccountSignIn, ApiErrorCode, ChangeKey, LinkState, PasswordState, PendingConnection,
+    SsoOverview,
+};
 use zettel_oidc_mock::Misbehaviour;
 
-use super::rig::{Browser, GROUP, Rig, again, sign_in};
+use super::rig::{Browser, CONNECT, GROUP, Rig, again, link, sign_in, yes};
 use crate::support::App;
 
 const SIGN_IN: &str = "/api/me/sign-in";
@@ -46,6 +49,32 @@ async fn the_security_page_shows_the_connection_and_can_end_it() -> Result<()> {
         (shown.password, shown.providers),
         (PasswordState::Set, vec![])
     );
+    rig.db.close().await
+}
+
+/// The world of the sweep has no provider, so these two are not in `sweep/once.rs`.
+#[tokio::test]
+async fn a_connection_is_made_and_ended_once_however_often_the_request_comes() -> Result<()> {
+    let rig = Rig::new().await?;
+    let mut ana = Browser::of(&rig.ana);
+    rig.go(&mut ana, link(), &rig.who).await?;
+    let question: PendingConnection = ana.get(&rig.app, CONNECT).await?.json()?;
+    // What the browser sends again has the cookies of the first request.
+    ana.key = Some(ChangeKey::generate());
+    let mut again = ana.clone();
+    let answer = ana.post(&rig.app, CONNECT, yes(question.id)).await?;
+    assert_eq!(answer.status.as_u16(), 204);
+    let answer = again.post(&rig.app, CONNECT, yes(question.id)).await?;
+    assert_eq!(answer.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+
+    ana.key = Some(ChangeKey::generate());
+    let answer = ana.delete(&rig.app, "/api/me/sign-in/oidc").await?;
+    assert_eq!(answer.status.as_u16(), 204);
+    // Connected again meanwhile, which a second one must not end.
+    rig.connect(&rig.ana, &rig.who).await?;
+    let answer = ana.delete(&rig.app, "/api/me/sign-in/oidc").await?;
+    assert_eq!(answer.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+    assert_eq!(rig.count("SELECT subject FROM identities").await?, 1);
     rig.db.close().await
 }
 

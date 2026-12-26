@@ -103,7 +103,7 @@ async fn after_a_reset_the_old_connection_opens_nothing() -> Result<()> {
     let new = zettel_api::NewPassword::try_from("battery staple".to_owned())?;
     let new = zettel_db::PasswordHash::of(&new);
     let token = zettel_db::SecretHash::of(&token);
-    server.db.reset_password(&token, &new).await?;
+    server.db.reset_password(&token, &new, None).await?;
     let claims = server.claims()?;
     let refused = server.sign_in(&claims, Admit::Anyone, 1).await?;
     assert_eq!(why(refused), Some(SsoFailure::EmailTaken));

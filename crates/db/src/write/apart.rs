@@ -5,6 +5,7 @@ use zettel_api::WorkspaceId;
 
 use super::attempts::began;
 use super::commit::{Open, Row};
+use crate::once::Unnamed;
 use crate::{Committed, Db, DbError, WorkspaceSignal};
 
 /// A write that is announced and does not hold the workspace's lock. It is for what is on pages, so that an
@@ -39,8 +40,17 @@ impl ApartTx {
 }
 
 impl Db {
+    /// By the server itself, for what a room has taken long ago. What somebody asks for is not written this
+    /// way: it would have no name (see `once`).
     pub(crate) async fn write_apart(&self, workspace: WorkspaceId) -> Result<ApartTx, DbError> {
-        let open = Open::begin(self, &self.body_pool, None, Row::NotLocked, began()).await?;
+        let open = Open::begin(
+            (self, &self.body_pool),
+            Unnamed::Machine.into(),
+            None,
+            Row::NotLocked,
+            began(),
+        )
+        .await?;
         Ok(ApartTx {
             open,
             workspace,

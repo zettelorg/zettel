@@ -3,13 +3,24 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "./errors";
 import { unknownOutcome, wasRefused } from "./outcome";
 
-const refusal = new ApiError(409, "conflict", { code: "conflict", message: "no", field: null });
-const inside = new ApiError(500, "internal", { code: "internal", message: "oops", field: null });
+const refusal = new ApiError(409, "conflict", {
+  code: "conflict",
+  message: "no",
+  field: null,
+  made: null,
+});
+const inside = new ApiError(500, "internal", {
+  code: "internal",
+  message: "oops",
+  field: null,
+  made: null,
+});
 const gateway = new ApiError(502, "bad gateway");
 const signedOut = new ApiError(401, "unauthenticated", {
   code: "unauthenticated",
   message: "sign in",
   field: null,
+  made: null,
 });
 
 describe("whether a change is known to have failed", () => {

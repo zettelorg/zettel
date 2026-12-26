@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { caretAt, closePagesAfterEach, shown, typeText } from "../testing";
-import { insertFiles, pickFiles } from "./insert";
+import { insertFiles, pickFiles } from "./place";
 import {
   attachment,
   fakeFiles,

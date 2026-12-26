@@ -1,9 +1,12 @@
-import { useId, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, type ReactNode, type SyntheticEvent } from "react";
 
 import { useOverdue } from "@/lib/useOverdue";
 import { ALERT_DIALOG_PATIENCE_MS, Button, Dialog, FormError } from "@/ui";
 
 export type FormDialogTone = "default" | "danger";
+
+/** How long after it was sent a form takes a press for the second one of a double press. */
+const SECOND_PRESS_MS = 1000;
 
 export interface FormDialogProps {
   title: string;
@@ -18,6 +21,10 @@ export interface FormDialogProps {
   ready?: boolean;
   /** A failure that is about no single field of the form. */
   error?: string | null;
+  /**
+   * Starts the request, which `pending` then says is on its way. It is called once for each
+   * request, however fast the button is pressed twice.
+   */
   onSubmit: () => void;
   onClose: () => void;
   /** The fields. */
@@ -48,10 +55,22 @@ export function FormDialog({
   // As long as a confirm dialog holds its user, and no longer.
   const overdue = useOverdue(pending, ALERT_DIALOG_PATIENCE_MS);
   const held = pending && !overdue;
+  // `pending` is true only once the form is drawn again, which a slow device does after the second
+  // press of a double click: that one would send the form again, and make a second token or invite
+  // that nobody is shown. So this knows at once when the form was sent. It forgets when the request
+  // has ended, and after a moment in any case: a form that started no request is not stuck.
+  const sentAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (!pending) sentAt.current = null;
+  }, [pending]);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
+    const now = Date.now();
+    const justSent = sentAt.current !== null && now - sentAt.current < SECOND_PRESS_MS;
     // Enter in a field asks too, also while the button is busy.
-    if (ready && !pending) onSubmit();
+    if (!ready || pending || justSent) return;
+    sentAt.current = now;
+    onSubmit();
   };
   return (
     <Dialog

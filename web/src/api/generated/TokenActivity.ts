@@ -28,4 +28,10 @@ subject: string | null,
  * Where a page was before it was moved; `null` for everything else, and for a place that is gone or
  * that the reader cannot see.
  */
-moved_from: ParentRef | null, outcome: ActivityOutcome, };
+moved_from: ParentRef | null, outcome: ActivityOutcome, 
+/**
+ * How often, for a change that the token or the role of its owner did not allow: the refusals of one
+ * hour that are alike are one entry. Then `subject` is `null` unless it was the same every time. 1 for
+ * everything else.
+ */
+attempts: number, };

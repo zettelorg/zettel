@@ -6,10 +6,11 @@ use std::time::Duration;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
-use zettel_api::WorkspaceId;
+use zettel_api::{Made, UserId, WorkspaceId};
 
 use crate::connect::STATEMENT_LIMIT;
 use crate::error::is_undone;
+use crate::once::{By, Naming, Unnamed};
 use crate::queue::Turn;
 use crate::{Committed, Db, DbError};
 
@@ -35,6 +36,10 @@ pub(super) struct Open {
     /// The turn in the workspace that this writes in. It ends when the change is announced.
     pub(super) turn: Option<Turn>,
     pub(super) row: Row,
+    /// The name of the change, if whoever asked for it gave it one.
+    naming: Naming,
+    /// What is new, and in which workspace.
+    pub(super) made: Option<(Made, WorkspaceId)>,
     /// When the caller began to wait for this transaction.
     pub(super) began: Instant,
 }
@@ -51,21 +56,34 @@ pub(super) enum Row {
 }
 
 impl Open {
-    /// A transaction on a connection of `pool`.
+    /// A transaction on a connection of `pool`, in the name of `by`.
+    ///
+    /// The only way to one for whatever somebody asks for, so no change that has a name is made without
+    /// storing it: see [`crate::once`]. It is the first thing that is stored, while this holds nothing that
+    /// others wait for.
     pub(super) async fn begin(
-        db: &Db,
-        pool: &PgPool,
+        (db, pool): (&Db, &PgPool),
+        by: By,
         turn: Option<Turn>,
         row: Row,
         began: Instant,
     ) -> Result<Self, DbError> {
+        let mut tx = pool.begin().await?;
+        let naming = Naming::begin(&mut tx, by).await?;
         Ok(Self {
-            tx: pool.begin().await?,
+            tx,
             db: db.clone(),
             turn,
             row,
+            naming,
+            made: None,
             began,
         })
+    }
+
+    /// Says whose link it was that the transaction was opened for: see [`By::Holder`].
+    pub(super) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
+        self.naming.is_by(&mut self.tx, user).await
     }
 
     pub(super) fn conn(&mut self) -> &mut PgConnection {
@@ -139,9 +157,23 @@ impl Open {
             let error = anyhow::anyhow!("a write took too long before its COMMIT, and is undone");
             return Err(DbError::Unavailable(error));
         }
-        let probe = sqlx::query("SELECT 1").execute(&mut *self.tx);
+        if let Naming::Awaited(_) = self.naming {
+            let error = anyhow::anyhow!("a change by a link does not say whose it is");
+            return Err(DbError::Internal(error));
+        }
+        let probe = async {
+            match (self.naming, self.made) {
+                (Naming::Claimed(claim), Some((made, workspace))) => {
+                    claim.note(&mut self.tx, made, workspace).await
+                }
+                (Naming::Claimed(_) | Naming::Awaited(_) | Naming::None, _) => {
+                    let probe = sqlx::query("SELECT 1").execute(&mut *self.tx);
+                    probe.await.map(drop)
+                }
+            }
+        };
         match tokio::time::timeout(PROBE_LIMIT, probe).await {
-            Ok(answer) => answer.map(drop).map_err(DbError::from),
+            Ok(answer) => answer.map_err(DbError::from),
             Err(elapsed) => {
                 let error = anyhow::Error::from(elapsed);
                 Err(DbError::Unavailable(error.context("nothing was committed")))
@@ -182,7 +214,9 @@ async fn settle(db: &Db, locked: Option<WorkspaceId>) {
         return;
     };
     // The commit holds the workspace's lock until it is over.
-    while let Err(DbError::Unavailable(_)) = db.write_as_invitee(workspace_id).await {
+    while let Err(DbError::Unavailable(_)) =
+        db.write_as_invitee(workspace_id, Unnamed::Machine).await
+    {
         if db.pool.is_closed() {
             return;
         }

@@ -308,6 +308,10 @@ async fn a_page_that_has_to_go_stays_if_somebody_comes() -> Result<()> {
         rig.store.page(rig.bodies[0].page_id(), |page| page.opened),
         1
     );
+    // Nobody needs its memory any more, so it is there for a while after him, as any other.
+    drop(ben);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert!(rig.rooms().registry.has(rig.bodies[0]));
     Ok(())
 }
 

@@ -21,7 +21,7 @@ const FILES = "/api/workspaces/{workspace_id}/pages/{page_id}/files";
 const stored: StoredFile = { id: file, name: "cat.png", kind: "image", size_bytes: 3 };
 
 const refusal = (code: ApiErrorCode, message: string) =>
-  new ApiError(413, "POST failed", { code, message, field: null });
+  new ApiError(413, "POST failed", { code, message, field: null, made: null });
 
 describe("the files of a page on the server", () => {
   it("are loaded from the address of the page, shown or saved as asked", () => {

@@ -9,7 +9,7 @@ use zettel_db::{NewAccount, SecretHash, SessionSecret};
 use crate::app_error::AppError;
 use crate::auth::{SetCookie, random_bytes};
 use crate::error::PublicRefusals;
-use crate::http::{Body, Client};
+use crate::http::{Body, Client, Named};
 use crate::{ApiError, AppState};
 
 /// Makes the first account, an admin, and its first workspace, and signs in.
@@ -33,6 +33,7 @@ use crate::{ApiError, AppState};
 pub(crate) async fn claim_instance(
     State(state): State<AppState>,
     client: Client,
+    Named(change): Named,
     Body(claim): Body<ClaimInstance>,
 ) -> Result<(StatusCode, SetCookie, Json<Me>), AppError> {
     let token = SecretHash::of(&claim.token);
@@ -47,7 +48,7 @@ pub(crate) async fn claim_instance(
     let session = client.new_session(&session);
     let me = state
         .db()
-        .claim_instance(&token, account, &claim.workspace_name, session)
+        .claim_instance(&token, account, &claim.workspace_name, session, change)
         .await?;
     let cookie = state.session_cookie().set(&secret);
     Ok((StatusCode::CREATED, cookie, Json(me)))

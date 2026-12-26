@@ -5,6 +5,7 @@ use zettel_api::{EmailAddress, LoginRequest, Me, PasswordInput, SessionKind, Wor
 use zettel_ops::Catalog;
 
 use super::about;
+use super::replace::{self, REPLACE, Replacing};
 use crate::arguments::{Secret, is_id};
 use crate::client::{Client, ClientError, END_SESSION, GET_TOKEN, START_SESSION};
 use crate::credentials::{self, Credential, SessionSecret};
@@ -48,6 +49,9 @@ pub(super) fn login_command() -> Command {
             .requires(PASSWORD))
         .arg(switch(INSECURE, "Accept a server without encryption for this profile: whoever is on the way \
                                can read everything"))
+        .arg(switch(REPLACE, "Put this API token in the place of another one that the profile keeps. \
+                              Whatever uses the profile goes on with the new one")
+            .conflicts_with(PASSWORD))
 }
 
 pub(super) fn logout_command() -> Command {
@@ -123,6 +127,12 @@ async fn with_token(
     if profile.workspace.is_none() {
         profile.workspace = Some(current.workspace.id.0.to_string());
     }
+    let replacing = if matches.get_flag(REPLACE) {
+        Replacing::Agreed
+    } else {
+        Replacing::Asked
+    };
+    replace::allowed(catalog, &profile, (&token, &current), replacing).await?;
     // So that no profile is made for a token that cannot be kept.
     drop(lock::to_write(&credentials::token_path()?)?);
     let settings = profile::lock_for(&profile)?;

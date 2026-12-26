@@ -27,8 +27,20 @@ const DONE: &str = "done";
 /// nobody lists it, because nothing can have happened.
 const ASKED: &str = "asked";
 
+/// What is new comes before what the request named: the line about a copy is about the copy.
 const STORE_OUTCOME: &str = "UPDATE token_activity
-    SET outcome = $3, subject_id = coalesce(subject_id, $4) WHERE workspace_id = $1 AND id = $2";
+    SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2";
+
+/// One line for all refusals of a token, a way in, an operation and a reason within an hour. It names what
+/// they were about only as long as that was always the same thing.
+const COUNT_REFUSAL: &str = "INSERT INTO token_activity AS a
+       (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome, refused_in)
+    SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7, date_trunc('hour', now(), 'UTC')
+      FROM api_tokens t WHERE t.workspace_id = $1 AND t.id = $2
+    ON CONFLICT (workspace_id, token_id, via, operation, outcome, refused_in) WHERE refused_in IS NOT NULL
+    DO UPDATE SET attempts = least(a.attempts::bigint + 1, 2147483647),
+                  subject_id = CASE WHEN a.subject_id IS NOT DISTINCT FROM EXCLUDED.subject_id
+                                    THEN a.subject_id END";
 
 /// How many outcomes wait at most, with everything else that is written after an answer. Those of others
 /// stay open.
@@ -74,6 +86,7 @@ struct ActivityRow {
     old_space: Option<Uuid>,
     old_parent: Option<Uuid>,
     outcome: Option<String>,
+    attempts: i32,
 }
 
 impl TryFrom<ActivityRow> for TokenActivity {
@@ -95,6 +108,7 @@ impl TryFrom<ActivityRow> for TokenActivity {
             operation: row.operation,
             subject: row.subject_id.map(|id| id.to_string()),
             moved_from: below.or(on_top),
+            attempts: count(row.attempts)?,
             outcome: match row.outcome.as_deref() {
                 None => ActivityOutcome::Unknown,
                 Some(DONE) => ActivityOutcome::Done,
@@ -104,6 +118,11 @@ impl TryFrom<ActivityRow> for TokenActivity {
             },
         })
     }
+}
+
+/// A count as it is stored, which the table keeps from being negative.
+fn count(stored: i32) -> Result<u32, DbError> {
+    u32::try_from(stored).map_err(|error| DbError::Internal(anyhow::Error::from(error)))
 }
 
 #[derive(sqlx::FromRow)]
@@ -119,9 +138,6 @@ impl TryFrom<ReadsRow> for TokenReads {
     type Error = DbError;
 
     fn try_from(row: ReadsRow) -> Result<Self, DbError> {
-        let count = |stored: i32| {
-            u32::try_from(stored).map_err(|error| DbError::Internal(anyhow::Error::from(error)))
-        };
         Ok(Self {
             token_id: ApiTokenId(row.token_id),
             token_name: decode(row.token_name)?,
@@ -188,6 +204,42 @@ impl Db {
         self.write_later(store_outcome(self.pool.clone(), line, word));
     }
 
+    /// Writes down that a program tried `operation` and was not let in for it, and returns at once: nothing
+    /// was changed, so nothing waits for the line. Somebody at a browser gets none. The refusals of one hour
+    /// that are alike are one line, so a program that tries again and again adds to a number.
+    ///
+    /// `subject` is what the program named. It is told to nobody but the owner of the token, as an id, and
+    /// nothing was looked up for it.
+    pub fn count_refusal(
+        &self,
+        scope: &Scope,
+        operation: &str,
+        subject: Option<Uuid>,
+        code: ApiErrorCode,
+    ) {
+        let (via, Some(token)) = scope.via() else {
+            return;
+        };
+        let (pool, workspace, operation) = (
+            self.pool.clone(),
+            scope.workspace_id(),
+            operation.to_owned(),
+        );
+        self.write_later(async move {
+            sqlx::query(COUNT_REFUSAL)
+                .bind(workspace.0)
+                .bind(token.0)
+                .bind(TokenActivityId::generate().0)
+                .bind(via)
+                .bind(operation)
+                .bind(subject)
+                .bind(code.as_str())
+                .execute(&pool)
+                .await?;
+            Ok(())
+        });
+    }
+
     /// Takes a line back, for a change that was only looked at and never meant to be made, and returns at once.
     pub fn forget_activity(&self, line: ActivityLine) {
         let pool = self.pool.clone();
@@ -233,6 +285,7 @@ impl Db {
             concat!(
                 readable_cte!(),
                 "SELECT a.id, a.at, a.token_id, a.token_name, a.via, a.operation, a.subject_id, a.outcome,
+                        a.attempts,
                         (SELECT l.space_id FROM access_lists l
                           WHERE a.was_parent_id IS NULL AND l.workspace_id = $1
                             AND l.space_id = a.was_space_id AND l.page_id IS NULL
