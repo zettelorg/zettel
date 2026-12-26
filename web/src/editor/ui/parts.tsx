@@ -1,6 +1,7 @@
 import type { AnyExtension, Editor } from "@tiptap/core";
 
 import { CaretBlockMark } from "./blocks/caretBlock";
+import { BlockPortals, createPortals } from "./blocks/portals";
 import { BlockViews } from "./blocks/views";
 import { Handle } from "./handle/Handle";
 import { createHandleState } from "./handle/held";
@@ -24,7 +25,9 @@ export function assemble(): AnyExtension[] {
   };
   const sources: readonly Source[] = [slashSource(makers)];
   const handle = createHandleState();
+  const portals = createPortals();
   const parts: readonly LayerPart[] = [
+    { name: "blocks", Part: () => <BlockPortals portals={portals} /> },
     {
       name: "handle",
       Part: ({ editor }: { editor: Editor }) => <Handle editor={editor} state={handle} />,
