@@ -3,7 +3,7 @@
 pub(crate) mod buckets;
 mod callers;
 mod client_ip;
-mod connections;
+pub(crate) mod connections;
 mod extract;
 mod file_bytes;
 mod headers;

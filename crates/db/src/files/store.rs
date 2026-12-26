@@ -33,6 +33,22 @@ impl BlobRef {
     }
 }
 
+/// The keys of several blobs, as statements take them: one from each list belong together.
+#[derive(Debug, Default)]
+pub(super) struct Keys {
+    pub(super) workspaces: Vec<Uuid>,
+    pub(super) ids: Vec<Uuid>,
+}
+
+impl Extend<(Uuid, Uuid)> for Keys {
+    fn extend<T: IntoIterator<Item = (Uuid, Uuid)>>(&mut self, keys: T) {
+        for (workspace, id) in keys {
+            self.workspaces.push(workspace);
+            self.ids.push(id);
+        }
+    }
+}
+
 /// What was found out while bytes came in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stored {
@@ -104,11 +120,10 @@ impl BlobStore {
         }
     }
 
-    /// Deletes the bytes of these blobs, each named by its workspace and its id, if there are any. It can be
-    /// stopped at any time, and done again.
-    pub(super) async fn delete(&self, workspaces: &[Uuid], blobs: &[Uuid]) -> Result<(), DbError> {
+    /// Deletes the bytes of these blobs, if there are any. It can be stopped at any time, and done again.
+    pub(super) async fn delete(&self, blobs: &Keys) -> Result<(), DbError> {
         match self {
-            Self::Postgres(db) => pg_chunks::delete(db, workspaces, blobs).await,
+            Self::Postgres(db) => pg_chunks::delete(db, blobs).await,
         }
     }
 }

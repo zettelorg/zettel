@@ -5,7 +5,7 @@
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use super::store::BlobStore;
+use super::store::{BlobStore, Keys};
 use crate::{Db, DbError};
 
 /// How many blobs are looked at together.
@@ -47,18 +47,16 @@ impl Db {
                 return Ok(deleted);
             };
             let store = BlobStore::of_kind(&first.kind, self)?;
-            let (workspaces, blobs): (Vec<_>, Vec<_>) = dropped
-                .iter()
-                .map(|gone| (gone.workspace_id, gone.blob_id))
-                .unzip();
-            store.delete(&workspaces, &blobs).await?;
+            let mut keys = Keys::default();
+            keys.extend(dropped.iter().map(|gone| (gone.workspace_id, gone.blob_id)));
+            store.delete(&keys).await?;
             // Last, so that they are looked at again if this ends before.
             sqlx::query(
                 "DELETE FROM dropped_blobs WHERE (workspace_id, blob_id) IN
                    (SELECT * FROM unnest($1::uuid[], $2::uuid[]))",
             )
-            .bind(&workspaces)
-            .bind(&blobs)
+            .bind(&keys.workspaces)
+            .bind(&keys.ids)
             .execute(&self.pool)
             .await?;
             deleted += dropped.len() as u64;

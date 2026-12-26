@@ -12,7 +12,7 @@ use super::rate_limit::Network;
 use super::shares::{Share, Shares};
 
 /// In all. Many systems let a process have 1024 files open, and the database needs some.
-const TOTAL: usize = 800;
+pub(crate) const TOTAL: usize = 800;
 /// For one address, or one /64 of IPv6; the networks around that get 2 and 4 times as many, as for other
 /// limits. Without this, one client could take all of them.
 const SHARE: usize = 150;

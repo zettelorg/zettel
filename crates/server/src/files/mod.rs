@@ -16,10 +16,10 @@ use zettel_api::UserId;
 
 use crate::AppState;
 use crate::app_error::AppError;
+use crate::http::connections::TOTAL;
 use crate::http::turns::{Room, Turn, Turns};
 
-/// What is counted. A server has 800 connections, and each file on its way holds one, so the four together
-/// leave a hundred for everything else.
+/// What is counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Lane {
     UploadsOf(UserId),
@@ -51,6 +51,11 @@ const DOWNLOADS_OF_ONE: Room = Room {
 const DOWNLOADS: Room = Room {
     running: 300,
     waiting: 100,
+};
+/// Each of them holds a connection. A hundred are left for everything else.
+const _: () = {
+    let (up, down) = (UPLOADS, DOWNLOADS);
+    assert!(up.running + up.waiting + down.running + down.waiting + 100 <= TOTAL);
 };
 const DOWNLOAD_PATIENCE: Duration = Duration::from_secs(20);
 

@@ -11,7 +11,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 use zettel_api::WorkspaceId;
 
-use super::store::{BlobRef, ByteRange, CHUNK_BYTES, PutError};
+use super::store::{BlobRef, ByteRange, CHUNK_BYTES, Keys, PutError};
 use crate::{Db, DbError, Refusal};
 
 const CHUNK: u64 = CHUNK_BYTES as u64;
@@ -187,7 +187,7 @@ async fn fetch(db: &Db, workspace: WorkspaceId, id: Uuid, slice: Slice) -> Resul
     }
 }
 
-pub(super) async fn delete(db: &Db, workspaces: &[Uuid], blobs: &[Uuid]) -> Result<(), DbError> {
+pub(super) async fn delete(db: &Db, blobs: &Keys) -> Result<(), DbError> {
     loop {
         // From one blob to the next by the key, whatever Postgres believes about how many there are.
         let deleted = sqlx::query(
@@ -200,8 +200,8 @@ pub(super) async fn delete(db: &Db, workspaces: &[Uuid], blobs: &[Uuid]) -> Resu
                 LIMIT $3
              ) DELETE FROM blob_chunks WHERE (workspace_id, blob_id, seq) IN (SELECT * FROM part)",
         )
-        .bind(workspaces)
-        .bind(blobs)
+        .bind(&blobs.workspaces)
+        .bind(&blobs.ids)
         .bind(DELETED_AT_ONCE)
         .execute(&db.pool)
         .await?;
