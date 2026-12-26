@@ -25,5 +25,6 @@ mod tags;
 mod two_servers;
 mod typing;
 mod upgrade;
+mod verify;
 #[cfg(test)]
 mod writing;

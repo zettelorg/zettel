@@ -33,6 +33,7 @@ mod state;
 mod stub;
 mod tags;
 mod tenancy;
+pub mod verify;
 
 pub use activity::keep_token_reads;
 pub use collab::Collab;

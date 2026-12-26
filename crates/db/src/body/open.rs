@@ -59,7 +59,7 @@ pub(super) fn unwritten(page: PageId) -> LogEntry {
 }
 
 /// What the tables have of a page.
-enum Found {
+pub(super) enum Found {
     /// It was never opened, or is gone.
     Nothing,
     Whole(Whole),
@@ -70,10 +70,10 @@ enum Found {
 }
 
 /// A body without a fault that shows in the tables.
-struct Whole {
-    read: ReadBody,
-    settled: SettledSoFar,
-    notes: Vec<Note>,
+pub(super) struct Whole {
+    pub(super) read: ReadBody,
+    pub(super) settled: SettledSoFar,
+    pub(super) notes: Vec<Note>,
     schema: u32,
 }
 
@@ -313,7 +313,7 @@ impl Db {
     }
 
     /// All of it as it was at one moment. It may be read while others write.
-    async fn find_body(&self, body: &BodyRef) -> Result<Found, DbError> {
+    pub(super) async fn find_body(&self, body: &BodyRef) -> Result<Found, DbError> {
         let begin = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
         let tx = self.pool.begin_with(begin).await?;
         self.find_in(tx, body).await

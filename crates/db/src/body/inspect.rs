@@ -1,0 +1,123 @@
+//! Whether the text of a page is there, for whoever looks through all of them.
+
+use uuid::Uuid;
+use zettel_api::{PageId, WorkspaceId};
+use zettel_collab::StoredBody;
+
+use super::column::in_time;
+use super::open::Found;
+use super::{BodyRef, Damage};
+use crate::inspect::Walk;
+use crate::{Db, DbError};
+
+/// What is stored of the text of a page.
+#[derive(Debug, Clone)]
+pub enum Inspected {
+    /// Nobody has edited it yet.
+    Empty,
+    /// Nothing of it is missing. Whether the engine can read it, the caller finds out.
+    Whole {
+        content: StoredBody,
+        follow_up: FollowUp,
+    },
+    Damaged(Damage),
+    /// It was deleted for good.
+    Gone,
+}
+
+/// What a server makes of a page after it was edited: its text for search, and what has to go back on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FollowUp {
+    Done,
+    /// The server does it soon, or when it starts.
+    Waits,
+}
+
+impl Db {
+    /// Up to `limit` pages, the next ones on this way. None at its end.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn next_bodies(&self, walk: &mut Walk, limit: u32) -> Result<Vec<BodyRef>, DbError> {
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT workspace_id, id FROM pages
+              WHERE (workspace_id, id) > ($1, $2) AND workspace_id <= $3
+              ORDER BY workspace_id, id LIMIT $4",
+        )
+        .bind(walk.after.0)
+        .bind(walk.after.1)
+        .bind(walk.last_workspace)
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?;
+        walk.after = rows.last().copied().unwrap_or(walk.after);
+        let bodies = rows.into_iter().map(|(workspace, page)| BodyRef {
+            workspace: WorkspaceId(workspace),
+            page: PageId(page),
+        });
+        Ok(bodies.collect())
+    }
+
+    /// Reads the text of a page and says what is wrong with it. Unlike [`Db::open_body`] it stores nothing, and
+    /// unlike [`Db::read_body`] it knows an empty page from one whose document is missing.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn inspect_body(&self, body: &BodyRef) -> Result<Inspected, DbError> {
+        in_time(async {
+            let damage = match self.find_body(body).await? {
+                Found::Whole(whole) => {
+                    let is_done =
+                        whole.settled.projected == whole.read.last.seq && whole.notes.is_empty();
+                    return Ok(Inspected::Whole {
+                        content: whole.read.content,
+                        follow_up: if is_done {
+                            FollowUp::Done
+                        } else {
+                            FollowUp::Waits
+                        },
+                    });
+                }
+                Found::Nothing if !self.was_edited(body).await? => None,
+                Found::Nothing => Some(Damage::Gap),
+                Found::Known(damaged) | Found::New(damaged) => Some(damaged.damage),
+            };
+            // Last, so that a page which goes meanwhile is not taken for a damaged one.
+            Ok(match damage {
+                _ if !self.is_kept(body).await? => Inspected::Gone,
+                Some(damage) => Inspected::Damaged(damage),
+                None => Inspected::Empty,
+            })
+        })
+        .await
+    }
+
+    /// Whether something was made from the text of a page, which therefore had some.
+    async fn was_edited(&self, body: &BodyRef) -> Result<bool, DbError> {
+        let edited = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM page_projection WHERE workspace_id = $1 AND page_id = $2)
+                 OR EXISTS (SELECT 1 FROM page_revision WHERE workspace_id = $1 AND page_id = $2)",
+        );
+        let edited = edited.bind(body.workspace.0).bind(body.page.0);
+        Ok(edited.fetch_one(&self.pool).await?)
+    }
+
+    /// Whether a page is there to stay. What was deleted and has very many rows is only marked at first, and then
+    /// goes in parts: half of such a page is no damage.
+    ///
+    /// The mark is read by way of JSON, so that a database without that column does as well.
+    async fn is_kept(&self, body: &BodyRef) -> Result<bool, DbError> {
+        let kept = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM pages p
+                 JOIN workspaces w ON w.id = p.workspace_id
+                 JOIN access_lists l ON l.workspace_id = p.workspace_id AND l.id = p.access_list_id
+                WHERE p.workspace_id = $1 AND p.id = $2
+                  AND to_jsonb(w) ->> 'deleted_at' IS NULL AND to_jsonb(l) ->> 'deleted_at' IS NULL)",
+        );
+        let kept = kept.bind(body.workspace.0).bind(body.page.0);
+        Ok(kept.fetch_one(&self.pool).await?)
+    }
+}

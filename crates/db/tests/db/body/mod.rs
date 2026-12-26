@@ -9,6 +9,7 @@ mod cost;
 mod fixtures;
 #[cfg(test)]
 mod full_disk;
+mod inspecting;
 mod links;
 mod migration;
 mod notes;

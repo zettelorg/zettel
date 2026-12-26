@@ -2,6 +2,7 @@
 
 mod clean_up;
 mod copy;
+mod inspecting;
 mod once;
 mod quota;
 mod store;

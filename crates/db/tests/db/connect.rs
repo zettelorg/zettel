@@ -1,7 +1,7 @@
 //! What the server does when it starts.
 
 use anyhow::{Context as _, Result};
-use zettel_db::{SetupState, connect_and_migrate};
+use zettel_db::{SecretHash, SetupState, Walk, connect_and_migrate, connect_to_inspect};
 use zettel_test_support::TestDb;
 
 #[tokio::test]
@@ -29,5 +29,49 @@ async fn a_url_that_is_none_is_not_repeated() -> Result<()> {
     let shown = format!("{error:#} {error:?}");
     assert!(shown.contains("DATABASE_URL"), "{shown}");
     assert!(!shown.contains("hunter2"), "{shown}");
+    Ok(())
+}
+
+/// A backup is looked at as it is, and a server that is running is not disturbed.
+#[tokio::test]
+async fn whoever_only_looks_can_change_nothing() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let db = connect_to_inspect(&test_db.url()).await?;
+    assert_eq!(db.totals(Walk::through_all()).await?.pages, 0);
+    let token = SecretHash::of(&setup_token()?);
+    let written = db.replace_setup_token(&token).await;
+    let refused = written.err().context("it could write")?;
+    let refused = format!("{:?}", anyhow::Error::from(refused));
+    assert!(refused.contains("read-only transaction"), "{refused}");
+    db.close().await;
+    test_db.close().await
+}
+
+fn setup_token() -> Result<zettel_api::SetupToken> {
+    Ok("ab".repeat(32).try_into()?)
+}
+
+#[tokio::test]
+async fn a_database_of_another_version_is_not_looked_at_and_the_reason_says_what_to_do()
+-> Result<()> {
+    for (change, why) in [
+        (
+            "DELETE FROM _sqlx_migrations WHERE version = (SELECT max(version) FROM _sqlx_migrations)",
+            "of an older version of Zettel",
+        ),
+        (
+            "INSERT INTO _sqlx_migrations SELECT 99990101000000, description, now(), TRUE, '\\x00', 0
+               FROM _sqlx_migrations LIMIT 1",
+            "of a newer version of Zettel",
+        ),
+        ("DROP SCHEMA public CASCADE", "nothing of Zettel in this database"),
+    ] {
+        let test_db = TestDb::new().await?;
+        test_db.run(change, &[]).await?;
+        let refused = connect_to_inspect(&test_db.url()).await;
+        let refused = refused.err().context("it connected")?.to_string();
+        assert!(refused.contains(why), "{refused}");
+        test_db.close().await?;
+    }
     Ok(())
 }
