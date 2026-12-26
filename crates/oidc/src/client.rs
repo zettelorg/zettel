@@ -1,0 +1,294 @@
+use std::fmt;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, SystemTime};
+
+use tokio::time::{Instant, timeout};
+use url::Url;
+
+use crate::Error;
+use crate::attempt::{AttemptSecret, Returned};
+use crate::cache::{Cache, Need, Seen};
+use crate::http::{Http, fetch, send};
+use crate::id_token::IdToken;
+use crate::jwt::{NotSigned, Unverified, Verified};
+use crate::keys::{Key, read_keys};
+use crate::login::{FreshLogin, Login, MaxAge};
+use crate::logout::{Logout, LogoutToken};
+use crate::metadata::{Metadata, check_callback_issuer};
+use crate::object::Object;
+use crate::person::Person;
+use crate::redemption::{GrantedScopes, Tokens, request};
+use crate::settings::Settings;
+use crate::token::{CLOCK_SKEW, Expected, Kind, Now, read};
+
+/// For everything one call does together, however many requests it takes. Each request has a
+/// shorter limit of its own.
+const DEADLINE: Duration = Duration::from_secs(20);
+
+/// What was read from the provider: its discovery document and its keys.
+struct Provider {
+    metadata: Metadata,
+    keys: Vec<Key>,
+}
+
+/// Talks to one provider.
+///
+/// Nothing is fetched before it is needed, so a provider that is down does not keep the server from
+/// starting. Share one client: it holds the provider's keys and limits how often they are read.
+pub struct Client {
+    settings: Arc<Settings>,
+    http: OnceLock<Http>,
+    cache: Cache<Provider>,
+}
+
+/// Where to send the browser, and what to remember.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct Authorization {
+    /// Contains `state` and `nonce`: keep it out of logs.
+    pub url: Url,
+    /// Comes back in the callback. Store its hash, and let it work once.
+    pub state: String,
+}
+
+/// A sign-in the provider has confirmed.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SignIn<L: Login> {
+    pub person: Person,
+    pub scopes: GrantedScopes,
+    /// When the person last logged in at the provider, for a [`FreshLogin`]. Nothing for an
+    /// [`crate::AnyLogin`], where nobody asked.
+    pub logged_in_at: L::Time,
+}
+
+impl SignIn<FreshLogin> {
+    /// Whether the person logged in for the attempt that began at `began`, by this server's clock:
+    /// at most `max_age` before it, which is what the provider was asked for, and [`CLOCK_SKEW`].
+    #[must_use]
+    pub fn is_fresh(&self, began: SystemTime, max_age: MaxAge) -> bool {
+        let earliest = began.checked_sub(max_age.as_duration() + CLOCK_SKEW);
+        earliest.is_some_and(|earliest| self.logged_in_at >= earliest)
+    }
+}
+
+impl Client {
+    #[must_use]
+    pub fn new(settings: Settings) -> Self {
+        Self {
+            settings: Arc::new(settings),
+            http: OnceLock::new(),
+            cache: Cache::new(),
+        }
+    }
+
+    /// Asks the provider right now, for an admin who wants to know whether it works.
+    ///
+    /// # Errors
+    ///
+    /// Whatever would also keep people from signing in. A failure is believed for ten seconds.
+    pub async fn check(&self) -> Result<(), Error> {
+        let need = Need::Since(Instant::now());
+        within_deadline(self.provider(need)).await.map(drop)
+    }
+
+    /// Where to send the browser for a new attempt.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the provider cannot be reached or is set up wrongly.
+    pub async fn authorization<L: Login>(
+        &self,
+        attempt: &AttemptSecret,
+        login: L,
+    ) -> Result<Authorization, Error> {
+        let provider = within_deadline(self.provider(Need::Fresh)).await?;
+        let mut url = provider.value.metadata.authorization_endpoint.clone();
+        let state = attempt.state::<L>();
+        let max_age = login.max_age();
+        let max_age = max_age.map(|age| age.as_duration().as_secs().to_string());
+        url.query_pairs_mut()
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &self.settings.client_id)
+            .append_pair("redirect_uri", &self.settings.redirect_uri)
+            .append_pair("scope", &self.settings.scopes)
+            .append_pair("state", &state)
+            .append_pair("nonce", &attempt.nonce())
+            .append_pair("code_challenge", &attempt.challenge())
+            .append_pair("code_challenge_method", "S256")
+            .extend_pairs(max_age.map(|age| ("max_age", age)));
+        Ok(Authorization { url, state })
+    }
+
+    /// Trades the code of a callback for the person who signed in. `issuer` is the callback's `iss`
+    /// parameter. The provider is asked once, so this cannot be repeated with the same code.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the provider refuses, cannot be reached, takes longer than 20 seconds for all of
+    /// it, or sends a token that does not hold.
+    pub async fn redeem<L: Login>(
+        &self,
+        returned: Returned<'_, L>,
+        code: &str,
+        issuer: Option<&str>,
+    ) -> Result<SignIn<L>, Error> {
+        within_deadline(self.redeem_slowly(&returned, code, issuer)).await
+    }
+
+    async fn redeem_slowly<L: Login>(
+        &self,
+        returned: &Returned<'_, L>,
+        code: &str,
+        issuer: Option<&str>,
+    ) -> Result<SignIn<L>, Error> {
+        let provider = self.provider(Need::Fresh).await?.value;
+        let metadata = &provider.metadata;
+        check_callback_issuer(issuer, metadata.callback_issuer, &self.settings.issuer)?;
+        let post = self.http()?.post(&metadata.token_endpoint);
+        let proof = (code, &*returned.verifier());
+        let request = request(post, &self.settings, metadata.secret_in, proof);
+        let tokens = Tokens::read(&send(request).await?)?;
+        let (person, logged_in_at) = self.token(&tokens.id_token, &IdToken(returned)).await?;
+        Ok(SignIn {
+            person: self.completed(person, metadata, &tokens).await?,
+            scopes: tokens.scopes,
+            logged_in_at,
+        })
+    }
+
+    /// Asks the userinfo endpoint, if there is one and the ID token left something important out.
+    async fn completed(
+        &self,
+        person: Person,
+        metadata: &Metadata,
+        tokens: &Tokens,
+    ) -> Result<Person, Error> {
+        let Some(url) = &metadata.userinfo_endpoint else {
+            return Ok(person);
+        };
+        if !person.profile.is_incomplete() {
+            return Ok(person);
+        }
+        let Some(bearer) = tokens.bearer()? else {
+            return Ok(person);
+        };
+        let body = fetch(self.http()?.get(url).bearer_auth(bearer)).await?;
+        person.completed_by(&Object::read("its userinfo", &body)?)
+    }
+
+    /// Reads a back-channel logout token.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] if the token does not hold. [`Error::Unavailable`] if that cannot be
+    /// decided now, because the keys cannot be read or were read a moment ago and do not have the
+    /// one it names. The provider should send it again then.
+    pub async fn logout(&self, token: &str) -> Result<Logout, Error> {
+        within_deadline(self.token(token, &LogoutToken)).await
+    }
+
+    /// The page where a browser ends its session at the provider, if the provider was reached before
+    /// and has one. Never waits. It offers no way back to this server.
+    #[must_use]
+    pub fn sign_out_url(&self) -> Option<Url> {
+        let mut url = self.cache.last()?.metadata.end_session_endpoint.clone()?;
+        url.query_pairs_mut()
+            .append_pair("client_id", &self.settings.client_id);
+        Some(url)
+    }
+
+    /// The one way from a token's text to its content, for every kind.
+    async fn token<K: Kind>(&self, text: &str, kind: &K) -> Result<K::Content, Error> {
+        let token = Unverified::parse(text)?;
+        let verified = self.verified(&token).await?;
+        let expected = Expected {
+            issuer: &self.settings.issuer,
+            client_id: &self.settings.client_id,
+            other_audiences: &self.settings.other_audiences,
+            now: Now::from_system()?,
+        };
+        read(&verified, kind, expected)
+    }
+
+    /// Checks the signature. If it does not fit the known keys, the provider may have new ones, so
+    /// they are read again, at most every ten seconds whatever arrives.
+    async fn verified(&self, token: &Unverified<'_>) -> Result<Verified, Error> {
+        let arrived = Instant::now();
+        let known = self.provider(Need::Fresh).await?;
+        match token.verify(&known.value.keys) {
+            Ok(verified) => return Ok(verified),
+            Err(NotSigned::UnknownKey) => {}
+            // Perhaps a new key under the old name. If nobody can say, the token is wrong.
+            Err(NotSigned::WrongSignature) => {
+                let renewed = self.provider(Need::Renewed).await.ok();
+                let verified = renewed.and_then(|it| token.verify(&it.value.keys).ok());
+                return verified.ok_or_else(wrong_signature);
+            }
+        }
+        let renewed = self.provider(Need::Renewed).await?;
+        token.verify(&renewed.value.keys).map_err(|why| match why {
+            NotSigned::WrongSignature => wrong_signature(),
+            NotSigned::UnknownKey if renewed.began >= arrived => {
+                Error::invalid("a token is signed with an unknown key")
+            }
+            NotSigned::UnknownKey => Error::unavailable(
+                "a token is signed with an unknown key, and the keys were read a moment ago",
+            ),
+        })
+    }
+
+    async fn provider(&self, need: Need) -> Result<Seen<Provider>, Error> {
+        let http = self.http()?;
+        let read = || read_provider(http.clone(), Arc::clone(&self.settings));
+        self.cache.get(need, read).await
+    }
+
+    /// Made at first use: it reads the system's certificates, and a server without any should still
+    /// start.
+    fn http(&self) -> Result<&Http, Error> {
+        if let Some(http) = self.http.get() {
+            return Ok(http);
+        }
+        let made = Http::new(self.settings.reach)?;
+        Ok(self.http.get_or_init(|| made))
+    }
+}
+
+fn wrong_signature() -> Error {
+    Error::invalid("a token has a wrong signature")
+}
+
+async fn read_provider(http: Http, settings: Arc<Settings>) -> Result<Provider, Error> {
+    let document = fetch(http.get(&settings.discovery)).await?;
+    let metadata = Metadata::read(&document, &settings.issuer, settings.reach)?;
+    let keys = read_keys(&fetch(http.get(&metadata.jwks_uri)).await?)?;
+    Ok(Provider { metadata, keys })
+}
+
+async fn within_deadline<T>(work: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
+    match timeout(DEADLINE, work).await {
+        Ok(result) => result,
+        Err(_) => Err(Error::unavailable("it took more than 20 seconds")),
+    }
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Client").field(&self.settings).finish()
+    }
+}
+
+impl fmt::Debug for Authorization {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Authorization(..)")
+    }
+}
+
+impl<L: Login> fmt::Debug for SignIn<L> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SignIn")
+            .field("scopes", &self.scopes)
+            .finish_non_exhaustive()
+    }
+}
