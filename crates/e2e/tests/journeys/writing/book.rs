@@ -43,14 +43,21 @@ pub(super) struct Book {
     pages: BTreeMap<Key, Written>,
     tags: BTreeMap<Key, WrittenTag>,
     groups: Vec<String>,
+    /// The page of each, and its name.
+    files: Vec<(Key, String)>,
 }
 
 /// One change. Each is possible with the book that it was made for.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Change {
-    Write { below: Option<Key> },
+    Write {
+        below: Option<Key>,
+    },
     Rename(Key),
-    Move { page: Key, below: Option<Key> },
+    Move {
+        page: Key,
+        below: Option<Key>,
+    },
     Restrict(Key),
     Inherit(Key),
     Trash(Key),
@@ -59,6 +66,8 @@ pub(super) enum Change {
     Duplicate(Key),
     MakeGroup,
     Tag(TagChange),
+    /// A file, on this page.
+    Upload(Key),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -72,7 +81,9 @@ pub(super) enum TagChange {
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 29;
+    pub(super) const KINDS: u32 = 31;
+    /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first.
+    pub(super) const OF_ONE_COMMIT: u32 = 29;
 
     pub(super) fn of(name: &str) -> Self {
         Self {
@@ -113,7 +124,7 @@ impl Book {
 
     /// A change of this kind, if there is something to do it with.
     pub(super) fn think_of(&self, kind: u32, dice: &mut impl Rng) -> Option<Change> {
-        if kind >= 20 {
+        if (20..Self::OF_ONE_COMMIT).contains(&kind) {
             return self.think_of_tags(kind, dice).map(Change::Tag);
         }
         let mut one_of = |fits: &dyn Fn(Key, &Written) -> bool| {
@@ -151,7 +162,8 @@ impl Book {
             })?),
             17 => Change::Delete(one_of(&is_trashed)?),
             18 => Change::Duplicate(one_of(&is_live)?),
-            _ => Change::MakeGroup,
+            19 => Change::MakeGroup,
+            _ => Change::Upload(one_of(&is_live)?),
         })
     }
 
@@ -249,10 +261,12 @@ impl Book {
             Change::Delete(page) => {
                 let gone = self.below(page);
                 next.pages.retain(|key, _| !gone.contains(key));
+                next.files.retain(|(page, _)| !gone.contains(page));
             }
             Change::Duplicate(page) => next.copy(page, self.pages[&page].above, " (copy)"),
             Change::MakeGroup => next.groups.push(title),
             Change::Tag(change) => next.change_tags(change, title, made),
+            Change::Upload(page) => next.files.push((page, title)),
         }
         next
     }
@@ -344,7 +358,12 @@ impl Book {
             names.map(|name| format!("tag {name} on {}", page.title))
         });
         let tags = tags.chain(on_pages);
-        let mut lines: Vec<String> = pages.chain(groups).chain(tags).collect();
+        let files = self.files.iter().map(|(page, name)| {
+            let page = &self.pages[page].title;
+            format!("file {name} on {page}, whole")
+        });
+        let lines = pages.chain(groups).chain(tags).chain(files);
+        let mut lines: Vec<String> = lines.collect();
         lines.sort();
         lines
     }
@@ -360,6 +379,12 @@ pub(super) const PICTURE: &str = "
       JOIN access_lists l ON l.id = p.access_list_id
       LEFT JOIN pages above ON above.id = p.parent_id
       LEFT JOIN pages root ON root.id = p.trash_root_id
+     WHERE p.space_id = $1::uuid
+    UNION ALL
+    SELECT 'file ' || f.name || ' on ' || p.title || CASE
+           WHEN b.size_bytes = (SELECT sum(octet_length(c.data)) FROM blob_chunks c WHERE c.blob_id = b.id)
+           THEN ', whole' ELSE ', in part' END
+      FROM files f JOIN pages p ON p.id = f.page_id JOIN blobs b ON b.id = f.blob_id
      WHERE p.space_id = $1::uuid
     UNION ALL
     SELECT 'group ' || name FROM groups WHERE starts_with(name, $2 || '-')

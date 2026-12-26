@@ -235,8 +235,9 @@ impl<'a> Bodies<'a> {
         let id = FileId::generate();
         sqlx::query(
             "WITH blob AS (
-               INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, sha256, media_type)
-               VALUES ($1, uuidv7(), 1, 'ready', $2, $3, $4) RETURNING id
+               INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, charged_bytes, sha256,
+                                  media_type)
+               VALUES ($1, uuidv7(), 1, 'ready', $2, storage_charge($2), $3, $4) RETURNING id
              ), chunk AS (
                INSERT INTO blob_chunks (workspace_id, blob_id, seq, data) SELECT $1, id, 0, $5 FROM blob
              ) INSERT INTO files (workspace_id, id, page_id, blob_id, name, created_by)

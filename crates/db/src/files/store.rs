@@ -1,46 +1,55 @@
 //! Where the bytes are.
 
+use anyhow::anyhow;
 use bytes::Bytes;
-use futures_util::stream::{self, BoxStream};
+use futures_util::Stream;
+use futures_util::stream::BoxStream;
 use uuid::Uuid;
 use zettel_api::WorkspaceId;
 use zettel_doc::media::MediaType;
 
-use crate::{Db, NotBuilt};
+use super::pg_chunks;
+use crate::{Db, DbError};
 
-/// Bytes on their way in, in pieces of any size, or why they stop.
-pub type ByteStream<'a> = BoxStream<'a, anyhow::Result<Bytes>>;
+/// How large the pieces are that bytes are stored in, all but the last.
+pub const CHUNK_BYTES: usize = 256 * 1024;
 
-/// The SHA-256 of the content of a file.
+/// The SHA-256 of the content of a file. Only to find equal content again: it is not to be sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Sha256Hash(pub [u8; 32]);
 
 /// Some bytes that belong together, and the store that has them.
 #[derive(Debug, Clone)]
 pub struct BlobRef {
-    workspace: WorkspaceId,
-    id: Uuid,
-    store: BlobStore,
+    pub(super) workspace: WorkspaceId,
+    pub(super) id: Uuid,
+    pub(super) store: BlobStore,
 }
 
 impl BlobRef {
-    #[must_use]
-    pub fn workspace_id(&self) -> WorkspaceId {
-        self.workspace
-    }
-
-    #[must_use]
-    pub fn id(&self) -> Uuid {
-        self.id
-    }
-
     #[must_use]
     pub fn store(&self) -> &BlobStore {
         &self.store
     }
 }
 
-/// What was found out while bytes were stored.
+/// The keys of several blobs, as statements take them: one from each list belong together.
+#[derive(Debug, Default)]
+pub(super) struct Keys {
+    pub(super) workspaces: Vec<Uuid>,
+    pub(super) ids: Vec<Uuid>,
+}
+
+impl Extend<(Uuid, Uuid)> for Keys {
+    fn extend<T: IntoIterator<Item = (Uuid, Uuid)>>(&mut self, keys: T) {
+        for (workspace, id) in keys {
+            self.workspaces.push(workspace);
+            self.ids.push(id);
+        }
+    }
+}
+
+/// What was found out while bytes came in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stored {
     pub size: u64,
@@ -56,52 +65,65 @@ pub struct ByteRange {
     pub end: u64,
 }
 
-/// Why bytes could not be stored or read.
+/// Why bytes could not be stored.
 #[derive(Debug, thiserror::Error)]
-pub enum BlobError {
-    /// Whoever sends them stopped, or sent too many.
+pub enum PutError<E> {
+    /// They stopped coming.
     #[error("the bytes stopped coming")]
-    Source(#[source] anyhow::Error),
-    #[error("the store failed")]
-    Store(#[source] anyhow::Error),
+    Source(#[source] E),
+    #[error(transparent)]
+    Store(DbError),
 }
 
 /// A place for bytes, as `blob_stores.kind` names it.
 #[derive(Debug, Clone)]
 pub enum BlobStore {
-    /// In `blob_chunks`, in pieces of 256 KiB.
+    /// In `blob_chunks`.
     Postgres(Db),
 }
 
 impl BlobStore {
-    /// Stores all that `bytes` gives, one statement for each chunk.
+    pub(super) fn of_kind(kind: &str, db: &Db) -> Result<Self, DbError> {
+        match kind {
+            "postgres" => Ok(Self::Postgres(db.clone())),
+            _ => Err(DbError::Internal(anyhow!("{kind:?} is no kind of store"))),
+        }
+    }
+
+    /// Stores all that `pieces` gives, and waits for one while it stores the one before. Every piece but the
+    /// last has [`CHUNK_BYTES`].
     ///
     /// # Errors
     ///
-    /// Leaves what is stored already: whoever began the upload cleans up.
-    pub async fn put(&self, _blob: &BlobRef, _bytes: ByteStream<'_>) -> Result<Stored, BlobError> {
-        Err(not_built())
+    /// Leaves what is stored already: see [`Incoming`](super::Incoming).
+    pub async fn put<E>(
+        &self,
+        blob: &BlobRef,
+        pieces: impl Stream<Item = Result<Bytes, E>> + Send,
+    ) -> Result<(), PutError<E>> {
+        match self {
+            Self::Postgres(db) => pg_chunks::put(db, blob, pieces).await,
+        }
     }
 
-    /// The bytes in `range`, one query for each chunk, and the next one ahead of the reader.
-    pub fn read<'a>(
-        &'a self,
-        _blob: &'a BlobRef,
-        _range: ByteRange,
-    ) -> BoxStream<'a, Result<Bytes, BlobError>> {
-        Box::pin(stream::once(async { Err(not_built()) }))
-    }
-
-    /// Deletes the bytes, if there are any.
+    /// The bytes in `range`, one query for each chunk, and the next one ahead of the reader. An error ends it.
     ///
-    /// # Errors
-    ///
-    /// Fails if the store does.
-    pub async fn delete(&self, _blob: &BlobRef) -> Result<(), BlobError> {
-        Err(not_built())
+    /// No connection waits for the reader: each query is done in a task of its own, and ends whether or not
+    /// anybody asks for more.
+    pub fn read(
+        &self,
+        blob: &BlobRef,
+        range: ByteRange,
+    ) -> BoxStream<'static, Result<Bytes, DbError>> {
+        match self {
+            Self::Postgres(db) => Box::pin(pg_chunks::read(db, blob, range)),
+        }
     }
-}
 
-fn not_built() -> BlobError {
-    BlobError::Store(NotBuilt.into())
+    /// Deletes the bytes of these blobs, if there are any. It can be stopped at any time, and done again.
+    pub(super) async fn delete(&self, blobs: &Keys) -> Result<(), DbError> {
+        match self {
+            Self::Postgres(db) => pg_chunks::delete(db, blobs).await,
+        }
+    }
 }

@@ -8,8 +8,9 @@ use zettel_e2e::{Assistant, CallError, Told};
 
 use super::book::{Book, Change, Made, TagChange};
 
-/// The tool for a change, and what it is called with. `top` is the space of the writer.
-fn call(book: &Book, top: ParentRef, change: Change) -> (&'static str, Value) {
+/// The tool for a change, and what it is called with. `top` is the space of the writer. `None` for a file, whose
+/// bytes a tool cannot send.
+pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'static str, Value)> {
     let place = |below: Option<u32>| match below {
         Some(page) => ParentRef::Page {
             page_id: book.id(page),
@@ -19,7 +20,7 @@ fn call(book: &Book, top: ParentRef, change: Change) -> (&'static str, Value) {
     let title = book.next_title();
     let only = |page| json!({ "page_id": book.id(page) });
     let on_page = |page, tag| json!({ "page_id": book.id(page), "tag_id": book.tag_id(tag) });
-    match change {
+    Some(match change {
         Change::Write { below } => (
             "create_page",
             json!({ "parent": place(below), "order": { "to": "last" }, "title": title }),
@@ -58,17 +59,16 @@ fn call(book: &Book, top: ParentRef, change: Change) -> (&'static str, Value) {
         }
         Change::Tag(TagChange::Put { page, tag }) => ("tag_page", on_page(page, tag)),
         Change::Tag(TagChange::TakeOff { page, tag }) => ("untag_page", on_page(page, tag)),
-    }
+        Change::Upload(_) => return None,
+    })
 }
 
-/// Makes the change, and says what is new with it.
+/// Makes the change with what [`call`] gave, and says what is new with it.
 pub(super) async fn send(
     assistant: &Assistant,
-    book: &Book,
-    top: ParentRef,
     change: Change,
+    (tool, arguments): (&'static str, Value),
 ) -> Result<Option<Made>, CallError> {
-    let (tool, arguments) = call(book, top, change);
     match assistant.call_with_a_yes(tool, arguments).await? {
         Told::Done(made) => {
             // Everything else answers with nothing new, or with something that nobody goes on with.

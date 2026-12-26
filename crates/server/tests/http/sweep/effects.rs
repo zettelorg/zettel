@@ -105,7 +105,8 @@ pub(super) fn check(effect: Option<Effect>, before: &Rows, after: &Rows) -> Resu
     let new: Vec<_> = after.all.difference(&before.all).collect();
     let is_kept = match effect {
         Some(Effect::Read) => gone.is_empty() && new.is_empty(),
-        Some(Effect::Add) => gone.is_empty(),
+        // A sum of what is there changes with it.
+        Some(Effect::Add) => gone.iter().all(|row| row.starts_with("workspace_storage ")),
         Some(Effect::Change | Effect::Share | Effect::Destroy) | None => true,
     };
     ensure!(

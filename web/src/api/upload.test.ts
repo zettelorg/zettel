@@ -116,6 +116,17 @@ describe("uploadFile", () => {
     await expect(done).resolves.toEqual(stored);
   });
 
+  it("sends three at a time, which is what the server takes from one person", async () => {
+    const all = Array.from({ length: 3 }, () => start());
+    FakeUpload.last = null;
+    expect(() => start()).toThrow("nothing was sent");
+    all[0]?.sent.answer(201, stored);
+    await all[0]?.done;
+    const fourth = await vi.waitUntil(() => FakeUpload.last);
+    for (const { sent } of [...all.slice(1), { sent: fourth }]) sent.answer(201, stored);
+    await Promise.all(all.map(({ done }) => done));
+  });
+
   it("tells how many bytes have gone", () => {
     const { sent, progress } = start();
     sent.progress(1);

@@ -40,6 +40,18 @@ fn line(deed: &Deed) -> String {
         Deed::Write { to, readers } => {
             words::writes_to(&place(to), (readers.people, readers.guests))
         }
+        Deed::CopyFiles {
+            count: files,
+            from,
+            to,
+            readers,
+        } => format!(
+            "Copy {files} file{}. Read by {}. Page: {} → {}",
+            if *files == 1 { "" } else { "s" },
+            count(*readers),
+            place(from),
+            place(to)
+        ),
         Deed::Copy {
             from,
             left_out,

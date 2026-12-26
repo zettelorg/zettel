@@ -7,7 +7,7 @@ list_recent_pages
 list_spaces
 run_read_tool
 
-=== read, a space, tools=all: 19 tools, 12565 characters
+=== read, a space, tools=all: 19 tools, 12738 characters
 get_page
 get_page_audience
 get_page_blocks
@@ -42,7 +42,7 @@ run_read_tool
 run_tool
 trash_page
 
-=== write, a space, tools=all: 30 tools, 34700 characters
+=== write, a space, tools=all: 30 tools, 34923 characters
 change_page
 copy_files
 create_page
@@ -83,7 +83,7 @@ list_recent_pages
 list_spaces
 run_read_tool
 
-=== read, the workspace, tools=all: 24 tools, 14357 characters
+=== read, the workspace, tools=all: 24 tools, 14530 characters
 get_page
 get_page_access
 get_page_audience
@@ -123,7 +123,7 @@ run_read_tool
 run_tool
 trash_page
 
-=== write, the workspace, tools=all: 37 tools, 38506 characters
+=== write, the workspace, tools=all: 37 tools, 38729 characters
 change_page
 change_tag
 copy_files
@@ -185,7 +185,7 @@ set_page_access
 set_space_access
 trash_page
 
-=== full, the workspace, tools=all: 46 tools, 49151 characters
+=== full, the workspace, tools=all: 46 tools, 49374 characters
 change_page
 change_space
 change_tag
@@ -266,7 +266,7 @@ set_page_access
 set_space_access
 trash_page
 
-=== admin, the workspace, tools=all: 59 tools, 57286 characters
+=== admin, the workspace, tools=all: 59 tools, 57509 characters
 add_group_member
 change_member_role
 change_page

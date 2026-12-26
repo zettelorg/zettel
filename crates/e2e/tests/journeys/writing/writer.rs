@@ -9,7 +9,7 @@ use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, DuplicatePage, DuplicatedPage,
     Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageOrder, ParentRef,
-    RestorePage, RestrictKeep, RestrictPage, SubpageCopy, Tag, TagEdit, TokenScope,
+    RestorePage, RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TokenScope,
 };
 use zettel_e2e::{Assistant, CallError, Member, Person, Speaks, Stage, refused, typed, until};
 use zettel_test_support::TestDb;
@@ -135,7 +135,7 @@ impl Writer {
         self.connect().await?;
         let mut dice = dice(0);
         let mut fates = Vec::new();
-        for kind in 0..Book::KINDS {
+        for kind in 0..Book::OF_ONE_COMMIT {
             // One token makes only so many changes in a row.
             if self.secret.is_some() && kind % 8 == 0 {
                 self.get_token().await?;
@@ -179,8 +179,10 @@ impl Writer {
 
     /// Asks the server for a change, and says what is new with it.
     async fn send(&self, change: Change) -> Result<Option<Made>, CallError> {
-        if let Some(assistant) = &self.assistant {
-            return by_assistant::send(assistant, &self.book, self.space.top(), change).await;
+        if let Some(assistant) = &self.assistant
+            && let Some(tool) = by_assistant::call(&self.book, self.space.top(), change)
+        {
+            return by_assistant::send(assistant, change, tool).await;
         }
         let call = |operation, page| self.member.call(operation, &[&self.book.id(page)]);
         let place = |below: Option<u32>| match below {
@@ -227,6 +229,12 @@ impl Writer {
                 let subpages = SubpageCopy::All;
                 let copy = call("duplicate_page", page).body(&DuplicatePage { subpages });
                 copy.get::<DuplicatedPage>().await?;
+            }
+            Change::Upload(page) => {
+                // More than one piece, and different each time.
+                let bytes = title.repeat(300_000 / title.len());
+                let upload = call("upload_file", page).query("name", &title);
+                upload.file(bytes.into()).get::<StoredFile>().await?;
             }
             Change::MakeGroup => {
                 let name = typed(&title)?;

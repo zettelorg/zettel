@@ -12,7 +12,7 @@ use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_test_support::TestDb;
 
 use super::people::{Caller, Stage};
-use super::truth::{Known, Truth, VIEW, marks};
+use super::truth::{File, Known, Truth, VIEW, marks};
 use crate::described;
 use crate::support::{Answer, App};
 
@@ -152,8 +152,12 @@ impl Reading<'_> {
         let page = |id: Uuid| ("{page_id}", id);
         Some(if path.contains("{file_id}") {
             let files = truth.files.iter();
+            // Also by the address of another page: whoever can open both has to ask the right one.
+            let others = truth.pages.iter().cycle().skip(1);
+            let named = |at, file: &File| vec![page(at), ("{file_id}", file.id)];
             files
-                .map(|file| vec![page(file.page), ("{file_id}", file.id)])
+                .zip(others)
+                .flat_map(|(file, other)| [named(file.page, file), named(other.id, file)])
                 .collect()
         } else if path.contains("{tag_id}") {
             truth
