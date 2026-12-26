@@ -276,7 +276,7 @@ describe("before anybody is asked to sign in", () => {
     const waited = vi.fn();
     void pool.beforeSignIn()?.then(waited);
     const [offer] = board.offers();
-    expect(offer).toMatchObject({ page: page(1), why: "signed_out", text: " mine", kept: false });
+    expect(offer).toMatchObject({ page: page(1), why: "signed_out", text: " mine" });
     await Promise.resolve();
     expect(waited).not.toHaveBeenCalled();
     board.closeOffer(offer?.id ?? 0);
@@ -297,7 +297,7 @@ describe("before anybody is asked to sign in", () => {
     await site.quiet();
     site.server(page(1)).startOver();
     await site.quiet();
-    expect(board.offers().map(({ why, kept }) => [why, kept])).toEqual([["started_over", true]]);
+    expect(board.offers().map(({ why }) => why)).toEqual(["started_over"]);
     sessionOver.set(true);
     whenTestEnds(() => sessionOver.set(false));
     expect(pool.beforeSignIn()).not.toBeNull();

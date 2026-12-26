@@ -12,6 +12,8 @@ export interface OfferHost {
   doc: () => Y.Doc;
   /** Its own changes that are not stored, oldest first. */
   updates: () => Uint8Array[];
+  /** Another number whenever those, or the text around them, may have changed. */
+  revision: () => number;
   /** Shows text for copying until the person closes it. */
   offer: (offer: Omit<CopyOffer, "id">) => void;
 }
@@ -25,8 +27,10 @@ export class Offering {
   private readonly host: OfferHost;
   /** The document whose unsent changes are in an offer that outlives it. */
   private keptAt: Y.Doc | null = null;
-  /** Why the unsent changes of the document are on offer while it stays, and as which words. */
-  private shown: { why: OfferReason; text: string } | null = null;
+  /** Why the unsent changes of the document are on offer while it stays, if they are. */
+  private following: OfferReason | null = null;
+  /** The revision that the offer was last made at: reading a long page at every key is too much. */
+  private madeAt = -1;
 
   constructor(host: OfferHost) {
     this.host = host;
@@ -43,32 +47,34 @@ export class Offering {
     return this.keptAt === this.host.doc();
   }
 
-  get isShown(): boolean {
-    return this.shown !== null;
+  /** Whether an offer follows what the document has unsent. */
+  get isFollowing(): boolean {
+    return this.following !== null;
   }
 
-  /** Puts what is unsent on screen, or all of the page when the server was put back under it. */
+  /**
+   * Puts what is unsent on screen, or all of the page when the server was put back under it. The
+   * board knows whether just this was shown before, or put away.
+   */
   make(why: OfferReason): void {
     const doc = this.host.doc();
     const kept = givesUp(why);
-    const unsent = textToOffer(bodyOf(doc), why, this.host.updates());
-    // The same words for the same reason are on screen already, or were put away by the person.
-    if (!kept && this.shown?.why === why && this.shown.text === unsent.text) return;
     if (kept) this.keptAt = doc;
-    this.shown = kept ? null : { why, text: unsent.text };
-    this.host.offer({ page: this.host.page, document: doc.clientID, why, kept, ...unsent });
+    this.following = kept ? null : why;
+    this.madeAt = this.host.revision();
+    const unsent = textToOffer(bodyOf(doc), why, this.host.updates());
+    this.host.offer({ page: this.host.page, document: doc.clientID, why, ...unsent });
   }
 
   /** Keeps an offer for a document that stays at what is unsent now: more, less, or nothing. */
   follow(): void {
-    if (this.shown === null) return;
-    const { unsent } = this;
-    if (unsent === null) this.shown = null;
-    else if (unsent.text !== this.shown.text) this.make(this.shown.why);
+    if (this.following === null || this.madeAt === this.host.revision()) return;
+    if (this.host.updates().length === 0) this.following = null;
+    else this.make(this.following);
   }
 
   /** The document was given up. Whatever was offered of it stays as it is. */
   givenUp(): void {
-    this.shown = null;
+    this.following = null;
   }
 }

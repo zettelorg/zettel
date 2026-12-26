@@ -91,6 +91,7 @@ export class Session {
       page,
       doc: () => this.body.doc,
       updates: () => this.outbox.list.updates(),
+      revision: () => this.outbox.revision,
       offer: hooks.offer,
     });
     this.stopWatching = sessionOver.subscribe(() => this.sessionChanged());
@@ -173,7 +174,7 @@ export class Session {
 
   /** The app has heard that the session ended, or that somebody signed in again. */
   private sessionChanged(): void {
-    if (sessionOver.is() && this.hasUnsent && !this.offering.isShown)
+    if (sessionOver.is() && this.hasUnsent && !this.offering.isFollowing)
       this.offering.make("signed_out");
     this.changed();
   }

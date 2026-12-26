@@ -1,6 +1,7 @@
 import type { PageId, PresentPerson } from "@/api/types";
 
-import type { CopyOffer, UnsentText } from "./copy-offer";
+import { type CopyOffer, isKept, type UnsentText } from "./copy-offer";
+import type { OfferReason } from "./machine";
 import type { SaveState } from "./save-state";
 
 /**
@@ -83,12 +84,31 @@ const OPENING: PageNews = { save: { is: "opening" }, present: [] };
 
 const pages = new Map<PageId, PageNews>();
 const listeners = new Set<() => void>();
+
+/**
+ * What became of the offer for one document's unsent text. It is put away as the offer it is: for
+ * its reason, with its words. Another reason or other words make another offer, which is open.
+ */
+type Shown = { is: "open"; offer: CopyOffer } | { is: "put_away"; offer: CopyOffer };
+
+/** One for each document that has had an offer, oldest first. */
+let shown: readonly Shown[] = [];
+/** The open ones, kept as one list for whoever draws them. */
 let offers: readonly CopyOffer[] = [];
-/** The words of offers that were closed while their document stayed, by page and document. */
-const closed = new Map<string, string>();
 const keyOf = ({ page, document }: Pick<CopyOffer, "page" | "document">) => `${page} ${document}`;
+const sameOffer = (a: Omit<CopyOffer, "id">, b: Omit<CopyOffer, "id">): boolean =>
+  a.why === b.why && a.text === b.text && a.others === b.others;
 let leaving: Leaving | null = null;
 let made = 0;
+
+function show(next: readonly Shown[]): void {
+  shown = next;
+  offers = next.flatMap((one) => (one.is === "open" ? [one.offer] : []));
+  changed();
+}
+
+const withoutDocument = (document: Pick<CopyOffer, "page" | "document">): Shown[] =>
+  shown.filter(({ offer }) => keyOf(offer) !== keyOf(document));
 
 function changed(): void {
   for (const listener of [...listeners]) listener();
@@ -123,28 +143,25 @@ export const board = {
 
   /**
    * Puts unsent text on screen. It stays until the person closes it. An offer for a document that
-   * has one on screen already takes its place: it has all that the first one had, as it is now. One
-   * that the person has closed stays closed while its words are the same.
+   * has had one takes its place: it has all that the first one had, as it is now. The very same
+   * offer changes nothing: one that is open stays open, and one that was put away stays put away.
    */
   offer: (offer: Omit<CopyOffer, "id">): void => {
-    if (!offer.kept && closed.get(keyOf(offer)) === offer.text) return;
-    closed.delete(keyOf(offer));
+    const was = shown.find((one) => keyOf(one.offer) === keyOf(offer));
+    if (was && sameOffer(was.offer, offer)) return;
     made += 1;
-    const others = offers.filter((one) => keyOf(one) !== keyOf(offer));
-    offers = [...others, { ...offer, id: made }];
-    changed();
+    show([...withoutDocument(offer), { is: "open", offer: { ...offer, id: made } }]);
   },
 
   /**
    * Everything of a document is stored after all: an offer that followed it has nothing left to
-   * show and goes. One for a document that was given up stays, since that text is nowhere else.
+   * show and goes, put away or not. One for a document that was given up stays, since that text is
+   * nowhere else.
    */
   stored: (page: PageId, document: number): void => {
-    const followed = (one: CopyOffer) => !one.kept && keyOf(one) === keyOf({ page, document });
-    closed.delete(keyOf({ page, document }));
-    if (!offers.some(followed)) return;
-    offers = offers.filter((one) => !followed(one));
-    changed();
+    const key = keyOf({ page, document });
+    const followed = ({ offer }: Shown) => !isKept(offer) && keyOf(offer) === key;
+    if (shown.some(followed)) show(shown.filter((one) => !followed(one)));
   },
 
   /**
@@ -152,14 +169,19 @@ export const board = {
    * gone with it. The text of one that stays is still in that document.
    */
   closeOffer: (id: number): void => {
-    const offer = offers.find((one) => one.id === id);
-    if (offer && !offer.kept) closed.set(keyOf(offer), offer.text);
-    offers = offers.filter((one) => one.id !== id);
-    changed();
+    const closed = shown.flatMap((one): Shown[] => {
+      if (one.is !== "open" || one.offer.id !== id) return [one];
+      return isKept(one.offer) ? [] : [{ is: "put_away", offer: one.offer }];
+    });
+    show(closed);
   },
 
-  /** Whether the person has put away the offer for what this document has unsent. */
-  wasClosed: (page: PageId, document: number): boolean => closed.has(keyOf({ page, document })),
+  /** The reason of the offer for this document that the person has put away, or `null`. */
+  putAway: (page: PageId, document: number): OfferReason | null => {
+    const key = keyOf({ page, document });
+    const one = shown.find(({ is, offer }) => is === "put_away" && keyOf(offer) === key);
+    return one?.offer.why ?? null;
+  },
 
   /** Something that counts as unsaved work has changed, which no page says: a file arrived. */
   touch: changed,
@@ -175,9 +197,7 @@ export const board = {
   /** The person at this browser changes: nothing of the last one stays on screen. */
   erase: (): void => {
     pages.clear();
-    offers = [];
-    closed.clear();
     leaving?.decide(false);
-    changed();
+    show([]);
   },
 };

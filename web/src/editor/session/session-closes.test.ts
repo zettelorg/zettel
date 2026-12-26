@@ -283,9 +283,7 @@ describe("a session that ended (4401)", () => {
     sessionOver.set(true);
     expect(ana.session.view.editable).toBe(false);
     expect(ana.save()).toEqual({ is: "signed_out" });
-    expect(ana.offers.map(({ why, text, kept }) => [why, text, kept])).toEqual([
-      ["signed_out", " mine", false],
-    ]);
+    expect(ana.offers.map(({ why, text }) => [why, text])).toEqual([["signed_out", " mine"]]);
     // The socket hears it later: the same words are not offered a second time.
     server.closeAll(4401);
     await server.quiet();

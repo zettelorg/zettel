@@ -5,7 +5,7 @@ import { Button, Dialog, DialogClose, Icon, IconButton, TextArea, VisuallyHidden
 
 import { board, type Leaving } from "./board";
 import { copiedWords, useCopying } from "./copying";
-import type { CopyOffer, UnsentText } from "./copy-offer";
+import { type CopyOffer, isKept, type UnsentText } from "./copy-offer";
 import type { OfferReason } from "./machine";
 
 const NOT_SAVED = "These edits were not saved";
@@ -130,7 +130,7 @@ function Offer({ offer }: { offer: CopyOffer }) {
         <IconButton
           icon={X}
           // Only text whose document is gone goes with the offer. The other is still on its page.
-          label={offer.kept ? "Close, and drop this text" : "Close"}
+          label={isKept(offer) ? "Close, and drop this text" : "Close"}
           size="sm"
           onClick={() => board.closeOffer(offer.id)}
         />

@@ -32,6 +32,8 @@ export class Outbox {
   private isAtGate = false;
   private gateOpenedAt = 0;
   private apartSince: number | null = null;
+  /** Counts up whenever the list, or the text it is about, may be another. */
+  revision = 0;
 
   constructor(host: OutboxHost) {
     this.host = host;
@@ -72,6 +74,7 @@ export class Outbox {
   }
 
   edited(update: Uint8Array): void {
+    this.revision += 1;
     this.list.edit(update, elapsed());
     this.sendSoon();
     this.watch();
@@ -111,6 +114,7 @@ export class Outbox {
 
   /** Takes off the list what a frame of the server shows to be stored. */
   settle(frame: CatchUp): void {
+    this.revision += 1;
     if (frame.type === "document") {
       this.list.dropCovered(Y.decodeStateVector(frame.stateVector));
       return;

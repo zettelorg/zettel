@@ -1,5 +1,6 @@
 import { uploadsOf } from "../ui/files/uploads";
 import { board, type UnsavedWork, type UnsentPage } from "./board";
+import { isKept } from "./copy-offer";
 import type { Session } from "./session";
 
 /**
@@ -13,11 +14,13 @@ import type { Session } from "./session";
 
 /**
  * Whether the changes of a page view are dealt with although they are not stored: the page has
- * stopped for good, so they never will be, and the person has seen them on offer and put that away.
+ * stopped for good, so they never will be, and the person has put away the offer that said so. An
+ * offer that was put away before the page stopped promised something else: that it would go on.
  */
 function isHandled(session: Session): boolean {
   const { phase } = session.view;
-  return phase.is === "stopped" && board.wasClosed(session.page, session.document.clientID);
+  if (phase.is !== "stopped") return false;
+  return board.putAway(session.page, session.document.clientID) === phase.why;
 }
 
 const hasUnsent = (session: Session): boolean => session.hasUnsent && !isHandled(session);
@@ -28,7 +31,7 @@ const uploading = (session: Session): number => uploadsOf(session.document).pend
 export const hasWork = (session: Session): boolean => hasUnsent(session) || uploading(session) > 0;
 
 /** The offers whose text is nowhere else. */
-const kept = () => board.offers().filter((offer) => offer.kept);
+const kept = () => board.offers().filter(isKept);
 
 /** Everything unsent of the tab in words, for copying: of its documents, then of its kept offers. */
 export function unsentOf(sessions: readonly Session[]): UnsentPage[] {

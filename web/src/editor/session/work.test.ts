@@ -6,6 +6,7 @@ import { sessionOver } from "@/lib/session-end";
 import type { FileStore } from "../ui/files/store";
 import { upload } from "../ui/files/uploads";
 import { board } from "./board";
+import { isKept } from "./copy-offer";
 import { SETTLE_MS } from "./leaving";
 import type { Pool } from "./pool";
 import type { FakeSite } from "./testing/fake-site";
@@ -185,13 +186,95 @@ describe.each(Object.entries(STATES))("unsaved: %s", (_name, { words, make }) =>
   });
 });
 
+/** The page has a connection again, as far as the server lets it. */
+async function back({ site, pool }: Made): Promise<void> {
+  site.server(P).isUp = true;
+  pool.get(P)?.resume();
+  pool.get(P)?.wake();
+  await site.quiet(false);
+}
+
+/** What happens next to a page that is open, in whatever state: what makes each of the states. */
+const THEN: Record<keyof typeof STATES, (made: Made) => Promise<void>> = {
+  "on their way, the server slow": back,
+  "typed without a connection": async ({ site }) => {
+    site.server(P).closeAll(1006);
+    await site.quiet(false);
+  },
+  "refused, the page going on": async (made) => {
+    await back(made);
+    made.site.server(P).refuseNext("paused");
+    const session = made.pool.get(P);
+    if (session?.view.editable === true) typeInto(session, "!");
+    await made.site.quiet(false);
+  },
+  "the session ended": async (made) => {
+    await back(made);
+    made.site.server(P).closeAll(4401);
+    await made.site.quiet(false);
+  },
+  "the page stopped (4400)": async (made) => {
+    await back(made);
+    made.site.server(P).closeAll(4400);
+    await made.site.quiet(false);
+  },
+  "the document given up (4412)": async (made) => {
+    await back(made);
+    made.site.server(P).startOver();
+    made.pool.get(P)?.wake();
+    await made.site.quiet(false);
+  },
+  "the page out of reach (4404)": async (made) => {
+    await back(made);
+    made.site.server(P).closeAll(4404);
+    await made.site.quiet(false);
+  },
+  "a file on its way": ({ pool }) => {
+    const session = pool.get(P);
+    if (session) upload(session.document, files, "b", new File(["y"], "y.txt"));
+    return Promise.resolve();
+  },
+};
+
+/** Puts away every offer whose text is still in its document, as somebody does who has read it. */
+function putAway(): void {
+  for (const offer of board.offers()) if (!isKept(offer)) board.closeOffer(offer.id);
+}
+
+/**
+ * The words are in a document that still sends, or in an offer that is open, and the browser asks
+ * before the tab goes.
+ */
+function safe(pool: Pool): boolean {
+  const session = pool.get(P);
+  const sends = session?.view.phase.is !== "stopped" && whereabouts(pool).includes("document");
+  const leaving = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leaving);
+  return (sends || whereabouts(pool).includes("offer")) && leaving.defaultPrevented;
+}
+
+/** A page that has stopped is dealt with by putting its offer away: that is its own test, below. */
+const GOES_ON = Object.entries(STATES).filter(
+  ([name, { words }]) => words && name !== "the page stopped (4400)",
+);
+
+describe.each(GOES_ON)("unsaved: %s, and its offer was put away", (_name, { make }) => {
+  it.each(Object.entries(THEN))("then: %s: the words are still safe", async (_then, happen) => {
+    vi.useFakeTimers();
+    const made = await make();
+    putAway();
+    await happen(made);
+    expect(safe(made.pool)).toBe(true);
+  });
+});
+
 describe("text on offer that is nowhere else", () => {
   it("goes only when the person closes the offer, and with it the question about it", async () => {
     vi.useFakeTimers();
     const { pool } = await (STATES["the document given up (4412)"]?.make() ?? typed(false));
     expect(pool.work().pages).toBe(1);
     const [offer] = board.offers();
-    expect(offer).toMatchObject({ kept: true, text: WORDS });
+    expect(offer).toMatchObject({ why: "started_over", text: WORDS });
     board.closeOffer(offer?.id ?? 0);
     expect(pool.work().pages).toBe(0);
     const event = new Event("beforeunload", { cancelable: true });
@@ -206,7 +289,7 @@ describe("a page that has stopped", () => {
     const { pool } = await (STATES["the page stopped (4400)"]?.make() ?? typed(false));
     expect(pool.work().pages).toBe(1);
     const [offer] = board.offers();
-    expect(offer).toMatchObject({ kept: false, why: "invalid" });
+    expect(offer).toMatchObject({ why: "invalid" });
     board.closeOffer(offer?.id ?? 0);
     expect(pool.work().pages).toBe(0);
   });
