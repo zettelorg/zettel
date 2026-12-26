@@ -7,7 +7,14 @@ import { readStored, writeStored } from "@/lib/storage";
 import { testId } from "@/test/ids";
 import { aPerson, signedIn } from "@/test/people";
 
-import { claimBrowser, eraseLocalData, eraseMemory, eraseSavedData } from "./erase";
+import {
+  claimBrowser,
+  comparePerson,
+  diskOwner,
+  eraseLocalData,
+  eraseMemory,
+  eraseSavedData,
+} from "./erase";
 import { queryClient } from "./query-client";
 
 vi.mock("idb-keyval", () => ({ clear: vi.fn(() => Promise.resolve()) }));
@@ -32,6 +39,7 @@ beforeEach(async () => {
   vi.mocked(clear).mockReset().mockResolvedValue();
   database();
   await claimBrowser(ana);
+  vi.mocked(clear).mockClear();
   queryClient.setQueryData(keys.session, signedIn());
   writeStored("last-workspace", "family");
 });
@@ -85,6 +93,18 @@ describe("eraseMemory", () => {
   });
 });
 
+describe("comparePerson", () => {
+  it.each([
+    [null, null, "nobody"],
+    [null, "ana", "arrived"],
+    ["ana", "ana", "same"],
+    ["ana", null, "gone"],
+    ["ana", "bob", "replaced"],
+  ] as const)("a page for %j in a browser that is now %j's: %s", (mine, now, outcome) => {
+    expect(comparePerson(mine, now)).toBe(outcome);
+  });
+});
+
 describe("claimBrowser", () => {
   it("leaves the same person's data alone", async () => {
     await claimBrowser(ana);
@@ -101,12 +121,15 @@ describe("claimBrowser", () => {
     expect(readStored("last-workspace")).toBe("work");
   });
 
-  it("says when the disk changed hands, which it never does where storage is blocked", async () => {
-    expect(await claimBrowser(ana)).toBe(false);
-    expect(await claimBrowser(bob)).toBe(true);
-    // Two tabs that each believed so on every load would keep telling each other.
-    vi.spyOn(Storage.prototype, "getItem").mockReturnValue(null);
-    expect(await claimBrowser(bob)).toBe(false);
+  // A tab of the last person that was slow to go, for example.
+  it("erases what was written after an erase, when the disk was nobody's", async () => {
+    await eraseLocalData();
+    writeStored("last-workspace", "late");
+    vi.mocked(clear).mockClear();
+    await claimBrowser(bob);
+    expect(readStored("last-workspace")).toBeNull();
+    expect(clear).toHaveBeenCalledOnce();
+    expect(diskOwner()).toBe(bob.user_id);
   });
 
   it("tries again next time when it could not erase", async () => {
