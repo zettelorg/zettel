@@ -29,6 +29,57 @@ pub struct OwnPage {
     pub is_favorite: bool,
 }
 
+/// The readable pages below those in `$5`.
+///
+/// **It looks at no page that the caller cannot read, but for those above one that they can.** How long it takes
+/// would tell how many there are. So it does not go down through all pages. A page is on the list of the one above it,
+/// or a list begins with it. So it goes down where the list stays the same, and from each page with which a readable
+/// list begins it goes up, to see whether one of `$5` is there.
+///
+/// `OFFSET 0` keeps each of these steps a look into an index for one page. Otherwise Postgres may read all pages of
+/// the workspace instead, when it expects many.
+macro_rules! below {
+    () => {
+        concat!(
+            readable_cte!(),
+            ", roots AS MATERIALIZED (
+               SELECT id, access_list_id FROM pages
+                WHERE workspace_id = $1 AND id = ANY($5) AND trashed_at IS NULL
+                  AND access_list_id IN (SELECT id FROM readable)
+             ), begins AS MATERIALIZED (
+               SELECT p.id, p.access_list_id, p.parent_id FROM readable
+                CROSS JOIN LATERAL (
+                  SELECT p.id, p.access_list_id, p.parent_id
+                    FROM access_lists l JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id
+                   WHERE l.workspace_id = $1 AND l.id = readable.id AND p.trashed_at IS NULL OFFSET 0) p
+                WHERE EXISTS (SELECT 1 FROM roots)
+             ), above AS (
+               SELECT id, parent_id AS at FROM begins
+               UNION ALL
+               SELECT above.id, p.parent_id FROM above
+                CROSS JOIN LATERAL (SELECT parent_id FROM pages
+                                     WHERE workspace_id = $1 AND id = above.at OFFSET 0) p
+                WHERE above.at NOT IN (SELECT id FROM roots)
+             ), below AS (
+               SELECT p.id, p.access_list_id FROM roots
+                CROSS JOIN LATERAL (
+                  SELECT id, access_list_id FROM pages
+                   WHERE workspace_id = $1 AND parent_id = roots.id AND access_list_id = roots.access_list_id
+                     AND trashed_at IS NULL OFFSET 0) p
+               UNION
+               SELECT id, access_list_id FROM begins
+                WHERE id IN (SELECT id FROM above WHERE at IN (SELECT id FROM roots))
+               UNION
+               SELECT p.id, p.access_list_id FROM below
+                CROSS JOIN LATERAL (
+                  SELECT id, access_list_id FROM pages
+                   WHERE workspace_id = $1 AND parent_id = below.id AND access_list_id = below.access_list_id
+                     AND trashed_at IS NULL OFFSET 0) p
+             ) SELECT id FROM below"
+        )
+    };
+}
+
 type OwnRow = (Uuid, Option<f32>, Option<OffsetDateTime>, bool);
 
 impl Db {
@@ -85,8 +136,8 @@ impl Db {
         Ok(rows.map(|(user, name)| (UserId(user), name)).collect())
     }
 
-    /// The live pages below any of `roots`, at any depth, whether the caller can read them or not. Nothing for
-    /// a root that they cannot read.
+    /// The live pages below any of `roots`, at any depth, that the caller can read. Nothing for a root that they
+    /// cannot read.
     ///
     /// # Errors
     ///
@@ -96,19 +147,7 @@ impl Db {
         scope: &Scope,
         roots: &[PageId],
     ) -> Result<Vec<PageId>, DbError> {
-        // `UNION`, because one root may be below another.
-        let sql = concat!(
-            readable_cte!(),
-            ", below AS (
-               SELECT p.id FROM pages r JOIN pages p ON p.parent_id = r.id AND p.workspace_id = $1
-                WHERE r.workspace_id = $1 AND r.id = ANY($5) AND r.trashed_at IS NULL
-                  AND r.access_list_id IN (SELECT id FROM readable) AND p.trashed_at IS NULL
-               UNION
-               SELECT p.id FROM below JOIN pages p ON p.parent_id = below.id AND p.workspace_id = $1
-                WHERE p.trashed_at IS NULL
-             ) SELECT id FROM below"
-        );
-        let rows = as_reader::<(Uuid,)>(sql, scope).bind(uuids(roots));
+        let rows = as_reader::<(Uuid,)>(below!(), scope).bind(uuids(roots));
         let rows = rows.fetch_all(&self.pool).await?;
         Ok(rows.into_iter().map(|(page,)| PageId(page)).collect())
     }
@@ -129,3 +168,7 @@ impl Db {
         crate::codec::decode(count)
     }
 }
+
+#[cfg(test)]
+#[path = "reader_tests.rs"]
+mod tests;
