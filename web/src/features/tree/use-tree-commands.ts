@@ -9,6 +9,7 @@ import { showToast } from "@/ui";
 import type { TreeActions } from "./actions";
 import type { Drop } from "./drop-target";
 import { parentKey } from "./model";
+import { leftOutOfCopy } from "./names";
 import { pagePath, pageRef } from "./page-ref";
 import type { MenuEvents } from "./row-menu";
 import { placeIn, type ItemRow, type PageRow } from "./rows";
@@ -55,11 +56,8 @@ function move({ actions, ui }: Tools, row: PageRow, drop: Drop | null): void {
 
 async function duplicate({ actions }: Tools, row: PageRow): Promise<void> {
   const copy = await actions.duplicate.mutateAsync({ page: row.node.id, subpages: "all" });
-  const skipped = copy.skipped_restricted;
-  if (skipped === 0) return;
-  const pages =
-    skipped === 1 ? "1 restricted page below it was" : `${skipped} restricted pages below it were`;
-  showToast({ title: "Copied", description: `${pages} left out of the copy.` });
+  const leftOut = leftOutOfCopy(copy.skipped_restricted);
+  if (leftOut !== null) showToast({ title: "Copied", description: leftOut });
 }
 
 const linkTo = ({ slug }: Tools, row: PageRow) =>

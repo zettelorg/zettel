@@ -20,3 +20,4 @@ export { copyPageLink } from "./copy-link";
 export { useSpaces } from "./places";
 export { useNewPage } from "./use-new-page";
 export { useWorkspaceEvents } from "./workspace-events";
+export { leftOutOfCopy } from "./names";
