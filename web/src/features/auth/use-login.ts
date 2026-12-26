@@ -1,11 +1,12 @@
 import { useRouter } from "@tanstack/react-router";
 import type { SubmitEvent } from "react";
 
+import type { Problem } from "@/api/form-problem";
 import { request } from "@/api/request";
 import type { LoginRequest } from "@/api/types";
 import { completeSignIn } from "@/app/session";
 
-import { fieldText, type Problem } from "./form";
+import { fieldText } from "./form";
 import { useFormRequest } from "./use-form-request";
 
 const inputs = { email: "email", password: "password" } as const;

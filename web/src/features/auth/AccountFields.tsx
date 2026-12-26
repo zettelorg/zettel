@@ -1,6 +1,8 @@
+import { messageAt, type Problem } from "@/api/form-problem";
+import { newPasswordProblem, newPasswordRule } from "@/lib/new-password";
 import { PasswordField, TextField } from "@/ui";
 
-import { at, fieldText, newPasswordProblem, newPasswordRule, type Problem } from "./form";
+import { fieldText } from "./form";
 
 /** The inputs of a new account, by the names the server has for them. */
 export type AccountInput = "display_name" | "email" | "password";
@@ -42,7 +44,7 @@ export function AccountFields({ problem }: { problem: Problem<string> | null }) 
         name="display_name"
         autoComplete="name"
         description="Shown next to what you write."
-        error={at(problem, "display_name")}
+        error={messageAt(problem, "display_name")}
       />
       <TextField
         label="Email address"
@@ -52,14 +54,14 @@ export function AccountFields({ problem }: { problem: Problem<string> | null }) 
         autoCapitalize="none"
         spellCheck={false}
         description="You sign in with it."
-        error={at(problem, "email")}
+        error={messageAt(problem, "email")}
       />
       <PasswordField
         label="Password"
         name="password"
         autoComplete="new-password"
         description={newPasswordRule}
-        error={at(problem, "password")}
+        error={messageAt(problem, "password")}
       />
     </>
   );

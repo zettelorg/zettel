@@ -1,8 +1,8 @@
 import { useId } from "react";
 
+import { messageAt } from "@/api/form-problem";
 import { Button, Dialog, DialogClose, FormError, TextField } from "@/ui";
 
-import { at } from "./form";
 import { useNewWorkspace } from "./use-new-workspace";
 
 /**
@@ -45,7 +45,7 @@ export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
           autoComplete="off"
           value={name}
           onValueChange={setName}
-          error={at(problem, "name")}
+          error={messageAt(problem, "name")}
         />
         <TextField
           label="Address"
@@ -57,9 +57,9 @@ export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
           value={slug}
           onValueChange={setSlug}
           description={`Its pages are under /w/${slug === "" ? "…" : slug}. The address stays when you rename the workspace, so that links keep working.`}
-          error={at(problem, "slug")}
+          error={messageAt(problem, "slug")}
         />
-        <FormError>{at(problem, "form")}</FormError>
+        <FormError>{messageAt(problem, "form")}</FormError>
       </form>
     </Dialog>
   );

@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
 
+import { messageAt } from "@/api/form-problem";
 import type { ResetToken } from "@/api/types";
+import { newPasswordRule } from "@/lib/new-password";
 import { FormError, PasswordField } from "@/ui";
 
 import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
-import { at, newPasswordRule } from "./form";
 import { linkKey, type LinkToken } from "./fragment-token";
 import { resetLink, useReset } from "./use-reset";
 
@@ -31,9 +32,9 @@ function ResetForm({ attach, submit, problem, pending, waiting }: Reset) {
           name="password"
           autoComplete="new-password"
           description={newPasswordRule}
-          error={at(problem, "password")}
+          error={messageAt(problem, "password")}
         />
-        <FormError>{at(problem, "form")}</FormError>
+        <FormError>{messageAt(problem, "form")}</FormError>
         <SubmitButton pending={pending} waiting={waiting}>
           Change password
         </SubmitButton>

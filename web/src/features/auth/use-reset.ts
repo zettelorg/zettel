@@ -5,8 +5,9 @@ import { parseText } from "@/api/boundary";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { ResetPassword, ResetToken } from "@/api/types";
+import { newPasswordProblem } from "@/lib/new-password";
 
-import { fieldText, newPasswordProblem } from "./form";
+import { fieldText } from "./form";
 import { linkToken } from "./fragment-token";
 import { useFormRequest } from "./use-form-request";
 

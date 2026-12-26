@@ -3,13 +3,14 @@ import { useRouter } from "@tanstack/react-router";
 import type { SubmitEvent } from "react";
 
 import { parseText } from "@/api/boundary";
+import type { Problem } from "@/api/form-problem";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { ApiErrorCode, ClaimInstance, SetupToken } from "@/api/types";
 import { completeSignIn } from "@/app/session";
 
 import { accountProblem, readAccount, type AccountInput } from "./AccountFields";
-import { fieldText, type Problem } from "./form";
+import { fieldText } from "./form";
 import { linkToken } from "./fragment-token";
 import { useFormRequest } from "./use-form-request";
 

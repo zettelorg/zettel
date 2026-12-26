@@ -2,9 +2,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { ApiError, behaviourOf, errorCode } from "@/api/errors";
+import { problemOf, type FormWords, type Problem } from "@/api/form-problem";
 import type { ApiErrorCode } from "@/api/types";
-
-import { problemOf, type FormWords, type Problem } from "./form";
 
 interface FormRequestOptions<Input extends string, Body, Answer> extends FormWords<Input> {
   send: (body: Body) => Promise<Answer>;

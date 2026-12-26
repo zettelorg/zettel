@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
 
+import { messageAt } from "@/api/form-problem";
 import type { InvitePreview, InviteRole, InviteToken } from "@/api/types";
 import { InviteSignIn } from "@/features/sso";
 import { FormError } from "@/ui";
 
 import { AccountFields } from "./AccountFields";
 import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
-import { at } from "./form";
 import type { AcceptInvite } from "./use-invite";
 
 const asRole = {
@@ -55,7 +55,7 @@ function JoinAsNew({ invite, token, accept }: InviteOfferProps) {
         passwordForm={
           <form ref={attach} onSubmit={joinAsNew} noValidate className="grid gap-4">
             <AccountFields problem={problem} />
-            <FormError>{at(problem, "form")}</FormError>
+            <FormError>{messageAt(problem, "form")}</FormError>
             <SubmitButton pending={pending} waiting={waiting}>
               Create account and join
             </SubmitButton>
@@ -74,7 +74,7 @@ function JoinAsCurrent({ invite, accept, name }: InviteOfferProps & { name: stri
       lead={<Terms invite={invite} />}
       footer={<p>Not {name}? Sign out first, then open the invite link again.</p>}
     >
-      <FormError>{at(problem, "form")}</FormError>
+      <FormError>{messageAt(problem, "form")}</FormError>
       <SubmitButton pending={pending} waiting={waiting} onClick={joinAsCurrent}>
         Join as {name}
       </SubmitButton>

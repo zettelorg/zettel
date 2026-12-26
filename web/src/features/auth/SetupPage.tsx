@@ -1,15 +1,15 @@
 import { useState } from "react";
 
+import { messageAt } from "@/api/form-problem";
 import type { SetupToken } from "@/api/types";
 import { useSession } from "@/app/session";
 import { FormError, TextField } from "@/ui";
 
 import { AccountFields } from "./AccountFields";
 import { AuthPage, CodeLine, howToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
-import { at } from "./form";
 import { linkKey, type LinkToken } from "./fragment-token";
-import { setupLink, useSetup } from "./use-setup";
 import { suggestSlug } from "./slug";
+import { setupLink, useSetup } from "./use-setup";
 
 const group = "grid gap-4";
 const legend = "mb-3 text-xs font-semibold text-ink-faint";
@@ -54,9 +54,9 @@ function SetupForm({ attach, submit, problem, pending, waiting }: Setup) {
         </fieldset>
         <fieldset className={group}>
           <legend className={legend}>Your first workspace</legend>
-          <WorkspaceField error={at(problem, "workspace_name")} />
+          <WorkspaceField error={messageAt(problem, "workspace_name")} />
         </fieldset>
-        <FormError>{at(problem, "form")}</FormError>
+        <FormError>{messageAt(problem, "form")}</FormError>
         <SubmitButton pending={pending} waiting={waiting}>
           Set up Zettel
         </SubmitButton>

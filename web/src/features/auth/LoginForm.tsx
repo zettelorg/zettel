@@ -1,9 +1,9 @@
 import type { Ref } from "react";
 
+import { messageAt } from "@/api/form-problem";
 import { FormError, PasswordField, TextField } from "@/ui";
 
 import { SubmitButton } from "./AuthPage";
-import { at } from "./form";
 import { useLogin } from "./use-login";
 
 export interface LoginFormProps {
@@ -27,16 +27,16 @@ export function LoginForm({ email = "", passwordRef, onSignedIn }: LoginFormProp
         autoCapitalize="none"
         spellCheck={false}
         defaultValue={email}
-        error={at(problem, "email")}
+        error={messageAt(problem, "email")}
       />
       <PasswordField
         label="Password"
         name="password"
         autoComplete="current-password"
-        error={at(problem, "password")}
+        error={messageAt(problem, "password")}
         ref={passwordRef}
       />
-      <FormError>{at(problem, "form")}</FormError>
+      <FormError>{messageAt(problem, "form")}</FormError>
       <SubmitButton pending={pending} waiting={waiting}>
         Sign in
       </SubmitButton>
