@@ -314,6 +314,12 @@ const waitsFor = ({ phase }: State, waiting: Waiting): boolean =>
 /** Whether it waits for the moment to connect again: after a while, or until there is room. */
 const waitsToTry = (state: State): boolean => waitsFor(state, "retry") || waitsFor(state, "room");
 
+/**
+ * Whether somebody who has signed in again is what it waits for. Also a page that waits to try
+ * again: its last try may have failed for want of a session.
+ */
+const waitsForSession = (state: State): boolean => waitsFor(state, "sign_in") || waitsToTry(state);
+
 type SocketEvent = Extract<Event, { type: "opened" | "ready" | "refused" | "closed" | "lost" }>;
 
 /** What follows from something the socket of a page view did or said. */
@@ -363,8 +369,7 @@ export function step(state: State, event: Event, having: Having): Step {
         return { state, effects: [{ do: "disconnect" }, { do: "connect" }] };
       return connect(state, waitsToTry(state));
     case "signed_in":
-      // Also for a page that waits to try again: its last try may have failed for want of a session.
-      return connect(state, waitsFor(state, "sign_in") || waitsToTry(state));
+      return connect(state, waitsForSession(state));
     case "answered":
       return answered(state, event.answer, having);
     case "opened":
