@@ -51,7 +51,10 @@ describe("where a path leads", () => {
     ["/admin/audit", "Server audit log"],
     ["/admin/sso", "Single sign-on"],
   ])("%s is a screen of its own", async (path, text) => {
-    mockApi({ "GET /api/session": () => signedIn({ instance_role: "admin" }) });
+    mockApi({
+      "GET /api/session": () => signedIn({ instance_role: "admin" }),
+      "GET /api/admin/sso": () => ({ password: "everyone", providers: [], unlinked: [] }),
+    });
     renderApp(path);
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
