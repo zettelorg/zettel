@@ -8,10 +8,24 @@ import { signInPrompt } from "./sign-in-prompt";
 
 interface ErrorMeta extends Record<string, unknown> {
   /**
-   * Codes this query or mutation shows by itself, so that no toast or dialog comes on top:
-   * `meta: { handles: ["conflict"] }`, or `"all"` when a screen of its own shows whatever happens.
+   * What this query or mutation shows by itself, so that no toast or dialog comes on top:
+   *
+   * - codes, as in `handles: ["conflict"]`;
+   * - `"form"`: every failure, where the person is looking. Only a session that has ended is
+   *   still the sign-in dialog's;
+   * - `"all"`, when a screen of its own shows whatever happens.
    */
-  handles?: readonly (keyof typeof errorBehaviour)[] | "all";
+  handles?: readonly Code[] | "form" | "all";
+}
+
+type Code = keyof typeof errorBehaviour;
+
+/** Whether whoever made the request shows this failure, so that nothing here may. */
+function isHandled(error: unknown, handles: ErrorMeta["handles"] = []): boolean {
+  if (handles === "all") return true;
+  if (handles === "form") return behaviourOf(error) !== "sign_in";
+  const code = errorCode(error);
+  return code !== null && handles.includes(code);
 }
 
 declare module "@tanstack/react-query" {
@@ -34,11 +48,12 @@ function toastOnce(title: string): void {
  * toasts are shown from here, and the rest is left to the caller.
  */
 function report(error: unknown, kind: "query" | "mutation", meta: ErrorMeta | undefined): void {
-  const code = errorCode(error);
-  const handles = meta?.handles ?? [];
-  if (handles === "all" || (code !== null && handles.includes(code))) return;
+  if (isHandled(error, meta?.handles)) return;
   const behaviour = behaviourOf(error);
-  if (behaviour === "sign_in") signInPrompt.open();
+  // The session is over, or the action wants the person to prove now who they are.
+  if (behaviour === "sign_in") {
+    signInPrompt.open(errorCode(error) === "reauthenticate" ? "fresh" : "any");
+  }
   // Whatever a mutation was about to change is gone. The page itself is still there, so there is
   // no screen that could say so.
   const unseen = behaviour === "page" && kind === "mutation";

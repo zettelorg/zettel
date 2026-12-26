@@ -1,0 +1,214 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import type { WorkspaceRole } from "@/api/types";
+import { apiFailure, mockApi } from "@/test/api-mock";
+import { testId } from "@/test/ids";
+import { aWorkspace, signedIn } from "@/test/people";
+import { renderApp } from "@/test/render-app";
+
+import { anaAs, queryToast } from "../test-data";
+
+const W = "/api/workspaces/{workspace_id}";
+const path = "/w/family/settings/general";
+const workspace_id = testId("WorkspaceId", 1);
+
+describe("the name", () => {
+  it("is saved with exactly what was typed, and says so only afterwards", async () => {
+    const user = userEvent.setup();
+    let name = "Family";
+    const api = mockApi({
+      "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role: "admin", name })] }),
+      [`PATCH ${W}`]: ({ body }) => {
+        name = body.name;
+        return aWorkspace({ role: "admin", name });
+      },
+    });
+    renderApp(path);
+
+    const field = await screen.findByLabelText("Workspace name");
+    expect(field).toHaveValue("Family");
+    const save = screen.getByRole("button", { name: "Save name" });
+    expect(save).toBeDisabled();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+
+    await user.clear(field);
+    await user.type(field, "The Smiths");
+    await user.click(save);
+
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(api.calls(`PATCH ${W}`)).toEqual([
+      { path: { workspace_id }, query: {}, body: { name: "The Smiths" } },
+    ]);
+    // The rest of the app learns the new name from the session.
+    expect(
+      await screen.findByRole("navigation", { name: "The Smiths settings" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a refusal next to the field and keeps what was typed", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/session": () => anaAs("admin"),
+      [`PATCH ${W}`]: () =>
+        apiFailure("bad_request", { message: "workspace name is too long", field: "name" }),
+    });
+    renderApp(path);
+
+    const field = await screen.findByLabelText("Workspace name");
+    await user.type(field, " and friends");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+
+    expect(await screen.findByText("Workspace name is too long")).toBeInTheDocument();
+    expect(field).toHaveValue("Family and friends");
+    expect(field).toBeInvalid();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  });
+
+  it.each<WorkspaceRole>(["member", "guest"])("cannot be changed by a %s", async (role) => {
+    mockApi({ "GET /api/session": () => anaAs(role) });
+    renderApp(path);
+    await screen.findByRole("heading", { name: "General", level: 1 });
+    expect(screen.queryByLabelText("Workspace name")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save name" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Only admins and owners can change the name/)).toBeInTheDocument();
+  });
+});
+
+describe("deleting the workspace", () => {
+  it.each<WorkspaceRole>(["admin", "member", "guest"])("is not offered to a %s", async (role) => {
+    mockApi({ "GET /api/session": () => anaAs(role) });
+    renderApp(path);
+    await screen.findByRole("heading", { name: "General", level: 1 });
+    expect(screen.queryByRole("heading", { name: "Delete workspace" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
+  });
+
+  it("needs the address typed, sends it, and leaves for what is left", async () => {
+    const user = userEvent.setup();
+    let workspaces = [aWorkspace({ role: "owner" })];
+    const api = mockApi({
+      "GET /api/session": () => signedIn({ workspaces }),
+      [`DELETE ${W}`]: () => {
+        workspaces = [];
+        return null;
+      },
+    });
+    const { router } = renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "Delete workspace…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Family for everyone?" });
+    expect(dialog).toHaveTextContent("This cannot be undone");
+    const confirm = within(dialog).getByRole("button", { name: "Delete workspace" });
+    expect(confirm).toBeDisabled();
+
+    const field = within(dialog).getByLabelText("Type family to confirm");
+    await user.type(field, "famil");
+    expect(confirm).toBeDisabled();
+    await user.type(field, "y");
+    await user.click(confirm);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/no-workspace"));
+    expect(api.calls(`DELETE ${W}`)).toEqual([
+      { path: { workspace_id }, query: { confirm: "family" }, body: null },
+    ]);
+  });
+
+  // After "Cancel" the workspace would be deleted all the same: the request cannot be called back.
+  it("cannot be left while the request is on its way", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/session": () => anaAs("owner"),
+      [`DELETE ${W}`]: () => new Promise(() => undefined),
+    });
+    renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "Delete workspace…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Type family to confirm"), "family");
+    await user.click(within(dialog).getByRole("button", { name: "Delete workspace" }));
+
+    expect(await within(dialog).findByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("dialog", { name: "Delete Family for everyone?" })).toBeInTheDocument();
+  });
+
+  it("stays open and says why when the server refuses", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/session": () => anaAs("owner"),
+      [`DELETE ${W}`]: () => apiFailure("unavailable"),
+    });
+    const { router } = renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "Delete workspace…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Type family to confirm"), "family");
+    await user.click(within(dialog).getByRole("button", { name: "Delete workspace" }));
+
+    // Said in the dialog, where the person is looking, and not in a toast as well.
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Something went wrong on the server. Try again.",
+    );
+    expect(queryToast("Something went wrong on the server. Try again.")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(path);
+  });
+});
+
+describe("leaving the workspace", () => {
+  it.each<WorkspaceRole>(["guest", "member", "admin", "owner"])(
+    "is offered to a %s",
+    async (role) => {
+      mockApi({ "GET /api/session": () => anaAs(role) });
+      renderApp(path);
+      expect(await screen.findByRole("button", { name: "Leave workspace…" })).toBeInTheDocument();
+    },
+  );
+
+  it("asks first, removes the person themselves, and goes to what is left", async () => {
+    const user = userEvent.setup();
+    let workspaces = [aWorkspace()];
+    const api = mockApi({
+      "GET /api/session": () => signedIn({ workspaces }),
+      [`DELETE ${W}/members/{user_id}`]: () => {
+        workspaces = [];
+        return null;
+      },
+    });
+    const { router } = renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "Leave workspace…" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Leave Family?" });
+    expect(dialog).toHaveTextContent("someone has to invite you again");
+    expect(api.calls(`DELETE ${W}/members/{user_id}`)).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Leave workspace" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/no-workspace"));
+    expect(api.calls(`DELETE ${W}/members/{user_id}`)).toEqual([
+      { path: { workspace_id, user_id: testId("UserId", 1) }, query: {}, body: null },
+    ]);
+  });
+
+  it("tells the only owner what to do first, once", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/session": () => anaAs("owner"),
+      [`DELETE ${W}/members/{user_id}`]: () => apiFailure("last_owner"),
+    });
+    const { router } = renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "Leave workspace…" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Leave workspace" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "You are the only owner of Family. Make someone else an owner first, on the Members page, then leave.",
+    );
+    // The dialog says it, so no toast repeats the server's words.
+    expect(queryToast("Mocked last_owner")).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(path);
+  });
+});

@@ -27,6 +27,24 @@ function handle() {
 }
 
 describe("SplitPane", () => {
+  it("makes the pane a landmark that holds its handle, when the pane is given a name", () => {
+    render(
+      <SplitPane pane="Tree" paneLabel="Pages">
+        <main>Page</main>
+      </SplitPane>,
+    );
+    const pane = screen.getByRole("complementary", { name: "Pages" });
+    expect(pane).toHaveTextContent("Tree");
+    expect(pane).toContainElement(handle());
+    expect(screen.getByRole("main")).not.toContainElement(handle());
+  });
+
+  it("is no landmark without a name", () => {
+    render(<Split />);
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(handle()).toBeInTheDocument();
+  });
+
   it("exposes the pane's width and limits on a focusable handle", async () => {
     const user = userEvent.setup();
     render(<Split />);

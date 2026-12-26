@@ -1,2 +1,7 @@
-export { InvitePage, LoginPage, NoWorkspacePage, ResetPage, SetupPage } from "./pages";
-export { SignInDialog } from "./SignInDialog";
+export { InvitePage } from "./InvitePage";
+export { LoginPage } from "./LoginPage";
+export { NewWorkspaceDialog } from "./NewWorkspaceDialog";
+export { NoWorkspacePage } from "./NoWorkspacePage";
+export { ResetPage } from "./ResetPage";
+export { SetupPage } from "./SetupPage";
+export { SignInDialog, type SignInProof } from "./SignInDialog";

@@ -6,22 +6,102 @@ import {
   redirect,
 } from "@tanstack/react-router";
 
+import { parseText } from "@/api/boundary";
+import { invitePreviewQuery } from "@/api/invite-preview";
+import { signInMethodsQuery } from "@/api/sign-in-methods";
 import type { SessionState } from "@/api/types";
+import { heldLinkFragment, linkPaths, takeLinkFragment } from "@/lib/link-fragment";
 import { safeNext } from "@/lib/local-path";
+import { signedOutHere } from "@/lib/signed-out";
 
-import { wasSignedOut } from "./erase";
+import { diskOwner } from "./erase";
 import { landing } from "./landing";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
 import { sessionQuery } from "./session";
-import { WorkspaceHome, WorkspaceLayout } from "./workspace";
+import { WorkspaceLayout } from "./workspace";
 
 // Each of these is a chunk of its own, loaded when one of its screens is first shown.
+const shell = () => import("./shell");
 const auth = () => import("@/features/auth");
 const account = () => import("@/features/account");
 const settings = () => import("@/features/settings");
 const admin = () => import("@/features/admin");
 const sso = () => import("@/features/sso");
+const page = () => import("@/features/page");
+const trash = () => import("@/features/trash");
+const spaces = () => import("@/features/spaces");
+const orphans = () => import("@/features/orphans");
+
+const entrance = ["/login", ...linkPaths];
+const withoutSignIn = ["/setup", "/reset"];
+
+/** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
+const unseen = () => undefined;
+
+/**
+ * What the first screen needs is asked for next to the question of who is signed in, so that
+ * nobody waits for one thing after another. Nothing here is waited for, and what fails is
+ * reported by whoever needs it.
+ *
+ * - The code: the entrance for its own addresses and for a browser that belongs to nobody, which
+ *   is about to be sent there; else the shell. The sign-in page never loads the shell.
+ * - The ways to sign in, for a browser that belongs to nobody: whatever address it opens, the
+ *   start page first of all, it nearly always ends at the sign-in page. Setting the server up and
+ *   choosing a new password offer no sign-in.
+ * - What an invite offers, as soon as its token is taken from the address. It is asked as whom
+ *   the browser belongs to, which is who the session will most likely name.
+ */
+function askEarly(pathname: string): void {
+  const owner = diskOwner();
+  const code = owner === null || entrance.includes(pathname) ? auth : shell;
+  void code().catch(unseen);
+  if (owner === null && !withoutSignIn.includes(pathname)) {
+    void queryClient.query(signInMethodsQuery).catch(unseen);
+  }
+  if (pathname !== "/invite") return;
+  const link = heldLinkFragment("/invite");
+  const token = parseText("InviteToken", link?.text);
+  if (link !== null && token !== null) {
+    void queryClient.query(invitePreviewQuery(token, link.serial, owner)).catch(unseen);
+  }
+}
+
+/**
+ * Why the last attempt at a provider failed, as the server wrote it into the address. The word is
+ * from outside: whoever shows it checks it, and never prints it. Present without a word it is
+ * still a failure, and kept as one that nothing knows.
+ */
+function ssoSearch(search: Record<string, unknown>): { sso?: string } {
+  if (!("sso" in search)) return {};
+  return { sso: typeof search["sso"] === "string" ? search["sso"] : "unknown" };
+}
+
+/**
+ * All that the login page reads from its address; anything else is dropped. `next` is where to go
+ * afterwards. With `signed_out` the page waits for the person and sends nobody to a provider by
+ * itself, and neither with `password`, the address to remember for a day without the provider, nor
+ * with `sso`, after a failure. `with` names a provider to start at once.
+ */
+interface LoginSearch {
+  next?: string;
+  signed_out?: true;
+  password?: true;
+  with?: string;
+  sso?: string;
+}
+
+function loginSearch(search: Record<string, unknown>): LoginSearch {
+  const next = safeNext(search["next"]);
+  const provider = search["with"];
+  return {
+    ...(next !== null && { next: next.href }),
+    ...("signed_out" in search && { signed_out: true }),
+    ...("password" in search && { password: true }),
+    ...(typeof provider === "string" && { with: provider }),
+    ...ssoSearch(search),
+  };
+}
 
 /** The person who is signed in, or a redirect to the page that comes first. */
 function requireMe(session: SessionState, href: string) {
@@ -32,7 +112,7 @@ function requireMe(session: SessionState, href: string) {
       const next = safeNext(href)?.href ?? "/";
       throw redirect({
         to: "/login",
-        search: { ...(next !== "/" && { next }), ...(wasSignedOut() && { signed_out: true }) },
+        search: { ...(next !== "/" && { next }), ...(signedOutHere() && { signed_out: true }) },
       });
     }
     case "authenticated":
@@ -41,8 +121,14 @@ function requireMe(session: SessionState, href: string) {
 }
 
 const root = createRootRoute({
-  // From the cache, or from the server once it was invalidated.
-  beforeLoad: async () => ({ session: await queryClient.query(sessionQuery) }),
+  beforeLoad: async ({ location }) => {
+    // Before anything is asked or loaded, so that the secret of a link is gone from the address
+    // even when the server does not answer.
+    takeLinkFragment(location);
+    askEarly(location.pathname);
+    // From the cache, or from the server once it was invalidated.
+    return { session: await queryClient.query(sessionQuery) };
+  },
   component: RootLayout,
 });
 
@@ -63,15 +149,7 @@ const setup = createRoute({
 const login = createRoute({
   getParentRoute: () => root,
   path: "/login",
-  // All that the login page reads from its address. `next` is where to go afterwards. With
-  // `signed_out` the page waits for the person, and sends nobody to a provider by itself.
-  validateSearch: (search): { next?: string; signed_out?: true } => {
-    const next = safeNext(search["next"]);
-    return {
-      ...(next !== null && { next: next.href }),
-      ...("signed_out" in search && { signed_out: true }),
-    };
-  },
+  validateSearch: loginSearch,
   beforeLoad: ({ context, search }) => {
     const { state } = context.session;
     if (state === "setup_required") throw redirect({ to: "/setup" });
@@ -109,11 +187,21 @@ const signedIn = createRoute({
 const noWorkspace = createRoute({
   getParentRoute: () => signedIn,
   path: "/no-workspace",
+  beforeLoad: ({ context }) => {
+    if (context.me.workspaces.length > 0) throw redirect(landing(context.me));
+  },
   component: lazyRouteComponent(auth, "NoWorkspacePage"),
 });
 
-const workspace = createRoute({
+/** Everything below is drawn in the shell, "not found" and a failed screen included. */
+const framed = createRoute({
   getParentRoute: () => signedIn,
+  id: "shell",
+  component: lazyRouteComponent(shell, "Shell"),
+});
+
+const workspace = createRoute({
+  getParentRoute: () => framed,
   path: "/w/$slug",
   beforeLoad: ({ context, params }) => {
     if (!context.me.workspaces.some(({ slug }) => slug === params.slug)) throw notFound();
@@ -124,13 +212,33 @@ const workspace = createRoute({
 const home = createRoute({
   getParentRoute: () => workspace,
   path: "/",
-  component: WorkspaceHome,
+  component: lazyRouteComponent(shell, "WorkspaceHome"),
+});
+
+const pageScreen = createRoute({
+  getParentRoute: () => workspace,
+  path: "/p/$pageRef",
+  component: lazyRouteComponent(page, "PageScreen"),
+});
+
+const trashed = createRoute({
+  getParentRoute: () => workspace,
+  path: "/trash",
+  component: lazyRouteComponent(trash, "TrashPage"),
 });
 
 const settingsLayout = createRoute({
   getParentRoute: () => workspace,
   path: "/settings",
   component: lazyRouteComponent(settings, "SettingsLayout"),
+});
+
+const settingsStart = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/w/$slug/settings/general", params, replace: true });
+  },
 });
 
 const general = createRoute({
@@ -169,24 +277,46 @@ const audit = createRoute({
   component: lazyRouteComponent(settings, "AuditPageView"),
 });
 
+const spaceSettings = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/spaces",
+  component: lazyRouteComponent(spaces, "SpacesPage"),
+});
+
+const orphaned = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/orphans",
+  component: lazyRouteComponent(orphans, "OrphansPage"),
+});
+
 const profile = createRoute({
-  getParentRoute: () => signedIn,
+  getParentRoute: () => framed,
   path: "/account/profile",
   component: lazyRouteComponent(account, "ProfilePage"),
 });
 
 const security = createRoute({
-  getParentRoute: () => signedIn,
+  getParentRoute: () => framed,
   path: "/account/security",
+  // Connecting a provider leads back here, with the reason when it failed.
+  validateSearch: ssoSearch,
   component: lazyRouteComponent(account, "SecurityPage"),
 });
 
 /** For the server's admins. To anyone else these pages do not exist. */
 const instanceAdmin = createRoute({
-  getParentRoute: () => signedIn,
+  getParentRoute: () => framed,
   path: "/admin",
   beforeLoad: ({ context }) => {
     if (context.me.instance_role !== "admin") throw notFound();
+  },
+});
+
+const adminStart = createRoute({
+  getParentRoute: () => instanceAdmin,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/users", replace: true });
   },
 });
 
@@ -208,6 +338,18 @@ const adminSso = createRoute({
   component: lazyRouteComponent(sso, "SsoAdminPage"),
 });
 
+const settingsPages = [
+  settingsStart,
+  general,
+  members,
+  groups,
+  invites,
+  tokens,
+  audit,
+  spaceSettings,
+  orphaned,
+];
+
 export const routeTree = root.addChildren([
   start,
   setup,
@@ -217,12 +359,11 @@ export const routeTree = root.addChildren([
   connect,
   signedIn.addChildren([
     noWorkspace,
-    workspace.addChildren([
-      home,
-      settingsLayout.addChildren([general, members, groups, invites, tokens, audit]),
+    framed.addChildren([
+      workspace.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+      profile,
+      security,
+      instanceAdmin.addChildren([adminStart, users, adminAudit, adminSso]),
     ]),
-    profile,
-    security,
-    instanceAdmin.addChildren([users, adminAudit, adminSso]),
   ]),
 ]);

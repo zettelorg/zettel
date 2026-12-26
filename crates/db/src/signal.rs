@@ -20,10 +20,18 @@ pub enum Committed {
     Resync,
 }
 
-/// All of these end something.
+/// All of these end something, or put it in the place of something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountSignal {
     SessionEnded(SessionId),
+    /// The session goes on under another id, and with another cookie. What was opened with the old one
+    /// may belong to somebody who had a copy, so it has to be opened again. This is no end: whoever is
+    /// told that their session is over asks who is signed in, and the browser that changed the password
+    /// may not have its new cookie yet.
+    SessionRenewed {
+        old: SessionId,
+        new: SessionId,
+    },
     /// Every session of the account ended, but for `except`.
     UserSessionsEnded {
         user_id: UserId,

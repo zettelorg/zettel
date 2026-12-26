@@ -4,27 +4,31 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 
 import { checkBundle } from "./bundle-size.ts";
 
 const dist = join(import.meta.dirname, "../dist");
 
-/** The gzipped size of every script and stylesheet, by its path in `dist`. */
-function gzippedSizes(): Map<string, number> {
+/** WebAssembly in brotli, which every browser that runs it accepts, and everything else gzipped. */
+function compressed(file: string): Buffer {
+  const bytes = readFileSync(join(dist, file));
+  return file.endsWith(".wasm") ? brotliCompressSync(bytes) : gzipSync(bytes, { level: 9 });
+}
+
+/** The compressed size of every script, stylesheet and WebAssembly file, by its path in `dist`. */
+function compressedSizes(): Map<string, number> {
   const files = readdirSync(dist, { recursive: true, encoding: "utf8" });
-  const measured = files.filter((file) => /\.(?:m?js|css)$/.test(file));
-  return new Map(
-    measured.map((file) => [file, gzipSync(readFileSync(join(dist, file)), { level: 9 }).length]),
-  );
+  const measured = files.filter((file) => /\.(?:m?js|css|wasm)$/.test(file));
+  return new Map(measured.map((file) => [file, compressed(file).length]));
 }
 
 try {
   const manifest: unknown = JSON.parse(readFileSync(join(dist, ".vite/manifest.json"), "utf8"));
-  const { summary, problems } = checkBundle(manifest, gzippedSizes());
+  const { summary, problems } = checkBundle(manifest, compressedSizes());
   console.log(summary.join("\n"));
   if (problems.length > 0) {
-    console.error(`\nThe bundle is too large (gzipped):\n  ${problems.join("\n  ")}`);
+    console.error(`\nThe bundle is too large (compressed):\n  ${problems.join("\n  ")}`);
     console.error("Load what the first page does not need with import(), or drop a dependency.");
     process.exitCode = 1;
   }

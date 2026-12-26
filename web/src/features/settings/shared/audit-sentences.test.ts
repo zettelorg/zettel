@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+
+import type { AuditAction, AuditEntry } from "@/api/types";
+import { testId } from "@/test/ids";
+
+import { anEntry } from "../test-data";
+import { sentence, sentences, type AuditNames } from "./audit-sentences";
+
+const cy = testId("UserId", 3);
+
+const names: AuditNames = {
+  unknownPerson: "an account that was deleted",
+  nobody: "A deleted account",
+};
+
+function told(action: AuditAction, changes: Partial<AuditEntry> = {}): string {
+  return sentence(anEntry(1, { action, subject: cy, subject_name: "Cy", ...changes }), names);
+}
+
+describe("what the audit log says", () => {
+  it.each<[AuditAction, string | null, string]>([
+    ["instance_claimed", null, "Ana set up this server."],
+    ["workspace_created", "Family", "Ana created the workspace Family."],
+    ["workspace_deleted", "Family", "Ana deleted the workspace Family."],
+    ["user_disabled", null, "Ana disabled the account of Cy."],
+    ["user_enabled", null, "Ana enabled the account of Cy again."],
+    ["user_made_admin", null, "Ana made Cy a server admin."],
+    ["user_admin_removed", null, "Ana took the server admin role from Cy."],
+    ["reset_link_created", null, "Ana made a password reset link for Cy."],
+    ["password_reset", null, "Cy chose a new password with a reset link."],
+    ["sso_account_created", null, "Cy got an account by signing in with single sign-on."],
+    ["sso_connected", null, "Cy connected their account to single sign-on."],
+    ["sso_disconnected", null, "The account of Cy was disconnected from single sign-on."],
+    [
+      "sso_admin_granted",
+      null,
+      "Cy became a server admin through a group at the sign-in provider.",
+    ],
+    ["sso_admin_revoked", null, "Cy stopped being a server admin through the sign-in provider."],
+    ["workspace_renamed", "The Smiths", "Ana renamed the workspace to The Smiths."],
+    ["member_joined", "member", "Cy joined as a member."],
+    ["member_joined", "admin", "Cy joined as an admin."],
+    ["member_role_changed", "member → admin", "Ana changed the role of Cy from member to admin."],
+    ["member_removed", null, "Ana removed Cy from the workspace."],
+    ["member_left", null, "Cy left the workspace."],
+    ["owner_recovered", null, "Ana made Cy an owner, because no owner could sign in."],
+    ["group_created", "Design", "Ana created the group Design."],
+    ["group_renamed", "Studio", "Ana renamed a group to Studio."],
+    ["group_deleted", "Design", "Ana deleted the group Design."],
+    ["group_member_added", "Design", "Ana added Cy to the group Design."],
+    ["group_member_removed", "Design", "Ana removed Cy from the group Design."],
+    ["invite_created", "guest", "Ana made an invite for a guest."],
+    ["invite_link_renewed", null, "Ana made a new link for an invite."],
+    ["invite_revoked", null, "Ana revoked an invite."],
+    ["token_created", "read", "Ana made an API token with the scope read."],
+    ["token_revoked", null, "Ana revoked an API token."],
+    ["space_created", "Engineering", "Ana created the space Engineering."],
+    ["space_deleted", "Engineering", "Ana deleted the space Engineering."],
+    ["space_access_changed", null, "Ana changed who can open a space."],
+    [
+      "access_taken_over",
+      "The owner left",
+      "Ana took over pages that nobody could manage any more. Reason given: The owner left",
+    ],
+  ])("%s with %j: %s", (action, detail, text) => {
+    expect(told(action, { detail })).toBe(text);
+  });
+
+  it("has a case above for every action there is", () => {
+    // The compiler keeps `sentences` complete. This number keeps the table above complete: with
+    // a new action, add its case there and count again.
+    expect(Object.keys(sentences)).toHaveLength(34);
+  });
+
+  it("names someone who has left since by the name the entry brings", () => {
+    // Nobody in any list has this id any more. The server sends what they are called.
+    const left = { subject: testId("UserId", 99), subject_name: "Dee" };
+    expect(told("member_removed", left)).toBe("Ana removed Dee from the workspace.");
+  });
+
+  it("says so when the account an entry is about was deleted", () => {
+    expect(told("member_removed", { subject_name: null })).toBe(
+      "Ana removed an account that was deleted from the workspace.",
+    );
+  });
+
+  it("starts with a capital, whoever it starts with", () => {
+    expect(told("member_left", { subject_name: null })).toBe(
+      "An account that was deleted left the workspace.",
+    );
+  });
+
+  it("names nobody in particular when the entry has no actor", () => {
+    expect(told("invite_revoked", { actor: null })).toBe("A deleted account revoked an invite.");
+  });
+
+  it("stays a sentence when a detail is missing", () => {
+    expect(told("group_created", { detail: null })).toBe("Ana created the group (no name).");
+  });
+});

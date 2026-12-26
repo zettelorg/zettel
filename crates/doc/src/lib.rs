@@ -1,3 +1,3 @@
 //! Page content, as pure code: no I/O, no async and no database.
-
-pub mod search;
+//!
+//! Empty until the document engine arrives. The text analyzer is `zettel-text`.
