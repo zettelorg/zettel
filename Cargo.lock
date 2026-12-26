@@ -4455,6 +4455,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-ops"
+version = "0.0.0"
+
+[[package]]
 name = "zettel-server"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,14 @@
+[package]
+name = "zettel-ops"
+description = "The OpenAPI document as typed operations, and every rule about their names, effects and tools."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# None of our own crates: the command line, the MCP server and `gen` all depend on this one.
+[dependencies]
