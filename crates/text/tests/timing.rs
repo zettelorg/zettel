@@ -3,7 +3,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use zettel_doc::search::{
+use zettel_text::{
     Block, BlockKind, Candidate, Confirmation, LastWord, LimitedPages, ParsedQuery, SearchIn,
     SnippetWidth, build_snippet, index_page, parse_query,
 };
@@ -46,7 +46,7 @@ fn page(bytes: usize) -> String {
     page
 }
 
-/// `cargo nextest run --release -p zettel-doc --run-ignored only --no-capture`
+/// `cargo nextest run --release -p zettel-text --run-ignored only --no-capture`
 #[test]
 #[ignore = "prints timings, checks nothing"]
 fn timings() {

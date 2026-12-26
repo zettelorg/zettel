@@ -6,7 +6,7 @@ mod support;
 
 use proptest::prelude::*;
 use support::{Query, Vector, block, confirms, relaxedly, search, strictly};
-use zettel_doc::search::{
+use zettel_text::{
     Block, BlockKind, Emphasis, LastWord, LimitedPages, SearchIn, Segment, SnippetWidth,
     build_snippet, index_page, title_key,
 };

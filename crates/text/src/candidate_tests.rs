@@ -1,6 +1,6 @@
 use super::*;
-use crate::search::testing::{self, block};
-use crate::search::{Coverage, Edge, Emphasis, LastWord, index_page};
+use crate::testing::{self, block};
+use crate::{Coverage, Edge, Emphasis, LastWord, index_page};
 
 fn query(input: &str) -> SearchQuery {
     testing::query(input, LastWord::Complete)

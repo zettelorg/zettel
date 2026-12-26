@@ -5,7 +5,7 @@
 mod support;
 
 use support::{Vector, block, confirms, relaxedly, search, strictly};
-use zettel_doc::search::{Coverage, LastWord, index_page};
+use zettel_text::{Coverage, LastWord, index_page};
 
 /// Whether each input finds the page, by the procedure in the module docs.
 fn find<'i>(text: &str, inputs: impl IntoIterator<Item = &'i str>) -> Vec<bool> {

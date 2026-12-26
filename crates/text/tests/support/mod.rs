@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use zettel_doc::search::{
+use zettel_text::{
     Block, BlockKind, Candidate, Confirmation, LastWord, LimitedPages, ParsedQuery, SearchIn,
     SearchQuery, SnippetWidth, parse_query,
 };
