@@ -2,12 +2,55 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { parseText } from "@/api/boundary";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { renderApp } from "@/test/render-app";
 import { aPage } from "@/test/sharing";
 
 import { budget, P, path, picker, plan, restore, row, serve, show, W } from "./testing";
+
+describe("a trash that comes in parts", () => {
+  const text = `1766674800500001_${plan.id}`;
+
+  function inParts() {
+    const cursor = parseText("TrashCursor", text);
+    if (cursor === null) throw new Error("the cursor of the test is malformed");
+    return serve([], {
+      [`GET ${W}/trash`]: ({ query }) =>
+        query["after"] === undefined
+          ? { pages: [plan], next: cursor }
+          : { pages: [budget], next: null },
+    });
+  }
+
+  it("says that there is more without a number, and sends the place back as it came", async () => {
+    const { api } = inParts();
+    const user = userEvent.setup();
+    renderApp(path);
+    await row("Plan");
+    expect(screen.queryByRole("row", { name: /^Budget/ })).toBeNull();
+    const more = screen.getByText("There are older pages in the trash.");
+    expect(more).not.toHaveTextContent(/\d/);
+
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await row("Budget")).toBeInTheDocument();
+    expect(await row("Plan")).toBeInTheDocument();
+    expect(api.calls(`GET ${W}/trash`).at(-1)?.query).toEqual({ after: text });
+    // The last part: nothing more is offered.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("offers nothing more when the first part is all there is", async () => {
+    serve([plan]);
+    renderApp(path);
+    await row("Plan");
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    expect(screen.queryByText("There are older pages in the trash.")).not.toBeInTheDocument();
+  });
+});
 
 describe("what the trash does not know", () => {
   const unknown = "We don't know if this went through.";
@@ -44,7 +87,8 @@ describe("what the trash does not know", () => {
         down = true;
         return aPage();
       },
-      [`GET ${W}/trash`]: () => (down ? apiFailure("unavailable") : [plan, budget]),
+      [`GET ${W}/trash`]: () =>
+        down ? apiFailure("unavailable") : { pages: [plan, budget], next: null },
     });
     const user = userEvent.setup();
     renderApp(path);

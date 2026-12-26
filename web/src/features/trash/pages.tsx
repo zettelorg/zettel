@@ -1,5 +1,5 @@
 import { FileText, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { PageId, ParentRef, RestorePage, TrashedPage } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -21,8 +21,44 @@ import { Button, Icon, MenuItem } from "@/ui";
 import { ChoosePlace, type NoWayBack } from "./restore";
 import { called, useDeleteForGood, useRestore, useTrash, type RestoreQuestion } from "./use-trash";
 
-/** The most pages the server lists. */
-const mostListed = 500;
+interface MoreProps {
+  /** Asks for the next part. */
+  onMore: () => void;
+  loading: boolean;
+}
+
+/**
+ * Under the last row while the server has more: the next part is asked for when this comes near
+ * the window, and by its button, for whoever gets there another way. It names no number, because
+ * the server gives none.
+ */
+function More({ onMore, loading }: MoreProps) {
+  const mark = useRef<HTMLDivElement>(null);
+  const latest = useRef(onMore);
+  useEffect(() => {
+    latest.current = onMore;
+  });
+  useEffect(() => {
+    const element = mark.current;
+    if (element === null || !("IntersectionObserver" in window)) return;
+    const near = new IntersectionObserver(
+      (entries) => {
+        if (entries.some(({ isIntersecting }) => isIntersecting)) latest.current();
+      },
+      { rootMargin: "600px" },
+    );
+    near.observe(element);
+    return () => near.disconnect();
+  }, []);
+  return (
+    <div ref={mark} className="mt-4 flex items-center gap-3 text-sm text-ink-muted">
+      <Button onClick={onMore} loading={loading}>
+        Show more
+      </Button>
+      There are older pages in the trash.
+    </div>
+  );
+}
 
 type Asking =
   | { kind: "nothing" }
@@ -155,11 +191,13 @@ export function TrashPage() {
               "A page you move to the trash stays here, with the pages under it, until somebody restores it or deletes it for good.",
           }}
         />
-        {pages.length >= mostListed && (
-          <p className="mt-4 text-sm text-ink-muted">
-            These are the {mostListed} pages that went to the trash last. Older ones show when these
-            are restored or deleted.
-          </p>
+        {trash.hasNextPage && !isOutOfDate(trash) && (
+          <More
+            onMore={() => {
+              if (!trash.isFetchingNextPage) void trash.fetchNextPage();
+            }}
+            loading={trash.isFetchingNextPage}
+          />
         )}
       </SettingsPage>
       {asked !== undefined && asking.kind === "place" && (

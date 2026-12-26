@@ -56,7 +56,9 @@ describe("the trash", () => {
   it("says that the trash could not be loaded instead of calling it empty", async () => {
     const user = userEvent.setup();
     let fail = true;
-    serve([plan], { [`GET ${W}/trash`]: () => (fail ? apiFailure("unavailable") : [plan]) });
+    serve([plan], {
+      [`GET ${W}/trash`]: () => (fail ? apiFailure("unavailable") : { pages: [plan], next: null }),
+    });
     renderApp(path);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load the trash\./);
     expect(screen.queryByText("The trash is empty")).not.toBeInTheDocument();
