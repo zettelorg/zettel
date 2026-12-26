@@ -44,8 +44,8 @@ function rule(tag: string, read: (element: HTMLElement) => Values | false): TagP
 }
 
 const foreignRules: TagParseRule[] = [
-  // The first paragraph of a list item is the item, and a table cell holds text, not blocks.
-  { tag: "li > p:first-child, td p, th p", skip: true },
+  // The first paragraph of a list item is the item.
+  { tag: "li > p:first-child", skip: true },
   ...[1, 2, 3, 4, 5, 6].map((level) =>
     rule(`h${level}`, () => ({ kind: "heading", level: displayLevel(level) })),
   ),

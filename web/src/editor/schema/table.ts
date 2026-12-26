@@ -6,11 +6,13 @@ import {
   type RawCommands,
 } from "@tiptap/core";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
+import { DOMParser, type Schema, type TagParseRule } from "@tiptap/pm/model";
 import { EditorState, Plugin, type Transaction } from "@tiptap/pm/state";
 import { findTable, fixTables, fixTablesKey } from "@tiptap/pm/tables";
 import { StepMap } from "@tiptap/pm/transform";
 
 import { blockAttributes, readWhole } from "./attributes";
+import { blocksAsLines } from "./content";
 
 /** A pasted cell that claims to span a million columns would freeze the tab. */
 const span = (name: "colspan" | "rowspan") => ({
@@ -24,6 +26,13 @@ const cellAttributes: Attributes = {
   rowspan: span("rowspan"),
   colwidth: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
 };
+
+/** A cell in HTML may hold blocks, which would tear the table apart. */
+const cellRule = (tag: string): TagParseRule => ({
+  tag,
+  getContent: (cell: globalThis.Node, schema: Schema) =>
+    blocksAsLines(schema, DOMParser.fromSchema(schema).parse(cell).children),
+});
 
 /**
  * Tiptap's table plugin pads ragged tables in every client after every change. With two clients
@@ -105,6 +114,14 @@ export const tableNodes: AnyExtension[] = [
     },
   }).configure({ resizable: false }),
   TableRow,
-  TableCell.extend({ content: "inline*", addAttributes: () => cellAttributes }),
-  TableHeader.extend({ content: "inline*", addAttributes: () => cellAttributes }),
+  TableCell.extend({
+    content: "inline*",
+    addAttributes: () => cellAttributes,
+    parseHTML: () => [cellRule("td")],
+  }),
+  TableHeader.extend({
+    content: "inline*",
+    addAttributes: () => cellAttributes,
+    parseHTML: () => [cellRule("th")],
+  }),
 ];

@@ -3,7 +3,7 @@ import type { Node, Schema } from "@tiptap/pm/model";
 import { type Command, type Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import type { HeadingLevel, TextKind } from "../schema/kinds";
-import { contentFor } from "./content";
+import { contentFor } from "../schema/content";
 import {
   type FlatBlock,
   idOf,

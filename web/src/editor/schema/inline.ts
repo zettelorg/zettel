@@ -1,7 +1,15 @@
 import { mergeAttributes, Node, type AnyExtension } from "@tiptap/core";
 import { HardBreak } from "@tiptap/extension-hard-break";
 
+import { parseId } from "@/api/boundary";
+
 import { idAttribute, textAttribute } from "./attributes";
+
+/** Other programs use the same names. Without an id of ours their words are kept as text. */
+const withId =
+  (brand: "PageId" | "UserId", name: "pageId" | "userId") =>
+  ({ dataset }: HTMLElement): null | false =>
+    parseId(brand, dataset[name]) === null ? false : null;
 
 /** Stores ids only. The name to show depends on the reader, so a node view adds it. */
 const Mention = Node.create({
@@ -11,7 +19,7 @@ const Mention = Node.create({
   atom: true,
   selectable: false,
   addAttributes: () => ({ id: idAttribute, userId: textAttribute("userId") }),
-  parseHTML: () => [{ tag: "span[data-user-id]" }],
+  parseHTML: () => [{ tag: "span[data-user-id]", getAttrs: withId("UserId", "userId") }],
   renderHTML: ({ HTMLAttributes }) => ["span", mergeAttributes(HTMLAttributes), "@"],
 });
 
@@ -21,7 +29,7 @@ const PageLink = Node.create({
   inline: true,
   atom: true,
   addAttributes: () => ({ pageId: textAttribute("pageId") }),
-  parseHTML: () => [{ tag: "a[data-page-id]" }],
+  parseHTML: () => [{ tag: "a[data-page-id]", getAttrs: withId("PageId", "pageId") }],
   renderHTML: ({ HTMLAttributes }) => ["a", mergeAttributes(HTMLAttributes), "Page"],
 });
 

@@ -5,6 +5,7 @@ import type { CreateId } from "../schema/ids";
 import { schemaExtensions } from "../schema/nodes";
 import { NoAutomaticTableRepair } from "../schema/table";
 import { UniqueIds } from "../schema/uniqueIds";
+import { PasteIntoCells } from "./cells";
 import { KeepOneBlock } from "./keepOneBlock";
 import { BlockKeys } from "./keymap";
 import { Outline } from "./outlinePlugin";
@@ -16,6 +17,7 @@ export const blockEditing = (createId: CreateId): AnyExtension[] => [
   UniqueIds.configure({ createId }),
   KeepOneBlock,
   Outline,
+  PasteIntoCells,
   BlockKeys,
   BaseKeys,
 ];

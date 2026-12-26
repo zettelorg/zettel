@@ -31,7 +31,13 @@ export const aroundWrites = (
               around(() => write(page, changes), page, transaction, binding.type);
             }, ySyncPluginKey);
           };
-          return {};
+          return {
+            // A new plugin makes ProseMirror end the views of all others and begin them again. What is
+            // left without these is the method of the class.
+            destroy: () => {
+              Reflect.deleteProperty(binding, "_prosemirrorChanged");
+            },
+          };
         },
       }),
     ],

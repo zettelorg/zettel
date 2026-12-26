@@ -2,7 +2,7 @@ import type { Node } from "@tiptap/pm/model";
 import { type Command, type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { displayKind, type TextKind } from "../schema/kinds";
-import { contentFor } from "./content";
+import { contentFor } from "../schema/content";
 import { type FlatBlock, indexAt, isTextBlock, readBlocks, subtreeEnd } from "./model";
 import { closeGap, outdent, shift } from "./nesting";
 import { turnInto } from "./turnInto";

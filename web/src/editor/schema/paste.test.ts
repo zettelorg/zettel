@@ -54,6 +54,48 @@ it("keeps the text of a table cell in its cell", () => {
   ]);
 });
 
+/** The cells of each row, with their line breaks. */
+const pastedCells = (html: string): string[][] =>
+  paste(html).state.doc.children.flatMap(({ children }) =>
+    children.map((row) =>
+      row.children.map((cell) => cell.textBetween(0, cell.content.size, "", "\n")),
+    ),
+  );
+
+it.each([
+  ["paragraphs", "<p>b</p><p>c</p>", "b\nc"],
+  ["a list", "x<ul><li>b</li><li><p>c</p><ul><li>d</li></ul></li></ul>", "x\nb\nc\nd"],
+  ["a heading and code", "<h2>b</h2><pre><code>c\nd</code></pre>", "b\nc\nd"],
+  ["a quote and a rule", "<blockquote><p>b</p></blockquote><hr>c", "b\nc"],
+  ["another table", "<table><tr><td>b</td><td>c</td></tr><tr><td>d</td></tr></table>", "b c\nd"],
+  ["nothing", "", ""],
+])("makes lines of the blocks in a table cell: %s", (_name, content, expected) => {
+  const html = `<table><tr><th>a</th><td>${content}</td><td>z</td></tr><tr><td>1</td><td>2</td><td>3</td></tr></table>`;
+  expect(pastedCells(html)).toEqual([
+    ["a", expected, "z"],
+    ["1", "2", "3"],
+  ]);
+});
+
+it("keeps the marks and links in a table cell", () => {
+  const { doc } = paste(
+    '<table><tr><td><p><b>b</b></p><p><a href="https://example.org/">c</a></p></td></tr></table>',
+  ).state;
+  const marks = doc.firstChild?.firstChild?.firstChild?.children.map((node) =>
+    node.marks.map(({ type }) => type.name),
+  );
+  expect(marks).toEqual([["bold"], [], ["link"]]);
+});
+
+it("keeps the words of mentions and links that are not ours", () => {
+  const id = "0190a1b2-0000-7000-8000-000000000001";
+  const html = (user: string, page: string) =>
+    `<p><span data-user-id="${user}">Ana Smith</span> <a data-page-id="${page}">Plans</a></p>`;
+  expect(pasted(html("U123", "42"))).toEqual(["Ana Smith Plans"]);
+  const [line] = paste(html(id, id)).state.doc.children;
+  expect(line?.children.map(({ type }) => type.name)).toEqual(["mention", "text", "pageLink"]);
+});
+
 it("takes nothing from HTML that a page may not hold", () => {
   const html =
     '<div data-kind="poll" data-indent="999" data-id="x" data-level="9" data-color="red">a</div>' +

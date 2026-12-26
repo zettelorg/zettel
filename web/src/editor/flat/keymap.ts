@@ -1,6 +1,8 @@
 import { Extension } from "@tiptap/core";
+import { chainCommands } from "@tiptap/pm/commands";
 import type { Command } from "@tiptap/pm/state";
 
+import { breakLineInCell } from "./cells";
 import { moveDown, moveUp } from "./moving";
 import { indent, outdent } from "./nesting";
 import { flipToggleHere } from "./outlinePlugin";
@@ -13,14 +15,15 @@ const outsideTables =
     state.selection.$from.depth <= 1 && command(state, dispatch, view);
 
 const KEYS: Record<string, Command> = {
-  Enter: splitBlock,
+  Enter: chainCommands(splitBlock, breakLineInCell),
+  "Shift-Enter": breakLineInCell,
   Backspace: joinBackward,
   Delete: joinForward,
   Tab: outsideTables(indent),
   "Shift-Tab": outsideTables(outdent),
   "Mod-Shift-ArrowUp": moveUp,
   "Mod-Shift-ArrowDown": moveDown,
-  "Mod-Enter": flipToggleHere,
+  "Mod-Enter": chainCommands(flipToggleHere, breakLineInCell),
 };
 
 export const BlockKeys = Extension.create({

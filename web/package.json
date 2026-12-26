@@ -26,7 +26,6 @@
     "@tiptap/core": "3.35.3",
     "@tiptap/extension-bold": "3.35.3",
     "@tiptap/extension-code": "3.35.3",
-    "@tiptap/extension-code-block": "3.35.3",
     "@tiptap/extension-collaboration": "3.35.3",
     "@tiptap/extension-hard-break": "3.35.3",
     "@tiptap/extension-italic": "3.35.3",
