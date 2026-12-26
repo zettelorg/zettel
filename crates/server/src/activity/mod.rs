@@ -77,6 +77,32 @@ pub(crate) async fn begin(
     Ok(scope)
 }
 
+/// Writes down that a program was not let in for a change: its token or the role of its owner does not
+/// allow it, or it tried too often. Whoever only wanted to read has no line, as when they are let in.
+pub(crate) async fn refused(
+    scope: &Scope,
+    parts: &mut Parts,
+    state: &AppState,
+    code: ApiErrorCode,
+) {
+    if scope.token().is_none() {
+        return;
+    }
+    let route = parts.extensions.get::<MatchedPath>().cloned();
+    let route = route.as_ref().map_or("", MatchedPath::as_str);
+    let Ok(Some(operation)) = operation(&parts.method, route) else {
+        return;
+    };
+    if operation.effect == Effect::Read {
+        return;
+    }
+    let subject = subject(parts, state).await;
+    // By the name the program used, as for a change that it was let in for.
+    let approval = parts.extensions.get::<Approval>();
+    let name = approval.map_or(operation.id.as_str(), Approval::tool);
+    state.db().count_refusal(scope, name, subject, code);
+}
+
 /// The most specific id in the path. The workspace says nothing: everything is in it.
 async fn subject(parts: &mut Parts, state: &AppState) -> Option<Uuid> {
     let params = RawPathParams::from_request_parts(parts, state).await.ok()?;

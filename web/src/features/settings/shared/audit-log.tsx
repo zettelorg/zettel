@@ -2,11 +2,11 @@ import { useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
 import { ScrollText } from "lucide-react";
 
 import type { AuditEntry, AuditEntryId, AuditPage } from "@/api/types";
-import { Button } from "@/ui";
 
-import { sentence, type AuditNames } from "./audit-sentences";
+import { sentence, through, type AuditNames } from "./audit-sentences";
 import type { Column } from "./data-table";
 import { ListSection } from "./list";
+import { joined, LoadMore, nextPart } from "./paged";
 import { When } from "./time";
 
 const newest: AuditEntryId | null = null;
@@ -23,8 +23,8 @@ export function useAuditLog(
     queryKey: key,
     queryFn: ({ pageParam, signal }) => load(pageParam, signal),
     initialPageParam: newest,
-    getNextPageParam: (last) => last.next ?? undefined,
-    select: ({ pages }) => pages.flatMap((page) => page.entries),
+    getNextPageParam: nextPart,
+    select: joined,
   });
 }
 
@@ -37,16 +37,30 @@ export interface AuditLogProps {
   logs: string;
 }
 
+/** What happened and, when a program did it for somebody, through which of their API tokens. */
+function What({ entry, names }: { entry: AuditEntry; names: AuditNames }) {
+  const via = through(entry.via);
+  return (
+    <>
+      {sentence(entry, names)}
+      {via !== null && <span className="block text-xs text-ink-muted">{via}</span>}
+    </>
+  );
+}
+
 /**
  * The entries of a log as sentences with their time, and "Load more" while there are older ones.
  * The workspace's log and the server's are this, with their own request and their own names.
  */
 export function AuditLog({ log, caption, names, logs }: AuditLogProps) {
   const columns: Column<AuditEntry>[] = [
-    { id: "what", header: "What happened", cell: (entry) => sentence(entry, names) },
+    {
+      id: "what",
+      header: "What happened",
+      cell: (entry) => <What entry={entry} names={names} />,
+    },
     { id: "when", header: "When", cell: (entry) => <When at={entry.at} form="moment" /> },
   ];
-  const complete = log.data !== undefined && log.data.length > 0 && !log.hasNextPage;
   return (
     <>
       <ListSection
@@ -57,14 +71,7 @@ export function AuditLog({ log, caption, names, logs }: AuditLogProps) {
         rowKey={(entry) => entry.id}
         empty={{ icon: ScrollText, title: "Nothing has been logged yet", description: logs }}
       />
-      <div className="mt-5 flex justify-center">
-        {log.hasNextPage && (
-          <Button onClick={() => void log.fetchNextPage()} loading={log.isFetchingNextPage}>
-            Load more
-          </Button>
-        )}
-        {complete && <p className="text-sm text-ink-muted">That is everything.</p>}
-      </div>
+      <LoadMore of={log} />
     </>
   );
 }

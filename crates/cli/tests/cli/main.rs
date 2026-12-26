@@ -15,6 +15,8 @@ mod output;
 #[cfg(test)]
 mod places;
 #[cfg(test)]
+mod replace;
+#[cfg(test)]
 mod requests;
 #[cfg(test)]
 mod support;

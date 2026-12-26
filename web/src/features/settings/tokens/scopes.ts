@@ -37,28 +37,53 @@ const means: Record<TokenScope, (workspace: string) => string> = {
 };
 
 /**
- * What each scope lets whoever holds the token do beyond the scope before it, for the warning
- * about AI assistants. Nothing for a token that only reads.
+ * What each scope lets whoever holds the token do beyond the scope before it and beyond copying
+ * what it reads, for the warning about AI assistants. Nothing for a token that only reads.
  */
 export const adds: Record<TokenScope, readonly string[]> = {
   read: [],
-  write: [
-    "copy anything you can read into any page you can write, also one that guests read",
-    "move pages or put them in the trash",
-  ],
+  write: ["move pages or put them in the trash"],
   full: ["share pages and spaces with other people", "delete pages and spaces for good"],
   admin: ["change people's roles and who is in which group"],
 };
 
-export const scopes: Record<TokenScope, { label: string; means: (workspace: string) => string }> = {
-  read: { label: labels.read, means: means.read },
-  write: { label: labels.write, means: means.write },
-  full: { label: labels.full, means: means.full },
-  admin: { label: labels.admin, means: means.admin },
+/** What to know before a scope is given to an AI assistant, where there is something. */
+const forAssistants: Record<TokenScope, string | null> = {
+  read: null,
+  write: null,
+  full: "Give it to an AI assistant only for a single task, and with a short life.",
+  admin: "Hardly ever what an AI assistant needs.",
 };
 
-const forEveryone = ["read", "write", "full"] as const satisfies TokenScope[];
-const forAdmins = [...forEveryone, "admin"] as const satisfies TokenScope[];
+/**
+ * Whether a token with each scope can be for one space. Sharing changes who reads the pages of
+ * a space, and administering is not about pages, so those are for the whole workspace only.
+ */
+export const fitsInSpace: Record<TokenScope, boolean> = {
+  read: true,
+  write: true,
+  full: false,
+  admin: false,
+};
+
+interface ScopeTexts {
+  label: string;
+  means: (workspace: string) => string;
+  forAssistants: string | null;
+}
+
+export const scopes: Record<TokenScope, ScopeTexts> = {
+  read: { label: labels.read, means: means.read, forAssistants: forAssistants.read },
+  write: { label: labels.write, means: means.write, forAssistants: forAssistants.write },
+  full: { label: labels.full, means: means.full, forAssistants: forAssistants.full },
+  admin: { label: labels.admin, means: means.admin, forAssistants: forAssistants.admin },
+};
+
+/** From least to most. */
+export const scopeOrder = ["read", "write", "full", "admin"] as const satisfies TokenScope[];
+
+const forEveryone = scopeOrder.filter((scope) => scope !== "admin");
+const forAdmins = scopeOrder;
 
 /** The scopes someone with `role` may give a token. The admin scope needs an admin's role. */
 export function scopesFor(role: WorkspaceRole): readonly TokenScope[] {

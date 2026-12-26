@@ -3578,6 +3578,12 @@
           "at": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "attempts": {
+            "description": "How often, for a change that the token or the role of its owner did not allow: the refusals of one\nhour that are alike are one entry. Then `subject` is `null` unless it was the same every time. 1 for\neverything else.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "id": {
             "$ref": "#/components/schemas/TokenActivityId"
           },
@@ -3624,7 +3630,8 @@
           "token_name",
           "via",
           "operation",
-          "outcome"
+          "outcome",
+          "attempts"
         ],
         "type": "object"
       },
