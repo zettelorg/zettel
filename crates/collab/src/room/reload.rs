@@ -59,7 +59,7 @@ impl<E: DocEngine> Room<E> {
         };
         if trust == Trust::Database {
             self.log.rebase(body.last);
-            self.settling = settling(body, self.now);
+            self.settling = settling(body, self.now, &self.settings.policy);
         }
         for row in self.log.slot().rows() {
             if document.apply(&row.update, row.origin.writer).is_err() {

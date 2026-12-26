@@ -84,7 +84,7 @@ impl Settling {
         so_far: SettledSoFar,
         snapshot_bytes: usize,
         log: impl Iterator<Item = usize>,
-        now: Instant,
+        (now, policy): (Instant, &Policy),
     ) -> Self {
         let mut size = LogSize::default();
         for bytes in log {
@@ -103,7 +103,8 @@ impl Settling {
             snapshot_bytes,
             snapshots: Snapshots::Fine,
             running: None,
-            not_before: None,
+            // Whoever the page was opened for has no place in it yet. That is not an empty room.
+            not_before: Some(now + policy.settle_after),
         }
     }
 

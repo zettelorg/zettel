@@ -35,6 +35,7 @@ pub use start_over::{FreshDocumentError, fresh_document};
 use crate::close::CloseReason;
 use crate::document::Document;
 use crate::frames::{ClientFrame, ServerFrame};
+use crate::policy::Policy;
 use crate::position::LogSeq;
 use crate::slot::{EditTicket, PeerId, SaveSlot};
 use crate::update::StateVector;
@@ -122,7 +123,7 @@ impl<E: DocEngine> Room<E> {
             presence: Presence::default(),
             notes,
             unchanged_edits: Vec::new(),
-            settling: settling(&body, now),
+            settling: settling(&body, now, &settings.policy),
             starting_over: StartingOver::default(),
             storage: timers::Storage::default(),
             last_edit: None,
@@ -397,10 +398,16 @@ impl<E: DocEngine> Room<E> {
     }
 }
 
-fn settling(body: &OpenBody, now: Instant) -> Settling {
+fn settling(body: &OpenBody, now: Instant, policy: &Policy) -> Settling {
     let snapshot_bytes = body.content.snapshot.as_ref().map_or(0, Bytes::len);
     let log = body.content.log.iter().map(|entry| entry.as_bytes().len());
-    Settling::new(body.last.seq, body.settled, snapshot_bytes, log, now)
+    Settling::new(
+        body.last.seq,
+        body.settled,
+        snapshot_bytes,
+        log,
+        (now, policy),
+    )
 }
 
 /// What people are told about storage when nothing is wrong.

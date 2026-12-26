@@ -221,3 +221,21 @@ fn a_loaded_room_knows_what_is_left_to_settle() {
     rig.wait(60 * SECOND);
     assert!(matches!(rig.said[..], [Output::Evict]));
 }
+
+/// A page is loaded before the first socket has its place, so for a moment every room is empty.
+#[test]
+fn opening_a_page_is_no_reason_to_make_a_snapshot() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    type_and_save(&mut rig, &ana, "x");
+    let mut db = rig.db;
+    (db.projected, db.revised) = (1, Some(1));
+    let mut rig = Rig::with(db, Policy::default());
+    rig.wait(SECOND / 2);
+    rig.input(Input::Deadline);
+    let bob = rig.join(2, 2);
+    rig.wait(10 * SECOND);
+    assert!(wishes(&mut rig).is_empty());
+    rig.input(Input::Leave(bob.peer));
+    assert_eq!(wishes(&mut rig).len(), 1);
+}
