@@ -25,12 +25,14 @@ export function ShareButton({ page }: ShareButtonProps) {
   const [open, setOpen] = useState(false);
   if (workspace.role === "guest") return null;
   // Pointing at the button is the moment to fetch: the code and the four lists, all at once.
+  // A failure here shows in the dialog, which asks again when it opens.
   const prepare = () => {
-    void dialog().catch(() => undefined);
-    void client.prefetchQuery(pageQuery(workspace.id, page));
-    void client.prefetchQuery(pageAccessQuery(workspace.id, page));
-    void client.prefetchQuery(membersQuery(workspace.id));
-    void client.prefetchQuery(groupsQuery(workspace.id));
+    const quiet = () => undefined;
+    void dialog().catch(quiet);
+    void client.query(pageQuery(workspace.id, page)).catch(quiet);
+    void client.query(pageAccessQuery(workspace.id, page)).catch(quiet);
+    void client.query(membersQuery(workspace.id)).catch(quiet);
+    void client.query(groupsQuery(workspace.id)).catch(quiet);
   };
   return (
     <>

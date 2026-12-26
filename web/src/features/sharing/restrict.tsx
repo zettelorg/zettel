@@ -59,11 +59,18 @@ function KeepChoice({ page, onDone }: ChoiceProps) {
               className="mt-0.5 size-4 shrink-0 accent-accent"
               checked={keep === value}
               onChange={() => setKeep(value)}
-              aria-describedby={`${name}-${value}`}
+              // The label holds both lines, and would read the second as part of the name.
+              aria-labelledby={`${name}-${value}-label`}
+              aria-describedby={`${name}-${value}-means`}
             />
             <span className="min-w-0">
-              <span className="block font-medium">{keeping[value].label}</span>
-              <span id={`${name}-${value}`} className="block text-xs text-pretty text-ink-muted">
+              <span id={`${name}-${value}-label`} className="block font-medium">
+                {keeping[value].label}
+              </span>
+              <span
+                id={`${name}-${value}-means`}
+                className="block text-xs text-pretty text-ink-muted"
+              >
                 {keeping[value].means}
               </span>
             </span>
