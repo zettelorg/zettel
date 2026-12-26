@@ -59,7 +59,7 @@ pub use score::{
 pub use share::Share;
 pub use spelling::Speller;
 pub use stage::Stage;
-pub use steps::{Step, Steps};
+pub use steps::{Spelling, Step, Steps};
 pub use terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
 pub use title::{Title, TitleMatch, has_form, match_title};
 pub use understand::{understand, understand_in_parts};

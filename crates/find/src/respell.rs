@@ -4,9 +4,9 @@ use zettel_text::{Pattern, WordEnd, stem};
 
 use crate::best::best;
 use crate::constants::{
-    COST_BEGINNING, COST_COMMON, COST_FIRST_LETTER, FORM, LEAST_RARITY, MUCH_COMMONER, ONE_ERROR,
-    ONLY_BEGINNING, OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS, TWO_ERRORS,
-    TWO_ERRORS_IF_NEEDED,
+    COST_BEGINNING, COST_COMMON, COST_FIRST_LETTER, FORM, LEAST_RARITY, LONGEST_RESPELLED,
+    MUCH_COMMONER, ONE_ERROR, ONLY_BEGINNING, OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS,
+    TWO_ERRORS, TWO_ERRORS_IF_NEEDED,
 };
 use crate::quality::is_long_enough;
 use crate::share::Share;
@@ -94,6 +94,9 @@ fn spellings(term: &Term, words: &dyn Vocabulary) -> Vec<Alternative> {
 /// The typed word, if there is reason to doubt it. Only the word as spelled counts here.
 fn doubt<'t>(term: &'t Term, words: &dyn Vocabulary) -> Option<(&'t Pattern, Doubt)> {
     let typed = term.typed.as_ref().filter(|_| term.is_required())?;
+    if typed.text.chars().nth(LONGEST_RESPELLED).is_some() {
+        return None;
+    }
     let doubt = match words.count(&typed.text, typed.end) {
         0 if is_rare(term.pages, words.pages()) => Doubt::Unknown,
         0 => Doubt::FormsOnly,

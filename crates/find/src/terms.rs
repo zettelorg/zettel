@@ -44,7 +44,7 @@ pub struct Alternative {
 }
 
 /// Something that a page can have.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Form {
     Word(Pattern),
     /// Any word with this stem.

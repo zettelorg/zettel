@@ -36,6 +36,13 @@ pub struct Step {
     spelled: Vec<usize>,
 }
 
+/// A word that may have been meant instead of a typed one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spelling<'s> {
+    pub typed: &'s str,
+    pub word: &'s str,
+}
+
 impl Steps {
     #[must_use]
     pub fn new(text: &str, typing: Typing, words: &dyn Vocabulary) -> Self {
@@ -183,16 +190,16 @@ impl Step {
         Some(score(&signals, &self.terms))
     }
 
-    /// The words that may have been meant instead of what was typed, each with the place of its term and
-    /// its place among the alternatives of that.
-    pub fn spellings(&self) -> impl Iterator<Item = (usize, usize, &str)> {
-        let spelled = self.terms.terms.iter().zip(&self.spelled).enumerate();
-        spelled.flat_map(|(at, (term, typed))| {
-            let added = term.alternatives.iter().enumerate().skip(*typed);
-            added.filter_map(move |(number, alternative)| match &alternative.form {
-                Form::Word(word) if word.end == WordEnd::Whole => {
-                    Some((at, number, word.text.as_str()))
-                }
+    /// The words that may have been meant instead of what was typed.
+    pub fn spellings(&self) -> impl Iterator<Item = Spelling<'_>> {
+        let spelled = self.terms.terms.iter().zip(&self.spelled);
+        spelled.flat_map(|(term, typed)| {
+            let added = term.alternatives.iter().skip(*typed);
+            added.filter_map(|alternative| match &alternative.form {
+                Form::Word(word) if word.end == WordEnd::Whole => Some(Spelling {
+                    typed: &term.typed.as_ref()?.text,
+                    word: &word.text,
+                }),
                 Form::Word(_) | Form::Stem(_) | Form::Phrase(_) | Form::All(_) => None,
             })
         })

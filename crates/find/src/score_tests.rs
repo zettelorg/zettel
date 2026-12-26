@@ -2,6 +2,7 @@ use proptest::prelude::*;
 use zettel_text::Need;
 
 use super::*;
+use crate::body::strength;
 use crate::terms::{Rarity, Reading, Term};
 
 fn terms(pages: &[u32]) -> Terms {
@@ -186,7 +187,15 @@ fn nothing_comes_before_the_title_itself() {
         depth: 0,
     };
     let deep = Standing { depth: 9, ..PLAIN };
-    assert!(points(&title(Whole::Title, deep), &[1]) > points(&title(Whole::AsTyped, loved), &[1]));
+    let query = Signals {
+        body: Some(BodyMatch {
+            per_term: vec![strength(usize::MAX, Share::ALL)],
+            nearness: Share::ALL,
+            words: 0,
+        }),
+        ..title(Whole::AsTyped, loved)
+    };
+    assert!(points(&title(Whole::Title, deep), &[1]) > points(&query, &[1]));
 }
 
 #[test]

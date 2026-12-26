@@ -59,7 +59,7 @@ pub const SCORE_STEPS: f64 = 1e9;
 pub const LEAST_RARITY: f64 = 0.1;
 /// The typed text is a title, and nothing but that. More than all that a page can have going for it
 /// otherwise, so that a pasted title always finds its page first.
-pub const WHOLE_TITLE: f64 = 3.0;
+pub const WHOLE_TITLE: f64 = 5.0;
 /// It has every word as typed.
 pub const WHOLE: f64 = 1.0;
 /// It has every word, but some only in another spelling.
@@ -123,6 +123,9 @@ pub const ONE_ERROR: usize = 4;
 pub const TWO_ERRORS_IF_NEEDED: usize = 5;
 /// The shortest word with two errors from the start.
 pub const TWO_ERRORS: usize = 8;
+/// The longest word that is respelled or split. Comparing takes more work the longer a word is, and nobody
+/// makes a typing error in one that is longer than this.
+pub const LONGEST_RESPELLED: usize = 64;
 /// The shortest word that is split in two.
 pub const SPLIT_WORD: usize = 6;
 /// The fewest letters of each half.
