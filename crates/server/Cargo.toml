@@ -64,7 +64,8 @@ zettel-tls = { workspace = true }
 zettel-oidc-mock = { workspace = true }
 zettel-test-support = { workspace = true }
 proptest = { workspace = true }
-reqwest = { workspace = true }
+# `brotli`: a test decodes what the server compressed.
+reqwest = { workspace = true, features = ["brotli"] }
 tokio-tungstenite = { workspace = true }
 # `process`: some tests run the real binary. `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["process", "test-util"] }
