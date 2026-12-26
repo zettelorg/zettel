@@ -237,6 +237,16 @@ impl Refusal {
         "this account signs in through the provider, not with a password",
     );
 
+    /// For a change to the ways into an account, by a session that is older than 15 minutes.
+    pub const REAUTHENTICATE: Self =
+        Self::new(ApiErrorCode::Reauthenticate, "sign in again to do this");
+
+    /// For an account, or somebody at the provider, that is connected already.
+    pub const CONNECTED_ALREADY: Self = Self::new(
+        ApiErrorCode::Conflict,
+        "one of the two is connected already",
+    );
+
     /// For a setup, invite or reset link that cannot be used. One answer for all of them, so that it
     /// does not tell whether there ever was such a link.
     pub const LINK_INVALID: Self =
