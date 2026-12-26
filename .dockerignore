@@ -4,6 +4,9 @@ target
 **/node_modules
 web/dist
 web/coverage
+web/test-results
+# The browser tests have an image and an ignore file of their own: web/e2e/Dockerfile.dockerignore.
+web/e2e
 junit.xml
 *.log
 .env

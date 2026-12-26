@@ -13,6 +13,9 @@
 //!   npm refuses to run in web/) ⇔ `Dockerfile` `ARG PNPM_VERSION`
 //! - node: `.mise/config.toml` `[tools].node` ⇔ `Dockerfile` `ARG NODE_VERSION`, and it must
 //!   satisfy the `>=` lower bound in `web/package.json` `engines.node`
+//! - playwright: `web/package.json` `devDependencies["@playwright/test"]` ⇔ `web/e2e/Dockerfile`
+//!   `FROM mcr.microsoft.com/playwright:v…` (the image holds the browsers of one Playwright version,
+//!   and another version does not find them)
 //! - soak: every `minimumReleaseAge` in `.renovaterc.json5` ⇔ `web/pnpm-workspace.yaml`
 //!   `minimumReleaseAge` (minutes) — the supply-chain waiting period must be the same for both
 //!   bots that pick up new releases.
@@ -31,6 +34,9 @@ const MISE_LOCK: &str = ".mise/mise.lock";
 const CARGO: &str = "Cargo.toml";
 const TOOLCHAIN: &str = "rust-toolchain.toml";
 const DOCKERFILE: &str = "Dockerfile";
+const BROWSER_DOCKERFILE: &str = "web/e2e/Dockerfile";
+const PLAYWRIGHT: &str = "@playwright/test";
+const PLAYWRIGHT_IMAGE: &str = "mcr.microsoft.com/playwright";
 const PACKAGE_JSON: &str = "web/package.json";
 const PNPM_WORKSPACE: &str = "web/pnpm-workspace.yaml";
 const RENOVATE: &str = ".renovaterc.json5";
@@ -50,6 +56,8 @@ pub(crate) struct Pins {
     pub(crate) package_manager: String,
     pub(crate) dev_engines: DevEngine,
     pub(crate) docker_pnpm: Vec<String>,
+    pub(crate) npm_playwright: String,
+    pub(crate) docker_playwright: Vec<String>,
     pub(crate) renovate_ages: Vec<String>,
     pub(crate) pnpm_min_age: String,
 }
@@ -69,6 +77,7 @@ pub(crate) struct PackageJson {
     pub(crate) package_manager: String,
     pub(crate) engines_node: String,
     pub(crate) dev_engines: DevEngine,
+    pub(crate) playwright: String,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -158,6 +167,20 @@ pub(crate) fn docker_args(text: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The Playwright version of every `FROM` that starts from its image: `v1.60.0-noble` → `1.60.0`.
+/// Any other tag is returned whole, so that it shows up as a mismatch.
+pub(crate) fn playwright_images(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let mut words = strip_prefix_ignore_case(line.trim(), "FROM ")?.split_whitespace();
+            let image = words.find(|word| !word.starts_with("--"))?;
+            let tag = image.strip_prefix(PLAYWRIGHT_IMAGE)?.strip_prefix(':')?;
+            let version = tag.trim_start_matches('v').split(['-', '@']).next()?;
+            Some(version.to_owned())
+        })
+        .collect()
+}
+
 fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let head = text.get(..prefix.len())?;
     head.eq_ignore_ascii_case(prefix)
@@ -211,7 +234,8 @@ fn leading_string(value: &str) -> &str {
     }
 }
 
-/// `packageManager`, `engines.node` and `devEngines.packageManager` from `web/package.json`.
+/// `packageManager`, `engines.node`, `devEngines.packageManager` and the Playwright version from
+/// `web/package.json`.
 pub(crate) fn package_json(text: &str) -> Result<PackageJson> {
     let doc: serde_json::Value =
         serde_json::from_str(text).with_context(|| format!("cannot parse {PACKAGE_JSON}"))?;
@@ -224,10 +248,18 @@ pub(crate) fn package_json(text: &str) -> Result<PackageJson> {
         .and_then(|e| e.get("node"))
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| anyhow!("{PACKAGE_JSON} has no \"engines\": {{ \"node\": ... }}"))?;
+    let playwright = doc
+        .get("devDependencies")
+        .and_then(|packages| packages.get(PLAYWRIGHT))
+        .and_then(serde_json::Value::as_str);
+    let dev_engines = dev_engine(&doc)?;
     Ok(PackageJson {
         package_manager: manager.to_owned(),
         engines_node: engines.to_owned(),
-        dev_engines: dev_engine(&doc)?,
+        dev_engines,
+        playwright: playwright
+            .ok_or_else(|| anyhow!("{PACKAGE_JSON} has no \"{PLAYWRIGHT}\" in devDependencies"))?
+            .to_owned(),
     })
 }
 
@@ -408,6 +440,23 @@ fn pnpm_section(pins: &Pins) -> Section {
     )
 }
 
+fn playwright_section(pins: &Pins) -> Section {
+    let mut entries = vec![(
+        format!("{PACKAGE_JSON} {PLAYWRIGHT}"),
+        pins.npm_playwright.clone(),
+    )];
+    entries.extend(located(
+        &format!("{BROWSER_DOCKERFILE} FROM {PLAYWRIGHT_IMAGE}"),
+        &pins.docker_playwright,
+    ));
+    agreement(
+        "playwright pin(s) disagree",
+        &entries,
+        "Set the exact version X.Y.Z in web/package.json and the image tag vX.Y.Z-noble in \
+         web/e2e/Dockerfile in one commit. If the image is not published yet, wait for it.",
+    )
+}
+
 fn npm_guard_section(pins: &Pins) -> Section {
     let on_fail = pins.dev_engines.on_fail.as_deref();
     let items = if on_fail == Some("error") {
@@ -464,14 +513,15 @@ pub(crate) fn evaluate(pins: &Pins) -> Report {
     let mut report = Report::new(
         "ratchet pins",
         format!(
-            "rust {}, node {}, pnpm {}, soak {} agree everywhere",
-            pins.mise_rust, pins.mise_node, pins.mise_pnpm, pins.pnpm_min_age
+            "rust {}, node {}, pnpm {}, playwright {}, soak {} agree everywhere",
+            pins.mise_rust, pins.mise_node, pins.mise_pnpm, pins.npm_playwright, pins.pnpm_min_age
         ),
     );
     report.push(rust_section(pins));
     report.push(node_section(pins));
     report.push(engines_section(pins));
     report.push(pnpm_section(pins));
+    report.push(playwright_section(pins));
     report.push(npm_guard_section(pins));
     report.push(soak_section(pins));
     report
@@ -517,6 +567,11 @@ fn collect(root: &Path) -> Result<Pins> {
         docker_pnpm: non_empty(
             docker_args(&dockerfile, "PNPM_VERSION"),
             "Dockerfile `ARG PNPM_VERSION=...`",
+        )?,
+        npm_playwright: package.playwright,
+        docker_playwright: non_empty(
+            playwright_images(&repo::read(root, BROWSER_DOCKERFILE)?),
+            "web/e2e/Dockerfile `FROM mcr.microsoft.com/playwright:v...`",
         )?,
         renovate_ages: non_empty(
             renovate_ages(&repo::read(root, RENOVATE)?),

@@ -1,6 +1,6 @@
 /**
- * Every type that crosses the HTTP boundary, re-exported from the files ts-rs
- * generates out of `crates/api` (`mise run gen`).
+ * Every type that crosses the HTTP boundary, and what each route takes (`ApiRoutes`), re-exported
+ * from the files `mise run gen` makes out of the Rust code.
  *
  * This barrel is the only module allowed to import from `./generated/` (an
  * eslint rule enforces it), and `types.test.ts` fails if a generated type is
@@ -15,6 +15,7 @@ export type { AccountStatus } from "./generated/AccountStatus";
 export type { AdminUser } from "./generated/AdminUser";
 export type { ApiErrorBody } from "./generated/ApiErrorBody";
 export type { ApiErrorCode } from "./generated/ApiErrorCode";
+export type { ApiRoutes } from "./generated/ApiRoutes";
 export type { ApiToken } from "./generated/ApiToken";
 export type { ApiTokenId } from "./generated/ApiTokenId";
 export type { ApiTokenSecret } from "./generated/ApiTokenSecret";
