@@ -20,7 +20,7 @@ export function markSignedOut(): void {
 /** Somebody signed in: the notes have done their work. */
 export function clearSignedOut(): void {
   writeStored(mark, null);
-  writeStored(owedNote, null);
+  forgetOwed();
 }
 
 /**
@@ -35,6 +35,14 @@ export const owedNote = "sign-out-owed";
 const watchers = new Set<() => void>();
 let telling = false;
 
+/** The browser kept no note, as when its storage is full or blocked: only this page knows then. */
+let isOwedHere = false;
+
+function forgetOwed(): void {
+  isOwedHere = false;
+  writeStored(owedNote, null);
+}
+
 function changed(): void {
   for (const watcher of watchers) watcher();
 }
@@ -43,15 +51,19 @@ function changed(): void {
  * Notes that the person signed out here and the server has not confirmed it: it may still hold
  * the session, and the browser its cookie. Until the server was told, this browser asks it nothing
  * else in that person's name.
+ *
+ * Whether the next page and the other tabs can read the note is the answer.
  */
-export function markSignOutOwed(): void {
+export function markSignOutOwed(): boolean {
   writeStored(owedNote, "yes");
+  isOwedHere = readStored(owedNote) === null;
   changed();
+  return !isOwedHere;
 }
 
 /** The server has ended the session, or says that there is none. */
 export function clearSignOutOwed(): void {
-  writeStored(owedNote, null);
+  forgetOwed();
   changed();
 }
 
@@ -84,7 +96,7 @@ export function useSignOutStanding(): SignOutStanding {
 
 /** Whether a sign-out here still has to reach the server. */
 export function signOutOwed(): boolean {
-  return readStored(owedNote) !== null;
+  return isOwedHere || readStored(owedNote) !== null;
 }
 
 /** Whether somebody signed out in this browser and nobody has signed in since. */
