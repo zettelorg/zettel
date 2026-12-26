@@ -6,7 +6,7 @@ import { keys } from "./api/keys";
 import { completeSignIn, signOut } from "./app/session";
 import { signInPrompt } from "./app/sign-in-prompt";
 import { leaveFor } from "./lib/leave";
-import { apiFailure, mockApi } from "./test/api-mock";
+import { apiFailure, mockApi, type MockHandlers } from "./test/api-mock";
 import { testId, testSlug } from "./test/ids";
 import { aPerson, aWorkspace, signedIn } from "./test/people";
 import { renderApp } from "./test/render-app";
@@ -14,6 +14,21 @@ import { renderApp } from "./test/render-app";
 vi.mock("./lib/leave", () => ({ leaveFor: vi.fn() }));
 
 const anonymous = () => ({ state: "anonymous" }) as const;
+
+const W = "/api/workspaces/{workspace_id}";
+const noEntries = () => ({ entries: [], next: null });
+
+/** What the settings screens ask for when they open, answered with nothing. */
+const emptyLists: MockHandlers = {
+  [`GET ${W}/members`]: () => [],
+  [`GET ${W}/groups`]: () => [],
+  [`GET ${W}/invites`]: () => [],
+  [`GET ${W}/tokens`]: () => [],
+  [`GET ${W}/audit`]: noEntries,
+  "GET /api/me/sessions": () => [],
+  "GET /api/admin/users": () => [],
+  "GET /api/admin/audit": noEntries,
+};
 const missing = /does not exist, or you may not see it/;
 
 describe("where a path leads", () => {
@@ -41,9 +56,13 @@ describe("where a path leads", () => {
     ["/admin/users", "Users"],
     ["/admin/audit", "Server audit log"],
   ])("%s is a screen of its own", async (path, text) => {
-    mockApi({ "GET /api/session": () => signedIn({ instance_role: "admin" }) });
+    mockApi({
+      "GET /api/session": () =>
+        signedIn({ instance_role: "admin", workspaces: [aWorkspace({ role: "owner" })] }),
+      ...emptyLists,
+    });
     renderApp(path);
-    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: text, level: 1 })).toBeInTheDocument();
   });
 
   it("/ leads to a workspace, or to the page for someone who has none", async () => {
@@ -85,9 +104,9 @@ describe("where a path leads", () => {
     expect(router.state.location.pathname).toBe("/login");
     expect(router.state.location.search).toEqual({ next: "/w/family/settings/members" });
 
-    api.mock({ "GET /api/session": () => signedIn() });
+    api.mock({ "GET /api/session": () => signedIn(), ...emptyLists });
     renderApp(router.state.location.href);
-    expect(await screen.findByText("Members")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Members" })).toBeInTheDocument();
   });
 
   // A provider that is asked by itself would sign the person straight in again.
@@ -186,14 +205,15 @@ describe("when something fails", () => {
 
   it("asks to sign in again above the page, which stays", async () => {
     const user = userEvent.setup();
-    mockApi({ "GET /api/session": () => signedIn() });
+    mockApi({ "GET /api/session": () => signedIn(), ...emptyLists });
     renderApp("/w/family/settings/members");
-    await screen.findByText("Members");
+    await screen.findByRole("heading", { name: "Members" });
 
     act(() => signInPrompt.open());
 
     expect(await screen.findByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
-    expect(screen.getByText("Members")).toBeInTheDocument();
+    // Behind the dialog, and so out of a screen reader's way.
+    expect(screen.getByRole("heading", { name: "Members", hidden: true })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(leaveFor).toHaveBeenCalledWith("/login?next=%2Fw%2Ffamily%2Fsettings%2Fmembers");
 

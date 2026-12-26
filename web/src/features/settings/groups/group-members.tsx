@@ -1,0 +1,126 @@
+import { Search } from "lucide-react";
+import { useState } from "react";
+
+import type { Group, Member } from "@/api/types";
+import { useWorkspace } from "@/app/session";
+import { Button, Checkbox, Dialog, DialogClose, FormError, Icon, TextField } from "@/ui";
+
+import { failureOf } from "../shared/refusals";
+import { RowTitle } from "../shared/row";
+import { useGroupMembership } from "./use-groups";
+
+const trust = "Whoever is in the group can open the pages shared with it.";
+
+function matches({ display_name, email }: Member, filter: string): boolean {
+  const wanted = filter.trim().toLocaleLowerCase();
+  return `${display_name}\n${email}`.toLocaleLowerCase().includes(wanted);
+}
+
+interface PickerProps {
+  group: Group;
+  people: readonly Member[];
+}
+
+/** Everyone in the workspace with a checkbox each, and a field that narrows the list. */
+function Picker({ group, people }: PickerProps) {
+  const workspace = useWorkspace();
+  const [filter, setFilter] = useState("");
+  const membership = useGroupMembership(group.id);
+  const shown = people.filter((person) => matches(person, filter));
+  const undone = people.find(({ user_id }) => user_id === membership.variables?.user_id);
+  const wasAdding = membership.variables?.inGroup === true;
+  return (
+    <div className="flex flex-col gap-3">
+      <TextField
+        label="Filter people"
+        hideLabel
+        placeholder="Filter by name or address"
+        iconStart={<Icon icon={Search} />}
+        value={filter}
+        onValueChange={setFilter}
+        autoComplete="off"
+      />
+      {membership.isError && undone !== undefined && (
+        <FormError>
+          {undone.display_name} was not {wasAdding ? "added to" : "removed from"} {group.name}.{" "}
+          {failureOf(membership.error)?.message}
+        </FormError>
+      )}
+      {shown.length === 0 ? (
+        <p className="py-6 text-center text-sm text-ink-muted">
+          Nobody in {workspace.name} matches “{filter.trim()}”.
+        </p>
+      ) : (
+        <ul className="flex flex-col">
+          {shown.map((person) => (
+            <li key={person.user_id} className="border-b border-line py-2 last:border-b-0">
+              <Checkbox
+                className="flex w-full"
+                label={person.display_name}
+                description={person.email}
+                checked={group.member_ids.includes(person.user_id)}
+                onCheckedChange={(inGroup) =>
+                  membership.mutate({ user_id: person.user_id, inGroup })
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Readers({ group, people }: PickerProps) {
+  const inGroup = people.filter(({ user_id }) => group.member_ids.includes(user_id));
+  if (inGroup.length === 0) {
+    return <p className="py-6 text-center text-sm text-ink-muted">Nobody is in this group yet.</p>;
+  }
+  return (
+    <ul className="flex flex-col gap-3">
+      {inGroup.map((person) => (
+        <li key={person.user_id}>
+          <RowTitle
+            person={person.display_name}
+            title={person.display_name}
+            detail={person.email}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface GroupMembersDialogProps {
+  group: Group;
+  people: readonly Member[];
+  /** Whether the viewer may change who is in the group. */
+  editable: boolean;
+  onClose: () => void;
+}
+
+/** Who is in a group. An admin changes it here, one checkbox at a time; a member reads it. */
+export function GroupMembersDialog({ group, people, editable, onClose }: GroupMembersDialogProps) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      size="sm"
+      title={`Members of ${group.name}`}
+      description={editable ? `${trust} A change counts at once.` : trust}
+      footer={
+        <DialogClose>
+          <Button variant="primary">Done</Button>
+        </DialogClose>
+      }
+    >
+      {editable ? (
+        <Picker group={group} people={people} />
+      ) : (
+        <Readers group={group} people={people} />
+      )}
+    </Dialog>
+  );
+}
