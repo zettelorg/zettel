@@ -23,6 +23,8 @@ fn good() -> Pins {
         docker_playwright: vec!["1.60.0".into()],
         test_postgres: "18-alpine".into(),
         mise_postgres: vec!["18-alpine".into()],
+        compose_postgres: vec!["18-alpine".into()],
+        aborting_profiles: Vec::new(),
         renovate_ages: vec!["3 days".into(), "3 days".into()],
         pnpm_min_age: "4320".into(),
     }
@@ -220,6 +222,24 @@ fn postgres_tags_are_read_from_code_and_from_tasks() {
                  run = \"docker run -e A=postgres://a:b@c/postgres postgres:18-alpine\"\n\
                  run = 'docker run postgres:17'\n";
     assert_eq!(postgres_images(tasks), ["18-alpine", "17"]);
+
+    let compose =
+        "    # postgres:1\n      URL: postgres://zettel@db/zettel\n    image: postgres:18-alpine\n";
+    assert_eq!(postgres_images(compose), ["18-alpine"]);
+}
+
+#[test]
+fn a_profile_that_aborts_is_found_wherever_it_says_so() {
+    let text = "[profile.release]\nlto = \"thin\"\npanic = \"abort\"\n\
+                [profile.browser]\npanic = \"unwind\"\n[profile.dev.package.a]\nopt-level = 2\n\
+                [profile.small]\ninherits = \"release\"\npanic = \"abort\"\n";
+    assert_eq!(aborting_profiles(text).unwrap(), ["release", "small"]);
+    assert!(
+        aborting_profiles("# panic = \"abort\"\n[alias]\n")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(aborting_profiles("not = = toml").is_err());
 }
 
 #[test]
@@ -282,6 +302,10 @@ fn every_mismatch_is_reported() {
         }),
         ("postgres pin", |p| p.test_postgres = "19-alpine".into()),
         ("postgres pin", |p| p.mise_postgres.push("18".into())),
+        ("postgres pin", |p| {
+            p.compose_postgres[0] = "19-alpine".into()
+        }),
+        ("abort", |p| p.aborting_profiles.push("release".into())),
         ("npm guard", |p| p.dev_engines.on_fail = None),
         ("npm guard", |p| p.dev_engines.on_fail = Some("warn".into())),
         ("soak", |p| p.pnpm_min_age = "1440".into()),

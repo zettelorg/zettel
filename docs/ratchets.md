@@ -173,7 +173,9 @@ the same pin:
 - **playwright:** `web/package.json` `@playwright/test` = `web/e2e/Dockerfile`
   `FROM mcr.microsoft.com/playwright:vX.Y.Z-noble`, the image with the browsers of that version
 - **postgres:** `POSTGRES_TAG` in `crates/test-support/src/container.rs` = the image of `dev:db` in
-  `.mise/config.toml`. The scripts under `scripts/ci/` read the constant.
+  `.mise/config.toml` = the one in `compose.yaml`. The scripts under `scripts/ci/` read the constant.
+- **panic:** no profile in `Cargo.toml` or `.cargo/config.toml` has `panic = "abort"`. The server catches
+  panics of the document engine and of the stemmer.
 - **soak:** every `minimumReleaseAge` in `.renovaterc.json5` (`"3 days"`) matches
   `web/pnpm-workspace.yaml` `minimumReleaseAge` (`4320` minutes). If the two disagree, Renovate
   opens PRs that pnpm then refuses to install.

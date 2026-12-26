@@ -62,6 +62,10 @@
     automerge: true,
   },
 
+  // compose.yaml is for people who run Zettel. Its own image comes from this repository, and Postgres moves by
+  // hand together with the other copies of its tag: a new major version needs a backup (docs/backup.md).
+  "docker-compose": { enabled: false },
+
   packageRules: [
     // ── 1. Labels ──────────────────────────────────────────────────────────────────────────────
     { matchUpdateTypes: ["major"], labels: ["type/major"] },
