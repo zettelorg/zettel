@@ -92,7 +92,11 @@ function sendOrRest(
   // Typed back to where it started, or to what somebody else made of it meanwhile.
   if (rest === "ends") return only(idle(state));
   const kept = title === server ? draft : server;
-  return only({ ...state, due: null, title: { status: "editing", draft: kept, base: server } });
+  return only({
+    ...state,
+    due: null,
+    title: { status: "editing", draft: kept, base: server, over: null },
+  });
 }
 
 function typed(state: TitleState, raw: string, now: number): Step {
@@ -104,7 +108,7 @@ function typed(state: TitleState, raw: string, now: number): Step {
       return only({
         ...next,
         due: dueAfter(state, now),
-        title: { status: "editing", draft: text, base: state.server },
+        title: { status: "editing", draft: text, base: state.server, over: null },
       });
     case "editing":
       return only({ ...next, due: dueAfter(state, now), title: { ...title, draft: text } });
@@ -115,14 +119,15 @@ function typed(state: TitleState, raw: string, now: number): Step {
       return only({
         ...next,
         due: dueAfter(state, now),
-        title: { status: "editing", draft: text, base: title.base },
+        title: { status: "editing", draft: text, base: title.base, over: null },
       });
     case "taken":
-      // They have seen the other title, and type on: over that one, then.
+      // They type on: over the other title, then. Whether they have seen it nobody knows, since
+      // the notice may have stood for the time between two keys: the save says what it replaced.
       return only({
         ...next,
         due: dueAfter(state, now),
-        title: { status: "editing", draft: text, base: title.theirs },
+        title: { status: "editing", draft: text, base: title.theirs, over: title.theirs },
       });
   }
 }
@@ -164,7 +169,7 @@ function tick(state: TitleState, now: number): Step {
       return only({ ...state, due: null });
     case "editing":
       if (state.composing) return only(state);
-      return sendOrRest(state, title.draft, title.base, "stays");
+      return sendOrRest(state, title.draft, title.base, "stays", title.over);
   }
 }
 
@@ -180,6 +185,7 @@ function flush(state: TitleState): Step {
       // that somebody else's stands in the way of waits for the person's word.
       return only(state);
     case "editing":
+      return sendOrRest(state, title.draft, title.base, "ends", title.over);
     case "failed":
       return sendOrRest(state, title.draft, title.base, "ends");
   }
@@ -197,6 +203,7 @@ function hide(state: TitleState): Step {
     case "taken":
       return only(state);
     case "editing":
+      return sendOrRest(state, title.draft, title.base, "stays", title.over);
     case "failed":
       return sendOrRest(state, title.draft, title.base, "stays");
     case "saving":
@@ -223,7 +230,7 @@ function leave(state: TitleState): Step {
     case "saving":
       return only(gone);
     case "editing":
-      return sendOrRest(gone, title.draft, title.base, "ends");
+      return sendOrRest(gone, title.draft, title.base, "ends", title.over);
     case "failed": {
       const { draft, lost, why } = title;
       // It may have gone through after all.
@@ -269,7 +276,7 @@ function saved(state: TitleState, id: number, answer: string): Step {
   const { draft } = title;
   // A text that is still being composed is not sent: the end of the composition sends it.
   if (state.composing && !state.left && draft.trim() !== title.sent) {
-    const editing: TitleDraft = { status: "editing", draft, base: answer };
+    const editing: TitleDraft = { status: "editing", draft, base: answer, over: null };
     return { ...only({ ...known, due: null, title: editing }), replaced };
   }
   const rest = state.left ? "ends" : "stays";

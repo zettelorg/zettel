@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { PageEdit } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
@@ -77,6 +77,40 @@ describe("a title when the person is gone from this tab", () => {
     expect(screen.getByText(/You are no longer signed in in this tab\./)).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "cannot be read",
+      () =>
+        vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+          throw new DOMException("The operation is insecure.", "SecurityError");
+        }),
+    ],
+    ["was cleared under the open tab", () => window.localStorage.clear()],
+  ])("is saved as ever when the note of whose the browser is %s", async (_how, lose) => {
+    const served = editing();
+    const { user } = await open(addressOf(plan.node), served);
+    const field = await titleField();
+    lose();
+    await user.type(field, " B{Enter}");
+    await waitFor(() => expect(served.titles()).toEqual(["Plan B"]));
+    expect(screen.queryByText(/no longer signed in/)).not.toBeInTheDocument();
+  });
+
+  it("is not sent between her sign-out and the next sign-in, when the note is gone and so are her titles", async () => {
+    const served = editing();
+    const { user } = await open(addressOf(plan.node), served);
+    const field = await typeHeld(user, " B");
+    // Signing out erases what the tab keeps of her, the note included. Nobody has signed in yet.
+    await act(() => runErasers());
+    window.localStorage.removeItem("zettel:person");
+    fireEvent(window, new Event("pagehide"));
+    hideWindow();
+    fireEvent.compositionEnd(field);
+    fireEvent.blur(field);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(served.titles()).toEqual([]);
+  });
+
   it("is not sent once the tab has erased its person, and nothing is said about it", async () => {
     const served = editing();
     const { user } = await open(addressOf(plan.node), served);
@@ -129,7 +163,10 @@ describe("a title the server refuses because somebody else's stands there", () =
     // What is there now is known everywhere, although no event told of it.
     expect(await screen.findByRole("treeitem", { name: "Agenda" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Use mine" }));
+    // By keyboard, as by pointer: the button goes with the notice, and the focus goes to the field.
+    screen.getByRole("button", { name: "Use mine" }).focus();
+    await user.keyboard("{Enter}");
+    expect(field).toHaveFocus();
     await waitFor(() => expect(served.now(plan).node.title).toBe("Plan B"));
     expect(served.sent[1]).toEqual({ edit: "set_title", title: "Plan B", expected: ["Agenda"] });
     await waitFor(() =>
@@ -142,8 +179,10 @@ describe("a title the server refuses because somebody else's stands there", () =
     const { user } = await open(addressOf(plan.node), served);
     const field = await titleField();
     await user.type(field, " B{Enter}");
-    await user.click(await screen.findByRole("button", { name: "Use theirs" }));
+    (await screen.findByRole("button", { name: "Use theirs" })).focus();
+    await user.keyboard("{Enter}");
     expect(field).toHaveValue("Agenda");
+    expect(field).toHaveFocus();
     expect(served.sent).toHaveLength(1);
     expect(document.title).toBe("Agenda · Zettel");
   });

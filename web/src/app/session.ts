@@ -309,12 +309,20 @@ function followOtherTab(person: string | null): void {
 }
 
 /**
- * Whether this browser still belongs to `person`, by what every tab reads: the note of who
- * signed in last. A page learns that it was replaced a moment after that note is written, and in
- * that moment it must send nothing of its person's any more: the cookie is somebody else's.
+ * Whether this browser is still `person`'s as far as anybody can tell, by what every tab reads:
+ * the note of who signed in last. A page learns that it was replaced a moment after that note is
+ * written, and in that moment it must send nothing of its person's any more: the cookie is
+ * somebody else's.
+ *
+ * Only a note that names somebody else says so. A note that is missing or cannot be read says
+ * nothing: storage can be blocked, full, or cleared under an open tab, and the person is signed
+ * in all the same. Nor does it open anything: the note is also gone between a sign-out and the
+ * next sign-in, but a tab that signs out has erased its person by then, and what it kept of them
+ * has ended.
  */
 export function browserBelongsTo(person: string): boolean {
-  return diskOwner() === person;
+  const owner = diskOwner();
+  return owner === null || owner === person;
 }
 
 /** Back can bring a page out of the browser's memory as it was, after its person has left. */

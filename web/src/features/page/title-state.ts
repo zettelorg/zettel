@@ -11,7 +11,16 @@ export type TitleDraft =
   /** Nothing was typed: the field shows the server's title, also when somebody else changes it. */
   | { status: "idle" }
   /** `base` is the server's title that `draft` was typed over. */
-  | { status: "editing"; draft: string; base: string }
+  | {
+      status: "editing";
+      draft: string;
+      base: string;
+      /**
+       * Somebody else's title that `draft` replaces when it is saved, and that the person may not
+       * have seen: the server refused an earlier text for it, and they typed on.
+       */
+      over: string | null;
+    }
   | {
       status: "saving";
       /** What the field holds, which may be newer than what was sent. */

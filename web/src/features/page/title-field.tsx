@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { PAGE_TITLE_MAX } from "@/api/single-line";
 import type { PageId } from "@/api/types";
@@ -86,6 +86,17 @@ export function TitleField({ page, title }: TitleFieldProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   // A page without a title is there to be named: whoever arrives can type at once.
   const [arrival] = useState(() => (title === "" ? field : undefined));
+
+  // The notice has buttons, and goes when the title is sent again or the person has chosen: by
+  // a button, or by leaving the field for one, which sends the title again by itself. The button
+  // that had the focus goes with it, and the focus is put where the person goes on, in the title.
+  const noticed = state.title.status === "failed" || state.title.status === "taken";
+  const hadNotice = useRef(noticed);
+  useEffect(() => {
+    const gone = hadNotice.current && !noticed;
+    hadNotice.current = noticed;
+    if (gone && document.activeElement === document.body) field.current?.focus();
+  }, [noticed]);
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter") return;

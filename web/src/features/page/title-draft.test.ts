@@ -24,7 +24,7 @@ describe("what the field shows", () => {
 
   it("is what was typed from the first key on, exactly as it was typed", () => {
     const { state, shown } = run([typed("Plan B ")]);
-    expect(state.title).toEqual({ status: "editing", draft: "Plan B ", base: "Plan" });
+    expect(state.title).toMatchObject({ status: "editing", draft: "Plan B ", base: "Plan" });
     expect(shown).toBe("Plan B ");
   });
 
@@ -44,7 +44,11 @@ describe("what the field shows", () => {
 describe("somebody else's title", () => {
   it("is adopted while the draft equals the title it started from, but for the space around it", () => {
     const clean = run([typed("Plan B"), typed("Plan "), server("Roadmap")]);
-    expect(clean.state.title).toEqual({ status: "editing", draft: "Roadmap", base: "Roadmap" });
+    expect(clean.state.title).toMatchObject({
+      status: "editing",
+      draft: "Roadmap",
+      base: "Roadmap",
+    });
   });
 
   it("does not replace a draft that was changed, which wins when it is sent and says what it replaced once it is saved", () => {

@@ -130,7 +130,10 @@ describe("typing a title", () => {
     expect(await screen.findByRole("treeitem", { name: "Plan" })).toBeInTheDocument();
     expect(field).toHaveValue("Plan B");
     refuse = false;
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    // By keyboard: Tab leaves the field for the button, which sends the title again by itself,
+    // and the button is gone before it can be pressed. The focus is in the field, not nowhere.
+    await user.tab();
+    await waitFor(() => expect(field).toHaveFocus());
     await waitFor(() => expect(sent).toEqual(["Plan B", "Plan B"]));
     await waitFor(() =>
       expect(screen.queryByText(/This title was not saved/)).not.toBeInTheDocument(),

@@ -87,9 +87,30 @@ describe("a title the server refuses because somebody else's stands there, unsee
     expect(theirs.shown).toBe("Roadmap");
   });
 
-  it("is typed on from, over what is there now", () => {
+  it("is typed on from, over what is there now, and says what it replaced: the notice may have stood for a moment only", () => {
     const on = run([typed("Plan B2", 10), tick(310)], refusedFor.state);
     expect(on.sent).toMatchObject([{ title: "Plan B2", expected: ["Roadmap"] }]);
+    expect(run([saved(2, "Plan B2")], on.state).replaced).toEqual(["Roadmap"]);
+    // The same when it goes out because the field, the page or the window is left.
+    for (const go of [flush(), leave(), hide()]) {
+      const gone = run([typed("Plan B2", 10), go], refusedFor.state);
+      expect(run([saved(2, "Plan B2")], gone.state).replaced).toEqual(["Roadmap"]);
+    }
+  });
+
+  it("says nothing of theirs once the typed title is saved over it and something else is typed", () => {
+    const later = run(
+      [
+        typed("Plan B2", 10),
+        tick(310),
+        saved(2, "Plan B2"),
+        typed("Plan B3", 400),
+        tick(700),
+        saved(3, "Plan B3"),
+      ],
+      refusedFor.state,
+    );
+    expect(later.replaced).toEqual(["Roadmap"]);
   });
 
   it("keeps the newest text when more was typed while the refused one was on its way", () => {
