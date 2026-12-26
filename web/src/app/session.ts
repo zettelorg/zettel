@@ -1,5 +1,6 @@
 import { CancelledError, queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { notFound, useParams } from "@tanstack/react-router";
+import { createContext, use } from "react";
 
 import { resumeWorkspaceEvents } from "@/api/events";
 import { keys } from "@/api/keys";
@@ -221,12 +222,21 @@ export function useMe(): Me {
 }
 
 /**
- * The workspace in the address, for screens below `/w/$slug`. One the person is not a member of
- * shows "not found", the same as one that does not exist.
+ * A workspace for what is drawn below it, whatever the address says: the quick switcher finds
+ * the pages of the workspace used last on the screens of the account, which are in none.
+ */
+export const WorkspaceScope = createContext<WorkspaceSummary | null>(null);
+
+/**
+ * The workspace in the address, for screens below `/w/$slug`, or the one a `WorkspaceScope`
+ * gives. One the person is not a member of shows "not found", the same as one that does not exist.
  */
 export function useWorkspace(): WorkspaceSummary {
+  const given = use(WorkspaceScope)?.id;
   const { slug } = useParams({ strict: false });
-  const workspace = useMe().workspaces.find((one) => one.slug === slug);
+  const workspace = useMe().workspaces.find((one) =>
+    given === undefined ? one.slug === slug : one.id === given,
+  );
   if (workspace === undefined) throw notFound();
   return workspace;
 }

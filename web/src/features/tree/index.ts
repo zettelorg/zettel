@@ -2,7 +2,7 @@
  * The pages of a workspace: the tree in the sidebar, the changes to it, and what other screens
  * need of both.
  */
-export { PagesLayout } from "./PagesLayout";
+export { PagesLayout, WorkspacePages } from "./PagesLayout";
 export { useTree } from "./tree";
 export type { TreeState } from "./store";
 export { buildTree, type Tree, type TreeParent } from "./model";

@@ -2,12 +2,12 @@ import { useParams } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import type { Favorite, PageId, RecentPage } from "@/api/types";
-import { useMe, useSessionEnded, useWorkspace } from "@/app/session";
+import type { Favorite, PageId, RecentPage, WorkspaceSummary } from "@/api/types";
+import { useMe, useSessionEnded, useWorkspace, WorkspaceScope } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { TopbarSlot } from "@/app/topbar-slot";
 import { useFavourites, useRecent } from "@/features/home";
-import { pageIdOf, useSpaces, useTree } from "@/features/tree";
+import { pageIdOf, useSpaces, useTree, WorkspacePages } from "@/features/tree";
 import { modKey } from "@/lib/platform";
 import { Icon, IconButton, Kbd, sidebarRow } from "@/ui";
 
@@ -81,7 +81,7 @@ function SearchButtons({ disabled }: { disabled: boolean }) {
   );
 }
 
-function SwitcherOf() {
+function SwitcherOf({ buttons }: { buttons: boolean }) {
   useSwitcherDrawn();
   const { open, since } = useSwitcherOpening();
   const [titles] = useState(() => new Titles(openTitles));
@@ -110,7 +110,7 @@ function SwitcherOf() {
 
   return (
     <>
-      <SearchButtons disabled={ended} />
+      {buttons && <SearchButtons disabled={ended} />}
       <SwitcherDialog model={model} open={open && !ended} since={since} onClose={closeSwitcher} />
     </>
   );
@@ -121,7 +121,22 @@ function SwitcherOf() {
  * It reads the pages of the workspace, so it is rendered below `PagesLayout`. Another workspace
  * gets another one, with its own titles.
  */
-export function Switcher() {
+export function Switcher({ buttons = true }: { buttons?: boolean }) {
   const { id } = useWorkspace();
-  return <SwitcherOf key={id} />;
+  return <SwitcherOf key={id} buttons={buttons} />;
+}
+
+/**
+ * The quick switcher on a screen that is in no workspace, as those of the account are: it finds
+ * the pages of `workspace`, which it reads for as long as it is drawn, and leaves the screen
+ * alone until something is chosen.
+ */
+export function AwaySwitcher({ workspace }: { workspace: WorkspaceSummary }) {
+  return (
+    <WorkspaceScope value={workspace}>
+      <WorkspacePages leave={false}>
+        <Switcher buttons={false} />
+      </WorkspacePages>
+    </WorkspaceScope>
+  );
 }
