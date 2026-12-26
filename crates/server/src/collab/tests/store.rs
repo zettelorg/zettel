@@ -136,7 +136,7 @@ impl Page {
             (row.seq.get(), new)
         });
         let rows: BTreeMap<_, _> = rows.collect();
-        let there = rows.iter().filter_map(|(seq, _)| self.rows.get(seq));
+        let there = rows.keys().filter_map(|seq| self.rows.get(seq));
         if there.count() > 0 {
             // From an attempt whose answer was lost, or by somebody else.
             let is_repeated = rows

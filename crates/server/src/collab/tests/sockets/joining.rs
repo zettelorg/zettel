@@ -101,6 +101,21 @@ async fn two_tabs_of_one_person_end_up_equal_though_one_was_away() -> Result<()>
     rig.stop().await
 }
 
+/// While the page loads, the browser has nothing to say. What it said would be lost without a word.
+#[tokio::test]
+async fn whoever_types_before_they_are_on_the_page_is_closed() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, member) = (rig.pages.root, &rig.world.a.member);
+    rig.store.hold_reads(true);
+    let mut hasty = PageClient::join(rig.at(page), member, Browser::new(1)?).await?;
+    hasty.write("too early").await?;
+    assert_eq!(hasty.end().await?, Gone::Closed(4400));
+    rig.store.hold_reads(false);
+    let mut again = PageClient::open(rig.at(page), member, hasty.browser).await?;
+    again.saved().await?;
+    rig.stop().await
+}
+
 /// Straight from the log, while others go on typing.
 #[tokio::test]
 async fn whoever_was_away_for_5_000_entries_gets_each_of_them() -> Result<()> {
