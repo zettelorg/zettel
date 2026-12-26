@@ -31,6 +31,8 @@ const STATE: &str = "SELECT json_build_object(
   'pages', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'space', space_id, 'parent', parent_id, 'title', title, 'trash_root', trash_root_id)
       ORDER BY id), '[]') FROM pages),
+  'files', (SELECT coalesce(json_agg(json_build_object('id', id, 'page', page_id, 'name', name)
+      ORDER BY id), '[]') FROM files),
   'invites', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'page', page_id, 'level', level) ORDER BY id), '[]') FROM invites),
   'tokens', (SELECT coalesce(json_agg(json_build_object('id', id, 'user', user_id, 'space', space_id)
@@ -88,6 +90,13 @@ pub(super) struct Page {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct File {
+    pub(super) id: Uuid,
+    pub(super) page: Uuid,
+    name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(super) struct Invite {
     pub(super) workspace: Uuid,
     pub(super) id: Uuid,
@@ -132,6 +141,7 @@ pub(super) struct Truth {
     pub(super) lists: Vec<List>,
     grants: Vec<Grant>,
     pub(super) pages: Vec<Page>,
+    pub(super) files: Vec<File>,
     pub(super) invites: Vec<Invite>,
     tokens: Vec<Token>,
     sessions: Vec<(Uuid, Uuid)>,
@@ -345,6 +355,10 @@ impl Truth {
             if level > 0 {
                 known.ids.insert(page.id);
                 known.marks.extend(marks(&page.title));
+                for file in self.files.iter().filter(|file| file.page == page.id) {
+                    known.ids.insert(file.id);
+                    known.marks.extend(marks(&file.name));
+                }
             }
             if level == FULL {
                 let mut invites: Vec<_> = self.invites.iter().collect();
@@ -404,10 +418,11 @@ impl Truth {
     }
 }
 
-/// The words in a text that belong to one page or space and to nothing else: `SECRET-12.` and `ROOM-3.`
+/// The words in a text that belong to one page, space or file and to nothing else: `SECRET-12.`, `ROOM-3.`
+/// and `FILE-1.`
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for word in ["SECRET-", "ROOM-"] {
+    for word in ["SECRET-", "ROOM-", "FILE-"] {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);
             found.insert(text[at..end].to_owned());

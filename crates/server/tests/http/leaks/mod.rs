@@ -1,7 +1,7 @@
 //! Titles, names and ids that must not reach somebody.
 //!
-//! Every page is called `SECRET-<number>.` and every space `ROOM-<number>.`, so an answer that names one
-//! of them can be seen, whatever the rest of it is. Who may open which page is worked out a second time in
+//! Every page is called `SECRET-<number>.`, every space `ROOM-<number>.` and every file `FILE-<number>.`, so
+//! an answer that names one of them can be seen, whatever the rest of it is. Who may open which page is worked out a second time in
 //! [`truth`], and everything a route says is held against that.
 
 mod people;
@@ -14,7 +14,7 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::ApiErrorCode;
-use zettel_test_support::fixtures::PageWorld;
+use zettel_test_support::fixtures::{BodyWorld, PageWorld};
 
 use self::people::Stage;
 use self::random::{Changes, world};
@@ -38,6 +38,12 @@ async fn mark(stage: &Stage) -> Result<()> {
         &[],
     )
     .await?;
+    db.run(
+        "UPDATE files f SET name = 'FILE-' || n.number || '.'
+           FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM files) n WHERE n.id = f.id",
+        &[],
+    )
+    .await?;
     // What the server writes when a space is made. Nobody is named as the one who did it.
     db.run(
         "INSERT INTO audit_log (workspace_id, id, action, subject_id, detail, via)
@@ -48,11 +54,22 @@ async fn mark(stage: &Stage) -> Result<()> {
     Ok(())
 }
 
+/// Fills both workspaces, and gives back the pages of the first.
+async fn furnish(stage: &Stage) -> Result<PageWorld> {
+    let (db, world) = (&stage.db, &stage.world);
+    let mut found = None;
+    for workspace in [&world.b, &world.a] {
+        let pages = PageWorld::create(db, workspace).await?;
+        BodyWorld::create(db, workspace, &pages).await?;
+        found = Some(pages);
+    }
+    found.context("no workspace")
+}
+
 #[tokio::test]
 async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
     let mut stage = Stage::new().await?;
-    let pages = PageWorld::create(&stage.db, &stage.world.a).await?;
-    PageWorld::create(&stage.db, &stage.world.b).await?;
+    let pages = furnish(&stage).await?;
     stage.add_programs(pages.closed.id).await?;
     mark(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
@@ -76,6 +93,9 @@ fn setting(name: &str, usual: u64) -> Result<u64> {
     value.parse().with_context(|| format!("{name}={value}"))
 }
 
+/// How many more worlds there may be, until every kind of change was made.
+const MORE_WORLDS: u64 = 4;
+
 /// `ZETTEL_LEAK_WORLDS=200 mise run test:leaks` goes through more worlds, from `ZETTEL_LEAK_FIRST` on. A world
 /// that failed is made again by its number.
 #[tokio::test]
@@ -83,7 +103,11 @@ async fn whatever_happens_nobody_learns_what_they_cannot_open() -> Result<()> {
     let first = setting("ZETTEL_LEAK_FIRST", 1)?;
     let worlds = setting("ZETTEL_LEAK_WORLDS", 2)?;
     let mut changes = Changes::new();
-    for seed in first..first + worlds {
+    for seed in first..first + worlds + MORE_WORLDS {
+        // What is rare may not happen in the first ones, and any change to the fixtures shuffles them.
+        if seed >= first + worlds && stage_is_varied(&changes).is_ok() {
+            break;
+        }
         world(seed, 80, &mut changes).await?;
     }
     println!("made and refused: {changes:?}");

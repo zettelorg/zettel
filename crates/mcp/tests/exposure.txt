@@ -59,15 +59,27 @@ set_page_access                  Full     share    by name            -
 inherit_page_access              Full     share    by name            -
 restrict_page                    Full     share    by name            -
 get_page_audience                Read     read     listed             in a space
+list_page_backlinks              Read     read     listed             in a space
+get_page_blocks                  Read     read     listed             in a space
+write_page_blocks                Write    change   listed             in a space
+recover_page                     Refused  change   no: RefusesTokens  -
 duplicate_page                   Write    add      listed             in a space
 set_favorite                     Refused  change   no: RefusesTokens  -
 remove_favorite                  Refused  change   no: RefusesTokens  -
+list_files                       Read     read     listed             in a space
+upload_file                      Write    add      no: Bytes          in a space
+copy_files                       Write    add      listed             in a space
+download_file                    Read     read     no: Bytes          in a space
 list_guest_invites               Refused  read     no: RefusesTokens  -
 create_guest_invite              Refused  share    no: RefusesTokens  -
 revoke_guest_invite              Refused  share    no: RefusesTokens  -
 renew_guest_invite_link          Refused  share    no: RefusesTokens  -
+read_page                        Read     read     listed             in a space
+write_page                       Write    change   listed             in a space
 move_page                        Write    change   core               in a space
+get_page_recovery                Read     read     listed             in a space
 restore_page                     Write    change   listed             in a space
+open_page_socket                 Read     read     no: Socket         in a space
 trash_page                       Write    change   core               in a space
 record_page_visit                Refused  change   no: RefusesTokens  -
 list_recent_pages                Read     read     core               in a space

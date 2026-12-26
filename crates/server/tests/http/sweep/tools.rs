@@ -25,6 +25,8 @@ fn every_case() -> impl Iterator<Item = Case> {
         super::cases_live::cases(),
         super::cases_identity::cases(),
         super::cases_sso::cases(),
+        super::cases_bodies::cases(),
+        super::cases_files::cases(),
     ];
     areas.into_iter().flatten()
 }
@@ -203,6 +205,12 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str) -> Result<()> {
     let token = trusted(&sweep.db, a, &sweep.world.both, needed).await?;
     let assistant = Assistant::new(&sweep.app, &token);
     let arguments = arguments(sweep.case, &sweep.world, &definition)?;
+    if !sweep.is_built {
+        // The sweep of the routes fails on one that is written and still listed as a stub.
+        let told = assistant.insist(name, arguments).await?;
+        ensure!(told.code() == "internal", "it is a stub: {told:?}");
+        return Ok(());
+    }
     let reads = definition["annotations"]["readOnlyHint"] == true;
     if !reads {
         only_says_what_it_would_do(sweep, name, &assistant, &arguments).await?;

@@ -68,7 +68,8 @@ impl Reading<'_> {
     async fn ask(&mut self, operation: &Operation, uri: &str) -> Result<Answer> {
         let answer = self.caller.get(self.app, uri).await?;
         let refused = answer.status.is_client_error();
-        ensure!(!answer.status.is_server_error(), "{answer:?}");
+        let is_fine = answer.is_stub || !answer.status.is_server_error();
+        ensure!(is_fine, "{answer:?}");
         // What a refusal says is the same for everybody.
         let nothing = Known::default();
         names_only(if refused { &nothing } else { &self.known }, &answer)?;
@@ -81,31 +82,52 @@ impl Reading<'_> {
         Ok(answer)
     }
 
-    /// The addresses of an operation: one for each id that its path can have, with the id. `None` for a path
-    /// without one.
+    /// The addresses of an operation: one for all that its path can name, with the id that decides who may
+    /// know of it. `None` for a path without one.
     fn addresses(&self, operation: &Operation) -> Result<Vec<(Option<Uuid>, String)>> {
         let path = operation.path.as_str();
         let path = path.replace("{workspace_id}", &self.workspace.to_string());
-        let ids: Vec<Uuid> = if path.contains("{page_id}") {
-            self.truth.pages.iter().map(|page| page.id).collect()
-        } else if path.contains("{space_id}") {
-            self.truth.spaces.iter().map(|space| space.id).collect()
-        } else {
+        let Some(things) = self.things(&path) else {
+            ensure!(!path.contains('{'), "teach this test what {path} takes");
             return Ok(vec![(None, path)]);
         };
-        let fill = |id: Uuid| {
-            let id = id.to_string();
-            path.replace("{page_id}", &id).replace("{space_id}", &id)
-        };
+        // All its names are about something that is not there.
         let nowhere = Uuid::now_v7();
-        let addresses: Vec<_> = (ids.into_iter().chain([nowhere]))
-            .map(|id| (Some(id), fill(id)))
-            .collect();
-        ensure!(
-            !fill(nowhere).contains('{'),
-            "teach this test what {path} takes"
-        );
+        let mut nothing = path.clone();
+        for name in operation.path.placeholders() {
+            nothing = nothing.replace(&format!("{{{name}}}"), &nowhere.to_string());
+        }
+        let mut addresses = Vec::new();
+        for ids in things {
+            let mut address = path.clone();
+            for (name, id) in &ids {
+                address = address.replace(name, &id.to_string());
+            }
+            ensure!(!address.contains('{'), "teach this test what {path} takes");
+            addresses.push((ids.first().map(|(_, id)| *id), address));
+        }
+        addresses.push((Some(nowhere), nothing));
         Ok(addresses)
+    }
+
+    /// Everything that a path can be about, each with the ids that go into it: the first of them decides who
+    /// may know of it. `None` for a path that names nothing.
+    fn things(&self, path: &str) -> Option<Vec<Vec<(&'static str, Uuid)>>> {
+        let truth = self.truth;
+        let page = |id: Uuid| ("{page_id}", id);
+        Some(if path.contains("{file_id}") {
+            let files = truth.files.iter();
+            files
+                .map(|file| vec![page(file.page), ("{file_id}", file.id)])
+                .collect()
+        } else if path.contains("{page_id}") {
+            truth.pages.iter().map(|it| vec![page(it.id)]).collect()
+        } else if path.contains("{space_id}") {
+            let spaces = truth.spaces.iter();
+            spaces.map(|it| vec![("{space_id}", it.id)]).collect()
+        } else {
+            return None;
+        })
     }
 
     /// With everything that can be asked for in the query: all pages at once, and the start of a list.
@@ -124,6 +146,9 @@ impl Reading<'_> {
                     queries.extend(parts);
                 }
                 (Place::Query, "before" | "after") => queries.push(String::new()),
+                (Place::Query, "disposition") => {
+                    queries.extend(["", "?disposition=inline"].map(str::to_owned));
+                }
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
         }

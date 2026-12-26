@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use uuid::Uuid;
-use zettel_test_support::fixtures::PageWorld;
 
 use super::people::{Caller, Stage};
 use super::reads::{Tally, everything, ids_in, names_only};
@@ -109,8 +108,7 @@ async fn take(
 /// One world, in which `count` things happen.
 pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Result<Tally> {
     let mut stage = Stage::new().await?;
-    let pages = PageWorld::create(&stage.db, &stage.world.a).await?;
-    PageWorld::create(&stage.db, &stage.world.b).await?;
+    let pages = super::furnish(&stage).await?;
     stage.add_programs(pages.team.id).await?;
     super::mark(&stage).await?;
     let mut steps = Steps {
