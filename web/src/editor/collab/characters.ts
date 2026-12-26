@@ -34,3 +34,10 @@ const isNode = (unit: string): boolean => unit.startsWith(OBJECT);
 /** How many units the characters were. */
 export const sizeOf = (characters: readonly string[]): number =>
   characters.reduce((size, one) => size + (isNode(one) ? 1 : one.length), 0);
+
+/** Where the character begins and ends that a place is inside of, or twice the place itself. */
+export function edgesAround(text: string, at: number): readonly [number, number] {
+  const found = segmenter.segment(text).containing(at);
+  if (!found || found.index === at) return [at, at];
+  return [found.index, found.index + found.segment.length];
+}

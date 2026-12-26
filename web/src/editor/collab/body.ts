@@ -12,6 +12,7 @@ import { InlineIdentity } from "./inlineIdentity";
 import { MergeGuard } from "./mergeGuard";
 import { TEXT_HOLDERS, TextSlots } from "./textSlots";
 import { UndoRescue } from "./undoRescue";
+import { WholeCaret } from "./wholeCaret";
 import { WholeCharacters } from "./wholeCharacters";
 
 /** The root of a page's text in its Yjs document. */
@@ -63,6 +64,7 @@ export function openBody(doc: Y.Doc, createId: CreateId = createRandomId): PageB
     TextSlots,
     UndoRescue.configure({ guard }),
     CaretKeeper.configure({ guard, body: bodyOf(doc) }),
+    WholeCaret,
     Composition.configure({ gate }),
   ];
   return { guard, gate, extensions };

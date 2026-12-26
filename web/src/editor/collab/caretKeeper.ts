@@ -1,8 +1,13 @@
 import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
-import { Plugin, TextSelection } from "@tiptap/pm/state";
+import { Plugin, type Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import type * as Y from "yjs";
+import {
+  relativePositionToAbsolutePosition,
+  ySyncPluginKey,
+  yUndoPluginKey,
+} from "@tiptap/y-tiptap";
+import * as Y from "yjs";
 
 import { readCaret } from "../flat/nativeCaret";
 import { charactersOf } from "./characters";
@@ -118,7 +123,6 @@ function follow(end: End, before: readonly Holder[], after: readonly Holder[]): 
 
 /** Remembers the selection, and gives back what puts it where its text went. */
 function keep(view: EditorView, body: Y.XmlFragment): () => void {
-  readCaret(view);
   const { selection, doc } = view.state;
   if (!(selection instanceof TextSelection)) return () => undefined;
   const before = holdersIn(doc, body);
@@ -140,6 +144,54 @@ function keep(view: EditorView, body: Y.XmlFragment): () => void {
   };
 }
 
+/** What an undo or a redo has taken from its stack. */
+type Popped = Y.UndoManager["undoStack"][number];
+
+/** Where the selection was before the edit that has been undone, if that place is there again. */
+function placeBefore(view: EditorView, { meta }: Popped): Selection | null {
+  const binding = ySyncPluginKey.getState(view.state)?.binding;
+  const saved: unknown = meta.get(binding);
+  if (!binding || typeof saved !== "object" || saved === null) return null;
+  const { doc, type, mapping } = binding;
+  const [anchor, head] = ["anchor", "head"].map((name) => {
+    const end: unknown = Reflect.get(saved, name);
+    return end instanceof Y.RelativePosition
+      ? relativePositionToAbsolutePosition(doc, type, end, mapping)
+      : null;
+  });
+  if (typeof anchor !== "number" || typeof head !== "number") return null;
+  const page = view.state.doc;
+  return TextSelection.between(page.resolve(anchor), page.resolve(head));
+}
+
+/**
+ * An undo puts the caret where it was before the edit. The binding looks for that place before the guard
+ * has put the page right. If it finds none, the caret keeps its number in a page that has changed around
+ * it. So this looks once more, and if the place is gone the caret goes where its text went. Returns how
+ * to stop.
+ */
+function followUndo(view: EditorView, body: Y.XmlFragment): () => void {
+  const manager = yUndoPluginKey.getState(view.state)?.undoManager;
+  if (!manager) throw new Error("CaretKeeper needs an undo manager");
+  let follow: (() => void) | null = null;
+  const begin = ({ origin }: Y.Transaction) => {
+    if (origin === manager) follow = keep(view, body);
+  };
+  const end = ({ stackItem }: { stackItem: Popped }) => {
+    const { state } = view;
+    const place = state.selection instanceof TextSelection ? placeBefore(view, stackItem) : null;
+    if (!place) follow?.();
+    else if (!place.eq(state.selection)) view.dispatch(state.tr.setSelection(place));
+    follow = null;
+  };
+  manager.doc.on("beforeTransaction", begin);
+  manager.on("stack-item-popped", end);
+  return () => {
+    manager.doc.off("beforeTransaction", begin);
+    manager.off("stack-item-popped", end);
+  };
+}
+
 /**
  * The binding loses the caret when somebody moves the block it is in, splits or joins it, or turns it
  * into code, because the text with it is deleted. Whoever is typing there would go on in another block.
@@ -156,7 +208,14 @@ export const CaretKeeper = Extension.create<{
       new Plugin({
         view: (view) => {
           if (!guard || !body) throw new Error("CaretKeeper needs a guard and its body");
-          return { destroy: guard.aroundChanges(() => keep(view, body)) };
+          const stops = [
+            guard.aroundChanges(() => {
+              readCaret(view);
+              return keep(view, body);
+            }),
+            followUndo(view, body),
+          ];
+          return { destroy: () => stops.forEach((stop) => stop()) };
         },
       }),
     ];

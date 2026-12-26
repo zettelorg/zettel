@@ -25,6 +25,7 @@ export type Part =
   | "noAutomaticTableRepair"
   | "textSlots"
   | "undoRescue"
+  | "wholeCaret"
   | "wholeCharacters";
 
 export interface ClientOptions {
