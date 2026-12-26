@@ -11,13 +11,16 @@ import { shownPage } from "../fuzz/page";
 import { storedPage } from "../fuzz/seed";
 import { sharedFiles } from "./files/lazy";
 import { sharedFormat } from "./format/lazy";
+import { sharedHandle } from "./handle/lazy";
 import { blockUi } from "./index";
 import { fetched } from "./lazy";
 
-// A test finds pictures and files fetched, as a page does a moment after it has opened. One that
-// is about that moment gives its page a way of its own to fetch them.
+// A test finds pictures and files, the bar for marked text and the handle beside a block fetched,
+// as a page does a moment after it has opened. One that is about that moment gives its page a way
+// of its own to fetch them.
 await fetched(sharedFiles);
 await fetched(sharedFormat);
+await fetched(sharedHandle);
 
 /** `">>todo:text"`: a level per `>`, the kind unless it is a paragraph, the text. */
 export function blockOf(line: string, index: number): JSONContent {

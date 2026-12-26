@@ -22,9 +22,27 @@ export interface Row {
  * done `"at once"`, as when all is there. A step that is asked of something fetched later is a
  * `Wait`. One that is done with a control of a picture or a file is `"drawn later"`: the block
  * stands at once, which is the row `files`, and its controls are drawn when they have come, so
- * there is nothing to press before.
+ * there is nothing to press before. One that is done with the handle beside a block is `Beside`:
+ * the handle answers only pointing, and is drawn when it has come.
  */
-export type Late = "at once" | "drawn later" | Wait;
+export type Late = "at once" | "drawn later" | Wait | Beside;
+
+export interface Beside {
+  /** Brings the pointer to where the handle stands once it is here. */
+  reach: (page: Page) => Promise<void>;
+  /** What of the handle the step presses or takes. */
+  control: (page: Page) => Locator;
+}
+
+/** A button of the handle beside the first block, by its name. */
+export const beside = (name: string): Beside => ({
+  reach: async (page) => {
+    // From somewhere else: a pointer that is there already does not move.
+    await page.mouse.move(0, 0);
+    await page.locator(".ProseMirror > *").first().hover();
+  },
+  control: (page) => page.getByRole("button", { name }),
+});
 
 export interface Wait {
   /** What somebody does before it has come. */
@@ -50,7 +68,8 @@ export const blockMenu = (
     await before(page);
     await page.keyboard.press("ControlOrMeta+/");
   },
-  meanwhile: (page) => page.getByRole("menuitem", { name: "Loading…" }),
+  // The menu hangs from the handle, which is fetched later too: its place says that it is loading.
+  meanwhile: loading,
   leave: (page) => page.keyboard.press("Escape"),
 });
 

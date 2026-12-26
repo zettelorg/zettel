@@ -11,6 +11,7 @@ import { gripDrags } from "./drag";
 import { blockElement, type HandleState, type Held } from "./held";
 import { Hint } from "../hint";
 import { lineAt } from "./place";
+import { NO_MENU } from "./shown";
 import { useStore } from "../store";
 
 /** As wide as the "+" and the grip together, with the gap to the text. */
@@ -31,7 +32,7 @@ function placeOf(block: HTMLElement, isNarrow: boolean): CSSProperties {
 const button =
   "relative grid h-[22px] w-5 place-items-center rounded-xs text-ink-faint after:absolute after:-inset-y-2 after:-inset-x-0.5 hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink data-popup-open:bg-hover data-popup-open:text-ink";
 
-export const UNFETCHED = "The menu could not be loaded";
+export const UNFETCHED = NO_MENU;
 
 interface EntriesProps {
   editor: Editor;
