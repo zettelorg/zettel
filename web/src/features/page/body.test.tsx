@@ -6,7 +6,7 @@ import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { aPage } from "@/test/sharing";
 
-import { addressOf, budget, edited, open, P, plan, roadmap, serve, titleField, W } from "./testing";
+import { addressOf, budget, editing, open, plan, roadmap, serve, titleField, W } from "./testing";
 
 const main = () => within(screen.getByRole("main"));
 
@@ -78,14 +78,7 @@ describe("arriving at a page", () => {
 
 describe("the address of a page", () => {
   it("follows the title once it has rested, and the page and the focus stay", async () => {
-    const served = serve();
-    served.api.mock({
-      [`PATCH ${P}`]: ({ body }) => {
-        const next = edited(plan, body);
-        served.change(next);
-        return next;
-      },
-    });
+    const served = editing();
     const { user, router } = await open(addressOf(plan.node, "an-older-title"), served);
     const field = await titleField();
     // The address it was opened with held an older title: it is put right.

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Page } from "@/api/types";
 
-import { addressOf, iconServer, open, P, plan, roadmap, serve, titleField } from "../testing";
+import { addressOf, editing, open, P, plan, roadmap, serve, titleField } from "../testing";
 
 const rocket: Page = { ...plan, node: { ...plan.node, icon: "🚀" } };
 
@@ -11,7 +11,7 @@ describe("the icon of a page", () => {
   it("is chosen from the emoji, shown at once in the head and in the sidebar, and sent", async () => {
     // jsdom paints nothing, so every emoji counts as one this device draws.
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    const served = iconServer(plan);
+    const served = editing(plan, serve({ pages: [roadmap, plan] }));
     const { user } = await open(addressOf(plan.node), served);
     await titleField();
     await user.click(screen.getByRole("button", { name: "Add icon" }));
@@ -27,7 +27,7 @@ describe("the icon of a page", () => {
 
   it("is taken away again from the same place", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    const served = iconServer(rocket);
+    const served = editing(plan, serve({ pages: [roadmap, rocket] }));
     const { user } = await open(addressOf(plan.node), served);
     await titleField();
     await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
