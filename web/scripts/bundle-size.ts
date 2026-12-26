@@ -2,7 +2,7 @@
 const INITIAL_CAP = 170_000;
 const CHUNK_CAP = 60_000;
 /** By the name of the chunk in the manifest. Only a chunk that no first page needs belongs here. */
-const LARGER_CHUNKS = new Map([["editor", 220_000]]);
+const LARGER_CHUNKS = new Map([["editor", 216_000]]);
 /** The title search. It is loaded after the first paint. */
 const WASM_CAP = 150_000;
 

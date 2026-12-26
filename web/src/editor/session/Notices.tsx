@@ -5,7 +5,8 @@ import { Button, Dialog, DialogClose, Icon, IconButton, TextArea, VisuallyHidden
 
 import { board, type Leaving } from "./board";
 import { copiedWords, useCopying } from "./copying";
-import { type CopyOffer, isKept, type UnsentText } from "./copy-offer";
+import type { CopyOffer, UnsentText } from "./copy-offer";
+import { isKept } from "./given-up";
 import type { OfferReason } from "./machine";
 
 const NOT_SAVED = "These edits were not saved";

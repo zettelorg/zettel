@@ -1,6 +1,7 @@
 import type { PageId, PresentPerson } from "@/api/types";
 
-import { type CopyOffer, isKept, type UnsentText } from "./copy-offer";
+import type { CopyOffer, UnsentText } from "./copy-offer";
+import { isKept } from "./given-up";
 import type { OfferReason } from "./machine";
 import type { SaveState } from "./save-state";
 

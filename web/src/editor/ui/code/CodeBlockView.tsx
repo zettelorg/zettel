@@ -1,9 +1,13 @@
+import { useEffect } from "react";
+
 import { type BlockPart, type Portals, ReactBlockView } from "../blocks/portals";
 import { type BlockViewProps, control } from "../blocks/view";
 import type { MakeBlockView } from "../blocks/views";
 import { canEdit } from "../steps";
 import { focusCode, selectAllCode } from "./caret";
-import { CodeHead } from "./CodeHead";
+import type { CodeHeadProps } from "./CodeHead";
+import type { LazyFormat } from "../format/lazy";
+import { useStore } from "../store";
 
 /** How far an arrow key scrolls code from the stop in front of it. */
 const SCROLL_STEP = 40;
@@ -68,13 +72,26 @@ class CodeBlockView extends ReactBlockView {
   }
 }
 
+/**
+ * The head of a code block, once what draws it has been fetched: it comes with the bar for marked
+ * text, since it answers no key in the code. Until then its room is kept, so that the code does not
+ * move when it comes.
+ */
+function Head({ lazy, ...head }: CodeHeadProps & { lazy: LazyFormat }) {
+  const fetched = useStore(lazy.state);
+  useEffect(() => lazy.want(), [lazy]);
+  if (fetched.is !== "here") return <div aria-hidden="true" className="h-control pt-1.5" />;
+  const { CodeHead } = fetched.parts;
+  return <CodeHead {...head} />;
+}
+
 /** Makes the element of a code block, whose head is drawn with the editor's other React parts. */
 export const codeBlockView =
-  (portals: Portals): MakeBlockView =>
+  (portals: Portals, lazy: LazyFormat): MakeBlockView =>
   (props) => {
     const onSelect = () => selectAllCode(props.editor, props.getPos);
     const onCode = () => focusCode(props.editor, props.getPos);
     return new CodeBlockView(props, portals, (part) => (
-      <CodeHead {...part} editor={props.editor} onSelect={onSelect} onCode={onCode} />
+      <Head {...part} lazy={lazy} editor={props.editor} onSelect={onSelect} onCode={onCode} />
     ));
   };

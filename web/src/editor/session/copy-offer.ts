@@ -27,24 +27,6 @@ export interface CopyOffer extends UnsentText {
   why: OfferReason;
 }
 
-const GIVEN_UP: ReadonlySet<OfferReason> = new Set<OfferReason>([
-  "id_taken",
-  "started_over",
-  "restored",
-  "forbidden",
-  "gone",
-]);
-
-/**
- * Whether an offer for this reason is made for a document that is given up with it: the text is
- * then nowhere else, and stays as it was. Else the document is still in the tab, and the offer
- * shows what of it is unsent now.
- */
-export const givesUp = (why: OfferReason): boolean => GIVEN_UP.has(why);
-
-/** Whether the offer holds the only copy of its text. */
-export const isKept = ({ why }: Pick<CopyOffer, "why">): boolean => givesUp(why);
-
 /** Anything in a document that has children in an order: a page, a block, a line of text. */
 interface Listed {
   _start: Y.Item | null;

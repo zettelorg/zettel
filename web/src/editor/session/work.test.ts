@@ -6,7 +6,7 @@ import { sessionOver } from "@/lib/session-end";
 import type { FileStore } from "../ui/files/store";
 import { upload } from "../ui/files/uploads";
 import { board } from "./board";
-import { isKept } from "./copy-offer";
+import { isKept } from "./given-up";
 import { SETTLE_MS } from "./leaving";
 import type { Pool } from "./pool";
 import type { FakeSite } from "./testing/fake-site";

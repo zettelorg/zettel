@@ -3,7 +3,8 @@ import type * as Y from "yjs";
 import type { PageId } from "@/api/types";
 
 import { bodyOf } from "../collab/body";
-import { type CopyOffer, givesUp, textToOffer, unsentIn, type UnsentText } from "./copy-offer";
+import { type CopyOffer, textToOffer, unsentIn, type UnsentText } from "./copy-offer";
+import { givesUp } from "./given-up";
 import type { OfferReason } from "./machine";
 
 export interface OfferHost {

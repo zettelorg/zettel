@@ -1,6 +1,6 @@
 import { uploadsOf } from "../ui/files/uploads";
 import { board, type UnsavedWork, type UnsentPage } from "./board";
-import { isKept } from "./copy-offer";
+import { isKept } from "./given-up";
 import type { Session } from "./session";
 
 /**
