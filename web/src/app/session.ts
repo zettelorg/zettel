@@ -13,7 +13,7 @@ import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { startSettlingSignOut } from "./owed-sign-out";
-import { othersLetGo, pagesClosed } from "./pages-closed";
+import { othersLetGo, pagesClosed, undoSignIn } from "./pages-closed";
 import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
 import { announcePerson, joinTabs } from "./tabs";
@@ -255,16 +255,6 @@ function welcomeBack(): void {
   resumeWorkspaceEvents();
   resumeBodies();
   void queryClient.invalidateQueries();
-}
-
-/**
- * The person did not go on when asked: the session they have just got is ended again, and the page
- * is loaded anew, as it was before they signed in.
- */
-async function undoSignIn(): Promise<never> {
-  await request("POST /api/auth/logout", {}).catch(() => undefined);
-  reload();
-  return never();
 }
 
 /**

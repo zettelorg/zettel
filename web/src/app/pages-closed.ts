@@ -1,4 +1,6 @@
+import { request } from "@/api/request";
 import { askBeforeTakingOver, closeAllBodies, KeptOpen } from "@/editor";
+import { reload } from "@/lib/leave";
 
 import { askTabs } from "./tabs";
 
@@ -26,3 +28,13 @@ export const pagesClosed = (): Promise<boolean> => wentOn(closeAllBodies(askTabs
  * signed in now.
  */
 export const othersLetGo = (): Promise<boolean> => wentOn(askBeforeTakingOver(askTabs));
+
+/**
+ * The person did not go on when asked: the session they have just got is ended again, and the page
+ * is loaded anew, as it was before they signed in. It never answers: the page is about to go.
+ */
+export async function undoSignIn(): Promise<never> {
+  await request("POST /api/auth/logout", {}).catch(() => undefined);
+  reload();
+  return new Promise<never>(() => undefined);
+}
