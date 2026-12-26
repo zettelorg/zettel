@@ -197,6 +197,10 @@ impl Ledger {
         load
     }
 
+    pub(super) fn size(&self) -> usize {
+        self.size
+    }
+
     /// What every account has, for whatever purpose.
     pub(super) fn accounts(&self) -> HashMap<UserId, usize> {
         let taken = self.lock();

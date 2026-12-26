@@ -37,11 +37,12 @@ impl Rooms {
         bytes: usize,
     ) -> Result<Load, Shortage> {
         let ledger = &self.pools.open;
-        let make_way = || {
+        let make_way = |shortage| {
             let looking = self.pools.looking.begin();
             // Somebody else has just had pages go, and there may be enough in a moment.
             let Some(_looking) = looking else { return true };
-            self.make_way(payer, purpose, bytes)
+            // What others have may also be on its way into a room, and out of it again.
+            self.make_way(payer, purpose, bytes) || shortage == Shortage::OfAll
         };
         wait_for(ledger, payer, purpose, bytes, FOR_OTHERS, make_way).await
     }
@@ -61,7 +62,8 @@ impl Rooms {
     }
 
     /// Not even all the pages that nobody has open would be enough. So whoever has more than twice what the one who
-    /// asks would have then loses a page. Otherwise a few accounts could take everything, one after the other.
+    /// asks would have then loses a page. Otherwise a few accounts could take everything, one after the other. It is
+    /// never somebody with less than half of an even share: they are not the reason that there is nothing left.
     fn close_pages(&self, payer: Payer, purpose: Purpose, bytes: usize) -> bool {
         let ledger = &self.pools.open;
         let empty = self.registry.empty(payer);
@@ -73,7 +75,9 @@ impl Rooms {
         };
         let mut accounts = ledger.accounts();
         payer.account.and_then(|account| accounts.remove(&account));
-        let at_least = 2 * (ledger.has(payer, purpose) + bytes);
+        let even_share = ledger.size() / (accounts.len() + 1);
+        let twice_as_much = 2 * (ledger.has(payer, purpose) + bytes);
+        let at_least = twice_as_much.max(even_share / 2);
         let pages = self.registry.occupied(payer);
         let Some(closed) = who_is_closed(pages, accounts, at_least, fits) else {
             return false;
@@ -97,7 +101,7 @@ impl Rooms {
         bytes: usize,
         patience: Duration,
     ) -> Result<Load, Shortage> {
-        let make_way = || {
+        let make_way = |_| {
             self.cut_slow_readers(payer, bytes);
             // What is on its way arrives by itself.
             true
@@ -124,7 +128,7 @@ async fn wait_for(
     purpose: Purpose,
     bytes: usize,
     patience: Duration,
-    make_way: impl Fn() -> bool,
+    make_way: impl Fn(Shortage) -> bool,
 ) -> Result<Load, Shortage> {
     let until = now() + patience;
     loop {
@@ -134,7 +138,7 @@ async fn wait_for(
             Ok(load) => return Ok(load),
             Err(shortage) => shortage,
         };
-        if now() >= until || !make_way() {
+        if now() >= until || !make_way(shortage) {
             return Err(shortage);
         }
         // Either way it asks again.

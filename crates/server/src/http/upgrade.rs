@@ -61,3 +61,32 @@ pub(crate) async fn last_word(
         () = hurry => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::future::{pending, ready};
+
+    use tokio::time::Instant;
+
+    use super::*;
+
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    /// In a time that passes only while everybody waits.
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_does_not_answer_gets_less_time_when_the_server_stops() {
+        let begin = Instant::now();
+        last_word(pending(), PATIENCE, pending()).await;
+        assert_eq!(begin.elapsed(), PATIENCE);
+        let begin = Instant::now();
+        last_word(pending(), PATIENCE, ready(())).await;
+        assert_eq!(begin.elapsed(), WHEN_STOPPING);
+        // It begins to stop when most of the time is over.
+        let begin = Instant::now();
+        last_word(pending(), PATIENCE, sleep(Duration::from_millis(4_500))).await;
+        assert_eq!(begin.elapsed(), PATIENCE);
+        let begin = Instant::now();
+        last_word(ready(()), PATIENCE, ready(())).await;
+        assert_eq!(begin.elapsed(), Duration::ZERO, "it had answered");
+    }
+}
