@@ -12,6 +12,7 @@ const GIVEN_UP: ReadonlySet<OfferReason> = new Set<OfferReason>([
   "restored",
   "forbidden",
   "gone",
+  "gone_saved",
 ]);
 
 /**
@@ -23,3 +24,10 @@ export const givesUp = (why: OfferReason): boolean => GIVEN_UP.has(why);
 
 /** Whether the offer holds the only copy of its text. */
 export const isKept = ({ why }: Pick<CopyOffer, "why">): boolean => givesUp(why);
+
+/**
+ * Whether the offer holds something that was never saved, which is work of the tab: nothing takes
+ * it away without a question. The text of a page that is gone was saved, if nothing was on its way.
+ */
+export const isUnsaved = (offer: Pick<CopyOffer, "why">): boolean =>
+  isKept(offer) && offer.why !== "gone_saved";

@@ -16,6 +16,8 @@ export class Bodies {
   private isShown = false;
   private isHidden = false;
   private views = 0;
+  /** Whether somebody has looked at the page while a document of it had its text. */
+  private wasShown = false;
   private readonly make: (former: Y.Doc | null) => Body;
 
   constructor(make: (former: Y.Doc | null) => Body) {
@@ -34,6 +36,14 @@ export class Bodies {
     return !this.isHidden && !this.isShown && this.former !== null;
   }
 
+  /**
+   * Whether text of the page has been on screen in this tab. It need not be there now: a page view
+   * that has just gone has still shown it.
+   */
+  get wasSeen(): boolean {
+    return this.wasShown;
+  }
+
   /** Whether the current document has its text. */
   get hasText(): boolean {
     return this.isShown;
@@ -42,6 +52,7 @@ export class Bodies {
   /** Somebody looks at the page. Call the result when they do no more. */
   attach(): () => void {
     this.views += 1;
+    this.wasShown ||= this.isShown;
     this.current.presence.show();
     return () => {
       this.views -= 1;
@@ -53,6 +64,7 @@ export class Bodies {
   ready(): void {
     this.isShown = true;
     this.isHidden = false;
+    this.wasShown ||= this.views > 0;
     if (this.former) destroyBody(this.former);
     this.former = null;
   }

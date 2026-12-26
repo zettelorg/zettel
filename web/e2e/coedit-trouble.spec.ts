@@ -95,6 +95,8 @@ test("3. the page starts over in the middle of a word: every letter is on the pa
   );
   expect(missing).toEqual([]);
   expect(after).toHaveLength(before.length);
+  // The letters are shown as she saw them: with the word that they were typed onto.
+  expect(onOffer).toMatch(/^two/);
   // What she typed into the document that was given up is on offer: nothing was typed again for her.
   expect(onOffer).not.toBe("");
   // She is still typing in the text, at the end of the line she was in, and that is saved.

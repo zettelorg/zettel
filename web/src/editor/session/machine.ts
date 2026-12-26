@@ -29,7 +29,9 @@ export type OfferReason =
   | "id_taken"
   | "started_over"
   | "restored"
-  | "refused";
+  | "refused"
+  /** The page is gone, and all that this tab had of it was saved. */
+  | "gone_saved";
 
 /** Whether the socket that is open takes this page view's changes. */
 export type Writing = { is: "open" } | { is: "refused"; reason: EditRefusal };
@@ -159,9 +161,12 @@ export const initial: State = {
 
 const stay = (state: State): Step => ({ state, effects: [] });
 
-/** The offer, if there is anything to offer. It always comes first. */
+/**
+ * The offer, if there is anything to offer. It always comes first. Of a page that is gone, all of
+ * its text is offered, saved or not: this tab has the last copy of it.
+ */
 const offered = (why: OfferReason, { unsent }: Having): Effect[] =>
-  unsent ? [{ do: "offer", why }] : [];
+  unsent || why === "gone" ? [{ do: "offer", why }] : [];
 
 /** The reason of the refusal that the socket was told before it was closed. */
 function refusal({ phase }: State): EditRefusal | null {

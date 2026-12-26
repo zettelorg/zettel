@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   block,
@@ -208,4 +208,56 @@ test("7. Bob may only read for a while: his text takes no typing then, says noth
   const after = (await settled(here())).join();
   expect(after).toContain(" before after");
   expect(after).not.toContain("ignored");
+});
+
+test("8. the page is not there any more when both come back: each has all of its text to copy, and only unsaved words are asked about", async () => {
+  const { anas, bobs, anasLine, bobsLine } = here();
+  const all = await settled(here());
+  await caretAtEndOf(anas, 0);
+  anasLine.hold();
+  await anas.keyboard.type(" never-saved");
+  // The rooms are away, as in a restart, and the page is deleted for good meanwhile: what a tab
+  // finds after a backup was restored that is older than its page.
+  await anasLine.break();
+  await bobsLine.break();
+  const path = { workspace_id: await workspaceId(anas, "family"), page_id: pageIdOf(anas) };
+  const P = "/api/workspaces/{workspace_id}/pages/{page_id}";
+  expect((await call(anas, `POST ${P}/trash`, { path })).status).toBeLessThan(300);
+  expect((await call(anas, `DELETE ${P}`, { path })).status).toBeLessThan(300);
+  await anasLine.mend();
+  await bobsLine.mend();
+  // A tab finds out by itself, after two tries with a wait between them. News of the network makes
+  // it try at once.
+  const noPage = async (page: Page): Promise<Locator> => {
+    const offer = page.getByRole("region", { name: /^A page that was open here does not exist/ });
+    await expect(async () => {
+      await page.evaluate("window.dispatchEvent(new Event('online'))");
+      await expect(offer).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    return offer;
+  };
+
+  // Bob had saved everything. He has the whole text, and may go without a question.
+  const his = await noPage(bobs);
+  await expect(his.getByRole("textbox")).toHaveValue(
+    all.map((line) => line.replace(/^\d+\|/, "")).join("\n"),
+  );
+  await expect(text(bobs)).toBeHidden();
+  await expectAccessible(bobs);
+  const asked: string[] = [];
+  bobs.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    void dialog.accept();
+  });
+  await bobs.reload();
+  await expect(bobs.getByRole("button", { name: /^Account/ })).toBeVisible();
+  expect(asked).toEqual([]);
+
+  // Ana has it too, with the words that never reached the server, and she is asked before she goes.
+  const hers = await noPage(anas);
+  await expect(hers.getByRole("textbox")).toHaveValue(/ never-saved/);
+  await expect(hers.getByRole("textbox")).toHaveValue(/three/);
+  const question = anas.waitForEvent("dialog");
+  void anas.reload({ timeout: 5000 }).catch(() => undefined);
+  expect((await question).type()).toBe("beforeunload");
 });

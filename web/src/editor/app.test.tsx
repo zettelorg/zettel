@@ -15,6 +15,8 @@ import {
   typeAt,
 } from "./testing/app";
 
+const NO_PAGE = "A page that was open here does not exist any more, or you may not see it";
+
 describe("a page in the app", () => {
   it("shows a skeleton until the server says ready, and then its text, saved", async () => {
     const app = await openApp({ answering: false });
@@ -192,10 +194,25 @@ describe("a page that stopped", () => {
     app.known.delete(plan.node.id);
     app.server.closeAll(4404);
     await settle(app);
-    expect(
-      await screen.findByRole("heading", { name: /not found|does not exist|gone/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Page text" })).not.toBeInTheDocument();
+    // All that the tab had of it is there to copy, and the page says what became of it.
+    const offer = await screen.findByRole("region", { name: NO_PAGE });
+    // It was saved: nothing on screen, and nothing that a screen reader is told, calls it unsaved.
+    expect(within(offer).getByRole("textbox", { name: "Text of the page" })).toHaveValue(
+      "first\nsecond",
+    );
+    expect(offer).toHaveTextContent("This is its text as this tab had it. Copy what you need.");
+    expect(screen.getByRole("region", { name: "Text of a page that is gone" })).toContainElement(
+      offer,
+    );
+    expect(document.body).not.toHaveTextContent(/not saved/i);
+    // It was saved before it went: the browser has nothing to ask about.
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(false);
+    await app.user.click(within(offer).getByRole("button", { name: "Close, and drop this text" }));
+    expect(offer).not.toBeInTheDocument();
   });
 });
 
