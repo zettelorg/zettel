@@ -7,7 +7,7 @@ import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
-import { aSpace, ben, positions } from "@/test/sharing";
+import { ana, aSpace, ben, positions } from "@/test/sharing";
 import { setClientHeight } from "@/test/dom";
 import { mockSockets } from "@/test/socket-mock";
 
@@ -33,6 +33,7 @@ export const budget = trashed(11, "Budget", { restore: "choose", level: "edit" }
 export const notes = trashed(12, "", { restore: "not_allowed", level: "view", by: null });
 export const privateSpace = aSpace({
   id: testId("SpaceId", 2),
+  kind: { kind: "private", owner: ana },
   name: "Private",
   position: positions[1],
 });
@@ -54,6 +55,12 @@ export function serve(pages: TrashedPage[] = [plan, budget, notes], more: MockHa
   const api = mockApi({
     "GET /api/session": () => signedIn(),
     [`GET ${W}/trash`]: () => ({ pages: now, next: null }),
+    // The question before a restore that changes access asks who the page itself is shared with.
+    [`GET ${P}/access`]: () => ({
+      mode: "inherited",
+      mine: { level: "full", source: { from: "here" } },
+      entries: [],
+    }),
     [`GET ${W}/spaces`]: () => [aSpace(), privateSpace, readOnly],
     [`GET ${W}/tree`]: () => ({ pages: [], next: null }),
     [`GET ${W}/favorites`]: () => [],

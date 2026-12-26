@@ -46,6 +46,16 @@ function cut({ grantee, is_capped }: Line): string | null {
 }
 
 /**
+ * For a group whose level is what everyone has: the server says the most that somebody in it can
+ * do, and "everyone" does not count guests. Nothing is worked out here about who has what.
+ */
+function guestsMayHaveLess({ grantee, source }: Line): string | null {
+  return grantee.kind === "group" && source.from === "everyone"
+    ? "Guests in this group may have less"
+    : null;
+}
+
+/**
  * The quiet line under a name: where the access comes from, what this list itself gives when
  * that is something else, and for a group who is in it.
  */
@@ -57,7 +67,9 @@ export function detailOf(line: Line, directory: Directory, here: Here): string {
       : null;
   // "Added here with …" says where it comes from already.
   const reason = own !== null && source.from === "here" ? null : reasonOf(source, here);
-  const parts = [reason, own, cut(line), sizeOf(line, directory)].filter((part) => part !== null);
+  const parts = [reason, own, cut(line), guestsMayHaveLess(line), sizeOf(line, directory)].filter(
+    (part) => part !== null,
+  );
   const facts = parts.join(" · ");
   return grantee.kind === "group" ? `${facts}. ${groupTrust}` : facts;
 }

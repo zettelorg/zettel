@@ -284,7 +284,7 @@ describe("adding somebody", () => {
     // One click must not share with a whole workspace.
     expect(api.calls(`PUT ${P}/access`)).toHaveLength(0);
     const confirm = await screen.findByRole("alertdialog", {
-      name: "Share this page with everyone in family?",
+      name: "Share this page with everyone in Family?",
     });
     expect(confirm).toHaveTextContent(
       "Every member, now and later, will be able to view this page and the pages under it. Guests are not included.",

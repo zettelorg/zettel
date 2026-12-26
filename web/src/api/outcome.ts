@@ -13,7 +13,25 @@ export const UNKNOWN = "We don't know if this went through.";
 
 /** What to do about it: the screen has asked the server again by the time this is read. */
 export const LOOK_FIRST =
-  "The server did not say. What is shown here was asked for again: look at it before you try again.";
+  "The server did not say. What is shown here was asked for again: check it before you do anything else.";
+
+/**
+ * An answer that never came, in the shape of one that did, so that whatever says a failure by its
+ * code finds one here and does not fall back to "try again": trying again is the one thing not
+ * to do before looking. It keeps what really happened as its `cause`.
+ */
+export class AnswerLost extends ApiError {
+  constructor(cause: unknown) {
+    super(503, "the answer never came", { code: "unavailable", message: LOOK_FIRST, field: null });
+    this.name = "AnswerLost";
+    this.cause = cause;
+  }
+}
+
+/** `error` as it is when the server answered with a code, and as an `AnswerLost` otherwise. */
+export function withCode(error: unknown): unknown {
+  return error instanceof ApiError && error.body !== null ? error : new AnswerLost(error);
+}
 
 /**
  * The sentence for a change whose answer never came, or `null` when the server did answer and

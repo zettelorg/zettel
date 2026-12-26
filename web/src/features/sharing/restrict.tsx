@@ -14,7 +14,7 @@ const keeping: Record<RestrictKeep, { label: string; means: string }> = {
   only_me: {
     label: "Only me",
     means:
-      "Everybody else loses access as soon as you confirm, including people added on this page. Guest invites to it that are still open are cancelled. Pages under this one that were shared separately stay shared as they are.",
+      "Everybody else loses access as soon as you confirm, including people added on this page. Guest invites to it that are still open are cancelled. Pages under this one that are shared separately keep only the people added there.",
   },
   current_people: {
     label: "Keep the people who have access now",
@@ -159,7 +159,7 @@ export function RestrictSection({
           label="Restrict this page"
           description={
             restricted
-              ? "Only the people in the list above can open it."
+              ? "Only the people in the list below can open it."
               : "Stop inheriting, so that only people you keep or add here can open it."
           }
           checked={restricted}

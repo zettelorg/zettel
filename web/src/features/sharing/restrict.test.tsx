@@ -48,6 +48,9 @@ describe("restricting a page", () => {
     ).not.toBeChecked();
     expect(choice).toHaveTextContent("Everybody else loses access as soon as you confirm");
     expect(choice).toHaveTextContent("Nobody loses access now.");
+    expect(choice).toHaveTextContent(
+      "Pages under this one that are shared separately keep only the people added there.",
+    );
     expect(screen.getByRole("button", { name: "Restrict page" })).toBeDisabled();
     // The switch says what the server says, and the server has not been asked.
     expect(toggle).not.toBeChecked();
