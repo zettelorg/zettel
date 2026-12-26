@@ -5,10 +5,16 @@ import { render } from "@testing-library/react";
 import { App } from "../App";
 import { queryClient } from "../app/query-client";
 import { createAppRouter } from "../app/router";
+import { whenTestEnds } from "./rest";
 
 /** The app's query client, empty, and without the second try that would only slow a test down. */
 export function freshQueryClient(): QueryClient {
   queryClient.clear();
+  // What is still being asked for when the test ends is dropped, and nothing is kept for the next.
+  whenTestEnds(async () => {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+  });
   const defaults = queryClient.getDefaultOptions();
   queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retry: false } });
   return queryClient;
