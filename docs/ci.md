@@ -13,14 +13,14 @@ never runs. `ci:parity` fails when it finds one.
 
 ## Jobs
 
-| Job     | Runner              | What it runs                                                                                   |
-| ------- | ------------------- | ---------------------------------------------------------------------------------------------- |
-| `lint`  | `duck-runner-big`   | linters, ratchets, parity, clippy, codegen drift, docs, cargo-deny                             |
-| `build` | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                                   |
-| `test`  | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container                           |
-| `web`   | `duck-runner-big`   | formatting, eslint, tsc, vitest, the production build and its size, the Renovate configuration |
-| `image` | `duck-runner-big`   | builds the container image, smoke-tests it and runs the browser tests; nothing is pushed       |
-| `ci`    | `duck-runner-small` | fails unless every job above succeeded: the one required status check                          |
+| Job     | Runner              | What it runs                                                                                                   |
+| ------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `lint`  | `duck-runner-big`   | linters, ratchets, parity, clippy, codegen drift, docs, cargo-deny                                             |
+| `build` | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                                                   |
+| `test`  | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container                                           |
+| `web`   | `duck-runner-big`   | formatting, the title search as WebAssembly, eslint, tsc, vitest, the UI build and its size, the Renovate file |
+| `image` | `duck-runner-big`   | builds the container image, smoke-tests it and runs the browser tests; nothing is pushed                       |
+| `ci`    | `duck-runner-small` | fails unless every job above succeeded: the one required status check                                          |
 
 The runner classes differ in memory: small has 4 GiB (nothing that compiles), big 12 GiB, huge 20 GiB.
 Their labels are declared for actionlint in `.gitea/actionlint.yaml`. `CARGO_BUILD_JOBS` is 4 and debug
@@ -71,9 +71,9 @@ the job can run into its time limit and fail. Run it again: its first step then 
 
 **Crates through a mirror.** When the variable `CARGO_MIRROR_INDEX` (a sparse index, written
 `sparse+https://<host>/<path>/`) and the secret `KELLNR_TOKEN` are both set and the mirror answers,
-`ci:cargo-mirror` makes cargo download from it, in the jobs and in the image build. Otherwise crates
-come from crates.io. `Cargo.lock` holds the checksum of every crate, so a mirror cannot change what is
-compiled.
+`ci:cargo-mirror` makes cargo download from it, in the image build and in every job that compiles Rust
+but `web` ([Trust](#trust)). Otherwise crates come from crates.io. `Cargo.lock` holds the checksum of
+every crate, so a mirror cannot change what is compiled.
 
 ### Trust
 
@@ -90,7 +90,11 @@ For the cache this means that someone with write access can also plant an object
 - Crates are safe regardless, because cargo checks each against `Cargo.lock`. The other objects are not
   checked again after they are restored.
 - Nothing that runs code from npm sees the cache credentials. It runs in the `web` job, where only the steps
-  that talk to the bucket get them, and inside the image build, which never does.
+  that talk to the bucket get them, and inside the image build, which never does. The `web` job compiles
+  some Rust too, and does it without sccache for this reason.
+- The `web` job never holds the token of the crates.io mirror either. `ci:cargo-mirror` leaves it in
+  `CARGO_HOME`, where every later step can read it, and such a token may be allowed to publish crates.
+  That job gets its crates from the cache or from crates.io.
 - **Nothing that is published may be built from this cache.** A release workflow has to install its
   tools cold, compile without sccache, build the image with `--no-cache`, and never see the cache
   credentials.
