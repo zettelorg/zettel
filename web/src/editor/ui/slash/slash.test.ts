@@ -1,7 +1,8 @@
 import { act, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { idOf } from "../../flat/model";
+import { scroll, stopFrames, textAt } from "../format/testing";
 import type { PageDirectory } from "../pages/directory";
 import { openMenu } from "../suggest/suggest";
 import {
@@ -17,6 +18,10 @@ import {
 } from "../testing";
 
 closePagesAfterEach();
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 /** A workspace without pages: enough for links to pages to be offered. */
 const pages: PageDirectory = {
@@ -175,6 +180,71 @@ describe("the menu behind /", () => {
     sync();
     expect(openMenu(a.editor.state)).toBeNull();
     expect(openMenu(b.editor.state)).not.toBeNull();
+  });
+
+  it.each([
+    ["1 / 2", ["1 / 2", ""]],
+    ["km / h", ["km / h", ""]],
+    ["black / or", ["black / or", ""]],
+    ["see / table", ["see / table", ""]],
+  ])(
+    "leaves a slash with a space behind it in the sentence: %s and Enter",
+    (sentence, expected) => {
+      const page = openPage([""], { ui: [{ pages }] });
+      caretAt(page, [0, 0]);
+      typeText(page, sentence);
+      expect(screen.queryByRole("listbox")).toBeNull();
+      press(page, "Enter");
+      expect(shown(page)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["会議", "Han"],
+    ["ひらがな", "Hiragana"],
+    ["カタカナー", "Katakana"],
+    ["これは。", "the full stop of Japanese"],
+    ["你好，", "the wide comma of Chinese"],
+    ["ภาษาไทย", "Thai"],
+  ])("opens right behind %s: %s is written without spaces", (words) => {
+    const page = openPage([words]);
+    caretAt(page, [0, words.length]);
+    typeText(page, "/");
+    expect(menu()).not.toBeNull();
+    typeText(page, "h2");
+    press(page, "Enter");
+    expect(shown(page)).toEqual([words, "heading:"]);
+  });
+
+  it.each(["and", "1", "한국어", "слово", "a.", "ＡＢ", "１"])(
+    "stays closed right behind %s",
+    (words) => {
+      const page = openPage([words]);
+      caretAt(page, [0, words.length]);
+      typeText(page, "/");
+      expect(screen.queryByRole("listbox")).toBeNull();
+    },
+  );
+
+  it("goes with its sign when the page scrolls or changes, and hides while the sign is out of view", () => {
+    const frames = stopFrames();
+    const page = openPage([""]);
+    caretAt(page, [0, 0]);
+    typeText(page, "/");
+    textAt(page, 200);
+    scroll();
+    frames.next();
+    // Below the sign, which is 20 high.
+    expect(menu()?.style.top).toBe("226px");
+    textAt(page, 400);
+    typeText(page, "h");
+    frames.next();
+    expect(menu()?.style.top).toBe("426px");
+    textAt(page, -300);
+    scroll();
+    frames.next();
+    expect(menu()).toBeNull();
+    expect(openMenu(page.editor.state)).not.toBeNull();
   });
 
   it("is never opened by a word that an input method composes, nor worked by its keys", () => {
