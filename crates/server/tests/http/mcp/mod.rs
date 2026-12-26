@@ -1,6 +1,7 @@
 //! The endpoint for AI clients, on the real server. How it speaks the protocol is tested in `zettel-mcp`,
 //! and every tool with every wrong token in `sweep/tools.rs`.
 
+mod activity;
 mod carry;
 mod endpoint;
 

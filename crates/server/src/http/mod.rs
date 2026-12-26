@@ -23,7 +23,7 @@ use axum::middleware::{from_fn, from_fn_with_state, map_request};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::trace::TraceLayer;
 
-use crate::{AppState, compression};
+use crate::{AppState, activity, compression};
 
 /// The largest request body, in bytes. A larger one is `payload_too_large`.
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -39,6 +39,7 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // that order, and its answer goes back the other way: a panic and a timeout get the headers of
     // any answer, and the log covers all.
     let app = app
+        .layer(from_fn_with_state(state.clone(), activity::follow))
         .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
         .layer(from_fn_with_state(state, origin::same_origin_only))
         .layer(compression::layer())

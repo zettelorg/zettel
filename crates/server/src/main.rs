@@ -178,9 +178,11 @@ async fn run_server() -> anyhow::Result<()> {
     let app = zettel_server::router(state.clone());
     let mut jobs = JoinSet::new();
     jobs.spawn(cleanup::run(db.clone(), state.shutdown().clone()));
+    jobs.spawn(zettel_server::keep_token_reads(state.clone()));
     serve::serve(listener, app, &state, Patience::DEFAULT, stop).await?;
     let the_rest = async {
         while jobs.join_next().await.is_some() {}
+        state.store_token_reads().await;
         db.close().await;
     };
     if tokio::time::timeout(CLOSE_LIMIT, the_rest).await.is_err() {

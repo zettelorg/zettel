@@ -78,6 +78,8 @@ delete_space                     Full     destroy  by name            -
 get_space_access                 Read     read     listed             -
 set_space_access                 Full     share    by name            -
 get_space_audience               Read     read     listed             in a space
+list_token_activity              Refused  read     no: RefusesTokens  -
+list_token_reads                 Refused  read     no: RefusesTokens  -
 list_tokens                      Refused  read     no: RefusesTokens  -
 create_token                     Refused  share    no: RefusesTokens  -
 revoke_token                     Refused  share    no: RefusesTokens  -

@@ -8,6 +8,7 @@ use zettel_api::{
 
 use crate::audit::{VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::codec::decode;
+use crate::tenancy::ActivityLine;
 use crate::{Channel, Credential, Db, DbError, Principal, Reach, Refusal};
 
 /// How far the credential of a request goes, whatever the person behind it may do.
@@ -38,6 +39,8 @@ enum EnteredWith {
         scope: TokenScope,
         reach: Reach,
         channel: Channel,
+        /// What is written down about the change it is making.
+        activity: Option<ActivityLine>,
     },
     /// Nothing: it is good in this very transaction, for which an invite is the reason. Such a scope opens no
     /// other one.
@@ -115,6 +118,29 @@ impl Scope {
                 Channel::Mcp => (VIA_MCP, Some(id)),
             },
         }
+    }
+
+    /// The line about what this caller is doing, if it is a program that is changing something.
+    #[must_use]
+    pub fn activity(&self) -> Option<ActivityLine> {
+        match self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => None,
+            EnteredWith::Token { activity, .. } => activity,
+        }
+    }
+
+    /// The token a program came in with.
+    #[must_use]
+    pub fn token(&self) -> Option<ApiTokenId> {
+        self.via().1
+    }
+
+    pub(crate) fn with_activity(mut self, line: ActivityLine) -> Self {
+        match &mut self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => {}
+            EnteredWith::Token { activity, .. } => *activity = Some(line),
+        }
+        self
     }
 
     /// The highest level the credential allows on any page.
@@ -350,6 +376,7 @@ impl Db {
                 scope: *scope,
                 reach: *reach,
                 channel: *channel,
+                activity: None,
             },
         };
         let role: Option<String> = sqlx::query_scalar(

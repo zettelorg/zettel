@@ -50,6 +50,7 @@
 //! from `Debug`. Text with other rules is in `text.rs`.
 
 mod account;
+mod activity;
 mod admin;
 mod audience;
 mod audit;
@@ -82,6 +83,7 @@ pub use account::{
     ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, PasswordResetDone, ResetAccount,
     ResetPassword, SessionDevice, SessionInfo, SessionKind, SessionState, UpdateProfile,
 };
+pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
@@ -89,7 +91,7 @@ pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, ConnectionId, GroupId, InviteId, PageId, SessionId,
-    SpaceId, UserId, WorkspaceId,
+    SpaceId, TokenActivityId, UserId, WorkspaceId,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
@@ -121,7 +123,7 @@ pub use text::{
     Position, ProviderKey, ProviderName, ReturnPath, SpaceName, TakeoverReason, TextError,
     TokenName, WorkspaceName, WorkspaceSlug,
 };
-pub use time::Timestamp;
+pub use time::{Day, Timestamp};
 pub use token::{
     ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
     TokenScope,
@@ -186,6 +188,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     token::export(&config)?;
     audience::export(&config)?;
     audit::export(&config)?;
+    activity::export(&config)?;
     sharing::export(&config)?;
     space::export(&config)?;
     tree::export(&config)?;

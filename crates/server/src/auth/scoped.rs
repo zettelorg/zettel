@@ -11,9 +11,9 @@ use zettel_db::{Authority, Channel, Credential, Principal, Refusal, Scope};
 use zettel_ops::Effect;
 
 use super::principal::principal;
-use crate::AppState;
 use crate::app_error::AppError;
-use crate::openapi::effect;
+use crate::openapi::operation;
+use crate::{AppState, activity};
 
 /// A member who passed the gate `G`. The workspace is the `{workspace_id}` in the path.
 ///
@@ -98,10 +98,7 @@ impl<G: Gate> FromRequestParts<AppState> for Scoped<G> {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let scope = enter::<G>(parts, state).await?;
-        if scope.is_confined() {
-            return Err(Refusal::CONFINED.into());
-        }
+        let scope = enter::<G>(parts, state, OneSpace::IsNotEnough).await?;
         Ok(Self(scope, PhantomData))
     }
 }
@@ -110,13 +107,25 @@ impl<G: Gate> FromRequestParts<AppState> for PageScoped<G> {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let scope = enter::<G>(parts, state).await?;
+        let scope = enter::<G>(parts, state, OneSpace::IsEnough).await?;
         Ok(Self(scope, PhantomData))
     }
 }
 
-/// Into the workspace in the path, and through the gate `G`.
-async fn enter<G: Gate>(parts: &mut Parts, state: &AppState) -> Result<Scope, AppError> {
+/// Whether a token for one space may use a route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OneSpace {
+    IsEnough,
+    IsNotEnough,
+}
+
+/// Into the workspace in the path, and through the gate `G`. What a program is let in for is counted and
+/// written down, unless it only reads.
+async fn enter<G: Gate>(
+    parts: &mut Parts,
+    state: &AppState,
+    one_space: OneSpace,
+) -> Result<Scope, AppError> {
     let caller = principal(parts, state)
         .await?
         .ok_or(Refusal::SIGN_IN_FIRST)?;
@@ -130,8 +139,11 @@ async fn enter<G: Gate>(parts: &mut Parts, state: &AppState) -> Result<Scope, Ap
     if !goes_far_enough(scope.authority(), G::TOKENS, &parts.method) {
         return Err(Refusal::TOKEN_TOO_WEAK.into());
     }
+    if scope.is_confined() && one_space == OneSpace::IsNotEnough {
+        return Err(Refusal::CONFINED.into());
+    }
     count_change_by_ai(&caller, parts, state)?;
-    Ok(scope)
+    activity::begin(scope, parts, state).await
 }
 
 /// Counts what an AI client is about to change. Reading is free, also by a `POST` that only asks.
@@ -146,7 +158,8 @@ fn count_change_by_ai(caller: &Principal, parts: &Parts, state: &AppState) -> Re
     };
     let route = parts.extensions.get::<MatchedPath>();
     let route = route.map_or("", MatchedPath::as_str);
-    if effect(&parts.method, route)? != Some(Effect::Read) {
+    let operation = operation(&parts.method, route)?;
+    if operation.is_none_or(|operation| operation.effect != Effect::Read) {
         state.limits().change_by_ai(*id)?;
     }
     Ok(())

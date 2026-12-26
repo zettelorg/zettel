@@ -159,3 +159,25 @@ async fn one_kind_of_row_that_cannot_go_does_not_keep_the_others() -> Result<()>
     assert!(links.is_empty(), "{links:?}");
     test_db.close().await
 }
+
+#[tokio::test]
+async fn what_programs_did_stays_for_ninety_days() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let ids = [world.a.id.0, world.a.member.id.0].map(|id| id.to_string());
+    let ids = [ids[0].as_str(), ids[1].as_str()];
+    let lines = "INSERT INTO token_activity (workspace_id, id, user_id, token_id, token_name, via, operation, at)
+                 SELECT $1::uuid, uuidv7(), $2::uuid, uuidv7(), 'Script', 'rest', name, now() - ago
+                   FROM (VALUES ('new', interval '0'), ('kept', '89 days 23 hours'), ('over', '90 days'))
+                          AS made(name, ago)";
+    assert_eq!(test_db.run(lines, &ids).await?, 3);
+    let reads = "INSERT INTO token_reads (workspace_id, token_id, day, user_id, token_name, pages)
+                 SELECT $1::uuid, uuidv7(), (now() AT TIME ZONE 'UTC')::date - ago, $2::uuid, 'Script', ago
+                   FROM unnest(ARRAY[0, 89, 90, 200]) AS ago";
+    assert_eq!(test_db.run(reads, &ids).await?, 4);
+    db.clean_up().await;
+    let left_lines = left(&test_db, "SELECT operation FROM token_activity").await?;
+    assert_eq!(left_lines, ["kept", "new"]);
+    let days = left(&test_db, "SELECT pages::text FROM token_reads").await?;
+    assert_eq!(days, ["0", "89"]);
+    test_db.close().await
+}

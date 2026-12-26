@@ -15,6 +15,7 @@ use super::order::position_in;
 use super::read::read_page;
 use super::{Container, LivePage, relabel};
 use crate::access::{PageList, list_in, prune_page_invites};
+use crate::tenancy::note_old_place;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, PageSet, Readers, Refusal, Scope, WorkspaceSignal};
 
@@ -225,6 +226,7 @@ impl Db {
     ) -> Result<Page, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
+        note_old_place(&mut tx, live.space_id(), live.parent_id()).await?;
         relocate(&mut tx, live, to).await?;
         let moved = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;

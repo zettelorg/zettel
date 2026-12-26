@@ -46,6 +46,11 @@ wire_id! {
 }
 
 wire_id! {
+    /// An entry in the list of what programs changed.
+    TokenActivityId
+}
+
+wire_id! {
     /// A question before an account is connected (not its secret).
     ConnectionId
 }
@@ -62,5 +67,6 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SpaceId::export_all(config)?;
     PageId::export_all(config)?;
     AccessListId::export_all(config)?;
-    ConnectionId::export_all(config)
+    ConnectionId::export_all(config)?;
+    TokenActivityId::export_all(config)
 }
