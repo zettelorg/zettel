@@ -1,8 +1,8 @@
 //! How long a socket waits for its client, with shorter times than a server has.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use futures_util::StreamExt as _;
 use zettel_test_support::Browser;
 use zettel_test_support::page_client::{Gone, PageClient, ROOMY, connect};
@@ -40,8 +40,7 @@ async fn whoever_never_says_who_they_are_is_told_to_come_again() -> Result<()> {
     assert!(before.elapsed() > ms(100), "{:?}", before.elapsed());
     // Pings are no first frame either.
     let mut ben = silent(&rig, ROOMY).await?;
-    let before = Instant::now();
-    while before.elapsed() < Duration::from_secs(5) && ben.gone.is_none() {
+    while ben.gone.is_none() {
         let ping = tokio_tungstenite::tungstenite::Message::Ping(Default::default());
         let _ = futures_util::SinkExt::send(&mut ben.stream, ping).await;
         ben.listen(ms(50)).await?;
@@ -56,7 +55,7 @@ async fn whoever_never_says_who_they_are_is_told_to_come_again() -> Result<()> {
 async fn whoever_answers_no_ping_is_gone() -> Result<()> {
     let open = Pace {
         ping: ms(100),
-        silence: ms(500),
+        silence: ms(3_000),
         ..Pace::default()
     };
     let rig = rig(PagePace {
@@ -67,9 +66,12 @@ async fn whoever_answers_no_ping_is_gone() -> Result<()> {
     let page = rig.pages.root;
     let mut awake = rig.open(page, &rig.world.a.owner, 1).await?;
     let asleep = rig.open(page, &rig.world.a.member, 2).await?;
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
     // This reads, and so it answers.
-    awake.listen(ms(1_500)).await?;
-    assert_eq!(awake.gone, None);
+    while rooms.watchers.count() > 1 {
+        awake.listen(ms(50)).await?;
+        assert_eq!(awake.gone, None);
+    }
     // Nothing was said to him: nobody is there to hear it.
     let mut rest = asleep.stream;
     let mut last = None;

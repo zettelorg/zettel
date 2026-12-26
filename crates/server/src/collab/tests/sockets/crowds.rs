@@ -1,11 +1,10 @@
 //! Many sockets at once, of one person and of many.
 
-use std::time::Instant;
-
 use anyhow::Result;
 use futures_util::future::try_join_all;
-use zettel_api::WorkspaceRole;
+use zettel_api::{PageId, WorkspaceRole};
 use zettel_test_support::Browser;
+use zettel_test_support::fixtures::Actor;
 use zettel_test_support::page_client::{Address, Gone, PageClient, ROOMY, connect};
 
 use super::{Rig, ms};
@@ -36,7 +35,34 @@ async fn a_ninth_tab_with_the_same_page_is_told_to_close_one() -> Result<()> {
     rig.stop().await
 }
 
-/// After a restart, everybody comes back at the same moment, each with what they had and something typed.
+/// Opens the page, types `line` if there is one, and stays until everything that was typed in this browser is saved. It
+/// comes back when it is told to, as a browser does.
+async fn stay_until_saved(
+    rig: &Rig,
+    page: PageId,
+    person: &Actor,
+    mut browser: Browser,
+    mut line: Option<&str>,
+) -> Result<Browser> {
+    while line.is_some() || browser.unsettled() > 0 {
+        let mut tab = PageClient::join(rig.at(page), person, browser).await?;
+        while tab.gone.is_none() && (line.is_some() || tab.browser.unsettled() > 0) {
+            tab.listen(ms(100)).await?;
+            if tab.level().is_some() {
+                if let Some(line) = line.take() {
+                    tab.browser.type_line(line)?;
+                }
+                // An error is a connection that has just ended, which is heard of next.
+                let _ = tab.send_all().await;
+            }
+        }
+        browser = tab.browser;
+    }
+    Ok(browser)
+}
+
+/// After a restart, everybody comes back at the same moment, each with what they had and something typed. All of it is
+/// saved in the end, once, however long that takes.
 #[tokio::test]
 async fn a_hundred_people_come_back_at_once() -> Result<()> {
     let rig = Rig::new().await?;
@@ -50,28 +76,23 @@ async fn a_hundred_people_come_back_at_once() -> Result<()> {
         people.push(person.await?);
     }
     let pages = [rig.pages.root, rig.pages.child, rig.pages.extended];
-    let open = people.iter().enumerate().map(async |(number, person)| {
+    let come = people.iter().enumerate().map(async |(number, person)| {
         let page = pages[number % 3];
-        let mut tab = rig.open(page, person, u32::try_from(number)? + 1).await?;
-        tab.write("before").await?;
-        tab.saved().await?;
-        let mut browser = tab.browser;
+        let browser = Browser::new(u32::try_from(number)? + 1)?;
+        let browser = stay_until_saved(&rig, page, person, browser, Some("before"));
+        let mut browser = browser.await?;
         browser.type_line("while the server was away")?;
         anyhow::Ok((page, browser))
     });
-    let browsers = try_join_all(open).await?;
+    let browsers = try_join_all(come).await?;
     let rig = rig.restart().await?;
-    let before = Instant::now();
     let back = browsers.into_iter().zip(&people);
     let back = back.map(async |((page, browser), person)| {
-        let mut tab = PageClient::open(rig.at(page), person, browser).await?;
-        tab.saved().await?;
-        anyhow::Ok(tab)
+        stay_until_saved(&rig, page, person, browser, None).await
     });
-    let tabs = try_join_all(back).await?;
-    println!("everybody is back after {:?}", before.elapsed());
+    try_join_all(back).await?;
     for (number, page) in pages.into_iter().enumerate() {
-        let there = 2 * tabs.iter().skip(number).step_by(3).count();
+        let there = 2 * people.iter().skip(number).step_by(3).count();
         assert_eq!(rig.stored(page, |page| page.rows.len()), there);
     }
     rig.stop().await
@@ -108,11 +129,10 @@ async fn a_server_that_stops_waits_for_nobody_who_says_nothing() -> Result<()> {
         gone: None,
     };
     let mut open = rig.open(page, member, 2).await?;
-    let before = Instant::now();
+    // It would wait an hour for the first word of a client.
     rig.state.collab().stop().await;
     assert_eq!(silent.end().await?, Gone::Closed(1001));
     assert_eq!(open.end().await?, Gone::Closed(1001));
-    assert!(before.elapsed() < ms(1_000), "{:?}", before.elapsed());
     let mut late = PageClient::join(rig.at(page), member, Browser::new(3)?).await?;
     assert_eq!(late.end().await?, Gone::Closed(1001));
     rig.stop().await

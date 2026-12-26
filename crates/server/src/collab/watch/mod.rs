@@ -232,6 +232,15 @@ impl Watchers {
         }
     }
 
+    /// How many sockets there are.
+    #[cfg(test)]
+    pub(super) fn count(&self) -> usize {
+        self.lock()
+            .values()
+            .map(|theirs| theirs.sockets.len())
+            .sum()
+    }
+
     /// Passes a commit on. It takes next to no time.
     pub(super) fn hear(&self, commit: &Committed) {
         let mut workspaces = self.lock();

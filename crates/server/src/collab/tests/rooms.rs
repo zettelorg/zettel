@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::Result;
 use futures_util::future::join_all;
 use tokio::time::timeout;
-use zettel_api::{PageServerMessage, UserId};
+use zettel_api::{AccessLevel, EditRefusal as Refused, PageServerMessage, UserId};
 use zettel_collab::frames::ClientFrame;
 use zettel_collab::{CloseReason, EditRefused, Generation, Have, OriginalUpdate, Plan, Policy};
 use zettel_db::body::{Damage, DamagedBody};
@@ -14,6 +14,7 @@ use zettel_doc::engine::{Edit, EditRefusal, NodePath, TextRun};
 use zettel_test_support::Browser;
 use zettel_test_support::fixtures::paragraph;
 
+use super::limits::refusal;
 use super::rig::{Rig, ms, point_of, stored};
 use super::store::Fate;
 
@@ -442,5 +443,22 @@ async fn three_pages_are_settled_at_a_time() -> Result<()> {
     };
     let ((), most) = most_readers(&rig, settled).await;
     assert_eq!(most, 3);
+    Ok(())
+}
+
+/// A right was taken away, and the first that the room hears of it is something that comes in after that.
+#[tokio::test]
+async fn a_frame_says_itself_what_its_author_may_do() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ben = rig.open(0, 1).await?;
+    ben.write("allowed").await?;
+    ben.saved().await?;
+    ben.browser.type_line("too late")?;
+    for frame in ben.browser.unsent() {
+        ben.send_as(AccessLevel::View, frame).await?;
+    }
+    ben.until(|ben| refusal(ben).is_some()).await?;
+    assert_eq!(refusal(&ben), Some(Refused::NotAllowed));
+    assert_eq!((stored(&rig, 0), ben.closed), (1, None));
     Ok(())
 }

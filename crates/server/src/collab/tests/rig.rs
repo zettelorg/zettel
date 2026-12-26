@@ -232,9 +232,15 @@ impl Tab {
     }
 
     pub(super) async fn send(&self, frame: Bytes) -> Result<()> {
-        let letter = self.rooms.take_in(self.payer, self.peer, frame).await;
-        let letter = letter.map_err(|why| anyhow::anyhow!("there is no room for it: {why:?}"))?;
-        self.say(letter).await
+        self.send_as(AccessLevel::Edit, frame).await
+    }
+
+    /// The same when nobody has told the room yet that this is all they may do now.
+    pub(super) async fn send_as(&self, level: AccessLevel, frame: Bytes) -> Result<()> {
+        let taken = self.rooms.take_in(self.payer, frame).await;
+        let taken = taken.map_err(|why| anyhow::anyhow!("there is no room for it: {why:?}"))?;
+        let peer = self.peer;
+        self.say(ToRoom::Frame { peer, level, taken }).await
     }
 
     /// Types a line at the top, and sends it.
