@@ -36,5 +36,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(invite_links::accept_invite))
         .routes(routes!(tokens::list_tokens, tokens::create_token))
         .routes(routes!(tokens::revoke_token))
+        .routes(routes!(tokens::get_token))
         .routes(routes!(audit::list_audit))
 }

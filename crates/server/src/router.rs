@@ -11,8 +11,8 @@ use zettel_api::ApiErrorCode;
 
 use crate::openapi::{describe, describe_layers};
 use crate::{
-    ApiError, AppState, events, http, identity, meta, pages, personal, sharing, spa, spaces, sso,
-    tenancy,
+    ApiError, AppState, audience, events, http, identity, meta, pages, personal, sharing, spa,
+    spaces, sso, tenancy,
 };
 
 /// Builds the full application router.
@@ -41,6 +41,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(sharing::routes())
         .merge(personal::routes())
         .merge(events::routes())
+        .merge(audience::routes())
         .split_for_parts();
     describe_layers(&mut document);
     (routes, document)
@@ -48,11 +49,13 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
 
 /// Everything outside the API is the single-page app (or a hint that it was not
 /// embedded). An unknown API path is a typed `unknown_route`, so a typo in a
-/// client's URL is not answered with HTML.
+/// client's URL is not answered with HTML. So is what programs look up about a
+/// server under `/.well-known/`, where a page would look like an answer.
 async fn no_route(request: Request) -> Response {
     let uri = request.uri();
-    if http::is_api(uri.path()) {
-        let message = format!("no such API route: {}", uri.path());
+    let path = uri.path();
+    if http::is_api(path) || path == "/.well-known" || path.starts_with("/.well-known/") {
+        let message = format!("no such API route: {path}");
         return ApiError::new(ApiErrorCode::UnknownRoute, message).into_response();
     }
     spa::serve(uri)

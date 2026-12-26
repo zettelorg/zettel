@@ -16,6 +16,7 @@ function anEntry(n: number, changes: Partial<AuditEntry>): AuditEntry {
     id: testId("AuditEntryId", n),
     at: testTime("2026-12-20T10:00:00Z"),
     actor: { user_id: testId("UserId", 1), display_name: "Ana" },
+    via: { kind: "session" },
     action: "user_disabled",
     subject: ben,
     subject_name: "Ben",

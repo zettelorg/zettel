@@ -124,7 +124,7 @@ impl Db {
     ) -> Result<AuditPage, DbError> {
         let rows = sqlx::query_as(
             "SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
-                    s.display_name AS subject_name, l.detail
+                    s.display_name AS subject_name, l.detail, 'session' AS via, NULL AS token_name
                FROM instance_audit_log l LEFT JOIN users u ON u.id = l.actor_id
                LEFT JOIN users s ON s.id = l.subject_id
               WHERE l.id < $1 ORDER BY l.id DESC LIMIT $2",

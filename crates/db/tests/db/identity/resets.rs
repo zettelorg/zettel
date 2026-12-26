@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
     ApiErrorCode, ApiTokenId, EmailAddress, NewPassword, PasswordInput, PasswordSignIn,
-    ResetAccount, ResetToken, TokenScope,
+    ResetAccount, ResetToken, SessionKind, TokenScope,
 };
 use zettel_db::{AccountSignal, Committed, NewSession, PasswordHash, SecretHash, SessionSecret};
 use zettel_test_support::fixtures::ISSUER;
@@ -190,6 +190,7 @@ async fn a_reset_does_not_enable_the_account() -> Result<()> {
         token: &secret,
         ip: None,
         user_agent: None,
+        kind: SessionKind::Browser,
     };
     let everyone = PasswordSignIn::Everyone;
     let signed_in = db.start_session(ana.id, &typed, session, everyone, None);

@@ -11,7 +11,7 @@ pub use password::{HashError, HashingRoom, PasswordHasher};
 pub use secret::random_bytes;
 
 pub(crate) use principal::{
-    AsInstanceAdmin, Caller, CurrentSession, MaybeSession, PresentedSession,
+    AsInstanceAdmin, Caller, CurrentProgram, CurrentSession, MaybeSession, PresentedSession,
 };
 pub(crate) use scoped::{
     AnyMember, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,

@@ -94,7 +94,11 @@ describe("the menu of a page", () => {
       pages: family,
       more: {
         [`GET ${P}/{page_id}`]: () => aPage(plan),
-        [`GET ${P}/{page_id}/access`]: () => ({ mode: "inherited", entries: [] }),
+        [`GET ${P}/{page_id}/access`]: () => ({
+          mode: "inherited",
+          mine: { level: "full", source: { from: "here" } },
+          entries: [],
+        }),
         [`GET ${W}/members`]: () => [],
         [`GET ${W}/groups`]: () => [],
       },

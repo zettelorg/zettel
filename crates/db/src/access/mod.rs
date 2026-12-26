@@ -4,6 +4,7 @@
 //! code. Outside this crate they are of no use: whatever changes something takes a
 //! `WorkspaceTx`, which only this crate can open.
 
+mod audience;
 mod chain;
 mod entries;
 mod given_spaces;

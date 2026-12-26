@@ -55,10 +55,22 @@ pub struct ClaimInstance {
     pub workspace_name: WorkspaceName,
 }
 
+/// What somebody signs in with, which decides how long the session lasts: `browser` up to 180 days, and
+/// `command_line` 12 hours, because its secret is in a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionKind {
+    Browser,
+    CommandLine,
+}
+
+words! { SessionKind { Browser = "browser", CommandLine = "command_line" } }
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct LoginRequest {
     pub email: EmailAddress,
     pub password: PasswordInput,
+    pub kind: SessionKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
