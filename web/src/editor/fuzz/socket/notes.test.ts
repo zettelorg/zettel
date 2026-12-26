@@ -60,3 +60,23 @@ it("what was typed in the middle of a lost text has to be named too", () => {
   ).toEqual([]);
   expect(left(notes, [[0, 11]], added)).toEqual(["hello world", "big "]);
 });
+
+it("a letter that somebody deleted on purpose from a text that was put back does not hide the rest", () => {
+  // The note of "x" is gone, and the page names it because it is in the text it has put back.
+  const notes: [string, number][] = [
+    ["ab", 0],
+    ["cd", 3],
+  ];
+  const added: [string, number][] = [["abxcd", 20]];
+  expect(left(notes, [[0, 5]], added)).toEqual([]);
+  expect(
+    left(
+      notes,
+      [
+        [0, 2],
+        [3, 2],
+      ],
+      [["axbcd", 20]],
+    ),
+  ).toEqual(["ab"]);
+});
