@@ -14,12 +14,15 @@ use crate::{ApiTokenId, ApiTokenSecret, Timestamp, TokenName};
 #[serde(rename_all = "snake_case")]
 pub enum TokenScope {
     Read,
+    /// Makes and changes pages, moves them and puts them in the trash.
     Write,
+    /// Also shares pages and spaces, and deletes them for good.
+    Full,
     /// Also manages the workspace.
     Admin,
 }
 
-words! { TokenScope { Read = "read", Write = "write", Admin = "admin" } }
+words! { TokenScope { Read = "read", Write = "write", Full = "full", Admin = "admin" } }
 
 /// How long a token stays valid. Every token expires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -85,6 +88,7 @@ mod tests {
     #[test]
     fn scopes_are_ordered_by_what_they_allow() {
         assert!(TokenScope::Read < TokenScope::Write);
-        assert!(TokenScope::Write < TokenScope::Admin);
+        assert!(TokenScope::Write < TokenScope::Full);
+        assert!(TokenScope::Full < TokenScope::Admin);
     }
 }

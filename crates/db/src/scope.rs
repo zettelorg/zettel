@@ -64,7 +64,9 @@ impl Scope {
         let highest = match self.authority() {
             Authority::Session => WorkspaceRole::Owner,
             Authority::Token(TokenScope::Admin) => WorkspaceRole::Admin,
-            Authority::Token(TokenScope::Read | TokenScope::Write) => WorkspaceRole::Member,
+            Authority::Token(TokenScope::Read | TokenScope::Write | TokenScope::Full) => {
+                WorkspaceRole::Member
+            }
         };
         self.role.min(highest)
     }
@@ -82,7 +84,8 @@ impl Scope {
     pub fn ceiling(&self) -> AccessLevel {
         match self.authority() {
             Authority::Token(TokenScope::Read) => AccessLevel::View,
-            Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => {
+            Authority::Token(TokenScope::Write) => AccessLevel::Edit,
+            Authority::Session | Authority::Token(TokenScope::Full | TokenScope::Admin) => {
                 AccessLevel::Full
             }
         }
@@ -108,7 +111,21 @@ impl Scope {
     pub(crate) fn may_write(&self) -> Result<(), Refusal> {
         match self.authority() {
             Authority::Token(TokenScope::Read) => Err(Refusal::TOKEN_TOO_WEAK),
-            Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => Ok(()),
+            Authority::Session
+            | Authority::Token(TokenScope::Write | TokenScope::Full | TokenScope::Admin) => Ok(()),
+        }
+    }
+
+    /// Whether the credential goes as far as sharing something.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::TOKEN_TOO_WEAK`].
+    pub fn may_share(&self) -> Result<(), Refusal> {
+        if self.ceiling() == AccessLevel::Full {
+            Ok(())
+        } else {
+            Err(Refusal::TOKEN_TOO_WEAK)
         }
     }
 

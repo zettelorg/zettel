@@ -209,13 +209,14 @@ async fn long_chains_give_what_a_walk_gives_and_nothing_of_another_workspace() -
 }
 
 #[tokio::test]
-async fn a_token_that_can_only_read_never_gets_more_than_view() -> Result<()> {
+async fn a_token_never_gets_more_than_its_scope_allows() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let a = Forest::grow(&test_db, &world.a, &world.both).await?;
     let b = Forest::grow(&test_db, &world.b, &world.both).await?;
     for (word, ceiling) in [
         (TokenScope::Read, AccessLevel::View),
-        (TokenScope::Write, AccessLevel::Full),
+        (TokenScope::Write, AccessLevel::Edit),
+        (TokenScope::Full, AccessLevel::Full),
     ] {
         let secret = world.a.api_token(&test_db, &world.a.member, word).await?;
         let secret = zettel_api::ApiTokenSecret::try_from(secret)?;

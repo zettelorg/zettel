@@ -52,7 +52,7 @@ impl TryFrom<TokenRow> for ApiToken {
 /// The least role somebody needs to make a token with `scope`.
 fn role_for(scope: TokenScope) -> WorkspaceRole {
     match scope {
-        TokenScope::Read | TokenScope::Write => WorkspaceRole::Member,
+        TokenScope::Read | TokenScope::Write | TokenScope::Full => WorkspaceRole::Member,
         TokenScope::Admin => WorkspaceRole::Admin,
     }
 }

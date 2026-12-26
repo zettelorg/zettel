@@ -306,7 +306,8 @@ async fn a_token_enters_only_its_own_workspace() -> Result<()> {
     let (test_db, world, db) = world().await?;
     for (scope, ceiling) in [
         (TokenScope::Read, AccessLevel::View),
-        (TokenScope::Write, AccessLevel::Full),
+        (TokenScope::Write, AccessLevel::Edit),
+        (TokenScope::Full, AccessLevel::Full),
         (TokenScope::Admin, AccessLevel::Full),
     ] {
         let secret = world.a.api_token(&test_db, &world.both, scope).await?;
@@ -315,6 +316,11 @@ async fn a_token_enters_only_its_own_workspace() -> Result<()> {
         assert_eq!(
             (inside.ceiling(), inside.authority()),
             (ceiling, Authority::Token(scope))
+        );
+        assert_eq!(
+            inside.may_share().is_ok(),
+            ceiling == AccessLevel::Full,
+            "{scope:?}"
         );
         let elsewhere = db.enter(&program, world.b.id).await;
         assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
@@ -330,6 +336,7 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
     for (scope, write, manage) in [
         (TokenScope::Read, false, false),
         (TokenScope::Write, true, false),
+        (TokenScope::Full, true, false),
         (TokenScope::Admin, true, true),
     ] {
         let secret = world.a.api_token(&test_db, &world.a.owner, scope).await?;

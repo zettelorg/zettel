@@ -325,6 +325,7 @@
           "password_sign_in_off",
           "cross_origin",
           "not_found",
+          "unknown_route",
           "method_not_allowed",
           "conflict",
           "email_taken",
@@ -367,7 +368,8 @@
           "reauthenticate": 403,
           "slug_taken": 409,
           "unauthenticated": 401,
-          "unavailable": 503
+          "unavailable": 503,
+          "unknown_route": 404
         }
       },
       "ApiToken": {
@@ -3042,6 +3044,7 @@
         "enum": [
           "read",
           "write",
+          "full",
           "admin"
         ],
         "type": "string"
@@ -6275,7 +6278,7 @@
         "x-audience": "member",
         "x-effect": "destroy",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       },
       "get": {
         "operationId": "get_page",
@@ -6552,7 +6555,7 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": {
@@ -6620,7 +6623,7 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": {
@@ -6698,7 +6701,7 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
@@ -7699,7 +7702,7 @@
         "x-audience": "full_member",
         "x-effect": "destroy",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       },
       "patch": {
         "description": "`conflict`: a private space keeps its name. `bad_request`: `before` or `after` names a space\nthe caller cannot open.",
@@ -7775,7 +7778,7 @@
         "x-audience": "full_member",
         "x-effect": "change",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/spaces/{space_id}/access": {
@@ -7914,7 +7917,7 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/tokens": {
