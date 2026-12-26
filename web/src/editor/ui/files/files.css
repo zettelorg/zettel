@@ -21,12 +21,21 @@
     margin: 0;
   }
 
+  /* A picture is as large as it is, and no wider than the line, until somebody gives it a width. */
+  .blk-figure:not([data-sized]) {
+    inline-size: fit-content;
+  }
+
   .blk-picture {
     display: block;
-    inline-size: 100%;
+    max-inline-size: 100%;
     block-size: auto;
     border-radius: var(--radius-md);
     background: var(--sunken);
+  }
+
+  .blk-figure[data-sized] > .blk-picture {
+    inline-size: 100%;
   }
 
   /* The handle for the width: a bar at the far side of the picture, 40px wide for a finger. */

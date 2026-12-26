@@ -76,10 +76,14 @@ interface PictureProps {
 /** The picture at its width, with the handle that changes it. */
 function Picture({ part, src, onBroken, children }: PictureProps) {
   const room = useRef<HTMLDivElement>(null);
-  const { width, handle } = useWidth(part, room);
+  const { width, isSized, handle } = useWidth(part, room);
   return (
     <div ref={room} className="blk-figure-room">
-      <figure className="blk-figure" style={{ inlineSize: `${width}%` }}>
+      <figure
+        className="blk-figure"
+        data-sized={isSized || undefined}
+        style={isSized ? { inlineSize: `${width}%` } : undefined}
+      >
         <img
           className="blk-picture"
           src={src}

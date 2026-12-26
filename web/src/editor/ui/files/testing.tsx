@@ -71,6 +71,8 @@ function withFiles(page: OpenPage, files: FileStore | null): FilesPage {
   const context = createFiles(files);
   const portals = createPortals();
   act(() => {
+    // In place of the one the page was opened with, so that the test can look into the uploads.
+    page.editor.unregisterPlugin("fileBlocks");
     page.editor.registerPlugin(filePlugin(page.editor, context, portals), (added, all) => [
       added,
       ...all,
