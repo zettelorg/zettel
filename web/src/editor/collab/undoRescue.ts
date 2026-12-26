@@ -4,6 +4,7 @@ import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
 import type { DeleteSet } from "./lostContent";
+import { straightenAnchors } from "./anchors";
 import type { MergeGuard } from "./mergeGuard";
 import { without } from "./overreach";
 import type { PutBack } from "./rescue";
@@ -47,7 +48,9 @@ export const UndoRescue = Extension.create<{ guard: MergeGuard | null }>({
           if (!manager || !guard) throw new Error("UndoRescue needs an undo manager and a guard");
           let last: Y.Transaction | null = null;
           const remember = (transaction: Y.Transaction) => {
-            if (transaction.origin === manager) last = transaction;
+            if (transaction.origin !== manager) return;
+            straightenAnchors(transaction);
+            last = transaction;
           };
           const rescue = ({ stackItem, type }: Popped) => {
             if (!last) return;

@@ -64,14 +64,18 @@ export class History {
     }
   }
 
-  /** Somebody's page gets a change, and may put its own text back. */
-  recordRepair(fragment: Y.XmlFragment, act: () => void): void {
+  /**
+   * Somebody's page gets a change, and may put its own text back. For a page link that writes the text
+   * behind it again, which is somebody else's.
+   */
+  recordRepair(fragment: Y.XmlFragment, isOwn: (char: string) => boolean, act: () => void): void {
     const before = placements(fragment);
     act();
     const own = `${fragment.doc?.clientID ?? ""}:`;
     for (const [char, { item }] of placements(fragment)) {
       if (item.startsWith(own) && before.get(char)?.item !== item) {
         this.putBackBy.set(char, (this.putBackBy.get(char) ?? new Set()).add(own));
+        if (!isOwn(char)) this.copied(char, "link");
       }
     }
   }

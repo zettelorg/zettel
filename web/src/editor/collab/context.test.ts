@@ -13,6 +13,7 @@ it.each([
   ["one| two", "one two", "one| two"],
   ["one| two", "PS one two", "PS one| two"],
   ["one| two", "one, two", "one,| two"],
+  ["ab|cd", "abXcYd", "ab|XcYd"],
   ["o|ne", "👍👍 one", "👍👍 o|ne"],
   ["aaaa|aaaa", "aaaaaaaa", "aaaa|aaaa"],
   ["one| two", "one", "one|"],
@@ -20,7 +21,9 @@ it.each([
   ["one two|", "three", "three|"],
   ["o|ne", "👍👍", "👍|👍"],
   ["|", "text", "|text"],
-  ["one X| two three", "two three", "|two three"],
+  ["one| XX two three", "two three", "|two three"],
+  ["|abcd", "aXXbcd", "|aXXbcd"],
+  ["abcd|", "abcXd", "abcXd|"],
   ["one two X| three", "one two", "one two|"],
   ["one 👍|", "🌅 one", "🌅 one|"],
 ])("the place in %s is in %s at %s", (from, to, expected) => {

@@ -1,3 +1,5 @@
+import { align, type Alignment } from "./align";
+
 /** How far around a place its surroundings are compared. */
 const REACH = 32;
 
@@ -19,51 +21,51 @@ export const contextAt = (units: readonly string[], offset: number): Context => 
   offset,
 });
 
-const isFirstHalf = (unit = ""): boolean => /^[\ud800-\udbff]$/.test(unit);
-const isSecondHalf = (unit = ""): boolean => /^[\udc00-\udfff]$/.test(unit);
-
-const isInsideEmoji = (units: readonly string[], at: number): boolean =>
-  isFirstHalf(units[at - 1]) && isSecondHalf(units[at]);
-
-/** So many units show a place to which they are not next. Fewer do if nothing else is there. */
-const ENOUGH = 3;
-
-/** Half an emoji at the far end does not count: many share their first half. */
-const isTorn = (unit: string | undefined, step: 1 | -1): boolean =>
-  step === 1 ? isFirstHalf(unit) : isSecondHalf(unit);
-
-/** One letter next to a place says a little more than `ENOUGH` of them behind a gap. */
-const GAP_DIVISOR = ENOUGH ** 2 + 0.5;
-
-/** How many of the `wanted` units, the nearest first, are there going away from `at` by `step`. */
-function runFrom(units: readonly string[], at: number, wanted: readonly string[], step: 1 | -1) {
-  let run = 0;
-  while (run < wanted.length && wanted[run] === units[at + step * run]) run++;
-  return run > 0 && isTorn(wanted[run - 1], step) ? run - 1 : run;
+/** Joins the two halves of each emoji: many share their first half, and no place is inside one. */
+function charactersOf(units: readonly string[]): string[] {
+  const characters: string[] = [];
+  for (const unit of units) {
+    const last = characters.at(-1);
+    const isSecondHalf = /^[\ud800-\udbff]$/.test(last ?? "") && /^[\udc00-\udfff]$/.test(unit);
+    if (isSecondHalf) characters.push(`${characters.pop() ?? ""}${unit}`);
+    else characters.push(unit);
+  }
+  return characters;
 }
 
-/**
- * How much speaks for a place on one side of it. Some of what was near it may be gone, so what goes on
- * behind a gap counts too. Two letters in a row say more than two apart, and a space says little.
- */
-function evidence(
-  units: readonly string[],
-  at: number,
-  wanted: readonly string[],
+const isEmoji = (character: string): boolean => /^[\ud800-\udbff][\udc00-\udfff]$/.test(character);
+
+/** An inline node is one unit, whatever stands for it. */
+const sizeOf = (characters: readonly string[]): number =>
+  characters.reduce((size, character) => size + (isEmoji(character) ? 2 : 1), 0);
+
+/** What is left on one side of a place. */
+interface Trail {
+  /** Where the nearest of it is. */
+  found: number;
+  /** How much stands together there, less what is missing between that and the place. Below 0 it is chance. */
+  weight: number;
+  /** Units right next to the place that are still there, one after the other. */
+  agreement: number;
+}
+
+/** Follows the alignment away from the place. */
+function follow(
+  alignment: Alignment,
+  characters: readonly string[],
+  from: number,
   step: 1 | -1,
-): number {
-  const next = runFrom(units, at, wanted, step);
-  const from = at + step * next;
-  let beyond = 0;
-  for (let index = next + 1; index < wanted.length; index++) {
-    if (wanted[index] !== units[from]) continue;
-    const run = runFrom(units, from, wanted.slice(index), step);
-    const end = from + step * run;
-    const isRest = run > 1 && (end === -1 || end === units.length);
-    if (run >= ENOUGH || isRest) beyond = Math.max(beyond, run);
-  }
-  const isBlank = wanted.slice(0, next).every((unit) => unit === " ");
-  return next ** 2 / (isBlank ? 2 : 1) + beyond ** 2 / GAP_DIVISOR;
+): Trail | null {
+  let index = from;
+  while (alignment[index] === null) index += step;
+  const found = alignment[index];
+  if (found === undefined || found === null) return null;
+  let run = 0;
+  while (alignment[index + step * run] === found + step * run) run += 1;
+  const missing = Math.abs(index - from);
+  const near = characters.slice(Math.min(from, from + step * (run - 1)));
+  const agreement = missing === 0 ? sizeOf(near.slice(0, run)) : 0;
+  return { found, weight: run - missing, agreement };
 }
 
 export interface Match {
@@ -72,18 +74,19 @@ export interface Match {
   agreement: number;
 }
 
-/** The place in `units` that looks most like it, and of several the nearest. */
+/** Where in `units` the place is now: next to what was next to it, or to what is left near it. */
 export function findPlace(units: readonly string[], context: Context): Match {
-  const { after, offset } = context;
-  const before = context.before.toReversed();
-  const wanted = Math.min(offset, units.length);
-  let best = { at: isInsideEmoji(units, wanted) ? wanted + 1 : wanted, score: 0 };
-  for (let at = 0; at <= units.length; at++) {
-    if (isInsideEmoji(units, at)) continue;
-    const score = evidence(units, at - 1, before, -1) + evidence(units, at, after, 1);
-    const isNearer = Math.abs(at - wanted) < Math.abs(best.at - wanted);
-    if (score > best.score || (score > 0 && score === best.score && isNearer)) best = { at, score };
-  }
-  const { at } = best;
-  return { at, agreement: runFrom(units, at - 1, before, -1) + runFrom(units, at, after, 1) };
+  const present = charactersOf(units);
+  const before = charactersOf(context.before);
+  const wanted = [...before, ...charactersOf(context.after)];
+  const alignment = align(wanted, present, context.offset - context.before.length);
+  const left = follow(alignment, wanted, before.length - 1, -1);
+  const right = follow(alignment, wanted, before.length, 1);
+  let place = charactersOf(units.slice(0, context.offset)).length;
+  if (left && left.weight >= (right?.weight ?? 0)) place = left.found + 1;
+  else if (right && right.weight >= 0) place = right.found;
+  const agreement =
+    (left?.found === place - 1 ? left.agreement : 0) +
+    (right?.found === place ? right.agreement : 0);
+  return { at: sizeOf(present.slice(0, place)), agreement };
 }

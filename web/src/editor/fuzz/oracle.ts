@@ -7,7 +7,7 @@ import type { OperationName } from "./operations";
 import { Order } from "./order";
 import { History } from "./placement";
 import { TRACKED } from "./trace";
-import { onlyPlace, readView, type View } from "./view";
+import { followers, onlyPlace, readView, type View } from "./view";
 
 /** Operations whose purpose is to remove text. */
 const DELETING: ReadonlySet<OperationName> = new Set([
@@ -86,8 +86,9 @@ export class Oracle {
   }
 
   /** Somebody gets a change of somebody else. */
-  look({ editor, doc }: Client, receive: () => void): void {
-    this.history.recordRepair(bodyOf(doc), receive);
+  look({ editor, doc, index }: Client, receive: () => void): void {
+    const isOwn = (char: string) => this.author.get(char) === index;
+    this.history.recordRepair(bodyOf(doc), isOwn, receive);
     const view = readView(editor.state.doc);
     this.order.learn(view);
     this.order.forgive(view);
@@ -95,14 +96,16 @@ export class Oracle {
   }
 
   /**
-   * Deleting italic text, or taking it to another block, takes the italics of whatever somebody else
-   * types in the middle of it. Joining a block to it moves the end of the italics, and a page link in
-   * the block has them written again.
+   * Italics have a beginning and an end in the text. Whoever takes one away, or writes something
+   * behind it, takes the italics of what somebody else types there meanwhile.
    */
   private forgetTorn(before: View, after: View, name: OperationName): void {
+    const [next, nextNow] = [followers(before), followers(after)];
     for (const [char, [place]] of before) {
       const isTorn =
-        name === "join" || name === "link" || after.get(char)?.[0]?.block !== place?.block;
+        name === "mark" ||
+        after.get(char)?.[0]?.block !== place?.block ||
+        next.get(char) !== nextNow.get(char);
       if (place?.isItalic && isTorn) this.torn.add(place.block);
     }
   }

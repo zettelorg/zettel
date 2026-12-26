@@ -56,3 +56,17 @@ export function onlyPlace(view: View, char: string): Sighting | null {
   const [first, second] = view.get(char) ?? [];
   return first && !second ? first : null;
 }
+
+/** The character behind each one, if there is one in the same block. */
+export function followers(view: View): Map<string, string> {
+  const next = new Map<string, string>();
+  const inOrder = [...view].flatMap(([char, places]) =>
+    places.map((place) => ({ char, ...place })),
+  );
+  inOrder.sort((a, b) => a.at - b.at);
+  for (const [index, { char, holder }] of inOrder.entries()) {
+    const following = inOrder[index + 1];
+    if (following?.holder === holder) next.set(char, following.char);
+  }
+  return next;
+}
