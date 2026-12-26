@@ -50,7 +50,9 @@ stage.end().await                                        // it stops cleanly, an
 - **`shell()`** is a home folder for `ztl`.
 - **`Assistant`** is an AI client, made of the protocol's own SDK, directly at the server or by way of `ztl mcp`. Its
   answer is `Told`: done, refused, or nothing, which is never the same as refused.
-- **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one answer or one `COMMIT`.
+- **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one `COMMIT`.
+- **`Tap`** stands before the server and knows requests. It breaks the connection of the one that is meant, at one exact
+  `Moment`, and writes down how often each came: `journeys/once.rs` counts with it that a change is sent once.
 - **`Writer`** (`tests/journeys/writing/`) changes pages at random and keeps a book of what was answered. Whatever
   happens to the server meanwhile, `compare` finds a change that was answered and is gone, or is there in part. Two of the
   five let an AI assistant do it (`by_assistant.rs`).
