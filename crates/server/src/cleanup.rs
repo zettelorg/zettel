@@ -9,21 +9,19 @@ use zettel_db::Db;
 
 const EVERY: Duration = Duration::from_secs(60 * 60);
 
-/// When what was deleted is still there, because the database was gone.
-const AGAIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 60 });
-
 /// Goes on until `stop` is cancelled. A clean-up that is under way then is given up, which leaves nothing
 /// half done.
 pub(crate) async fn run(db: Db, stop: CancellationToken) {
     let work = async {
         let mut times = interval(EVERY);
         times.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut is_done = true;
+        let mut again = None;
         loop {
-            is_done = tokio::select! {
+            let later = again.unwrap_or(EVERY);
+            again = tokio::select! {
                 _ = times.tick() => db.clean_up().await,
                 () = db.dropped() => db.clean_up_dropped().await,
-                () = sleep(AGAIN), if !is_done => db.clean_up_dropped().await,
+                () = sleep(later), if again.is_some() => db.clean_up_dropped().await,
             };
         }
     };
@@ -52,12 +50,14 @@ mod tests {
         assert_eq!(test_db.run(mark, &[]).await?, 1);
         let stop = CancellationToken::new();
         let mut jobs = JoinSet::new();
-        jobs.spawn(run(Db::from_pool(test_db.pool().clone()), stop.clone()));
+        let pause = Duration::from_secs(1);
+        let db = Db::from_pool(test_db.pool().clone()).with_first_pause(pause);
+        jobs.spawn(run(db, stop.clone()));
         let left = async || {
             let left = "SELECT id::text FROM workspaces WHERE deleted_at IS NOT NULL";
             test_db.texts(left, &[]).await
         };
-        tokio::time::sleep(AGAIN / 2).await;
+        tokio::time::sleep(pause / 2).await;
         assert_eq!(left().await?.len(), 1);
         tree.go_on_removing().await?;
         let gone = async {
@@ -66,7 +66,7 @@ mod tests {
             }
             anyhow::Ok(())
         };
-        tokio::time::timeout(10 * AGAIN, gone).await??;
+        tokio::time::timeout(10 * pause, gone).await??;
         stop.cancel();
         while jobs.join_next().await.is_some() {}
         test_db.close().await

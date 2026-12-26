@@ -39,7 +39,10 @@ async fn nobody_is_told_of_the_rest(stage: &Stage, workspaces: &[Uuid]) -> Resul
     let db = Db::from_pool(stage.db.pool().clone());
     let tree = Tree::new(&stage.db, &stage.world.a);
     tree.stop_removing().await?;
-    ensure!(db.remove_deleted().await.is_err(), "it was not stopped");
+    ensure!(
+        db.remove_deleted().await?.again.is_some(),
+        "it was not stopped"
+    );
     let truth = Truth::read(&stage.db).await?;
     for workspace in workspaces {
         everything(stage, *workspace, &truth, &mut Tally::default()).await?;

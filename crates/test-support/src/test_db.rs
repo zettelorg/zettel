@@ -121,7 +121,8 @@ impl TestDb {
         };
         let connected = PgPoolOptions::new()
             .max_connections(POOL_SIZE)
-            .acquire_timeout(Duration::from_secs(10))
+            // A hundred people who come at once share these few, on a machine that is busy with other tests.
+            .acquire_timeout(Duration::from_secs(30))
             .connect_with(admin.clone().database(name.as_str()))
             .await;
         match connected {

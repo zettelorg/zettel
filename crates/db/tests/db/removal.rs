@@ -2,15 +2,17 @@
 //! it, and in the end nothing is left.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
+use tokio::time::timeout;
 use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, InviteRole, NewWorkspace, Placement,
     RestorePage, TokenScope, WorkspaceName, WorkspaceSlug,
 };
 use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
-use zettel_db::{Channel, Db, SecretHash};
+use zettel_db::{Channel, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree};
 
@@ -80,12 +82,12 @@ async fn left(test_db: &TestDb) -> Result<usize> {
 }
 
 /// Removes some of what was deleted, and ends in the middle. A look at it later goes on.
-async fn remove_a_part(test_db: &TestDb, tree: &Tree<'_>, db: &Db) -> Result<()> {
+async fn remove_a_part(test_db: &TestDb, tree: &Tree<'_>) -> Result<()> {
     let before = left(test_db).await?;
     tree.stop_removing().await?;
-    ensure!(db.remove_deleted().await.is_err(), "it was not stopped");
-    // The clean-up of the server says so, and is asked again.
-    ensure!(!db.clean_up_dropped().await, "nobody was told");
+    // By a server of its own, which would leave it alone for a while now.
+    let removed = handle(test_db).remove_deleted().await?;
+    ensure!(removed.again.is_some(), "it was not stopped");
     tree.go_on_removing().await?;
     let now = left(test_db).await?;
     ensure!(0 < now && now < before, "{now} of {before} are left");
@@ -183,7 +185,7 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
         Ok(())
     };
     look("at once").await?;
-    remove_a_part(&test_db, &tree, &db).await?;
+    remove_a_part(&test_db, &tree).await?;
     look("with a part removed").await?;
 
     // Its address is free, also while its rows are there.
@@ -198,7 +200,7 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
     let another = db.create_workspace(&admin, &new).await?;
 
     // Another server goes on with it.
-    ensure!(handle(&test_db).clean_up().await, "it failed");
+    assert_eq!(handle(&test_db).clean_up().await, None);
     assert_eq!(filled(&test_db, a).await?, BTreeSet::new());
     let kept = count(&test_db, "SELECT count(*)::text FROM workspaces").await?;
     assert_eq!(kept, 2);
@@ -287,7 +289,7 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
         Ok(())
     };
     look("at once").await?;
-    remove_a_part(&test_db, &tree, &db).await?;
+    remove_a_part(&test_db, &tree).await?;
     look("with a part removed").await?;
 
     // Theirs alone are left in a space.
@@ -324,7 +326,7 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
         .await?;
     db.trash_page(&owner, pages.root).await?;
     db.delete_page(&owner, pages.root).await?;
-    ensure!(db.clean_up_dropped().await, "it failed");
+    assert_eq!(db.clean_up_dropped().await, None);
     assert_eq!(left(&test_db).await?, 0);
     look("in the end").await?;
     db.delete_space(&owner, empty.id).await?;
@@ -350,7 +352,7 @@ async fn a_deep_tree_goes_from_its_lowest_page_up() -> Result<()> {
     test_db.run(deep, &[]).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     db.delete_workspace(&owner, &slug("a")?).await?;
-    assert_eq!(db.remove_deleted().await?, 1);
+    assert_eq!(db.remove_deleted().await?.count, 1);
     assert_eq!(filled(&test_db, &world.a).await?, BTreeSet::new());
     test_db.close().await
 }
@@ -373,12 +375,15 @@ async fn a_page_with_very_many_entries_goes_in_parts() -> Result<()> {
     // No page can go, so what is gone nevertheless went in steps of its own.
     let tree = Tree::new(&test_db, &world.a);
     tree.stop_removing().await?;
-    ensure!(db.remove_deleted().await.is_err(), "it was not stopped");
+    ensure!(
+        db.remove_deleted().await?.again.is_some(),
+        "it was not stopped"
+    );
     let left = "SELECT count(*)::text FROM page_doc_update WHERE seq > 1000";
     let left = count(&test_db, left).await?;
     ensure!(0 < left && left <= 2000, "{left} are left");
     tree.go_on_removing().await?;
-    ensure!(db.clean_up_dropped().await, "it failed");
+    assert_eq!(handle(&test_db).clean_up_dropped().await, None);
     assert_eq!(filled(&test_db, &world.a).await?, BTreeSet::new());
     test_db.close().await
 }
@@ -406,5 +411,190 @@ async fn nobody_joins_a_workspace_that_was_deleted_meanwhile() -> Result<()> {
     deleted?;
     joined?;
     assert!(!filled(&test_db, &world.a).await?.contains("memberships"));
+    test_db.close().await
+}
+
+/// Runs statements that a test needs, each for itself.
+async fn run_all(test_db: &TestDb, statements: &[&'static str]) -> Result<()> {
+    for sql in statements {
+        sqlx::raw_sql(*sql).execute(test_db.pool()).await?;
+    }
+    Ok(())
+}
+
+/// Nobody has to wait for the next hour: whoever deletes something tells the job.
+#[tokio::test]
+async fn whoever_deletes_something_wakes_the_job() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    Tree::new(&test_db, &world.a).many(pages.root, 1100).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let is_told = async || {
+        timeout(Duration::from_millis(200), db.dropped())
+            .await
+            .is_ok()
+    };
+    db.trash_page(&owner, pages.root).await?;
+    ensure!(!is_told().await, "nothing was deleted yet");
+    db.delete_page(&owner, pages.root).await?;
+    ensure!(is_told().await, "a page was deleted");
+    ensure!(!is_told().await, "it was told once already");
+    db.delete_workspace(&owner, &slug("a")?).await?;
+    ensure!(is_told().await, "a workspace was deleted");
+    // Those that were deleted before are still there, and were no pages of it any more.
+    ensure!(left(&test_db).await? == 1100, "they were removed already");
+    let kept = "SELECT count(*)::text FROM pages p JOIN access_lists l ON l.id = p.access_list_id
+                 WHERE l.deleted_at IS NULL";
+    let kept = count(&test_db, kept).await?;
+    let line = "SELECT detail FROM instance_audit_log WHERE action = 'workspace_deleted'";
+    let line = test_db
+        .texts(line, &[])
+        .await?
+        .remove(0)
+        .context("no line")?;
+    ensure!(line.contains(&format!("({kept} page")), "{kept}: {line}");
+    test_db.close().await
+}
+
+/// All of these pages could go at once, as none is below another one. Each step waits as long as it took, so that
+/// the disk is there for others.
+#[tokio::test]
+async fn a_step_is_small_and_followed_by_a_pause() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let tree = Tree::new(&test_db, &world.a);
+    tree.many(pages.root, 900).await?;
+    run_all(
+        &test_db,
+        &[
+            "UPDATE pages p SET parent_id = r.id FROM pages r WHERE r.title = 'Plan' AND p.title LIKE 'Page %'
+                AND r.workspace_id = p.workspace_id",
+            "CREATE TABLE steps (pages BIGINT, at TIMESTAMPTZ)",
+            "CREATE FUNCTION note_step() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+                 PERFORM pg_sleep(0.1);
+                 INSERT INTO steps SELECT count(*), clock_timestamp() FROM gone;
+                 RETURN NULL;
+             END $$",
+            "CREATE TRIGGER note_step AFTER DELETE ON pages REFERENCING OLD TABLE AS gone
+                 FOR EACH STATEMENT EXECUTE FUNCTION note_step()",
+        ],
+    )
+    .await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    db.delete_workspace(&owner, &slug("a")?).await?;
+    assert_eq!(db.remove_deleted().await?.again, None);
+    let most = "SELECT max(pages)::text FROM steps";
+    ensure!(count(&test_db, most).await? <= 200, "too many at once");
+    // The 0.1 s of the step before, and as long again.
+    let quick =
+        "SELECT count(*)::text FROM (SELECT at - lag(at) OVER (ORDER BY at) AS gap FROM steps
+                                              WHERE pages > 0) s WHERE gap < interval '0.2 s'";
+    assert_eq!(count(&test_db, quick).await?, 0);
+    let steps = "SELECT count(*)::text FROM steps WHERE pages > 0";
+    ensure!(count(&test_db, steps).await? > 4, "there was only one step");
+    test_db.close().await
+}
+
+/// One that cannot be removed keeps no other from it, and is left alone for a while. Nothing else is left out:
+/// not even when it is the first, the pages of a workspace that is still there, or deleted after it.
+#[tokio::test]
+async fn one_that_cannot_be_removed_stops_no_other() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let there = PageWorld::create(&test_db, &world.a).await?;
+    furnish(&test_db, &world.b).await?;
+    let tree = Tree::new(&test_db, &world.a);
+    tree.many(there.root, 1100).await?;
+    run_all(
+        &test_db,
+        &[
+            "CREATE TABLE tries (at TIMESTAMPTZ)",
+            "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+                 IF OLD.slug = 'b' THEN RAISE 'the test does not let it go'; END IF;
+                 RETURN OLD;
+             END $$",
+            "CREATE TRIGGER refuse BEFORE DELETE ON workspaces FOR EACH ROW EXECUTE FUNCTION refuse()",
+        ],
+    )
+    .await?;
+    let first = scope(&db, &world.b.owner, world.b.id).await?;
+    db.delete_workspace(&first, &slug("b")?).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    db.trash_page(&owner, there.root).await?;
+    db.delete_page(&owner, there.root).await?;
+
+    let removed = db.remove_deleted().await?;
+    assert_eq!(removed.count, 1, "the pages");
+    let again = removed.again.context("nobody is told that one is left")?;
+    ensure!(
+        Duration::from_secs(50) < again && again <= Duration::from_secs(60),
+        "{again:?}"
+    );
+    assert_eq!(left(&test_db).await?, 0);
+
+    db.delete_workspace(&owner, &slug("a")?).await?;
+    let removed = db.remove_deleted().await?;
+    assert_eq!(removed.count, 1, "the workspace that was deleted after it");
+    ensure!(
+        removed.again.is_some_and(|then| then <= again),
+        "the pause began anew: {removed:?}"
+    );
+    assert_eq!(filled(&test_db, &world.a).await?, BTreeSet::new());
+
+    // As after a restart, or after the pause.
+    run_all(&test_db, &["DROP TRIGGER refuse ON workspaces"]).await?;
+    let db = handle(&test_db);
+    let removed = db.remove_deleted().await?;
+    assert_eq!((removed.count, removed.again), (1, None));
+    let marked = "SELECT count(*)::text FROM workspaces WHERE deleted_at IS NOT NULL";
+    assert_eq!(count(&test_db, marked).await?, 0);
+    test_db.close().await
+}
+
+/// Postgres gives up a statement that deletes more than so much, as one with large pages on a slow disk that takes
+/// longer than it may. In the end each page goes by itself, and what is on it one after the other.
+#[tokio::test]
+async fn what_takes_too_long_goes_in_smaller_parts() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let tree = Tree::new(&test_db, &world.a);
+    tree.many_with_text(pages.root, 40).await?;
+    run_all(
+        &test_db,
+        &[
+            "CREATE FUNCTION too_slow() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+                 IF (SELECT count(*) FROM gone) > 1 THEN
+                     RAISE 'canceling statement due to statement timeout' USING ERRCODE = '57014';
+                 END IF;
+                 RETURN NULL;
+             END $$",
+            "CREATE FUNCTION still_large() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+                 IF EXISTS (SELECT 1 FROM page_doc d WHERE d.page_id = OLD.id)
+                    OR EXISTS (SELECT 1 FROM page_projection p WHERE p.page_id = OLD.id) THEN
+                     RAISE 'canceling statement due to statement timeout' USING ERRCODE = '57014';
+                 END IF;
+                 RETURN OLD;
+             END $$",
+            "CREATE TRIGGER still_large BEFORE DELETE ON pages FOR EACH ROW EXECUTE FUNCTION still_large()",
+            "DO $$
+             DECLARE large TEXT;
+             BEGIN
+                 FOREACH large IN ARRAY ARRAY['pages', 'page_doc', 'page_doc_update', 'page_revision',
+                                              'page_projection', 'page_doc_client'] LOOP
+                     EXECUTE format('CREATE TRIGGER too_slow AFTER DELETE ON %I REFERENCING OLD TABLE AS gone
+                                       FOR EACH STATEMENT EXECUTE FUNCTION too_slow()', large);
+                 END LOOP;
+             END $$",
+        ],
+    )
+    .await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    db.delete_workspace(&owner, &slug("a")?).await?;
+    let removed = db.remove_deleted().await?;
+    assert_eq!((removed.count, removed.again), (1, None));
+    assert_eq!(filled(&test_db, &world.a).await?, BTreeSet::new());
     test_db.close().await
 }

@@ -279,6 +279,22 @@ impl DbError {
     }
 }
 
+impl DbError {
+    /// Whether Postgres has given up a statement because it took longer than it may: `query_canceled`.
+    pub(crate) fn took_too_long(&self) -> bool {
+        match self {
+            Self::Unavailable(cause) => cause
+                .downcast_ref()
+                .and_then(sql_state)
+                .is_some_and(|state| state == "57014"),
+            Self::OutcomeUnknown(_)
+            | Self::Constraint { .. }
+            | Self::Refused(_)
+            | Self::Internal(_) => false,
+        }
+    }
+}
+
 /// `deadlock_detected` and `serialization_failure`.
 const RETRYABLE: [&str; 2] = ["40P01", "40001"];
 
