@@ -1,0 +1,18 @@
+//! What people and operators do with Zettel from beginning to end, with the programs they do it with.
+
+mod access_ends;
+mod command_line;
+mod database_gone;
+mod dying;
+mod harness;
+mod new_server;
+mod operator;
+mod pages;
+mod settings;
+mod slow_network;
+mod sso;
+mod stopping;
+mod two_servers;
+mod upgrade;
+#[cfg(test)]
+mod writing;

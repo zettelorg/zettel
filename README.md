@@ -129,7 +129,8 @@ SQL. `GET /api/health` reports `degraded` (still 200) when the database does not
 
 `crates/db/tests` checks the SQL and the schema. In `crates/server/tests`, `http/` drives the router in
 process, `http/sweep/` tries every route as everybody who must not get in,
-and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. Plain `cargo test` does not
+and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. `crates/e2e` starts the real
+programs and treats them badly. [docs/testing.md](docs/testing.md) says what is tested where. Plain `cargo test` does not
 run nextest setup scripts, so the database tests fail there with a message that says so.
 
 **CI and other environments.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long

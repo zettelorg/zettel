@@ -2,17 +2,13 @@
 //! a change can send is tested in `src/events/`.
 
 use std::net::SocketAddr;
-use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use axum::http::{HeaderName, StatusCode, header};
 use reqwest::Method;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt as _, BufReader};
-use tokio::process::Command;
 use zettel_api::{ApiErrorBody, ApiErrorCode, TokenScope, WorkspaceEvent};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, PageWorld, World};
 use zettel_test_support::socket::{self, Client, Heard};
 
@@ -240,43 +236,4 @@ async fn one_account_has_40_sockets_and_gets_a_place_back() -> Result<()> {
     };
     tokio::time::timeout(Duration::from_secs(10), again).await??;
     rig.server.stop().await
-}
-
-/// Runs the real binary, with a browser that has the page open and one that sleeps.
-#[cfg(unix)]
-#[tokio::test]
-async fn a_server_that_is_told_to_stop_takes_leave_of_its_sockets() -> Result<()> {
-    let db = TestDb::new().await?;
-    let world = World::create(&db).await?;
-    let mut server = Command::new(env!("CARGO_BIN_EXE_zettel"))
-        .env_clear()
-        .env("DATABASE_URL", db.url())
-        .env("ZETTEL_BIND", "127.0.0.1:0")
-        // Over HTTPS the session cookie has another name.
-        .env("ZETTEL_PUBLIC_URL", "http://localhost:8080")
-        .env("RUST_LOG", "info")
-        .env("NO_COLOR", "1")
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-    let mut log = BufReader::new(server.stdout.take().context("no log")?).lines();
-    let address = loop {
-        let line = log.next_line().await?.context("it did not start")?;
-        if let Some((_, address)) = line.split_once("listening addr=") {
-            break address.trim().parse()?;
-        }
-    };
-    let mut client = ready(address, &world, &world.a.member).await?;
-    let _asleep = ready(address, &world, &world.a.owner).await?;
-
-    let before = Instant::now();
-    let pid = server.id().context("it has ended")?.to_string();
-    let told = Command::new("kill").args(["-TERM", &pid]).status().await?;
-    assert!(told.success());
-    assert_eq!(client.next().await?, Heard::Closed(1001));
-    let ended = tokio::time::timeout(Duration::from_secs(10), server.wait()).await??;
-    let took = before.elapsed();
-    assert!(ended.success(), "{ended:?}");
-    assert!(took < Duration::from_secs(2), "{took:?}");
-    db.close().await
 }

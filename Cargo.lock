@@ -4730,7 +4730,6 @@ dependencies = [
  "utoipa",
  "zettel-api",
  "zettel-ops",
- "zettel-server",
  "zettel-test-support",
  "zettel-tls",
 ]
@@ -4759,6 +4758,25 @@ dependencies = [
 [[package]]
 name = "zettel-doc"
 version = "0.0.0"
+
+[[package]]
+name = "zettel-e2e"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "proptest",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "zettel-api",
+ "zettel-oidc-mock",
+ "zettel-ops",
+ "zettel-test-support",
+ "zettel-tls",
+]
 
 [[package]]
 name = "zettel-find"
