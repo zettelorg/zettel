@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use zettel_doc::engine::Erased;
+use zettel_doc::engine::{Erased, Remains};
 
 use crate::put_back::{Placed, Withdrawal};
 
@@ -41,6 +41,11 @@ impl PutBacks {
         touched
             .filter_map(|placed| placed.withdrawal(erased))
             .collect()
+    }
+
+    /// The texts, as they were when they were lost.
+    pub(crate) fn texts(&self) -> impl Iterator<Item = &Remains> {
+        self.placed.iter().map(|placed| &placed.text)
     }
 
     /// They have gone.

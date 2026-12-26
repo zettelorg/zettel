@@ -7,7 +7,7 @@ use zettel_api::{
 };
 use zettel_collab::StoredBody;
 use zettel_db::Refusal;
-use zettel_db::body::{Beginning, NewBody, PageContent, Restart, TextChange};
+use zettel_db::body::{Beginning, NewBody, PageContent, Recovery};
 use zettel_doc::blocks::{SeedError, read, seed_again};
 use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
@@ -115,14 +115,14 @@ pub(crate) async fn recover_page(
         let error = anyhow::Error::from(error);
         AppError::Internal(error.context("what was offered makes no page"))
     })?;
-    let change = TextChange::BeginAgain(beginning);
-    state.db().agree_to_text(&page, change).await?;
     // Nobody may have seen it before.
     store.mark_damaged(body, damaged).await?;
-    let restart = Restart::Recovery {
+    let recovery = Recovery {
         damaged: damaged.generation,
+        with: beginning,
+        kept: None,
     };
-    let begun = store.start_over(body, restart, new).await?;
+    let begun = store.recover_body(&scope, page_id, recovery, new).await?;
     Ok(Json(WrittenBody {
         version: begun.ok_or(NOT_DAMAGED)?.into(),
     }))

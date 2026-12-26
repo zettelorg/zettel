@@ -15,7 +15,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::task::JoinSet;
 use tower::ServiceExt as _;
 use zettel_server::AppState;
@@ -39,6 +39,26 @@ impl Patience {
         idle: Duration::from_secs(30),
         stop: Duration::from_secs(8),
     };
+}
+
+/// How many connections may wait to be accepted. After a restart, every open browser comes back at once. The
+/// system drops whoever finds no room, and they try again a second later. It may allow fewer
+/// (`net.core.somaxconn`), but not fewer than this on any Linux since 5.4.
+const QUEUE: u32 = 4096;
+
+/// Listens at an address. Call it inside a runtime.
+pub(crate) fn listen(address: SocketAddr) -> std::io::Result<TcpListener> {
+    let socket = if address.is_ipv4() {
+        TcpSocket::new_v4()
+    } else {
+        TcpSocket::new_v6()
+    }?;
+    // As `TcpListener::bind` does. Otherwise a server cannot start again while connections of the one before
+    // it are still closing. On Windows it would let a second one listen at the same address.
+    #[cfg(not(windows))]
+    socket.set_reuseaddr(true)?;
+    socket.bind(address)?;
+    socket.listen(QUEUE)
 }
 
 /// Serves `app` until `stop` is ready. Then nobody new gets in, requests that are under way are finished
@@ -131,9 +151,27 @@ async fn admit(
             return Ok(None);
         }
     };
+    if let Err(error) = prepare(&stream) {
+        // The client has gone already.
+        tracing::debug!(%error, "a connection ended early");
+        return Ok(None);
+    }
     let trusted = &state.config().trusted_proxies;
     let connection = connections.admit(place, peer.ip(), trusted);
     Ok(connection.map(|connection| (stream, peer, connection)))
+}
+
+/// How many bytes may wait in the system until they can be sent. Without this it is up to 4 MiB for a client that
+/// does not read, for each connection, and that counts for the limit of the container.
+#[cfg(target_os = "linux")]
+const UNSENT: u32 = 128 << 10;
+
+fn prepare(stream: &TcpStream) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    socket2::SockRef::from(stream).set_tcp_notsent_lowat(UNSENT)?;
+    // An answer in two small parts would otherwise wait with the second until the client has confirmed the
+    // first, for which that takes its time: 40 ms.
+    stream.set_nodelay(true)
 }
 
 /// After a failed `accept`. Some say that one client is gone, and the others that something is used up,

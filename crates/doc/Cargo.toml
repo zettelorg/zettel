@@ -22,5 +22,6 @@ zettel-api = { workspace = true }
 zettel-text = { workspace = true }
 
 [dev-dependencies]
+allocation-counter = { workspace = true }
 proptest = { workspace = true }
 uuid = { workspace = true }

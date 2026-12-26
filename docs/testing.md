@@ -50,10 +50,12 @@ stage.end().await                                        // it stops cleanly, an
 - **`shell()`** is a home folder for `ztl`.
 - **`Assistant`** is an AI client, made of the protocol's own SDK, directly at the server or by way of `ztl mcp`. Its
   answer is `Told`: done, refused, or nothing, which is never the same as refused.
-- **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one `COMMIT`.
+- **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one answer or one `COMMIT`.
 - **`Tap`** stands before the server and knows requests. It breaks the connection of the one that is meant, at one exact
   `Moment`, and writes down how often each came: `journeys/once.rs` counts with it that a change is sent once, and
   `journeys/sent_again.rs` sends it again, as a browser does by itself, and counts that it is made once.
+- **`OwnPostgres`** is a Postgres that a test kills and starts again. It writes to its disk like a real one, and needs
+  Docker even if `ZETTEL_TEST_DATABASE_URL` is set.
 - **`Writer`** (`tests/journeys/writing/`) changes pages at random and keeps a book of what was answered. Whatever
   happens to the server meanwhile, `compare` finds a change that was answered and is gone, or is there in part. Two of the
   five let an AI assistant do it (`by_assistant.rs`).
@@ -68,6 +70,13 @@ others of that kind as often:
 
 ```sh
 ZETTEL_E2E_ROUNDS=500 mise run test:rust:e2e
+```
+
+**A small server.** `memory.rs` has a few accounts take all that they can while others write. Every run does that for some
+seconds. For longer, with up to 40 such accounts, and a server that the system kills when it takes more than 1 GiB:
+
+```sh
+ZETTEL_MEMORY_SECONDS=300 mise run test:memory
 ```
 
 ## Upgrades

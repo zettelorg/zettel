@@ -1,8 +1,9 @@
 //! Saves what waits in all rooms, many pages in one transaction.
 //!
-//! There is no timer. A save starts when somebody has typed, 20 ms after the last one started at the
-//! earliest, and does not wait for those before it. With nothing to do this sleeps.
+//! There is no timer. A save starts when somebody has typed, at once if none is on its way. Otherwise it starts 20 ms
+//! after the last one started at the earliest, and does not wait for that to end. With nothing to do this sleeps.
 
+mod out;
 mod pace;
 mod queue;
 
@@ -12,7 +13,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
-use zettel_api::StorageState;
+use zettel_api::{PageId, StorageState};
 use zettel_collab::{BatchOutcome, CloseReason, SaveResult};
 use zettel_db::body::SaveError;
 
@@ -48,11 +49,16 @@ impl SavedRoom {
         self.saver.lock().ready(self.id);
         self.saver.wake.notify_one();
     }
+
+    /// No save of this room begins any more. One that has begun goes on: see [`Saver::has_ended`].
+    pub(super) fn end(&self) {
+        self.saver.lock().forget(self.id);
+    }
 }
 
 impl Drop for SavedRoom {
     fn drop(&mut self) {
-        self.saver.lock().forget(self.id);
+        self.end();
     }
 }
 
@@ -66,6 +72,12 @@ enum Answer {
 }
 
 impl Saver {
+    /// Waits until no save of this page is on its way, also of a room that is gone.
+    pub(super) async fn has_ended(&self, page: PageId) {
+        let out = self.lock().out().clone();
+        out.is_back(page).await;
+    }
+
     pub(super) fn add(self: &Arc<Self>, id: RoomId, page: Page) -> SavedRoom {
         self.lock().add(id, page);
         SavedRoom {

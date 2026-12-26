@@ -23,6 +23,17 @@ pub enum Authority {
     Token(TokenScope),
 }
 
+impl Authority {
+    /// The highest level that it allows on any page.
+    pub(crate) fn ceiling(self) -> AccessLevel {
+        match self {
+            Self::Token(TokenScope::Read) => AccessLevel::View,
+            Self::Token(TokenScope::Write) => AccessLevel::Edit,
+            Self::Session | Self::Token(TokenScope::Full | TokenScope::Admin) => AccessLevel::Full,
+        }
+    }
+}
+
 /// A member of a workspace. Its fields are private and only [`Db::enter`] makes one, so holding it
 /// proves the membership. Every function that touches a workspace's rows takes one.
 #[derive(Debug, Clone)]
@@ -209,13 +220,7 @@ impl Scope {
     /// The highest level the credential allows on any page.
     #[must_use]
     pub fn ceiling(&self) -> AccessLevel {
-        match self.authority() {
-            Authority::Token(TokenScope::Read) => AccessLevel::View,
-            Authority::Token(TokenScope::Write) => AccessLevel::Edit,
-            Authority::Session | Authority::Token(TokenScope::Full | TokenScope::Admin) => {
-                AccessLevel::Full
-            }
-        }
+        self.authority().ceiling()
     }
 
     /// Whether the caller acts with `role` or more: see [`Scope::acting_role`].

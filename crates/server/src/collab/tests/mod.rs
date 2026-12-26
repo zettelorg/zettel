@@ -3,6 +3,7 @@
 //! time. Only the tests in `sockets/` go over TCP, against the whole application, and take real time.
 
 mod limits;
+mod memory;
 mod rig;
 mod rooms;
 mod saving;

@@ -472,3 +472,43 @@ fn an_honest_evening_is_not_too_much_work() {
     rig.save_all();
     assert_eq!(texts(&rig).len(), 22);
 }
+
+/// Whoever deletes makes room, so that goes on.
+#[test]
+fn a_full_page_takes_what_deletes_and_refuses_what_adds() {
+    let mut rig = Rig::new();
+    let (ana, bob) = (rig.join(1, 1), rig.join(2, 2));
+    rig.send(&ana, ana.editor.add_block(0, "a", "text"));
+    rig.save_all();
+    rig.send(&ana, ana.editor.delete_block(0));
+    let account = account(1);
+    let full = Allowance::Full;
+    let added = ana.editor.add_block(0, "b", "more");
+    rig.input(Input::Allow {
+        account,
+        allowance: full,
+    });
+    rig.send(&ana, added);
+    rig.input(Input::Allow {
+        account,
+        allowance: Allowance::Everything,
+    });
+    rig.save_all();
+    assert_eq!(rig.why_closed(&ana), Some(CloseReason::TooLarge));
+    assert_eq!(rig.why_closed(&bob), None);
+    assert_eq!(rig.db.last(), 2);
+}
+
+/// On a page of any size. A thread of its own for each would cost more than the cursor.
+#[test]
+fn a_cursor_is_never_costly() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    rig.send(&ana, ana.editor.add_blocks(30_000, "a long page"));
+    let frame = |bytes: Vec<u8>| Input::Frame {
+        peer: ana.peer,
+        frame: bytes.into(),
+    };
+    assert!(rig.room.is_costly(&frame(vec![0, 2, 2, 0, 0])));
+    assert!(!rig.room.is_costly(&frame(vec![1, 1, 0])));
+}

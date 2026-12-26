@@ -33,7 +33,7 @@ impl Cause {
 pub(crate) struct OpenNote {
     pub(crate) key: NoteKey,
     pub(crate) text: Remains,
-    /// Not known after a restart.
+    /// Not known after a restart, nor after a conflict.
     pub(crate) cause: Option<Cause>,
     /// When the server does it instead. The ten seconds begin when the edit is stored that deleted the
     /// text, because nobody hears of it before.
@@ -77,18 +77,35 @@ impl Notes {
     }
 
     /// Its time does not run yet.
-    pub(crate) fn add(&mut self, text: UnseenText, cause: Cause) -> NoteStep {
+    pub(crate) fn add(&mut self, text: UnseenText, cause: Option<Cause>) -> NoteStep {
         let Note { key, text } = Note::from(text);
         let text = Remains::new(text);
         self.0.push(OpenNote {
             key,
             text: text.clone(),
-            cause: Some(cause),
+            cause,
             due: None,
             is_stuck: false,
             is_changed: false,
         });
         NoteStep::New(key, text)
+    }
+
+    /// Leaves each letter in one note only. Two rooms may have noted the same text, and cut it differently.
+    pub(crate) fn separate(&mut self) -> Vec<NoteStep> {
+        let mut seen: Vec<(ClientId, Range<u64>)> = Vec::new();
+        let mut steps = Vec::new();
+        self.0.retain_mut(|open| {
+            let client = open.key.client;
+            let of_client = seen.iter().filter(|(other, _)| *other == client);
+            let mut clocks: Vec<_> = of_client.map(|(_, range)| range.clone()).collect();
+            clocks.sort_unstable_by_key(|range| range.start);
+            steps.extend(open.take_out(&clocks));
+            let left = open.text.among(std::slice::from_ref(&(0..u64::MAX)));
+            seen.extend(left.into_iter().map(|range| (client, range)));
+            !open.text.is_empty()
+        });
+        steps
     }
 
     /// It is stored now, and the editor of its author hears of it.
@@ -165,20 +182,15 @@ impl Notes {
     fn take_out<'a>(&mut self, clocks: impl Fn(NoteKey) -> &'a [Range<u64>]) -> Changed {
         let mut changed = Changed::default();
         self.0.retain_mut(|open| {
-            let clocks = open.text.among(clocks(open.key));
-            if clocks.is_empty() {
+            let was_changed = open.is_changed;
+            let Some(step) = open.take_out(clocks(open.key)) else {
                 return true;
-            }
-            open.text.take_out(&clocks);
-            if open.text.is_empty() {
-                changed.steps.push(NoteStep::Gone(open.key));
-                return false;
-            }
-            if !std::mem::replace(&mut open.is_changed, true) {
+            };
+            changed.steps.push(step);
+            if !open.text.is_empty() && !was_changed {
                 changed.rewritten += open.text.bytes();
             }
-            changed.steps.push(NoteStep::Less(open.key, clocks));
-            true
+            !open.text.is_empty()
         });
         changed
     }
@@ -205,6 +217,20 @@ impl Notes {
 }
 
 impl OpenNote {
+    /// `None` if it has none of these clocks, which are sorted.
+    fn take_out(&mut self, clocks: &[Range<u64>]) -> Option<NoteStep> {
+        let clocks = self.text.among(clocks);
+        if clocks.is_empty() {
+            return None;
+        }
+        self.text.take_out(&clocks);
+        if self.text.is_empty() {
+            return Some(NoteStep::Gone(self.key));
+        }
+        self.is_changed = true;
+        Some(NoteStep::Less(self.key, clocks))
+    }
+
     /// The save slot and the batch that is out have parts of it too, but for what was taken out only.
     /// The text that a batch writes out is a second one.
     fn held(&self) -> usize {

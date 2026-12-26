@@ -8,15 +8,13 @@ use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
 
 impl WorkspaceTx {
-    /// The text of `page` is about to be changed. That is done by somebody else, once this transaction has
-    /// ended, so it is not written down as done.
+    /// The text of `page` is changed: by this transaction, or once it has ended and only asked.
     pub(crate) async fn tell_text(
         &mut self,
         page: &LivePage,
         change: TextChange,
     ) -> Result<(), DbError> {
         page.belongs_to(self)?;
-        self.only_asks();
         if !self.needs_approval() {
             return Ok(());
         }

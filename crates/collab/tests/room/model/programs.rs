@@ -118,7 +118,8 @@ impl World {
     /// Everything that was stored when a program replaced the page was in the version that it had read.
     fn check_was_read(&self, version: BodyPoint) -> Checked {
         let last = self.db.point(self.db.last());
-        if last == version {
+        // A room that was passed does not know of the rest, and so its change leaves that alone.
+        if last == version || self.was_passed {
             return Ok(());
         }
         let (read, last) = (Position::from(version), Position::from(last));
@@ -138,8 +139,20 @@ impl World {
 
     /// The room has gone, and nobody will hear what became of their changes. The database knows.
     pub(super) fn forget_programs(&mut self) {
+        let asked = std::mem::take(&mut self.api).into_values().collect();
+        self.look_what_was_done(asked);
+        self.forget_programs_of_the_dead();
+    }
+
+    /// The last batch of a room that has died is stored now, or never will be.
+    pub(super) fn forget_programs_of_the_dead(&mut self) {
+        let asked = std::mem::take(&mut self.asked_of_the_dead);
+        self.look_what_was_done(asked);
+    }
+
+    fn look_what_was_done(&mut self, asked: Vec<Asked>) {
         let text = self.stored_text();
-        for asked in std::mem::take(&mut self.api).into_values() {
+        for asked in asked {
             let is_done = text.contains(&asked.word);
             self.oracle.taken(asked.removes, is_done);
         }

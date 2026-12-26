@@ -10,17 +10,17 @@
 //!   be open for a page that nobody was allowed to open.
 //!
 //! What is written here takes no lock of the workspace: an import, or a move of a thousand pages, must not
-//! keep anybody's text from being saved. The locks come in this order: `server_writer`, those of
-//! `write.rs`, the page's row in `pages`, `page_doc`. A page in a save that somebody else has locked is left
-//! out, so there is no order among those.
+//! keep anybody's text from being saved. The locks come in this order: `server_writer`, the page's row in
+//! `pages`, `page_doc`. A page in a save that somebody else has locked is left out, so there is no order among
+//! those. [`seed_body`] and [`Db::recover_body`](crate::Db::recover_body) are the two that write in a
+//! transaction of the workspace, whose locks come before all of these.
 //!
 //! It is written on connections of its own, so that requests cannot keep it waiting, and read on theirs: a
 //! hundred people who open pages must not keep others' text from being saved either. That includes the empty
 //! row that a page gets when it is first opened.
 //!
-//! **Nobody here asks whether somebody may do this, or has agreed to it.** [`seed_body`] writes in a
-//! transaction of the workspace, which asks when it is committed. The others do not: whoever calls them has
-//! asked before, with
+//! **Nobody here asks whether somebody may do this, or has agreed to it**, but those two, whose transactions
+//! ask when they are committed. Whoever calls one of the others has asked before, with
 //! [`Db::agree_to_text`](crate::Db::agree_to_text). For an edit that is before it goes to the room. A batch has the text of several people in
 //! it, and none of it may be thrown away because of what one of them was not to do.
 
@@ -37,8 +37,11 @@ mod open;
 mod projection;
 mod revisions;
 mod rows;
+mod salvage;
 mod save;
 mod seed;
+mod sessions;
+mod size;
 mod snapshot;
 mod start_over;
 mod told;
@@ -55,7 +58,7 @@ pub use save::SaveError;
 pub(crate) use seed::seed_bodies;
 pub use seed::{FirstBody, seed_body};
 pub use snapshot::NewSnapshot;
-pub use start_over::{NewBody, Restart};
+pub use start_over::{NewBody, Recovery, Restart};
 pub(crate) use told::Told;
 pub use writer::{Fenced, ServerLock, Started, TakenBack, Writer, start};
 

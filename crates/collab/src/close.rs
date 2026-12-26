@@ -7,8 +7,11 @@ pub enum CloseReason {
     Stopping,
     /// Another server took over, or the room closed after an error of its own.
     Restarting,
-    /// The client is too slow, there is no room for unsaved edits, or a budget is used up.
+    /// The client is too slow, a budget is used up, or the server has no memory left. That is not about how much
+    /// this account has open, and soon goes by.
     Busy,
+    /// The account has so much open that there is no memory for more. It helps to close something.
+    TooMuchOpen,
     /// A frame or an update that is not valid.
     Invalid,
     SignedOut,
@@ -40,10 +43,11 @@ pub enum AfterClose {
 }
 
 impl CloseReason {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Stopping,
         Self::Restarting,
         Self::Busy,
+        Self::TooMuchOpen,
         Self::Invalid,
         Self::SignedOut,
         Self::Forbidden,
@@ -62,6 +66,7 @@ impl CloseReason {
             Self::Stopping => 1001,
             Self::Restarting => 1012,
             Self::Busy => 1013,
+            Self::TooMuchOpen => 4429,
             Self::Invalid => 4400,
             Self::SignedOut => 4401,
             Self::Forbidden => 4403,
@@ -77,7 +82,9 @@ impl CloseReason {
     #[must_use]
     pub const fn after(self) -> AfterClose {
         match self {
-            Self::Stopping | Self::Restarting | Self::Busy => AfterClose::Reconnect,
+            Self::Stopping | Self::Restarting | Self::Busy | Self::TooMuchOpen => {
+                AfterClose::Reconnect
+            }
             Self::ClientIdTaken | Self::StartedOver => AfterClose::StartFresh,
             Self::Invalid
             | Self::SignedOut

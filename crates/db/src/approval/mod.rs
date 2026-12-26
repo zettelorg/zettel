@@ -72,7 +72,7 @@ impl WorkspaceTx {
     }
 
     /// Says that this transaction is not the change that it tells about.
-    fn only_asks(&mut self) {
+    pub(crate) fn only_asks(&mut self) {
         self.told().purpose = Purpose::ToAsk;
     }
 

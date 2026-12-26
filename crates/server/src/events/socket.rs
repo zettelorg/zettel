@@ -12,31 +12,10 @@ use zettel_api::WorkspaceEvent;
 
 use super::goodbye::Goodbye;
 use super::watch::Watcher;
-use crate::http::last_word;
+use crate::http::{Pace, last_word};
 
 /// How many events may wait for a client that does not read. One more, and it is too slow.
 const WAITING: usize = 64;
-
-/// How often things are done.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Pace {
-    /// Between two pings.
-    pub(super) ping: Duration,
-    /// A client that has not said anything for this long, not even answered a ping, is gone.
-    pub(super) silence: Duration,
-    /// Between two looks at whether the session or API token has expired.
-    pub(super) check: Duration,
-}
-
-impl Default for Pace {
-    fn default() -> Self {
-        Self {
-            ping: Duration::from_secs(20),
-            silence: Duration::from_secs(60),
-            check: Duration::from_secs(5 * 60),
-        }
-    }
-}
 
 /// Serves one client until it leaves, there is a reason to end it, or the server stops.
 ///

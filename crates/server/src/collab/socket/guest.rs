@@ -1,16 +1,14 @@
-//! Somebody on their way to a page, and after that: whether they still may be there.
+//! Somebody on their way to a page, and after that: what the room has to hear of them.
 //!
 //! The order matters. First a place in the room, which keeps it open. Then what the person may do, looked up
 //! again although it was before the upgrade. Only then the first letter of the page. A change of access that
 //! comes at any moment is announced to the socket, which has been listening since before the first look.
 
 use std::convert::Infallible;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use axum::body::Bytes;
 use tokio::sync::mpsc;
-use zettel_api::{AccessLevel, BodyPoint};
+use zettel_api::BodyPoint;
 use zettel_collab::frames::{Join, LogFrame, ServerFrame};
 use zettel_collab::{
     CatchUp, CloseReason, Entering, Generation, Have, History, LogSeq, Position, Reserve,
@@ -20,56 +18,42 @@ use zettel_db::DbError;
 use zettel_db::body::LogPage;
 
 use super::{End, Table};
-use crate::collab::access::{NoLevel, look, turned_away};
 use crate::collab::budgets::LARGE_DOCUMENT;
-use crate::collab::outbox::{Outbox, Signs};
-use crate::collab::room::ToRoom;
-use crate::collab::{now, sleep_until};
-use crate::http::lines::Turn;
-
-/// Between two looks although nothing was announced: a session or token expires in silence.
-const LOOK_AGAIN: Duration = Duration::from_mins(5);
-/// The same after the database did not answer.
-const FIRST_RETRY: Duration = Duration::from_millis(250);
-const LAST_RETRY: Duration = Duration::from_secs(5);
+use crate::collab::memory::{FOR_READERS, Load};
+use crate::collab::outbox::Outbox;
+use crate::collab::room::{Enter, ToRoom};
 
 /// A part of the log that is smaller than this in both ways was the last one. The room has what came since.
 const FULL_ROWS: usize = 500;
 const FULL_BYTES: usize = 512 << 10;
+/// And none is larger than this, unless it has one entry.
+const LARGEST: usize = 1 << 20;
+
+/// A part of the log, with the memory that it takes until the client has it.
+pub(super) type Part = (Bytes, Load);
 
 pub(super) struct Guest<'a> {
     table: &'a Table<'a>,
     join: Join,
     /// To the client, before the room says anything.
-    pages: mpsc::Sender<Bytes>,
-    signs: Signs,
+    parts: mpsc::Sender<Part>,
     /// Everything up to here is with the client, or on its way.
     point: Option<BodyPoint>,
-    /// What the room knows, or will know next.
-    level: AccessLevel,
-    /// While a large document is made, others who want one of this page wait.
-    making: Option<Turn>,
-    /// And until the last part of the log or the document has gone out, not too many others have one in
-    /// memory.
-    sending: Option<Turn>,
+}
+
+/// What the client has already, and the memory for the document if it needs that.
+struct Ready {
+    have: Have,
+    room: Option<Load>,
 }
 
 impl<'a> Guest<'a> {
-    pub(super) fn new(
-        table: &'a Table<'a>,
-        join: Join,
-        pages: mpsc::Sender<Bytes>,
-        signs: Signs,
-    ) -> Self {
+    pub(super) fn new(table: &'a Table<'a>, join: Join, parts: mpsc::Sender<Part>) -> Self {
         Self {
             table,
             point: join.point,
             join,
-            pages,
-            signs,
-            level: AccessLevel::View,
-            making: None,
-            sending: None,
+            parts,
         }
     }
 
@@ -80,19 +64,13 @@ impl<'a> Guest<'a> {
     }
 
     async fn visit(&mut self, outbox: Outbox) -> Result<Infallible, End> {
-        let generation = self.table.seat.opened().await?;
+        let table = self.table;
+        let generation = table.seat.opened().await?;
         self.reserve(generation, outbox).await?;
-        self.look().await?.map_err(turned_away)?;
+        table.visit.watch.look().await?;
         loop {
-            let have = self.catch_up(generation).await?;
-            // It may have changed while the log was read.
-            self.be_certain().await?;
-            let entering = Entering {
-                peer: self.table.visit.peer,
-                level: self.level,
-                have,
-            };
-            self.table.seat.send(ToRoom::Enter(entering)).await?;
+            let ready = self.catch_up(generation).await?;
+            self.enter(ready).await?;
             self.stay().await?;
         }
     }
@@ -111,58 +89,21 @@ impl<'a> Guest<'a> {
             person: visit.person.clone(),
             stored_owner: owner.map_err(turned_away)?,
         };
-        let letter = ToRoom::Reserve { reserve, outbox };
-        self.table.seat.send(letter).await?;
-        self.table.has_reserved.store(true, Ordering::Relaxed);
-        Ok(())
-    }
-
-    /// Looks up what the person may do now. An error inside says that nobody knows.
-    async fn look(&mut self) -> Result<Result<(), DbError>, End> {
-        let visit = self.table.visit;
-        let (watch, visitor) = (&visit.watch, visit.watch.visitor());
-        // An error would only mean that there is no limit.
-        let _turn = visit
-            .rooms
-            .budgets
-            .looks
-            .line(visitor.workspace)
-            .turn()
-            .await;
-        let changes = watch.changes();
-        match look(&visit.db, visitor).await {
-            Ok(level) => {
-                self.level = level;
-                watch.looked(changes);
-                Ok(Ok(()))
-            }
-            Err(NoLevel::SignedOut) => Err(End::Closed(watch.why_signed_out().await)),
-            Err(NoLevel::Forbidden) => Err(End::Closed(CloseReason::Forbidden)),
-            Err(NoLevel::Unknown(error)) => Ok(Err(error)),
-        }
-    }
-
-    async fn be_certain(&mut self) -> Result<(), End> {
-        while !self.table.visit.watch.is_certain() {
-            self.look().await?.map_err(turned_away)?;
-        }
-        Ok(())
+        let letter = ToRoom::Reserve {
+            reserve,
+            outbox: Box::new(outbox),
+        };
+        Ok(self.table.seat.send(letter).await?)
     }
 
     /// Brings the client up to where the room can go on, straight from the log.
-    async fn catch_up(&mut self, generation: Generation) -> Result<Have, End> {
+    async fn catch_up(&mut self, generation: Generation) -> Result<Ready, End> {
         let visit = self.table.visit;
-        // Whoever comes back with a window full of tabs has to wait a moment. An error would only mean that
-        // there is no limit.
-        let line = visit.rooms.budgets.catch_ups.line(visit.person.user_id);
-        // Nobody waits for a place while they have one, or eight tabs could wait for each other for ever.
-        (self.making, self.sending) = (None, None);
-        self.sending = line.turn().await.ok();
         let Some(point) = self.point else {
             return self.document(History::NothingToSay).await;
         };
-        let view = visit.rooms.store.log_view(visit.body, point).await;
-        let view = view.map_err(turned_away)?.ok_or(CloseReason::Gone)?;
+        let view = self.read(visit.rooms.store.log_view(visit.body, point));
+        let view = view.await?.ok_or(CloseReason::Gone)?;
         match view.catch_up(Some(point)) {
             CatchUp::After(after) => self.read_log(generation, point, after).await,
             CatchUp::Document(history) => self.document(history).await,
@@ -170,110 +111,124 @@ impl<'a> Guest<'a> {
         }
     }
 
+    /// Asks the database when it is their turn, and holds that no longer than it takes: nobody waits until a client
+    /// has read what somebody else needs a turn for.
+    async fn read<T>(&self, question: impl Future<Output = Result<T, DbError>>) -> Result<T, End> {
+        let visit = self.table.visit;
+        // Whoever comes back with a window full of tabs has to wait a moment. An error would only mean that
+        // there is no limit.
+        let line = visit.rooms.budgets.catch_ups.line(visit.person.user_id);
+        let _turn = line.turn().await;
+        Ok(question.await.map_err(turned_away)?)
+    }
+
+    async fn claim(&self, bytes: usize) -> Result<Load, End> {
+        let visit = self.table.visit;
+        let load = visit.rooms.claim_moving(visit.payer(), bytes, FOR_READERS);
+        // It is about what other tabs have not read, and not about how many there are.
+        load.await
+            .map_err(|_shortage| End::Closed(CloseReason::Busy))
+    }
+
     async fn read_log(
         &mut self,
         generation: Generation,
         mut point: BodyPoint,
         mut after: LogSeq,
-    ) -> Result<Have, End> {
+    ) -> Result<Ready, End> {
         let visit = self.table.visit;
+        let through = |point| Ready {
+            have: Have::Through(point),
+            room: None,
+        };
         loop {
-            let page = visit.rooms.store.log_after(visit.body, generation, after);
-            match page.await.map_err(turned_away)? {
+            let mut load = self.claim(LARGEST).await?;
+            let question = visit.rooms.store.log_after(visit.body, generation, after);
+            match self.read(question).await? {
                 LogPage::Entries { updates, last } => {
                     after = last.seq;
                     point = Position::new(generation, last).into();
                     let is_last = !is_full(&updates);
-                    self.be_certain().await?;
-                    self.send_log(point, updates).await?;
+                    let frame = ServerFrame::Log(LogFrame {
+                        through: point,
+                        received: 0,
+                        entries: updates,
+                    });
+                    let frame = frame.encode();
+                    load.set(frame.len());
+                    // This waits until the part before has gone out. The writer has the other end for as long as
+                    // this runs.
+                    let sent = self.parts.send((frame, load)).await;
+                    sent.map_err(|_gone| End::Left)?;
                     self.point = Some(point);
                     if is_last {
-                        return Ok(Have::Through(point));
+                        return Ok(through(point));
                     }
                 }
-                LogPage::End => return Ok(Have::Through(point)),
+                LogPage::End => return Ok(through(point)),
                 // It was cleaned away meanwhile.
                 LogPage::Hole => return self.document(History::NotKnown).await,
             }
         }
     }
 
-    /// Waits until the part before has gone out.
-    async fn send_log(&self, through: BodyPoint, entries: Vec<StoredUpdate>) -> Result<(), End> {
-        let frame = ServerFrame::Log(LogFrame {
-            through,
-            received: 0,
-            entries,
-        });
-        let sent = self.pages.send(frame.encode()).await;
-        // The writer has the other end for as long as this runs.
-        sent.map_err(|_gone| End::Left)
-    }
-
-    /// The room makes it when the client enters. Of a large one there are not many at a time.
-    async fn document(&mut self, history: History) -> Result<Have, End> {
-        let visit = self.table.visit;
-        if self.table.seat.bytes() >= LARGE_DOCUMENT {
-            let budgets = &visit.rooms.budgets;
-            let of_page = budgets.documents_of_page.line(visit.body.page_id());
-            let in_memory = budgets.large_documents.line(visit.person.user_id);
-            self.sending = None;
-            // In this order: whoever waits for this page keeps nobody from another. An error would only
-            // mean that there is no limit.
-            self.making = of_page.turn().await.ok();
-            self.sending = in_memory.turn().await.ok();
-        }
-        Ok(Have::Document {
-            state_vector: self.join.state_vector.clone(),
-            history,
+    /// The room makes it when the client enters. An account that has not read what is on its way to it waits here,
+    /// and keeps nobody else waiting.
+    async fn document(&self, history: History) -> Result<Ready, End> {
+        Ok(Ready {
+            room: Some(self.claim(self.table.seat.bytes()).await?),
+            have: Have::Document {
+                state_vector: self.join.state_vector.clone(),
+                history,
+            },
         })
     }
 
-    /// Looks after the access of somebody on the page. Returns when they have to catch up again.
-    async fn stay(&mut self) -> Result<(), End> {
+    async fn enter(&self, Ready { have, room }: Ready) -> Result<(), End> {
         let table = self.table;
-        let watch = &table.visit.watch;
-        let mut look_at = now() + LOOK_AGAIN;
-        let mut pause = None;
+        let visit = table.visit;
+        // Nobody who has a turn here waits for anything but the room.
+        let turn = if room.is_some() && table.seat.bytes() >= LARGE_DOCUMENT {
+            let line = &visit.rooms.budgets.documents_of_page;
+            // An error would only mean that there is no limit.
+            line.line(visit.body.page_id()).turn().await.ok()
+        } else {
+            None
+        };
+        let entering = Entering {
+            peer: visit.peer,
+            level: visit.watch.level(),
+            have,
+        };
+        let enter = Enter {
+            entering,
+            room,
+            turn,
+        };
+        table.seat.send(ToRoom::Enter(Box::new(enter))).await?;
+        // While somebody joins, the room only takes rights away. What was given meanwhile has to be said again.
+        table.forget_level();
+        Ok(table.tell_level().await?)
+    }
+
+    /// Tells the room what somebody on the page may do, whenever that changes. Returns when they have to catch up
+    /// again.
+    async fn stay(&self) -> Result<(), End> {
+        let table = self.table;
         loop {
             tokio::select! {
                 () = table.gap.notified() => return Ok(()),
-                () = self.signs.queued(), if self.making.is_some() => {
-                    self.making = None;
-                    continue;
-                }
-                () = table.written.notified(), if self.sending.is_some() => {
-                    self.sending = None;
-                    continue;
-                }
-                () = watch.uncertain(), if pause.is_none() => {}
-                () = watch.hurried(), if pause.is_some() => {}
-                () = sleep_until(Some(look_at)) => {}
+                () = table.visit.watch.level_changes(|level| table.has_told(level)) => {}
             }
-            pause = self.look_again(pause).await?;
-            look_at = now() + pause.unwrap_or(LOOK_AGAIN);
+            table.tell_level().await?;
         }
     }
+}
 
-    /// Tells the room if something has changed. While the database does not answer, nothing can be taken
-    /// away and nothing is stored, so the client stays. Returns how long to wait then.
-    async fn look_again(&mut self, pause: Option<Duration>) -> Result<Option<Duration>, End> {
-        let before = self.level;
-        if let Err(error) = self.look().await? {
-            tracing::debug!(
-                ?error,
-                "nobody knows whether somebody may still be on a page"
-            );
-            let longer = pause.map_or(FIRST_RETRY, |pause| (pause * 2).min(LAST_RETRY));
-            return Ok(Some(longer));
-        }
-        if self.level != before {
-            let (peer, level) = (self.table.visit.peer, self.level);
-            let letter = ToRoom::Level { peer, level };
-            self.table.seat.send(letter).await?;
-        }
-        Ok(None)
-    }
+/// For somebody who is not on the page yet: they come again when the database does.
+fn turned_away(error: DbError) -> CloseReason {
+    tracing::warn!(error = ?anyhow::Error::from(error), "somebody cannot open a page now");
+    CloseReason::Restarting
 }
 
 fn is_full(updates: &[StoredUpdate]) -> bool {

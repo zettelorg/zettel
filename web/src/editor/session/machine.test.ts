@@ -35,6 +35,7 @@ const PHASES: readonly Phase[] = [
   { is: "live", writing: { is: "open" } },
   ...REFUSALS.map((reason): Phase => ({ is: "live", writing: { is: "refused", reason } })),
   { is: "offline", waiting: "retry" },
+  { is: "offline", waiting: "room" },
   { is: "offline", waiting: "sign_in" },
   { is: "offline", waiting: "answer" },
   { is: "stopped", why: "invalid" },
@@ -264,6 +265,15 @@ describe("a close code", () => {
     expect(step(at(paused), close(1013), some).effects).toEqual([
       { do: "wait", failures: 0, atLeast: BUDGET_WAIT },
     ]);
+  });
+
+  it("4429: waits half a minute, or until somebody looks, and says that there is no room", () => {
+    const { state, effects } = step(at({ is: "joining" }), close(4429), some);
+    expect(state.phase).toEqual({ is: "offline", waiting: "room" });
+    expect(effects).toEqual([{ do: "wait", failures: 0, atLeast: BUDGET_WAIT }]);
+    for (const type of ["retry", "wake"] as const) {
+      expect(step(state, { type }, some).effects).toEqual([{ do: "connect" }]);
+    }
   });
 
   it("4400: stops, with the offer", () => {

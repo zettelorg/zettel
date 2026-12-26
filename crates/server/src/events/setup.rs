@@ -6,7 +6,7 @@ use tokio::sync::broadcast;
 use zettel_db::{Committed, Db};
 
 use super::limits::SocketLimits;
-use super::socket::Pace;
+use crate::http::Pace;
 
 /// How this server's event sockets work. Clones share the limits.
 #[derive(Debug, Clone, Default)]

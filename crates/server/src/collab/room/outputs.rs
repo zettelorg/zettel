@@ -19,7 +19,11 @@ impl Live {
     /// None of it waits for anything. What takes long becomes a job.
     pub(super) fn carry_out(&mut self, output: Output) -> Result<(), End> {
         match output {
-            Output::Send { to, frame } => to.into_iter().for_each(|peer| self.send(peer, &frame)),
+            Output::Send { to, frame } => {
+                let readers = to.len();
+                to.into_iter()
+                    .for_each(|peer| self.send(peer, &frame, readers));
+            }
             Output::Close { peer, why } => self.hang_up(peer, why),
             Output::JoinGap(peer) => self.join_gap(peer),
             Output::Ready => self.saved.ready(),
@@ -60,11 +64,16 @@ impl Live {
         self.handle.body.page_id().0
     }
 
-    fn send(&mut self, id: PeerId, frame: &Bytes) {
-        let Some(peer) = self.peers.get(&id) else {
+    fn send(&mut self, id: PeerId, frame: &Bytes, readers: usize) {
+        let Some(peer) = self.peers.get_mut(&id) else {
             return;
         };
-        if peer.outbox.send(frame.clone()).is_err() {
+        let sent = if readers > 1 {
+            peer.outbox.share(frame.clone())
+        } else {
+            peer.outbox.send(frame.clone())
+        };
+        if sent.is_err() {
             // The socket ends by itself, and says why.
             self.forget(id);
             self.next.push_back(Input::Leave(id));
@@ -129,6 +138,7 @@ impl Live {
             ReloadReason::Fault(fault) => tracing::warn!(?page, %fault, "a page is read again"),
             ReloadReason::Diverged
             | ReloadReason::Conflict
+            | ReloadReason::Passed
             | ReloadReason::Late
             | ReloadReason::LeftOut(_) => tracing::error!(?page, ?why, "a page is read again"),
         }

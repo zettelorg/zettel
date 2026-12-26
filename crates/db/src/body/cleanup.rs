@@ -9,7 +9,8 @@ const MOST: i64 = 5_000;
 
 impl Db {
     /// Deletes up to 5,000 entries that are older than 7 days and either in the snapshot, or of an older
-    /// document that was not kept as damaged; then the client ids of older documents without entries. Returns
+    /// document that was not kept as damaged. A page that cannot be read keeps all, because its log may be
+    /// what is left of it. Then the client ids of older documents without entries. Returns
     /// how many entries there were: at 0 nothing is left to do.
     ///
     /// # Errors
@@ -24,7 +25,7 @@ impl Db {
                    SELECT u.workspace_id, u.page_id, u.generation, u.seq FROM page_doc_update u
                      JOIN page_doc d ON d.workspace_id = u.workspace_id AND d.page_id = u.page_id
                     WHERE u.created_at < now() - interval '7 days'
-                      AND ((u.generation = d.generation AND u.seq <= d.snapshot_seq)
+                      AND ((u.generation = d.generation AND u.seq <= d.snapshot_seq AND d.damage IS NULL)
                         OR (u.generation < d.generation AND NOT EXISTS (
                              SELECT 1 FROM page_doc_damaged x
                               WHERE x.workspace_id = u.workspace_id AND x.page_id = u.page_id
