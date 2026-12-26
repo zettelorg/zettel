@@ -1,0 +1,61 @@
+//! Why a socket ends.
+
+use std::time::Duration;
+
+use axum::extract::ws::{CloseFrame, Utf8Bytes};
+
+/// Why the server ends a socket. The client reads it from the close code, and either connects again
+/// after a while, or shows somebody that they are out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Goodbye {
+    /// The client went away, or has not been heard of for too long. Nobody is there to be told.
+    Gone,
+    /// The server stops.
+    ShuttingDown,
+    /// The client said something, and it has nothing to say.
+    Unexpected,
+    /// The database could not say what the caller may see, so nothing can be told any more.
+    Failed,
+    /// The client reads too slowly, or access changes faster than this socket can follow.
+    TooSlow,
+    /// The session or the API token has ended, or the account is disabled.
+    SignedOut,
+    /// The caller is no longer a member of the workspace.
+    Removed,
+    /// There is no such workspace any more.
+    WorkspaceDeleted,
+}
+
+impl Goodbye {
+    /// What to send. The codes are part of the API: see `watch_events`.
+    pub(super) fn frame(self) -> Option<CloseFrame> {
+        let (code, reason) = match self {
+            Self::Gone => return None,
+            Self::ShuttingDown => (1001, "the server stops"),
+            Self::Unexpected => (1008, "nothing was expected from you"),
+            Self::Failed => (1011, "try again later"),
+            Self::TooSlow => (1013, "too much was waiting"),
+            Self::SignedOut => (4401, "signed out"),
+            Self::Removed => (4403, "no longer a member"),
+            Self::WorkspaceDeleted => (4404, "the workspace is gone"),
+        };
+        Some(CloseFrame {
+            code,
+            reason: Utf8Bytes::from_static(reason),
+        })
+    }
+
+    /// How long the client has to read what was sent before, and to answer. A server that stops has less
+    /// time, and whoever went away needs none.
+    pub(super) fn patience(self) -> Duration {
+        match self {
+            Self::Gone | Self::ShuttingDown => Duration::from_secs(1),
+            Self::Unexpected
+            | Self::Failed
+            | Self::TooSlow
+            | Self::SignedOut
+            | Self::Removed
+            | Self::WorkspaceDeleted => Duration::from_secs(5),
+        }
+    }
+}

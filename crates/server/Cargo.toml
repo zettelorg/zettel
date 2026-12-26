@@ -30,6 +30,7 @@ embed-ui = ["dep:rust-embed"]
 [dependencies]
 anyhow = { workspace = true }
 axum = { workspace = true }
+futures-util = { workspace = true }
 getrandom = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
@@ -60,6 +61,8 @@ zettel-oidc = { workspace = true }
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
 zettel-oidc-mock = { workspace = true }
 zettel-test-support = { workspace = true }
+proptest = { workspace = true }
 reqwest = { workspace = true }
+tokio-tungstenite = { workspace = true }
 # `process`: some tests run the real binary. `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["process", "test-util"] }
