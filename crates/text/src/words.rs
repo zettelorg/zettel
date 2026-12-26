@@ -31,12 +31,13 @@ pub enum Place {
     Text,
 }
 
-/// Everything a page can be found by, in reading order.
+/// Everything a page can be found by, in reading order. It is read as it is asked for, so whoever has
+/// enough can stop.
 pub fn page_tokens<'a>(
     title: &'a str,
     names: impl IntoIterator<Item = &'a str>,
     body: impl IntoIterator<Item = Block<'a>>,
-) -> Vec<PageToken> {
+) -> impl Iterator<Item = PageToken> {
     let names = names.into_iter().map(|name| (Place::Name, name));
     let body = body.into_iter().map(|block| {
         let place = match block.kind {
@@ -45,26 +46,22 @@ pub fn page_tokens<'a>(
         };
         (place, block.text)
     });
-    let mut tokens = Vec::new();
-    let mut position = 1;
-    for (place, text) in std::iter::once((Place::Title, title))
+    let texts = std::iter::once((Place::Title, title))
         .chain(names)
-        .chain(body)
-    {
-        let start = position;
-        for lexemes in lexemes(text) {
-            tokens.extend(lexemes.into_iter().map(|lexeme| PageToken {
+        .chain(body);
+    // Counts the words, and one more behind each text that has any.
+    let mut position = 0;
+    texts
+        .flat_map(|(place, text)| lexemes(text).enumerate().map(move |of| (place, of)))
+        .flat_map(move |(place, (at, lexemes))| {
+            position += if at == 0 && position > 0 { 2 } else { 1 };
+            let token = move |lexeme| PageToken {
                 lexeme,
                 position,
                 place,
-            }));
-            position += 1;
-        }
-        if position > start {
-            position += 1;
-        }
-    }
-    tokens
+            };
+            lexemes.into_iter().map(token)
+        })
 }
 
 /// What is indexed at each position of `text`.
@@ -156,7 +153,7 @@ mod tests {
             block(BlockKind::Text, " … "),
             block(BlockKind::Text, "東京 runs"),
         ];
-        let tokens = page_tokens("Running shoes", ["Boots"], body);
+        let tokens: Vec<_> = page_tokens("Running shoes", ["Boots"], body).collect();
         let shown: Vec<_> = tokens
             .iter()
             .map(|token| (token.position, token.lexeme.as_str(), token.place))
@@ -188,8 +185,7 @@ mod tests {
             kind: BlockKind::Text,
             text: &text,
         };
-        let tokens = page_tokens("", [], [block]);
-        let last = tokens.iter().find(|token| token.lexeme == "last");
+        let last = page_tokens("", [], [block]).find(|token| token.lexeme == "last");
         assert_eq!(last.map(|token| token.position), Some(150_001));
     }
 

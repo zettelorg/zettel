@@ -1,5 +1,6 @@
 use super::*;
 use crate::testing::show;
+use crate::token::Group;
 
 fn literal(input: &str, last_word: LastWord) -> String {
     match parse_query(input, last_word) {
@@ -114,6 +115,35 @@ fn filler_words_count_only_alone_or_quoted() {
     );
     assert_eq!(submitted("to do"), "((to | +to)) & ((do | +do))");
     assert_eq!(typing("11 of"), "(11) & ((of* | +of*))");
+}
+
+/// People write in both languages, often in one sentence.
+#[test]
+fn filler_words_are_german_and_english() {
+    let eleven = submitted("11");
+    for text in ["wie ist die 11", "how is die 11", "für 11", "für the 11"] {
+        assert_eq!(submitted(text), eleven, "{text}");
+    }
+    // These turn the meaning around, or mean something of their own.
+    for text in ["ohne 11", "not 11", "nur 11", "war 11", "weg 11"] {
+        assert_ne!(submitted(text), eleven, "{text}");
+    }
+}
+
+#[test]
+fn filler_words_are_written_as_words_are_compared() {
+    for list in FILLER_WORDS {
+        let words: Vec<&str> = list.lines().filter(|line| !line.starts_with('#')).collect();
+        assert!(words.len() > 70, "{}", words.len());
+        for word in words {
+            let groups: Vec<Group> = groups(word).collect();
+            let [group] = groups.as_slice() else {
+                panic!("one word instead of {word:?}");
+            };
+            assert_eq!(group.tokens.len(), 1);
+            assert_eq!(group.tokens[0].text, word);
+        }
+    }
 }
 
 #[test]

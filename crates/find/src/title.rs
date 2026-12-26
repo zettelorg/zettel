@@ -2,10 +2,10 @@
 
 use std::ops::Range;
 
-use zettel_text::{Pattern, WordEnd, is_symbol};
+use zettel_text::{Pattern, WordEnd, is_filler, is_symbol};
 
 use crate::constants::ORDER_WITH_GAPS;
-use crate::quality::quality;
+use crate::quality::{Likeness, quality};
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Term, Terms};
 
@@ -62,7 +62,7 @@ impl TitleMatch {
         Self {
             per_term: answers.iter().map(share).collect(),
             coverage: Share::of(used, counted.count().max(answers.len())),
-            order: order(answers, decorated),
+            order: order(answers, decorated, title.words),
         }
     }
 }
@@ -81,14 +81,15 @@ pub fn has_form(form: &Form, title: Title<'_>) -> bool {
 
 /// The best answer to each term.
 pub(crate) fn answers<'a>(terms: &'a Terms, title: Title<'a>) -> Vec<Option<Answer<'a>>> {
-    terms.terms.iter().map(|term| answer(term, title)).collect()
+    let answer = |term| answer(term, title, terms.likeness);
+    terms.terms.iter().map(answer).collect()
 }
 
-fn answer<'a>(term: &'a Term, title: Title<'a>) -> Option<Answer<'a>> {
+fn answer<'a>(term: &'a Term, title: Title<'a>, likeness: Likeness) -> Option<Answer<'a>> {
     let mut best = term
         .typed
         .as_ref()
-        .and_then(|typed| typed_word(typed, title));
+        .and_then(|typed| typed_word(typed, title, likeness));
     for Alternative { form, credit } in &term.alternatives {
         // The first of equal answers stays.
         if best.as_ref().is_none_or(|best| *credit > best.share)
@@ -104,10 +105,10 @@ fn answer<'a>(term: &'a Term, title: Title<'a>) -> Option<Answer<'a>> {
 }
 
 /// The word of the title that answers a typed word best.
-fn typed_word<'a>(typed: &'a Pattern, title: Title<'a>) -> Option<Answer<'a>> {
+fn typed_word<'a>(typed: &'a Pattern, title: Title<'a>, likeness: Likeness) -> Option<Answer<'a>> {
     let mut best: Option<(Share, usize)> = None;
     for (at, word) in title.words.iter().enumerate() {
-        let share = quality(&typed.text, word, typed.end);
+        let share = quality(&typed.text, word, typed.end, likeness);
         if let Some(share) = share.filter(|share| best.is_none_or(|(best, _)| *share > best)) {
             best = Some((share, at));
         }
@@ -164,8 +165,13 @@ fn is_match(pattern: &Pattern, word: &str) -> bool {
     }
 }
 
-/// All of it if the answers follow each other without a gap, some if they are only in order.
-fn order(answers: &[Option<Answer<'_>>], decorated: usize) -> Share {
+/// All of it if the answers follow each other without a gap, some if they are only in order. Common words
+/// between them are no gap: "Who waters the plants" is about watering plants.
+fn order(answers: &[Option<Answer<'_>>], decorated: usize, words: &[&str]) -> Share {
+    let is_next = |a: &(usize, usize), b: &(usize, usize)| {
+        let between = words.get(a.1 + 1..b.0);
+        between.is_some_and(|between| between.iter().all(|word| is_filler(word)))
+    };
     let is_sequence = |answer: &Answer<'_>| {
         let is_next = |a: &Place<'_>, b: &Place<'_>| b.at == a.at + 1;
         answer.places.len() > 1 && answer.places.is_sorted_by(is_next)
@@ -185,7 +191,7 @@ fn order(answers: &[Option<Answer<'_>>], decorated: usize) -> Share {
         [_] if answers.iter().flatten().any(is_sequence) => Share::ALL,
         [(start, _)] if *start <= decorated => ORDER_WITH_GAPS,
         [_] => Share::NONE,
-        spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 == a.1 + 1) => Share::ALL,
+        spans if spans.is_sorted_by(|a, b| is_same(a, b) || is_next(a, b)) => Share::ALL,
         spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 > a.0) => ORDER_WITH_GAPS,
         _ => Share::NONE,
     }
