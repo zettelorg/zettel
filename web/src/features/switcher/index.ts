@@ -1,12 +1,6 @@
 /**
- * The quick switcher: find a page by its title, from anywhere. Until it is built, its place in
- * the shell is empty and its key does nothing.
+ * The quick switcher: find a page by its title, from anywhere in a workspace, without a request.
  */
-export function Switcher() {
-  return null;
-}
-
-/** Opens the switcher on Ctrl or Cmd + K. */
-export function useSwitcherHotkey(): void {
-  // Nothing to open yet.
-}
+export { FinderLayout } from "./FinderLayout";
+export { Switcher } from "./Switcher";
+export { openSwitcher, useSwitcherHotkey } from "./open-store";
