@@ -11,6 +11,8 @@ mod mcp;
 #[cfg(test)]
 mod output;
 #[cfg(test)]
+mod real;
+#[cfg(test)]
 mod requests;
 #[cfg(test)]
 mod support;

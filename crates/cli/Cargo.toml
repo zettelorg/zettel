@@ -33,8 +33,12 @@ zettel-ops = { workspace = true }
 zettel-tls = { workspace = true }
 
 [dev-dependencies]
+anyhow = { workspace = true }
 axum = { workspace = true }
 # `pty`: some tests sit at a terminal.
 rustix = { workspace = true, features = ["pty"] }
 tokio = { workspace = true, features = ["process"] }
 utoipa = { workspace = true }
+# The real server, for tests/cli/real.rs.
+zettel-server = { workspace = true }
+zettel-test-support = { workspace = true }

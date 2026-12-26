@@ -101,6 +101,33 @@ first. With `*` only disabling the account or changing the rule keeps somebody o
 If the provider's address changes, set `ZETTEL_OIDC_ISSUER` to the new one and run
 `zettel sso-move-issuer <old> <new>` before the next start: it keeps everybody connected.
 
+## Command line
+
+`ztl` has a command for every route of the API. `cargo build --release -p zettel-cli` makes it, as
+`target/release/ztl`.
+
+```sh
+ztl login                                       # asks for the server and an API token, and keeps both
+ztl whoami                                      # where commands go, as whom, and what the token may do
+ztl pages list-tree --all
+ztl pages create --title Soup --no-icon --parent.in space --parent.space-id <SPACE> --order.to last
+ztl pages trash <PAGE>
+ztl groups add-member <GROUP> <USER> --yes      # what cannot be taken back asks, or needs --yes
+ztl members list -o json | jq -r '.[].display_name'
+ztl login --password                            # 12 hours, for your account, invites, tokens, the server
+ztl raw GET /api/info                           # any route, also one that this ztl does not know
+ztl mcp                                         # MCP on standard input and output, for AI clients
+```
+
+What was not said is asked for and never filled in. Passwords and tokens come from a file (`--token-file`,
+`-` for standard input) or are typed, never from an argument. Results go to standard output and everything
+else to standard error. The exit code says how it went: 2 wrong use, 3 not signed in, 4 not allowed, 5 not
+there, 6 clashes with the state, 7 too fast, 8 no answer, 9 the server is older than `ztl`, 1 anything else.
+
+`ztl login` writes `~/.config/ztl/config.toml`. Instead of keeping the token next to it, a profile can ask a
+password manager: `token_command = ["pass", "show", "zettel"]`. `ZTL_SERVER`, `ZTL_WORKSPACE`, `ZTL_TOKEN`,
+`ZTL_PROFILE` and `ZTL_OUTPUT` come before the profile, and flags before them.
+
 ## Database & tests
 
 The server connects a pool to `DATABASE_URL` and applies the migrations

@@ -4714,6 +4714,7 @@ dependencies = [
 name = "zettel-cli"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "axum",
  "base64 0.23.1",
  "clap",
@@ -4729,6 +4730,8 @@ dependencies = [
  "utoipa",
  "zettel-api",
  "zettel-ops",
+ "zettel-server",
+ "zettel-test-support",
  "zettel-tls",
 ]
 

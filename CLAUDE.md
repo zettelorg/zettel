@@ -89,7 +89,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   clone, so tests never share rows. Plain `cargo test` cannot run these tests.
 - The setup script runs for tests matching
   `rdeps(zettel-test-support) - package(zettel-test-support)` in `.config/nextest.toml`, which
-  also puts them in the `postgres` test group (16 at a time).
+  also puts them in the `postgres` test group (16 at a time). Of `zettel-cli` only `real::` does.
 - In CI the tests come prebuilt from another job (`scripts/ci/nextest-run.sh`). The selection of
   packages and features is the same as locally, and is written down in that script and in
   `scripts/ci/nextest-archive.sh`: change both together.
