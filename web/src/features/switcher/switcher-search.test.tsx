@@ -1,0 +1,251 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { SearchRequest, SearchResponse } from "@/api/types";
+import { apiFailure } from "@/test/api-mock";
+import { testId } from "@/test/ids";
+import { aNode } from "@/test/pages";
+import { aHit, found, parts } from "@/test/search";
+import { addressOf, W } from "@/test/workspace";
+
+import { openTitles } from "./open-titles";
+import { highlighted, openSwitcher, options, packing, pages } from "./screen-testing";
+import { fakeTitleIndex, noTitleIndex } from "./testing";
+
+vi.mock(import("./open-titles"));
+
+beforeEach(() => {
+  vi.mocked(openTitles).mockImplementation(fakeTitleIndex);
+});
+
+const SEARCH = `POST ${W}/search`;
+const leave = aNode(21, { title: "Annual leave" });
+const minutes = aNode(22, { title: "Minutes of May" });
+const recipes = { id: testId("TagId", 1), name: "recipes", color: "green" as const };
+const inText = () => screen.findByRole("group", { name: "In page text" });
+
+/** The switcher on a server that finds `hits` in the text of pages, and says what it was asked. */
+async function searching(
+  answer: (asked: SearchRequest) => SearchResponse | Promise<SearchResponse>,
+) {
+  const asked: SearchRequest[] = [];
+  const app = await openSwitcher({
+    more: {
+      [SEARCH]: ({ body }) => {
+        asked.push(body);
+        return answer(body);
+      },
+      [`GET ${W}/tags`]: () => [recipes],
+    },
+  });
+  return { ...app, asked };
+}
+
+describe("what the server finds in the text of pages", () => {
+  it("is listed under its own heading, below the pages found by title", async () => {
+    const { user, asked } = await searching(() => found([aHit(minutes), aHit(packing)]));
+    await user.keyboard("pack");
+    const group = await inText();
+    // The page that was found by its title is not listed again.
+    expect(within(group).getAllByRole("option")).toHaveLength(1);
+    expect(options().map((text) => text.slice(0, 12))).toEqual(["Packing list", "Minutes of M"]);
+    expect(highlighted()).toContain("Packing list");
+    expect(asked.at(-1)).toMatchObject({ text: "pack", typing: "in_progress", filters: [] });
+  });
+
+  it("shows where a page is, what was found in it, and why it is listed", async () => {
+    const hit = aHit(leave, {
+      title: parts("Annual leave"),
+      name: parts("[Vacation]"),
+      path: [
+        { step: "space", name: "People" },
+        { step: "hidden" },
+        { step: "page", title: "Rules" },
+      ],
+      snippet: { parts: parts("book your [vacation] two weeks ahead"), start: "cut", end: "cut" },
+      reason: { why: "without", words: ["policy"] },
+    });
+    const { user } = await searching(() => found([hit]));
+    await user.keyboard("vacation policy");
+    const row = within(await inText()).getByRole("option");
+    expect(row).toHaveTextContent("Annual leave also Vacation");
+    // A page above it that she may not open is three dots: something is there, and not what.
+    expect(row).toHaveTextContent("People / … / Rules");
+    expect(row).toHaveTextContent("… book your vacation two weeks ahead …");
+    expect(row).toHaveTextContent("Without “policy”");
+    expect([...row.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual([
+      "Vacation",
+      "vacation",
+    ]);
+  });
+
+  it("says how the server read a word that it did not find as typed", async () => {
+    const hit = aHit(leave, { reason: { why: "respelled" } });
+    const { user } = await searching(() =>
+      found([hit], { read_as: [{ typed: "anual", words: ["annual"] }] }),
+    );
+    await user.keyboard("anual");
+    expect(await screen.findByText("Read “anual” as “annual”.")).toBeVisible();
+    expect(within(await inText()).getByRole("option")).toHaveTextContent(
+      "Found with another spelling",
+    );
+  });
+
+  it("is opened by Enter when no title was found, also when Enter comes before the answer", async () => {
+    let answer: (response: SearchResponse) => void = () => undefined;
+    const { user, router, asked } = await searching(
+      () =>
+        new Promise<SearchResponse>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await user.keyboard("vacation{Enter}");
+    await waitFor(() => expect(asked).toHaveLength(1));
+    expect(router.state.location.pathname).toBe("/w/family");
+    answer(found([aHit(leave), aHit(minutes)]));
+    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(leave)));
+  });
+
+  it("leaves the selected row where it is when its answer arrives late", async () => {
+    let answer: (response: SearchResponse) => void = () => undefined;
+    const { user, asked } = await searching(
+      () =>
+        new Promise<SearchResponse>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await user.keyboard("pack");
+    await screen.findByRole("option", { name: /Packing list/ });
+    const before = screen.getAllByRole("option").map((option) => option.textContent);
+    await waitFor(() => expect(asked).toHaveLength(1));
+    answer(found([aHit(minutes)]));
+    await inText();
+    expect(highlighted()).toContain("Packing list");
+    const after = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(after.slice(0, before.length)).toEqual(before);
+  });
+
+  it("asks nothing while an input method puts a word together", async () => {
+    const { user, box, asked } = await searching(() => found([]));
+    fireEvent.compositionStart(box);
+    await user.keyboard("tang");
+    // Longer than the moment after which a question is sent.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(asked).toEqual([]);
+    fireEvent.compositionEnd(box);
+    await waitFor(() => expect(asked.map(({ text }) => text)).toEqual(["tang"]));
+  });
+});
+
+describe("what the list says about itself", () => {
+  it("that the server could not answer, while pages found by title still open", async () => {
+    const { user, router } = await openSwitcher({
+      more: { [SEARCH]: () => apiFailure("unavailable") },
+    });
+    await user.keyboard("pack");
+    expect(await screen.findByText(/cannot be searched right now/)).toBeVisible();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(packing)));
+  });
+
+  it("that the server has not read every page yet", async () => {
+    const { user } = await searching(() =>
+      found([aHit(minutes)], { index: { index: "building", percent: 40 } }),
+    );
+    await user.keyboard("minutes");
+    expect(await screen.findByText(/has read 40% of this workspace's pages/)).toBeVisible();
+  });
+
+  it("that nothing was found, only once the server has said so too", async () => {
+    const { user } = await searching(() => found([]));
+    await user.keyboard("zzzz");
+    expect(await screen.findByText("Nothing found for “zzzz”.")).toBeVisible();
+  });
+
+  it("that titles cannot be searched here, while the text of pages still is", async () => {
+    vi.mocked(openTitles).mockImplementation(noTitleIndex);
+    const { user } = await searching(() => found([aHit(packing)]));
+    await user.keyboard("pack");
+    expect(await screen.findByText(/Titles cannot be searched in this browser/)).toBeVisible();
+    expect(within(await inText()).getByRole("option")).toHaveTextContent("Packing list");
+    await waitFor(() => expect(highlighted()).toContain("Packing list"));
+  });
+});
+
+describe("the filters under the box", () => {
+  const filters = () => screen.getByRole("group", { name: "Filters" });
+  const chips = () =>
+    within(filters())
+      .getAllByRole("button", { name: /^Remove filter/ })
+      .map((button) => button.getAttribute("aria-label"));
+
+  it("begin with a button, which writes the filter's name and offers what it can be", async () => {
+    const { user, box, asked } = await searching(() => found([aHit(leave)]));
+    await user.keyboard("leave");
+    await user.click(within(filters()).getByRole("button", { name: "Tag filter" }));
+    expect(box).toHaveValue("leave tag:");
+    expect(box).toHaveFocus();
+    const offered = await screen.findByRole("group", { name: "Tags" });
+    expect(within(offered).getByRole("option")).toHaveTextContent("Recipes");
+    await waitFor(() => expect(highlighted()).toBe("Recipes"));
+
+    await user.keyboard("{Enter}");
+    expect(chips()).toEqual(["Remove filter: Tag: recipes"]);
+    expect(box).toHaveValue("leave ");
+    await waitFor(() =>
+      expect(asked.at(-1)).toMatchObject({
+        text: "leave ",
+        filters: [{ filter: "tag", tag_id: recipes.id }],
+      }),
+    );
+    // Everything listed is the server's now, under one heading.
+    const results = await screen.findByRole("group", { name: "Results" });
+    expect(within(results).getByRole("option")).toHaveTextContent("Annual leave");
+    expect(screen.queryByRole("group", { name: "Pages" })).not.toBeInTheDocument();
+  });
+
+  it("are read from what is typed, and list a tag's pages without any words", async () => {
+    const { user, box, asked } = await searching(() => found([aHit(minutes), aHit(leave)]));
+    await user.keyboard("tag:recipes ");
+    await waitFor(() => expect(chips()).toEqual(["Remove filter: Tag: recipes"]));
+    expect(box).toHaveValue("");
+    await waitFor(() => expect(asked.at(-1)).toMatchObject({ text: "", sort: "edited_newest" }));
+    expect(await screen.findAllByRole("option")).toHaveLength(2);
+  });
+
+  it("are taken back by Backspace in the empty box, by their button, and by Escape", async () => {
+    const { user, box } = await searching(() => found([]));
+    await user.keyboard("title: edited:week ");
+    await waitFor(() => expect(chips()).toHaveLength(2));
+    await user.keyboard("{Backspace}");
+    expect(chips()).toEqual(["Remove filter: Titles only"]);
+    await user.click(screen.getByRole("button", { name: "Remove filter: Titles only" }));
+    expect(within(filters()).queryByRole("button", { name: /^Remove filter/ })).toBeNull();
+    expect(box).toHaveFocus();
+
+    await user.keyboard("edited:today ");
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    await user.keyboard("{Escape}");
+    expect(within(filters()).queryByRole("button", { name: /^Remove filter/ })).toBeNull();
+    expect(box).toBeInTheDocument();
+  });
+
+  it("can be dropped where nothing is found with them", async () => {
+    const { user, asked } = await searching(({ filters: sent }) =>
+      found(sent.length > 0 ? [] : [aHit(leave)]),
+    );
+    await user.keyboard("leave title:");
+    expect(await screen.findByText("Nothing found with these filters.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Search without filters" }));
+    await waitFor(() => expect(asked.at(-1)).toMatchObject({ filters: [] }));
+    expect(within(await inText()).getByRole("option")).toHaveTextContent("Annual leave");
+  });
+
+  it("offer the open page first when it has pages below it, and are not there for actions", async () => {
+    const { user } = await openSwitcher({ pages, at: addressOf(pages[0] ?? packing) });
+    const [first] = within(filters()).getAllByRole("button");
+    expect(first).toHaveTextContent("Below this page");
+    await user.keyboard(">");
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Filters" })).toBeNull());
+  });
+});

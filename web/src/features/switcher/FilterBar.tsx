@@ -75,13 +75,14 @@ export function FilterBar({ chips, here, onAdd, onRemove, onStart }: FilterBarPr
         <button
           key={kind}
           type="button"
+          // Named with what it is, for whoever hears the buttons one by one.
+          aria-label={`${label} filter`}
           className={add}
           onMouseDown={stay}
           onClick={() => onStart(kind)}
         >
           <Icon icon={icon} size="sm" />
           {label}
-          <span className="sr-only"> filter</span>
         </button>
       ))}
       {!chosen.has(titles.key) && (

@@ -194,12 +194,14 @@ export class SwitcherModel {
    * text; one that is being typed at its end stays, and the rows offer what it can become.
    */
   type(text: string): void {
-    const written =
-      readText(text).only === "actions" ? null : parseShorthand(text, this.#lists.known.lookup);
-    this.#open = written?.open ?? null;
-    this.#words = written?.text ?? text;
-    this.#text = this.#words + (this.#open?.raw ?? "");
-    this.#chips = withChips(this.#chips, written?.chips ?? []).slice(0, MOST_CHIPS);
+    const plain = { text, chips: [], open: null };
+    const { lookup } = this.#lists.known;
+    const read = readText(text).only === "actions" ? plain : parseShorthand(text, lookup);
+    this.#open = read.open;
+    // Where a filter was taken out, the space that stood before the words goes with it.
+    this.#words = read.chips.length > 0 ? read.text.trimStart() : read.text;
+    this.#text = this.#words + (read.open?.raw ?? "");
+    this.#chips = withChips(this.#chips, read.chips).slice(0, MOST_CHIPS);
     const typed = this.#typed();
     // Another key is another question: its best answer is selected, once it is there.
     this.#selected = null;

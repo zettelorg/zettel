@@ -55,6 +55,13 @@ describe("a filter that is written out in the box", () => {
     expect(model.view().text).toBe("soup");
   });
 
+  it("takes the space before the words along, as when two are typed one after the other", () => {
+    const { model, labels } = filtering();
+    for (const text of ["title:", " ", " edited:week", " edited:week "]) model.type(text);
+    expect(labels()).toEqual(["Titles only", "Edited in the last 7 days"]);
+    expect(model.view().text).toBe("");
+  });
+
   it("is no filter after a >, where the words are for actions", () => {
     const { model, labels } = filtering();
     model.type("> tag:recipes ");
