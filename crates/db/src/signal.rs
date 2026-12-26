@@ -1,7 +1,6 @@
 //! What a committed write tells the rest of the server, so that open sockets can react.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use tokio::sync::broadcast;
 use zettel_api::{AccessListId, ApiTokenId, PageId, SessionId, UserId, WorkspaceId};
@@ -73,7 +72,7 @@ pub enum PageSet {
 }
 
 impl Committed {
-    fn workspace_id(&self) -> Option<WorkspaceId> {
+    pub(crate) fn workspace_id(&self) -> Option<WorkspaceId> {
         match self {
             Self::Account(_) | Self::Resync => None,
             Self::Workspace { id, .. } => Some(*id),
@@ -96,23 +95,12 @@ const CAPACITY: usize = 1024;
 #[derive(Debug, Clone)]
 pub(crate) struct Hub {
     sender: broadcast::Sender<Arc<Committed>>,
-    turns: Arc<Mutex<Turns>>,
 }
-
-/// One lock per workspace, held from `COMMIT` until it is announced. A second writer cannot commit
-/// before the first has, because of the lock on the workspace's row, but without this it could be
-/// announced first.
-type Turns = HashMap<WorkspaceId, Arc<tokio::sync::Mutex<()>>>;
-
-/// The turn of one commit; ends when it is dropped. Commits that belong to no workspace need
-/// none: what they announce only ends things, so their order does not matter.
-pub(crate) type Turn = Option<tokio::sync::OwnedMutexGuard<()>>;
 
 impl Hub {
     pub(crate) fn new() -> Self {
         Self {
             sender: broadcast::Sender::new(CAPACITY),
-            turns: Arc::default(),
         }
     }
 
@@ -125,15 +113,5 @@ impl Hub {
             // An error only means that nobody listens.
             let _ = self.sender.send(Arc::new(committed));
         }
-    }
-
-    /// Waits until everything committed before `committed` in its workspace is announced.
-    pub(crate) async fn turn(&self, committed: &Committed) -> Turn {
-        let workspace = committed.workspace_id()?;
-        let lock = {
-            let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(turns.entry(workspace).or_default())
-        };
-        Some(lock.lock_owned().await)
     }
 }

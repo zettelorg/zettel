@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
 
 import type { InvitePreview, InviteRole, InviteToken } from "@/api/types";
+import { InviteSignIn } from "@/features/sso";
 import { FormError } from "@/ui";
 
 import { AccountFields } from "./AccountFields";
 import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
 import { at } from "./form";
-import { InviteSignIn } from "./sso";
 import type { AcceptInvite } from "./use-invite";
 
 const asRole = {

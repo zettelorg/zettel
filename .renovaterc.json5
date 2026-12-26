@@ -177,6 +177,14 @@
       automerge: false,
     },
     {
+      // web/package.json (npm) and the tag of the browser image in web/e2e/Dockerfile (customManager
+      // below), which holds the browsers of exactly one Playwright version.
+      description: "Playwright: npm package and browser image together",
+      matchDepNames: ["@playwright/test"],
+      groupName: "playwright",
+      automerge: false,
+    },
+    {
       // web/package.json runs two compilers side by side: `@typescript/native` is an alias for
       // `typescript@7` (the native `tsc` that typecheck/build run), and `typescript` is an alias
       // for `@typescript/typescript6`, the JS API that typescript-eslint loads (it does not
@@ -207,6 +215,15 @@
       automerge: false,
     },
 
+    {
+      // The actions of the Claude review, loaded by full URL. They hold its tokens, and the review
+      // skips Renovate's pull requests, so no check ever runs a new version before it is merged.
+      description: "Actions of the Claude review: always reviewed by a human",
+      matchManagers: ["github-actions"],
+      matchDepNames: ["/^https:/"],
+      automerge: false,
+    },
+
     // ── 4. Manager-specific fixes ─────────────────────────────────────────────────────────────
     {
       // The Dockerfile's `FROM rust:${RUST_VERSION}` / `FROM node:${NODE_VERSION}` cannot be
@@ -214,6 +231,14 @@
       description: "Dockerfile FROM lines using ARG-substituted rust/node are owned by the ARG manager",
       matchManagers: ["dockerfile"],
       matchDepNames: ["rust", "node"],
+      enabled: false,
+    },
+    {
+      // Microsoft's registry gives no release dates, so the soak would hold the image back for ever
+      // and the group's PR would bump the npm package alone.
+      description: "The Playwright image is owned by the customManager that follows the npm package",
+      matchManagers: ["dockerfile"],
+      matchDepNames: ["mcr.microsoft.com/playwright"],
       enabled: false,
     },
     {
@@ -254,6 +279,15 @@
       ],
       datasourceTemplate: "{{#if datasource}}{{{datasource}}}{{else}}docker{{/if}}",
       versioningTemplate: "{{#if versioning}}{{{versioning}}}{{else}}semver{{/if}}",
+    },
+    {
+      // Images are published with each npm release, under the same version.
+      customType: "regex",
+      description: "Playwright version in the tag of the browser image",
+      managerFilePatterns: ["/^web/e2e/Dockerfile$/"],
+      matchStrings: ["FROM mcr\\.microsoft\\.com/playwright:v(?<currentValue>[0-9.]+)-"],
+      depNameTemplate: "@playwright/test",
+      datasourceTemplate: "npm",
     },
     {
       // `rust-version` in the workspace manifest is the pinned toolchain (`ratchet:pins`), which

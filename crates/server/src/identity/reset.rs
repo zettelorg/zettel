@@ -3,17 +3,18 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::ResetPassword;
+use zettel_db::{Refusal, SecretHash};
 
 use crate::app_error::AppError;
 use crate::error::PublicRefusals;
 use crate::http::Body;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Sets a new password with the token from a reset link.
 ///
-/// Signs the account out everywhere and deletes its API tokens. `link_invalid`:
-/// the token is unknown, used or expired, or the account is disabled.
+/// Signs the account out everywhere, deletes its API tokens and disconnects it
+/// from its sign-in provider. `link_invalid`: the token is unknown, used or
+/// expired, or the account is disabled.
 #[utoipa::path(
     post,
     path = "/api/auth/password-reset",
@@ -27,8 +28,15 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn reset_password(
-    State(_state): State<AppState>,
-    Body(_body): Body<ResetPassword>,
+    State(state): State<AppState>,
+    Body(ResetPassword { token, password }): Body<ResetPassword>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    let token = SecretHash::of(&token);
+    // Before the password is hashed, so that a made-up link costs nothing.
+    if !state.db().reset_link_valid(&token).await? {
+        return Err(Refusal::LINK_INVALID.into());
+    }
+    let new = state.hasher().hash(password).await?;
+    state.db().reset_password(&token, &new).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

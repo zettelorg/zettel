@@ -129,6 +129,14 @@ describe("other tabs", () => {
     expectReload();
   });
 
+  it("ask anew when Back brings back a login page and someone has signed in since", async () => {
+    queryClient.setQueryData(keys.session, { state: "anonymous" });
+    await claimBrowser(bob);
+    back();
+    expect(reload).not.toHaveBeenCalled();
+    expect(queryClient.getQueryState(keys.session)?.isInvalidated).toBe(true);
+  });
+
   it("show nothing old when Back brings back the very page that signed out", async () => {
     mockApi({ "POST /api/auth/logout": () => null });
     await signOut();
@@ -197,6 +205,22 @@ describe("an answer that is out of date when it arrives", () => {
     vi.stubGlobal("indexedDB", { open });
     expect(await queryClient.query(sessionQuery)).toEqual(bobsSession());
     expect(heard).toHaveBeenCalledExactlyOnceWith({ person: bob.user_id });
+  });
+
+  it("does not take in someone who has just been replaced in another tab", async () => {
+    queryClient.setQueryData(keys.session, { state: "anonymous" });
+    const open = () => {
+      otherTab.postMessage({ person: bob.user_id });
+      throw new DOMException("no database", "SecurityError");
+    };
+    vi.stubGlobal("indexedDB", { open });
+    await completeSignIn(aPerson());
+    expect(heard).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(keys.session)).toEqual({ state: "anonymous" });
+
+    vi.unstubAllGlobals();
+    mockApi({ "GET /api/session": bobsSession });
+    expect(await queryClient.query(sessionQuery)).toEqual(bobsSession());
   });
 
   it("is good enough when the news agrees with it", async () => {

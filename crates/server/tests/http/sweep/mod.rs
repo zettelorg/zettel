@@ -8,6 +8,7 @@
 //! in that file's `NOT_BUILT`; take it out when the handler is written.
 
 mod cases_identity;
+mod cases_sso;
 mod cases_tenancy;
 mod world;
 
@@ -68,7 +69,7 @@ fn promise(operation: &Value) -> Result<Promise> {
     let audience = operation["x-audience"].as_str().context("no x-audience")?;
     let audience = Audience::read(audience)?;
     let token = match (operation["x-token"].as_str(), audience) {
-        (None, Audience::Public) | (Some("none"), _) => None,
+        (None, Audience::Public | Audience::Provider) | (Some("none"), _) => None,
         (Some(scope), _) => Some(TokenScope::try_from(scope)?),
         (None, _) => bail!("no x-token"),
     };
@@ -108,7 +109,12 @@ impl Sweep<'_> {
         }
         ensure!(!path.contains('{'), "a parameter is missing: {path}");
         let uri = path + &(self.case.query)(&self.world);
-        let call = self.app.call(self.method()?, &uri);
+        // The server of a provider says nothing about where its request comes from.
+        let call = if self.promise.audience == Audience::Provider {
+            self.app.call_from_anywhere(self.method()?, &uri)
+        } else {
+            self.app.call(self.method()?, &uri)
+        };
         let body = (self.case.body)(&self.world);
         Ok(if body.is_null() {
             call
@@ -133,7 +139,7 @@ impl Sweep<'_> {
     }
 
     async fn run(&self) -> Result<()> {
-        if self.promise.audience != Audience::Public {
+        if !self.promise.audience.is_open() {
             let nobody = &Credential::None;
             self.refuses(nobody, ApiErrorCode::Unauthenticated, "nobody")
                 .await?;
@@ -234,8 +240,7 @@ impl Sweep<'_> {
             self.refuses(&who, ApiErrorCode::Forbidden, &actor.email)
                 .await?;
         }
-        let changes_something =
-            self.promise.audience != Audience::Public && self.method()? != Method::GET;
+        let changes_something = !self.promise.audience.is_open() && self.method()? != Method::GET;
         if changes_something && cases_identity::CROSS_SITE_RULE_IN_FORCE {
             self.other_sites_are_refused().await?;
         }
@@ -256,7 +261,7 @@ impl Sweep<'_> {
     /// Tries every scope below the one needed, or all of them when no token may pass. The tokens
     /// belong to an owner, so only their scope can be the reason.
     async fn tokens_need_their_scope(&self) -> Result<()> {
-        if self.promise.audience == Audience::Public {
+        if self.promise.audience.is_open() {
             return Ok(());
         }
         let a = &self.world.a;
@@ -315,7 +320,7 @@ impl Sweep<'_> {
 
     /// Whether the request got through to a handler that is not written yet.
     fn is_stub(&self, answer: &Answer) -> bool {
-        !self.is_built && answer.status == StatusCode::INTERNAL_SERVER_ERROR
+        !self.is_built && answer.is_stub
     }
 }
 
@@ -352,7 +357,11 @@ async fn sweep(area: Area) -> Result<()> {
 #[test]
 fn every_operation_has_a_case() -> Result<()> {
     let mut left: BTreeSet<String> = promises()?.into_keys().collect();
-    let areas = [cases_identity::area(), cases_tenancy::area()];
+    let areas = [
+        cases_identity::area(),
+        cases_tenancy::area(),
+        cases_sso::area(),
+    ];
     for case in areas.iter().flat_map(|area| &area.cases) {
         assert!(
             left.remove(case.op),
@@ -372,6 +381,11 @@ async fn sweep_identity() -> Result<()> {
 #[tokio::test]
 async fn sweep_tenancy() -> Result<()> {
     sweep(cases_tenancy::area()).await
+}
+
+#[tokio::test]
+async fn sweep_sso() -> Result<()> {
+    sweep(cases_sso::area()).await
 }
 
 fn no_params(_: &World) -> Vec<(&'static str, String)> {

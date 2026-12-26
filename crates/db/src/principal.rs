@@ -1,15 +1,16 @@
 //! Who is calling: a session or an API token, looked up by its secret.
 
 use std::net::IpAddr;
-use std::time::Duration;
 
+use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
     ApiTokenId, ApiTokenSecret, InstanceRole, SessionId, TokenScope, UserId, WorkspaceId,
 };
 
 use crate::codec::decode;
-use crate::{Db, DbError, SecretHash, SessionSecret};
+use crate::last_used::{NOTE_USE_AFTER, Used};
+use crate::{Db, DbError, Refusal, SecretHash, SessionSecret};
 
 /// A person signed in with a browser, never an API token. Its fields are private and only a lookup
 /// makes one, so holding it proves that the session was valid a moment ago.
@@ -34,22 +35,32 @@ impl SessionPrincipal {
         self.session_id
     }
 
+    /// What the person may do on the whole server, in this session: an admin if another admin made
+    /// them one, or if the session began at the provider and its group makes them one.
+    #[must_use]
+    pub fn instance_role(&self) -> InstanceRole {
+        self.instance_role
+    }
+
     /// The person as an admin of this server, if they are one.
     #[must_use]
     pub fn instance_admin(&self) -> Option<InstanceAdmin> {
         match self.instance_role {
             InstanceRole::Admin => Some(InstanceAdmin {
                 user_id: self.user_id,
+                session_id: self.session_id,
             }),
             InstanceRole::User => None,
         }
     }
 }
 
-/// Proves that the caller is a signed-in admin of this server.
+/// Proves that the caller was a signed-in admin of this server when the request arrived. A change that
+/// only admins may make asks `still_admin` again.
 #[derive(Debug, Clone)]
 pub struct InstanceAdmin {
     user_id: UserId,
+    session_id: SessionId,
 }
 
 impl InstanceAdmin {
@@ -125,16 +136,22 @@ impl ClientInfo<'_> {
     }
 }
 
-/// How old the note of a credential's last use may get before it is written again.
-const NOTE_USE_AFTER: Duration = Duration::from_secs(5 * 60);
-
 /// Valid sessions. A session ends when `expires_at` is reached, after 30 days without use, and with
 /// the account. `$1` is [`NOTE_USE_AFTER`]; callers bind their own from `$2` on.
+///
+/// The role is the one of this session. What the provider's group gives counts only while the session
+/// belongs to that very connection: somebody signed in with a password is what other admins made them,
+/// so that a password does not outlive the group.
 macro_rules! session_where {
     ($which:literal) => {
         concat!(
-            "SELECT s.id, s.user_id, u.instance_role, s.last_seen_at < now() - $1 AS stale
+            "SELECT s.id, s.user_id, s.last_seen_at < now() - $1 AS stale,
+                    CASE WHEN u.instance_role = 'admin' OR i.admin_group IS NOT NULL
+                         THEN 'admin' ELSE 'user' END AS instance_role
                FROM sessions s JOIN users u ON u.id = s.user_id
+               LEFT JOIN sso_sessions o ON o.session_id = s.id
+               LEFT JOIN identities i ON i.issuer = o.issuer AND i.subject = o.subject
+                                     AND i.user_id = s.user_id
               WHERE s.expires_at > now() AND s.last_seen_at > now() - interval '30 days'
                 AND u.disabled_at IS NULL AND ",
             $which
@@ -161,6 +178,29 @@ struct SessionRow {
     user_id: Uuid,
     instance_role: String,
     stale: bool,
+}
+
+/// Refuses somebody who has stopped being an admin since they were looked up: a body can take half a
+/// minute to arrive, and meanwhile their session may have ended, or somebody may have disabled them or
+/// taken the role away.
+///
+/// Call it in the transaction of the change, after every lock that it takes: the one on
+/// `instance_settings`, which everybody who changes admins takes, and that on the account's row. What is
+/// asked before a lock may be over once the wait for it is. Decide only after this.
+pub(crate) async fn still_admin(
+    conn: &mut PgConnection,
+    admin: &InstanceAdmin,
+) -> Result<(), DbError> {
+    let row: Option<SessionRow> = sqlx::query_as(session_where!("s.id = $2"))
+        .bind(NOTE_USE_AFTER)
+        .bind(admin.session_id.0)
+        .fetch_optional(conn)
+        .await?;
+    let session = row.map(SessionPrincipal::try_from).transpose()?;
+    match session.map(|session| session.instance_role) {
+        Some(InstanceRole::Admin) => Ok(()),
+        Some(InstanceRole::User) | None => Err(Refusal::NOT_AN_ADMIN.into()),
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -200,8 +240,8 @@ impl TryFrom<TokenRow> for Principal {
 }
 
 impl Db {
-    /// The session with this secret, if it is valid. Remembers when and from where it was used, at
-    /// most once in 5 minutes.
+    /// The session with this secret, if it is valid. When and from where it was used is written down
+    /// afterwards, at most once in 5 minutes.
     ///
     /// # Errors
     ///
@@ -218,23 +258,13 @@ impl Db {
             .await?;
         let Some(row) = row else { return Ok(None) };
         if row.stale {
-            sqlx::query(
-                "UPDATE sessions SET last_seen_at = now(), ip = coalesce($2::text::inet, ip),
-                    user_agent = coalesce($3, user_agent)
-              WHERE id = $1 AND last_seen_at < now() - $4",
-            )
-            .bind(row.id)
-            .bind(client.ip_text())
-            .bind(client.short_user_agent())
-            .bind(NOTE_USE_AFTER)
-            .execute(&self.pool)
-            .await?;
+            self.note_use(Used::Session(SessionId(row.id)), client);
         }
         row.try_into().map(Some)
     }
 
-    /// The API token with this secret, if it is valid. Remembers when it was used, at most once in
-    /// 5 minutes.
+    /// The API token with this secret, if it is valid. When it was used is written down afterwards, at
+    /// most once in 5 minutes.
     ///
     /// # Errors
     ///
@@ -250,16 +280,8 @@ impl Db {
             .await?;
         let Some(row) = row else { return Ok(None) };
         if row.stale {
-            sqlx::query(
-                "UPDATE api_tokens SET last_used_at = now()
-              WHERE workspace_id = $1 AND id = $2
-                AND coalesce(last_used_at, '-infinity') < now() - $3",
-            )
-            .bind(row.workspace_id)
-            .bind(row.id)
-            .bind(NOTE_USE_AFTER)
-            .execute(&self.pool)
-            .await?;
+            let used = Used::Token(WorkspaceId(row.workspace_id), ApiTokenId(row.id));
+            self.note_use(used, ClientInfo::default());
         }
         row.try_into().map(Some)
     }

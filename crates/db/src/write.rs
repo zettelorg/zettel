@@ -1,15 +1,30 @@
 //! Transactions: who may write, in what order, and what is announced afterwards.
 //!
 //! Every function that writes inside a workspace takes a [`Scope`], opens [`Db::write_in`], decides
-//! what is allowed from what it reads there, and commits. The lock on the workspace's row makes
-//! those writers wait for each other, so nothing a decision rests on can change under it.
+//! what is allowed from what it reads there, and commits. Those writers wait for each other, first in
+//! this process and then by the lock on the workspace's row, so nothing a decision rests on can
+//! change under it. Nor can what the request was sent with: see [`Scope::hold`].
+//!
+//! Every transaction takes its locks in this order, and skips those it does not need:
+//!
+//! 1. `instance_settings`, for whoever claims the server or changes who is an admin,
+//! 2. the workspace,
+//! 3. `users`,
+//! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
+//!    statement of its own, so that it sees a token that a session made while the reset waited,
+//! 5. `sso_attempts`, `sso_pending_links` and `identities`. All of them belong to an account, and
+//!    whoever changes one that others can see holds that account's lock,
+//! 6. everything else.
 
+use std::pin::pin;
 use std::time::Duration;
 
 use sqlx::{PgConnection, Postgres, Transaction};
+use tokio::sync::oneshot;
 use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug};
 
-use crate::scope::role_in;
+use crate::connect::STATEMENT_LIMIT;
+use crate::queue::Turn;
 use crate::{
     AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
     WorkspaceSignal,
@@ -19,14 +34,24 @@ use crate::{
 const COMMIT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 /// How often to ask whether a lost commit is over.
 const ASK_AGAIN: Duration = Duration::from_secs(1);
-/// How long a lost commit without a workspace gets to finish: there is no lock to ask for.
-const SETTLE: Duration = Duration::from_secs(5);
 
 /// An open transaction. Dropping it undoes it.
 #[derive(Debug)]
 struct Open {
     tx: Transaction<'static, Postgres>,
     db: Db,
+    /// The turn in the workspace that this writes in. It ends when the change is announced.
+    turn: Option<Turn>,
+    row: Row,
+}
+
+/// Whether others can see the row of the workspace that a transaction writes in.
+#[derive(Debug, Clone, Copy)]
+enum Row {
+    /// It holds the row's lock, if it writes in a workspace at all.
+    Shared,
+    /// The transaction made it. Until it is committed, asking for the lock finds nothing.
+    New,
 }
 
 impl Open {
@@ -34,46 +59,108 @@ impl Open {
     /// now cannot separate them: a revocation that is stored is also announced.
     async fn commit(self, committed: Committed) -> Result<(), DbError> {
         let commits = self.db.commits.clone();
-        commits
-            .spawn(self.commit_and_announce(committed))
-            .await
-            .unwrap_or_else(|panicked| Err(DbError::Internal(panicked.into())))
+        let (tell, told) = oneshot::channel();
+        commits.spawn(self.commit_and_announce(committed, tell));
+        told.await
+            .unwrap_or_else(|gone| Err(DbError::Internal(gone.into())))
     }
 
-    async fn commit_and_announce(self, committed: Committed) -> Result<(), DbError> {
-        let Self { tx, db } = self;
-        let locked = match &committed {
-            Committed::Workspace { id, .. } => Some(*id),
-            Committed::Account(_) | Committed::Resync => None,
-        };
-        let turn = db.hub.turn(&committed).await;
-        let mut commit = Box::pin(tx.commit());
-        let Ok(answer) = tokio::time::timeout(COMMIT_LIMIT, &mut commit).await else {
-            db.hub.announce(Committed::Resync);
-            drop(turn);
-            db.commits.clone().spawn(async move {
-                match commit.await {
-                    Ok(()) => db.hub.announce(Committed::Resync),
-                    Err(_lost) => settle(db, locked).await,
-                }
-            });
-            return Err(DbError::Unavailable(anyhow::anyhow!(
-                "COMMIT did not answer within {COMMIT_LIMIT:?}"
-            )));
-        };
-        let answer = answer.map_err(DbError::from);
-        match &answer {
-            Ok(()) => db.hub.announce(committed),
-            // The connection broke, and Postgres may or may not have committed before it did.
-            Err(error @ DbError::Unavailable(_)) if !error.is_retryable() => {
-                db.hub.announce(Committed::Resync);
-                db.commits.clone().spawn(settle(db.clone(), locked));
-            }
-            // Postgres refused, so nothing was stored.
-            Err(_) => {}
+    async fn commit_and_announce(mut self, committed: Committed, tell: Tell) {
+        if let Err(undone) = self.check().await {
+            let _ = tell.send(Err(undone));
+            return;
         }
+        let Self { tx, db, turn, row } = self;
+        let mut commit = Box::pin(tx.commit());
+        let answer = tokio::time::timeout(COMMIT_LIMIT, &mut commit).await;
+        let answer = answer.map(|answer| answer.map_err(DbError::from));
+        // Whether the connection has answered, if only that it is lost.
+        let (outcome, answered) = match answer {
+            Ok(Err(lost @ DbError::Unavailable(_))) if !lost.is_retryable() => (lost, true),
+            Ok(known) => {
+                if known.is_ok() {
+                    db.hub.announce(committed);
+                }
+                let _ = tell.send(known);
+                return;
+            }
+            Err(elapsed) => {
+                let error = anyhow::Error::from(elapsed).context("COMMIT does not answer");
+                (DbError::Unavailable(error), false)
+            }
+        };
+        // Postgres may or may not have committed.
+        db.hub.announce(Committed::Resync);
         drop(turn);
-        answer
+        let _ = tell.send(Err(outcome));
+        let locked = match row {
+            Row::Shared => committed.workspace_id(),
+            Row::New => None,
+        };
+        let over = settle(&db, locked);
+        if answered {
+            over.await;
+        } else {
+            answer_or_over(&mut commit, over).await;
+        }
+        // Gives the connection back to the pool, which closes one that is silent.
+        drop(commit);
+        // The first one may have come before the commit landed, and whoever loaded the old state
+        // then would never learn of a revocation.
+        db.hub.announce(Committed::Resync);
+    }
+
+    /// Fails if a statement has failed. Postgres undoes such a transaction at `COMMIT` and calls
+    /// that a success, so a caller that went on after an error would announce what never happened.
+    async fn check(&mut self) -> Result<(), DbError> {
+        let probe = sqlx::query("SELECT 1").execute(&mut *self.tx);
+        match tokio::time::timeout(COMMIT_LIMIT, probe).await {
+            Ok(answer) => answer.map(drop).map_err(DbError::from),
+            Err(elapsed) => {
+                let error = anyhow::Error::from(elapsed);
+                Err(DbError::Unavailable(error.context("nothing was committed")))
+            }
+        }
+    }
+}
+
+/// Tells the caller how the commit went. They may be gone.
+type Tell = oneshot::Sender<Result<(), DbError>>;
+
+/// Waits for the late answer to a `COMMIT`, or until it is known to be over without one: when the
+/// connection has gone silent, there will never be an answer.
+async fn answer_or_over(
+    commit: &mut (impl Future<Output = Result<(), sqlx::Error>> + Unpin),
+    over: impl Future<Output = ()>,
+) {
+    let mut over = pin!(over);
+    let is_lost = tokio::select! {
+        answer = commit => answer.is_err(),
+        () = &mut over => false,
+    };
+    if is_lost {
+        over.await;
+    }
+}
+
+/// Waits until a commit that did not answer is over, one way or the other. `locked` is the workspace
+/// whose lock it holds.
+async fn settle(db: &Db, locked: Option<WorkspaceId>) {
+    let Some(workspace_id) = locked else {
+        // There is no lock to ask for. It is over at the latest when Postgres stops the statement,
+        // and most likely much sooner, so tell everyone once more on the way.
+        let soon = STATEMENT_LIMIT / 6;
+        tokio::time::sleep(soon).await;
+        db.hub.announce(Committed::Resync);
+        tokio::time::sleep(STATEMENT_LIMIT - soon).await;
+        return;
+    };
+    // The commit holds the workspace's lock until it is over.
+    while let Err(DbError::Unavailable(_)) = db.write_as_invitee(workspace_id).await {
+        if db.pool.is_closed() {
+            return;
+        }
+        tokio::time::sleep(ASK_AGAIN).await;
     }
 }
 
@@ -121,6 +208,9 @@ impl WriteTx {
             .bind(creator.0)
             .execute(self.conn())
             .await?;
+        // Nobody else knows the id yet, so this does not wait.
+        self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
+        self.open.row = Row::New;
         let entry = InstanceAudit::WorkspaceCreated { workspace, name };
         entry.record(self.conn(), Actor::Account(creator)).await?;
         Ok(LockedTx {
@@ -129,25 +219,6 @@ impl WriteTx {
             signals: Vec::new(),
         })
     }
-}
-
-/// Waits until a commit whose answer was lost is over, one way or the other, then tells everyone to
-/// load everything again. The first `Resync` may have come before the commit landed, and whoever
-/// loaded the old state then would never learn of a revocation.
-async fn settle(db: Db, workspace_id: Option<WorkspaceId>) {
-    let Some(workspace_id) = workspace_id else {
-        tokio::time::sleep(SETTLE).await;
-        db.hub.announce(Committed::Resync);
-        return;
-    };
-    // The commit holds the workspace's lock until it is over.
-    while let Err(DbError::Unavailable(_)) = db.write_as_invitee(workspace_id).await {
-        if db.pool.is_closed() {
-            return;
-        }
-        tokio::time::sleep(ASK_AGAIN).await;
-    }
-    db.hub.announce(Committed::Resync);
 }
 
 /// A write that holds the lock of a workspace, by someone who need not be a member.
@@ -263,17 +334,19 @@ impl WorkspaceTx {
 }
 
 impl Db {
-    async fn open(&self) -> Result<Open, DbError> {
+    async fn open(&self, turn: Option<Turn>) -> Result<Open, DbError> {
         Ok(Open {
             tx: self.pool.begin().await?,
             db: self.clone(),
+            turn,
+            row: Row::Shared,
         })
     }
 
     /// A transaction outside any workspace.
     pub(crate) async fn write(&self) -> Result<WriteTx, DbError> {
         Ok(WriteTx {
-            open: self.open().await?,
+            open: self.open(None).await?,
             signals: Vec::new(),
         })
     }
@@ -283,7 +356,9 @@ impl Db {
         &self,
         workspace: WorkspaceId,
     ) -> Result<LockedTx, DbError> {
-        let mut open = self.open().await?;
+        // Before a connection is taken: see `queue.rs`.
+        let turn = self.queue.turn(workspace).await?;
+        let mut open = self.open(Some(turn)).await?;
         // A statement of its own: everything else is read by later ones, and so sees what was
         // committed while this one waited. One statement that locks and reads sees old rows.
         let found: Option<i32> =
@@ -300,15 +375,13 @@ impl Db {
     }
 
     /// A transaction for a member. Someone who has left since `scope` was made is refused like a
-    /// stranger, and an API token that can only read is refused at once.
+    /// stranger, someone whose session or token has ended like someone who is not signed in, and an
+    /// API token that can only read is refused at once.
     pub(crate) async fn write_in(&self, scope: &Scope) -> Result<WorkspaceTx, DbError> {
         scope.may_write()?;
         let mut locked = self.write_as_invitee(scope.workspace_id()).await?;
-        let role = role_in(locked.conn(), scope.workspace_id(), scope.user_id()).await?;
-        Ok(WorkspaceTx {
-            locked,
-            scope: scope.clone().with_role(role),
-        })
+        let scope = scope.hold(locked.conn()).await?;
+        Ok(WorkspaceTx { locked, scope })
     }
 }
 
@@ -332,3 +405,7 @@ where
 #[cfg(test)]
 #[path = "write_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "commit_tests.rs"]
+mod commit_tests;

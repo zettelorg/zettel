@@ -10,7 +10,6 @@ use crate::app_error::AppError;
 use crate::auth::{FullMember, Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
@@ -39,10 +38,10 @@ pub(crate) struct GroupMemberPath {
     )
 )]
 pub(crate) async fn groups(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMember>,
 ) -> Result<Json<Vec<Group>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().groups(&scope).await?))
 }
 
 /// Creates an empty group.
@@ -64,11 +63,12 @@ pub(crate) async fn groups(
     )
 )]
 pub(crate) async fn create_group(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    Body(_body): Body<GroupInput>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    Body(GroupInput { name }): Body<GroupInput>,
 ) -> Result<(StatusCode, Json<Group>), AppError> {
-    Err(not_built())
+    let group = state.db().create_group(&scope, &name).await?;
+    Ok((StatusCode::CREATED, Json(group)))
 }
 
 /// Renames a group.
@@ -91,14 +91,13 @@ pub(crate) async fn create_group(
     )
 )]
 pub(crate) async fn rename_group(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    PathParams(GroupPath {
-        group_id: _group_id,
-    }): PathParams<GroupPath>,
-    Body(_body): Body<GroupInput>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    PathParams(GroupPath { group_id }): PathParams<GroupPath>,
+    Body(GroupInput { name }): Body<GroupInput>,
 ) -> Result<Json<Group>, AppError> {
-    Err(not_built())
+    let group = state.db().rename_group(&scope, group_id, &name).await?;
+    Ok(Json(group))
 }
 
 /// Deletes a group, and with it the access it gave.
@@ -117,13 +116,12 @@ pub(crate) async fn rename_group(
     )
 )]
 pub(crate) async fn delete_group(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    PathParams(GroupPath {
-        group_id: _group_id,
-    }): PathParams<GroupPath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    PathParams(GroupPath { group_id }): PathParams<GroupPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().delete_group(&scope, group_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Puts a member of the workspace in a group. Also succeeds when they are in
@@ -144,14 +142,13 @@ pub(crate) async fn delete_group(
     )
 )]
 pub(crate) async fn add_group_member(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    PathParams(GroupMemberPath {
-        group_id: _group_id,
-        user_id: _user_id,
-    }): PathParams<GroupMemberPath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    PathParams(GroupMemberPath { group_id, user_id }): PathParams<GroupMemberPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    let db = state.db();
+    db.add_group_member(&scope, group_id, user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Takes someone out of a group. Also succeeds when they are not in it.
@@ -171,12 +168,11 @@ pub(crate) async fn add_group_member(
     )
 )]
 pub(crate) async fn remove_group_member(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    PathParams(GroupMemberPath {
-        group_id: _group_id,
-        user_id: _user_id,
-    }): PathParams<GroupMemberPath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    PathParams(GroupMemberPath { group_id, user_id }): PathParams<GroupMemberPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    let db = state.db();
+    db.remove_group_member(&scope, group_id, user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

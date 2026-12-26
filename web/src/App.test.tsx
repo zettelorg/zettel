@@ -21,6 +21,7 @@ describe("where a path leads", () => {
     ["/login", "Sign in"],
     ["/reset", "This reset link is not complete"],
     ["/invite", "This invite link is not complete"],
+    ["/connect", "Connect your account"],
   ])("%s is open to anyone", async (path, title) => {
     mockApi({ "GET /api/session": anonymous });
     const { router } = renderApp(path);
@@ -39,6 +40,7 @@ describe("where a path leads", () => {
     ["/account/security", "Security"],
     ["/admin/users", "Users"],
     ["/admin/audit", "Server audit log"],
+    ["/admin/sso", "Single sign-on"],
     ["/w/family/settings/spaces", "Spaces"],
     ["/w/family/settings/orphans", "Pages without an owner"],
     ["/w/family/trash", "Trash"],
@@ -116,6 +118,18 @@ describe("where a path leads", () => {
     unmount();
     const later = renderApp("/w/family");
     await waitFor(() => expect(later.router.state.location.search).toEqual({ next: "/w/family" }));
+  });
+
+  it("keeps what the sign-in page reads from its address, and drops the rest", async () => {
+    mockApi({ "GET /api/session": anonymous });
+    const { router } = renderApp("/login?with=oidc&sso=cancelled&password&next=%2Fw%2Ffamily&x=1");
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(router.state.location.search).toEqual({
+      with: "oidc",
+      sso: "cancelled",
+      password: true,
+      next: "/w/family",
+    });
   });
 
   it("does not follow a `next` to another site", async () => {

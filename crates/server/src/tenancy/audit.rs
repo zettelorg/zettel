@@ -9,7 +9,6 @@ use crate::app_error::AppError;
 use crate::auth::{Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
 use crate::http::{Before, Query};
-use crate::stub::not_built;
 
 /// What was changed in the workspace, and by whom, newest first, 100 at a time.
 #[utoipa::path(
@@ -27,9 +26,9 @@ use crate::stub::not_built;
     )
 )]
 pub(crate) async fn audit(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    Query(Before { before: _before }): Query<Before>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    Query(Before { before }): Query<Before>,
 ) -> Result<Json<AuditPage>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().audit(&scope, before).await?))
 }

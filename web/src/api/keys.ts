@@ -9,6 +9,10 @@ export const keys = {
   devices: ["devices"],
   adminUsers: ["admin", "users"],
   adminAudit: ["admin", "audit"],
+  adminSso: ["admin", "sso"],
+  signInMethods: ["sign-in-methods"],
+  accountSignIn: ["account-sign-in"],
+  pendingConnection: ["pending-connection"],
   /** What an invite link shows. Its token is not part of the key: keys are stored and logged. */
   invitePreview: ["invite-preview"],
   workspace: (w: WorkspaceId) => ["w", w] as const,

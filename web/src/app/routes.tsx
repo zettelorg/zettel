@@ -22,6 +22,7 @@ const auth = () => import("@/features/auth");
 const account = () => import("@/features/account");
 const settings = () => import("@/features/settings");
 const admin = () => import("@/features/admin");
+const sso = () => import("@/features/sso");
 const page = () => import("@/features/page");
 const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
@@ -34,6 +35,33 @@ const orphans = () => import("@/features/orphans");
  */
 function loadShellEarly(): void {
   if (diskOwner() !== null) void shell().catch(() => undefined);
+}
+
+/**
+ * All that the login page reads from its address; anything else is dropped. `next` is where to go
+ * afterwards. With `signed_out` the page waits for the person and sends nobody to a provider by
+ * itself, and neither with `password`, the address to remember for a bad day. `with` names a
+ * provider to start at once, and `sso` says why the last attempt at one failed: both are words from
+ * outside, which the sign-in options check before they use them.
+ */
+interface LoginSearch {
+  next?: string;
+  signed_out?: true;
+  password?: true;
+  with?: string;
+  sso?: string;
+}
+
+function loginSearch(search: Record<string, unknown>): LoginSearch {
+  const next = safeNext(search["next"]);
+  const { with: provider, sso: failure } = search;
+  return {
+    ...(next !== null && { next: next.href }),
+    ...("signed_out" in search && { signed_out: true }),
+    ...("password" in search && { password: true }),
+    ...(typeof provider === "string" && { with: provider }),
+    ...(typeof failure === "string" && { sso: failure }),
+  };
 }
 
 /** The person who is signed in, or a redirect to the page that comes first. */
@@ -79,15 +107,7 @@ const setup = createRoute({
 const login = createRoute({
   getParentRoute: () => root,
   path: "/login",
-  // All that the login page reads from its address. `next` is where to go afterwards. With
-  // `signed_out` the page waits for the person, and sends nobody to a provider by itself.
-  validateSearch: (search): { next?: string; signed_out?: true } => {
-    const next = safeNext(search["next"]);
-    return {
-      ...(next !== null && { next: next.href }),
-      ...("signed_out" in search && { signed_out: true }),
-    };
-  },
+  validateSearch: loginSearch,
   beforeLoad: ({ context, search }) => {
     const { state } = context.session;
     if (state === "setup_required") throw redirect({ to: "/setup" });
@@ -106,6 +126,13 @@ const invite = createRoute({
   getParentRoute: () => root,
   path: "/invite",
   component: lazyRouteComponent(auth, "InvitePage"),
+});
+
+/** The question before an account is connected. Whoever comes with a password is not signed in yet. */
+const connect = createRoute({
+  getParentRoute: () => root,
+  path: "/connect",
+  component: lazyRouteComponent(sso, "ConnectPage"),
 });
 
 /** Everything below needs someone signed in, and gets them as `context.me`. */
@@ -261,6 +288,12 @@ const adminAudit = createRoute({
   component: lazyRouteComponent(admin, "AdminAuditPage"),
 });
 
+const adminSso = createRoute({
+  getParentRoute: () => instanceAdmin,
+  path: "/sso",
+  component: lazyRouteComponent(sso, "SsoAdminPage"),
+});
+
 const settingsPages = [
   settingsStart,
   general,
@@ -279,13 +312,14 @@ export const routeTree = root.addChildren([
   login,
   reset,
   invite,
+  connect,
   signedIn.addChildren([
     noWorkspace,
     framed.addChildren([
       workspace.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
       profile,
       security,
-      instanceAdmin.addChildren([adminStart, users, adminAudit]),
+      instanceAdmin.addChildren([adminStart, users, adminAudit, adminSso]),
     ]),
   ]),
 ]);

@@ -191,6 +191,14 @@ describe("signOut", () => {
     expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out");
   });
 
+  it("leaves the note that every tab reads, after the erasing that would take it along", async () => {
+    mockApi({ "POST /api/auth/logout": () => null });
+    writeStored("last-workspace", "family");
+    await signOut();
+    expect(readStored("last-workspace")).toBeNull();
+    expect(readStored("signed-out")).toBe("yes");
+  });
+
   it("does not pretend when the server was not reached, but leaves nothing stored", async () => {
     mockApi({ "POST /api/auth/logout": () => apiFailure("unavailable") });
 

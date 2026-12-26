@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# The second half of `mise run build:image`: smoke-tests the image scripts/ci/image-build.sh built, as
+# ZETTEL_IMAGE (default zettel:dev).
+#
+# It starts a throwaway Postgres and the image on a private docker network, then asks
+# the running container for /api/health (the binary started, reached the database and migrated
+# it), for / (the web UI was embedded at compile time) and for the UI's script in brotli (the
+# embedded files are compressed too). The runtime image is distroless and has no shell, so the
+# requests come from the Postgres container, whose Alpine base has wget. Nothing is published on a
+# host port and nothing is mounted, so it also works against a remote (Docker-in-Docker) daemon, as
+# CI runners provide.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+# shellcheck source=scripts/ci/lib.sh
+source scripts/ci/lib.sh
+
+image=${ZETTEL_IMAGE:-zettel:dev}
+pg_tag=$(postgres_tag)
+run="zettel-image-smoke-$$"
+server="${run}-server"
+cleanup() {
+  docker rm --force --volumes "$server" "${run}-pg" >/dev/null 2>&1 || true
+  docker network rm "$run" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+fail() {
+  echo "image-smoke: $1" >&2
+  container_logs "${run}-pg" "$server"
+  exit 1
+}
+
+docker network create "$run" >/dev/null
+start_postgres "$run" "$pg_tag" || fail "Postgres did not become ready"
+start_server "$run" "$server" zettel "$image" || fail "the image did not answer /api/health"
+
+health=$(fetch "$run" "http://${server}:8080/api/health")
+[[ "$health" == *'"status":"ok"'* ]] || fail "/api/health answered ${health}"
+index=$(fetch "$run" "http://${server}:8080/")
+grep --quiet --ignore-case '<!doctype html' <<<"$index" || fail "/ did not serve the embedded web UI"
+
+script=$(grep --only-matching --max-count=1 '/assets/[^"]*\.js' <<<"$index") ||
+  fail "/ names no script under /assets/"
+headers=$(docker exec "${run}-pg" wget --server-response --output-document /dev/null \
+  --header 'Accept-Encoding: br' "http://${server}:8080${script}" 2>&1)
+grep --quiet --ignore-case 'content-encoding: br' <<<"$headers" ||
+  fail "${script} was not compressed: ${headers}"
+
+echo "${image} works: it migrated a postgres:${pg_tag} database and serves the API and the web UI"

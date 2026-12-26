@@ -2,10 +2,13 @@ import { useLocation } from "@tanstack/react-router";
 import { useRef } from "react";
 
 import { useSession } from "@/app/session";
+import { SignInOptions, type SignInOptionsProps } from "@/features/sso";
 import { Dialog } from "@/ui";
 
 import { LoginForm } from "./LoginForm";
-import { SignInOptions, type SignInProof } from "./sso";
+
+/** `fresh`: the person has to prove who they are now, although they may still be signed in. */
+export type SignInProof = SignInOptionsProps["proof"];
 
 export interface SignInDialogProps {
   proof: SignInProof;

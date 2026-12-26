@@ -4,13 +4,15 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{AdminUser, AuditEntryId, AuditPage, CopyableLink, UpdateUser, UserId};
+use zettel_api::{
+    AdminUser, AuditEntryId, AuditPage, CopyableLink, ResetToken, UpdateUser, UserId,
+};
+use zettel_db::{ResetIssuer, SecretHash};
 
 use crate::app_error::AppError;
-use crate::auth::AsInstanceAdmin;
+use crate::auth::{AsInstanceAdmin, random_bytes};
 use crate::error::Refusals;
 use crate::http::{Before, Body, PathParams, Query};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
@@ -30,16 +32,19 @@ pub(crate) struct UserPath {
     )
 )]
 pub(crate) async fn users(
-    State(_state): State<AppState>,
-    AsInstanceAdmin(_admin): AsInstanceAdmin,
+    State(state): State<AppState>,
+    AsInstanceAdmin(admin): AsInstanceAdmin,
 ) -> Result<Json<Vec<AdminUser>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().users(&admin).await?))
 }
 
 /// Disables or enables an account, or changes whether it is an admin.
 ///
-/// Disabling signs it out everywhere and stops its API tokens. `last_admin`: no
-/// enabled admin would be left. `conflict`: nobody can disable themselves.
+/// Disabling signs it out everywhere and stops its API tokens. A change of the
+/// role also takes back what the provider's group gave, until the next sign-in
+/// there. `last_admin`: no enabled admin would be left, not counting those who are
+/// one only through the provider. `conflict`: nobody can disable themselves or
+/// make themselves an admin.
 #[utoipa::path(
     patch,
     path = "/api/admin/users/{user_id}",
@@ -56,12 +61,14 @@ pub(crate) async fn users(
     )
 )]
 pub(crate) async fn change_user(
-    State(_state): State<AppState>,
-    AsInstanceAdmin(_admin): AsInstanceAdmin,
-    PathParams(UserPath { user_id: _user_id }): PathParams<UserPath>,
-    Body(_body): Body<UpdateUser>,
+    State(state): State<AppState>,
+    AsInstanceAdmin(admin): AsInstanceAdmin,
+    PathParams(UserPath { user_id }): PathParams<UserPath>,
+    Body(UpdateUser { change }): Body<UpdateUser>,
 ) -> Result<Json<AdminUser>, AppError> {
-    Err(not_built())
+    let policy = state.config().password_sign_in;
+    let changed = state.db().change_user(&admin, user_id, change, policy);
+    Ok(Json(changed.await?))
 }
 
 /// Makes a link with which its holder sets a new password for the account.
@@ -83,11 +90,19 @@ pub(crate) async fn change_user(
     )
 )]
 pub(crate) async fn create_reset_link(
-    State(_state): State<AppState>,
-    AsInstanceAdmin(_admin): AsInstanceAdmin,
-    PathParams(UserPath { user_id: _user_id }): PathParams<UserPath>,
+    State(state): State<AppState>,
+    AsInstanceAdmin(admin): AsInstanceAdmin,
+    PathParams(UserPath { user_id }): PathParams<UserPath>,
 ) -> Result<(StatusCode, Json<CopyableLink>), AppError> {
-    Err(not_built())
+    let token = ResetToken::from_bytes(&random_bytes()?);
+    let by = ResetIssuer::Admin(&admin, user_id);
+    let expires_at = state.db().create_reset(by, &SecretHash::of(&token)).await?;
+    let path = format!("/reset#{}", token.expose());
+    let link = CopyableLink {
+        url: state.config().public_url.link(&path),
+        expires_at,
+    };
+    Ok((StatusCode::CREATED, Json(link)))
 }
 
 /// What happened to accounts and workspaces on this server, newest first, 100
@@ -106,9 +121,9 @@ pub(crate) async fn create_reset_link(
     )
 )]
 pub(crate) async fn instance_audit(
-    State(_state): State<AppState>,
-    AsInstanceAdmin(_admin): AsInstanceAdmin,
-    Query(Before { before: _before }): Query<Before>,
+    State(state): State<AppState>,
+    AsInstanceAdmin(admin): AsInstanceAdmin,
+    Query(Before { before }): Query<Before>,
 ) -> Result<Json<AuditPage>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().instance_audit(&admin, before).await?))
 }

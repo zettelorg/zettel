@@ -1,10 +1,10 @@
 import { useSearch } from "@tanstack/react-router";
 
+import { SignedOutNotice, SignInOptions } from "@/features/sso";
 import { Callout } from "@/ui";
 
 import { AuthPage, CodeLine, howToGetAnAccount } from "./AuthPage";
 import { LoginForm } from "./LoginForm";
-import { SignedOutNotice, SignInOptions } from "./sso";
 
 /** Nobody can reset a password or make an account by themselves, so the page says who can. */
 function ForgotPassword() {

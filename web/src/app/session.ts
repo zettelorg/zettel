@@ -5,6 +5,7 @@ import { resumeWorkspaceEvents } from "@/api/events";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
+import { markSignedOut } from "@/features/sso";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import {
@@ -77,7 +78,11 @@ async function startAgain(at: Destination): Promise<void> {
   try {
     await Promise.race([keepDisk ? eraseMemory() : eraseLocalData(), timeout]);
   } finally {
-    if (at === signedOut) rememberSignOut();
+    if (at === signedOut) {
+      rememberSignOut();
+      // After the erasing, which would take the note with it. Every tab of the browser reads it.
+      markSignedOut();
+    }
     leaveFor(at);
   }
 }
@@ -148,6 +153,11 @@ export function useWorkspace(): WorkspaceSummary {
   return workspace;
 }
 
+/** The page stays, and the server is asked who is signed in before the next screen. */
+async function askAnew(): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
+}
+
 /** The same person is back. What failed meanwhile is loaded again, and the page stays. */
 function welcomeBack(): void {
   signInPrompt.close();
@@ -168,7 +178,9 @@ export async function completeSignIn(me: Me): Promise<void> {
     announcePerson(me.user_id);
     return startAgain("/");
   }
+  const isOutdated = watchForNews();
   await claimBrowser(me);
+  if (isOutdated(me.user_id)) return askAnew();
   announcePerson(me.user_id);
   const session: SessionState = { state: "authenticated", me };
   queryClient.setQueryData(sessionQuery.queryKey, session);
@@ -210,8 +222,8 @@ function followOtherTab(person: string | null): void {
   switch (comparePerson(idOf(currentPerson()), person)) {
     case "nobody":
     case "arrived":
-      // Nothing here to protect. The page stays, and asks who is signed in when it moves on.
-      void queryClient.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
+      // Nothing here to protect.
+      void askAnew();
       break;
     case "same":
       // Every page that loads says this, so it means a sign-in only to a page that waits for one.
@@ -233,7 +245,11 @@ function checkRestored({ persisted }: PageTransitionEvent): void {
   if (!persisted) return;
   const standing = comparePerson(idOf(currentPerson()), diskOwner());
   // The page that signed out has forgotten its person, but still shows what it showed.
-  if (!leaving && standing !== "gone" && standing !== "replaced") return;
+  if (!leaving && standing !== "gone" && standing !== "replaced") {
+    // A login page kept from before may not know who has signed in since.
+    if (standing !== "same") void askAnew();
+    return;
+  }
   document.documentElement.hidden = true;
   reload();
 }

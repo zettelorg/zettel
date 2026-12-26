@@ -1,0 +1,199 @@
+//! The cross-site rule: a browser does not change anything here on behalf of another site.
+//!
+//! Browsers send the session cookie along with requests that another site makes them send. So a
+//! request that changes something has to come from a page of this server, which browsers tell in a
+//! header that no page can set.
+
+use axum::extract::{MatchedPath, Request, State};
+use axum::http::{HeaderMap, HeaderName, Method, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse as _, Response};
+use zettel_api::ApiErrorCode;
+
+use crate::{ApiError, AppState};
+
+const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
+/// The one route that somebody else's server calls. It sends neither header, and the handler reads
+/// no cookie: it trusts only the signed token in the body.
+const CALLED_BY_A_PROVIDER: (Method, &str) = (Method::POST, "/api/auth/sso/{provider}/logout");
+
+/// Refuses what the rule refuses, before any handler or limit sees it.
+pub(crate) async fn same_origin_only(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let route = request.extensions().get::<MatchedPath>();
+    let route = route.map_or("", MatchedPath::as_str);
+    let own = state.config().public_url.origin();
+    if may_pass(request.method(), route, request.headers(), own) {
+        return next.run(request).await;
+    }
+    ApiError::new(
+        ApiErrorCode::CrossOrigin,
+        "this request does not come from the address of this server (ZETTEL_PUBLIC_URL)",
+    )
+    .into_response()
+}
+
+/// Whether the rule lets a request to `route` pass, on a server that browsers reach at `own`.
+fn may_pass(method: &Method, route: &str, headers: &HeaderMap, own: &str) -> bool {
+    let (provider_method, provider_route) = CALLED_BY_A_PROVIDER;
+    !changes_something(method, headers)
+        || (*method == provider_method && route == provider_route)
+        // The cookie does not count then (`auth/principal.rs`), and no page can add this header to
+        // a request to another site without asking first.
+        || headers.contains_key(header::AUTHORIZATION)
+        || is_from(own, headers)
+}
+
+/// A WebSocket is opened with a GET, but it is not covered by what keeps other sites from reading
+/// the answer to one.
+fn changes_something(method: &Method, headers: &HeaderMap) -> bool {
+    let is_safe = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    !is_safe || opens_websocket(headers)
+}
+
+fn opens_websocket(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::UPGRADE)
+        .iter()
+        .flat_map(|line| line.as_bytes().split(|byte| *byte == b','))
+        .any(|protocol| protocol.trim_ascii().eq_ignore_ascii_case(b"websocket"))
+}
+
+/// Whether the browser says that a page of this server sent the request. Browsers that do not know
+/// `Sec-Fetch-Site`, or do not trust the connection enough to send it, send `Origin`.
+fn is_from(own: &str, headers: &HeaderMap) -> bool {
+    if headers.contains_key(SEC_FETCH_SITE) {
+        return says_only(headers, &SEC_FETCH_SITE, "same-origin");
+    }
+    says_only(headers, &header::ORIGIN, own)
+}
+
+/// Whether the header is there and has this value in every line.
+fn says_only(headers: &HeaderMap, name: &HeaderName, expected: &str) -> bool {
+    let mut lines = headers.get_all(name).iter().peekable();
+    lines.peek().is_some() && lines.all(|line| line == expected)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderValue;
+
+    use super::*;
+
+    const OWN: &str = "https://notes.example.org";
+
+    fn passes(method: &Method, route: &str, sent: &[(&'static str, &[u8])]) -> bool {
+        let mut headers = HeaderMap::new();
+        for (name, value) in sent {
+            let value = HeaderValue::from_bytes(value).unwrap();
+            headers.append(HeaderName::from_static(name), value);
+        }
+        may_pass(method, route, &headers, OWN)
+    }
+
+    type Sent = &'static [(&'static str, &'static [u8])];
+
+    /// What a request says about where it comes from, and whether it may change something then.
+    const SAID: [(Sent, bool); 21] = [
+        (&[], false),
+        (&[("sec-fetch-site", b"same-origin")], true),
+        (&[("sec-fetch-site", b"same-site")], false),
+        (&[("sec-fetch-site", b"cross-site")], false),
+        (&[("sec-fetch-site", b"none")], false),
+        (&[("sec-fetch-site", b"")], false),
+        (&[("sec-fetch-site", b"\xff")], false),
+        (&[("origin", b"https://notes.example.org")], true),
+        (&[("origin", b"https://notes.example.org:8443")], false),
+        (&[("origin", b"http://notes.example.org")], false),
+        (&[("origin", b"https://example.org")], false),
+        (&[("origin", b"https://notes.example.org.evil.test")], false),
+        (&[("origin", b"null")], false),
+        (&[("origin", b"")], false),
+        // `Sec-Fetch-Site` decides when both are there.
+        (
+            &[
+                ("sec-fetch-site", b"cross-site"),
+                ("origin", b"https://notes.example.org"),
+            ],
+            false,
+        ),
+        (
+            &[("sec-fetch-site", b"same-origin"), ("origin", b"null")],
+            true,
+        ),
+        // A browser sends each once.
+        (
+            &[
+                ("sec-fetch-site", b"same-origin"),
+                ("sec-fetch-site", b"cross-site"),
+            ],
+            false,
+        ),
+        (
+            &[
+                ("origin", b"https://notes.example.org"),
+                ("origin", b"https://evil.test"),
+            ],
+            false,
+        ),
+        // The cookie does not count then: see `auth/principal.rs`.
+        (&[("authorization", b"Bearer x")], true),
+        (&[("authorization", b"")], true),
+        (
+            &[("authorization", b"x"), ("sec-fetch-site", b"cross-site")],
+            true,
+        ),
+    ];
+
+    #[test]
+    fn what_changes_something_must_come_from_this_server() {
+        for (sent, allowed) in SAID {
+            for method in [
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+                Method::CONNECT,
+            ] {
+                let passed = passes(&method, "/api/auth/login", sent);
+                assert_eq!(passed, allowed, "{method} {sent:?}");
+            }
+            for method in [Method::GET, Method::HEAD, Method::OPTIONS] {
+                assert!(passes(&method, "/api/session", sent), "{method} {sent:?}");
+            }
+        }
+    }
+
+    /// Other sites may open a socket to any server, and the cookie goes along.
+    #[test]
+    fn so_must_a_websocket() {
+        for (sent, allowed) in SAID {
+            for upgrade in [&b"websocket"[..], b"WebSocket", b"h2c, websocket"] {
+                let mut sent = sent.to_vec();
+                sent.push(("upgrade", upgrade));
+                let passed = passes(&Method::GET, "/api/x", &sent);
+                assert_eq!(passed, allowed, "{sent:?}");
+            }
+        }
+        assert!(passes(&Method::GET, "/api/x", &[("upgrade", b"h2c")]));
+    }
+
+    #[test]
+    fn a_provider_may_call_its_one_route() {
+        let (method, route) = CALLED_BY_A_PROVIDER;
+        assert!(passes(&method, route, &[]));
+        for (method, route) in [
+            (Method::DELETE, route),
+            (Method::POST, "/api/auth/sso/{provider}/start"),
+            (Method::POST, "/api/auth/logout"),
+            // The path of a request to no route, and not the route itself.
+            (Method::POST, ""),
+        ] {
+            assert!(!passes(&method, route, &[]), "{method} {route}");
+        }
+    }
+}

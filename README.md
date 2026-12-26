@@ -27,8 +27,8 @@ A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. T
   [Playwright](https://playwright.dev) tests drive the container image in a real browser.
 - **Automation**: [Renovate](.renovaterc.json5) waits 3 days before adopting any release, groups
   toolchain bumps, and automerges only after CI is green. [git-cliff](cliff.toml) builds the
-  changelog. [lefthook](.lefthook.toml) formats on pre-commit. CI runs on GitHub Actions and on
-  Forgejo/Gitea Actions.
+  changelog. [lefthook](.lefthook.toml) formats on pre-commit. CI runs on Gitea Actions; [docs/ci.md](docs/ci.md)
+  describes its jobs, runners and cache.
 
 ## Quickstart
 
@@ -75,6 +75,26 @@ counts as unset.
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
 | `RUST_LOG`               | `info`                      | log filter                                            |
 
+Single sign-on with an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER` is set. It needs
+`ZETTEL_PUBLIC_URL` with `https` (or `http` on `localhost`), and the address
+`<ZETTEL_PUBLIC_URL>/api/auth/sso/oidc/callback` registered at the provider.
+
+| Variable                    | Default                | Meaning                                                                      |
+| --------------------------- | ---------------------- | ---------------------------------------------------------------------------- |
+| `ZETTEL_OIDC_ISSUER`        | none                   | the provider's name for itself, exactly as in its discovery document         |
+| `ZETTEL_OIDC_CLIENT_ID`     | required               | this server's name at the provider                                           |
+| `ZETTEL_OIDC_CLIENT_SECRET` | required               | its secret; or a file that holds it in `ZETTEL_OIDC_CLIENT_SECRET_FILE`      |
+| `ZETTEL_OIDC_NAME`          | `single sign-on`       | what the button calls the provider                                           |
+| `ZETTEL_OIDC_SCOPES`        | `openid profile email` | some providers need `groups` as well                                         |
+| `ZETTEL_OIDC_NEW_ACCOUNTS`  | `invited`              | who gets an account at the first sign-in: `invited` or `anyone`              |
+| `ZETTEL_OIDC_ADMIN_GROUP`   | none                   | the provider's group whose members are admins of this server                 |
+| `ZETTEL_OIDC_WORKSPACES`    | none                   | `group=workspace:role, …`: who joins what when they sign in; `*` is everyone |
+| `ZETTEL_OIDC_SESSION_DAYS`  | `7`                    | how long a session that began at the provider lasts, 1 to 180                |
+| `ZETTEL_OIDC_AUTO_REDIRECT` | `false`                | whether the sign-in page goes to the provider by itself                      |
+| `ZETTEL_PASSWORD_SIGN_IN`   | `everyone`             | `admins`: only admins still sign in with a password                          |
+
+If the provider's address changes, `zettel sso-move-issuer <old> <new>` keeps everybody connected.
+
 ## Database & tests
 
 The server connects a pool to `DATABASE_URL` and applies the migrations
@@ -102,12 +122,12 @@ process, `http/sweep/` tries every route as everybody who must not get in,
 and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. Plain `cargo test` does not
 run nextest setup scripts, so the database tests fail there with a message that says so.
 
-**CI and other environments.** GitHub's `ubuntu-latest` runners have Docker, so CI needs nothing
-extra. Forgejo/Gitea act runners need the Docker socket available to the job container. The
-alternative is a Postgres `services:` container with `ZETTEL_TEST_DATABASE_URL` set to its admin
-URL (for example `postgres://postgres:postgres@postgres:5432/postgres`). When that variable is set,
-no container is started and only the template is rebuilt. Two runs must not share one external
-server at the same time, because each rebuilds `zettel_template`.
+**CI and other environments.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long
+as the ports it publishes are reachable on that host; that is how CI runs the tests. The alternative
+is any Postgres, with `ZETTEL_TEST_DATABASE_URL` set to its admin URL (for example
+`postgres://postgres:postgres@postgres:5432/postgres`). When that variable is set, no container is
+started and only the template is rebuilt. Two runs must not share one external server at the same
+time, because each rebuilds `zettel_template`.
 
 If a container is ever left behind (the owner process was SIGKILLed, or the machine crashed),
 `docker rm -f $(docker ps -aq --filter label=zettel.test-support=nextest-postgres)` removes it.
@@ -118,8 +138,10 @@ If a container is ever left behind (the owner process was SIGKILLed, or the mach
 - [ ] `cliff.toml`: set the tag pattern, and add your repository URL if you want commit links.
 - [ ] `.renovaterc.json5`: decide the automerge policy and the labels (`type/*` must exist on your
       forge). Enable Renovate for the repository.
-- [ ] Make the `CI` job (the aggregate job in `.github/workflows/ci.yml`) a required status check
+- [ ] Make the `CI` job (the aggregate job in `.gitea/workflows/ci.yaml`) a required status check
       on your default branch.
+- [ ] Set the secrets of the CI cache and the Claude review ([docs/ci.md](docs/ci.md#settings)). CI
+      passes without the cache, only slower. `ci.yaml` names the runner classes it needs.
 
 ## Layout
 

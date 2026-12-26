@@ -8,8 +8,20 @@ use tokio::sync::Semaphore;
 use zettel_api::{NewPassword, PasswordInput};
 use zettel_db::{PasswordHash, VerifiedPassword};
 
-const RUNNING: usize = 2;
-const WAITING: usize = 32;
+/// How many passwords are hashed at a time, and how many more may wait for their turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HashingRoom {
+    pub running: usize,
+    pub waiting: usize,
+}
+
+impl HashingRoom {
+    /// What the server uses.
+    pub const DEFAULT: Self = Self {
+        running: 2,
+        waiting: 32,
+    };
+}
 
 /// Hashes and checks passwords. Clones share one queue.
 #[derive(Debug, Clone)]
@@ -31,14 +43,19 @@ pub enum HashError {
 
 impl Default for PasswordHasher {
     fn default() -> Self {
-        Self {
-            places: Arc::new(Semaphore::new(RUNNING + WAITING)),
-            workers: Arc::new(Semaphore::new(RUNNING)),
-        }
+        Self::new(HashingRoom::DEFAULT)
     }
 }
 
 impl PasswordHasher {
+    #[must_use]
+    pub fn new(room: HashingRoom) -> Self {
+        Self {
+            places: Arc::new(Semaphore::new(room.running + room.waiting)),
+            workers: Arc::new(Semaphore::new(room.running)),
+        }
+    }
+
     /// Hashes a new password.
     ///
     /// # Errors
@@ -100,6 +117,9 @@ mod tests {
     use tokio::task::JoinSet;
 
     use super::*;
+
+    const RUNNING: usize = HashingRoom::DEFAULT.running;
+    const WAITING: usize = HashingRoom::DEFAULT.waiting;
 
     fn typed(password: &str) -> PasswordInput {
         PasswordInput::try_from(password.to_owned()).unwrap()
