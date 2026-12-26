@@ -193,7 +193,7 @@ async fn a_discovery_document_that_breaks_a_rule() -> Result<()> {
             .refusal(&[Misbehaviour::Discovery(name, value.clone())])
             .await?;
         assert!(
-            matches!(error, Error::Invalid(_)),
+            matches!(error, Error::Unavailable(_)),
             "{name}={value}: {error}"
         );
         assert_eq!(rig.provider.requests().token, 0);

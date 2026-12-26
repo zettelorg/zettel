@@ -217,11 +217,11 @@ impl Client {
     /// perhaps under the old name. So they are read again, at most every ten seconds whatever arrives.
     async fn verified(&self, token: &Unverified<'_>) -> Result<Verified, Error> {
         let arrived = Instant::now();
-        let known = self.for_token(Need::Fresh).await?;
+        let known = self.provider(Need::Fresh).await?;
         if let Ok(verified) = token.verify(&known.value.keys) {
             return Ok(verified);
         }
-        let renewed = self.for_token(Need::Renewed).await?;
+        let renewed = self.provider(Need::Renewed).await?;
         token.verify(&renewed.value.keys).map_err(|why| match why {
             NotSigned::WrongSignature => Error::invalid("a token has a wrong signature"),
             NotSigned::UnknownKey if renewed.began >= arrived => {
@@ -233,16 +233,12 @@ impl Client {
         })
     }
 
-    /// The keys for judging a token. Without them nothing is known about it, whatever is wrong with
-    /// the provider, so it is never the token's fault.
-    async fn for_token(&self, need: Need) -> Result<Seen<Provider>, Error> {
-        self.provider(need).await.map_err(Error::for_now)
-    }
-
+    /// What the provider says about itself. Whatever goes wrong here, it could not be read: that is
+    /// a reason to try again, and never the fault of a token that waits to be judged.
     async fn provider(&self, need: Need) -> Result<Seen<Provider>, Error> {
-        let http = self.http().await?;
+        let http = self.http().await.map_err(Error::for_now)?;
         let read = || read_provider(http.clone(), Arc::clone(&self.settings));
-        self.cache.get(need, read).await
+        self.cache.get(need, read).await.map_err(Error::for_now)
     }
 
     /// Made at first use: it reads the system's certificates, and a server without any should still

@@ -43,8 +43,10 @@ async fn no_endpoint_can_redirect_or_flood_this_server() -> Result<()> {
 
         rig.forget()?;
         let error = rig.refusal(&at(endpoint, Trouble::TooLarge)).await?;
-        assert!(matches!(error, Error::Invalid(_)), "{endpoint:?}: {error}");
-        assert!(error.to_string().contains("too large"), "{error}");
+        assert!(
+            error.to_string().contains("too large"),
+            "{endpoint:?}: {error}"
+        );
     }
     Ok(())
 }

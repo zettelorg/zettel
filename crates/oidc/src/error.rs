@@ -9,8 +9,9 @@ const MAX_QUOTE: usize = 100;
 /// their status and by the names of missing fields, not by their content.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    /// The provider does not answer, or not with what is needed right now. Trying again may help.
-    #[error("the sign-in provider is unavailable: {0}")]
+    /// The provider does not answer, or its discovery document or keys could not be read. Trying
+    /// again may help, but a mistake in its settings looks the same: the text says which it is.
+    #[error("the sign-in provider cannot be used right now: {0}")]
     Unavailable(String),
     /// It answered no: a used code, a wrong client secret.
     #[error("the sign-in provider refused: {0}")]

@@ -162,6 +162,60 @@ async fn a_proxy_in_place_of_the_provider_loses_neither_keys_nor_logouts() -> Re
     Ok(())
 }
 
+/// With status 200, in place of a document: a page for people, or something else that is no use.
+#[tokio::test(start_paused = true)]
+async fn an_unusable_document_leaves_the_last_good_keys_in_use() -> Result<()> {
+    let rig = Rig::new().await?;
+    rig.sign_in().await??;
+    let page = || Trouble::Status(200, "<h1>Back soon</h1>".to_owned());
+    for rule in [
+        Misbehaviour::At(Endpoint::Discovery, page()),
+        Misbehaviour::At(Endpoint::Keys, page()),
+        Misbehaviour::At(Endpoint::Discovery, Trouble::TooLarge),
+        Misbehaviour::At(Endpoint::Keys, Trouble::TooLarge),
+        Misbehaviour::Discovery("issuer", json!("https://evil.test/")),
+        Misbehaviour::Discovery("jwks_uri", json!("http://192.0.2.1/")),
+        Misbehaviour::KeySet(json!({})),
+        Misbehaviour::KeySet(json!({"keys": []})),
+        Misbehaviour::KeySet(json!({"keys": [{"kid": "x", "kty": "AKP"}]})),
+    ] {
+        advance(PAUSE).await;
+        rig.provider.misbehave(rule.clone());
+        let error = rig.client.check().await.err();
+        assert!(
+            matches!(error, Some(Error::Unavailable(_))),
+            "{rule:?}: {error:?}"
+        );
+        rig.sign_in().await??;
+        let token = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+        rig.client.logout(&token).await?;
+        rig.provider.behave();
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_withdrawn_key_is_refused_after_an_hour_at_the_latest() -> Result<()> {
+    let rig = Rig::new().await?;
+    let old = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+    rig.client.logout(&old).await?;
+    rig.provider.replace_keys(KeyName::New)?;
+    advance(Duration::from_secs(3590)).await;
+    rig.client.logout(&old).await?;
+    advance(Duration::from_secs(10)).await;
+    let error = rig.client.logout(&old).await.err();
+    assert!(matches!(error, Some(Error::Invalid(_))), "{error:?}");
+
+    // Not even a provider that cannot be read makes it longer.
+    let last = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+    rig.client.logout(&last).await?;
+    rig.provider.misbehave(Misbehaviour::KeySet(json!({})));
+    advance(Duration::from_secs(3600)).await;
+    let error = rig.client.logout(&last).await.err();
+    assert!(matches!(error, Some(Error::Unavailable(_))), "{error:?}");
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_logout_is_only_refused_for_what_its_token_says() -> Result<()> {
     let mut rig = Rig::new().await?;
