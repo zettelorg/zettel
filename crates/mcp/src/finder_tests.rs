@@ -1,0 +1,193 @@
+use zettel_api::{SpaceId, TokenScope};
+
+use super::*;
+use crate::testing::{FakeApi, caller, catalog_of_the_api, run};
+
+fn tools() -> Tools {
+    Tools::read(&catalog_of_the_api()).unwrap()
+}
+
+async fn found(query: &str, caller: &Caller) -> Vec<Value> {
+    let query = ("find_tools", json!({ "query": query }));
+    let answer = run(&tools(), query, caller, &FakeApi::default()).await;
+    answer.unwrap()["tools"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn words_find_the_tool_that_does_it() {
+    let caller = caller(TokenScope::Admin);
+    for (query, expected) in [
+        ("who may see this page", "get_page_access"),
+        ("who can see a page", "get_page_access"),
+        ("share a page with somebody", "set_page_access"),
+        ("sharing", "set_page_access"),
+        ("get something out of the trash", "restore_page"),
+        ("copy a page", "duplicate_page"),
+        ("rename a group", "rename_group"),
+        ("people in this workspace", "list_members"),
+        ("delete a page forever", "delete_page"),
+        ("what was changed and by whom", "list_audit"),
+        ("how many people read this", "get_page_audience"),
+    ] {
+        let found = found(query, &caller).await;
+        assert!(found.len() <= FOUND);
+        let names: Vec<_> = found
+            .iter()
+            .map(|it| it["name"].as_str().unwrap())
+            .collect();
+        assert!(
+            names[..names.len().min(4)].contains(&expected),
+            "{query}: {names:?}"
+        );
+    }
+    assert_eq!(found("", &caller).await, Vec::<Value>::new());
+    assert_eq!(found("Zeppelin", &caller).await, Vec::<Value>::new());
+}
+
+/// One entry of what `find_tools` answers.
+async fn entry(name: &str, caller: &Caller) -> Value {
+    let words = name.replace('_', " ");
+    let found = found(&words, caller).await.into_iter();
+    let mut found = found.filter(|it| it["name"] == name);
+    found.next().unwrap()
+}
+
+#[tokio::test]
+async fn it_says_how_to_call_each_and_why_one_cannot_be() {
+    let admin = caller(TokenScope::Admin);
+    let reads = entry("list_members", &admin).await;
+    assert_eq!(
+        (&reads["effect"], &reads["call"]),
+        (&json!("read"), &json!("with `run_read_tool`"))
+    );
+    assert_eq!(reads["input_schema"]["type"], "object");
+    let changes = entry("rename_group", &admin).await;
+    assert_eq!(changes["call"], "with `run_tool`");
+    let shares = entry("set_page_access", &admin).await;
+    assert!(shares["call"].as_str().unwrap().contains("by its own name"));
+    assert!(shares["input_schema"].is_null());
+
+    let reader = caller(TokenScope::Read);
+    for name in [
+        "rename_group",
+        "set_page_access",
+        "move_page_changing_access",
+    ] {
+        let entry = entry(name, &reader).await;
+        let call = entry["call"].as_str().unwrap();
+        assert!(
+            call.starts_with("not_with_this_token: it takes a token with the scope"),
+            "{call}"
+        );
+        assert!(entry["input_schema"].is_null());
+    }
+    let confined = Caller {
+        reach: Some(SpaceId::generate()),
+        ..caller(TokenScope::Write)
+    };
+    let call = &entry("list_members", &confined).await["call"];
+    assert!(call.as_str().unwrap().contains("one space"), "{call}");
+}
+
+/// Runs `tool` through `with`, and says what the refusal is.
+async fn refusal(with: &str, tool: &str, caller: &Caller) -> Option<String> {
+    let fake = FakeApi::default();
+    let id = "00000000-0000-7000-8000-000000000001";
+    let arguments = json!({ "name": tool, "arguments": { "group_id": id, "name": "x" } });
+    let answer = run(&tools(), (with, arguments), caller, &fake).await;
+    let refusal = answer.err().map(|failure| failure.code().to_owned());
+    assert_eq!(refusal.is_none(), !fake.got().is_empty(), "{with} {tool}");
+    refusal
+}
+
+/// A person who allows one of the two for good has allowed no more than it says.
+#[tokio::test]
+async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
+    let admin = caller(TokenScope::Admin);
+    let by_name = Some("call_by_name".to_owned());
+    let mut grave = 0;
+    for tool in tools().all() {
+        match tool.effect {
+            Effect::Share | Effect::Destroy => {
+                grave += 1;
+                for with in ["run_tool", "run_read_tool"] {
+                    assert_eq!(
+                        refusal(with, tool.name(), &admin).await,
+                        by_name,
+                        "{}",
+                        tool.name()
+                    );
+                }
+            }
+            Effect::Add | Effect::Change => {
+                assert_eq!(refusal("run_read_tool", tool.name(), &admin).await, by_name);
+            }
+            Effect::Read => {}
+        }
+    }
+    assert!(grave > 10, "{grave}");
+    assert_eq!(refusal("run_tool", "rename_group", &admin).await, None);
+    // Nor do they run each other, to any depth.
+    for finder in [
+        "run_tool",
+        "run_read_tool",
+        "find_tools",
+        "delete_everything",
+    ] {
+        let refused = refusal("run_tool", finder, &admin).await;
+        assert_eq!(refused.as_deref(), Some("bad_request"), "{finder}");
+    }
+}
+
+#[tokio::test]
+async fn both_run_what_they_may_with_its_own_arguments() {
+    let (fake, caller) = (FakeApi::default(), caller(TokenScope::Admin));
+    let id = "00000000-0000-7000-8000-000000000001";
+    let read = json!({ "name": "get_page_access", "arguments": { "page_id": id } });
+    run(&tools(), ("run_read_tool", read), &caller, &fake)
+        .await
+        .unwrap();
+    let change = json!({ "name": "create_group", "arguments": { "name": "Parents" } });
+    run(&tools(), ("run_tool", change), &caller, &fake)
+        .await
+        .unwrap();
+    let got = fake.got();
+    assert!(
+        got[0].route.ends_with(&format!("/pages/{id}/access")),
+        "{got:?}"
+    );
+    assert_eq!(got[1].body, json!({ "name": "Parents" }));
+}
+
+#[tokio::test]
+async fn wrong_arguments_name_themselves() {
+    let caller = caller(TokenScope::Admin);
+    for (name, arguments, field) in [
+        ("find_tools", json!({}), "query"),
+        ("find_tools", json!({ "query": 1 }), "query"),
+        (
+            "find_tools",
+            json!({ "query": "x", "scope": "admin" }),
+            "scope",
+        ),
+        ("run_tool", json!({ "name": "create_group" }), "arguments"),
+        (
+            "run_tool",
+            json!({ "name": "create_group", "arguments": "{}" }),
+            "arguments",
+        ),
+        ("run_tool", json!({ "arguments": {} }), "name"),
+        (
+            "run_tool",
+            json!({ "name": "create_group", "arguments": {}, "yes": true }),
+            "yes",
+        ),
+    ] {
+        let failure = run(&tools(), (name, arguments), &caller, &FakeApi::default()).await;
+        let failure = failure.unwrap_err();
+        assert_eq!(
+            (failure.code(), failure.field()),
+            ("bad_request", Some(field))
+        );
+    }
+}
