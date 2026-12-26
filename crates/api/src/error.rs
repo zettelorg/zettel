@@ -1,0 +1,107 @@
+//! What a failed request answers.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use utoipa::ToSchema;
+
+use crate::words::words;
+
+/// The JSON body of every non-2xx API response.
+///
+/// Clients branch on `code`; `message` is for humans and logs and may change
+/// without notice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct ApiErrorBody {
+    pub code: ApiErrorCode,
+    pub message: String,
+    /// The part of the request the error is about, when it is about one: the name of a field, or a
+    /// path such as `account.email`.
+    pub field: Option<String>,
+}
+
+/// Machine-readable reason for a failed request. Each code maps to exactly one
+/// HTTP status. Add variants as new failure modes appear; the UI handles every
+/// code exhaustively, so a new variant breaks `tsc` until it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ApiErrorCode {
+    /// 400: the request was malformed or failed validation.
+    BadRequest,
+    /// 401: no valid session or token.
+    Unauthenticated,
+    /// 401: wrong email or password.
+    InvalidCredentials,
+    /// 403: the caller may know about it, but may not do this.
+    Forbidden,
+    /// 403: a browser sent this from another site.
+    CrossOrigin,
+    /// 404: it does not exist, or the caller may not know that it does.
+    NotFound,
+    /// 405: the address exists, but not for this method. `Allow` lists the ones it has.
+    MethodNotAllowed,
+    /// 409: it clashes with the current state.
+    Conflict,
+    /// 409: another account has this email address.
+    EmailTaken,
+    /// 409: another workspace has this address.
+    SlugTaken,
+    /// 409: the workspace would have no owner.
+    LastOwner,
+    /// 409: the server would have no enabled admin.
+    LastAdmin,
+    /// 409: nobody would have full access.
+    LastFullAccess,
+    /// 409: the grant would not reduce access, because more is inherited.
+    /// Restrict the page instead.
+    InheritedAccessIsWider,
+    /// 409: the move changes who can see the page. Ask, then repeat it with
+    /// consent.
+    AccessWouldChange,
+    /// 409: the page or its destination is in the trash.
+    PageTrashed,
+    /// 409: the page's old place is gone, so restoring it needs a new one.
+    ParentTrashed,
+    /// 410: a setup, invite or reset link that is unknown, used or expired.
+    /// One code for all three, so an answer gives nothing away.
+    LinkInvalid,
+    /// 413: the request body is too large.
+    PayloadTooLarge,
+    /// 429: too many attempts. `Retry-After` says how many seconds to wait.
+    RateLimited,
+    /// 500: the server failed; the details are in the server log, not here.
+    Internal,
+    /// 503: a dependency (the database) is unreachable or too slow; retrying
+    /// later can succeed.
+    Unavailable,
+}
+
+words! {
+    ApiErrorCode {
+        BadRequest = "bad_request",
+        Unauthenticated = "unauthenticated",
+        InvalidCredentials = "invalid_credentials",
+        Forbidden = "forbidden",
+        CrossOrigin = "cross_origin",
+        NotFound = "not_found",
+        MethodNotAllowed = "method_not_allowed",
+        Conflict = "conflict",
+        EmailTaken = "email_taken",
+        SlugTaken = "slug_taken",
+        LastOwner = "last_owner",
+        LastAdmin = "last_admin",
+        LastFullAccess = "last_full_access",
+        InheritedAccessIsWider = "inherited_access_is_wider",
+        AccessWouldChange = "access_would_change",
+        PageTrashed = "page_trashed",
+        ParentTrashed = "parent_trashed",
+        LinkInvalid = "link_invalid",
+        PayloadTooLarge = "payload_too_large",
+        RateLimited = "rate_limited",
+        Internal = "internal",
+        Unavailable = "unavailable",
+    }
+}
+
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    ApiErrorBody::export_all(config)
+}

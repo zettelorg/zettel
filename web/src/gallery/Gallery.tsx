@@ -17,6 +17,7 @@ import { Forms } from "./Forms";
 import { Layout } from "./Layout";
 import { Overlays } from "./Overlays";
 import { galleryParam } from "./parts";
+import { ShellDemo } from "./Shell";
 import { Tokens } from "./Tokens";
 
 import "./gallery.css";
@@ -73,6 +74,14 @@ function ThemeSwitch() {
  */
 export function Gallery() {
   const [section, setSection] = useState(initialSection);
+  // The shell alone, filling the window, to see it at a real width.
+  if (galleryParam("view") === "shell") {
+    return (
+      <UiProvider>
+        <ShellDemo />
+      </UiProvider>
+    );
+  }
   return (
     <UiProvider>
       <div className="h-full overflow-y-auto">

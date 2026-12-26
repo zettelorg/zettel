@@ -3,6 +3,12 @@
  * finds its classes by reading the source.
  */
 
+/**
+ * The layer of everything that floats over the page: dialogs, drawers, popovers, menus, selects
+ * and tooltips, with their backdrops. They share it on purpose, so the one opened last is on top.
+ */
+export const overlayLayer = "z-(--layer-overlay)";
+
 /** A floating surface: menus, selects, popovers. */
 export const popupSurface =
   "rounded-md border border-line bg-surface text-sm text-ink shadow-md outline-none";
@@ -23,13 +29,29 @@ export const menuSeparator = "mx-1 my-1 h-px bg-line";
 export const controlField =
   "w-full rounded-sm border border-line-control bg-canvas text-sm text-ink transition-colors hover:border-ink-faint focus-visible:border-accent-text focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent-text data-invalid:border-danger data-invalid:focus-visible:outline-danger data-disabled:cursor-not-allowed data-disabled:bg-sunken data-disabled:opacity-60 pointer-coarse:text-body";
 
+/** A one-line text control: `TextField` and whatever is built like one. */
+export const textInput = `${controlField} h-field px-2.5`;
+
 export const fieldLabel = "text-sm font-medium text-ink";
 
 export const fieldHint = "text-xs text-ink-muted";
 
 export const scrim =
-  "fixed inset-0 bg-scrim transition-opacity duration-(--dur-base) data-starting-style:opacity-0 data-ending-style:opacity-0";
+  "fixed inset-0 z-(--layer-overlay) bg-scrim transition-opacity duration-(--dur-base) data-starting-style:opacity-0 data-ending-style:opacity-0";
 
 /** Where a floating surface sits against its anchor. */
 export type PopupSide = "top" | "bottom" | "left" | "right";
 export type PopupAlign = "start" | "center" | "end";
+
+/** Where a dialog sits: a sheet at the bottom on narrow screens, high in the window otherwise. */
+export const overlayViewport =
+  "fixed inset-0 z-(--layer-overlay) grid items-end justify-items-center p-2 shell:items-start shell:px-4 shell:pt-[11vh] shell:pb-4";
+
+export const overlayPopup =
+  "relative flex max-h-full w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink shadow-lg outline-none transition-[opacity,translate,scale] duration-(--dur-base) data-starting-style:translate-y-1.5 data-starting-style:scale-[0.985] data-starting-style:opacity-0 data-ending-style:translate-y-1.5 data-ending-style:scale-[0.985] data-ending-style:opacity-0";
+
+export const overlayTitle = "text-lg leading-tight font-semibold text-balance";
+
+/** The bar of actions at the bottom of a dialog. */
+export const overlayFooter =
+  "flex flex-wrap items-center justify-end gap-2 bg-sunken px-4.5 py-2.5";

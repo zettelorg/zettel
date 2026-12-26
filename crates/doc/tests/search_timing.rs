@@ -4,8 +4,8 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use zettel_doc::search::{
-    Block, BlockKind, Candidate, Confirmation, LastWord, ParsedQuery, SearchIn, SnippetWidth,
-    build_snippet, index_page, parse_query,
+    Block, BlockKind, Candidate, Confirmation, LastWord, LimitedPages, ParsedQuery, SearchIn,
+    SnippetWidth, build_snippet, index_page, parse_query,
 };
 
 const INPUT: &str = "roadmap \"running costs\" 会議 pipel";
@@ -94,7 +94,9 @@ fn timings() {
         }
     });
     let confirmed = time("as many candidates as one search reads", || {
-        let mut search = query.candidates().expect("a query with a sequence");
+        let LimitedPages::Check(mut search) = query.limited_pages() else {
+            return;
+        };
         for body in bodies.iter().cycle() {
             let candidate = Candidate::new(());
             let confirmation = search.confirm(candidate, "", body, SnippetWidth::default());

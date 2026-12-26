@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 /// (deep links like `/settings`) boot the app. Missing files under `assets/`
 /// stay 404s: they are content-hashed, and answering with HTML would turn a
 /// stale `index.html` into a confusing script parse error.
-pub(crate) async fn serve(uri: Uri) -> Response {
+pub(crate) fn serve(uri: &Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
 

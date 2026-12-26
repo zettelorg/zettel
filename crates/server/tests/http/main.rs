@@ -1,0 +1,15 @@
+//! In-process tests against the real router, one module per area. Each test has its own Postgres
+//! database, cloned from the migrated template (`zettel_test_support::TestDb`), and ends with
+//! `db.close().await`, which drops it.
+
+mod errors;
+mod http_rules;
+mod identity;
+mod me;
+mod meta;
+mod openapi;
+mod refusals;
+mod session;
+mod support;
+mod sweep;
+mod tenancy;

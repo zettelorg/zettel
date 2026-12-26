@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+
+import { ApiError, behaviourOf, errorBehaviour, errorMessage } from "./errors";
+
+const refused = (code: "bad_request" | "not_found" | "internal", message = "no") =>
+  new ApiError(400, "GET / failed", { code, message, field: null });
+
+describe("errorBehaviour", () => {
+  it("says what each code does", () => {
+    expect(errorBehaviour).toEqual({
+      bad_request: "inline",
+      unauthenticated: "sign_in",
+      invalid_credentials: "inline",
+      forbidden: "toast",
+      cross_origin: "toast",
+      not_found: "page",
+      method_not_allowed: "toast",
+      conflict: "toast",
+      email_taken: "inline",
+      slug_taken: "inline",
+      last_owner: "toast",
+      last_admin: "toast",
+      last_full_access: "inline",
+      inherited_access_is_wider: "inline",
+      access_would_change: "inline",
+      page_trashed: "toast",
+      parent_trashed: "inline",
+      link_invalid: "inline",
+      payload_too_large: "toast",
+      rate_limited: "inline",
+      internal: "toast",
+      unavailable: "toast",
+    });
+  });
+});
+
+describe("behaviourOf", () => {
+  it("follows the table for an error the server explained", () => {
+    expect(behaviourOf(refused("bad_request"))).toBe("inline");
+    expect(behaviourOf(refused("not_found"))).toBe("page");
+  });
+
+  it("shows a toast for anything else: a proxy's page, a lost connection, a bug", () => {
+    expect(behaviourOf(new ApiError(502, "GET / failed"))).toBe("toast");
+    expect(behaviourOf(new TypeError("Failed to fetch"))).toBe("toast");
+  });
+});
+
+describe("errorMessage", () => {
+  it("is the server's own sentence", () => {
+    expect(errorMessage(refused("bad_request", "the name is too long"))).toBe(
+      "The name is too long",
+    );
+  });
+
+  it("does not show internals", () => {
+    expect(errorMessage(refused("internal", "internal server error"))).toBe(
+      "Something went wrong on the server. Try again.",
+    );
+    expect(errorMessage(new ApiError(502, "GET /api/x failed: 502 Bad Gateway"))).toBe(
+      "Something went wrong on the server. Try again.",
+    );
+    expect(errorMessage(new TypeError("Failed to fetch"))).toBe(
+      "Could not reach the server. Check your connection and try again.",
+    );
+    expect(errorMessage(new Error("x is undefined"))).toBe("Something went wrong. Try again.");
+  });
+});

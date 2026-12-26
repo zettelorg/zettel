@@ -1,0 +1,54 @@
+//! The whole application as one router.
+
+use axum::Router;
+use axum::extract::Request;
+use axum::http::{Method, Uri};
+use axum::response::{IntoResponse as _, Response};
+use utoipa::openapi::OpenApi;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_swagger_ui::SwaggerUi;
+use zettel_api::ApiErrorCode;
+
+use crate::openapi::describe;
+use crate::{ApiError, AppState, http, identity, meta, spa, tenancy};
+
+/// Builds the full application router.
+pub fn router(state: AppState) -> Router {
+    let (api, document) = documented();
+    let app = api
+        .merge(SwaggerUi::new("/api/docs").url("/api/openapi.json", document))
+        // For the routes added so far. axum adds the `Allow` header.
+        .method_not_allowed_fallback(wrong_method)
+        .fallback(no_route)
+        .with_state(state);
+    http::layers(app)
+}
+
+/// Every route of the API, and the document that describes them. Both come from
+/// the same `routes!(..)`, which reads the path and the method from each
+/// `#[utoipa::path]`, so a route cannot be served without being documented.
+pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
+    OpenApiRouter::with_openapi(describe())
+        .merge(meta::routes())
+        .merge(identity::routes())
+        .merge(tenancy::routes())
+        .split_for_parts()
+}
+
+/// Everything outside the API is the single-page app (or a hint that it was not
+/// embedded). An unknown API path is a typed `not_found`, so a typo in a
+/// client's URL is not answered with HTML.
+async fn no_route(request: Request) -> Response {
+    let uri = request.uri();
+    if http::is_api(uri.path()) {
+        return ApiError::not_found(format!("no such API route: {}", uri.path())).into_response();
+    }
+    spa::serve(uri)
+}
+
+async fn wrong_method(method: Method, uri: Uri) -> ApiError {
+    ApiError::new(
+        ApiErrorCode::MethodNotAllowed,
+        format!("{method} is not possible on {}", uri.path()),
+    )
+}

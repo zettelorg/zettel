@@ -111,6 +111,15 @@ const SCRIPT: Gate = Gate {
     min_scanned: 17,
 };
 
+/// A Rust function, a TypeScript function, a Rust file, a TypeScript file.
+#[cfg(test)]
+pub(super) const CAPS: [u64; 4] = [
+    RUST.function.cap,
+    SCRIPT.function.cap,
+    RUST.file.cap,
+    SCRIPT.file.cap,
+];
+
 /// The measured functions of one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FileMetrics {

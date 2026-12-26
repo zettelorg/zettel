@@ -1,0 +1,102 @@
+/** Caps in bytes, gzipped, a kB being 1000. They only go down. */
+const INITIAL_CAP = 170_000;
+const CHUNK_CAP = 60_000;
+/** By the name of the chunk in the manifest. Only a chunk that no first page needs belongs here. */
+const LARGER_CHUNKS = new Map([["editor", 220_000]]);
+
+export interface Verdict {
+  /** What was measured: the first load, then every other file, the largest first. */
+  summary: string[];
+  /** What is over its cap. Empty when the bundle passes. */
+  problems: string[];
+}
+
+interface Chunk {
+  key: string;
+  file: string;
+  name: string;
+  isEntry: boolean;
+  /** The chunks and the stylesheets that load with it. */
+  imports: string[];
+  css: string[];
+}
+
+const entriesOf = (value: unknown): [string, unknown][] =>
+  typeof value === "object" && value !== null ? Object.entries(value) : [];
+
+function strings(value: unknown): string[] {
+  const items: unknown[] = Array.isArray(value) ? value : [];
+  return items.filter((item) => typeof item === "string");
+}
+
+function readChunk(key: string, value: unknown): Chunk {
+  const fields = new Map(entriesOf(value));
+  const file = fields.get("file");
+  if (typeof file !== "string") throw new Error(`${key} names no file in the manifest`);
+  const name = fields.get("name");
+  return {
+    key,
+    file,
+    name: typeof name === "string" ? name : "",
+    isEntry: fields.get("isEntry") === true,
+    imports: strings(fields.get("imports")),
+    css: strings(fields.get("css")),
+  };
+}
+
+/** The files a browser needs before it can show anything: the entry, and all it imports statically. */
+function initialFiles(chunks: ReadonlyMap<string, Chunk>): Set<string> {
+  const queue = [...chunks.values()].filter((chunk) => chunk.isEntry).map((chunk) => chunk.key);
+  if (queue.length === 0) throw new Error("no entry in the manifest");
+  const seen = new Set(queue);
+  const files = new Set<string>();
+  // A `Set` also visits what is added while it is walked.
+  for (const key of seen) {
+    const chunk = chunks.get(key) ?? readChunk(key, undefined);
+    for (const file of [chunk.file, ...chunk.css]) files.add(file);
+    for (const imported of chunk.imports) seen.add(imported);
+  }
+  return files;
+}
+
+/** In kB, rounded up, so that nothing over a cap prints as the cap. */
+const shown = (bytes: number) => (Math.ceil(bytes / 100) / 10).toFixed(1);
+
+/**
+ * Compares a build with the caps. `manifest` is Vite's `manifest.json`; `sizes` has the gzipped size of
+ * every script and stylesheet in the build. The manifest decides only what loads first, so a file
+ * it does not name (a worker) is measured too. Throws when there is no build to measure.
+ */
+export function checkBundle(manifest: unknown, sizes: ReadonlyMap<string, number>): Verdict {
+  const chunks = new Map(entriesOf(manifest).map(([key, value]) => [key, readChunk(key, value)]));
+  const initial = [...initialFiles(chunks)].map((file) => {
+    const size = sizes.get(file);
+    if (size === undefined) throw new Error(`${file} is not in the build`);
+    return { file, size };
+  });
+  initial.sort((a, b) => b.size - a.size);
+  const total = initial.reduce((sum, { size }) => sum + size, 0);
+
+  const summary = [
+    `initial: ${shown(total)} kB of ${shownCap(INITIAL_CAP)} (${initial.length} files)`,
+  ];
+  const problems: string[] = [];
+  if (total > INITIAL_CAP) {
+    const parts = initial.map(({ file, size }) => `${file} ${shown(size)}`).join(", ");
+    problems.push(`initial: ${shown(total)} kB is over ${shownCap(INITIAL_CAP)} (${parts})`);
+  }
+
+  const first = new Set(initial.map(({ file }) => file));
+  const names = new Map([...chunks.values()].map(({ file, name }) => [file, name]));
+  const others = [...sizes].filter(([file]) => !first.has(file)).sort(([, a], [, b]) => b - a);
+  for (const [file, size] of others) {
+    const cap = LARGER_CHUNKS.get(names.get(file) ?? "") ?? CHUNK_CAP;
+    summary.push(`${file}: ${shown(size)} kB of ${shownCap(cap)}`);
+    if (size > cap) problems.push(`${file}: ${shown(size)} kB is over ${shownCap(cap)}`);
+  }
+  return { summary, problems };
+}
+
+function shownCap(bytes: number): string {
+  return `${bytes / 1000} kB`;
+}

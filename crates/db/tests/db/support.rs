@@ -1,0 +1,60 @@
+//! What most tests here start with.
+
+use anyhow::{Context as _, Result};
+use sqlx::PgPool;
+use zettel_api::{ApiErrorCode, WorkspaceId};
+use zettel_db::{
+    ClientInfo, Db, DbError, Principal, Scope, SecretHash, SessionPrincipal, SessionSecret,
+};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, World};
+
+/// Two workspaces, and the handle under test.
+pub(crate) async fn world() -> Result<(TestDb, World, Db)> {
+    let test_db = TestDb::new().await?;
+    let world = World::create(&test_db).await?;
+    let db = handle(&test_db);
+    Ok((test_db, world, db))
+}
+
+pub(crate) fn handle(db: &TestDb) -> Db {
+    Db::from_pool(db.pool().clone())
+}
+
+pub(crate) fn session_hash(actor: &Actor) -> Result<SecretHash<SessionSecret>> {
+    let secret = SessionSecret::parse(&actor.session_token).context("not a session secret")?;
+    Ok(SecretHash::of(&secret))
+}
+
+/// The actor at a browser, or `None` if their session is not valid.
+pub(crate) async fn session(db: &Db, actor: &Actor) -> Result<Option<SessionPrincipal>> {
+    let secret = session_hash(actor)?;
+    Ok(db
+        .principal_by_session(&secret, ClientInfo::default())
+        .await?)
+}
+
+pub(crate) async fn principal(db: &Db, actor: &Actor) -> Result<Principal> {
+    Ok(session(db, actor).await?.context("not signed in")?.into())
+}
+
+/// The actor at a browser, in a workspace they are a member of.
+pub(crate) async fn scope(db: &Db, actor: &Actor, workspace: WorkspaceId) -> Result<Scope> {
+    Ok(db.enter(&principal(db, actor).await?, workspace).await?)
+}
+
+/// Why something was refused; `None` if it was not, or failed in another way.
+pub(crate) fn refused_as<T>(result: Result<T, DbError>) -> Option<ApiErrorCode> {
+    match result {
+        Err(DbError::Refused(refusal)) => Some(refusal.code),
+        Ok(_)
+        | Err(DbError::Constraint { .. } | DbError::Unavailable(_) | DbError::Internal(_)) => None,
+    }
+}
+
+/// Runs a statement about one person, which has to change one row.
+pub(crate) async fn run(pool: &PgPool, sql: &'static str, actor: &Actor) -> Result<()> {
+    let done = sqlx::query(sql).bind(actor.id.0).execute(pool).await?;
+    assert_eq!(done.rows_affected(), 1, "{sql}");
+    Ok(())
+}

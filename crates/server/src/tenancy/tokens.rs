@@ -1,0 +1,91 @@
+//! API tokens.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::Deserialize;
+use zettel_api::{ApiToken, ApiTokenId, CreatedApiToken, NewApiToken, WorkspaceId};
+
+use crate::AppState;
+use crate::app_error::AppError;
+use crate::auth::{AnyMemberSession, FullMemberSession, Scoped};
+use crate::error::Refusals;
+use crate::http::{Body, PathParams};
+use crate::stub::not_built;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct TokenPath {
+    pub(crate) token_id: ApiTokenId,
+}
+
+/// The caller's own API tokens for this workspace, newest first.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{workspace_id}/tokens",
+    tag = "tokens",
+    extensions(("x-audience" = json!("member")), ("x-token" = json!("none"))),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+    ),
+    responses(
+        (status = 200, description = "The tokens, without their secrets", body = [ApiToken]),
+        Refusals,
+    )
+)]
+pub(crate) async fn api_tokens(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMemberSession>,
+) -> Result<Json<Vec<ApiToken>>, AppError> {
+    Err(not_built())
+}
+
+/// Makes an API token: access to this workspace for a program, in the caller's
+/// name.
+///
+/// `forbidden`: the `admin` scope needs an admin.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/tokens",
+    tag = "tokens",
+    extensions(("x-audience" = json!("full_member")), ("x-token" = json!("none"))),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+    ),
+    request_body = NewApiToken,
+    responses(
+        (status = 201, description = "The token, and its secret, shown only now", body = CreatedApiToken),
+        Refusals,
+    )
+)]
+pub(crate) async fn create_api_token(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<FullMemberSession>,
+    Body(_body): Body<NewApiToken>,
+) -> Result<(StatusCode, Json<CreatedApiToken>), AppError> {
+    Err(not_built())
+}
+
+/// Revokes one of the caller's own API tokens.
+#[utoipa::path(
+    delete,
+    path = "/api/workspaces/{workspace_id}/tokens/{token_id}",
+    tag = "tokens",
+    extensions(("x-audience" = json!("member")), ("x-token" = json!("none"))),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("token_id" = ApiTokenId, Path),
+    ),
+    responses(
+        (status = 204, description = "The token no longer works"),
+        Refusals,
+    )
+)]
+pub(crate) async fn revoke_api_token(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMemberSession>,
+    PathParams(TokenPath {
+        token_id: _token_id,
+    }): PathParams<TokenPath>,
+) -> Result<StatusCode, AppError> {
+    Err(not_built())
+}

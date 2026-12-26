@@ -17,7 +17,8 @@ All of them live in `crates/xtask` and run through mise:
 | `mise run ratchet:test`         | the ratchets' own unit tests                                |
 | `mise run ci:parity`            | `ci.yml` and `[tasks.ci].depends` run the same set of tasks |
 
-The caps, all inclusive:
+The caps, all inclusive. They are stated here and in the code, nowhere else, and `ratchet:test`
+compares the two:
 
 | Cap                                         | Rust | TypeScript, JavaScript | CSS |
 | ------------------------------------------- | ---- | ---------------------- | --- |
@@ -68,8 +69,7 @@ Rust file is still found. Raise the floors as the repo grows.
   `rs`, `ts tsx mts cts js jsx mjs cjs` or `css`. Generated code under `web/src/api/generated/` is
   skipped. Any governed file that contains a NUL byte also fails, and that cannot be excepted: git
   would treat the file as binary and drop it from every diff.
-- **Caps:** 600 lines for Rust, 400 for the rest. Rust gets more because its unit tests sit in the
-  same file.
+- **Caps:** Rust gets more lines than the rest because its unit tests sit in the same file.
 - **The only length limit.** eslint's `max-lines` is not enabled. It counts differently (it can skip
   blanks and comments), so the two would disagree about the same file, and it does not see CSS.
 - **Exception lists:** `RUST.limit.exceptions` and `WEB.limit.exceptions` in
@@ -104,7 +104,7 @@ Rust file is still found. Raise the floors as the repo grows.
   one nesting level deeper: a nested `fn`, closures, `.map` callbacks.
 - **React components and custom hooks** are measured apart from the functions written directly in
   them. Each handler, effect or `.map` callback is a function of its own, such as `List.onClick`,
-  capped at 15 with nesting starting at zero; functions inside it count toward it. What is left is the
+  held to the cap per function with nesting starting at zero; functions inside it count toward it. What is left is the
   component's own score. The file sum still counts everything, once. A component is a function
   declared under a capitalized name (directly, or through `memo` or `forwardRef`) with JSX in it; a
   hook is one declared as `use` and a capital letter or digit. Neither counts as one when it is itself
@@ -170,6 +170,10 @@ the same pin:
   same `devEngines` entry must also say `"onFail": "error"`, so `npm install` in `web/` fails.
 - **node:** `.mise/config.toml` `[tools].node` = `Dockerfile` `ARG NODE_VERSION`, and it must satisfy
   the `>=` lower bound of `web/package.json` `engines.node`
+- **playwright:** `web/package.json` `@playwright/test` = `web/e2e/Dockerfile`
+  `FROM mcr.microsoft.com/playwright:vX.Y.Z-noble`, the image with the browsers of that version
+- **postgres:** `POSTGRES_TAG` in `crates/test-support/src/container.rs` = the image of `dev:db` in
+  `.mise/config.toml`. The scripts under `scripts/ci/` read the constant.
 - **soak:** every `minimumReleaseAge` in `.renovaterc.json5` (`"3 days"`) matches
   `web/pnpm-workspace.yaml` `minimumReleaseAge` (`4320` minutes). If the two disagree, Renovate
   opens PRs that pnpm then refuses to install.
@@ -228,8 +232,7 @@ Only what fails a gate is listed. The gate is in brackets.
 - Every `match` on an enum names its variants; no wildcard arm (`lint:rust`).
 - Every crate inherits the workspace lints (`ratchet:test`), and none is silenced
   (`ratchet:suppressions`).
-- Functions stay at or under 15 and files at or under 150 cognitive complexity, and files at or under
-  600 lines (`ratchet:complexity`, `ratchet:lines`).
+- Functions and files stay under the caps above (`ratchet:complexity`, `ratchet:lines`).
 - Every type in the OpenAPI document has a ts-rs export and the reverse, and `bigint` and `any` never
   appear in one (`test:rust`, in `crates/server/tests/wire_types.rs`).
 - Anything on the wire that is named like an id (`id`, `ids`, `*_id`, `*_ids`, `*Id`, `*Ids`) or has
@@ -255,15 +258,17 @@ Only what fails a gate is listed. The gate is in brackets.
   code imports one of the HTTP client packages listed in `web/eslint.config.js` (`lint:ui`). This
   stops the usual ways, not every way: a package that is not on the list, a computed property name or
   a URL in markup gets through.
-- `getJson` accepts only the paths in `src/api/routes.ts` (`check:types`), and each of those has the
-  type the OpenAPI document gives it (`test:ui`).
+- `request` takes only the routes of the API, each with its own path, query, body and answer
+  (`check:types`). The table is generated from the OpenAPI document (`check:gen`).
+- `web/src/` is in layers, `lib` ← `ui`, `api` ← `features` ← `app`, and a feature imports another only
+  through its `index.ts` (`lint:ui`).
+- Every error code has a behaviour in the UI, and no other code has one (`check:types`).
 - API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
 - A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
   (`lint:ui`).
 - `web/src/` loads scripts only from `web/src/`, the rest of `web/` only from `web/`, and `web/src/`
   holds only `.ts` and `.tsx` (`ratchet:complexity`).
-- Functions stay at or under 15 and files at or under 100 cognitive complexity, and files at or under
-  400 lines (`ratchet:complexity`, `ratchet:lines`).
+- Functions and files stay under the caps above (`ratchet:complexity`, `ratchet:lines`).
 
 `web/tooling/` holds the tests that show the eslint and compiler settings failing on bad code. Add a
 case there with each new rule.

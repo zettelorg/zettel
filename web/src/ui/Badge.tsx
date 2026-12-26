@@ -1,15 +1,18 @@
 import type { ComponentProps } from "react";
 
 import { cx } from "./cx";
+import { statusTones } from "./tones";
 
 export type BadgeTone = "accent" | "neutral" | "ok" | "warn" | "danger";
+
+const soft = (tone: "ok" | "warn" | "danger") => cx(statusTones[tone].fill, statusTones[tone].ink);
 
 const tones: Record<BadgeTone, string> = {
   accent: "bg-accent text-on-accent",
   neutral: "bg-tag-grey-bg text-tag-grey-ink",
-  ok: "bg-ok-soft text-ok",
-  warn: "bg-warn-soft text-warn",
-  danger: "bg-danger-soft text-danger",
+  ok: soft("ok"),
+  warn: soft("warn"),
+  danger: soft("danger"),
 };
 
 export interface BadgeProps extends ComponentProps<"span"> {

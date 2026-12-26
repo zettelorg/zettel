@@ -1,8 +1,10 @@
 /* The gallery's own utility classes. index.css leaves this folder out of its scan, so nothing the
-   gallery uses is in the production stylesheet; this file is loaded only with the gallery. */
-@reference "../index.css";
+   gallery uses is in the production stylesheet. This file scans only this folder, and is loaded
+   only with the gallery. It reads the theme without emitting it a second time. */
+@reference "tailwindcss/theme.css";
+@reference "../ui/styles/theme.css";
 @source "./";
 
 @layer utilities {
-  @tailwind utilities;
+  @tailwind utilities source(none);
 }

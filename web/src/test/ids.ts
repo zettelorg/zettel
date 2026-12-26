@@ -1,0 +1,16 @@
+import { parseId, parseText, type WireIds } from "../api/boundary";
+import type { WorkspaceSlug } from "../api/types";
+
+/** An id for a test: `testId("PageId", 3)` is the same page every time, and no other number's. */
+export function testId<Brand extends keyof WireIds>(brand: Brand, n: number): WireIds[Brand] {
+  const id = parseId(brand, `01900000-0000-7000-8000-${n.toString(16).padStart(12, "0")}`);
+  if (id === null) throw new Error(`no ${brand} for ${n}`);
+  return id;
+}
+
+/** The address of a workspace for a test, as it comes in a response: `testSlug("family")`. */
+export function testSlug(text: string): WorkspaceSlug {
+  const slug = parseText("WorkspaceSlug", text);
+  if (slug === null) throw new Error(`"${text}" is no workspace address`);
+  return slug;
+}

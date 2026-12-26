@@ -1,7 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-/** The width below which the sidebar is a drawer. It matches the `shell` breakpoint in theme.css. */
-export const NARROW_QUERY = "(max-width: 759.98px)";
+/**
+ * The width below which the sidebar is a drawer: the exact complement of the `shell` breakpoint
+ * in theme.css, in the same unit.
+ */
+export const NARROW_QUERY = "(width < 760px)";
 
 /** Whether a media query matches, kept current as the window changes. */
 export function useMediaQuery(query: string): boolean {

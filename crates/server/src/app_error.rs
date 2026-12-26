@@ -4,31 +4,148 @@
 //! conversion to [`ApiError`] below), so the wire format can change in one
 //! place without touching any handler.
 
-use axum::extract::rejection::JsonRejection;
+use std::time::Duration;
+
+use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use zettel_api::ApiErrorCode;
-use zettel_db::DbError;
+use zettel_db::{DbError, Refusal};
 
 use crate::ApiError;
+use crate::auth::HashError;
+use crate::stub::NotBuilt;
 
 /// Why a request failed.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AppError {
     /// The client sent something unacceptable: a body that is not JSON, or
-    /// JSON that fails validation (e.g. an empty item name). Always 400.
-    #[error("{0}")]
-    BadRequest(String),
+    /// JSON that fails validation (e.g. an empty name). Always 400.
+    #[error("{message}")]
+    BadRequest {
+        message: String,
+        /// Which part of the request it is about, if it is about one.
+        field: Option<String>,
+    },
     /// A database operation failed. The status depends on how: see the
     /// conversion to [`ApiError`].
     #[error(transparent)]
     Database(#[from] DbError),
+    /// The caller, or everyone together, tries too often. Always 429.
+    #[error("too many attempts")]
+    RateLimited {
+        /// How long to wait before the next attempt can succeed.
+        wait: Duration,
+    },
+    /// A failure of something that was a part of the request, called `parent`
+    /// there. See [`AppError::within`].
+    #[error("{error}")]
+    Within {
+        parent: &'static str,
+        error: Box<AppError>,
+    },
+    /// The handler is a stub: see `stub.rs`.
+    #[error("this route is not built yet")]
+    NotBuilt,
+    /// A failure that only a bug or a broken machine can cause.
+    #[error("request failed")]
+    Internal(#[source] anyhow::Error),
 }
 
-impl From<JsonRejection> for AppError {
-    fn from(rejection: JsonRejection) -> Self {
-        // `body_text` names the offending field and the validation message,
-        // e.g. "...: name: item name must not be empty at line 1 column 12".
-        Self::BadRequest(rejection.body_text())
+impl AppError {
+    /// 400 for the request as a whole.
+    pub(crate) fn bad_request(message: impl Into<String>) -> Self {
+        Self::BadRequest {
+            message: message.into(),
+            field: None,
+        }
+    }
+
+    /// For a handler that passes a part of its body on: the database only knows
+    /// `email`, and the client sent `account.with.email`. Without this, a
+    /// taken address and a malformed one would name different fields.
+    pub(crate) fn within(self, parent: &'static str) -> Self {
+        Self::Within {
+            parent,
+            error: Box::new(self),
+        }
+    }
+
+    fn is_stub(&self) -> bool {
+        match self {
+            Self::NotBuilt => true,
+            Self::Within { error, .. } => error.is_stub(),
+            Self::BadRequest { .. }
+            | Self::Database(_)
+            | Self::RateLimited { .. }
+            | Self::Internal(_) => false,
+        }
+    }
+
+    /// A refusal with fixed text.
+    pub(crate) fn refused(code: ApiErrorCode, message: &'static str) -> Self {
+        Refusal::new(code, message).into()
+    }
+}
+
+impl From<HashError> for AppError {
+    fn from(error: HashError) -> Self {
+        match error {
+            // The queue is empty again in about this time.
+            HashError::Busy => Self::RateLimited {
+                wait: Duration::from_secs(2),
+            },
+            HashError::Failed(cause) => Self::Internal(cause),
+        }
+    }
+}
+
+impl From<getrandom::Error> for AppError {
+    fn from(error: getrandom::Error) -> Self {
+        Self::Internal(error.into())
+    }
+}
+
+impl From<Refusal> for AppError {
+    fn from(refusal: Refusal) -> Self {
+        Self::Database(refusal.into())
+    }
+}
+
+impl From<PathRejection> for AppError {
+    fn from(rejection: PathRejection) -> Self {
+        Self::bad_request(rejection.body_text())
+    }
+}
+
+impl From<QueryRejection> for AppError {
+    fn from(rejection: QueryRejection) -> Self {
+        Self::bad_request(rejection.body_text())
+    }
+}
+
+impl From<BytesRejection> for AppError {
+    fn from(rejection: BytesRejection) -> Self {
+        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            return Self::refused(
+                ApiErrorCode::PayloadTooLarge,
+                "the request body is too large",
+            );
+        }
+        Self::bad_request(rejection.body_text())
+    }
+}
+
+/// A body that is not the expected JSON. The message is the validation error,
+/// e.g. "name must not be empty at line 1 column 19", and the field says where.
+impl From<serde_path_to_error::Error<serde_json::Error>> for AppError {
+    fn from(error: serde_path_to_error::Error<serde_json::Error>) -> Self {
+        let path = error.path().to_string();
+        Self::BadRequest {
+            message: error.into_inner().to_string(),
+            // How the crate writes the body itself.
+            field: (path != ".").then_some(path),
+        }
     }
 }
 
@@ -39,19 +156,28 @@ impl From<JsonRejection> for AppError {
 impl From<AppError> for ApiError {
     fn from(error: AppError) -> Self {
         match error {
-            AppError::BadRequest(message) => Self::bad_request(message),
+            AppError::BadRequest { message, field } => Self::bad_request(message).about(field),
+            AppError::RateLimited { wait } => Self::rate_limited(wait),
+            AppError::NotBuilt => {
+                tracing::error!("a route that is not built yet was called");
+                Self::internal()
+            }
+            AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
                 Self::new(ApiErrorCode::Unavailable, "database unavailable")
             }
-            // The DTO validation should make these unreachable; if one fires
-            // anyway, the input was still the client's. `%cause`, not
-            // `?cause`: only `Display` is sure to leave the rejected row out.
+            // `%cause`, not `?cause`: only `Display` is sure to leave the
+            // rejected row out.
             AppError::Database(DbError::Constraint { constraint, cause }) => {
-                tracing::warn!(?constraint, error = %cause, "a constraint rejected the request");
-                Self::bad_request(constraint.message())
+                tracing::info!(?constraint, error = %cause, "a constraint rejected the request");
+                Self::new(constraint.code(), constraint.message())
+                    .about(constraint.field().map(str::to_owned))
             }
-            AppError::Database(DbError::Internal(cause)) => {
+            AppError::Database(DbError::Refused(refusal)) => {
+                Self::new(refusal.code, refusal.message)
+            }
+            AppError::Database(DbError::Internal(cause)) | AppError::Internal(cause) => {
                 tracing::error!(error = ?cause, "request failed");
                 Self::internal()
             }
@@ -61,7 +187,12 @@ impl From<AppError> for ApiError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        ApiError::from(self).into_response()
+        let is_stub = self.is_stub();
+        let mut response = ApiError::from(self).into_response();
+        if is_stub {
+            response.extensions_mut().insert(NotBuilt);
+        }
+        response
     }
 }
 
@@ -80,7 +211,7 @@ mod tests {
 
     /// Like a Postgres error: `Debug` holds the rejected row, `Display` does not.
     #[derive(Debug, thiserror::Error)]
-    #[error("violates check constraint \"items_name_check\"")]
+    #[error("violates unique constraint \"workspaces_slug_key\"")]
     struct Rejected {
         detail: &'static str,
     }
@@ -98,10 +229,10 @@ mod tests {
     }
 
     #[test]
-    fn a_constraint_violation_is_a_logged_400_with_its_fixed_message() {
-        let constraint = Constraint::ItemName;
+    fn a_constraint_violation_has_its_own_code_and_a_fixed_message() {
+        let constraint = Constraint::SlugTaken;
         let cause = Rejected {
-            detail: "Failing row contains (secret).",
+            detail: "Key (slug)=(secret) already exists.",
         };
         assert!(format!("{cause:?}").contains(cause.detail));
         let log = logged(|| {
@@ -109,17 +240,36 @@ mod tests {
                 constraint,
                 cause: cause.into(),
             };
-            assert_eq!(sent(error), ApiError::bad_request(constraint.message()));
+            let want = ApiError::new(ApiErrorCode::SlugTaken, constraint.message())
+                .about("slug".to_owned());
+            assert_eq!(sent(error), want);
         });
-        assert!(log.contains("WARN"), "{log}");
-        assert!(log.contains("violates check constraint"), "{log}");
+        assert!(log.contains("INFO"), "{log}");
+        assert!(log.contains("violates unique constraint"), "{log}");
         assert!(!log.contains("secret"), "{log}");
+    }
+
+    #[test]
+    fn a_field_is_named_the_way_the_client_sent_it() {
+        let taken = || DbError::Constraint {
+            constraint: Constraint::EmailTaken,
+            cause: anyhow::anyhow!("x"),
+        };
+        let want = ApiError::new(ApiErrorCode::EmailTaken, Constraint::EmailTaken.message());
+        let field = |name: &str| want.clone().about(name.to_owned());
+        assert_eq!(sent(taken()), field("email"));
+        let within = AppError::from(taken()).within("account.with");
+        assert_eq!(ApiError::from(within), field("account.with.email"));
+        let whole = AppError::bad_request("x").within("account.with");
+        assert_eq!(ApiError::from(whole), ApiError::bad_request("x"));
     }
 
     #[test]
     fn database_causes_are_never_sent() {
         let cause = || anyhow::anyhow!("relation \"secret\" does not exist");
         assert_eq!(sent(DbError::Internal(cause())), ApiError::internal());
+        let internal = ApiError::from(AppError::Internal(cause()));
+        assert_eq!(internal, ApiError::internal());
         assert_eq!(
             sent(DbError::Unavailable(cause())),
             ApiError::new(ApiErrorCode::Unavailable, "database unavailable")

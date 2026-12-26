@@ -89,19 +89,23 @@
   --shadow-md: var(--elevation-md);
   --shadow-lg: var(--elevation-lg);
 
-  /* `h-control`, `size-control`, `h-row`, `w-sidebar` and so on follow the responsive sizes. */
+  /* `h-control`, `size-control`, `h-row`, `w-panel` and so on follow the responsive sizes. A text
+     field is a little taller than a button; `control-sm` and `control-lg` are the other sizes. */
   --spacing-control: var(--control-h);
   --spacing-row: var(--row-h);
   --spacing-topbar: var(--topbar-h);
-  --spacing-sidebar: var(--sidebar-w);
+  --spacing-field: calc(var(--control-h) + 4px);
+  --spacing-control-sm: calc(var(--control-h) - 4px);
+  --spacing-control-lg: calc(var(--control-h) + 6px);
   --spacing-panel: var(--panel-w);
   --spacing-gutter: var(--page-gutter);
   --container-measure: var(--measure);
 
-  /* `shell:` is the width from which the sidebar is a column and no longer a drawer. */
+  /* `shell:` is the width from which the sidebar is a column and no longer a drawer, `wide:` the
+     one from which the panel is a column and no longer a sheet. In px: see tokens.css. */
   --breakpoint-*: initial;
-  --breakpoint-shell: 47.5rem;
-  --breakpoint-wide: 62.5rem;
+  --breakpoint-shell: 760px;
+  --breakpoint-wide: 1000px;
 
   --ease-*: initial;
   --ease-out: var(--easing);

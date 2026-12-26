@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{Connection as _, PgConnection, PgPool};
+use sqlx::{ConnectOptions as _, Connection as _, PgConnection, PgPool};
 
 use crate::template::ddl;
 use crate::{ADMIN_URL_ENV, DbName, TEMPLATE_DB};
@@ -95,10 +95,7 @@ impl TestDb {
                 name,
                 cleanup: Some(cleanup),
             }),
-            Err(error) => {
-                cleanup.run().await?;
-                Err(error).context("connecting to the cloned test database")
-            }
+            Err(error) => Err(not_connected(error, cleanup.run().await)),
         }
     }
 
@@ -112,6 +109,44 @@ impl TestDb {
     #[must_use]
     pub fn name(&self) -> &DbName {
         &self.name
+    }
+
+    /// A connection URL for the database, for code that connects by itself.
+    #[must_use]
+    pub fn url(&self) -> String {
+        self.pool.connect_options().to_url_lossy().to_string()
+    }
+
+    /// Runs a statement and returns how many rows it changed, for tests in crates that may not use
+    /// `sqlx`. Values are bound as text, so write `$1::uuid` for an id.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement does.
+    pub async fn run(&self, sql: &'static str, values: &[&str]) -> anyhow::Result<u64> {
+        let mut query = sqlx::query(sql);
+        for value in values {
+            query = query.bind(*value);
+        }
+        Ok(query.execute(&self.pool).await?.rows_affected())
+    }
+
+    /// Runs a query that returns one text column, for tests in crates that may not use `sqlx`.
+    /// Values are bound as in [`TestDb::run`]; write `x::text` for a column that is not text.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query does.
+    pub async fn texts(
+        &self,
+        sql: &'static str,
+        values: &[&str],
+    ) -> anyhow::Result<Vec<Option<String>>> {
+        let mut query = sqlx::query_scalar(sql);
+        for value in values {
+            query = query.bind(*value);
+        }
+        Ok(query.fetch_all(&self.pool).await?)
     }
 
     /// Closes the pool and drops the database.
@@ -141,6 +176,15 @@ pub fn unreachable_pool() -> anyhow::Result<PgPool> {
         .acquire_timeout(Duration::from_millis(200))
         .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/unreachable")
         .context("parsing the unreachable database URL")
+}
+
+/// Why a test got no pool, with what became of the database that was made for it.
+fn not_connected(error: sqlx::Error, cleanup: anyhow::Result<()>) -> anyhow::Error {
+    let what = "connecting to the cloned test database";
+    anyhow::Error::new(error).context(match cleanup {
+        Ok(()) => what.to_owned(),
+        Err(left) => format!("{what}, which could not be dropped either ({left:#})"),
+    })
 }
 
 impl Cleanup {
@@ -187,5 +231,27 @@ impl Drop for TestDb {
                 "TestDb: could not drop test database {name}: {error:#}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_clean_up_does_not_hide_why_the_test_could_not_start() {
+        let timeout = || sqlx::Error::PoolTimedOut;
+        let clean = not_connected(timeout(), Ok(()));
+        let left = not_connected(timeout(), Err(anyhow::anyhow!("no such role")));
+        for error in [&clean, &left] {
+            assert!(matches!(
+                error.downcast_ref::<sqlx::Error>(),
+                Some(sqlx::Error::PoolTimedOut)
+            ));
+        }
+        assert!(!format!("{clean:#}").contains("dropped"), "{clean:#}");
+        let left = format!("{left:#}");
+        assert!(left.contains("could not be dropped"), "{left}");
+        assert!(left.contains("no such role"), "{left}");
     }
 }
