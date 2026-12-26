@@ -23,8 +23,9 @@ use zettel_test_support::fixtures::{Actor, PageWorld, World};
 use zettel_test_support::page_client::Address;
 use zettel_test_support::{Browser, PageClient, TestDb};
 
+use super::page::Page;
 use super::rig::ms;
-use super::store::{FakeStore, Page};
+use super::store::FakeStore;
 use crate::collab::Setup;
 use crate::collab::socket::PagePace;
 use crate::{AppState, Collab, Config, Cpu, Memory};

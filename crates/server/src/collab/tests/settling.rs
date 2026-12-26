@@ -13,7 +13,7 @@ use zettel_test_support::{Browser, lines};
 use super::rig::{Rig, Tab, ms};
 use crate::collab::settle::load;
 
-use super::store::Page;
+use super::page::Page;
 
 fn page<T>(rig: &Rig, number: usize, look: impl FnOnce(&mut Page) -> T) -> T {
     rig.store.page(rig.bodies[number].page_id(), look)
