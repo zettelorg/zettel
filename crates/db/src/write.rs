@@ -443,9 +443,14 @@ impl WorkspaceTx {
     pub(crate) async fn audit(&mut self, entry: &WorkspaceAudit<'_>) -> Result<(), DbError> {
         let workspace = self.scope.workspace_id();
         let line = entry.line(workspace);
+        let (via, token) = self.scope.via();
+        // The name of the token as it is now: the line outlives it.
         sqlx::query(
-            "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail, via,
+                                    token_id, token_name)
+             SELECT $1, $2, $3, $4, $5, $6, $7, t.id, t.name
+               FROM (VALUES ($8::uuid)) AS used (id)
+               LEFT JOIN api_tokens t ON t.id = used.id AND t.workspace_id = $1",
         )
         .bind(workspace.0)
         .bind(AuditEntryId::generate().0)
@@ -453,6 +458,8 @@ impl WorkspaceTx {
         .bind(line.action.as_str())
         .bind(line.subject)
         .bind(line.detail)
+        .bind(via)
+        .bind(token.map(|token| token.0))
         .execute(self.conn())
         .await?;
         Ok(())

@@ -80,6 +80,8 @@ impl Fixture {
         let admin = newcomer(pool, id, slug, WorkspaceRole::Admin).await?;
         let member = newcomer(pool, id, slug, WorkspaceRole::Member).await?;
         let (invite, invite_token) = invite(pool, id, &admin).await?;
+        let (token, _) = token(pool, id, &member, TokenScope::Read).await?;
+        use_token(pool, id, &member, token).await?;
         Ok(Self {
             id,
             slug: slug.to_owned(),
@@ -88,7 +90,7 @@ impl Fixture {
             group: group(pool, id, "Friends", &[&member]).await?,
             invite,
             invite_token,
-            token: token(pool, id, &member, TokenScope::Read).await?.0,
+            token,
             admin,
             member,
         })
@@ -244,6 +246,29 @@ async fn invite(
     .execute(pool)
     .await?;
     Ok((id, secret.into()))
+}
+
+/// What the server remembers of a program that has read and changed something.
+async fn use_token(
+    pool: &PgPool,
+    workspace: WorkspaceId,
+    actor: &Actor,
+    token: ApiTokenId,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH read AS (
+           INSERT INTO token_reads (workspace_id, token_id, day, user_id, token_name, pages)
+           VALUES ($1, $3, '2026-12-25', $2, 'Script', 1)
+         ) INSERT INTO token_activity
+                  (workspace_id, id, user_id, token_id, token_name, via, operation, outcome)
+           VALUES ($1, uuidv7(), $2, $3, 'Script', 'rest', 'create_page', 'done')",
+    )
+    .bind(workspace.0)
+    .bind(actor.id.0)
+    .bind(token.0)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 async fn token(

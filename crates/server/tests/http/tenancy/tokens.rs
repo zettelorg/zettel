@@ -4,7 +4,8 @@ use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, ApiToken, CreatedApiToken, CurrentToken, TokenScope, WorkspaceRole,
+    ApiErrorCode, ApiToken, AuditAction, AuditPage, AuditVia, CreatedApiToken, CurrentToken,
+    TokenScope, WorkspaceRole,
 };
 use zettel_test_support::fixtures::PageWorld;
 
@@ -249,5 +250,47 @@ async fn a_program_can_ask_what_its_token_is() -> Result<()> {
     send(&app, member, Method::DELETE, &path, Value::Null).await?;
     let ended = send_with_token(&app, secret, Method::GET, "/api/token", Value::Null).await?;
     assert_eq!(ended.refused_as()?, (401, ApiErrorCode::Unauthenticated));
+    db.close().await
+}
+
+/// Admins see that a program did it, and which one, also when its token is gone.
+#[tokio::test]
+async fn the_log_says_through_what_something_was_done() -> Result<()> {
+    let (db, world, rest) = world().await?;
+    let (a, admin) = (&world.a, &world.a.admin);
+    let ai = App::for_ai_clients(&db);
+    let allowed = json!({ "kind": "workspace", "mcp": "allowed" });
+    let new =
+        json!({ "name": "Assistant", "scope": "admin", "reach": allowed, "lifetime": "week" });
+    let made = send(&rest, admin, Method::POST, &uri(a, "/tokens"), new).await?;
+    let made: CreatedApiToken = made.json()?;
+    let secret = made.secret.expose();
+    let groups = uri(a, "/groups");
+    let name = |name: &str| json!({ "name": name });
+    send(&rest, admin, Method::POST, &groups, name("by hand")).await?;
+    send_with_token(&rest, secret, Method::POST, &groups, name("by a script")).await?;
+    send_with_token(&ai, secret, Method::POST, &groups, name("by an AI")).await?;
+    let path = uri(a, &format!("/tokens/{}", made.token.id.0));
+    send(&rest, admin, Method::DELETE, &path, Value::Null).await?;
+
+    let log = send(&rest, admin, Method::GET, &uri(a, "/audit"), Value::Null).await?;
+    let log: AuditPage = log.json()?;
+    let created = log.entries.into_iter();
+    let created = created.filter(|entry| entry.action == AuditAction::GroupCreated);
+    let created: Vec<_> = created
+        .map(|entry| (entry.detail.unwrap_or_default(), entry.via))
+        .collect();
+    let token = made.token.name;
+    let expected = [
+        (
+            "by an AI".to_owned(),
+            AuditVia::Mcp {
+                token: token.clone(),
+            },
+        ),
+        ("by a script".to_owned(), AuditVia::Rest { token }),
+        ("by hand".to_owned(), AuditVia::Session),
+    ];
+    assert_eq!(created, expected);
     db.close().await
 }

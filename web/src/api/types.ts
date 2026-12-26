@@ -29,6 +29,7 @@ export type { AuditAction } from "./generated/AuditAction";
 export type { AuditEntry } from "./generated/AuditEntry";
 export type { AuditEntryId } from "./generated/AuditEntryId";
 export type { AuditPage } from "./generated/AuditPage";
+export type { AuditVia } from "./generated/AuditVia";
 export type { ChangePassword } from "./generated/ChangePassword";
 export type { ClaimInstance } from "./generated/ClaimInstance";
 export type { ConfirmConnection } from "./generated/ConfirmConnection";

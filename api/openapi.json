@@ -546,11 +546,15 @@
               "string",
               "null"
             ]
+          },
+          "via": {
+            "$ref": "#/components/schemas/AuditVia"
           }
         },
         "required": [
           "id",
           "at",
+          "via",
           "action"
         ],
         "type": "object"
@@ -585,6 +589,64 @@
           "entries"
         ],
         "type": "object"
+      },
+      "AuditVia": {
+        "description": "Through what somebody did something. The name of an API token is the one it had then.",
+        "oneOf": [
+          {
+            "description": "Without an API token: at a browser, or on the server itself.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "session"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "By a program.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rest"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "$ref": "#/components/schemas/TokenName"
+              }
+            },
+            "required": [
+              "token",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "By an AI client.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mcp"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "$ref": "#/components/schemas/TokenName"
+              }
+            },
+            "required": [
+              "token",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ChangePassword": {
         "properties": {
