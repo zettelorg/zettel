@@ -8,7 +8,7 @@ import { freshQueryClient } from "@/test/render-app";
 
 import { Providers } from "./providers";
 import { queryClient } from "./query-client";
-import { signInPrompt } from "./sign-in-prompt";
+import { signInPrompt, useSignInPrompt } from "./sign-in-prompt";
 
 type Failure = ReturnType<typeof apiFailure>;
 type Meta = NonNullable<Parameters<typeof useMutation>[0]["meta"]>;
@@ -57,6 +57,17 @@ describe("a failed request", () => {
     },
   );
 
+  it("asks for fresh proof when an action wants the person to sign in once more", async () => {
+    freshQueryClient();
+    const { result } = renderHook(() => useSignInPrompt());
+    await failingWrite(apiFailure("reauthenticate"));
+    expect(result.current).toBe("fresh");
+    act(() => signInPrompt.close());
+
+    await failingWrite(apiFailure("unauthenticated"));
+    expect(result.current).toBe("any");
+  });
+
   it.each([failingRefetch, failingWrite])(
     "says so in a toast when nobody else will (%o)",
     async (fail) => {
@@ -97,6 +108,16 @@ describe("a failed request", () => {
       expect(toasts("Already claimed")).toHaveLength(0);
     },
   );
+
+  it("still opens the sign-in dialog for a form that shows every failure but that one", async () => {
+    freshQueryClient();
+    const meta = { handles: "form" } as const;
+    await failingWrite(apiFailure("unauthenticated"), meta);
+    expect(signInPrompt.isOpen()).toBe(true);
+
+    await failingWrite(apiFailure("forbidden", { message: "only an owner may do this" }), meta);
+    expect(toasts("Only an owner may do this")).toHaveLength(0);
+  });
 
   it("shows the same message once, however many requests fail with it", async () => {
     freshQueryClient();

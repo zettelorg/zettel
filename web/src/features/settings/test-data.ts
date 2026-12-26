@@ -8,7 +8,6 @@ import type {
   Invite,
   Member,
   SessionState,
-  SignInMethods,
   WorkspaceRole,
 } from "@/api/types";
 import { daysFromNow, testId, testTime } from "@/test/ids";
@@ -17,11 +16,6 @@ import { aWorkspace, signedIn } from "@/test/people";
 /** Ana, signed in, with `role` in the workspace called Family. She is user 1. */
 export function anaAs(role: WorkspaceRole): SessionState {
   return signedIn({ workspaces: [aWorkspace({ role })] });
-}
-
-/** A server where people sign in with a password only. */
-export function noProviders(): SignInMethods {
-  return { password: "everyone", new_accounts: "invited", providers: [], redirect_to: null };
 }
 
 export function aMember(changes: Partial<Member> = {}): Member {

@@ -7,8 +7,9 @@ import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
-import { aMember, anaAs, family, findToast, noProviders, queryToast } from "../test-data";
+import { aMember, anaAs, family, findToast, queryToast } from "../test-data";
 
 const W = "/api/workspaces/{workspace_id}";
 const path = "/w/family/settings/members";
@@ -22,7 +23,7 @@ function serve(role: WorkspaceRole, more: MockHandlers = {}) {
   );
   const api = mockApi({
     "GET /api/session": () => anaAs(role),
-    "GET /api/auth/methods": noProviders,
+    "GET /api/auth/methods": passwordOnly,
     [`GET ${W}/members`]: () => [...members],
     ...more,
   });
@@ -358,7 +359,7 @@ describe("changing a role", () => {
     let role: WorkspaceRole = "admin";
     const api = mockApi({
       "GET /api/session": () => anaAs(role),
-      "GET /api/auth/methods": noProviders,
+      "GET /api/auth/methods": passwordOnly,
       // The server refuses a guest. A toast would say so if the page asked.
       [`GET ${W}/members`]: () =>
         role === "guest" ? apiFailure("forbidden") : [aMember({ role }), ...family.slice(1)],
@@ -427,7 +428,7 @@ describe("removing someone", () => {
     const user = userEvent.setup();
     serve("admin", {
       "GET /api/auth/methods": () => ({
-        ...noProviders(),
+        ...passwordOnly(),
         providers: [{ key: "oidc", name: "authentik", sign_out_url: null }],
       }),
     });

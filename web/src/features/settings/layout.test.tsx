@@ -76,8 +76,8 @@ describe("the pages of a workspace's settings", () => {
     await user.hover(within(nav).getByRole("link", { name: "Members" }));
     expect(preloadPage).toHaveBeenLastCalledWith("members");
 
-    await user.tab();
-    await user.tab();
+    // By keyboard: from the link before it, whatever the shell puts before the row.
+    within(nav).getByRole("link", { name: "Members" }).focus();
     await user.tab();
     expect(within(nav).getByRole("link", { name: "Groups" })).toHaveFocus();
     expect(preloadPage).toHaveBeenLastCalledWith("groups");
