@@ -117,17 +117,7 @@ fn merge_lines(old: &[Inline], new: &[Inline], kept: &mut Kept) -> Vec<Inline> {
     let mut end = 0;
     for gap in gaps {
         old.copy(end..gap.have.start, &mut line);
-        let mut going_on = old.going_on(&gap.have);
-        if !has_room {
-            kept.lost.extend(going_on.drain(..).filter_map(loss_of));
-        }
-        if !has_room || !old.is_in_one_run(&gap.have) {
-            for mark in old.runs_in(&gap.have).flat_map(Run::extras) {
-                if going_on.binary_search(&mark).is_err() {
-                    kept.lost.extend(loss_of(mark));
-                }
-            }
-        }
+        let going_on = marks_to_keep(&old, &gap.have, has_room, &mut kept.lost);
         let before = old.look_before(&gap.have, going_on.len());
         new.copy_with(gap.want, &going_on, before, &mut line);
         end = gap.have.end;
@@ -141,6 +131,29 @@ fn merge_lines(old: &[Inline], new: &[Inline], kept: &mut Kept) -> Vec<Inline> {
         old.copy_plain(rest, &mut line);
     }
     line.finish()
+}
+
+/// The marks that go on over a part that is changed, or none if there is no room for them. The others
+/// of the part are lost.
+fn marks_to_keep<'a>(
+    old: &Units<'a>,
+    part: &Range<usize>,
+    has_room: bool,
+    lost: &mut Losses,
+) -> Vec<&'a Mark> {
+    let mut going_on = old.going_on(part);
+    if has_room && old.is_in_one_run(part) {
+        return going_on;
+    }
+    if !has_room {
+        lost.extend(going_on.drain(..).filter_map(loss_of));
+    }
+    for mark in old.runs_in(part).flat_map(Run::extras) {
+        if going_on.binary_search(&mark).is_err() {
+            lost.extend(loss_of(mark));
+        }
+    }
+    going_on
 }
 
 /// How many colours and comments there will be more than before if a part is changed: those of each new

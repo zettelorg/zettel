@@ -56,6 +56,7 @@ mod replace;
 mod seed;
 mod sequence;
 mod text;
+mod text_parts;
 mod write;
 
 pub(crate) use difference::{Gap, Unit, difference};
