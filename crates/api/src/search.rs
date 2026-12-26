@@ -189,10 +189,9 @@ pub struct SearchRequest {
     #[serde(default)]
     pub sort: SearchSort,
     /// The `next` of the part before this one. Left out, it is the first part.
-    // `null` is read as well, which is what `next` is after the last part.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    // The browser sends `null` instead, which is read as the same.
+    #[serde(default)]
     #[schema(nullable = false)]
-    #[ts(optional = nullable)]
     pub after: Option<SearchCursor>,
 }
 
@@ -401,6 +400,9 @@ mod tests {
             sort: SearchSort::Best,
             after: None,
         };
+        assert_eq!(read, expected);
+        let null = json!({ "text": "soup", "after": null });
+        let read: SearchRequest = serde_json::from_value(null).unwrap();
         assert_eq!(read, expected);
         assert!(serde_json::from_value::<SearchRequest>(json!({})).is_err());
     }

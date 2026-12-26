@@ -24,4 +24,4 @@ sort: SearchSort,
 /**
  * The `next` of the part before this one. Left out, it is the first part.
  */
-after?: SearchCursor | null, };
+after: SearchCursor | null, };
