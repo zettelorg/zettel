@@ -135,7 +135,7 @@ export function setUp(first: Lists = lists(), texts: TextSource | null = null) {
     for (const listener of listeners) listener();
   };
   const answer = (text: string, ...pages: PageNode[]) => {
-    const hits: TitleHit<PageId>[] = pages.map(({ id }) => ({ id, marks: [0, 3] }));
+    const hits: TitleHit<PageId>[] = pages.map(({ id }) => ({ id, name: null, marks: [0, 3] }));
     say({ answer: { text, hits } });
   };
   const model = new SwitcherModel(titles, clock, texts);

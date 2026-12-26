@@ -21,7 +21,8 @@ const page = (
   title: string,
   above: string | null = null,
   updated_at = "2026-12-01T09:00:00.000000Z",
-): Titled<string> => ({ id, title, updated_at, above });
+  names: readonly string[] = [],
+): Titled<string> => ({ id, title, updated_at, above, names });
 /** The rows are what the index is told already. */
 const asIs = (row: Titled<string>) => row;
 
@@ -96,7 +97,26 @@ it("finds titles, and says what to mark in them", async () => {
   expect(titles.state()).toMatchObject({ status: "ready", titles: 3, answer: null });
   titles.ask("aple");
   await settle();
-  expect(titles.state().answer).toEqual({ text: "aple", hits: [{ id: "b", marks: [0, 5] }] });
+  expect(titles.state().answer).toEqual({
+    text: "aple",
+    hits: [{ id: "b", name: null, marks: [0, 5] }],
+  });
+});
+
+it("finds a page by another of its names, and says which, with what to mark in it", async () => {
+  const leave = page("l", "Annual leave", null, undefined, ["Time off", "Vacation"]);
+  const { titles } = await opened([...family, leave]);
+  titles.ask("vacat");
+  await settle();
+  const [hit] = titles.state().answer?.hits ?? [];
+  expect(hit).toMatchObject({ id: "l", name: 1 });
+  // What is marked is in "Vacation", and begins where it does.
+  expect(hit?.marks[0]).toBe(0);
+  expect(hit?.marks[1]).toBeLessThanOrEqual("Vacation".length);
+  // A name that is taken away finds the page no longer.
+  titles.patch([{ ...leave, names: ["Time off"] }], []);
+  await settle();
+  expect(found(titles)).toEqual([]);
 });
 
 it("drops the answer to an older question, whenever it comes", async () => {
@@ -113,7 +133,7 @@ it("drops the answer to an older question, whenever it comes", async () => {
   expect(titles.state().answer?.text).toBe("budget");
   expect(found(titles)).toEqual(["a", "c"]);
   // And one that comes after the newer one does not take its place.
-  worker.say({ type: "hits", number: 1, hits: [{ id: "b", marks: [] }] });
+  worker.say({ type: "hits", number: 1, hits: [{ id: "b", name: null, marks: [] }] });
   expect(found(titles)).toEqual(["a", "c"]);
 });
 

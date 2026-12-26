@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { TextPart } from "@/api/types";
 import { shortPath } from "@/features/home";
 import { PageGlyph, UNTITLED } from "@/features/tree";
 import { fromNow } from "@/lib/from-now";
@@ -23,7 +24,7 @@ import { cx, Icon } from "@/ui";
 
 import { actionIds, isOffer, type Action, type ActionId } from "./actions";
 import { HitRow } from "./hit-row";
-import { fromFirstMark, marked } from "./marks";
+import { fromFirstMark, marked, type Piece } from "./marks";
 import type { ChoiceRow, PageRow, Row } from "./rows";
 import { TextParts } from "./text-parts";
 
@@ -56,21 +57,22 @@ function iconOf({ id, label }: Action): LucideIcon {
   return actionIcons[actionIds.find((fixed) => fixed === id) ?? "home"];
 }
 
+/** The pieces of a title as the one place that marks matches takes them. */
+const asParts = (pieces: readonly Piece[]): TextPart[] =>
+  pieces.map(({ text, mark }) => ({ text, emphasis: mark ? "matched" : "plain" }));
+
 /**
  * A title with what was found in it marked, cut off at its end whichever way its script runs. A
  * long one whose match the row would cut off is shown from a little before the match on: what was
  * found is what the person looks for. A screen reader gets the title whole.
  */
-function Title({ title, marks }: Pick<PageRow["page"], "title"> & Pick<PageRow, "marks">) {
+function Title({
+  title,
+  marks,
+  also,
+}: Pick<PageRow["page"], "title"> & Pick<PageRow, "marks" | "also">) {
   const part = fromFirstMark(title, marks);
-  const pieces = (
-    <TextParts
-      parts={marked(part.title, part.marks).map(({ text, mark }) => ({
-        text,
-        emphasis: mark ? "matched" : "plain",
-      }))}
-    />
-  );
+  const pieces = <TextParts parts={asParts(marked(part.title, part.marks))} />;
   return (
     <span
       dir="auto"
@@ -79,6 +81,12 @@ function Title({ title, marks }: Pick<PageRow["page"], "title"> & Pick<PageRow, 
       {title === "" && UNTITLED}
       {part.cut && <span className="sr-only">{title}</span>}
       {part.cut ? <span aria-hidden="true">…{pieces}</span> : pieces}
+      {also !== null && (
+        <span className="font-normal text-ink-muted">
+          {" "}
+          also <TextParts parts={asParts(marked(also.name, also.marks))} />
+        </span>
+      )}
     </span>
   );
 }
@@ -109,7 +117,7 @@ export function RowView({ row, now }: { row: Row; now: string }) {
       return (
         <>
           <PageGlyph icon={row.page.icon} />
-          <Title title={row.page.title} marks={row.marks} />
+          <Title title={row.page.title} marks={row.marks} also={row.also} />
           <Place row={row} now={now} />
         </>
       );

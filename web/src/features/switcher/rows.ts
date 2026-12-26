@@ -47,6 +47,8 @@ export interface Found {
   page: PageNode;
   /** What to mark in the title: a start and an end, then the next pair. */
   marks: readonly number[];
+  /** Another name of the page, when that is what was found, with what to mark in it. */
+  also: { name: string; marks: readonly number[] } | null;
   /** Where the page is, outermost first: its space, then the pages above it. */
   path: readonly string[];
   /** When the person last opened it, for a row that says so. */
