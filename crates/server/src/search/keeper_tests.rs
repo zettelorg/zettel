@@ -160,6 +160,12 @@ async fn whoever_does_not_know_what_changed_compares_everything() -> Result<()> 
     let unknown = std::iter::repeat_with(PageId::generate);
     desk.note(unknown.take(10_001)).ok().context("closed")?;
     stage.settle().await?;
+
+    let gone = "DELETE FROM pages WHERE title = $1";
+    stage.test_db.run(gone, &["Filling 7"]).await?;
+    assert_eq!(stage.lacks().await?, 1);
+    desk.is_unsure();
+    stage.settle().await?;
     stage.close().await
 }
 
