@@ -1,7 +1,10 @@
 //! One's own account.
 
+use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{DisplayName, EmailAddress, Me, UserId, WorkspaceId, WorkspaceSummary};
+use zettel_api::{
+    DisplayName, EmailAddress, InstanceRole, Me, UserId, WorkspaceId, WorkspaceSummary,
+};
 
 use crate::codec::decode;
 use crate::{Db, DbError, PasswordHash, Refusal, SessionPrincipal};
@@ -56,6 +59,48 @@ impl Db {
         })
     }
 
+    /// The account that `email` signs in to, with the hash to check its password against. `None` also
+    /// for one that is disabled or has no password: let [`PasswordHash::nobody`] be checked then, so
+    /// that the answer takes as long.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn password_hash(
+        &self,
+        email: &EmailAddress,
+    ) -> Result<Option<(UserId, PasswordHash)>, DbError> {
+        let row: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, password_hash FROM users
+              WHERE email = $1 AND disabled_at IS NULL AND password_hash IS NOT NULL",
+        )
+        .bind(email.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|(id, hash)| Ok((UserId(id), decode(hash)?)))
+            .transpose()
+    }
+
+    /// Changes the name that other people see.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn update_profile(
+        &self,
+        principal: &SessionPrincipal,
+        name: &DisplayName,
+    ) -> Result<Me, DbError> {
+        let mut tx = self.write().await?;
+        sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
+            .bind(principal.user_id().0)
+            .bind(name.as_str())
+            .execute(tx.conn())
+            .await?;
+        tx.commit().await?;
+        self.me(principal).await
+    }
+
     async fn workspaces_of(&self, user_id: UserId) -> Result<Vec<WorkspaceSummary>, DbError> {
         let rows: Vec<MembershipRow> = sqlx::query_as(
             "SELECT w.id, w.name, w.slug, m.role
@@ -76,4 +121,25 @@ impl Db {
             })
             .collect()
     }
+}
+
+/// Stores an account that signs in with a password. The only place that does.
+pub(crate) async fn insert_account(
+    conn: &mut PgConnection,
+    account: NewAccount<'_>,
+    role: InstanceRole,
+) -> Result<UserId, DbError> {
+    let id = UserId::generate();
+    sqlx::query(
+        "INSERT INTO users (id, email, display_name, password_hash, instance_role)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id.0)
+    .bind(account.email.as_str())
+    .bind(account.display_name.as_str())
+    .bind(account.password_hash.as_str())
+    .bind(role.as_str())
+    .execute(conn)
+    .await?;
+    Ok(id)
 }

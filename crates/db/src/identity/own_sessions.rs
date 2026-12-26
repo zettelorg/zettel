@@ -1,0 +1,112 @@
+//! Where an account is signed in.
+
+use time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{ApiErrorCode, SessionDevice, SessionId, SessionInfo};
+
+use crate::write::WriteTx;
+use crate::{AccountSignal, Db, DbError, Refusal, SessionPrincipal};
+
+const NO_SESSION: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such session");
+
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    id: Uuid,
+    created_at: OffsetDateTime,
+    last_seen_at: OffsetDateTime,
+    ip: Option<String>,
+    user_agent: Option<String>,
+}
+
+impl SessionRow {
+    fn seen_from(self, this: SessionId) -> SessionInfo {
+        let id = SessionId(self.id);
+        SessionInfo {
+            id,
+            device: if id == this {
+                SessionDevice::This
+            } else {
+                SessionDevice::Other
+            },
+            created_at: self.created_at.into(),
+            last_seen_at: self.last_seen_at.into(),
+            ip: self.ip,
+            user_agent: self.user_agent,
+        }
+    }
+}
+
+impl Db {
+    /// The account's sessions that still let somebody in, the most recently used first.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn sessions(
+        &self,
+        principal: &SessionPrincipal,
+    ) -> Result<Vec<SessionInfo>, DbError> {
+        // When a session is over is also said in `principal.rs`.
+        let rows: Vec<SessionRow> = sqlx::query_as(
+            "SELECT id, created_at, last_seen_at, host(ip) AS ip, user_agent FROM sessions
+              WHERE user_id = $1 AND expires_at > now()
+                AND last_seen_at > now() - interval '30 days'
+              ORDER BY last_seen_at DESC, id DESC",
+        )
+        .bind(principal.user_id().0)
+        .fetch_all(&self.pool)
+        .await?;
+        let this = principal.session_id();
+        Ok(rows.into_iter().map(|row| row.seen_from(this)).collect())
+    }
+
+    /// Signs out one of the account's sessions, which may be this one.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` if there is no such session, or it is somebody else's. Otherwise fails if a query
+    /// fails.
+    pub async fn end_own_session(
+        &self,
+        principal: &SessionPrincipal,
+        id: SessionId,
+    ) -> Result<(), DbError> {
+        let mut tx = self.write().await?;
+        let ended = sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2")
+            .bind(id.0)
+            .bind(principal.user_id().0)
+            .execute(tx.conn())
+            .await?;
+        if ended.rows_affected() == 0 {
+            return Err(NO_SESSION.into());
+        }
+        tx.signal(AccountSignal::SessionEnded(id));
+        tx.commit().await
+    }
+
+    /// Signs the account out everywhere but here.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn end_other_sessions(&self, principal: &SessionPrincipal) -> Result<(), DbError> {
+        let mut tx = self.write().await?;
+        end_all_but(&mut tx, principal).await?;
+        tx.commit().await
+    }
+}
+
+/// Ends every session of the account but the one that asks, and announces it.
+async fn end_all_but(tx: &mut WriteTx, this: &SessionPrincipal) -> Result<(), DbError> {
+    let (user_id, session_id) = (this.user_id(), this.session_id());
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
+        .bind(user_id.0)
+        .bind(session_id.0)
+        .execute(tx.conn())
+        .await?;
+    tx.signal(AccountSignal::UserSessionsEnded {
+        user_id,
+        except: Some(session_id),
+    });
+    Ok(())
+}

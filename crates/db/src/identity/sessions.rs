@@ -23,8 +23,12 @@ pub struct NewSession<'a> {
     pub user_agent: Option<&'a str>,
 }
 
-const WRONG_CREDENTIALS: Refusal =
-    Refusal::new(ApiErrorCode::InvalidCredentials, "wrong email or password");
+impl Refusal {
+    /// For whoever fails to sign in with a password. The same for an account that does not exist or
+    /// is disabled, so that nobody learns which addresses have one.
+    pub const WRONG_CREDENTIALS: Self =
+        Self::new(ApiErrorCode::InvalidCredentials, "wrong email or password");
+}
 
 impl Db {
     /// Signs `user` in, after they typed their password.
@@ -52,7 +56,7 @@ impl Db {
         .fetch_optional(tx.conn())
         .await?;
         if current.flatten().as_deref() != Some(password.hash().as_str()) {
-            return Err(WRONG_CREDENTIALS.into());
+            return Err(Refusal::WRONG_CREDENTIALS.into());
         }
         insert_session(tx.conn(), user, session).await?;
         tx.commit().await?;
