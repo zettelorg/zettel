@@ -29,13 +29,9 @@ impl PutBacks {
     pub(crate) fn corrections(&self, erased: &Erased) -> Vec<Correction> {
         let touched = self.0.iter().filter(|placed| erased.touches(&placed.text));
         let correction = |placed: &Placed| {
-            let mut text = placed.text.clone();
-            text.erase(erased);
-            Correction {
-                block: placed.block.clone(),
-                old: placed.text.text.clone(),
-                new: text.text,
-            }
+            let mut left = placed.text.clone();
+            left.erase(erased);
+            Correction::new(placed, &left)
         };
         touched.map(correction).collect()
     }

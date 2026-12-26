@@ -1,6 +1,7 @@
 //! Puts text back that somebody deleted without having seen it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 
 use zettel_doc::engine::{AttrValue, Edit, Element, Node, NodePath, TextRun, Tree, UnseenText};
 
@@ -111,13 +112,80 @@ pub(crate) struct Placed {
     pub(crate) text: UnseenText,
 }
 
-/// What a block that was put back has, and what is left of it.
+/// What a block that was put back had, and what of that its author has deleted after all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Correction {
-    pub(crate) block: String,
-    pub(crate) old: String,
-    pub(crate) new: String,
+    block: String,
+    /// The letters, and whether each is to go.
+    letters: Vec<(char, bool)>,
 }
+
+impl Correction {
+    /// `left` is what is left of the text in `placed`.
+    pub(crate) fn new(placed: &Placed, left: &UnseenText) -> Self {
+        let mut kept = left.clocks.clone();
+        kept.sort_unstable_by_key(|range| range.start);
+        let is_kept = |clock: u64| {
+            let at = kept.partition_point(|range| range.end <= clock);
+            kept.get(at).is_some_and(|range| range.start <= clock)
+        };
+        let mut clocks = placed.text.clocks.iter().cloned().flatten();
+        let letter = |letter: char| {
+            let mut units = clocks.by_ref().take(letter.len_utf16());
+            // Both halves are read, whatever the first one says.
+            let gone = units.by_ref().filter(|clock| !is_kept(*clock)).count();
+            (letter, gone > 0)
+        };
+        Self {
+            block: placed.block.clone(),
+            letters: placed.text.text.chars().map(letter).collect(),
+        }
+    }
+
+    /// Which letters of the block go, as ranges of UTF-16 units, or `None` when the text is not in there
+    /// any more. Others may have typed before, behind or in it. If a letter could be one of theirs, it
+    /// stays: one too many is better than one too few.
+    fn ranges_in(&self, text: &str) -> Option<Vec<Range<usize>>> {
+        let page: Vec<char> = text.chars().collect();
+        let first = in_order(page.iter().enumerate(), self.letters.iter())?;
+        let mut last = in_order(page.iter().enumerate().rev(), self.letters.iter().rev())?;
+        last.reverse();
+        let places = first.into_iter().zip(last).zip(&self.letters);
+        let gone = places.filter(|((first, last), (_, goes))| *goes && first == last);
+        let gone: HashSet<usize> = gone.map(|((place, _), _)| place).collect();
+        let mut ranges: Vec<Range<usize>> = Vec::new();
+        let mut unit = 0;
+        for (place, letter) in page.iter().enumerate() {
+            let end = unit + letter.len_utf16();
+            if gone.contains(&place) {
+                match ranges.last_mut() {
+                    Some(range) if range.end == unit => range.end = end,
+                    Some(_) | None => ranges.push(unit..end),
+                }
+            }
+            unit = end;
+        }
+        Some(ranges)
+    }
+}
+
+/// Where each of the letters is on the page, taking the first one that fits.
+fn in_order<'a>(
+    page: impl Iterator<Item = (usize, &'a char)>,
+    letters: impl Iterator<Item = &'a (char, bool)>,
+) -> Option<Vec<usize>> {
+    let mut letters = letters.peekable();
+    let mut places = Vec::new();
+    for (place, letter) in page {
+        if letters.next_if(|(wanted, _)| wanted == letter).is_some() {
+            places.push(place);
+        }
+    }
+    letters.peek().is_none().then_some(places)
+}
+
+/// A correction in more pieces than this is not made. Each costs as much as an edit.
+const MOST_RANGES: usize = 100;
 
 /// The edits that correct what was put back earlier and put these texts back, to be made one after the
 /// other, and the blocks they make. A text that is on the page already, in the block of its name,
@@ -133,26 +201,24 @@ pub(crate) fn plan(
 ) -> (Vec<Edit>, Vec<Placed>) {
     let page = Page::read(tree);
     let (new, placed) = new_blocks(&page, notes);
-    let mut edits: BTreeMap<_, _> = new
-        .into_iter()
-        .map(|(index, nodes)| {
-            let parent = NodePath::ROOT;
-            let edit = Edit::Insert {
-                parent,
-                index,
-                nodes,
-            };
-            // Behind what happens to the block that is there now: from the end, that comes first.
-            ((index, 0), edit)
-        })
-        .collect();
+    let mut edits: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for (index, nodes) in new {
+        let parent = NodePath::ROOT;
+        let edit = Edit::Insert {
+            parent,
+            index,
+            nodes,
+        };
+        // Behind what happens to the block that is there now: from the end, that comes first.
+        edits.insert((index, 0), vec![edit]);
+    }
     for correction in corrections {
-        if let Some((index, edit)) = corrected(&page, correction) {
-            edits.insert((index, 1), edit);
+        if let Some((index, corrected)) = corrected(&page, correction) {
+            edits.insert((index, 1), corrected);
         }
     }
     // From the end, so that every index is still right when its turn comes.
-    (edits.into_values().rev().collect(), placed)
+    (edits.into_values().rev().flatten().collect(), placed)
 }
 
 /// The blocks for these texts, by the index they go to.
@@ -185,34 +251,30 @@ fn free_id(page: &Page<'_>, taken: &HashSet<String>, key: NoteKey) -> String {
     names.find(is_free).unwrap_or(name)
 }
 
-/// The edit for a correction, and the block it is in. What others have added to the block since stays,
-/// and so does everything if they have changed the text itself: a word too many is better than one
-/// too few.
-fn corrected(page: &Page<'_>, correction: &Correction) -> Option<(usize, Edit)> {
-    let Correction { block, old, new } = correction;
-    let index = *page.places.get(block.as_str())?;
+/// The edits for a correction, and the block they are in. Only the letters that go are touched, so
+/// whatever others have typed around them stays where it is, also what they type at this moment.
+fn corrected(page: &Page<'_>, correction: &Correction) -> Option<(usize, Vec<Edit>)> {
+    let index = *page.places.get(correction.block.as_str())?;
     let text = page.blocks.get(index)?.text()?;
-    let mut parts = text.split(old.as_str());
-    let (before, _) = (parts.next()?, parts.next()?);
-    if parts.next().is_some() {
-        return None;
-    }
-    if new.is_empty() && text == *old {
+    let ranges = correction.ranges_in(&text)?;
+    let units = text.encode_utf16().count();
+    if ranges.len() == 1 && ranges.first() == Some(&(0..units)) {
         let edit = Edit::Replace {
             parent: NodePath::ROOT,
             range: index..index + 1,
             nodes: Vec::new(),
         };
-        return Some((index, edit));
+        return Some((index, vec![edit]));
     }
-    let start = before.encode_utf16().count();
-    let run = (!new.is_empty()).then(|| TextRun::new(new));
-    let edit = Edit::ReplaceText {
+    if ranges.len() > MOST_RANGES {
+        return None;
+    }
+    let delete = |range| Edit::ReplaceText {
         text: NodePath::from([index, 0]),
-        range: start..start + old.encode_utf16().count(),
-        runs: run.into_iter().collect(),
+        range,
+        runs: Vec::new(),
     };
-    Some((index, edit))
+    Some((index, ranges.into_iter().rev().map(delete).collect()))
 }
 
 fn block(text: &UnseenText, id: &str, indent: Option<AttrValue>) -> Element {
