@@ -269,14 +269,12 @@ impl Reader<'_> {
             return Some(None);
         };
         let clock = self.added.clock_of(at);
-        // What is typed into a text is newer, and mostly short. Where none has begun, it can be any.
-        let around = self.state.levels.last();
-        let around = around.and_then(|(text, _)| self.texts.pieces.get(*text));
-        let after = around.map(Piece::first);
+        // What is typed into a text is mostly short. Where none has begun, the longest comes first.
+        let is_inside = !self.state.levels.is_empty();
         let texts = self.texts.that_begin_with(*letter);
         for tried in tried..texts.len() {
             self.steps = self.steps.checked_sub(1)?;
-            let index = if after.is_some() {
+            let index = if is_inside {
                 texts.len() - 1 - tried
             } else {
                 tried
@@ -284,9 +282,7 @@ impl Reader<'_> {
             let same = texts.get(index).map(Vec::as_slice).unwrap_or_default();
             let can_be = |text: &&usize| {
                 let piece = self.texts.pieces.get(**text);
-                let is_older = piece.is_some_and(|piece| {
-                    piece.last() < clock && after.is_none_or(|after| piece.first() > after)
-                });
+                let is_older = piece.is_some_and(|piece| piece.last() < clock);
                 is_older && !self.begun.contains(text)
             };
             // One that was found already is the reason only if there is no other.

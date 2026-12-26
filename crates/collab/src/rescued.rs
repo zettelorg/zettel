@@ -17,7 +17,7 @@
 //! - Each added letter counts once. If the browser names it as well, it is lost itself, so it is no
 //!   proof of anything until its own range has arrived.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use zettel_doc::engine::{AddedText, UnseenText};
@@ -39,11 +39,6 @@ struct Piece {
 }
 
 impl Piece {
-    fn first(&self) -> u64 {
-        let first = self.clocks.iter().map(|range| range.start).min();
-        first.unwrap_or(0)
-    }
-
     fn last(&self) -> u64 {
         let last = self.clocks.iter().map(|range| range.end - 1).max();
         last.unwrap_or(0)
@@ -93,8 +88,6 @@ struct Added {
     uses: Vec<Use>,
     /// The clock of the first letter of each part, and where that is in `letters`.
     parts: Vec<(u64, usize)>,
-    /// The parts by what is in them, to find those that are one of the texts without a search.
-    by_letters: HashMap<Look, Vec<usize>>,
     /// How many UTF-16 units may be passed over, because they were named and nobody knows them.
     unknown: usize,
     steps: usize,
@@ -128,19 +121,13 @@ impl Added {
                 clock += letter.len_utf16() as u64;
             }
         }
-        let mut added = Self {
+        Self {
             letters,
             uses,
             parts,
-            by_letters: HashMap::new(),
             unknown,
             steps: MOST_STEPS,
-        };
-        for index in 0..added.parts.len() {
-            let look = look_of(added.part(index));
-            added.by_letters.entry(look).or_default().push(index);
         }
-        added
     }
 
     /// Where the letters of a part are.
@@ -151,36 +138,6 @@ impl Added {
                 .map_or(self.letters.len(), |(_, at)| *at)
         };
         start(part)..start(part + 1)
-    }
-
-    fn part(&self, index: usize) -> &[char] {
-        self.letters.get(self.places_of(index)).unwrap_or_default()
-    }
-
-    /// Whether these letters were inserted as one piece, which is what a page nearly always does. The last
-    /// such piece is used up then.
-    fn take_whole(&mut self, piece: &Piece) -> bool {
-        let look = look_of(&piece.letters);
-        let parts = self
-            .by_letters
-            .get(&look)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let mut steps = self.steps;
-        let found = parts.iter().rposition(|part| {
-            let clock = self.parts.get(*part).map_or(0, |(clock, _)| *clock);
-            let uses = self.uses.get(self.places_of(*part)).unwrap_or_default();
-            let is_free = clock > piece.last() && uses.iter().all(|is_for| *is_for == Use::Free);
-            steps = steps.saturating_sub(if is_free { piece.letters.len() } else { 1 });
-            steps > 0 && is_free && self.part(*part) == piece.letters
-        });
-        self.steps = steps;
-        let Some(part) = found.and_then(|at| Some(self.by_letters.get_mut(&look)?.remove(at)))
-        else {
-            return false;
-        };
-        self.use_up(piece, self.places_of(part));
-        true
     }
 
     /// The clock of the letter at this place, or of the first one of its part: all of a part are as new.
@@ -318,14 +275,6 @@ impl Added {
     }
 }
 
-/// How long a text is and how it begins: enough to tell nearly all apart.
-type Look = (usize, [Option<char>; 8]);
-
-fn look_of(letters: &[char]) -> Look {
-    let mut first = letters.iter().copied();
-    (letters.len(), std::array::from_fn(|_| first.next()))
-}
-
 fn has(named: &[Range<u64>], clock: u64) -> bool {
     let after = named.partition_point(|range| range.start <= clock);
     let range = after.checked_sub(1).and_then(|at| named.get(at));
@@ -425,14 +374,9 @@ pub(crate) fn arrived(
         texts: Texts::new(&pieces),
         pieces: &pieces,
     };
-    search.go_through(|search, index, piece| {
-        if search.added.take_whole(piece) {
-            search.texts.close(index);
-        }
-    });
     search.read_parts();
     // What stands together first: or a letter that is passed over could be one of another text.
-    while search.go_through(Search::take_together) {}
+    search.go_through(Search::take_together);
     while search.go_through(Search::take_apart) {}
     let found = pieces.iter().enumerate();
     let found = found.filter(|(text, _)| !search.texts.is_open(*text));

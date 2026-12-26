@@ -71,6 +71,10 @@ fn what_is_lost_itself_is_no_proof() {
     // It is there again, and it was itself a copy of the first.
     assert_eq!(left(&texts, &claims, &[(10, "abc"), (20, "abc")]), ["", ""]);
     assert_eq!(left(&texts, &claims, &[(10, "abcabc")]), ["", ""]);
+    // Neither does what somebody has typed in front of it make another text of the two.
+    let two = [unseen(&[(1, "abcd")]), unseen(&[(10, "cd")])];
+    let page = [(8, "ab"), (10, "cd")];
+    assert_eq!(left(&two, &[(1, 4), (10, 2)], &page), ["abcd", "cd"]);
     // Nobody knows what became of the letters of a range without a note.
     let first = &texts[..1];
     assert_eq!(left(first, &claims, &[(10, "abc")]), ["abc"]);
@@ -356,8 +360,15 @@ fn a_letter_in_the_middle_of_a_sentence_doubles_nothing() {
             let texts = [unseen(&[(1, sentence)]), unseen(&[(50, &letter)])];
             let copy = format!("{}{letter}{}", &sentence[..at], &sentence[at..]);
             let claims = [(1, sentence.len() as u64), (50, 1)];
-            // The letter itself is in the same update, or was in an earlier one.
-            for page in [&[(50, letter.as_str()), (60, &copy)][..], &[(60, &copy)]] {
+            let more = format!("{copy}, and more");
+            for page in [
+                // The letter itself is in the same update, or was in an earlier one.
+                &[(50, letter.as_str()), (60, &copy)][..],
+                &[(60, &copy)],
+                // They have typed on behind it, or the same letter once more in another place.
+                &[(60, &more)],
+                &[(60, &copy), (90, &letter)],
+            ] {
                 if !left(&texts, &claims, page).concat().is_empty() {
                     doubled.push(copy.clone());
                 }

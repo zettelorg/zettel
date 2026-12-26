@@ -168,9 +168,8 @@ fn changes_that_wait_count_against_their_author() {
     assert!(really <= said, "{really} and not {said}");
 }
 
-/// Changes that change nothing wait as well, until the page as it was is stored.
-#[test]
-fn changes_of_nothing_count_too() {
+/// A page that is not saved yet, and somebody who asks a hundred thousand times for what is there.
+fn with_changes_of_nothing() -> Rig<Fragile> {
     let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
     let ana = rig.join(1, 1);
     let update = ana.editor.add_block(0, "a", "not saved yet");
@@ -184,13 +183,30 @@ fn changes_of_nothing_count_too() {
             ticket,
         });
     }
-    let answers = |said: &&Output| matches!(said, Output::Answer { .. });
-    let refused = rig.said.iter().filter(answers).count();
-    assert!(refused > 70_000, "{refused}");
-    rig.save_all();
-    assert_eq!(rig.said.iter().filter(answers).count(), 100_000);
+    rig
+}
+
+/// Changes that change nothing wait as well, until the page as it was is stored.
+#[test]
+fn changes_of_nothing_count_too() {
+    let answers = |rig: &Rig<Fragile>| {
+        let is_answer = |said: &&Output| matches!(said, Output::Answer { .. });
+        rig.said.iter().filter(is_answer).count()
+    };
+    let rig = with_changes_of_nothing();
+    let refused = answers(&rig);
+    assert!(refused > 70_000 && refused < 100_000, "{refused}");
     let (really, said) = weigh(rig);
-    assert!(really <= said && said < MIB, "{really} and not {said}");
+    assert!(
+        really > 500_000 && really <= said,
+        "{really} and not {said}"
+    );
+    // Everybody is answered, and nothing stays behind.
+    let mut rig = with_changes_of_nothing();
+    rig.save_all();
+    assert_eq!(answers(&rig), 100_000);
+    let (_, said) = weigh(rig);
+    assert!(said < 500_000, "{said}");
 }
 
 fn change(author: u128, ticket: u64, text: String) -> Input {

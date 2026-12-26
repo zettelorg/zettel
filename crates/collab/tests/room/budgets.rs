@@ -416,6 +416,32 @@ fn refused_deletions_are_work_as_well() {
     assert_eq!(rig.why_closed(&ana), None);
 }
 
+/// Mallory says that she puts back a text, and sends what looks like it for as long as possible.
+#[test]
+fn looking_for_what_is_not_there_is_work() {
+    let policy = Policy {
+        work_bytes: 20 * MIB,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let mallory = rig.join(1, MALLORY);
+    let update = mallory.editor.add_block(0, "m", &("a".repeat(2_000) + "b"));
+    rig.send(&mallory, update);
+    rig.save_all();
+    let update = mallory.editor.kill_without_naming(0);
+    rig.send(&mallory, update);
+    rig.save_all();
+    let clocks = rig.db.notes.values().next().unwrap().text.clocks.clone();
+    for number in 0..3 {
+        assert_eq!(rig.why_closed(&mallory), None);
+        rig.rescue(&mallory, clocks.clone());
+        let id = format!("n{number}");
+        let update = mallory.editor.add_block(0, &id, &"a".repeat(20_000));
+        rig.send(&mallory, update);
+    }
+    assert_eq!(rig.why_closed(&mallory), Some(CloseReason::Busy));
+}
+
 /// Bob has worked offline on a large page. He has deleted twenty blocks in which people had typed who
 /// have left since, and sends that one by one.
 #[test]
