@@ -7,7 +7,7 @@ use zettel_db::{Committed, Db, Refusal, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, TestSpace, Tree, World};
 
-use crate::support::{refusal, scope, token_scope, world};
+use crate::support::{eventually, refusal, scope, token_scope, world};
 
 /// A member with a few pages in a space of their own.
 struct Desk {
@@ -66,6 +66,30 @@ impl Desk {
     async fn recent_pages(&self) -> Result<Vec<PageId>> {
         let list = self.recent().await?;
         Ok(list.into_iter().map(|visit| visit.page_id).collect())
+    }
+
+    /// Visits so many other pages, a minute apart, the last one a minute ago.
+    async fn fill(&self, count: usize) -> Result<()> {
+        let sql = "WITH made AS (
+                     INSERT INTO pages (workspace_id, id, space_id, position, access_list_id)
+                     SELECT $1::uuid, gen_random_uuid(), $2::uuid, 'b' || lpad(n::text, 4, '0') || '1',
+                            $3::uuid
+                       FROM generate_series(1, $5::int) n
+                     RETURNING id, position
+                   )
+                   INSERT INTO page_visits (workspace_id, user_id, page_id, visited_at)
+                   SELECT $1::uuid, $4::uuid, id,
+                          now() - interval '1 minute' * substr(position, 2, 4)::int FROM made";
+        let ids = [
+            self.world.a.id.0,
+            self.space.id.0,
+            self.space.list.0,
+            self.member.user_id().0,
+        ];
+        let [workspace, space, list, user] = ids.map(|id| id.to_string());
+        let values = [&*workspace, &space, &list, &user, &count.to_string()];
+        assert_eq!(self.test_db.run(sql, &values).await?, u64::try_from(count)?);
+        Ok(())
     }
 
     /// Moves every visit of `page` back by `ago`, an interval as Postgres reads it.
@@ -321,25 +345,15 @@ async fn of_1001_visited_pages_the_oldest_is_forgotten() -> Result<()> {
     }
     desk.back_date(oldest, "3 days").await?;
     desk.back_date(second, "2 days").await?;
-    // 999 more, a minute apart, and somebody else's visit, which is older than all.
-    let more = "WITH made AS (
-                  INSERT INTO pages (workspace_id, id, space_id, position, access_list_id)
-                  SELECT p.workspace_id, gen_random_uuid(), p.space_id, 'b' || lpad(n::text, 4, '0') || '1',
-                         p.access_list_id
-                    FROM pages p, generate_series(1, 999) n WHERE p.id = $1::uuid
-                  RETURNING workspace_id, id, position
-                ), others AS (
-                  INSERT INTO page_visits (workspace_id, user_id, page_id, visited_at)
-                  SELECT workspace_id, $3::uuid, id, now() - interval '9 days' FROM pages
-                   WHERE id = $1::uuid
-                )
-                INSERT INTO page_visits (workspace_id, user_id, page_id, visited_at)
-                SELECT workspace_id, $2::uuid, id,
-                       now() - interval '1 minute' * substr(position, 2, 4)::int
-                  FROM made WHERE substr(position, 2, 4)::int < 999";
+    desk.fill(998).await?;
     let (page, me) = (oldest.0.to_string(), desk.member.user_id().0.to_string());
-    let owner = desk.world.a.owner.id.0.to_string();
-    desk.test_db.run(more, &[&page, &me, &owner]).await?;
+    let owner = scope(&desk.db, &desk.world.a.owner, desk.world.a.id).await?;
+    let of_the_owner = "INSERT INTO page_visits (workspace_id, user_id, page_id, visited_at)
+                        SELECT workspace_id, $1::uuid, id, now() - interval '9 days' FROM pages
+                         WHERE id = $2::uuid";
+    let owner = owner.user_id().0.to_string();
+    let added = desk.test_db.run(of_the_owner, &[&owner, &page]).await?;
+    assert_eq!(added, 1);
     let count = async || -> Result<Vec<Option<String>>> {
         let sql = "SELECT count(*)::text || ' ' || bool_or(page_id = $2::uuid)::text || ' '
                           || bool_or(page_id = $3::uuid)::text
@@ -362,6 +376,46 @@ async fn of_1001_visited_pages_the_oldest_is_forgotten() -> Result<()> {
     let of_the_owner = "SELECT 1::text FROM page_visits WHERE user_id = $1::uuid";
     let left = desk.test_db.texts(of_the_owner, &[&owner]).await?;
     assert_eq!(left.len(), 1);
+    desk.close().await
+}
+
+/// The clock of the server went back, or another tab was a moment later.
+#[tokio::test]
+async fn the_time_of_a_visit_never_goes_back() -> Result<()> {
+    let desk = Desk::new().await?;
+    let [page] = desk.pages().await?;
+    desk.db.record_visit(&desk.member, page).await?;
+    desk.back_date(page, "-10 minutes").await?;
+    let later = desk.visit(page).await?;
+    desk.db.record_visit(&desk.member, page).await?;
+    assert_eq!(desk.visit(page).await?.visited_at, later.visited_at);
+    desk.close().await
+}
+
+/// Somebody opens the oldest page in one tab while another tab opens a new one, whose visit would take its
+/// place.
+#[tokio::test]
+async fn the_oldest_page_stays_if_it_is_opened_at_that_moment() -> Result<()> {
+    let desk = Desk::new().await?;
+    let [oldest, new] = desk.pages().await?;
+    desk.db.record_visit(&desk.member, oldest).await?;
+    desk.back_date(oldest, "3 days").await?;
+    desk.fill(999).await?;
+    let mut tab = desk.test_db.pool().begin().await?;
+    sqlx::query("UPDATE page_visits SET visited_at = now() WHERE page_id = $1")
+        .bind(oldest.0)
+        .execute(&mut *tab)
+        .await?;
+    let (db, member) = (desk.db.clone(), desk.member.clone());
+    let mut visit = JoinSet::new();
+    visit.spawn(async move { db.record_visit(&member, new).await });
+    let waiting = "SELECT pid::text FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    eventually(async || Ok(!desk.test_db.texts(waiting, &[]).await?.is_empty())).await?;
+    tab.commit().await?;
+    visit.join_next().await.context("no visit")???;
+    let recent = desk.recent_pages().await?;
+    assert_eq!(recent[..2], [new, oldest]);
     desk.close().await
 }
 

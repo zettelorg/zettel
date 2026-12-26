@@ -112,8 +112,10 @@ fn check(rig: &Rig, story: &Story) -> Result<(), TestCaseError> {
         rig.told(commits)
     };
     let (changed, removed) = named(&told);
-    let refetches = told.contains(&WorkspaceEvent::TreeChanged);
-    let drops_what_is_gone = refetches || told.contains(&WorkspaceEvent::AccessChanged);
+    let drops_what_is_gone = told.contains(&WorkspaceEvent::AccessChanged);
+    // Without a name, it fetches the tree.
+    let refetches = told.contains(&WorkspaceEvent::TreeChanged)
+        || (drops_what_is_gone && changed.is_empty() && removed.is_empty());
     for page in &pages {
         let (is_changed, is_removed) = (changed.contains(&page.id), removed.contains(&page.id));
         prop_assert!(
@@ -123,7 +125,10 @@ fn check(rig: &Rig, story: &Story) -> Result<(), TestCaseError> {
         let is_seen = page.is_seen(has_changed) && page.has_moved;
         let is_gone = page.was_seen && !page.is_seen(has_changed) && page.has_moved;
         prop_assert!(refetches || is_changed == is_seen, "{told:?}");
-        prop_assert!(drops_what_is_gone || is_removed == is_gone, "{told:?}");
+        prop_assert!(
+            refetches || drops_what_is_gone || is_removed == is_gone,
+            "{told:?}"
+        );
     }
     Ok(())
 }
