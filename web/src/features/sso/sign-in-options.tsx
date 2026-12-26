@@ -4,11 +4,12 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { PasswordSignIn, ProviderName, SignInMethods, StartSso } from "@/api/types";
 import { signedOutHere } from "@/lib/signed-out";
 import { Button, cx, FormError, Icon, Skeleton, Spinner, VisuallyHidden } from "@/ui";
+import { textLink } from "@/lib/auth-page";
 
 import { useSignInAddress, type Place, type SignInAddress } from "./address";
 import { useAutomaticStart } from "./automatic";
 import { FailureNotice } from "./failures";
-import { Or, ProviderButtons, textLink } from "./parts";
+import { Or, ProviderButtons } from "./parts";
 import { returnPath } from "./return-path";
 import { LastUserWarning } from "./signed-out-notice";
 import { useEver, useReveal, useSlow } from "./use-reveal";

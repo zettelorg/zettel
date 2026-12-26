@@ -10,7 +10,8 @@ import type {
   SsoSettings,
   UnlinkedAccount,
 } from "@/api/types";
-import { PageHeading } from "@/lib/page-heading";
+import { AdminFrame } from "@/features/admin";
+import { Section, SettingsPage } from "@/features/settings";
 import {
   Badge,
   Button,
@@ -21,10 +22,10 @@ import {
   Spinner,
   type BadgeTone,
 } from "@/ui";
+import { textLink } from "@/lib/auth-page";
 
 import { Rules } from "./admin-rules";
-import { Section } from "./frame";
-import { LoadFailure, textLink } from "./parts";
+import { LoadFailure } from "./parts";
 import { useSsoOverview } from "./use-sso-overview";
 
 function Fact({ label, children }: { label: string; children: string }) {
@@ -79,8 +80,11 @@ function Standing({ settings, checking, failure, onCheck }: Omit<ProviderProps, 
   const { name, check } = settings;
   const { tone, label } = standings[check.state];
   return (
-    <Section title={name} state={<Badge tone={tone}>{label}</Badge>}>
+    <Section title={name}>
       <div className="grid max-w-[64ch] gap-4">
+        <p>
+          <Badge tone={tone}>{label}</Badge>
+        </p>
         <CheckResult check={check} name={name} />
         <dl className="grid gap-3">
           <Fact label="Issuer">{settings.issuer}</Fact>
@@ -298,17 +302,13 @@ function Overview() {
  */
 export function SsoAdminPage() {
   return (
-    <div className="mx-auto w-full max-w-[62rem] px-gutter pt-6 pb-24 shell:pt-10">
-      <header className="max-w-[64ch]">
-        <PageHeading title="Single sign-on" />
-        <p className="mt-1.5 text-base text-pretty text-ink-muted">
-          Signing in through a provider such as authentik. It is set up in the server’s environment
-          and read when the server starts, so this page shows it and changes nothing.
-        </p>
-      </header>
-      <div className="mt-7">
+    <AdminFrame>
+      <SettingsPage
+        title="Single sign-on"
+        description="Signing in through a provider such as authentik. It is set up in the server’s environment and read when the server starts, so this page shows it and changes nothing."
+      >
         <Overview />
-      </div>
-    </div>
+      </SettingsPage>
+    </AdminFrame>
   );
 }

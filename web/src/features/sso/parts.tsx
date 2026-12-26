@@ -6,10 +6,6 @@ import { Button, FormError, Skeleton, VisuallyHidden, type ButtonVariant } from 
 
 import type { useStartSso } from "./use-sign-in-methods";
 
-/** A link, or a button that reads as one, in a line of text. */
-export const textLink =
-  "rounded-xs font-medium text-accent-text underline underline-offset-[3px] hover:decoration-2";
-
 /** Between two complete ways to do the same thing. */
 export function Or() {
   return (

@@ -4,8 +4,9 @@ import { messageAt } from "@/api/form-problem";
 import type { ResetAccount, ResetToken } from "@/api/types";
 import { newPasswordRule } from "@/lib/new-password";
 import { FormError, PasswordField } from "@/ui";
+import { AuthPage, textLink } from "@/lib/auth-page";
 
-import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
+import { ActionLink, SubmitButton } from "./AuthPage";
 import { linkKey, type LinkToken } from "./fragment-token";
 import { resetLink, useReset } from "./use-reset";
 
