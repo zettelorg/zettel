@@ -1,0 +1,134 @@
+//! The trash.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use zettel_api::{Page, PageId, RestorePage, TrashedPage, WorkspaceId};
+
+use crate::app_error::AppError;
+use crate::auth::{AnyMember, Scoped};
+use crate::error::Refusals;
+use crate::http::{Body, PathParams};
+use crate::pages::PagePath;
+use crate::stub::not_built;
+use crate::{ApiError, AppState};
+
+/// What the caller can see of the trash, newest first, at most 500 pages.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{workspace_id}/trash",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+    ),
+    responses(
+        (status = 200, description = "The pages in the trash", body = [TrashedPage]),
+        Refusals,
+    )
+)]
+pub(crate) async fn trash(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMember>,
+) -> Result<Json<Vec<TrashedPage>>, AppError> {
+    Err(not_built())
+}
+
+/// Puts a page and everything below it in the trash.
+///
+/// `page_trashed`: it is there already.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/trash",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-level" = json!("edit")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    responses(
+        (status = 204, description = "The page is in the trash"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn trash_page(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+) -> Result<StatusCode, AppError> {
+    Err(not_built())
+}
+
+/// Takes a page out of the trash, with the pages that went there together with it.
+///
+/// `original`: back to where it was. `parent_trashed`: that is not possible, choose a place.
+/// `into`: to the end of another page or space, by the rules of a move, `access_would_change`
+/// included. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/restore",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-level" = json!("edit")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    request_body = RestorePage,
+    responses(
+        (status = 200, description = "The restored page", body = Page),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn restore_page(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    Body(_body): Body<RestorePage>,
+) -> Result<Json<Page>, AppError> {
+    Err(not_built())
+}
+
+/// Deletes a page in the trash for good, with the pages below it.
+///
+/// Pages below it to which the caller lacks full access are kept, in the trash and at the top of
+/// their space. `conflict`: the page is not in the trash.
+#[utoipa::path(
+    delete,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    responses(
+        (status = 204, description = "The page is gone"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn delete_page(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<AnyMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+) -> Result<StatusCode, AppError> {
+    Err(not_built())
+}

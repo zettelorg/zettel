@@ -2,9 +2,8 @@
 
 use axum::http::StatusCode;
 use serde_json::json;
-use zettel_test_support::fixtures::World;
 
-use super::world::Caller;
+use super::world::{Caller, World};
 use super::{Area, Case, no_body, no_params, no_query};
 
 /// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only

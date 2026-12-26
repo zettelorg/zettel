@@ -5,11 +5,16 @@
 mod errors;
 mod http_rules;
 mod identity;
+mod leaks;
 mod me;
 mod meta;
 mod openapi;
+mod pages;
+mod personal;
 mod refusals;
 mod session;
+mod sharing;
+mod spaces;
 mod sso;
 mod support;
 mod sweep;
