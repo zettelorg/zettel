@@ -60,7 +60,7 @@ pub(super) async fn allowed(
         }
         Kept::Valid(there) if there.token.id == current.token.id => return Ok(()),
         Kept::Valid(there) => about::short(&there),
-        Kept::Unknown => "which the server said nothing about".to_owned(),
+        Kept::Unknown => "one that the server said nothing about just now".to_owned(),
     };
     let ours = about::short(current);
     if !terminal::is_there() {
