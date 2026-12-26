@@ -27,6 +27,13 @@ pub(in crate::collab) struct Shares {
 }
 
 impl Shares {
+    /// What was claimed for these accounts together, before the page is there.
+    pub(super) fn among(accounts: &[UserId], bytes: usize) -> Self {
+        let mut shares = Self::default();
+        shares.add(accounts, bytes);
+        shares
+    }
+
     pub(in crate::collab) fn all(&self) -> usize {
         self.all
     }

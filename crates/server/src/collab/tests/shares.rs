@@ -48,6 +48,13 @@ async fn all_but(rig: &Rig, left: usize) -> Load {
     open(rig).weigh(owners, FULL - left - taken)
 }
 
+/// So many people who have a little each, which makes an even share small.
+fn crowd(rig: &Rig, people: usize) -> Vec<Load> {
+    let somebody = |_| payer(rig, UserId::generate()).owners(Purpose::Have);
+    let people = (0..people).map(somebody);
+    people.map(|who| open(rig).weigh(who, MIB)).collect()
+}
+
 fn room(rig: &Rig, page: usize) -> Option<Arc<Handle>> {
     let rooms = rig
         .rooms()
@@ -210,6 +217,34 @@ async fn whoever_leaves_before_the_page_is_there_has_it_all_the_same() -> Result
     Ok(())
 }
 
+/// Mallory has more than Ana, and all of it is for a page that is still being loaded.
+#[tokio::test]
+async fn a_page_that_is_loading_goes_before_a_smaller_one_that_is_open() -> Result<()> {
+    let rig = Rig::with_memory(2, SMALL).await?;
+    store(&rig, [0], 1).await?;
+    let mut tab = rig.open(1, 1).await?;
+    tab.write(&"x".repeat(5 * MIB)).await?;
+    tab.saved().await?;
+    drop(tab);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    let _hers = rig.open(0, 2).await?;
+    let _crowd = crowd(&rig, 16);
+    let expected = 5 * MIB * crate::collab::USUALLY;
+    let _others = all_but(&rig, expected + MIB).await;
+    rig.store.slow_down(Duration::from_secs(2));
+    let mallory = UserId::generate();
+    let _his = rig.rooms().seat(rig.bodies[1], Some(mallory)).unwrap();
+    // Its size is known, and what is in it is not.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let his = open(&rig).taken(Owner::Account(mallory));
+    assert!(his >= expected, "{his}");
+    let new = payer(&rig, UserId::generate());
+    let claimed = rig.rooms().claim(new, Purpose::Have, 2 * MIB).await;
+    assert!(claimed.is_ok());
+    assert_eq!(still_open(&rig, 2), [0]);
+    Ok(())
+}
+
 /// Ana has more than anybody. She gets no more by asking for little at a time, neither to have it nor to write.
 #[tokio::test]
 async fn whoever_has_most_takes_no_page_from_others() -> Result<()> {
@@ -226,9 +261,7 @@ async fn whoever_has_most_takes_no_page_from_others() -> Result<()> {
         others.push(rig.open(page, 2).await?);
     }
     // An even share is so small among all these that only what she has herself keeps the pages of others open.
-    let somebody = |_| payer(&rig, UserId::generate()).owners(Purpose::Have);
-    let crowd = (0..8).map(somebody);
-    let _crowd: Vec<_> = crowd.map(|who| open(&rig).weigh(who, MIB)).collect();
+    let _crowd = crowd(&rig, 8);
     let claim = async |purpose| {
         let claimed = rig.rooms().claim(payer(&rig, ana), purpose, MIB).await;
         claimed.err()

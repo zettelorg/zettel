@@ -6,7 +6,7 @@ use zettel_collab::{BodyId, CloseReason, OpenBody, Room, SaveSlot};
 use zettel_db::body::Opened;
 use zettel_doc::engine::{ClientId, OctoEngine};
 
-use super::footprint::Footprint;
+use super::footprint::{Footprint, Shares};
 use crate::collab::damage::mark_unreadable;
 use crate::collab::memory::{Load, Party, Purpose, ROOM};
 use crate::collab::registry::Handle;
@@ -55,6 +55,9 @@ async fn load(rooms: &Rooms, handle: &Arc<Handle>) -> Result<OpenRoom, CloseReas
     let Read { body, load, weight } = loop {
         let bytes = ROOM + expected;
         let load = rooms.claim_among(party, Purpose::Have, bytes).await?;
+        // Said at once. While nobody knows whose it is, whoever has the most seems to have nothing that could go, and
+        // somebody with less would lose a page instead.
+        *handle.shares() = Shares::among(&party().accounts, bytes);
         match read(rooms, handle, load).await? {
             Ok(read) => break read,
             Err(weight) if weight > most => {
@@ -62,7 +65,10 @@ async fn load(rooms: &Rooms, handle: &Arc<Handle>) -> Result<OpenRoom, CloseReas
                 return Err(CloseReason::TooLargeHere);
             }
             // Once more, when there is enough for it. So nobody holds a page while they wait for memory.
-            Err(weight) => expected = weight.max(expected),
+            Err(weight) => {
+                *handle.shares() = Shares::default();
+                expected = weight.max(expected);
+            }
         }
     };
     let id = body.body;
