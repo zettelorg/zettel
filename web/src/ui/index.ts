@@ -2,7 +2,12 @@
  * The UI primitives. Feature code imports from here and never from `@base-ui/react` directly, so
  * behaviour, styling and accessibility are decided in one place.
  */
-export { AlertDialog, type AlertDialogProps, type AlertDialogTone } from "./AlertDialog";
+export {
+  ALERT_DIALOG_PATIENCE_MS,
+  AlertDialog,
+  type AlertDialogProps,
+  type AlertDialogTone,
+} from "./AlertDialog";
 export { AppShell, useAppShell, type AppShellProps, type AppShellState } from "./AppShell";
 export {
   Avatar,
@@ -17,7 +22,6 @@ export { Badge, type BadgeProps, type BadgeTone } from "./Badge";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
 export { Callout, type CalloutProps, type CalloutTone } from "./Callout";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
-export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 export { ContextMenu, type ContextMenuProps } from "./ContextMenu";
 export { CopyField, type CopyFieldProps } from "./CopyField";
 export { cx, type ClassValue } from "./cx";
@@ -53,7 +57,10 @@ export {
 } from "./Menu";
 export { PasswordField, type PasswordFieldProps } from "./PasswordField";
 export { Popover, PopoverClose, type PopoverCloseProps, type PopoverProps } from "./Popover";
+export type { ChoiceChromeProps, ChoiceState } from "./choice";
+export type { ControlledOpen, DialogOpening, OpenState, UncontrolledOpen } from "./open";
 export type { PopupAlign, PopupSide } from "./recipes";
+export type { StatusTone } from "./tones";
 export { Select, type SelectOption, type SelectProps, type SelectVariant } from "./Select";
 export { Skeleton, type SkeletonProps, type SkeletonShape } from "./Skeleton";
 export { Spinner, type SpinnerProps, type SpinnerSize } from "./Spinner";

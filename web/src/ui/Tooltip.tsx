@@ -1,7 +1,12 @@
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import type { ReactElement, ReactNode } from "react";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
 
 import { overlayLayer, type PopupAlign, type PopupSide } from "./recipes";
+
+/** A plain element, or one that has a `trigger` of its own and is opened by it. */
+interface TargetProps {
+  trigger?: ReactElement<TargetProps>;
+}
 
 type TriggerProps = Omit<BaseTooltip.Trigger.Props, "render" | "children" | "content">;
 
@@ -10,8 +15,12 @@ export interface TooltipProps extends TriggerProps {
   content: ReactNode;
   /** A key combination shown after the text: "Ctrl K". */
   shortcut?: string;
-  /** The element the tooltip describes. It must be focusable, so keyboard users get it too. */
-  children: ReactElement;
+  /**
+   * The element the tooltip describes. It must be focusable, so keyboard users get it too. It may
+   * also be something with a `trigger` of its own (a `Menu`, a `Dialog`, a `Popover`): the tooltip
+   * then goes on that trigger.
+   */
+  children: ReactElement<TargetProps>;
   side?: PopupSide;
   align?: PopupAlign;
   defaultOpen?: boolean;
@@ -22,7 +31,9 @@ export interface TooltipProps extends TriggerProps {
  *
  * It can be the trigger of something else: `<Menu trigger={<Tooltip content="More"><IconButton
  * … /></Tooltip>} />` works, because every other prop and the ref pass through to the child. So
- * do `DialogClose` and `PopoverClose`, in either order.
+ * do `DialogClose` and `PopoverClose`, in either order. Around the menu instead of around its
+ * trigger it works too, and means the same. Around a dialog that has no trigger there is
+ * nothing to point at, and no tooltip.
  *
  * A disabled button gets no hover or focus, so its tooltip never shows. To say why a control is
  * unavailable, give the button `focusableWhenDisabled`.
@@ -36,6 +47,23 @@ export function Tooltip({
   defaultOpen = false,
   ...trigger
 }: TooltipProps) {
+  // A menu or a dialog is not an element to point at; its trigger is.
+  const opener = children.props.trigger;
+  if (opener !== undefined) {
+    const described = (
+      <Tooltip
+        {...trigger}
+        content={content}
+        side={side}
+        align={align}
+        defaultOpen={defaultOpen}
+        {...(shortcut !== undefined && { shortcut })}
+      >
+        {opener}
+      </Tooltip>
+    );
+    return cloneElement(children, { trigger: described });
+  }
   return (
     <BaseTooltip.Root defaultOpen={defaultOpen}>
       <BaseTooltip.Trigger {...trigger} render={children} />

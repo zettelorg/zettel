@@ -2,6 +2,7 @@ import { Popover as BasePopover } from "@base-ui/react/popover";
 import type { ReactElement, ReactNode, Ref } from "react";
 
 import { cx } from "./cx";
+import { rootOpenProps, type OpenState } from "./open";
 import {
   overlayLayer,
   popupMotion,
@@ -15,18 +16,16 @@ type PopoverNaming =
   | { title: ReactNode; "aria-label"?: undefined }
   | { title?: undefined; "aria-label": string };
 
-export type PopoverProps = PopoverNaming & {
-  /** The element that opens the popover. */
-  trigger: ReactElement;
-  children: ReactNode;
-  side?: PopupSide;
-  align?: PopupAlign;
-  open?: boolean;
-  defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  className?: string;
-  ref?: Ref<HTMLDivElement>;
-};
+export type PopoverProps = PopoverNaming &
+  OpenState & {
+    /** The element that opens the popover. */
+    trigger: ReactElement;
+    children: ReactNode;
+    side?: PopupSide;
+    align?: PopupAlign;
+    className?: string;
+    ref?: Ref<HTMLDivElement>;
+  };
 
 /** Content anchored to its trigger that does not block the page: a small form, a picker, details. */
 export function Popover({
@@ -43,11 +42,7 @@ export function Popover({
   ref,
 }: PopoverProps) {
   return (
-    <BasePopover.Root
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={(next) => onOpenChange?.(next)}
-    >
+    <BasePopover.Root {...rootOpenProps({ open, defaultOpen, onOpenChange })}>
       <BasePopover.Trigger render={trigger} />
       <BasePopover.Portal>
         <BasePopover.Positioner side={side} align={align} sideOffset={6} className={overlayLayer}>
