@@ -10,7 +10,10 @@ use utoipa_swagger_ui::SwaggerUi;
 use zettel_api::ApiErrorCode;
 
 use crate::openapi::describe;
-use crate::{ApiError, AppState, http, identity, meta, spa, tenancy};
+use crate::{
+    ApiError, AppState, events, http, identity, meta, pages, personal, sharing, spa, spaces, sso,
+    tenancy,
+};
 
 /// Builds the full application router.
 pub fn router(state: AppState) -> Router {
@@ -20,8 +23,8 @@ pub fn router(state: AppState) -> Router {
         // For the routes added so far. axum adds the `Allow` header.
         .method_not_allowed_fallback(wrong_method)
         .fallback(no_route)
-        .with_state(state);
-    http::layers(app)
+        .with_state(state.clone());
+    http::layers(app, state)
 }
 
 /// Every route of the API, and the document that describes them. Both come from
@@ -32,6 +35,12 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(meta::routes())
         .merge(identity::routes())
         .merge(tenancy::routes())
+        .merge(sso::routes())
+        .merge(spaces::routes())
+        .merge(pages::routes())
+        .merge(sharing::routes())
+        .merge(personal::routes())
+        .merge(events::routes())
         .split_for_parts()
 }
 

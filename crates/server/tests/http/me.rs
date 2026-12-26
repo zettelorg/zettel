@@ -72,3 +72,14 @@ async fn an_error_inside_an_account_names_the_whole_path() -> Result<()> {
     );
     db.close().await
 }
+
+#[tokio::test]
+async fn a_body_that_is_too_large_is_413() -> Result<()> {
+    let db = TestDb::new().await?;
+    let ana = Actor::create(db.pool(), "Ana", InstanceRole::User).await?;
+    let body = format!(r#"{{"display_name":"{}"}}"#, "x".repeat(3 * 1024 * 1024));
+    let call = App::new(&db).call(Method::PATCH, "/api/me").cookie(&ana);
+    let answer = call.json(body).send().await?;
+    assert_eq!(answer.refused_as()?, (413, ApiErrorCode::PayloadTooLarge));
+    db.close().await
+}

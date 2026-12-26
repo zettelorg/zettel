@@ -6,19 +6,27 @@
 //! `query!` macros, so building never needs a live database or an offline
 //! query cache. The tests in `tests/` are what check the SQL.
 
+pub mod access;
 mod audit;
 mod codec;
 mod connect;
 mod error;
 mod identity;
+mod last_used;
 mod password;
+mod personal;
 mod principal;
+mod queue;
 mod scope;
 mod secret;
 mod signal;
+mod sql;
+pub mod sso;
 mod tenancy;
+pub mod tree;
 mod write;
 
+pub use access::{PageList, ReadableLists};
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
 pub use connect::connect_and_migrate;
 pub use error::{Constraint, DbError, Refusal};
@@ -29,6 +37,7 @@ pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, PageSet, WorkspaceSignal};
 pub use tenancy::Invitee;
+pub use tree::{PageAccess, PageIds, PagePlace};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +46,8 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use tokio_util::task::TaskTracker;
 
+use crate::last_used::LastUsed;
+use crate::queue::Queue;
 use crate::signal::Hub;
 
 /// How long [`Db::close`] waits for commits that are still running. More than one may take.
@@ -47,7 +58,10 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(15);
 pub struct Db {
     pool: PgPool,
     hub: Hub,
-    /// Running commits. They finish even if the request that started them does not.
+    queue: Queue,
+    last_used: LastUsed,
+    /// Running commits, and what is written after an answer. They finish even if the request that
+    /// started them does not.
     commits: TaskTracker,
 }
 
@@ -60,6 +74,8 @@ impl Db {
         Self {
             pool,
             hub: Hub::new(),
+            queue: Queue::default(),
+            last_used: LastUsed::default(),
             commits: TaskTracker::new(),
         }
     }
@@ -89,7 +105,7 @@ impl Db {
             .await
             .is_err()
         {
-            tracing::warn!("closing the database while a commit is still running");
+            tracing::warn!("closing the database while something is still being written");
         }
         self.pool.close().await;
     }

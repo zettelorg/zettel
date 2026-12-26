@@ -1,0 +1,24 @@
+# Runner labels actionlint cannot know about: the self-hosted `duck-runner-*` pod classes, every one
+# with a docker daemon next to the job's container. Memory limits of that container:
+#
+#   small   4 GiB   nothing that compiles
+#   medium  6 GiB   not used here
+#   big    12 GiB   the default for compile and image jobs
+#   huge   20 GiB   building every test binary
+#
+# `ubuntu-latest` is not in use: on these runners it is a class without a docker daemon.
+self-hosted-runner:
+  labels:
+    - duck-runner-small
+    - duck-runner-medium
+    - duck-runner-big
+    - duck-runner-huge
+
+# The review workflow loads actions by full URL (`uses: https://<host>/<owner>/<repo>/<path>@<sha>`),
+# because they live on this forge while a short name resolves to github.com. Gitea accepts that and
+# actionlint has no syntax for it. Only that one message is ignored, and only in that file: every
+# other check still applies to it.
+paths:
+  .gitea/workflows/claude-code-review.yaml:
+    ignore:
+      - 'specifying action "https://[^"]+" in invalid format'

@@ -5,6 +5,7 @@ mod access;
 mod connect;
 mod errors;
 mod identity;
+mod personal;
 mod principal;
 mod sso;
 mod stored;

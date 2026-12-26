@@ -20,15 +20,9 @@ use crate::router::documented;
     components(
         schemas(
             ApiErrorBody,
-            // Not in any route yet.
-            zettel_api::AccessLevel,
-            zettel_api::AccessListId,
-            zettel_api::Icon,
-            zettel_api::PageTitle,
-            zettel_api::Position,
-            zettel_api::SpaceId,
-            zettel_api::SpaceName,
-            zettel_api::TakeoverReason,
+            // In the address after a sign-in that failed.
+            zettel_api::SsoFailure,
+            // On the event socket.
             zettel_api::WorkspaceEvent,
         ),
         responses(ApiError)

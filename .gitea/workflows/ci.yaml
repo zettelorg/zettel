@@ -1,0 +1,298 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+#
+# CI, on Gitea Actions and the self-hosted `duck-runner-*` classes (sizes in .gitea/actionlint.yaml).
+# Each job gets a pod of its own: an Ubuntu container with a docker daemon next to it. That daemon is
+# remote (DOCKER_HOST), so a bind mount or host networking does not work, but a published port is
+# reachable on localhost. docs/ci.md describes the jobs, the cache and the settings they need.
+#
+# The directory is .gitea/workflows on purpose: when it exists Gitea ignores .github/workflows, so a
+# workflow left there never runs. `ci:parity` fails when it finds one.
+#
+# EVERY GATE IS A ONE-LINE MISE TASK STEP. The commands live in .mise/config.toml, nowhere else,
+# and the set of tasks this file runs must equal `[tasks.ci].depends` there, plus the set-up tasks
+# (`ci:*`, `web:install`) that `ci:parity` lists. The `ci:parity` task (itself a gate below) fails the
+# build if they drift in either direction. Adding a gate means adding the task, one step here, and
+# one entry in `[tasks.ci].depends`. (Comments in this file avoid spelling out the step syntax,
+# because the parity check greps for it.) The same check requires every job holding such a step to be
+# in the `ci` job's `needs` and in its result loop, and refuses continue-on-error anywhere here: each
+# would let a gate fail without failing the required check.
+#
+# The jobs:
+#   lint    linters, ratchets, clippy, codegen drift, docs, cargo-deny
+#   build   compiles every Rust test binary once, into the cache
+#   test    runs them against a Postgres container
+#   web     formatting, eslint, tsc, vitest, vite build and its size, the Renovate config
+#   image   docker only: the Dockerfile built, smoke-tested and driven by a browser (never pushed)
+#   ci      one stable name to mark as the required status check in branch protection
+#
+# The cache only makes jobs faster: without the secrets (a fork's pull request) or with the server
+# down, every job does its work the plain way. The credentials reach the jobs that compile Rust
+# through the job's `env:`, because sccache needs them for every rustc. In `web` and `image` they
+# reach only the steps that talk to the bucket. Everything that runs code from npm is in `web` or in
+# the image build, so that code never sees them.
+#
+# mise-action installs mise alone, pinned so that a mise release cannot change CI without a commit
+# (Renovate tracks `version`), and `ci:tools` installs the tools. MISE_TASK_RUN_AUTO_INSTALL is off
+# until then: `mise run` would otherwise install every tool itself. MISE_GITHUB_TOKEN is a github.com
+# token without scopes that only lifts the rate limit; it is optional. The job token is this forge's
+# and means nothing to github.com.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per PR (newer pushes cancel older ones). A push to main is a group of its own, by its
+  # commit: in a shared group a third push cancels the one that waits, cancel-in-progress or not, and
+  # that commit would never get a verdict.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental compilation only pays off across repeated local builds, and sccache cannot cache it.
+  CARGO_INCREMENTAL: 0
+  # A pod reports its node's CPU count. One rustc for each of those with full debug info can outgrow
+  # the pod's memory, and the job is then killed (exit 137) while compiling. Cap the parallel
+  # compiles and keep only line tables (enough for backtraces).
+  CARGO_BUILD_JOBS: 4
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  lint:
+    name: Lint + ratchets
+    runs-on: duck-runner-big
+    timeout-minutes: 30
+    env:
+      ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup mise
+        uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install: false
+          cache: false
+          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - run: mise run ci:cargo-mirror
+        env:
+          CARGO_MIRROR_INDEX: ${{ vars.CARGO_MIRROR_INDEX }}
+          KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+      - run: mise run ci:tools
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+          MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - run: mise run ci:crates
+      - run: mise run ci:cache:setup
+      - run: mise run lint:workflows
+      - run: mise run lint:shell
+      - run: mise run ratchet:lines
+      - run: mise run ratchet:suppressions
+      - run: mise run ratchet:complexity
+      - run: mise run ratchet:pins
+      - run: mise run ratchet:sql
+      - run: mise run ci:parity
+      - run: mise run ratchet:test
+      - run: mise run check:lock
+      - run: mise run check:deny
+      - run: mise run check:gen
+      - run: mise run lint:rust
+      - run: mise run check:docs
+      - if: always()
+        run: mise run ci:cache:stats
+
+  build:
+    name: Build test binaries (once, cached)
+    # Linking every test binary takes the most memory of any job here.
+    runs-on: duck-runner-huge
+    timeout-minutes: 30
+    env:
+      ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup mise
+        uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install: false
+          cache: false
+          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - run: mise run ci:cargo-mirror
+        env:
+          CARGO_MIRROR_INDEX: ${{ vars.CARGO_MIRROR_INDEX }}
+          KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+      - run: mise run ci:tools
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+          MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - run: mise run ci:crates
+      - run: mise run ci:cache:setup
+      - run: mise run ci:tests:build
+      - if: always()
+        run: mise run ci:cache:stats
+
+  test:
+    name: Rust tests (Postgres)
+    needs: build
+    runs-on: duck-runner-big
+    timeout-minutes: 30
+    # No `services:` Postgres: nextest's setup script starts one container per run through the pod's
+    # docker daemon (crates/test-support), and it goes with the pod.
+    env:
+      ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup mise
+        uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install: false
+          cache: false
+          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - run: mise run ci:cargo-mirror
+        env:
+          CARGO_MIRROR_INDEX: ${{ vars.CARGO_MIRROR_INDEX }}
+          KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+      - run: mise run ci:tools
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+          MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+      # sccache only matters when the prebuilt tests are missing and `test:rust` compiles them.
+      - run: mise run ci:cache:setup
+      - run: mise run ci:tests:fetch
+      - run: mise run test:rust
+      - if: always()
+        run: mise run ci:cache:stats
+
+  web:
+    name: Web UI
+    runs-on: duck-runner-big
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup mise
+        uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install: false
+          cache: false
+          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - run: mise run ci:tools
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+          MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+          ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - run: mise run ci:web:restore
+        env:
+          ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - run: mise run web:install
+      - run: mise run ci:web:save
+        env:
+          ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # Here and not in `lint`: oxfmt comes from npm.
+      - run: mise run fmt:check
+      - run: mise run lint:ui
+      - run: mise run check:types
+      - run: mise run test:ui
+      - run: mise run build:ui
+      - run: mise run check:bundle
+      # Here and not in `lint`: it runs Renovate and its dependencies from npm.
+      - run: mise run lint:renovate
+
+  # No other job runs the Dockerfile, so without this one an image that no longer builds is first seen
+  # at release time. The toolchains live in the image's build stages; the job itself needs only docker
+  # and bash, so mise installs no tools here.
+  image:
+    name: Container image (build, smoke test and browser tests, no push)
+    runs-on: duck-runner-big
+    timeout-minutes: 45
+    env:
+      MISE_AUTO_INSTALL: "false"
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup mise
+        uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install: false
+          cache: false
+          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
+      # The pod mounts DOCKER_CONFIG read-only, and buildx writes there.
+      - run: mise run ci:docker-config
+      - name: Setup buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: mise run ci:cargo-mirror
+        env:
+          CARGO_MIRROR_INDEX: ${{ vars.CARGO_MIRROR_INDEX }}
+          KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
+      - run: mise run build:image
+        env:
+          ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # Asks for the image again, which the builder still has. Without the credentials: a browser test
+      # needs none.
+      - run: mise run test:e2e
+
+  # The single required status check. `if: always()` so it reports (red) even when a dependency
+  # failed or was cancelled — a skipped required check reads as "pending" forever on some forges,
+  # and as "passed" on others.
+  ci:
+    name: CI
+    needs: [lint, build, test, web, image]
+    if: always()
+    runs-on: duck-runner-small
+    timeout-minutes: 5
+    steps:
+      - name: All jobs succeeded
+        env:
+          LINT: ${{ needs.lint.result }}
+          BUILD: ${{ needs.build.result }}
+          TEST: ${{ needs.test.result }}
+          WEB: ${{ needs.web.result }}
+          IMAGE: ${{ needs.image.result }}
+        run: |
+          echo "lint=$LINT build=$BUILD test=$TEST web=$WEB image=$IMAGE"
+          for result in "$LINT" "$BUILD" "$TEST" "$WEB" "$IMAGE"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::a CI job did not succeed (lint=$LINT build=$BUILD test=$TEST web=$WEB image=$IMAGE)"
+              exit 1
+            fi
+          done

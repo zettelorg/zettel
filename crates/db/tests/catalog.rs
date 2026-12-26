@@ -1,31 +1,42 @@
 //! Reads the schema back from Postgres and holds every table to the rules that keep workspaces
 //! apart. A migration that breaks one fails here, not in a review.
 
+use std::collections::BTreeSet;
+
 use anyhow::Result;
 use sqlx::PgPool;
 use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 8] = [
+const GLOBAL: [&str; 11] = [
     "_sqlx_migrations",
     "identities",
     "instance_audit_log",
     "instance_settings",
     "password_resets",
     "sessions",
+    "sso_attempts",
+    "sso_pending_links",
+    "sso_sessions",
     "users",
     "workspaces",
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 6] = [
+const TENANT: [&str; 12] = [
+    "access_grants",
+    "access_lists",
     "api_tokens",
     "audit_log",
     "group_members",
     "groups",
     "invites",
     "memberships",
+    "page_favorites",
+    "page_visits",
+    "pages",
+    "spaces",
 ];
 
 /// Tables without a primary key. They need a unique key that contains `workspace_id` instead.
@@ -176,9 +187,8 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
             "audit_log: listed, but does not exist",
         ),
         (
-            "CREATE TABLE pages (workspace_id UUID NOT NULL, parent_id UUID);
-             CREATE INDEX pages_parent ON pages (workspace_id, parent_id)",
-            "pages_parent: starts with workspace_id, see the pages migration",
+            "CREATE INDEX pages_by_title ON pages (workspace_id, title)",
+            "pages_by_title: starts with workspace_id, see the pages migration",
         ),
     ] {
         let db = TestDb::new().await?;
@@ -193,31 +203,95 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
     Ok(())
 }
 
-/// Tables that are planned but not made yet. Their constraints are listed in `Constraint` already.
-const PLANNED: [&str; 3] = ["access_grants", "page_favorites", "page_visits"];
+/// Unique and foreign keys that only a bug can violate, so breaking one is a 500 and belongs in the
+/// log: the hash of a random secret, an account or workspace that was looked up in the same
+/// transaction, a row that is replaced on purpose (`password_resets_user_key`), or the tree of pages
+/// and their access lists, which only changes under the workspace's lock.
+const ONLY_A_BUG: [&str; 50] = [
+    "access_grants.access_grants_granted_by_fkey",
+    "access_grants.access_grants_grantee_key",
+    "access_grants.access_grants_list_fkey",
+    "access_lists.access_lists_inherits_fkey",
+    "access_lists.access_lists_last_owner_id_fkey",
+    "access_lists.access_lists_page_fkey",
+    "access_lists.access_lists_page_key",
+    "access_lists.access_lists_space_default",
+    "access_lists.access_lists_space_fkey",
+    "access_lists.access_lists_space_id_key",
+    "access_lists.access_lists_workspace_id_fkey",
+    "api_tokens.api_tokens_member_fkey",
+    "api_tokens.api_tokens_token_key",
+    "audit_log.audit_log_actor_id_fkey",
+    "audit_log.audit_log_workspace_id_fkey",
+    "groups.groups_workspace_id_fkey",
+    "identities.identities_user_id_fkey",
+    "identities.identities_user_issuer_key",
+    "instance_audit_log.instance_audit_log_actor_id_fkey",
+    "invites.invites_accepted_by_fkey",
+    "invites.invites_created_by_fkey",
+    "invites.invites_page_fkey",
+    "invites.invites_token_key",
+    "invites.invites_workspace_id_fkey",
+    "memberships.memberships_user_id_fkey",
+    "memberships.memberships_workspace_id_fkey",
+    "pages.pages_access_list_fkey",
+    "pages.pages_created_by_fkey",
+    "pages.pages_parent_fkey",
+    "pages.pages_sibling_position_key",
+    "pages.pages_space_fkey",
+    "pages.pages_space_id_key",
+    "pages.pages_trash_root_fkey",
+    "pages.pages_trashed_by_fkey",
+    "pages.pages_workspace_id_fkey",
+    "password_resets.password_resets_created_by_fkey",
+    "password_resets.password_resets_user_id_fkey",
+    "password_resets.password_resets_user_key",
+    "sessions.sessions_token_key",
+    "sessions.sessions_user_id_fkey",
+    "spaces.spaces_one_private_per_member",
+    "spaces.spaces_owner_fkey",
+    "spaces.spaces_workspace_id_fkey",
+    "sso_attempts.sso_attempts_session_id_fkey",
+    "sso_attempts.sso_attempts_user_id_fkey",
+    "sso_pending_links.sso_pending_links_session_id_fkey",
+    "sso_pending_links.sso_pending_links_user_id_fkey",
+    "sso_sessions.sso_sessions_identity_fkey",
+    "sso_sessions.sso_sessions_session_id_fkey",
+    "workspaces.workspaces_created_by_fkey",
+];
 
-/// If a migration renames a constraint, a clear refusal would silently become a 500.
+/// Every unique key, unique index and foreign key, as `table.name`. Primary keys are left out: they
+/// hold ids that the server makes, or a pair that it checks first.
+async fn keys(pool: &PgPool) -> Result<BTreeSet<String>> {
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT conrelid::regclass::text || '.' || conname FROM pg_constraint
+          WHERE connamespace = 'public'::regnamespace AND contype IN ('u', 'f')
+         UNION
+         SELECT i.indrelid::regclass::text || '.' || c.relname
+           FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+          WHERE c.relnamespace = 'public'::regnamespace AND i.indisunique AND NOT i.indisprimary",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(keys.into_iter().collect())
+}
+
+/// If a migration renames a constraint, a clear refusal would silently become a 500. And whoever
+/// adds one has to say here whether a client can violate it.
 #[tokio::test]
-async fn every_listed_constraint_exists() -> Result<()> {
+async fn every_key_is_known_or_only_a_bug_can_violate_it() -> Result<()> {
     let db = TestDb::new().await?;
-    for (table, name, _) in Constraint::KNOWN {
-        // A unique index without a constraint reports its own name in the same place.
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_constraint
-                             WHERE conrelid = to_regclass($1) AND conname = $2)
-                 OR EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-                             WHERE i.indrelid = to_regclass($1) AND i.indisunique
-                               AND c.relname = $2)",
-        )
-        .bind(table)
-        .bind(name)
-        .fetch_one(db.pool())
-        .await?;
-        let planned = PLANNED.contains(&table);
-        assert_eq!(
-            exists, !planned,
-            "{table}.{name}: take it out of PLANNED once it exists"
-        );
-    }
+    let listed: Vec<String> = Constraint::KNOWN
+        .into_iter()
+        .map(|(table, name, _)| format!("{table}.{name}"))
+        .chain(ONLY_A_BUG.map(str::to_owned))
+        .collect();
+    let expected: BTreeSet<String> = listed.iter().cloned().collect();
+    assert_eq!(expected.len(), listed.len(), "one is in both lists");
+    let found = keys(db.pool()).await?;
+    let unlisted: Vec<_> = found.difference(&expected).collect();
+    assert!(unlisted.is_empty(), "in neither list: {unlisted:#?}");
+    let gone: Vec<_> = expected.difference(&found).collect();
+    assert!(gone.is_empty(), "listed, but not in the schema: {gone:#?}");
     db.close().await
 }

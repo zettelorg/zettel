@@ -4,14 +4,17 @@
 //! read. The names in it are the ones admins gave.
 
 use sqlx::PgConnection;
+use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessListId, ApiTokenId, AuditAction, AuditEntryId, GroupId, GroupName, InviteId, InviteRole,
-    SpaceId, SpaceName, TakeoverReason, TokenScope, UserId, WorkspaceId, WorkspaceName,
-    WorkspaceRole,
+    AccessListId, ApiTokenId, AuditAction, AuditEntry, AuditEntryId, AuditPage, GroupId, GroupName,
+    InviteId, InviteRole, SpaceId, SpaceName, TakeoverReason, TokenScope, UserId, WorkspaceId,
+    WorkspaceName, WorkspaceRole,
 };
 
-use crate::DbError;
+use crate::codec::decode;
+use crate::tenancy::person;
+use crate::{Db, DbError, Scope};
 
 /// Something that happened in a workspace.
 #[derive(Debug, Clone, Copy)]
@@ -121,6 +124,23 @@ pub enum InstanceAudit<'a> {
         user: UserId,
     },
     PasswordReset {
+        user: UserId,
+    },
+    /// By signing in through the provider.
+    SsoAccountCreated {
+        user: UserId,
+    },
+    SsoConnected {
+        user: UserId,
+    },
+    SsoDisconnected {
+        user: UserId,
+    },
+    /// The provider says that the person is in the group of admins, and did not say so before.
+    SsoAdminGranted {
+        user: UserId,
+    },
+    SsoAdminRevoked {
         user: UserId,
     },
 }
@@ -247,6 +267,116 @@ impl InstanceAudit<'_> {
             Self::UserAdminRemoved { user } => line(A::UserAdminRemoved, user.0),
             Self::ResetLinkCreated { user } => line(A::ResetLinkCreated, user.0),
             Self::PasswordReset { user } => line(A::PasswordReset, user.0),
+            Self::SsoAccountCreated { user } => line(A::SsoAccountCreated, user.0),
+            Self::SsoConnected { user } => line(A::SsoConnected, user.0),
+            Self::SsoDisconnected { user } => line(A::SsoDisconnected, user.0),
+            Self::SsoAdminGranted { user } => line(A::SsoAdminGranted, user.0),
+            Self::SsoAdminRevoked { user } => line(A::SsoAdminRevoked, user.0),
         }
+    }
+}
+
+/// Writes to a workspace's log that an invite ended with the password of `user`, who made it. The only
+/// line there that does not come from `WorkspaceTx::audit`: a reset holds no lock of a workspace, for
+/// the reason that is given at `end_all_invites_of`.
+pub(crate) async fn record_invite_ended_by_reset(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    invite: InviteId,
+    user: UserId,
+) -> Result<(), DbError> {
+    let line = WorkspaceAudit::InviteRevoked { invite }.line(workspace);
+    sqlx::query(
+        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(workspace.0)
+    .bind(AuditEntryId::generate().0)
+    .bind(user.0)
+    .bind(line.action.as_str())
+    .bind(line.subject)
+    .bind(line.detail)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A line of either log, with the name of whoever did it.
+#[derive(sqlx::FromRow)]
+pub(crate) struct EntryRow {
+    id: Uuid,
+    at: OffsetDateTime,
+    actor_id: Option<Uuid>,
+    actor_name: Option<String>,
+    action: String,
+    subject_id: Option<Uuid>,
+    detail: Option<String>,
+}
+
+impl TryFrom<EntryRow> for AuditEntry {
+    type Error = DbError;
+
+    fn try_from(row: EntryRow) -> Result<Self, DbError> {
+        Ok(Self {
+            id: AuditEntryId(row.id),
+            at: row.at.into(),
+            actor: person(row.actor_id, row.actor_name)?,
+            action: decode(row.action.as_str())?,
+            subject: row.subject_id.map(|id| id.to_string()),
+            detail: row.detail,
+        })
+    }
+}
+
+/// Where a page starts: the id that all of its entries are older than. Ids grow with time, so they
+/// are the order as well, and two entries of the same moment still have one.
+pub(crate) fn older_than(before: Option<AuditEntryId>) -> Uuid {
+    before.map_or(Uuid::max(), |entry| entry.0)
+}
+
+/// The `LIMIT` of a query for [`page`]: the 100 entries of a page, and one more that tells whether
+/// there is another page.
+pub(crate) const PAGE_ROWS: u8 = 101;
+
+/// Makes a page of up to [`PAGE_ROWS`] rows, newest first.
+pub(crate) fn page(mut rows: Vec<EntryRow>) -> Result<AuditPage, DbError> {
+    let has_more = rows.len() >= usize::from(PAGE_ROWS);
+    if has_more {
+        rows.pop();
+    }
+    let last = rows.last().map(|row| AuditEntryId(row.id));
+    Ok(AuditPage {
+        entries: rows
+            .into_iter()
+            .map(AuditEntry::try_from)
+            .collect::<Result<_, _>>()?,
+        next: last.filter(|_| has_more),
+    })
+}
+
+impl Db {
+    /// One page of the workspace's log, newest first: the entries before `before`, or the latest.
+    ///
+    /// # Errors
+    ///
+    /// `forbidden` below admin. Otherwise fails if the query fails.
+    pub async fn audit(
+        &self,
+        scope: &Scope,
+        before: Option<AuditEntryId>,
+    ) -> Result<AuditPage, DbError> {
+        scope.require(WorkspaceRole::Admin)?;
+        let rows = sqlx::query_as(
+            "SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
+                    l.detail
+               FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
+              WHERE l.workspace_id = $1 AND l.id < $2 ORDER BY l.id DESC LIMIT $3",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(older_than(before))
+        .bind(i64::from(PAGE_ROWS))
+        .fetch_all(&self.pool)
+        .await?;
+        page(rows)
     }
 }
