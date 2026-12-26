@@ -8,6 +8,7 @@ import type {
   SsoProvider,
   StartSso,
 } from "@/api/types";
+import { signedOutHere } from "@/lib/signed-out";
 import { Button, cx, FormError, Icon, Spinner } from "@/ui";
 
 import { useSignInAddress, type Place, type SignInAddress } from "./address";
@@ -15,7 +16,6 @@ import { useAutomaticStart } from "./automatic";
 import { FailureNotice } from "./failures";
 import { Checking, Or, ProviderButtons, textLink } from "./parts";
 import { returnPath } from "./return-path";
-import { signedOutHere } from "./signed-out";
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
 
 /** `fresh`: the provider has to ask who it is now, also of somebody it still knows. */

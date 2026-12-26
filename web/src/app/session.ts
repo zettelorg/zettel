@@ -5,7 +5,7 @@ import { resumeWorkspaceEvents } from "@/api/events";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
-import { markSignedOut } from "@/features/sso";
+import { markSignedOut } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import {

@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { markSignedOut } from "@/lib/signed-out";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { leaveForProvider, stopLeaving } from "./leave";
 import { SignInOptions, type SignInOptionsProps } from "./sign-in-options";
-import { markSignedOut } from "./signed-out";
 import { authorize, methods, renderAt } from "./testing";
 
 vi.mock("./leave");

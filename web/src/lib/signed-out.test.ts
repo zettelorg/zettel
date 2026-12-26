@@ -1,8 +1,7 @@
 import { expect, it } from "vitest";
 
-import { eraseStored } from "@/lib/storage";
-
 import { markSignedOut, signedOutHere } from "./signed-out";
+import { eraseStored } from "./storage";
 
 it("is noted for every tab of the browser, until what the person left behind is erased", () => {
   expect(signedOutHere()).toBe(false);
