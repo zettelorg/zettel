@@ -647,14 +647,14 @@ Makes a team space, to which the caller has full access.
 Makes a tag that is on no page yet.
 
 Everybody in the workspace but guests can see its name. `conflict`: there is one with this name, whatever
-its case (`field` is `name`).
+its case (`field` is `name`), or the workspace has 5,000 tags, which is the most.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "color": {
-      "description": "The colours of callouts, text and tags.",
+      "description": "Left out, it goes by the name: the same name always gets the same one.\nThe colours of callouts, text and tags.",
       "enum": [
         "grey",
         "blue",
@@ -678,7 +678,6 @@ its case (`field` is `name`).
   },
   "required": [
     "destination",
-    "color",
     "name"
   ],
   "type": "object"
@@ -1315,6 +1314,13 @@ A guest, and a token for one space, get only those that are on a page they can r
       "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
+    },
+    "name": {
+      "description": "Only the tags that have this in their name, whatever its case and accents",
+      "format": "single-line",
+      "maxLength": 500,
+      "minLength": 0,
+      "type": "string"
     }
   },
   "required": [],
@@ -1322,7 +1328,7 @@ A guest, and a token for one space, get only those that are on a page they can r
 }
 
 === list_tags_on_page
-Lists the ids of the tags on a page, by the names of the tags.
+Lists the tags on a page, by name.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -2502,7 +2508,8 @@ shared. `not_found` also for a person or a group that is not in the workspace.
 === tag_page
 Puts a tag on a page.
 
-A page that has it already stays as it is. `page_trashed`: the page is in the trash.
+A page that has it already stays as it is. `page_trashed`: the page is in the trash. `conflict`: it has
+100 tags, which is the most.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {

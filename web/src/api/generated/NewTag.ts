@@ -2,4 +2,8 @@
 import type { BlockColor } from "./BlockColor";
 import type { TagName } from "./TagName";
 
-export type NewTag = { name: TagName, color: BlockColor, };
+export type NewTag = { name: TagName, 
+/**
+ * Left out, it goes by the name: the same name always gets the same one.
+ */
+color?: BlockColor, };

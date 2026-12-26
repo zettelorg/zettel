@@ -9,7 +9,7 @@ use zettel_api::{PageId, TagEdit, TagId};
 use zettel_db::Db;
 use zettel_test_support::fixtures::Tags;
 
-use super::new;
+use super::{ids, new};
 use crate::support::scope;
 use crate::tree::support::{Stage, VIEW};
 
@@ -121,7 +121,7 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
             costs("the few pages with a tag", 100).await?;
             let access = db.page_access(&owner, middle, VIEW).await?;
             costs("the page", 10).await?;
-            assert_eq!(db.tags_on_page(&access).await?, [common]);
+            assert_eq!(ids(&db.tags_on_page(&access).await?), [common]);
             costs("the tags of a page", 10).await?;
             db.tag_page(&owner, middle, rare).await?;
             costs("tagging", 30).await?;

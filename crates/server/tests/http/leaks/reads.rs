@@ -201,6 +201,16 @@ impl Reading<'_> {
                 (Place::Query, "disposition") => {
                     queries.extend(["", "?disposition=inline"].map(str::to_owned));
                 }
+                // Of a tag. Nobody finds one by its name that they do not know of.
+                (Place::Query, "name") => {
+                    let names = self
+                        .truth
+                        .tags
+                        .iter()
+                        .map(|tag| tag.name.replace(' ', "%20"));
+                    queries.push(String::new());
+                    queries.extend(names.map(|name| format!("?name={name}")));
+                }
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
         }

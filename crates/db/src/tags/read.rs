@@ -2,7 +2,8 @@
 
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
-use zettel_api::{PageId, PageList, Tag, TagId, WorkspaceId};
+use zettel_api::{PageId, PageList, SearchText, Tag, TagId, WorkspaceId};
+use zettel_text::FoldedName;
 
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
@@ -98,6 +99,18 @@ impl Db {
         read_all(rows.fetch_all(&self.pool).await?)
     }
 
+    /// Those of [`Db::tags`] that have `part` in their name, whatever its case and its accents.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn tags_named(&self, scope: &Scope, part: &SearchText) -> Result<Vec<Tag>, DbError> {
+        let part = FoldedName::of(part.as_str());
+        let mut tags = self.tags(scope).await?;
+        tags.retain(|tag| FoldedName::of(tag.name.as_str()).contains(&part));
+        Ok(tags)
+    }
+
     /// The live pages with a tag that the caller can see, by id: the first 100, or those that follow `after`.
     ///
     /// # Errors
@@ -121,11 +134,11 @@ impl Db {
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn tags_on_page(&self, page: &PageAccess) -> Result<Vec<TagId>, DbError> {
+    pub async fn tags_on_page(&self, page: &PageAccess) -> Result<Vec<Tag>, DbError> {
         // Whoever has lost the page since does not see what is on it.
         let sql = concat!(
             readable_cte!(),
-            "SELECT o.id FROM pages p
+            "SELECT o.id, o.name, o.color FROM pages p
                JOIN property_values v ON v.workspace_id = $1 AND v.page_id = p.id
                JOIN property_options o
                  ON o.workspace_id = $1 AND o.property_id = v.property_id AND o.id = v.option_id
@@ -134,8 +147,7 @@ impl Db {
                 AND p.access_list_id IN (SELECT id FROM readable)
               ORDER BY lower(o.name), o.id"
         );
-        let rows = as_reader::<(Uuid,)>(sql, page.scope()).bind(page.page_id().0);
-        let rows = rows.fetch_all(&self.pool).await?;
-        Ok(rows.into_iter().map(|(id,)| TagId(id)).collect())
+        let rows = as_reader::<TagRow>(sql, page.scope()).bind(page.page_id().0);
+        read_all(rows.fetch_all(&self.pool).await?)
     }
 }

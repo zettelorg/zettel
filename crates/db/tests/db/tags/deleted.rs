@@ -6,7 +6,7 @@ use anyhow::Result;
 use zettel_api::{AuditAction, BlockColor, Grantee};
 use zettel_test_support::fixtures::{Tags, Tree};
 
-use super::{tagged, told_of_a_tag, touched};
+use super::{ids, tagged, told_of_a_tag, touched};
 use crate::tree::support::{Stage, VIEW};
 
 /// It may be on a hundred thousand pages, so nobody has to read one of them again because of it.
@@ -22,7 +22,7 @@ async fn a_deleted_tag_is_on_no_page_and_the_pages_are_as_they_were() -> Result<
     db.delete_tag(admin, tags.internal).await?;
     assert_eq!(told_of_a_tag(&mut signals)?, [pages.team.list]);
     let child = db.page_access(&stage.member, pages.child, VIEW).await?;
-    assert_eq!(db.tags_on_page(&child).await?, [tags.read_me]);
+    assert_eq!(ids(&db.tags_on_page(&child).await?), [tags.read_me]);
     // The admin cannot see the page with this one.
     db.delete_tag(admin, tags.personnel).await?;
     assert_eq!(told_of_a_tag(&mut signals)?, [pages.restricted_list]);
@@ -70,7 +70,7 @@ async fn whoever_knows_a_tag_only_from_the_trash_is_told_of_its_end() -> Result<
     db.trash_page(&stage.owner, page).await?;
 
     let known = db.tags(&stage.guest).await?;
-    assert_eq!(known.iter().map(|tag| tag.id).collect::<Vec<_>>(), [tag]);
+    assert_eq!(ids(&known), [tag]);
     let mut signals = db.signals();
     db.delete_tag(&stage.admin, tag).await?;
     let mut lists = [list, pages.team.list];

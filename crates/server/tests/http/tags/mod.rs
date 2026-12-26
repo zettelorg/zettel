@@ -32,7 +32,7 @@ async fn a_name_that_is_taken_is_named() -> Result<()> {
         (json!({ "name": " ", "color": "blue" }), "name"),
         (json!({ "name": "x".repeat(101), "color": "blue" }), "name"),
         (json!({ "name": "x", "color": "pink" }), "color"),
-        (json!({ "name": "x" }), "color"),
+        (json!({ "color": "blue" }), "name"),
     ] {
         let wrong = send(&app, &a.member, Method::POST, &uri(a, "/tags"), body).await?;
         assert_eq!(wrong.refused_as()?, (400, ApiErrorCode::BadRequest));
@@ -40,6 +40,28 @@ async fn a_name_that_is_taken_is_named() -> Result<()> {
         let named = error.field.as_deref() == Some(field) || error.message.contains(field);
         assert!(named, "{field}: {error:?}");
     }
+    db.close().await
+}
+
+/// The colour goes by the name then, so the same tag looks the same wherever it is made.
+#[tokio::test]
+async fn a_tag_needs_only_a_name_and_is_found_by_a_part_of_it() -> Result<()> {
+    let (db, people, app) = world().await?;
+    let mut made = Vec::new();
+    for (workspace, name) in [(&people.a, "Cr\u{e8}me"), (&people.b, "CR\u{c8}ME")] {
+        let at = uri(workspace, "/tags");
+        let who = &workspace.member;
+        let answer = send(&app, who, Method::POST, &at, json!({ "name": name })).await?;
+        assert_eq!(answer.status, StatusCode::CREATED);
+        made.push(answer.json::<Tag>()?);
+        for (part, count) in [("?name=OM", 0), ("?name=cre", 1), ("?name=", 1), ("", 1)] {
+            let at = format!("{at}{part}");
+            let found = send(&app, who, Method::GET, &at, Value::Null).await?;
+            let found: Vec<Tag> = found.json()?;
+            assert_eq!(found.len(), count, "{part}");
+        }
+    }
+    assert_eq!(made[0].color, made[1].color);
     db.close().await
 }
 

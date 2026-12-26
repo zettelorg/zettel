@@ -2,6 +2,7 @@
 
 mod approval;
 mod deleted;
+mod limits;
 mod manage;
 mod pages;
 mod reads;
@@ -14,7 +15,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail, ensure};
 use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
-use zettel_api::{AccessListId, BlockColor, NewTag, PageId, TagEdit, TagName};
+use zettel_api::{AccessListId, BlockColor, NewTag, PageId, Tag, TagEdit, TagId, TagName};
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_test_support::fixtures::TagWorld;
 
@@ -27,15 +28,18 @@ async fn tagged() -> Result<(Stage, TagWorld)> {
     Ok((stage, tags))
 }
 
+fn ids(tags: &[Tag]) -> Vec<TagId> {
+    tags.iter().map(|tag| tag.id).collect()
+}
+
 fn name(text: &str) -> Result<TagName> {
     Ok(TagName::try_from(text.to_owned())?)
 }
 
 fn new(text: &str) -> Result<NewTag> {
-    let color = BlockColor::Green;
     Ok(NewTag {
         name: name(text)?,
-        color,
+        color: Some(BlockColor::Green),
     })
 }
 

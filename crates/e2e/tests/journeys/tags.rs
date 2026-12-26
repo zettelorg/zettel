@@ -44,12 +44,12 @@ impl Hand {
             Self::Browser(owner) => {
                 let new = NewTag {
                     name: typed(name)?,
-                    color,
+                    color: Some(color),
                 };
                 owner.call("create_tag", &[]).body(&new).get().await?
             }
             Self::Shell(shell) => {
-                let line = format!("tags create --name {name} --color green");
+                let line = format!("tags create --name {name}");
                 answer_of(shell, &line).await?
             }
             Self::Assistant(assistant) => {
@@ -170,7 +170,9 @@ async fn from_beginning_to_end(stage: &Stage, hand: &Hand) -> Result<()> {
         let pages: PageList = pages.get().await?;
         assert_eq!(pages.pages.len(), count);
         let on_page = reader.member.call("list_tags_on_page", &[&notes]);
-        assert_eq!(on_page.get::<Vec<TagId>>().await?, [tag]);
+        let on_page: Vec<Tag> = on_page.get().await?;
+        assert_eq!(on_page.len(), 1);
+        assert_eq!((on_page[0].id, on_page[0].name.as_str()), (tag, "Soup"));
     }
 
     let says = "Rename a tag. The name is seen by 5 people, 1 of them a guest. Now: Soup";

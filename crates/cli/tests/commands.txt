@@ -89,9 +89,9 @@ spaces delete <SPACE>
 spaces list
 spaces set-access <SPACE> --change.change <set|remove> [--change.level <view|comment|edit|full>] --grantee.kind <everyone|user|group> [--grantee.group-id <GROUP>] [--grantee.user-id <USER>]
 tags change <TAG> --edit <rename|set_color> [--color <grey|blue|green|amber|rose|violet>] [--name <NAME>]
-tags create --color <grey|blue|green|amber|rose|violet> --name <NAME>
+tags create [--color <grey|blue|green|amber|rose|violet>] --name <NAME>
 tags delete <TAG>
-tags list
+tags list [--name <NAME>]
 tags list-on-page <PAGE>
 tags list-tagged-pages <TAG> [--after <ID>]
 tags tag-page <PAGE> <TAG>

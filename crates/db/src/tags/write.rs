@@ -8,8 +8,8 @@
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, BlockColor, NewTag, PageId, Position, Tag, TagEdit, TagId, TagName,
-    WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, BlockColor, NewTag, PageId, Position, Tag, TagEdit,
+    TagId, TagName, WorkspaceRole,
 };
 
 use super::read::{TagRow, knows, lists_with_tag};
@@ -17,7 +17,18 @@ use crate::codec::decode;
 use crate::search::touch_search;
 use crate::tree::{LivePage, announce_changed, position};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Constraint, Db, DbError, Scope, WorkspaceAudit, WorkspaceSignal};
+use crate::{Constraint, Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
+
+/// How many tags a workspace may have, because they are all sent in one answer.
+const MOST_TAGS: i64 = 5_000;
+
+const TOO_MANY: Refusal = Refusal::new(ApiErrorCode::Conflict, "a workspace has at most 5000 tags");
+
+/// How many tags a page may have. An import leaves out what is over.
+pub const MOST_TAGS_ON_A_PAGE: u32 = 100;
+
+const TOO_MANY_ON_A_PAGE: Refusal =
+    Refusal::new(ApiErrorCode::Conflict, "a page has at most 100 tags");
 
 /// The property that holds the tags. A workspace gets it with its first tag. Nobody else makes it meanwhile,
 /// because the transaction has the lock of the workspace.
@@ -64,6 +75,22 @@ async fn at_the_end(
     Ok(positions)
 }
 
+/// Refuses what was just written if the workspace has too many tags with it. Nobody makes one meanwhile, because
+/// the transaction has the lock of the workspace.
+async fn has_room(tx: &mut WorkspaceTx, property: Uuid) -> Result<(), DbError> {
+    let tags: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM property_options WHERE workspace_id = $1 AND property_id = $2",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(property)
+    .fetch_one(tx.conn())
+    .await?;
+    if tags > MOST_TAGS {
+        return Err(TOO_MANY.into());
+    }
+    Ok(())
+}
+
 /// The colour of a tag that nobody has chosen one for. The same name always gets the same.
 fn color_of(name: &TagName) -> BlockColor {
     let digest = Sha256::digest(name.as_str().to_lowercase());
@@ -76,7 +103,8 @@ fn color_of(name: &TagName) -> BlockColor {
 ///
 /// # Errors
 ///
-/// `forbidden` for a guest. Otherwise fails if a query fails.
+/// `forbidden` for a guest, and `conflict` if the workspace would have more than 5,000 tags. Nothing may be
+/// committed then. Otherwise fails if a query fails.
 pub async fn ensure_tags(tx: &mut WorkspaceTx, names: &[TagName]) -> Result<Vec<TagId>, DbError> {
     tx.require(WorkspaceRole::Member)?;
     if names.is_empty() {
@@ -114,6 +142,7 @@ pub async fn ensure_tags(tx: &mut WorkspaceTx, names: &[TagName]) -> Result<Vec<
     .execute(tx.conn())
     .await?;
     if made.rows_affected() > 0 {
+        has_room(tx, property).await?;
         tx.signal(WorkspaceSignal::TagsChanged(Vec::new()));
     }
     let tags: Vec<Uuid> = sqlx::query_scalar(
@@ -149,7 +178,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`Constraint::TagNameTaken`], and as for `Db::write_in`. Otherwise fails if a query fails.
+    /// [`Constraint::TagNameTaken`], `conflict` if the workspace has 5,000 tags, and as for `Db::write_in`.
+    /// Otherwise fails if a query fails.
     pub async fn create_tag(&self, scope: &Scope, new: &NewTag) -> Result<Tag, DbError> {
         retry(|| self.create_tag_once(scope, new)).await
     }
@@ -159,28 +189,29 @@ impl Db {
         tx.require(WorkspaceRole::Member)?;
         let property = property(&mut tx).await?;
         let position = at_the_end(&mut tx, property, 1).await?.pop();
-        let id = TagId::generate();
+        let tag = Tag {
+            id: TagId::generate(),
+            name: new.name.clone(),
+            color: new.color.unwrap_or_else(|| color_of(&new.name)),
+        };
         sqlx::query(
             "INSERT INTO property_options (workspace_id, property_id, id, name, color, position)
              VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(scope.workspace_id().0)
         .bind(property)
-        .bind(id.0)
-        .bind(new.name.as_str())
-        .bind(new.color.as_str())
+        .bind(tag.id.0)
+        .bind(tag.name.as_str())
+        .bind(tag.color.as_str())
         .bind(position.map(String::from))
         .execute(tx.conn())
         .await?;
-        tx.tell_made(id.0);
+        has_room(&mut tx, property).await?;
+        tx.tell_made(tag.id.0);
         tx.tell_new_tag().await?;
         tx.signal(WorkspaceSignal::TagsChanged(Vec::new()));
         tx.commit().await?;
-        Ok(Tag {
-            id,
-            name: new.name.clone(),
-            color: new.color,
-        })
+        Ok(tag)
     }
 
     /// Gives a tag another name or colour, for members who are no guests.
@@ -264,7 +295,8 @@ impl Db {
     /// # Errors
     ///
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, and [`Constraint::TagUnknown`], also
-    /// for one that [`Db::tags`] does not give the caller. Otherwise fails if a query fails.
+    /// for one that [`Db::tags`] does not give the caller, and `conflict` if the page has 100 tags. Otherwise
+    /// fails if a query fails.
     pub async fn tag_page(&self, scope: &Scope, page: PageId, tag: TagId) -> Result<(), DbError> {
         retry(|| self.tag_page_once(scope, page, tag)).await
     }
@@ -284,6 +316,18 @@ impl Db {
         let property = property.ok_or(Constraint::TagUnknown.refusal())?;
         if is_on(&mut tx, page, tag).await? {
             return Ok(());
+        }
+        let on_the_page: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM property_values
+              WHERE workspace_id = $1 AND page_id = $2 AND property_id = $3",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(page.0)
+        .bind(property)
+        .fetch_one(tx.conn())
+        .await?;
+        if on_the_page >= i64::from(MOST_TAGS_ON_A_PAGE) {
+            return Err(TOO_MANY_ON_A_PAGE.into());
         }
         tx.tell_tagging(tag, live.space_id(), page).await?;
         sqlx::query(
