@@ -27,6 +27,7 @@ use anyhow::{Context as _, bail};
 use zettel_api::{EmailAddress, ResetToken, SetupToken};
 use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
+use zettel_server::sso::SsoConfig;
 use zettel_server::{AppState, Config, PublicUrl, log_filter_from_env};
 
 const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>";
@@ -106,12 +107,8 @@ async fn print_setup_link(db: &Db, public_url: &PublicUrl) -> anyhow::Result<()>
 
 /// Ends what the settings no longer allow, before anybody can use it.
 async fn settle_sso(db: &Db, config: &Config) -> anyhow::Result<()> {
-    let provider = config.sso.as_ref();
-    let issuer = provider.map(|provider| provider.issuer.as_str());
-    let admin_group = provider.and_then(|provider| provider.admin_group.as_deref());
-    let stranded = db
-        .settle_sso(issuer, admin_group, config.password_sign_in)
-        .await?;
+    let provider = config.sso.as_ref().map(SsoConfig::provider);
+    let stranded = db.settle_sso(provider, config.password_sign_in).await?;
     if !stranded.is_empty() {
         tracing::warn!(
             accounts = stranded.len(),

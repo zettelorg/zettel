@@ -1,5 +1,6 @@
 //! The time limit of a request, on a handler that waits for somebody else's lock.
 
+use std::pin::pin;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -31,17 +32,22 @@ async fn a_handler_that_waits_for_a_lock_is_given_up() -> Result<()> {
     let id = [id.as_str()];
     let request = async {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let waits = tokio::time::timeout(Duration::from_millis(300), rename("Soon")).await;
+        let mut request = pin!(rename("Later"));
+        let waits = tokio::time::timeout(Duration::from_millis(500), &mut request).await;
         assert!(waits.is_err(), "it did not wait");
-        // From here on, waiting for the clock takes no time.
+        // It has its connection and waits for the lock. From here on, waiting for the clock takes no
+        // time.
         tokio::time::pause();
-        let answer = rename("Later").await;
+        let answer = request.await;
         tokio::time::resume();
         (answer, began.elapsed())
     };
     let (held, (answer, took)) = tokio::join!(db.texts(HOLD, &id), request);
     held?;
-    assert_eq!(answer?.refused_as()?, (503, ApiErrorCode::Unavailable));
+    let answer = answer?;
+    assert_eq!(answer.refused_as()?, (503, ApiErrorCode::Unavailable));
+    let why = answer.error()?.message;
+    assert!(why.contains("took too long"), "another limit: {why}");
     assert!(took < Duration::from_secs(2), "it waited for the lock");
 
     tokio::time::sleep(Duration::from_millis(300)).await;

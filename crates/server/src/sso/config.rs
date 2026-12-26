@@ -2,6 +2,7 @@
 
 use anyhow::{Context as _, bail, ensure};
 use zettel_api::{GroupRule, InviteRole, NewAccounts, PasswordSignIn, ProviderName, WorkspaceSlug};
+use zettel_db::sso::Provider;
 use zettel_oidc::{Registration, Settings, SettingsError};
 
 use super::PROVIDER;
@@ -61,6 +62,17 @@ pub struct SsoConfig {
     pub auto_redirect: AutoRedirect,
 }
 
+impl SsoConfig {
+    /// For `Db::settle_sso`.
+    #[must_use]
+    pub fn provider(&self) -> Provider<'_> {
+        Provider {
+            issuer: &self.issuer,
+            admin_group: self.admin_group.as_deref(),
+        }
+    }
+}
+
 /// Reads the variables through `var`, which gives `None` for an empty one. `public_url` is the one
 /// that was set, and not the default.
 ///
@@ -72,7 +84,11 @@ pub(crate) fn read(
     let words = PasswordSignIn::ALL.iter().map(|it| (it.as_str(), *it));
     let policy = one_of(PASSWORD_SIGN_IN, var(PASSWORD_SIGN_IN)?, words)?;
     let policy = policy.unwrap_or(PasswordSignIn::Everyone);
-    if let Some(issuer) = var(ISSUER)? {
+    if let Some(issuer) = var(ISSUER)?.map(trimmed) {
+        ensure!(
+            !issuer.contains(|c: char| c.is_whitespace() || c.is_control()),
+            "{ISSUER} contains white space"
+        );
         return Ok((Some(provider(var, issuer, public_url)?), policy));
     }
     for name in NEED_THE_ISSUER {
@@ -93,7 +109,9 @@ fn provider(
     let public_url = public_url.with_context(|| {
         format!("{ISSUER} is set, but {PUBLIC_URL} is not. The provider sends people back to it")
     })?;
-    let client_id = var(CLIENT_ID)?.with_context(|| required(CLIENT_ID))?;
+    let client_id = var(CLIENT_ID)?
+        .map(trimmed)
+        .with_context(|| required(CLIENT_ID))?;
     let secret = client_secret(var(CLIENT_SECRET)?, var(CLIENT_SECRET_FILE)?)?;
     let scopes = var(SCOPES)?.unwrap_or_else(|| "openid profile email".to_owned());
     let registration = Registration {
@@ -113,7 +131,7 @@ fn provider(
         name: name(var(NAME)?)?,
         new_accounts: one_of(NEW_ACCOUNTS, var(NEW_ACCOUNTS)?, new_accounts)?
             .unwrap_or(NewAccounts::Invited),
-        admin_group: var(ADMIN_GROUP)?,
+        admin_group: var(ADMIN_GROUP)?.map(trimmed),
         workspaces: group_rules(&var(WORKSPACES)?.unwrap_or_default())?,
         session_days: session_days(var(SESSION_DAYS)?)?,
         auto_redirect: one_of(AUTO_REDIRECT, var(AUTO_REDIRECT)?, redirects)?
@@ -121,6 +139,12 @@ fn provider(
         issuer,
         client_id,
     })
+}
+
+/// The issuer and the group are compared with what the provider writes, character for character. White
+/// space around one would never fit, and settling would then end everybody's sessions.
+fn trimmed(value: String) -> String {
+    value.trim().to_owned()
 }
 
 fn required(name: &str) -> String {

@@ -191,6 +191,8 @@ async fn a_change_of_role_also_takes_back_what_the_group_gave() -> Result<()> {
         let after = change(&db, &root, &cy, what).await?;
         let case = format!("{by_hand:?} {group:?} {what:?}");
         assert_eq!(after.instance_role, expected, "{case}");
+        let granted = "SELECT admin_group FROM identities WHERE admin_group IS NOT NULL";
+        assert_eq!(people.names(granted).await?, [""; 0], "{case}");
         let now = session(&db, &cy).await?.context("still signed in")?;
         assert_eq!(
             now.instance_admin().is_some(),
