@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_db::body::{ServerLock, Started};
-use zettel_db::{ClientInfo, Scope, SecretHash, SessionSecret};
+use zettel_db::{ClientInfo, Principal, Scope, SecretHash, SessionSecret};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
 
@@ -15,6 +15,7 @@ pub(super) struct Stage {
     pub(super) state: AppState,
     /// Of the member, who can edit most pages.
     pub(super) scope: Scope,
+    pub(super) caller: Principal,
     lock: ServerLock,
 }
 
@@ -35,13 +36,14 @@ impl Stage {
         let caller = state
             .db()
             .principal_by_session(&secret, ClientInfo::default());
-        let caller = caller.await?.context("not signed in")?;
-        let scope = state.db().enter(&caller.into(), world.a.id).await?;
+        let caller = caller.await?.context("not signed in")?.into();
+        let scope = state.db().enter(&caller, world.a.id).await?;
         Ok(Self {
             test_db,
             pages,
             state,
             scope,
+            caller,
             lock,
         })
     }
