@@ -1,6 +1,13 @@
 import { expect, it } from "vitest";
 
-import { clearSignedOut, markSignedOut, signedOutHere } from "./signed-out";
+import {
+  choseToStay,
+  clearSignedOut,
+  clearStay,
+  markSignedOut,
+  rememberStay,
+  signedOutHere,
+} from "./signed-out";
 import { eraseStored } from "./storage";
 
 it("is noted for every tab of the browser, until what the person left behind is erased", () => {
@@ -18,4 +25,20 @@ it("is noted for every tab of the browser, until what the person left behind is 
   // Signing in makes the browser the new person's, which erases everything under the prefix.
   eraseStored();
   expect(signedOutHere()).toBe(false);
+});
+
+it("notes for one tab that its person chose to stay on the sign-in page, until somebody signs in", () => {
+  expect(choseToStay()).toBe(false);
+
+  rememberStay();
+  expect(choseToStay()).toBe(true);
+  // This tab's own: another tab decides for itself.
+  expect(window.localStorage.length).toBe(0);
+
+  clearStay();
+  expect(choseToStay()).toBe(false);
+  rememberStay();
+
+  eraseStored();
+  expect(choseToStay()).toBe(false);
 });

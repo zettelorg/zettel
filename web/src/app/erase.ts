@@ -2,7 +2,7 @@ import { clear } from "idb-keyval";
 
 import type { Me } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
-import { clearSignedOut } from "@/lib/signed-out";
+import { clearSignedOut, clearStay } from "@/lib/signed-out";
 import { eraseStored, readStored, writeStored } from "@/lib/storage";
 
 import { queryClient } from "./query-client";
@@ -89,5 +89,8 @@ export async function eraseLocalData(): Promise<void> {
 export async function claimBrowser({ user_id }: Me): Promise<void> {
   if (diskOwner() !== user_id) await eraseDisk();
   writeStored(owner, user_id);
+  // Somebody is signed in: what was noted about staying signed out has done its work, also when
+  // it is the same person as before, whose own notes are kept.
   clearSignedOut();
+  clearStay();
 }
