@@ -99,6 +99,13 @@ test("3. the page starts over in the middle of a word: every letter is on the pa
   await expect(text(anas)).toBeFocused();
   await anas.keyboard.type("!");
   expect((await settled(here())).join()).toContain("!");
+  // Away for longer than the text goes on taking typing: the caret is back when the page goes on.
+  await anasLine.break(4412);
+  await expect(text(anas)).toHaveAttribute("contenteditable", "false");
+  await anasLine.mend();
+  await expect(text(anas)).toBeFocused();
+  await anas.keyboard.type("#");
+  expect((await settled(here())).join()).toContain("!#");
   const panel = anas.getByRole("region", { name: "Text that was not saved" });
   if (await panel.isVisible()) {
     await panel.getByRole("button", { name: "Close, and drop this text" }).click();
@@ -260,12 +267,17 @@ test("10. while a new document is on its way, what is typed into the search box 
   await expect(search).toBeFocused();
   await anas.keyboard.type("private-search");
   await expect(search).toHaveValue("private-search");
-  // A key of the browser's own is the browser's.
-  const reloaded = anas.waitForEvent("load");
+  // A key of the browser's own is left to the browser: nothing has prevented it.
+  await anas.evaluate(`window.addEventListener("keydown", (event) => {
+    if (event.key === "F5") document.body.dataset.f5 = String(event.defaultPrevented);
+  })`);
   await anas.keyboard.press("F5");
-  await reloaded;
+  await expect(anas.locator("body")).toHaveAttribute("data-f5", "false");
+  // The first Escape empties the box, the second one closes it.
+  await anas.keyboard.press("Escape");
+  await anas.keyboard.press("Escape");
+  await expect(search).toBeHidden();
   await anasLine.mend();
-  await expect(text(anas)).toBeVisible({ timeout: 15_000 });
   await expectSaved(anas);
 
   // The same with a session that has ended: the password goes into its field, and nowhere else.
