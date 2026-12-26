@@ -43,7 +43,7 @@ import {
 /** A burst of changes to the small lists is written once. */
 const SAVE_EVERY_MS = 2000;
 /** The tree is written when it has not changed for this long: it is large, and changes in bursts. */
-const TREE_QUIET_MS = 10_000;
+const TREE_QUIET_MS = 5000;
 /** And at the latest this long after a change, however many follow. */
 const TREE_LATEST_MS = 60_000;
 /** The note. Its text is the address of the workspace that was saved last. */

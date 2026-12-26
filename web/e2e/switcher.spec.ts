@@ -40,6 +40,20 @@ async function makePages(page: Page): Promise<Map<string, string>> {
   return made;
 }
 
+/** The keys of what the app keeps in this browser's database. */
+function savedKeys(page: Page): Promise<unknown> {
+  return page.evaluate(`new Promise((resolve) => {
+    const open = indexedDB.open("keyval-store");
+    open.onerror = () => resolve(["no database"]);
+    open.onsuccess = () => {
+      const names = [...open.result.objectStoreNames];
+      if (!names.includes("keyval")) return resolve([]);
+      const keys = open.result.transaction("keyval").objectStore("keyval").getAllKeys();
+      keys.onsuccess = () => resolve(keys.result);
+    };
+  })`);
+}
+
 async function openSwitcher(page: Page): Promise<void> {
   await page.keyboard.press("Control+k");
   await expect(box(page)).toBeFocused();
@@ -139,7 +153,6 @@ test("a text that finds nothing keeps the last rows, and then says so", async ({
 test("a text and Enter in one burst open the page that was typed", async ({ page }) => {
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
-  await page.goto("/w/family");
   // Twelve times, as fast as the browser takes keys: never a row that was listed before.
   for (let round = 0; round < 12; round += 1) {
     await page.keyboard.press("Control+k");
@@ -245,6 +258,10 @@ test("the next visit starts from this browser's copy, also without the server", 
   await expect
     .poll(() => page.evaluate("localStorage.getItem('zettel:cache')"), { timeout: 15_000 })
     .toBe("family");
+  // The tree is large and written by itself, when it has not changed for a while.
+  await expect
+    .poll(() => savedKeys(page), { timeout: 20_000 })
+    .toContainEqual(expect.stringMatching(/:family:tree$/));
   await page.route("**/api/**", (route) => route.abort());
   await page.reload();
   await expect(tree(page).getByRole("treeitem", { name: "Apple pie", exact: true })).toBeVisible();
@@ -263,16 +280,7 @@ test("signing out leaves no title on this browser's disk", async ({ page }) => {
   await page.getByRole("button", { name: "Account: Ana" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login/);
-  const left: unknown = await page.evaluate(`new Promise((resolve) => {
-    const open = indexedDB.open("keyval-store");
-    open.onerror = () => resolve(["no database"]);
-    open.onsuccess = () => {
-      const names = [...open.result.objectStoreNames];
-      if (!names.includes("keyval")) return resolve([]);
-      const keys = open.result.transaction("keyval").objectStore("keyval").getAllKeys();
-      keys.onsuccess = () => resolve(keys.result);
-    };
-  })`);
+  const left = await savedKeys(page);
   expect(left).toEqual([]);
   expect(
     await page.evaluate("Object.keys(localStorage).filter((key) => key.startsWith('zettel:'))"),

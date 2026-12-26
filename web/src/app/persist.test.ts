@@ -181,7 +181,7 @@ describe("the tree, which is large", () => {
     disk.written.length = 0;
     for (const n of [2, 3, 4]) {
       client.setQueryData(keys.tree(family), tree(diary, aNode(n)));
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(3000);
     }
     expect(disk.written.filter((key) => key.startsWith(anasTree))).toEqual([]);
     await vi.advanceTimersByTimeAsync(10_000);
@@ -192,9 +192,9 @@ describe("the tree, which is large", () => {
     vi.useFakeTimers();
     const { client } = await anasPage();
     disk.written.length = 0;
-    for (let second = 0; second < 70; second += 5) {
+    for (let second = 0; second < 69; second += 3) {
       client.setQueryData(keys.tree(family), tree(diary, aNode(100 + second)));
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(3000);
     }
     expect(disk.written.filter((key) => key === anasTree)).toHaveLength(1);
   });
