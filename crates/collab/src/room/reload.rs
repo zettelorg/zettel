@@ -4,8 +4,6 @@
 //! document is dropped and loaded from what is stored and what waits in the save slot. Nobody
 //! notices more than a pause.
 
-use std::collections::HashSet;
-
 use zettel_doc::engine::{ClientId, DocEngine};
 
 use super::io::{EditRefused, OpenBody, Output, ReloadReason};
@@ -13,8 +11,8 @@ use super::notes::Notes;
 use super::{Body, Room, settling};
 use crate::close::CloseReason;
 use crate::document::Document;
+use crate::note::Note;
 use crate::position::LogSeq;
-use crate::slot::{Note, NoteChange};
 
 /// What the page that is loaded can tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,14 +80,9 @@ impl<E: DocEngine> Room<E> {
 
     /// An update that is left out has answered no note, and has made none.
     fn reload_notes(&mut self, stored: &[Note]) {
+        let notes = self.log.slot().reload_notes(stored);
         let due = self.now + self.settings.policy.rescue;
-        self.notes = Notes::loaded(stored, due);
-        for change in self.log.slot().note_changes() {
-            self.notes.forget(&HashSet::from([change.key()]));
-            if let NoteChange::Keep(note) = change {
-                self.notes.add(note, None);
-            }
-        }
+        self.notes = Notes::loaded(notes, due);
     }
 
     /// An entry that is not known to be stored does not fit the document any more. It cannot be saved

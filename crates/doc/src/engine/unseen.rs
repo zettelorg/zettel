@@ -51,18 +51,28 @@ impl UnseenText {
 
     /// `gone` is sorted.
     fn remove(&mut self, gone: &[Range<u64>]) -> bool {
-        let is_left = |clock: &u64| !contains(gone, *clock);
-        let clocks: Vec<u64> = self.clocks.iter().cloned().flatten().collect();
-        if clocks.iter().all(is_left) {
+        let is_touched = |clocks: &Range<u64>| !within(gone, clocks).is_empty();
+        if !self.clocks.iter().any(is_touched) {
             return false;
         }
-        let units = self.text.encode_utf16().zip(&clocks);
-        let left = units.filter(|(_, clock)| is_left(clock));
+        let clocks = self.clocks.iter().cloned().flatten();
+        let units = self.text.encode_utf16().zip(clocks);
+        let left = units.filter(|(_, clock)| !contains(gone, *clock));
         let left: Vec<u16> = left.map(|(unit, _)| unit).collect();
         self.text = String::from_utf16_lossy(&left);
         let left = |range: &Range<u64>| without(std::slice::from_ref(range), &within(gone, range));
         self.clocks = self.clocks.iter().flat_map(left).collect();
         true
+    }
+
+    /// Roughly the memory that it takes.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        const RANGE: usize = size_of::<Range<u64>>();
+        let names = [&self.element, &self.block, &self.after];
+        let names: usize = names.into_iter().flatten().map(String::capacity).sum();
+        let clocks = self.clocks.capacity() * RANGE;
+        size_of::<Self>() + self.text.capacity() + names + clocks
     }
 
     /// Adds what reads next to it.
@@ -97,6 +107,12 @@ impl Erased {
             let at = erased.partition_point(|range| range.end <= clocks.start);
             erased.get(at).is_some_and(|range| range.start < clocks.end)
         })
+    }
+
+    /// The clocks of one client that are among it, sorted.
+    #[must_use]
+    pub fn clocks(&self, client: ClientId) -> &[Range<u64>] {
+        of(&self.0, client.get())
     }
 
     /// Whether the character with this clock is among it.

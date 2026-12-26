@@ -39,6 +39,14 @@ pub(crate) enum Attack {
     Break,
     /// Asks for the client id of somebody else.
     StolenId,
+    /// Deletes one letter by its name out of a text that was lost, or has been put back.
+    Nibble,
+    /// Adds a long text, and somebody who has not seen it deletes it.
+    Large,
+    /// Some sockets that join and wait.
+    Crowd,
+    /// Says that it puts back a lot, and sends nothing.
+    Claim,
 }
 
 /// `who` is a browser and `at` a place on the page. Both wrap around.
@@ -105,6 +113,11 @@ pub(crate) enum Step {
     Guards {
         who: usize,
         guard: Guard,
+    },
+    /// Undoes what was typed into a text that has died, and does it again: the old letters are deleted
+    /// by name, and the same words are there anew. The block has the name that the server would use.
+    Again {
+        who: usize,
     },
     Level {
         who: usize,
@@ -216,6 +229,7 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         1 => Just(Step::EverybodyLeaves),
         2 => who().prop_map(|who| Step::Reload { who }),
         2 => (who(), guard).prop_map(|(who, guard)| Step::Guards { who, guard }),
+        2 => who().prop_map(|who| Step::Again { who }),
         3 => (who(), any::<bool>()).prop_map(|(who, edit)| Step::Level { who, edit }),
     ];
     let storing = prop_oneof![
@@ -238,6 +252,51 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         1 => Just(Step::Restore),
     ];
     prop_oneof![5 => editing, 5 => network, 4 => storing]
+}
+
+/// Little is saved, and somebody sends what makes the room keep as much as it can.
+pub(crate) fn a_hostile_step() -> impl Strategy<Value = Step> {
+    let attack = prop_oneof![
+        3 => Just(Attack::Nibble),
+        3 => Just(Attack::Large),
+        2 => Just(Attack::Kill),
+        1 => Just(Attack::Crowd),
+        1 => Just(Attack::Claim),
+        1 => Just(Attack::Break),
+    ];
+    let quiet = prop_oneof![
+        Just(Step::Take),
+        Just(Step::Commit(Commit::StoredUnheard)),
+        Just(Step::Hear),
+        Just(Step::Notice),
+        Just(Step::Work),
+        (0..12_000_u64).prop_map(|ms| Step::Wait { ms }),
+    ];
+    prop_oneof![
+        8 => (attack, 0..60_usize).prop_map(|(attack, at)| Step::Attack { attack, at }),
+        1 => (5..200_usize).prop_map(|updates| Step::Flood { updates }),
+        1 => Just(Step::Save),
+        2 => quiet,
+        6 => a_step(),
+    ]
+}
+
+/// Blocks die in which somebody has typed, the server is mostly the first to put the text back, and
+/// people undo and do again what they have typed there.
+pub(crate) fn a_step_of_those_who_undo() -> impl Strategy<Value = Step> {
+    let guard = prop_oneof![3 => Just(Guard::Sleeps), 1 => Just(Guard::Works)];
+    prop_oneof![
+        8 => an_edit(),
+        3 => at().prop_map(|at| Step::Attack { attack: Attack::Kill, at }),
+        1 => (who(), guard).prop_map(|(who, guard)| Step::Guards { who, guard }),
+        4 => who().prop_map(|who| Step::Again { who }),
+        3 => who().prop_map(|who| Step::Sync { who }),
+        2 => (who(), 1..3_usize).prop_map(|(who, frames)| Step::Up { who, frames }),
+        2 => (who(), 1..3_usize).prop_map(|(who, frames)| Step::Down { who, frames }),
+        4 => Just(Step::Save),
+        2 => (1_000..12_000_u64).prop_map(|ms| Step::Wait { ms }),
+        1 => a_step(),
+    ]
 }
 
 /// What happens on a good day: everybody is there, and only their edits cross on the way.

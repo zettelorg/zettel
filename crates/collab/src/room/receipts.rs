@@ -111,6 +111,11 @@ impl Receipts {
         self.confirmed > before
     }
 
+    /// The memory that it takes.
+    pub(crate) fn held(&self) -> usize {
+        self.waiting.capacity() * size_of::<(u32, LogSeq)>()
+    }
+
     /// So many updates are stored, counted from the first.
     pub(crate) fn confirmed(&self) -> u32 {
         self.confirmed

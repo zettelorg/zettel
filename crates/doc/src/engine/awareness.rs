@@ -67,6 +67,14 @@ fn json_object(text: &str) -> Result<bool, WireError> {
     }
 }
 
+impl AwarenessEntry {
+    /// Roughly the memory that it takes in a map.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        2 * size_of::<Self>() + self.state.as_ref().map_or(0, String::capacity)
+    }
+}
+
 /// The states of some clients, as `encodeAwarenessUpdate` of y-protocols writes them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AwarenessUpdate {
@@ -175,6 +183,13 @@ impl Awareness {
         if self.gone.len() > GONE {
             self.gone.pop_front();
         }
+    }
+
+    /// Roughly the memory that it takes.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        let present = self.present.values().map(AwarenessEntry::bytes);
+        present.sum::<usize>() + self.gone.capacity() * size_of::<(ClientId, u64)>()
     }
 
     /// Everyone on the page, for a client that joins.

@@ -9,6 +9,7 @@
 //! ZETTEL_ROOM_CASES=20000 cargo nextest run --release -p zettel-collab --no-capture model
 //! ```
 
+mod attacks;
 mod browser;
 mod events;
 mod oracle;
@@ -28,9 +29,10 @@ use proptest::option;
 use proptest::strategy::Strategy;
 use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunner};
 
-use crate::support::editor::Editor;
-use crate::support::fragile::BOOM;
-use steps::{Attack, Spot, Step, a_step, a_step_of_honest_people};
+use browser::Guard;
+use steps::{
+    Spot, Step, a_hostile_step, a_step, a_step_of_honest_people, a_step_of_those_who_undo,
+};
 use world::{Checked, World};
 use zettel_api::AccessLevel;
 
@@ -52,6 +54,7 @@ fn step(world: &mut World, step: Step) -> Checked {
         Step::EverybodyLeaves => return world.everybody_leaves(),
         Step::Reload { who } => world.reload(who),
         Step::Guards { who, guard } => world.browsers[who].guard = guard,
+        Step::Again { who } => again(world, who),
         Step::LoseBatch { late } => world.lose_batch(late),
         Step::LateCommit => return world.commit_late(),
         Step::Level { who, edit } => {
@@ -77,7 +80,7 @@ fn step(world: &mut World, step: Step) -> Checked {
         Step::Clean => world.clean(),
         Step::Backup => world.back_up(),
         Step::Restore => world.restore(),
-        Step::Attack { attack, at } => return do_attack(world, attack, at),
+        Step::Attack { attack, at } => return attacks::attack(world, attack, at),
     }
     Ok(())
 }
@@ -157,6 +160,12 @@ fn erase(world: &mut World, who: usize, at: usize, rescued: bool) {
     world.oracle.deleted.insert(word);
 }
 
+fn again(world: &mut World, who: usize) {
+    if blocks(world, who).is_some() && world.browsers[who].do_again() {
+        world.count("done again");
+    }
+}
+
 fn delete(world: &mut World, who: usize, at: usize) {
     let Some(count) = blocks(world, who).filter(|count| *count > 0) else {
         return;
@@ -182,61 +191,26 @@ fn move_block(world: &mut World, who: usize, from: usize, to: usize) {
     }
 }
 
-fn do_attack(world: &mut World, attack: Attack, at: usize) -> Checked {
-    let id = world.fresh_client();
-    let mut editor = Editor::new(id);
-    let everything = zettel_doc::engine::DocEngine::diff(&world.db.document(), &[0]).unwrap();
-    editor.receive(&everything);
-    let victim = world.browsers[at % world.browsers.len()].client;
-    let update = match attack {
-        Attack::Garbage => {
-            let mut update = editor.add_block(0, "x", "garbage");
-            let index = at * 7 % update.len();
-            update[index] ^= 0x15;
-            update
-        }
-        Attack::Forged | Attack::StolenId => {
-            let mut forger = Editor::new(victim);
-            forger.receive(&everything);
-            forger.add_block(0, "x", "in the name of somebody else")
-        }
-        Attack::Trap => {
-            editor.add_block(0, "x", "never sent");
-            editor.type_in(0, true, "waits")
-        }
-        Attack::Break => editor.add_block(0, "x", BOOM),
-        Attack::Kill => match editor.blocks().len() {
-            0 => return Ok(()),
-            count => editor.kill_without_naming(at % count),
-        },
-    };
-    let id = if attack == Attack::StolenId {
-        victim
-    } else {
-        id
-    };
-    if attack == Attack::StolenId && !world.db.owners.contains_key(&crate::support::client(id)) {
-        // Ids are random, so nobody guesses one that was never seen.
-        return Ok(());
-    }
-    world.attack(id, update)
-}
-
 /// How often what happened.
 type Counts = BTreeMap<&'static str, u32>;
 
 /// Runs the steps, then lets everything come to rest.
 fn run(world: &mut World, steps: &[Step]) -> Checked {
+    go_through(world, steps)?;
+    world.trace.push("The end".to_owned());
+    world
+        .finish()
+        .map_err(|error| format!("at the end: {error}"))
+}
+
+fn go_through(world: &mut World, steps: &[Step]) -> Checked {
     world.begin()?;
     for (index, next) in steps.iter().enumerate() {
         world.trace.push(format!("{next:?}"));
         let done = step(world, *next).and_then(|()| world.check_rights());
         done.map_err(|error| format!("step {index}: {error}"))?;
     }
-    world.trace.push("The end".to_owned());
-    world
-        .finish()
-        .map_err(|error| format!("at the end: {error}"))
+    Ok(())
 }
 
 fn number_in(variable: &str) -> Option<u64> {
@@ -310,6 +284,18 @@ fn nothing_is_lost_on_a_page_that_is_nearly_full() {
     });
 }
 
+/// The page of somebody has not heard yet that the server has put back what they had typed. They undo
+/// it and do it again, so that there are two blocks of one name, and the old letters are deleted.
+#[test]
+fn whoever_undoes_and_does_it_again_keeps_the_last() {
+    check(a_step_of_those_who_undo(), |world, steps| {
+        for browser in &mut world.browsers {
+            browser.guard = Guard::Sleeps;
+        }
+        run(world, steps)
+    });
+}
+
 /// When everybody is there, their own pages put back what others have deleted unseen, and say so in
 /// a way that the server understands. If it did not, the text would be on the page twice, or come
 /// back after its author had deleted it.
@@ -322,5 +308,16 @@ fn the_server_leaves_honest_pages_to_themselves() {
             None => Ok(()),
             Some(_) => Err("the server has put back what a page was to put back".to_owned()),
         }
+    });
+}
+
+/// However few bytes somebody sends, the room says how much memory it needs because of them, and every
+/// limit asks that. The truth is what the allocator gets back when the room goes.
+#[test]
+fn a_room_takes_no_more_memory_than_it_says() {
+    check(a_hostile_step(), |world, steps| {
+        world.share_bytes = 60_000;
+        go_through(world, steps)?;
+        world.weigh()
     });
 }

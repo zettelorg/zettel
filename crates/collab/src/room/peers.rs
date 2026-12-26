@@ -7,10 +7,10 @@ use zettel_api::{AccessLevel, BodyPoint, PresentPerson, UserId};
 use zettel_doc::engine::ClientId;
 
 use super::receipts::Receipts;
+use crate::batch::PeerId;
 use crate::catch_up::History;
 use crate::frames::Rescue;
 use crate::position::{LogSeq, Position};
-use crate::slot::PeerId;
 use crate::update::{Difference, StateVector};
 
 /// The document as it was when somebody joined. It is sent when all of it is stored.
@@ -70,6 +70,19 @@ impl Peer {
         self.person.user_id
     }
 
+    fn waiting_bytes(&self) -> usize {
+        match &self.stage {
+            Stage::Waiting(waiting) => {
+                waiting.update.as_bytes().len() + waiting.state_vector.as_bytes().len()
+            }
+            Stage::Live(live) => {
+                let rescue = live.rescue.as_ref().map(Rescue::bytes);
+                rescue.unwrap_or(0) + live.receipts.held()
+            }
+            Stage::Reserved { .. } => 0,
+        }
+    }
+
     pub(crate) fn live(&self) -> Option<&Live> {
         match &self.stage {
             Stage::Live(live) => Some(live),
@@ -107,6 +120,20 @@ impl Peers {
 
     pub(crate) fn live_mut(&mut self, id: PeerId) -> Option<&mut Live> {
         self.0.get_mut(&id)?.live_mut()
+    }
+
+    /// The memory that their sockets keep because they wait, or are about to put something back.
+    pub(crate) fn held_for(&self, account: UserId) -> usize {
+        let theirs = self.0.values().filter(|peer| peer.account() == account);
+        theirs.map(Peer::waiting_bytes).sum()
+    }
+
+    pub(crate) fn held(&self) -> usize {
+        let peers = self.0.values();
+        let bytes = |peer: &Peer| {
+            3 * size_of::<(PeerId, Peer)>() + peer.person.name.as_str().len() + peer.waiting_bytes()
+        };
+        peers.map(bytes).sum()
     }
 
     pub(crate) fn is_empty(&self) -> bool {

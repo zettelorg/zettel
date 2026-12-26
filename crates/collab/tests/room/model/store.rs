@@ -3,13 +3,39 @@
 use bytes::Bytes;
 use zettel_api::BodyPoint;
 use zettel_collab::{
-    Input, Room, SaveResult, SettleNews, SettleWish, SnapshotNews, StartOverResult, fresh_document,
+    Batch, Input, Room, SaveResult, SettleNews, SettleWish, SnapshotNews, StartOverResult,
+    fresh_document,
 };
 use zettel_doc::engine::{ClientId, DocEngine, OctoEngine};
 
 use super::steps::Commit;
 use super::world::{Checked, Saving, Work, World};
-use crate::support::config;
+use crate::support::db::Db;
+use crate::support::editor::Editor;
+use crate::support::{client as client_of, config};
+
+/// What the server does by itself deletes nothing that anybody has written, whatever it is for.
+fn check_the_server(db: &Db, batch: &Batch) -> Checked {
+    if batch.rows().all(|row| row.author.is_some()) {
+        return Ok(());
+    }
+    let mut page = Editor::new(1);
+    page.receive(&db.document().diff(&[0]).unwrap());
+    let mut before = page.letters();
+    for row in batch.rows() {
+        page.receive(row.update.as_bytes());
+        let after = page.letters();
+        for (client, letters) in &before {
+            let is_somebody = db.owners.contains_key(&client_of(*client));
+            let left = after.get(client).copied().unwrap_or(0);
+            if row.author.is_none() && is_somebody && left < *letters {
+                return Err(format!("the server has deleted letters of {client}"));
+            }
+        }
+        before = after;
+    }
+    Ok(())
+}
 
 impl World {
     pub(crate) fn take(&mut self) {
@@ -42,6 +68,7 @@ impl World {
             return Ok(());
         };
         let commit = if self.is_down { Commit::Failed } else { commit };
+        check_the_server(&self.db, &saving.batch)?;
         saving.ended = Some(match commit {
             Commit::Stored => self.db.save(&saving.batch, self.db.epoch),
             Commit::StoredUnheard => {
