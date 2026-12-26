@@ -2,7 +2,7 @@
 
 use zettel_doc::engine::{
     Awareness, AwarenessEntry, AwarenessUpdate, DocEngine, MAX_SAFE_INTEGER, Message, MessageError,
-    MessageLimits, WireError,
+    MessageLimits, MessagePart, WireError,
 };
 
 use crate::crafted::Bytes;
@@ -98,19 +98,27 @@ fn a_message_must_not_be_too_large_for_its_kind() {
         awareness_bytes: 2,
         other_bytes: 1,
     };
-    for (kind, max) in [(&[0, 2][..], 4), (&[1], 2)] {
+    for (kind, part, max) in [
+        (&[0, 2][..], MessagePart::Update, 4),
+        (&[1], MessagePart::Awareness, 2),
+    ] {
         let frame = |len: usize| {
             let bytes = Bytes::default().raw(kind).uint(len as u64);
             bytes.raw(&vec![0; len]).0
         };
         let too_large = Message::decode(&frame(max + 1), &limits).unwrap_err();
-        assert!(matches!(too_large, MessageError::TooLarge { max: found, .. } if found == max));
+        let bytes = max + 1;
+        let what = part;
+        assert_eq!(too_large, MessageError::TooLarge { what, bytes, max });
         let largest = frame(max);
         let fits = Message::decode(&largest, &limits);
         assert!(!matches!(fits, Err(MessageError::TooLarge { .. })));
     }
     assert!(Message::decode(&[100, 1], &limits).is_ok());
-    assert!(Message::decode(&[100, 1, 1], &limits).is_err());
+    let too_large = Message::decode(&[100, 1, 1], &limits).unwrap_err();
+    let what = MessagePart::Other;
+    let (bytes, max) = (2, 1);
+    assert_eq!(too_large, MessageError::TooLarge { what, bytes, max });
 }
 
 fn states(entries: &[(u64, u64, &str)]) -> Vec<u8> {

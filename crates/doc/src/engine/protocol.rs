@@ -7,8 +7,8 @@
 use thiserror::Error;
 
 use super::awareness::AwarenessUpdate;
+use super::lib0::{Reader, WireError, write_buffer, write_uint};
 use super::limits::MessageLimits;
-use super::wire::{Reader, WireError, write_buffer, write_uint};
 
 /// One message on the socket, which is always a whole frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,12 +23,23 @@ pub enum Message<'a> {
     },
 }
 
+/// What of a message has a limit of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessagePart {
+    /// The update in a [`Message::Update`].
+    Update,
+    /// The states in a [`Message::Awareness`].
+    Awareness,
+    /// The body of a [`Message::Other`].
+    Other,
+}
+
 /// Why a frame is not a message.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum MessageError {
-    #[error("the {what} has {bytes} bytes, {max} are allowed")]
+    #[error("the message has too much in it ({what:?}): {bytes} bytes, {max} are allowed")]
     TooLarge {
-        what: &'static str,
+        what: MessagePart,
         bytes: usize,
         max: usize,
     },
@@ -56,11 +67,15 @@ impl<'a> Message<'a> {
         let message = match kind {
             kind::SYNC => update(&mut reader, limits)?,
             kind::AWARENESS => {
-                let bytes = within("awareness", reader.buffer()?, limits.awareness_bytes)?;
+                let bytes = within(
+                    MessagePart::Awareness,
+                    reader.buffer()?,
+                    limits.awareness_bytes,
+                )?;
                 Self::Awareness(AwarenessUpdate::decode(bytes)?)
             }
             kind => {
-                let body = within("message", reader.rest(), limits.other_bytes)?;
+                let body = within(MessagePart::Other, reader.rest(), limits.other_bytes)?;
                 return Ok(Self::Other { kind, body });
             }
         };
@@ -99,11 +114,11 @@ fn update<'a>(
         let what = "sync message";
         return Err(WireError::UnknownTag { what, tag }.into());
     }
-    let bytes = within("update", reader.buffer()?, limits.update_bytes)?;
+    let bytes = within(MessagePart::Update, reader.buffer()?, limits.update_bytes)?;
     Ok(Message::Update(bytes))
 }
 
-fn within<'a>(what: &'static str, bytes: &'a [u8], max: usize) -> Result<&'a [u8], MessageError> {
+fn within(what: MessagePart, bytes: &[u8], max: usize) -> Result<&[u8], MessageError> {
     if bytes.len() <= max {
         Ok(bytes)
     } else {

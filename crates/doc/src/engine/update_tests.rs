@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::{Holds, Id, Place, UpdateScan, scan, utf16_len};
 use crate::engine::error::Refusal;
-use crate::engine::wire::WireError;
+use crate::engine::lib0::WireError;
 
 const MANY: usize = 1_000;
 

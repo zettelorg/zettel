@@ -65,6 +65,7 @@ mod clocks;
 mod config;
 mod edit;
 mod error;
+pub mod lib0;
 mod limits;
 mod mark;
 mod octo;
@@ -77,7 +78,6 @@ mod tree;
 mod unseen;
 mod update;
 mod value;
-mod wire;
 
 pub use anchor::{Anchor, TextRange};
 pub use awareness::{Awareness, AwarenessEntry, AwarenessUpdate};
@@ -87,15 +87,15 @@ pub use edit::{Edit, NodePath};
 pub use error::{
     ApplyError, DiffError, EditError, EditRefusal, Fault, LoadError, Refusal, SnapshotError,
 };
+pub use lib0::{MAX_SAFE_INTEGER, WireError};
 pub use limits::{Limits, MessageLimits};
 pub use mark::{Mark, MarkName, MarkValue, Marks};
 pub use octo::{OctoEngine, unseen_text};
-pub use protocol::{Message, MessageError};
+pub use protocol::{Message, MessageError, MessagePart};
 pub use snapshot::{Snapshot, Stored};
 pub use tree::{Element, Node, Revision, TextRun, Tree};
 pub use unseen::{UnseenRanges, UnseenText};
 pub use value::{AttrValue, Attributes, Number, OpaqueValue};
-pub use wire::{MAX_SAFE_INTEGER, WireError};
 
 /// What an update did to the document.
 #[derive(Debug, Clone, PartialEq, Eq)]
