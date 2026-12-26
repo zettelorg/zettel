@@ -6,7 +6,7 @@ import type { IndexState, TitleHit } from "@/lib/title-index";
 import { testId, testTime } from "@/test/ids";
 import { aNode, aSpace, testPosition } from "@/test/pages";
 
-import { otherWords, type Action } from "./actions";
+import { effects, foundBy, type Action, type ActionId } from "./actions";
 import { SwitcherModel, type Clock, type Lists } from "./model";
 
 /** What the tests of the switcher's model share: three pages, and a model with a clock to turn. */
@@ -26,10 +26,15 @@ export const favourite = (page: PageNode): Favorite => ({
   page_id: page.id,
   position: testPosition("a0"),
 });
-const actions: Action[] = [
-  { id: "new_page", label: "New page", words: otherWords.new_page, run: () => undefined },
-  { id: "theme", label: "Dark theme", words: otherWords.theme, run: () => undefined },
-];
+/** One of the fixed actions as the app makes it, with a label of the test's and nothing to run. */
+export const fixed = (id: ActionId, label: string, run: () => void = () => undefined): Action => ({
+  id,
+  label,
+  words: foundBy(id, label),
+  effect: effects[id],
+  run,
+});
+const actions: Action[] = [fixed("new_page", "New page in Private"), fixed("theme", "Dark theme")];
 
 export function lists(changes: Partial<Lists> = {}, pages: readonly PageNode[] = all): Lists {
   return {

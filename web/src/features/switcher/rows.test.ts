@@ -16,6 +16,7 @@ const action = (id: Action["id"]): Action => ({
   id,
   label: id,
   words: "",
+  effect: "opens",
   run: () => undefined,
 });
 const none: Groups = { recent: [], favourites: [], pages: [], actions: [] };

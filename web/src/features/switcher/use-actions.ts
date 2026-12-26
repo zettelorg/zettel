@@ -6,7 +6,7 @@ import { signOut, useMe, useWorkspace } from "@/app/session";
 import { useNewPagePlaces } from "@/features/tree";
 import { useTheme } from "@/ui";
 
-import { actionIds, otherWords, type Action, type ActionId, type Offer } from "./actions";
+import { actionIds, effects, foundBy, type Action, type ActionId, type Offer } from "./actions";
 
 /** The way to make a page is a new function at each drawing. An action calls the last one. */
 class Latest {
@@ -98,14 +98,17 @@ export function useActions(onScreen: PageId | null): readonly Action[] {
     } as const satisfies Record<ActionId, Pick<Action, "label" | "run"> | null>;
     const own: Action[] = actionIds.flatMap((id) => {
       const action = fixed[id];
-      return action === null ? [] : [{ id, words: otherWords[id], ...action }];
+      return action === null
+        ? []
+        : [{ id, words: foundBy(id, action.label), effect: effects[id], ...action }];
     });
     const elsewhere: Action[] = workspaces
       .filter((workspace) => workspace.slug !== slug)
       .map((workspace) => ({
         id: `workspace:${workspace.slug}`,
         label: `Go to ${workspace.name}`,
-        words: "workspace switch",
+        words: `go to ${workspace.name} workspace switch`,
+        effect: "opens",
         run: () => void router.navigate({ to: "/w/$slug", params: { slug: workspace.slug } }),
       }));
     return [...own, ...elsewhere];

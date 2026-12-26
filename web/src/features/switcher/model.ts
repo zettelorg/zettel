@@ -12,7 +12,7 @@ import {
 } from "./actions";
 import { foundByTitle, resting } from "./found";
 import { initialRows, lastRows, type LastRows, type RowsEvent } from "./last-rows";
-import { described, offered, switcherRows, withoutGone, type Groups, type Row } from "./rows";
+import { described, switcherRows, withoutGone, type Groups, type Row } from "./rows";
 
 /** Where a chosen row is to open: in place of this screen, or in a tab of its own. */
 export type Target = "here" | "new_tab";
@@ -96,6 +96,21 @@ const noLists: Lists = {
   complete: true,
 };
 const noGroups: Groups = { recent: [], favourites: [], pages: [], actions: [] };
+
+/**
+ * Whether a row may be selected without a key or the pointer, so that Enter alone runs it.
+ *
+ * A page may: opening one changes nothing. An action may only after a `>`, which asks for
+ * actions; among titles, the words were meant for a page, and Enter must not run what happens
+ * to share a word with one. And what creates or changes something, as a new page does, only
+ * when words after the `>` have named it: never by being first in a list. Every action says
+ * which of the two it is (`Action.effect`), so no new one comes past this.
+ */
+export function selectedByItself(row: Row, typed: Typed): boolean {
+  if (row.kind === "page") return true;
+  if (typed.only !== "actions") return false;
+  return row.action.effect === "opens" || typed.any;
+}
 
 /**
  * What the switcher shows, as a function of what is typed, what the index answers, the lists of
@@ -302,7 +317,7 @@ export class SwitcherModel {
     if (now !== null) {
       const { rows, found } = now;
       this.#apply(found ? { type: "found", rows } : { type: "none", at: this.#clock.now() });
-      this.#settle(rows);
+      this.#settle(rows, typed);
     }
     this.#say();
     this.#changed();
@@ -311,13 +326,16 @@ export class SwitcherModel {
   /**
    * The rows are the answer to what is typed. The selection stays on its row when that is still
    * there, whoever changed the rows; it goes to the first row after a key, and when its own page
-   * is gone. It never goes to an offer to make a page by itself: where nothing else is listed,
-   * no row is selected. An Enter that waited for this answer opens the selected row now.
+   * is gone. It goes there only if that row may be selected by itself (`selectedByItself`): where
+   * it may not, no row is selected. An Enter that waited for this answer opens the selected row
+   * now.
    */
-  #settle(rows: readonly Row[]): void {
+  #settle(rows: readonly Row[], typed: Typed): void {
     const kept = rows.some(({ key }) => key === this.#selected);
     const first = rows[0];
-    if (!kept) this.#selected = first === undefined || offered(first) ? null : first.key;
+    if (!kept) {
+      this.#selected = first !== undefined && selectedByItself(first, typed) ? first.key : null;
+    }
     const held = this.#held;
     this.#held = null;
     const row = rows.find(({ key }) => key === this.#selected);

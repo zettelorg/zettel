@@ -4,24 +4,21 @@ import {
   isOffer,
   matchingActions,
   newNamed,
-  otherWords,
   readText,
   type Action,
   type ActionKey,
   type Offer,
 } from "./actions";
+import { fixed } from "./model-testing";
 
 const all: Action[] = [
-  { id: "new_page", label: "New page", words: otherWords.new_page, run: () => undefined },
-  {
-    id: "settings",
-    label: "Settings and members",
-    words: otherWords.settings,
-    run: () => undefined,
-  },
-  { id: "trash", label: "Trash", words: otherWords.trash, run: () => undefined },
-  { id: "theme", label: "Dark theme", words: otherWords.theme, run: () => undefined },
+  fixed("new_page_here", "New page in “Weekly review”"),
+  fixed("new_page", "New page in Private"),
+  fixed("settings", "Settings and members"),
+  fixed("trash", "Trash"),
+  fixed("theme", "Dark theme"),
 ];
+const makers = ["new_page_here", "new_page"];
 const ids = (text: string) => matchingActions(readText(text), all).map(({ id }) => id);
 
 describe("what was typed", () => {
@@ -38,9 +35,17 @@ describe("what was typed", () => {
 
 describe("the actions that the words match", () => {
   it.each([
-    ["new page", ["new_page"]],
-    ["NEW", ["new_page"]],
-    ["pa ne", ["new_page"]],
+    ["new page", makers],
+    ["NEW", makers],
+    ["pa ne", makers],
+    ["create page", makers],
+    // The place a page would be made in is no word of the action: it finds pages, or nothing.
+    ["private", []],
+    ["review", []],
+    ["weekly review", []],
+    ["new page in", []],
+    ["inside", []],
+    ["add", []],
     ["dark", ["theme"]],
     ["dark theme", ["theme"]],
     ["light", ["theme"]],
@@ -58,18 +63,17 @@ describe("the actions that the words match", () => {
   });
 
   it.each([
-    [">", ["new_page", "settings", "trash", "theme"]],
-    ["> ", ["new_page", "settings", "trash", "theme"]],
+    [">", [...makers, "settings", "trash", "theme"]],
+    ["> ", [...makers, "settings", "trash", "theme"]],
     [">t", ["trash", "theme"]],
+    [">private", []],
     [">xyz", []],
   ])("shows only actions after a %o", (text, expected) => {
     expect(ids(text)).toEqual(expected);
   });
 
   it("finds an action by its label, whatever it is called now", () => {
-    const light: Action[] = [
-      { id: "theme", label: "Light theme", words: otherWords.theme, run: () => undefined },
-    ];
+    const light: Action[] = [fixed("theme", "Light theme")];
     expect(matchingActions(readText("light"), light)).toHaveLength(1);
   });
 });

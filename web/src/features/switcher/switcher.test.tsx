@@ -223,7 +223,7 @@ describe("actions in the switcher", () => {
     const { user, router } = await openSwitcher({
       me: { workspaces: [aWorkspace({ role: "admin" })] },
     });
-    await user.keyboard("invite");
+    await user.keyboard("> invite");
     await screen.findByRole("option", { name: "Invite people" });
     await user.keyboard("{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/settings/invites"));
@@ -231,17 +231,33 @@ describe("actions in the switcher", () => {
 
   it("switches the theme", async () => {
     const { user } = await openSwitcher();
-    await user.keyboard("dark theme");
+    await user.keyboard("> dark theme");
     await screen.findByRole("option", { name: "Dark theme" });
     await user.keyboard("{Enter}");
     await waitFor(() => expect(document.documentElement.dataset["theme"]).toBe("dark"));
   });
 
-  it("makes a page", async () => {
-    const { user, api } = await openSwitcher({
+  it("makes a page for words after a >, and never for Enter among titles", async () => {
+    const { user, api, router } = await openSwitcher({
       more: { [`POST ${P}`]: () => ({ ...pageOf(aNode(9, { title: "" })) }) },
     });
-    await user.keyboard("new page{Enter}");
+    // Among titles the action is listed, and Enter leaves it alone: also for the name of its place.
+    for (const words of ["new page", "private", "add"]) {
+      await user.keyboard(`{Control>}a{/Control}${words}`);
+      await screen.findByRole("option", { name: `New page “${words}” in Private` });
+      await user.keyboard("{Enter}{Enter}");
+    }
+    // After a > alone the list is all actions, and none was asked for yet.
+    await user.keyboard("{Control>}a{/Control}>");
+    await screen.findByRole("option", { name: "New page in Private" });
+    expect(highlighted()).toBe("");
+    await user.keyboard("{Enter}");
+    expect(api.calls(`POST ${P}`)).toHaveLength(0);
+    expect(router.state.location.pathname).toBe("/w/family");
+
+    await user.keyboard(" new");
+    await waitFor(() => expect(highlighted()).toBe("New page in Private"));
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
   });
 });

@@ -28,19 +28,40 @@ export type ActionKey = ActionId | OfferId | `workspace:${string}`;
 /** Whether an action is an offer to make a page of what was typed, and so no find. */
 export const isOffer = (id: ActionKey): boolean => offerIds.some((offer) => offer === id);
 
+/**
+ * What running an action does: it `opens` a screen, which Back undoes, or it `changes` something,
+ * as making a page, another theme and signing out do. The switcher never selects by itself what
+ * changes something: see `SwitcherModel`.
+ */
+export type ActionEffect = "opens" | "changes";
+
 export interface Action {
   id: ActionKey;
-  /** What its row says, which is also what it is found by. */
+  /** What its row says. */
   label: string;
-  /** Words it is found by besides those of its label. */
+  /** Every word it is found by: see `foundBy`. */
   words: string;
+  effect: ActionEffect;
   run: () => void;
 }
 
+/** What each fixed action does. A new one has to say so here, or nothing compiles. */
+export const effects = {
+  new_page_here: "changes",
+  new_page: "changes",
+  home: "opens",
+  settings: "opens",
+  invite: "opens",
+  trash: "opens",
+  account: "opens",
+  theme: "changes",
+  sign_out: "changes",
+} as const satisfies Record<ActionId, ActionEffect>;
+
 /** The words each fixed action is found by besides those of its label. */
 export const otherWords = {
-  new_page_here: "create add subpage inside",
-  new_page: "create add",
+  new_page_here: "new page create",
+  new_page: "new page create",
   home: "start recent favourites",
   settings: "members preferences workspace",
   invite: "invites people members add share",
@@ -65,11 +86,33 @@ export function readText(text: string): Typed {
   return { only, words, any: words !== "" };
 }
 
+/** The actions whose label names a place, which is the person's own text and not the action's. */
+const namesAPlace = {
+  new_page_here: true,
+  new_page: true,
+  home: false,
+  settings: false,
+  invite: false,
+  trash: false,
+  account: false,
+  theme: false,
+  sign_out: false,
+} as const satisfies Record<ActionId, boolean>;
+
+/**
+ * The words a fixed action is found by: those of its label and a few more. An action whose label
+ * names a place is found by its own words alone, never by the place: "private" finds pages, and
+ * not the action that makes one in Private.
+ */
+export function foundBy(id: ActionId, label: string): string {
+  return namesAPlace[id] ? otherWords[id] : `${label} ${otherWords[id]}`;
+}
+
 const wordsOf = (text: string) => text.toLocaleLowerCase().split(/\s+/).filter(Boolean);
 
-/** Each typed word begins a word of the action, in any order. */
-function matches(typed: readonly string[], { label, words }: Action): boolean {
-  const own = wordsOf(`${label} ${words}`);
+/** Each typed word begins one of the action's words, in any order. */
+function matches(typed: readonly string[], { words }: Action): boolean {
+  const own = wordsOf(words);
   return typed.every((word) => own.some((candidate) => candidate.startsWith(word)));
 }
 
@@ -104,6 +147,7 @@ export function newNamed(typed: Typed, offers: readonly Offer[]): Action[] {
     id,
     label: `New page “${title}” in ${place}`,
     words: "",
+    effect: "changes",
     run: () => make(title),
   }));
 }

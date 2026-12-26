@@ -115,14 +115,6 @@ describe("making a page of what was typed", () => {
     expect(made).toEqual([]);
   });
 
-  it("leaves Enter to an action that the words match", () => {
-    const { model, say, labels } = writer();
-    say({ status: "unavailable" });
-    model.type("dark");
-    expect(labels()[0]).toBe("Dark theme");
-    expect(model.view().selected).toBe("action:theme");
-  });
-
   it("is not offered after a >, nor before anything is typed", () => {
     const { model, keys } = writer();
     expect(keys()).toEqual([]);
