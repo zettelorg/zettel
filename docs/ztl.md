@@ -1,0 +1,199 @@
+# Zettel from the command line
+
+`ztl` does what the browser does, for people who like a terminal and for scripts. Every route of the API is a command. Replace
+`notes.example.org` with your Zettel's address.
+
+## 1. Install
+
+- **From a release,** for Linux: take `ztl-<version>-<system>.tar.gz` and `SHA256SUMS` from the release that your server has, check the file with
+  `sha256sum --check --ignore-missing SHA256SUMS`, and put `ztl` into a folder in your `PATH`, such as `~/.local/bin`.
+- **From source**, with [mise](https://mise.jdx.dev), in a copy of this repository:
+
+  ```sh
+  mise trust && mise install
+  mise x -- cargo install --locked --path crates/cli
+  ```
+
+`ztl --version` says what you have. A `ztl` that is a little older or newer than the server works. A command that the server does not know yet
+says so, with both versions.
+
+To complete commands with the Tab key, for bash:
+
+```sh
+mkdir -p ~/.local/share/bash-completion/completions
+ztl completions bash > ~/.local/share/bash-completion/completions/ztl
+```
+
+`ztl completions zsh` and `ztl completions fish` are for those shells, each with a folder of its own.
+
+## 2. Sign in
+
+There are two ways, and you can use both at once.
+
+|                | `ztl login`                             | `ztl login --password`                                                                    |
+| -------------- | --------------------------------------- | ----------------------------------------------------------------------------------------- |
+| You need       | an API token                            | your email address and password                                                           |
+| It is good for | one workspace, as far as its scope goes | everything you may do, also your account, invites, tokens and the server's administration |
+| It ends        | when the token expires                  | after 12 hours, or when you sign out of the computer                                      |
+
+**With a token.** In the browser, open **Settings → API tokens** in the workspace, press **New token**, and choose the least that is enough.
+The token is shown once. Then:
+
+```sh
+ztl login
+```
+
+It asks for the address of the server and for the token, checks it, and shows what it may do.
+
+**With a password:** `ztl login --password`. If you sign in only through a provider such as authentik, you have no password for this. Use a
+token.
+
+`ztl whoami` shows at any time where your commands go and as whom. `ztl logout` ends the session and forgets the token here. The token itself
+stays valid until you revoke it, in the browser or with `ztl tokens revoke`.
+
+**Several servers or workspaces:** each is a profile. `ztl login --profile work` makes another one, `--profile work` uses it for one command, and
+`ZTL_PROFILE=work` for all that follow. The first one is the default; change that in `~/.config/ztl/config.toml`.
+
+**Your token is in a file,** `~/.config/ztl/credentials.toml`, that only you can read. If you have a password manager, let it keep the token: write
+the profile into `~/.config/ztl/config.toml` yourself, and do not run `ztl login` for it.
+
+```toml
+default = "home"
+
+[profiles.home]
+server = "https://notes.example.org"
+workspace = "family"
+token_command = ["pass", "show", "zettel"]
+```
+
+The password manager runs only for commands to that server, and the token goes to no other.
+
+**A server without HTTPS** is refused, except on your own computer: anybody on the way could read the token and every page.
+`ztl login --insecure-http` accepts it for one profile.
+
+## 3. Ten examples
+
+What stands in `<…>` is an id. The help of each command says which other one lists it.
+
+```sh
+# 1. What is there
+ztl spaces list
+ztl pages list-tree --all
+
+# 2. A new page at the end of a space, without an icon
+ztl pages create --title "Soup" --no-icon --order.to last --parent.in space --parent.space-id <SPACE>
+
+# 3. Another title
+ztl pages change <PAGE> --edit set_title --title "Tomato soup"
+
+# 4. Below another page. It refuses if other people could then read it.
+ztl pages move <PAGE> --parent.in page --parent.page-id <PAGE> --order.to first --access-change ask
+
+# 5. Into the trash, and back to where it was
+ztl pages trash <PAGE>
+ztl pages restore <PAGE> --to original
+
+# 6. Who can open it, and one more person who may read it
+ztl sharing page-access <PAGE>
+ztl sharing set-page-access <PAGE> --grantee.kind user --grantee.user-id <USER> --change.change set --change.level view
+
+# 7. A group, and somebody in it
+ztl groups create --name "Parents"
+ztl groups add-member <GROUP> <USER>
+
+# 8. What happened in the workspace
+ztl audit list
+
+# 9. Where you are signed in, and an end to all but this. Needs ztl login --password.
+ztl me list-sessions
+ztl me end-other-sessions
+
+# 10. Any route, also one that this ztl does not know
+ztl raw GET /api/info
+```
+
+`ztl --help` lists all groups of commands, `ztl pages --help` those about pages, and `ztl pages create --help` says everything about one.
+
+**`ztl` never fills anything in.** If a value is missing, it says how to give it, and sends nothing. A page without an icon needs `--no-icon`, so
+that nobody forgets one by accident.
+
+**It asks before what cannot be taken back**: deleting for good, and everything that changes who can see or do something. The question shows
+what you are about to agree to.
+
+**Passwords and tokens are never arguments**, because everybody on the computer can read those. `ztl` asks for them without showing them, or takes
+them from a file, `--password-file <FILE>`, where `-` is standard input.
+
+## 4. In scripts
+
+```sh
+export ZTL_SERVER=https://notes.example.org ZTL_WORKSPACE=family ZTL_TOKEN=…
+
+ztl members list -o json | jq -r '.[].display_name'
+```
+
+- **`-o json`** (or `ZTL_OUTPUT=json`) prints what the server sent, one document on one line. Use it: the text for people may change with any
+  release. Control characters in names are written as `\uXXXX`, which every JSON reader turns back.
+- **Results go to standard output,** everything else to standard error.
+- **Nobody is there to answer questions,** so a command that would ask needs `--yes`. Without it nothing is sent.
+- **Long lists come in parts.** `--all` follows them to the end, with one JSON document per part.
+- **`--body <FILE>`** takes the whole body as JSON instead of its flags, and `-` takes it from standard input.
+- **Make a token for each script,** with the least scope that is enough. Then you can revoke one without stopping the others.
+- **A flag comes before a variable, and a variable before the profile.** The variables are `ZTL_SERVER`, `ZTL_WORKSPACE`, `ZTL_TOKEN`,
+  `ZTL_PROFILE` and `ZTL_OUTPUT`. `ZTL_TOKEN` goes to whatever server you name, so set both together.
+
+The exit code says how it went. These numbers stay as they are:
+
+| Code | Means                                                                                                       |
+| ---- | ----------------------------------------------------------------------------------------------------------- |
+| 0    | done                                                                                                        |
+| 1    | anything without a number of its own, and "no" to a question                                                |
+| 2    | something is missing or wrong in the command. Nothing was changed                                           |
+| 3    | not signed in, or not any more                                                                              |
+| 4    | you, or this token, may not do that                                                                         |
+| 5    | not there, or you cannot see it                                                                             |
+| 6    | it clashes with how things are, for example a name that is taken                                            |
+| 7    | too many requests, and waiting did not help                                                                 |
+| 8    | no answer. After a change, **look first before you repeat it:** it may have been done. The message says how |
+| 9    | the server is older than this command                                                                       |
+
+Too many requests are waited for, up to 30 seconds. After a lost connection only commands that read are tried again.
+
+## 5. AI clients: `ztl mcp`
+
+Some AI clients can only start a program and talk to it. `ztl mcp` is that program: it passes everything on to the MCP endpoint of your
+server. Your token stays with `ztl` and does not have to be in the settings of the client. The server has to offer MCP; one that does not is
+named in the answer to the client.
+
+For Claude Code:
+
+```sh
+claude mcp add zettel -- ztl mcp --profile ai
+```
+
+Most others want this in a settings file:
+
+```json
+{ "mcpServers": { "zettel": { "command": "ztl", "args": ["mcp", "--profile", "ai"] } } }
+```
+
+**Give it a token and a profile of its own,** with `ztl login --profile ai`. What an AI client may do is decided by the token and by nothing
+else. Over MCP a token for the whole workspace only reads, unless you ticked _AI assistants may write through Zettel's built-in connection_ when
+you made it. Think twice about that: a page it reads can talk it into something you did not ask for.
+
+**That box does not limit the other commands.** A client that can run commands, as Claude Code can, can also run `ztl pages trash` with
+the same profile, and then only the scope counts. For one that should only read, choose the scope _Read only_.
+
+At its start `ztl mcp` writes one line to the log of the client: whose token it is, what it may do at most, and where.
+
+## 6. When something goes wrong
+
+- **"this token is for the workspace …":** a profile is for one server and one workspace. Use `--profile` with another name.
+- **"no answer from …":** the address, the network or the certificate. `ztl` uses the certificates of your computer, so a private certificate
+  authority has to be installed there.
+- **"… answered 502 Bad Gateway with something that is not from Zettel":** the proxy in front of Zettel answered, or the address belongs to
+  something else.
+- **"this request does not come from the address of this server":** use exactly the address in the server's `ZETTEL_PUBLIC_URL`.
+- **"other people may read …":** somebody else on this computer could have read your token. Revoke it, run the `chmod` that the message names, and
+  sign in again.
+- **"there is no folder for a session":** `ztl login --password` keeps its session only where it disappears when you sign out of the computer, in
+  `$XDG_RUNTIME_DIR`. Many servers, containers and macOS have no such folder. Use a token there.

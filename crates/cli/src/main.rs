@@ -14,6 +14,9 @@ mod document;
 mod exit;
 mod files;
 mod generated;
+#[cfg(test)]
+#[path = "guide_tests.rs"]
+mod guide;
 mod leftover;
 mod lists;
 mod lock;
