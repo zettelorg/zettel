@@ -1,71 +1,86 @@
 //! Who can open a page or a space, for whoever can open it themselves.
 
+use std::cmp::Reverse;
+
 use uuid::Uuid;
 use zettel_api::{
-    AccessEntry, AccessListId, AccessSource, Grantee, GroupId, PageId, PageSharing,
-    SpaceAccessEntry, SpaceId, SpaceSharing, UserId,
+    AccessEntry, AccessLevel, AccessListId, AccessSource, AccessStanding, DirectGrant, Grantee,
+    GroupId, PageId, PageSharing, SpaceId, SpaceSharing, UserId,
 };
 
-use super::{PageList, as_reader, chain_cte, readable_cte};
+use super::standing::{Given, Subject};
+use super::{as_reader, chain_cte, readable_cte};
 use crate::codec::decode;
 use crate::{Db, DbError, PageAccess, Refusal, Scope};
 
-/// One line for everybody who is on a list, or on one that it adds to: the highest level they are given,
-/// and the nearest list that gives it. `$5` is the list, `$6` the one that belongs to the page itself.
+/// Every grant on the list `$5` and on those that it adds to, with what has to be known about whoever it is
+/// for, and about the reader. Empty for a reader who cannot open what has the list.
 ///
-/// What a line comes from has no id and no name here if the reader cannot open it, so nothing further on
-/// can give them away. A guest is shown with what they can do, which is never more than `edit`.
-const ENTRIES: &str = concat!(
+/// Where a grant is has no id and no name here if the reader cannot open it, so nothing further on can
+/// give them away.
+const GRANTS: &str = concat!(
     readable_cte!(),
     ", ",
     chain_cte!("$5"),
-    ", given AS (
-       SELECT DISTINCT ON (g.user_id, g.group_id)
-              g.user_id, g.group_id, g.level, c.id AS list, c.page_id, c.space_id,
-              max(g.level) FILTER (WHERE c.id = $6) OVER (PARTITION BY g.user_id, g.group_id) AS direct
-         FROM chain c
-         CROSS JOIN LATERAL (
-           SELECT a.user_id, a.group_id,
-                  CASE m.role WHEN 'guest' THEN LEAST(a.level, 30) ELSE a.level END::smallint AS level
-             FROM access_grants a
-             LEFT JOIN memberships m ON m.workspace_id = $1 AND m.user_id = a.user_id
-            WHERE a.workspace_id = $1 AND a.access_list_id = c.id) g
-        ORDER BY g.user_id, g.group_id, g.level DESC, c.distance
-     )
-     SELECT g.user_id, g.group_id, coalesce(u.display_name, gr.name, w.name) AS name, g.level,
-            g.direct, g.list IS NOT DISTINCT FROM $6 AS is_own, g.page_id IS NOT NULL AS is_page,
-            CASE WHEN r.id IS NOT NULL THEN g.page_id END AS page_id,
+    " SELECT g.user_id, g.group_id, coalesce(u.display_name, gr.name, w.name) AS name, g.level,
+            c.distance, c.page_id IS NOT NULL AS is_page,
+            CASE WHEN r.id IS NOT NULL THEN c.page_id END AS page_id,
             CASE WHEN r.id IS NOT NULL THEN p.title END AS page_title,
-            CASE WHEN r.id IS NOT NULL THEN g.space_id END AS space_id,
-            CASE WHEN r.id IS NOT NULL THEN s.name END AS space_name
-       FROM given g
+            CASE WHEN r.id IS NOT NULL THEN c.space_id END AS space_id,
+            CASE WHEN r.id IS NOT NULL THEN s.name END AS space_name,
+            coalesce(m.role <> 'guest', inside.has_members, FALSE) AS is_everyone,
+            coalesce(m.role = 'guest', inside.has_guests AND NOT inside.has_members, FALSE) AS is_guest,
+            ARRAY(SELECT gm.group_id FROM group_members gm
+                   WHERE gm.workspace_id = $1 AND gm.user_id = g.user_id) AS groups,
+            me.role = 'guest' AS reader_is_guest,
+            ARRAY(SELECT gm.group_id FROM group_members gm
+                   WHERE gm.workspace_id = $1 AND gm.user_id = $2) AS reader_groups
+       FROM chain c
+       JOIN access_grants g ON g.workspace_id = $1 AND g.access_list_id = c.id
+       CROSS JOIN me
        JOIN workspaces w ON w.id = $1
-       JOIN spaces s ON s.workspace_id = $1 AND s.id = g.space_id
-       LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = g.page_id
+       JOIN spaces s ON s.workspace_id = $1 AND s.id = c.space_id
+       LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = c.page_id
        LEFT JOIN users u ON u.id = g.user_id
+       LEFT JOIN memberships m ON m.workspace_id = $1 AND m.user_id = g.user_id
        LEFT JOIN groups gr ON gr.workspace_id = $1 AND gr.id = g.group_id
-       LEFT JOIN readable r ON r.id = g.list
-      WHERE EXISTS (SELECT 1 FROM readable WHERE id = $5)
-      ORDER BY g.level DESC, g.user_id IS NOT NULL, g.group_id IS NOT NULL,
-               lower(coalesce(u.display_name, gr.name)), g.user_id, g.group_id"
+       LEFT JOIN LATERAL (
+         SELECT bool_or(im.role <> 'guest') AS has_members, bool_or(im.role = 'guest') AS has_guests
+           FROM group_members gm
+           JOIN memberships im ON im.workspace_id = $1 AND im.user_id = gm.user_id
+          WHERE gm.workspace_id = $1 AND gm.group_id = g.group_id) inside ON TRUE
+       LEFT JOIN readable r ON r.id = c.id
+      WHERE EXISTS (SELECT 1 FROM readable WHERE id = $5)"
 );
 
 #[derive(sqlx::FromRow)]
-struct EntryRow {
+struct GrantRow {
     user_id: Option<Uuid>,
     group_id: Option<Uuid>,
     name: String,
     level: i16,
-    direct: Option<i16>,
-    is_own: bool,
+    distance: i32,
     is_page: bool,
     page_id: Option<Uuid>,
     page_title: Option<String>,
     space_id: Option<Uuid>,
     space_name: Option<String>,
+    is_everyone: bool,
+    is_guest: bool,
+    groups: Vec<Uuid>,
+    reader_is_guest: bool,
+    reader_groups: Vec<Uuid>,
 }
 
-impl EntryRow {
+fn highest(is_guest: bool) -> AccessLevel {
+    if is_guest {
+        AccessLevel::Edit
+    } else {
+        AccessLevel::Full
+    }
+}
+
+impl GrantRow {
     fn grantee(&self) -> Grantee {
         match (self.user_id, self.group_id) {
             (Some(user), _) => Grantee::User {
@@ -78,9 +93,29 @@ impl EntryRow {
         }
     }
 
-    fn source(&self) -> Result<AccessSource, DbError> {
-        if self.is_own {
-            return Ok(AccessSource::ThisPage);
+    fn subject(&self) -> Subject {
+        Subject {
+            who: self.grantee(),
+            groups: self.groups.clone(),
+            is_everyone: self.is_everyone,
+            highest: highest(self.is_guest),
+        }
+    }
+
+    fn reader(&self, scope: &Scope) -> Subject {
+        Subject {
+            who: Grantee::User {
+                user_id: scope.user_id(),
+            },
+            groups: self.reader_groups.clone(),
+            is_everyone: !self.reader_is_guest,
+            highest: highest(self.reader_is_guest).min(scope.ceiling()),
+        }
+    }
+
+    fn place(&self, own: Own) -> Result<AccessSource, DbError> {
+        if own.is_at(self.distance) {
+            return Ok(AccessSource::Here);
         }
         if self.is_page {
             return match (self.page_id, &self.page_title) {
@@ -99,40 +134,106 @@ impl EntryRow {
             _ => Ok(AccessSource::HiddenSpace),
         }
     }
-}
 
-impl TryFrom<EntryRow> for AccessEntry {
-    type Error = DbError;
-
-    fn try_from(row: EntryRow) -> Result<Self, DbError> {
-        Ok(Self {
-            grantee: row.grantee(),
-            level: decode(row.level)?,
-            source: row.source()?,
-            direct: row.direct.map(decode).transpose()?,
-            name: row.name,
+    fn given(&self, own: Own) -> Result<Given, DbError> {
+        Ok(Given {
+            to: self.grantee(),
+            name: self.name.clone(),
+            level: decode(self.level)?,
+            place: self.place(own)?,
+            distance: self.distance,
         })
     }
 }
 
-impl TryFrom<EntryRow> for SpaceAccessEntry {
-    type Error = DbError;
+/// Whether the list that decides belongs to what is looked at, or to something above it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Own {
+    List,
+    None,
+}
 
-    fn try_from(row: EntryRow) -> Result<Self, DbError> {
-        Ok(Self {
-            grantee: row.grantee(),
-            level: decode(row.level)?,
-            name: row.name,
-        })
+impl Own {
+    fn is_at(self, distance: i32) -> bool {
+        self == Self::List && distance == 0
     }
 }
 
-/// The list that belongs to the page itself, if it has one.
-fn own_list(list: PageList) -> Option<AccessListId> {
-    match list {
-        PageList::Inherited(_) => None,
-        PageList::Extended { own, .. } | PageList::Restricted(own) => Some(own),
+/// The line of one grantee, among all grants that count here.
+fn line(
+    subject: &Subject,
+    name: &str,
+    reader: &Subject,
+    grants: &[Given],
+) -> Result<Option<AccessEntry>, DbError> {
+    let is_direct = |grant: &&Given| grant.to == subject.who && grant.place == AccessSource::Here;
+    let Some(AccessStanding { level, source }) = subject.standing(grants)? else {
+        return Ok(None);
+    };
+    let direct = match grants.iter().find(is_direct) {
+        None => None,
+        Some(direct) => {
+            let others = || grants.iter().filter(|grant| !is_direct(grant));
+            let mine = reader.standing(others())?;
+            Some(DirectGrant {
+                level: match subject.who {
+                    Grantee::User { .. } => direct.level.min(subject.highest),
+                    // It counts for whoever comes into the group later, who may be no guest.
+                    Grantee::Group { .. } | Grantee::Everyone => direct.level,
+                },
+                without: subject.standing(others())?,
+                mine_without: mine.map(|mine| mine.level),
+            })
+        }
+    };
+    Ok(Some(AccessEntry {
+        grantee: subject.who,
+        name: name.to_owned(),
+        level,
+        source,
+        is_capped: subject.is_capped(grants),
+        direct,
+    }))
+}
+
+/// Everyone, then groups, then people, for lines with the same level.
+fn kind(grantee: Grantee) -> u8 {
+    match grantee {
+        Grantee::Everyone => 0,
+        Grantee::Group { .. } => 1,
+        Grantee::User { .. } => 2,
     }
+}
+
+/// One line for each grantee, highest level first, and what the reader can do. `None` for a reader who can
+/// do nothing.
+fn lines(
+    rows: &[GrantRow],
+    scope: &Scope,
+    own: Own,
+) -> Result<Option<(AccessStanding, Vec<AccessEntry>)>, DbError> {
+    let Some(first) = rows.first() else {
+        return Ok(None);
+    };
+    let reader = first.reader(scope);
+    let grants = rows.iter().map(|row| row.given(own));
+    let grants: Vec<Given> = grants.collect::<Result<_, _>>()?;
+    let Some(mine) = reader.standing(&grants)? else {
+        return Ok(None);
+    };
+    let mut entries: Vec<AccessEntry> = Vec::new();
+    for row in rows {
+        let subject = row.subject();
+        if entries.iter().any(|entry| entry.grantee == subject.who) {
+            continue;
+        }
+        entries.extend(line(&subject, &row.name, &reader, &grants)?);
+    }
+    entries.sort_by_cached_key(|entry| {
+        let name = entry.name.to_lowercase();
+        (Reverse(entry.level), kind(entry.grantee), name)
+    });
+    Ok(Some((mine, entries)))
 }
 
 impl Db {
@@ -140,13 +241,19 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// Fails if the query fails.
+    /// [`Refusal::NO_PAGE`] if the reader has lost access since. Otherwise fails if the query fails.
     pub async fn page_sharing(&self, access: &PageAccess) -> Result<PageSharing, DbError> {
-        let own = own_list(access.list());
-        let entries = self.entries(access.scope(), access.list().effective(), own);
+        let own = match access.list().own() {
+            Some(_) => Own::List,
+            None => Own::None,
+        };
+        let rows = self.grants_on(access.scope(), access.list().effective());
+        let found = lines(&rows.await?, access.scope(), own)?;
+        let (mine, entries) = found.ok_or(Refusal::NO_PAGE)?;
         Ok(PageSharing {
             mode: access.list().mode(),
-            entries: entries.await?,
+            mine,
+            entries,
         })
     }
 
@@ -170,29 +277,18 @@ impl Db {
         .fetch_optional(&self.pool)
         .await?;
         let list = AccessListId(list.ok_or(Refusal::NO_SPACE)?);
-        let entries: Vec<SpaceAccessEntry> = self.entries(scope, list, None).await?;
-        // Whoever can open it is on its list, in one way or another.
-        if entries.is_empty() {
-            return Err(Refusal::NO_SPACE.into());
-        }
-        Ok(SpaceSharing { entries })
+        let rows = self.grants_on(scope, list).await?;
+        let (mine, entries) = lines(&rows, scope, Own::List)?.ok_or(Refusal::NO_SPACE)?;
+        Ok(SpaceSharing { mine, entries })
     }
 
-    /// Empty for a reader who cannot open what has the list.
-    async fn entries<Entry>(
+    /// See [`GRANTS`].
+    async fn grants_on(
         &self,
         reader: &Scope,
         list: AccessListId,
-        own: Option<AccessListId>,
-    ) -> Result<Vec<Entry>, DbError>
-    where
-        Entry: TryFrom<EntryRow, Error = DbError>,
-    {
-        let rows: Vec<EntryRow> = as_reader(ENTRIES, reader)
-            .bind(list.0)
-            .bind(own.map(|own| own.0))
-            .fetch_all(&self.pool)
-            .await?;
-        rows.into_iter().map(Entry::try_from).collect()
+    ) -> Result<Vec<GrantRow>, DbError> {
+        let rows = as_reader(GRANTS, reader).bind(list.0);
+        Ok(rows.fetch_all(&self.pool).await?)
     }
 }

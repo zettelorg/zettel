@@ -3,7 +3,7 @@
 use zettel_api::{AccessLevel, AccessListId, Grantee, PageId, RestrictKeep, SharingMode};
 
 use super::chain_cte;
-use super::grants::{change_mode, commit_access, grant, list_above};
+use super::grants::{change_mode, commit_access, grant};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Scope};
 
@@ -81,7 +81,7 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
-        let (before, above) = (page.list().effective(), list_above(page.list()));
+        let (before, above) = (page.list().effective(), page.list().above());
         change_mode(&mut tx, &mut page, SharingMode::Restricted).await?;
         let own = page.list().effective();
         match (keep, above) {

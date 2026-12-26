@@ -12,6 +12,7 @@ mod restrict;
 mod space_access;
 mod space_order;
 mod spaces;
+mod standing;
 
 use anyhow::Result;
 use uuid::Uuid;

@@ -30,7 +30,7 @@ describe("the names of the levels", () => {
 
 describe("why somebody has access", () => {
   const cases: [AccessSource, string][] = [
-    [{ from: "this_page" }, "Added on this page"],
+    [{ from: "here" }, "Added on this page"],
     [
       { from: "page", page_id: testId("PageId", 2), title: "Roadmap" },
       "Inherited from the page “Roadmap”",
