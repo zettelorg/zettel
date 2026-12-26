@@ -1,7 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { answer, line } from "./support/search.ts";
-
 import {
   call,
   claim,
@@ -28,6 +26,7 @@ import {
   titleField,
   tree,
 } from "./support/pages.ts";
+import { answer, line } from "./support/search.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
