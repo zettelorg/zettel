@@ -43,6 +43,34 @@
         "format": "uuid",
         "type": "string"
       },
+      "AccountRole": {
+        "description": "What an account may do on the whole server, and who says so.",
+        "enum": [
+          "user",
+          "admin",
+          "admin_by_provider"
+        ],
+        "type": "string"
+      },
+      "AccountSignIn": {
+        "description": "The ways into one's own account.",
+        "properties": {
+          "password": {
+            "$ref": "#/components/schemas/PasswordState"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderLink"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "password",
+          "providers"
+        ],
+        "type": "object"
+      },
       "AccountStatus": {
         "description": "Whether an account can sign in.",
         "oneOf": [
@@ -99,7 +127,7 @@
             "$ref": "#/components/schemas/UserId"
           },
           "instance_role": {
-            "$ref": "#/components/schemas/InstanceRole"
+            "$ref": "#/components/schemas/AccountRole"
           },
           "last_seen_at": {
             "oneOf": [
@@ -153,6 +181,8 @@
           "unauthenticated",
           "invalid_credentials",
           "forbidden",
+          "reauthenticate",
+          "password_sign_in_off",
           "cross_origin",
           "not_found",
           "method_not_allowed",
@@ -191,8 +221,10 @@
           "not_found": 404,
           "page_trashed": 409,
           "parent_trashed": 409,
+          "password_sign_in_off": 403,
           "payload_too_large": 413,
           "rate_limited": 429,
+          "reauthenticate": 403,
           "slug_taken": 409,
           "unauthenticated": 401,
           "unavailable": 503
@@ -264,6 +296,11 @@
           "user_admin_removed",
           "reset_link_created",
           "password_reset",
+          "sso_account_created",
+          "sso_connected",
+          "sso_disconnected",
+          "sso_admin_granted",
+          "sso_admin_revoked",
           "workspace_renamed",
           "member_joined",
           "member_role_changed",
@@ -405,6 +442,26 @@
         ],
         "type": "object"
       },
+      "ConfirmConnection": {
+        "description": "A yes. It repeats what was shown, so that it never counts for something else.",
+        "properties": {
+          "provider_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ConnectionKind": {
+        "description": "What a yes does.",
+        "enum": [
+          "link",
+          "sign_in"
+        ],
+        "type": "string"
+      },
       "CopyableLink": {
         "description": "A link that is shown once. Its secret is in the fragment, as in\n`https://notes.example.org/reset#…`, which browsers do not send to servers.",
         "properties": {
@@ -451,6 +508,13 @@
           "link"
         ],
         "type": "object"
+      },
+      "Disconnect": {
+        "enum": [
+          "allowed",
+          "only_way_in"
+        ],
+        "type": "string"
       },
       "DisplayName": {
         "description": "What a person is called: a single line. White space around it is removed.",
@@ -510,6 +574,27 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "GroupRule": {
+        "description": "People in a group of the provider join a workspace when they sign in.",
+        "properties": {
+          "group": {
+            "description": "As the provider writes it. `*` is everyone who signs in.",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/InviteRole"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
+          }
+        },
+        "required": [
+          "group",
+          "workspace",
+          "role"
+        ],
+        "type": "object"
       },
       "GuestLevel": {
         "description": "What a guest may do with the page they are invited to.",
@@ -905,6 +990,60 @@
           }
         ]
       },
+      "LinkState": {
+        "description": "Whether an account is connected to a provider.",
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_linked"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "disconnect": {
+                "$ref": "#/components/schemas/Disconnect"
+              },
+              "email": {
+                "description": "What the provider said last, for people to recognize the connection by.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_used_at": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "enum": [
+                  "linked"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "disconnect",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -978,6 +1117,14 @@
           "joined_at"
         ],
         "type": "object"
+      },
+      "NewAccounts": {
+        "description": "Who gets an account by signing in through a provider.",
+        "enum": [
+          "invited",
+          "anyone"
+        ],
+        "type": "string"
       },
       "NewApiToken": {
         "properties": {
@@ -1058,6 +1205,48 @@
         "minLength": 0,
         "type": "string"
       },
+      "PasswordSignIn": {
+        "description": "Whose password signs them in.",
+        "enum": [
+          "everyone",
+          "admins"
+        ],
+        "type": "string"
+      },
+      "PasswordState": {
+        "enum": [
+          "set",
+          "not_set"
+        ],
+        "type": "string"
+      },
+      "PendingConnection": {
+        "description": "The question before an account is connected. Nothing is connected without a yes.",
+        "properties": {
+          "account_email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectionKind"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderName"
+          },
+          "provider_email": {
+            "description": "What the provider says, if it says anything.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "provider",
+          "account_email"
+        ],
+        "type": "object"
+      },
       "Person": {
         "description": "A name to show next to something. Never an email address.",
         "properties": {
@@ -1081,6 +1270,76 @@
         "minLength": 2,
         "type": "string"
       },
+      "ProviderCheck": {
+        "description": "Whether the provider answers the way it should.",
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "working"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "failing"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProviderKey": {
+        "description": "A sign-in provider in an address: a lower-case ASCII letter, then letters, digits and\nhyphens.",
+        "format": "provider-key",
+        "maxLength": 32,
+        "minLength": 1,
+        "type": "string"
+      },
+      "ProviderLink": {
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/LinkState"
+          },
+          "name": {
+            "$ref": "#/components/schemas/ProviderName"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderKey"
+          }
+        },
+        "required": [
+          "provider",
+          "name",
+          "link"
+        ],
+        "type": "object"
+      },
+      "ProviderName": {
+        "description": "What people call a sign-in provider, as in \"Continue with …\": a single line.",
+        "maxLength": 40,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
       "ResetPassword": {
         "properties": {
           "password": {
@@ -1101,6 +1360,13 @@
         "format": "secret",
         "maxLength": 64,
         "minLength": 64,
+        "type": "string"
+      },
+      "ReturnPath": {
+        "description": "Where a sign-in through a provider leads: `/`, or a path under `/w/`, `/account/` or\n`/admin/`, written the way a browser sends it. Without `//`, a backslash or a dot segment,\nso no browser can read it as an address elsewhere.",
+        "format": "return-path",
+        "maxLength": 500,
+        "minLength": 1,
         "type": "string"
       },
       "SessionDevice": {
@@ -1212,6 +1478,40 @@
         "minLength": 64,
         "type": "string"
       },
+      "SignInMethods": {
+        "description": "What the sign-in page offers.",
+        "properties": {
+          "new_accounts": {
+            "$ref": "#/components/schemas/NewAccounts"
+          },
+          "password": {
+            "$ref": "#/components/schemas/PasswordSignIn"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/SsoProvider"
+            },
+            "type": "array"
+          },
+          "redirect_to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderKey",
+                "description": "The provider to go to without asking first."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "password",
+          "new_accounts",
+          "providers"
+        ],
+        "type": "object"
+      },
       "SpaceId": {
         "description": "A space.",
         "format": "uuid",
@@ -1223,6 +1523,250 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "SsoFailure": {
+        "description": "Why a sign-in through a provider ended without one. It is in the address the browser comes back\nto: `/login?sso=…`, or `/account/security?sso=…` when connecting an account.",
+        "enum": [
+          "setup_required",
+          "cancelled",
+          "expired",
+          "not_fresh",
+          "provider_unavailable",
+          "provider_refused",
+          "no_account",
+          "email_missing",
+          "email_taken",
+          "account_disabled",
+          "already_linked",
+          "invite_invalid",
+          "server_trouble"
+        ],
+        "type": "string"
+      },
+      "SsoOverview": {
+        "description": "Single sign-on, for this server's admins.",
+        "properties": {
+          "password": {
+            "$ref": "#/components/schemas/PasswordSignIn"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/SsoSettings"
+            },
+            "type": "array"
+          },
+          "unlinked": {
+            "description": "Enabled accounts that are not connected, without those whom another admin made an admin.",
+            "items": {
+              "$ref": "#/components/schemas/UnlinkedAccount"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "password",
+          "providers",
+          "unlinked"
+        ],
+        "type": "object"
+      },
+      "SsoProvider": {
+        "description": "A provider people can sign in through.",
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/ProviderKey"
+          },
+          "name": {
+            "$ref": "#/components/schemas/ProviderName"
+          },
+          "sign_out_url": {
+            "description": "Where people end their session at the provider. `null` until the provider was reached once,\nor if it has no such page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "SsoRedirect": {
+        "description": "Where to send the browser. The address belongs to this browser and this attempt.",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "SsoSettings": {
+        "description": "How a provider is set up, for this server's admins. The client secret is not in it.",
+        "properties": {
+          "admin_group": {
+            "description": "The group whose members are admins of this server.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "check": {
+            "$ref": "#/components/schemas/ProviderCheck"
+          },
+          "client": {
+            "description": "The name of this server at the provider.",
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/ProviderKey"
+          },
+          "logout_uri": {
+            "description": "To enter at the provider, as the address it announces ended sessions to.",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/ProviderName"
+          },
+          "new_accounts": {
+            "$ref": "#/components/schemas/NewAccounts"
+          },
+          "redirect_uri": {
+            "description": "To enter at the provider, as the address it sends browsers back to.",
+            "type": "string"
+          },
+          "session_days": {
+            "description": "How long a session that began at the provider lasts.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/GroupRule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "issuer",
+          "client",
+          "redirect_uri",
+          "logout_uri",
+          "new_accounts",
+          "workspaces",
+          "session_days",
+          "check"
+        ],
+        "type": "object"
+      },
+      "StartSso": {
+        "description": "What somebody wants from the provider.",
+        "oneOf": [
+          {
+            "properties": {
+              "purpose": {
+                "enum": [
+                  "sign_in"
+                ],
+                "type": "string"
+              },
+              "return_to": {
+                "$ref": "#/components/schemas/ReturnPath"
+              }
+            },
+            "required": [
+              "return_to",
+              "purpose"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The same, but the provider has to ask who it is: proof for something that needs a recent\nsign-in.",
+            "properties": {
+              "purpose": {
+                "enum": [
+                  "again"
+                ],
+                "type": "string"
+              },
+              "return_to": {
+                "$ref": "#/components/schemas/ReturnPath"
+              }
+            },
+            "required": [
+              "return_to",
+              "purpose"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Accept an invite, with a new account if there is none.",
+            "properties": {
+              "purpose": {
+                "enum": [
+                  "invite"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "$ref": "#/components/schemas/InviteToken"
+              }
+            },
+            "required": [
+              "token",
+              "purpose"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Connect the signed-in account.",
+            "properties": {
+              "purpose": {
+                "enum": [
+                  "link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "purpose"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Connect the account with this password, and sign in to it. Only where passwords alone no\nlonger sign everybody in.",
+            "properties": {
+              "email": {
+                "$ref": "#/components/schemas/EmailAddress"
+              },
+              "password": {
+                "$ref": "#/components/schemas/PasswordInput"
+              },
+              "purpose": {
+                "enum": [
+                  "password_link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "email",
+              "password",
+              "purpose"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "TakeoverReason": {
         "description": "Why an admin took over content that nobody had full access to: a single line.",
@@ -1261,6 +1805,26 @@
           "admin"
         ],
         "type": "string"
+      },
+      "UnlinkedAccount": {
+        "description": "An account that nobody has connected to the provider.",
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "email"
+        ],
+        "type": "object"
       },
       "UpdateMember": {
         "properties": {
@@ -1607,6 +2171,51 @@
         "x-token": "none"
       }
     },
+    "/api/admin/sso": {
+      "get": {
+        "description": "Asks the provider now whether it works, so this can take a while. The settings come from the\nserver's environment and cannot be changed here. The client secret is not among them.",
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoOverview"
+                }
+              }
+            },
+            "description": "Single sign-on"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The settings for single sign-on, and the accounts that are not connected.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "users",
@@ -1656,7 +2265,7 @@
     },
     "/api/admin/users/{user_id}": {
       "patch": {
-        "description": "Disabling signs it out everywhere and stops its API tokens. `last_admin`: no\nenabled admin would be left. `conflict`: nobody can disable themselves.",
+        "description": "Disabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
         "operationId": "change_user",
         "parameters": [
           {
@@ -1780,9 +2389,117 @@
         "x-token": "none"
       }
     },
+    "/api/auth/connect": {
+      "delete": {
+        "operationId": "drop_connection",
+        "responses": {
+          "204": {
+            "description": "Nothing was connected"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Says no, and forgets the question. Also succeeds when there is none.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      },
+      "get": {
+        "description": "`not_found`: nothing, or it took too long.",
+        "operationId": "pending_connection",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingConnection"
+                }
+              }
+            },
+            "description": "The question"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What this browser is asked to confirm: which person at the provider, and which account.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      },
+      "post": {
+        "description": "`not_found`: there is nothing to confirm, or it took too long. `unauthenticated`: the session that\nasked has ended, or this is another one. `conflict`: one of the two is connected already, or\nanother email address was shown.",
+        "operationId": "confirm_connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The account is connected"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Says yes. For `sign_in`, the browser is signed in to the account afterwards.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
     "/api/auth/invites/accept": {
       "post": {
-        "description": "`link_invalid`: as for the preview. `email_taken`: sign in with that account\ninstead. `conflict`: already a member. `unauthenticated`: nobody is signed\nin; an API token does not count.",
+        "description": "`link_invalid`: as for the preview. `email_taken`: sign in with that account\ninstead. `conflict`: already a member. `unauthenticated`: nobody is signed\nin; an API token does not count. `password_sign_in_off`: new accounts are made\nthrough the provider, not with a password.",
         "operationId": "accept_invite",
         "requestBody": {
           "content": {
@@ -1809,6 +2526,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
@@ -1884,7 +2604,7 @@
     },
     "/api/auth/login": {
       "post": {
-        "description": "An unknown address, a wrong password and a disabled account give the same\nanswer, `invalid_credentials`, after the same time.",
+        "description": "An unknown address, a wrong password and a disabled account give the same\nanswer, `invalid_credentials`, after the same time. `password_sign_in_off`:\nthe password is right, but the account has to sign in through the provider.",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -1911,6 +2631,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -1957,9 +2680,44 @@
         "x-audience": "public"
       }
     },
+    "/api/auth/methods": {
+      "get": {
+        "description": "Answers at once, also while the provider does not.",
+        "operationId": "sign_in_methods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethods"
+                }
+              }
+            },
+            "description": "The ways to sign in"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The ways to sign in to this server.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
-        "description": "Signs the account out everywhere and deletes its API tokens. `link_invalid`:\nthe token is unknown, used or expired, or the account is disabled.",
+        "description": "Signs the account out everywhere, deletes its API tokens and the open invites\nit made, and disconnects it from its sign-in provider. `link_invalid`: the token is unknown, used or\nexpired, or the account is disabled.",
         "operationId": "reset_password",
         "requestBody": {
           "content": {
@@ -1973,7 +2731,7 @@
         },
         "responses": {
           "204": {
-            "description": "The password has changed"
+            "description": "The password has changed, and the account's sessions, API tokens and open invites are gone"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -1992,6 +2750,199 @@
           }
         },
         "summary": "Sets a new password with the token from a reset link.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/auth/sso/{provider}/callback": {
+      "get": {
+        "description": "Always answers with a redirect, whatever is wrong with the request, the provider or this server:\na person must not end on a page of JSON. It leads to where the attempt was meant to go, to\n`/connect` with a question before an account is connected, or to `/login?sso=…` or\n`/account/security?sso=…` with an `SsoFailure`.",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProviderKey"
+            }
+          },
+          {
+            "description": "From the provider, worth one sign-in",
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names the attempt, and works only in the browser that began it",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Why the provider sends nobody",
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The provider's name for itself",
+            "in": "query",
+            "name": "iss",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Back to a page of the app"
+          }
+        },
+        "summary": "Where the provider sends the browser back to.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/auth/sso/{provider}/logout": {
+      "post": {
+        "description": "The provider's server calls this, not a browser. It proves itself with the signed token alone, so\ncookies are not looked at. `bad_request`: the token does not hold. `not_found`: there is no such\nprovider. `unavailable`: the provider's keys cannot be read now, so it should try again.",
+        "operationId": "provider_logout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProviderKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "description": "What the standard makes a provider send (\"OpenID Connect Back-Channel Logout\"). It is not one of\nthe API's own types, and the UI never sends it.",
+                "properties": {
+                  "logout_token": {
+                    "description": "Signed by the provider.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "logout_token"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The sessions have ended"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Ends the sessions that the provider's token names.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "provider"
+      }
+    },
+    "/api/auth/sso/{provider}/start": {
+      "post": {
+        "description": "`not_found`: there is no such provider. `unavailable`: it does not answer. `bad_request`: the\nbrowser opened this server under another address than `ZETTEL_PUBLIC_URL`, to which the provider\nsends it back.\n\n`invite`: `link_invalid`. `link`: `unauthenticated` if nobody is signed in, and `reauthenticate`\nif the session is older than 15 minutes. `password_link`: `conflict` if passwords sign everybody\nin anyway; then `rate_limited` and `invalid_credentials` as when signing in; and only after the\nright password `conflict`, if the account is connected already.",
+        "operationId": "start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProviderKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSso"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoRedirect"
+                }
+              }
+            },
+            "description": "Where to send the browser"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Begins an attempt to sign in, and says where to send the browser. Its cookie belongs to this\nattempt, which works once and for 10 minutes.",
         "tags": [
           "session"
         ],
@@ -2267,6 +3218,101 @@
           }
         },
         "summary": "Signs out one session, which may be this one.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-token": "none"
+      }
+    },
+    "/api/me/sign-in": {
+      "get": {
+        "operationId": "account_sign_in",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSignIn"
+                }
+              }
+            },
+            "description": "The ways into the account"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Whether the account has a password, and which providers it is connected to.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-token": "none"
+      }
+    },
+    "/api/me/sign-in/{provider}": {
+      "delete": {
+        "description": "Signs out every other session that began there. This one stays, without what the provider's\ngroup gave. `reauthenticate`: this session is older than 15 minutes. `not_found`: the account is\nnot connected. `conflict`: there would be no way in left.",
+        "operationId": "disconnect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProviderKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The account is not connected any more"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Disconnects the account from a provider.",
         "tags": [
           "me"
         ],

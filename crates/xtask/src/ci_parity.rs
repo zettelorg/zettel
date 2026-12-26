@@ -1,13 +1,19 @@
 //! `ci-parity`: the local `mise run ci` gate and the CI workflow must run the same tasks.
 //!
 //! `[tasks.ci]` promises "if this passes locally, it passes in CI". That promise goes quietly false
-//! the day someone adds a job to `.github/workflows/ci.yml` without adding the task to
+//! the day someone adds a job to `.gitea/workflows/ci.yaml` without adding the task to
 //! `[tasks.ci].depends` (or the reverse). This gate compares the two sets in both directions.
 //!
 //! It also reads the workflow's job shape (`ci_jobs`): every job with a `mise run` step must be in
 //! the `ci` job's `needs:`, the one required status check, that job must test the result of every job
 //! it needs, and no `continue-on-error` may appear. Each lets a gate go red without turning that
 //! check red.
+//!
+//! The steps themselves must have the one form in which a failing gate fails its step (`ci_steps`).
+//!
+//! The steps that only prepare a job (`SETUP_TASKS`: the tools, the CI cache) check nothing, so they
+//! are left out of the comparison. A workflow file where Gitea or the linters do not look
+//! (`misplaced_workflows`) fails too: it would sit there and gate nothing.
 //!
 //! Both sets are checked for emptiness first: a renamed workflow or a reshaped `depends` would
 //! otherwise compare nothing to nothing and pass — so an empty set is a layout error (exit 2).
@@ -18,13 +24,35 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow, bail};
 
 use crate::ci_jobs::{self, CI_JOB, Jobs};
+use crate::ci_steps;
 use crate::repo;
 use crate::report::{Report, Section};
 
-const WORKFLOW: &str = ".github/workflows/ci.yml";
+const WORKFLOW: &str = ".gitea/workflows/ci.yaml";
+/// Gitea ignores this directory as soon as `.gitea/workflows` exists.
+const IGNORED_WORKFLOWS: &str = ".github/workflows/";
+const WORKFLOWS: &str = ".gitea/workflows/";
 const MISE: &str = ".mise/config.toml";
 
-fn is_task_char(c: char) -> bool {
+/// The tasks a CI job runs to get ready, or to print statistics. None checks anything, and locally
+/// there is nothing for them to do. A task that can find a fault in the code is a gate and does not
+/// belong here.
+const SETUP_TASKS: &[&str] = &[
+    "ci:cache:setup",
+    "ci:cache:stats",
+    "ci:cargo-mirror",
+    "ci:crates",
+    "ci:docker-config",
+    "ci:tests:build",
+    "ci:tests:fetch",
+    "ci:tools",
+    "ci:web:restore",
+    "ci:web:save",
+    // The UI gates depend on it. CI runs it on its own, without the credentials of the steps around it.
+    "web:install",
+];
+
+pub(crate) fn is_task_char(c: char) -> bool {
     c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, ':' | '_' | '-')
 }
 
@@ -75,15 +103,68 @@ pub(crate) fn ci_depends(text: &str) -> Result<BTreeSet<String>> {
         .collect()
 }
 
+/// What the CI side of the comparison consists of.
+#[derive(Debug)]
+pub(crate) struct Workflow {
+    /// Every task the workflow runs, set-up tasks included.
+    pub(crate) tasks: BTreeSet<String>,
+    pub(crate) jobs: Jobs,
+    /// Workflow files in a place where they do not run, or are not linted.
+    pub(crate) misplaced: Vec<String>,
+    /// Lines that let a gate fail unseen, or not run.
+    pub(crate) loose: Vec<String>,
+}
+
+/// The files of `listed` that look like workflows and are not where Gitea and `lint:workflows` read
+/// them: anything in [`IGNORED_WORKFLOWS`], and a `.yml` in [`WORKFLOWS`] (the linters take `*.yaml`).
+pub(crate) fn misplaced_workflows(listed: &[String]) -> Vec<String> {
+    listed
+        .iter()
+        .filter(|path| {
+            path.starts_with(IGNORED_WORKFLOWS)
+                || (path.starts_with(WORKFLOWS)
+                    && repo::extension(path).is_some_and(|ext| ext == "yml"))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The sections that keep the list of set-up tasks honest.
+fn setup_sections(
+    ci: &BTreeSet<String>,
+    local: &BTreeSet<String>,
+    setup: &BTreeSet<String>,
+) -> [Section; 2] {
+    [
+        Section::new(
+            format!("set-up task(s) that {WORKFLOW} does not run"),
+            setup.difference(ci).cloned().collect(),
+            "Remove each from `SETUP_TASKS` in crates/xtask/src/ci_parity.rs.",
+        ),
+        Section::new(
+            "set-up task(s) that are also in [tasks.ci].depends",
+            setup.intersection(local).cloned().collect(),
+            format!(
+                "A task is a gate or a set-up step. Remove each from `depends` under [tasks.ci] in \
+                 {MISE}, or from `SETUP_TASKS` in crates/xtask/src/ci_parity.rs."
+            ),
+        ),
+    ]
+}
+
 /// Decides the outcome. Pure. Empty inputs, or a workflow without a `ci` job that needs
 /// something, are an error, never a pass.
 pub(crate) fn evaluate(
-    ci: &BTreeSet<String>,
+    workflow: &Workflow,
     local: &BTreeSet<String>,
-    jobs: &Jobs,
+    setup: &BTreeSet<String>,
 ) -> Result<Report> {
-    if ci.is_empty() {
-        bail!("found no `mise run <task>` steps in {WORKFLOW}; refusing to compare an empty set");
+    let jobs = &workflow.jobs;
+    let gates: BTreeSet<String> = workflow.tasks.difference(setup).cloned().collect();
+    if gates.is_empty() {
+        bail!(
+            "found no `mise run <task>` steps for a gate in {WORKFLOW}; refusing to compare an empty set"
+        );
     }
     if local.is_empty() {
         bail!("{MISE} [tasks.ci].depends is empty; refusing to compare an empty set");
@@ -97,23 +178,35 @@ pub(crate) fn evaluate(
         "ci-parity",
         format!(
             "{} task(s) run identically by CI and `mise run ci`",
-            ci.len()
+            gates.len()
         ),
     );
     report.push(Section::new(
         format!("task(s) run in {WORKFLOW} but missing from [tasks.ci].depends"),
-        ci.difference(local).cloned().collect(),
+        gates.difference(local).cloned().collect(),
         format!(
             "Add each task to `depends` under [tasks.ci] in {MISE}, so `mise run ci` locally \
-             runs everything CI runs."
+             runs everything CI runs. Only a step that checks nothing goes in `SETUP_TASKS` in \
+             crates/xtask/src/ci_parity.rs instead."
         ),
     ));
     report.push(Section::new(
         format!("task(s) in [tasks.ci].depends that {WORKFLOW} never runs"),
-        local.difference(ci).cloned().collect(),
+        local.difference(&workflow.tasks).cloned().collect(),
         format!(
             "Add a `run: mise run <task>` step for each to {WORKFLOW} (or remove it from \
              [tasks.ci].depends if it is not a gate). CI must run every local gate."
+        ),
+    ));
+    for section in setup_sections(&workflow.tasks, local, setup) {
+        report.push(section);
+    }
+    report.push(Section::new(
+        "workflow file(s) that do not run or are not linted",
+        workflow.misplaced.clone(),
+        format!(
+            "Move each to {WORKFLOWS} with the extension `.yaml`. Gitea ignores {IGNORED_WORKFLOWS} \
+             because {WORKFLOWS} exists, and `lint:workflows` reads `*.yaml` only."
         ),
     ));
     report.push(Section::new(
@@ -136,6 +229,13 @@ pub(crate) fn evaluate(
         ),
     ));
     report.push(Section::new(
+        format!("line(s) in {WORKFLOW} that can hide a failing gate or skip it"),
+        workflow.loose.clone(),
+        "Run a task as `run: mise run <task>` and nothing else on the line, without `if:` or \
+         `shell:`. Put what the step needs beyond that in the task. `if: always()` is for a set-up \
+         task only.",
+    ));
+    report.push(Section::new(
         format!("`continue-on-error` in {WORKFLOW}"),
         jobs.continue_on_error.clone(),
         "Remove it: a gate allowed to fail is not a gate. Make the step reliable, or move a \
@@ -144,11 +244,23 @@ pub(crate) fn evaluate(
     Ok(report)
 }
 
+fn setup_tasks() -> BTreeSet<String> {
+    SETUP_TASKS.iter().map(|task| (*task).to_owned()).collect()
+}
+
+fn read_workflow(root: &Path) -> Result<Workflow> {
+    let text = repo::read(root, WORKFLOW)?;
+    Ok(Workflow {
+        tasks: workflow_tasks(&text),
+        jobs: ci_jobs::read(&text),
+        misplaced: misplaced_workflows(&repo::listed_files(root)?),
+        loose: ci_steps::loose(&text, &setup_tasks()),
+    })
+}
+
 pub(crate) fn run(root: &Path) -> Result<Report> {
-    let workflow = repo::read(root, WORKFLOW)?;
-    let ci = workflow_tasks(&workflow);
     let local = ci_depends(&repo::read(root, MISE)?)?;
-    evaluate(&ci, &local, &ci_jobs::read(&workflow))
+    evaluate(&read_workflow(root)?, &local, &setup_tasks())
 }
 
 #[cfg(test)]
@@ -167,6 +279,23 @@ mod tests {
             checked: set(&["a"]),
             continue_on_error: Vec::new(),
         }
+    }
+
+    /// A workflow that runs `tasks`, in jobs of the shape `jobs`.
+    fn workflow(tasks: &[&str], jobs: Jobs) -> Workflow {
+        Workflow {
+            tasks: set(tasks),
+            jobs,
+            misplaced: Vec::new(),
+            loose: Vec::new(),
+        }
+    }
+
+    /// The failure text for a workflow, compared with `[tasks.ci].depends` = `local`.
+    fn failure(workflow: &Workflow, local: &[&str], setup: &[&str]) -> String {
+        evaluate(workflow, &set(local), &set(setup))
+            .unwrap_or_else(|e| panic!("evaluate errored: {e}"))
+            .render_failure()
     }
 
     #[test]
@@ -204,20 +333,21 @@ mod tests {
 
     #[test]
     fn matching_sets_pass() {
-        let report = evaluate(&set(&["a", "b"]), &set(&["b", "a"]), &needed()).ok();
-        assert!(report.is_some_and(|r| r.ok()));
+        let report = evaluate(
+            &workflow(&["a", "b", "prepare"], needed()),
+            &set(&["b", "a"]),
+            &set(&["prepare"]),
+        );
+        assert!(report.is_ok_and(|r| r.ok()));
     }
 
     #[test]
     fn missing_in_either_direction_fails() {
-        let report = evaluate(
-            &set(&["a", "ci-only"]),
-            &set(&["a", "local-only"]),
-            &needed(),
+        let text = failure(
+            &workflow(&["a", "ci-only"], needed()),
+            &["a", "local-only"],
+            &[],
         );
-        let report = report.ok().unwrap_or_else(|| panic!("evaluate errored"));
-        assert_eq!(report.sections.len(), 2);
-        let text = report.render_failure();
         assert!(
             text.contains("missing from [tasks.ci].depends:\n  ci-only"),
             "{text}"
@@ -226,14 +356,34 @@ mod tests {
     }
 
     #[test]
+    fn a_setup_task_must_be_run_and_must_not_be_a_gate() {
+        let text = failure(
+            &workflow(&["a", "both"], needed()),
+            &["a", "both"],
+            &["both", "unused"],
+        );
+        assert!(text.contains("does not run:\n  unused"), "{text}");
+        assert!(
+            text.contains("also in [tasks.ci].depends:\n  both"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn empty_sets_are_errors() {
-        assert!(evaluate(&set(&[]), &set(&["a"]), &needed()).is_err());
-        assert!(evaluate(&set(&["a"]), &set(&[]), &needed()).is_err());
+        let none = BTreeSet::new();
+        let a = set(&["a"]);
+        assert!(evaluate(&workflow(&[], needed()), &a, &none).is_err());
+        assert!(
+            evaluate(&workflow(&["a"], needed()), &a, &a).is_err(),
+            "nothing but set-up"
+        );
+        assert!(evaluate(&workflow(&["a"], needed()), &none, &none).is_err());
         let no_ci_job = Jobs {
             needs: None,
             ..needed()
         };
-        assert!(evaluate(&set(&["a"]), &set(&["a"]), &no_ci_job).is_err());
+        assert!(evaluate(&workflow(&["a"], no_ci_job), &a, &none).is_err());
     }
 
     #[test]
@@ -242,11 +392,7 @@ mod tests {
             gated: set(&["a", "loose"]),
             ..needed()
         };
-        let report = evaluate(&set(&["a"]), &set(&["a"]), &jobs);
-        let text = report
-            .ok()
-            .unwrap_or_else(|| panic!("evaluate errored"))
-            .render_failure();
+        let text = failure(&workflow(&["a"], jobs), &["a"], &[]);
         assert!(text.contains("does not need:\n  loose"), "{text}");
     }
 
@@ -256,11 +402,7 @@ mod tests {
             needs: Some(set(&["a", "forgotten"])),
             ..needed()
         };
-        let report = evaluate(&set(&["a"]), &set(&["a"]), &jobs);
-        let text = report
-            .ok()
-            .unwrap_or_else(|| panic!("evaluate errored"))
-            .render_failure();
+        let text = failure(&workflow(&["a"], jobs), &["a"], &[]);
         assert!(
             text.contains("does not check the result of:\n  forgotten"),
             "{text}"
@@ -273,23 +415,53 @@ mod tests {
             continue_on_error: vec!["line 9: continue-on-error: true".to_owned()],
             ..needed()
         };
-        let report = evaluate(&set(&["a"]), &set(&["a"]), &jobs);
-        let text = report
-            .ok()
-            .unwrap_or_else(|| panic!("evaluate errored"))
-            .render_failure();
+        let text = failure(&workflow(&["a"], jobs), &["a"], &[]);
         assert!(text.contains("line 9: continue-on-error: true"), "{text}");
+    }
+
+    #[test]
+    fn a_loose_step_fails() {
+        let workflow = Workflow {
+            loose: vec!["line 9: run: mise run a || true".to_owned()],
+            ..workflow(&["a"], needed())
+        };
+        let text = failure(&workflow, &["a"], &[]);
+        assert!(text.contains("line 9: run: mise run a || true"), "{text}");
+    }
+
+    #[test]
+    fn a_workflow_in_the_wrong_place_fails() {
+        let listed = [
+            ".gitea/actionlint.yaml",
+            ".gitea/workflows/ci.yaml",
+            ".gitea/workflows/extra.yml",
+            ".github/workflows/ci.yml",
+            ".github/workflows/old.yaml",
+            "docs/.github/workflows/example.yml",
+        ]
+        .map(str::to_owned);
+        let misplaced = misplaced_workflows(&listed);
+        assert_eq!(misplaced, listed[2..5]);
+
+        let workflow = Workflow {
+            misplaced,
+            ..workflow(&["a"], needed())
+        };
+        let text = failure(&workflow, &["a"], &[]);
+        assert!(text.contains("  .github/workflows/ci.yml"), "{text}");
     }
 
     #[test]
     fn the_real_workflow_needs_and_checks_every_gated_job() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let workflow = repo::read(&root, WORKFLOW).unwrap_or_else(|e| panic!("{e}"));
-        let jobs = ci_jobs::read(&workflow);
+        let workflow = read_workflow(&root).unwrap_or_else(|e| panic!("{e}"));
+        let jobs = workflow.jobs;
         assert!(!jobs.gated.is_empty(), "{jobs:?}");
         let needs = jobs.needs.clone().unwrap_or_default();
         assert!(jobs.gated.is_subset(&needs), "{jobs:?}");
         assert_eq!(jobs.checked, needs, "{jobs:?}");
         assert!(jobs.continue_on_error.is_empty(), "{jobs:?}");
+        assert_eq!(workflow.misplaced, Vec::<String>::new());
+        assert_eq!(workflow.loose, Vec::<String>::new());
     }
 }

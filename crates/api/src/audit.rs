@@ -22,6 +22,13 @@ pub enum AuditAction {
     UserAdminRemoved,
     ResetLinkCreated,
     PasswordReset,
+    /// Somebody new signed in through the provider, which made their account.
+    SsoAccountCreated,
+    SsoConnected,
+    SsoDisconnected,
+    /// The provider's group makes the account an admin, in sessions that begin there.
+    SsoAdminGranted,
+    SsoAdminRevoked,
     // A workspace's log.
     WorkspaceRenamed,
     MemberJoined,
@@ -58,6 +65,11 @@ words! {
         UserAdminRemoved = "user_admin_removed",
         ResetLinkCreated = "reset_link_created",
         PasswordReset = "password_reset",
+        SsoAccountCreated = "sso_account_created",
+        SsoConnected = "sso_connected",
+        SsoDisconnected = "sso_disconnected",
+        SsoAdminGranted = "sso_admin_granted",
+        SsoAdminRevoked = "sso_admin_revoked",
         WorkspaceRenamed = "workspace_renamed",
         MemberJoined = "member_joined",
         MemberRoleChanged = "member_role_changed",

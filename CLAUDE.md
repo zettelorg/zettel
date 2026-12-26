@@ -6,8 +6,7 @@ Tools and tasks all come from mise (`.mise/config.toml`).
 ## Definition of done
 
 **`mise run ci` passes.** It runs exactly the gates CI runs (`ci:parity` enforces this). Do not
-call a change done while any of them is red. Run a single gate with `mise run <task>`. Two gates are
-not in that list yet, so run them by hand after a change to the UI: `check:bundle` and `test:e2e`.
+call a change done while any of them is red. Run a single gate with `mise run <task>`.
 
 ## Layout
 
@@ -49,8 +48,9 @@ not in that list yet, so run them by hand after a change to the UI: `check:bundl
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
-| `changelog`                                                             | git-cliff -> CHANGELOG.md                      |
+| `changelog`, `pr:title`                                                 | git-cliff -> CHANGELOG.md / PR title check     |
 | `ci`, `ci:parity`                                                       | the full gate / CI-list parity                 |
+| the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)       |
 
 ## Database and tests
 
@@ -76,8 +76,19 @@ not in that list yet, so run them by hand after a change to the UI: `check:bundl
 - The setup script runs for tests matching
   `rdeps(zettel-test-support) - package(zettel-test-support)` in `.config/nextest.toml`, which
   also puts them in the `postgres` test group (16 at a time).
-- Forgejo/Gitea act runners need Docker access for `test:rust`, or a Postgres service with
-  `ZETTEL_TEST_DATABASE_URL` set.
+- In CI the tests come prebuilt from another job (`scripts/ci/nextest-run.sh`). The selection of
+  packages and features is the same as locally, and is written down in that script and in
+  `scripts/ci/nextest-archive.sh`: change both together.
+
+## CI
+
+- The workflows are in `.gitea/workflows/` (Gitea Actions, `duck-runner-*` runners); one in
+  `.github/workflows/` fails `ci:parity`. `docs/ci.md` describes the jobs, the cache and its trust.
+- A new gate is a mise task, a step in `ci.yaml` and an entry in `[tasks.ci].depends`. A step that only
+  prepares a job is a `ci:*` task listed in `SETUP_TASKS` (`crates/xtask/src/ci_parity.rs`).
+- The CI cache may make a job faster and must not make one fail. Scripts reach it through
+  `scripts/ci/lib.sh`. A new prefix in the bucket needs a line in its clean-up policy (docs/ci.md).
+- The runners' docker daemon is remote: no bind mounts and no host networking.
 
 ## Writing in a workspace
 

@@ -4,12 +4,12 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{ClaimInstance, Me};
+use zettel_db::{NewAccount, SecretHash, SessionSecret};
 
 use crate::app_error::AppError;
-use crate::auth::SetCookie;
+use crate::auth::{SetCookie, random_bytes};
 use crate::error::PublicRefusals;
 use crate::http::{Body, Client};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Makes the first account, an admin, and its first workspace, and signs in.
@@ -31,12 +31,24 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn claim_instance(
-    State(_state): State<AppState>,
-    Client {
-        ip: _ip,
-        user_agent: _user_agent,
-    }: Client,
-    Body(_body): Body<ClaimInstance>,
+    State(state): State<AppState>,
+    client: Client,
+    Body(claim): Body<ClaimInstance>,
 ) -> Result<(StatusCode, SetCookie, Json<Me>), AppError> {
-    Err(not_built())
+    let token = SecretHash::of(&claim.token);
+    state.db().check_setup_link(&token).await?;
+    let account = NewAccount {
+        email: &claim.email,
+        display_name: &claim.display_name,
+        password_hash: &state.hasher().hash(claim.password).await?,
+    };
+    let secret = SessionSecret::from_bytes(&random_bytes()?);
+    let session = SecretHash::of(&secret);
+    let session = client.new_session(&session);
+    let me = state
+        .db()
+        .claim_instance(&token, account, &claim.workspace_name, session)
+        .await?;
+    let cookie = state.session_cookie().set(&secret);
+    Ok((StatusCode::CREATED, cookie, Json(me)))
 }

@@ -53,7 +53,10 @@ pub(crate) mod tests {
     use serde::Serialize;
 
     use super::*;
-    use crate::{ApiErrorCode, AuditAction, InstanceRole, InviteRole, TokenScope, WorkspaceRole};
+    use crate::{
+        AccountRole, ApiErrorCode, AuditAction, InstanceRole, InviteRole, NewAccounts,
+        PasswordSignIn, SsoFailure, TokenScope, WorkspaceRole,
+    };
 
     fn assert_words_match_json<T>(all: &[T])
     where
@@ -76,6 +79,10 @@ pub(crate) mod tests {
         assert_words_match_json(TokenScope::ALL);
         assert_words_match_json(AuditAction::ALL);
         assert_words_match_json(ApiErrorCode::ALL);
+        assert_words_match_json(AccountRole::ALL);
+        assert_words_match_json(PasswordSignIn::ALL);
+        assert_words_match_json(NewAccounts::ALL);
+        assert_words_match_json(SsoFailure::ALL);
     }
 
     #[test]

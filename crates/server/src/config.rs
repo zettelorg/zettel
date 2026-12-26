@@ -7,8 +7,10 @@ use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
 use tracing_subscriber::EnvFilter;
 use url::Url;
+use zettel_api::PasswordSignIn;
 
 use crate::redacted::Redacted;
+use crate::sso::{SsoConfig, read_config};
 
 /// Default listen address when `ZETTEL_BIND` is unset.
 const DEFAULT_BIND: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
@@ -24,6 +26,10 @@ pub struct Config {
     pub trusted_proxies: Vec<IpNet>,
     /// `DATABASE_URL`, which holds a password.
     pub database_url: Redacted<String>,
+    /// The provider people can sign in through (`ZETTEL_OIDC_…`), if there is one.
+    pub sso: Option<SsoConfig>,
+    /// Whose password signs them in (`ZETTEL_PASSWORD_SIGN_IN`).
+    pub password_sign_in: PasswordSignIn,
 }
 
 impl Config {
@@ -58,20 +64,27 @@ impl Config {
                 .with_context(|| format!("ZETTEL_BIND={bind:?} is not a socket address"))?,
             None => DEFAULT_BIND,
         };
-        let public_url = var("ZETTEL_PUBLIC_URL")?.unwrap_or_else(|| format!("http://{bind}"));
+        let public_url = var("ZETTEL_PUBLIC_URL")?;
+        let public_url = public_url.map(|url| PublicUrl::parse(&url)).transpose()?;
         let database_url = var("DATABASE_URL")?.context(
             "DATABASE_URL must be set to a Postgres URL, e.g. postgres://user:pass@localhost/zettel",
         )?;
+        let (sso, password_sign_in) = read_config(var, public_url.as_ref())?;
         Ok(Self {
             bind,
-            public_url: PublicUrl::parse(&public_url)?,
+            public_url: match public_url {
+                Some(url) => url,
+                None => PublicUrl::parse(&format!("http://{bind}"))?,
+            },
             trusted_proxies: parse_proxies(&var("ZETTEL_TRUSTED_PROXIES")?.unwrap_or_default())?,
             database_url: Redacted::new(database_url),
+            sso,
+            password_sign_in,
         })
     }
 
-    /// The setup tests use: `http://localhost:8080`, no proxies, and no database URL, because
-    /// tests bring their own pool.
+    /// The setup tests use: `http://localhost:8080`, no proxies, no sign-in provider, and no
+    /// database URL, because tests bring their own pool.
     #[must_use]
     pub fn for_tests() -> Self {
         Self {
@@ -81,6 +94,8 @@ impl Config {
             },
             trusted_proxies: Vec::new(),
             database_url: Redacted::new(String::new()),
+            sso: None,
+            password_sign_in: PasswordSignIn::Everyone,
         }
     }
 }
@@ -214,6 +229,9 @@ mod tests {
             "ZETTEL_BIND",
             "ZETTEL_PUBLIC_URL",
             "ZETTEL_TRUSTED_PROXIES",
+            "ZETTEL_OIDC_ISSUER",
+            "ZETTEL_OIDC_CLIENT_SECRET",
+            "ZETTEL_PASSWORD_SIGN_IN",
         ] {
             let error = Config::read(|asked| match asked {
                 _ if asked == name => Some(OsString::from_vec(b"hunter2\xff".to_vec())),

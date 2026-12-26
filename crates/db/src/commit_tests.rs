@@ -78,6 +78,34 @@ async fn a_commit_whose_connection_breaks_resyncs_twice() -> Result<()> {
     test_db.close().await
 }
 
+/// Nobody can see the row of a new workspace before its commit lands, so its lock says nothing.
+#[tokio::test]
+async fn a_stalled_commit_of_a_new_workspace_resyncs_again_only_when_it_lands() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    on_commit(&test_db, Trigger::Stall).await?;
+    sqlx::query(
+        "CREATE CONSTRAINT TRIGGER slow_insert AFTER INSERT ON workspaces
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION on_commit()",
+    )
+    .execute(test_db.pool())
+    .await?;
+    let name = WorkspaceName::try_from("Work".to_owned())?;
+    let slug = WorkspaceSlug::from_name("Work");
+    let creator = world.instance_admin.id;
+    let tx = db.write().await?.new_workspace(&name, &slug, creator);
+    let tx = tx.await?.join(creator, WorkspaceRole::Owner).await?;
+    let id = tx.scope().workspace_id();
+    let mut signals = db.signals();
+
+    let answer = tx.commit().await;
+    assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
+    assert_eq!(*signals.try_recv()?, Committed::Resync);
+    assert!(workspace_name(&db, id).await.is_err(), "it landed already");
+    assert_eq!(next(&mut signals).await?, Committed::Resync);
+    assert_eq!(workspace_name(&db, id).await?, "Work");
+    test_db.close().await
+}
+
 /// Forwards connections to Postgres, and can stop passing on what Postgres says: like a network
 /// that fails without closing anything.
 struct Proxy {

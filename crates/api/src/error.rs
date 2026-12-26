@@ -33,6 +33,10 @@ pub enum ApiErrorCode {
     InvalidCredentials,
     /// 403: the caller may know about it, but may not do this.
     Forbidden,
+    /// 403: this needs a recent sign-in. Sign in again, then repeat it.
+    Reauthenticate,
+    /// 403: the password is right, but this account has to sign in through the provider.
+    PasswordSignInOff,
     /// 403: a browser sent this from another site.
     CrossOrigin,
     /// 404: it does not exist, or the caller may not know that it does.
@@ -81,6 +85,8 @@ words! {
         Unauthenticated = "unauthenticated",
         InvalidCredentials = "invalid_credentials",
         Forbidden = "forbidden",
+        Reauthenticate = "reauthenticate",
+        PasswordSignInOff = "password_sign_in_off",
         CrossOrigin = "cross_origin",
         NotFound = "not_found",
         MethodNotAllowed = "method_not_allowed",

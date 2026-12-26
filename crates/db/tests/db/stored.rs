@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use sqlx::PgPool;
 use zettel_api::{
-    DisplayName, EmailAddress, GroupName, InstanceRole, InviteLabel, InviteRole, TokenName,
-    TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    DisplayName, EmailAddress, GroupName, InstanceRole, InviteLabel, InviteRole, ReturnPath,
+    TokenName, TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 
 use crate::support::world;
@@ -57,6 +57,12 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
     ] {
         sqlx::query(sql).execute(pool).await?;
     }
+    sqlx::query(
+        "INSERT INTO sso_attempts (state_sha256, issuer, purpose, return_to, expires_at)
+         VALUES (sha256('state'), 'issuer', 'sign_in', '/', now())",
+    )
+    .execute(pool)
+    .await?;
     let email = format!("{}@example.org", "a".repeat(EmailAddress::MAX_CHARS - 12));
     // Characters, not bytes, on both sides.
     let wide = |chars| "é".repeat(chars);
@@ -81,6 +87,10 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         column::<TokenName>(
             "UPDATE api_tokens SET name = $1",
             wide(TokenName::MAX_CHARS),
+        )?,
+        column::<ReturnPath>(
+            "UPDATE sso_attempts SET return_to = $1",
+            format!("/w/{}", "a".repeat(ReturnPath::MAX_CHARS - 3)),
         )?,
         column::<InviteLabel>(
             "UPDATE invites SET label = $1",

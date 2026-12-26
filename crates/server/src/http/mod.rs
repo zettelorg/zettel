@@ -3,6 +3,8 @@
 mod client_ip;
 mod extract;
 mod headers;
+mod layers;
+mod origin;
 mod rate_limit;
 
 pub(crate) use client_ip::client_info;
@@ -11,10 +13,11 @@ pub(crate) use rate_limit::Limits;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::middleware::{from_fn, map_request};
+use axum::middleware::{from_fn, from_fn_with_state, map_request};
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::trace::TraceLayer;
 
-use crate::compression;
+use crate::{AppState, compression};
 
 /// The largest request body, in bytes. A larger one is `payload_too_large`.
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -25,12 +28,19 @@ pub(crate) fn is_api(path: &str) -> bool {
 }
 
 /// Wraps the whole application.
-pub(crate) fn layers(app: Router) -> Router {
-    // The last layer added is the outermost: `accept_identity` rewrites the
-    // request before `compression::layer` reads it, and the trace covers all.
-    app.layer(compression::layer())
+pub(crate) fn layers(app: Router, state: AppState) -> Router {
+    // The last layer added is the outermost, so read this from the end. A request passes them in
+    // that order, and its answer goes back the other way: a panic and a timeout get the headers of
+    // any answer, and the log covers all.
+    app.layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
+        .layer(from_fn_with_state(state, origin::same_origin_only))
+        .layer(compression::layer())
+        // Rewrites the request before `compression::layer` reads it.
         .layer(map_request(compression::accept_identity))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
-        .layer(from_fn(headers::no_store))
-        .layer(TraceLayer::new_for_http())
+        .layer(from_fn(layers::limit_time))
+        .layer(CatchPanicLayer::custom(layers::panicked))
+        .layer(from_fn(headers::describe))
+        .layer(TraceLayer::new_for_http().make_span_with(layers::span))
+        .layer(from_fn(layers::name))
 }

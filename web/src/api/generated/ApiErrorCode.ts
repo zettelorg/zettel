@@ -5,4 +5,4 @@
  * HTTP status. Add variants as new failure modes appear; the UI handles every
  * code exhaustively, so a new variant breaks `tsc` until it does.
  */
-export type ApiErrorCode = "bad_request" | "unauthenticated" | "invalid_credentials" | "forbidden" | "cross_origin" | "not_found" | "method_not_allowed" | "conflict" | "email_taken" | "slug_taken" | "last_owner" | "last_admin" | "last_full_access" | "inherited_access_is_wider" | "access_would_change" | "page_trashed" | "parent_trashed" | "link_invalid" | "payload_too_large" | "rate_limited" | "internal" | "unavailable";
+export type ApiErrorCode = "bad_request" | "unauthenticated" | "invalid_credentials" | "forbidden" | "reauthenticate" | "password_sign_in_off" | "cross_origin" | "not_found" | "method_not_allowed" | "conflict" | "email_taken" | "slug_taken" | "last_owner" | "last_admin" | "last_full_access" | "inherited_access_is_wider" | "access_would_change" | "page_trashed" | "parent_trashed" | "link_invalid" | "payload_too_large" | "rate_limited" | "internal" | "unavailable";

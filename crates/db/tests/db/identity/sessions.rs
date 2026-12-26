@@ -1,22 +1,23 @@
 //! Signing in and out.
 
-use std::net::IpAddr;
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
+use std::net::IpAddr;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, NewPassword, PasswordInput, SessionId};
+use zettel_api::{ApiErrorCode, NewPassword, PasswordInput, PasswordSignIn, SessionId};
 use zettel_db::{
     AccountSignal, ClientInfo, Committed, NewSession, PasswordHash, SecretHash, SessionSecret,
     VerifiedPassword,
 };
 use zettel_test_support::fixtures::{Actor, PASSWORD};
 
+use super::still_waits;
 use crate::support::{refused_as, run, session, session_hash, world};
 
+const EVERYONE: PasswordSignIn = PasswordSignIn::Everyone;
+
 /// The proof that `actor` typed their password.
-async fn verified(pool: &PgPool, actor: &Actor) -> Result<VerifiedPassword> {
+pub(crate) async fn verified(pool: &PgPool, actor: &Actor) -> Result<VerifiedPassword> {
     let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
         .bind(actor.id.0)
         .fetch_one(pool)
@@ -26,11 +27,11 @@ async fn verified(pool: &PgPool, actor: &Actor) -> Result<VerifiedPassword> {
     verified.context("wrong password")
 }
 
-fn new_secret() -> SessionSecret {
+pub(crate) fn new_secret() -> SessionSecret {
     SessionSecret::from_bytes(&[7; 32])
 }
 
-fn new_session(token: &SecretHash<SessionSecret>) -> NewSession<'_> {
+pub(crate) fn new_session(token: &SecretHash<SessionSecret>) -> NewSession<'_> {
     NewSession {
         token,
         ip: Some(IpAddr::from([192, 0, 2, 1])),
@@ -56,7 +57,9 @@ async fn signing_in_makes_a_session_and_lists_the_workspaces() -> Result<()> {
         user_agent: Some(&long),
         ..new_session(&secret)
     };
-    let me = db.start_session(world.both.id, &password, session).await?;
+    let me = db
+        .start_session(world.both.id, &password, session, EVERYONE)
+        .await?;
     assert_eq!(me.user_id, world.both.id);
     let slugs: Vec<&str> = me.workspaces.iter().map(|w| w.slug.as_str()).collect();
     assert_eq!(slugs, ["a", "b"]);
@@ -110,15 +113,11 @@ async fn a_sign_in_does_not_outlive_a_reset_or_a_disabled_account() -> Result<()
             let (db, user) = (db.clone(), actor.id);
             async move {
                 let secret = SecretHash::of(&new_secret());
-                db.start_session(user, &password, new_session(&secret))
+                db.start_session(user, &password, new_session(&secret), EVERYONE)
                     .await
             }
         });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(
-            signing_in.try_join_next().is_none(),
-            "it did not wait: {change}"
-        );
+        still_waits(&test_db, &mut signing_in, 1).await?;
         other.commit().await?;
         let refused = signing_in.join_next().await.context("no task")??;
         assert_eq!(
@@ -131,6 +130,40 @@ async fn a_sign_in_does_not_outlive_a_reset_or_a_disabled_account() -> Result<()
     test_db.close().await
 }
 
+/// The role goes in another transaction while the sign-in waits for the account. A session made after
+/// that would outlive the role until it expires.
+#[tokio::test]
+async fn an_admin_who_loses_the_role_meanwhile_gets_no_session() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let admins = PasswordSignIn::Admins;
+    let (pool, root) = (test_db.pool(), &world.instance_admin);
+    let password = verified(pool, root).await?;
+    let secret = SecretHash::of(&new_secret());
+    db.start_session(root.id, &password, new_session(&secret), admins)
+        .await?;
+    db.end_session(&secret).await?;
+
+    let mut other = pool.begin().await?;
+    sqlx::query("UPDATE users SET instance_role = 'user' WHERE id = $1")
+        .bind(root.id.0)
+        .execute(&mut *other)
+        .await?;
+    let mut signing_in = JoinSet::new();
+    signing_in.spawn({
+        let (db, user) = (db.clone(), root.id);
+        async move {
+            let session = new_session(&secret);
+            db.start_session(user, &password, session, admins).await
+        }
+    });
+    still_waits(&test_db, &mut signing_in, 1).await?;
+    other.commit().await?;
+    let refused = signing_in.join_next().await.context("no task")??;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::PasswordSignInOff));
+    assert_eq!(sessions_of(pool, root).await?, [root.session]);
+    test_db.close().await
+}
+
 #[tokio::test]
 async fn a_password_of_one_account_does_not_open_another() -> Result<()> {
     let (test_db, world, db) = world().await?;
@@ -139,7 +172,7 @@ async fn a_password_of_one_account_does_not_open_another() -> Result<()> {
     let typed = PasswordInput::try_from("battery staple".to_owned())?;
     let other = other.verify(&typed).context("the right password")?;
     let secret = SecretHash::of(&new_secret());
-    let wrong = db.start_session(world.outsider.id, &other, new_session(&secret));
+    let wrong = db.start_session(world.outsider.id, &other, new_session(&secret), EVERYONE);
     assert_eq!(
         refused_as(wrong.await),
         Some(ApiErrorCode::InvalidCredentials)
@@ -148,7 +181,7 @@ async fn a_password_of_one_account_does_not_open_another() -> Result<()> {
     let password = verified(pool, &world.outsider).await?;
     let forget = "UPDATE users SET password_hash = NULL WHERE id = $1";
     run(pool, forget, &world.outsider).await?;
-    let without = db.start_session(world.outsider.id, &password, new_session(&secret));
+    let without = db.start_session(world.outsider.id, &password, new_session(&secret), EVERYONE);
     assert_eq!(
         refused_as(without.await),
         Some(ApiErrorCode::InvalidCredentials)
