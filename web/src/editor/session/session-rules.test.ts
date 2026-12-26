@@ -36,6 +36,8 @@ describe("changes that the server does not take", () => {
       expect(server.last.isOpen).toBe(true);
       ana.type(0, 9, " two");
       await server.quiet();
+      // The offer shows what is unsent now, and not what was when it first appeared.
+      expect(ana.offers.at(-1)).toMatchObject({ why: "refused", kept: false, text: " one two" });
       expect(server.last.kinds).toEqual(["join", "update"]);
       expect(ana.lines()).toEqual(["first one two", "second"]);
       // The person may write again: the server closes, and everything goes on a new socket.
@@ -343,20 +345,18 @@ describe("who else is on the page", () => {
     expect(ana.session.view.present).toEqual([ben]);
   });
 
-  it("does not forget anybody because they said nothing for half a minute", async () => {
-    vi.useFakeTimers();
+  it("does not forget anybody by a timer: the server says who leaves", async () => {
+    // y-protocols drops whoever was silent for 30 s, by a timer that it starts for every document.
+    const started = vi.spyOn(globalThis, "setInterval");
+    const stopped = vi.spyOn(globalThis, "clearInterval");
     const server = new FakeServer();
-    const ana = openView(server);
-    openView(server, { who: ben });
-    await server.quiet(false);
-    expect(ana.session.view.present).toEqual([ben]);
-    // Longer than y-protocols waits by itself. The server keeps the socket alive meanwhile.
-    for (let second = 0; second < 70; second += 10) {
-      vi.advanceTimersByTime(10_000);
-      server.ping();
-      await server.quiet(false);
-    }
-    expect(ana.session.view.present).toEqual([ben]);
+    openView(server);
+    await server.quiet();
+    // The timer of y-protocols runs every three seconds, and is the only one that does.
+    const which = started.mock.calls.findIndex(([, every]) => every === 3000);
+    expect(which).toBeGreaterThanOrEqual(0);
+    const timer: unknown = started.mock.results[which]?.value;
+    expect(stopped.mock.calls.some(([one]) => one === timer)).toBe(true);
   });
 
   it("forgets everybody when the connection is gone", async () => {
