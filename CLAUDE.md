@@ -74,10 +74,10 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   through. Bring the code under the cap instead: split the file, extract a function, or move code
   to a sibling module. When a frozen number improves, lower it in the same commit, because slack
   fails the gate. Complexity is measured by arborist (tree-sitter, SonarSource cognitive
-  complexity), not clippy. The limits are 15 per function and, per file, a **sum** of 150 (Rust) or
-  100 (TypeScript) and 600 lines (Rust) or 400 (the rest). A file over the file cap needs code moved
-  to another module; a helper in the same file does not help. `docs/ratchets.md` has the details
-  and, for both languages, the list of practices the tooling enforces.
+  complexity), not clippy. There is a cap per function, a
+  cap on the **sum** per file, and a cap on lines per file. A file over the file cap needs code moved
+  to another module; a helper in the same file does not help. `docs/ratchets.md` has the numbers,
+  the details and, for both languages, the list of practices the tooling enforces.
 - **Strong types.** Model states with enums and newtypes, not strings and bools. The workspace
   lints deny `unwrap`/`expect`/`panic!` outside tests, and everywhere wildcard enum arms, integer
   `as` casts that can lose data (use `try_from`), `map_err(|_| …)`, `unreachable!` and `todo!`.

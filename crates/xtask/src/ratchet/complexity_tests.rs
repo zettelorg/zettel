@@ -70,10 +70,14 @@ fn each_language_has_its_own_caps() {
             functions,
         }]
     };
-    for (gate, file_cap) in [(&RUST, 150), (&SCRIPT, 100)] {
-        assert!(check(gate, vec![file("a", &[("f", 15)])]).ok());
-        let text = check(gate, vec![file("a", &[("f", 16)])]).render_failure();
-        assert!(text.contains("16 cognitive  a::f"), "{text}");
+    for gate in [&RUST, &SCRIPT] {
+        let (cap, file_cap) = (gate.function.cap, gate.file.cap);
+        assert!(check(gate, vec![file("a", &[("f", cap)])]).ok());
+        let text = check(gate, vec![file("a", &[("f", cap + 1)])]).render_failure();
+        assert!(
+            text.contains(&format!("{} cognitive  a::f", cap + 1)),
+            "{text}"
+        );
         assert!(text.contains(gate.label), "{text}");
 
         assert!(check(gate, sum(file_cap)).ok());

@@ -16,6 +16,8 @@
 //! - playwright: `web/package.json` `devDependencies["@playwright/test"]` ⇔ `web/e2e/Dockerfile`
 //!   `FROM mcr.microsoft.com/playwright:v…` (the image holds the browsers of one Playwright version,
 //!   and another version does not find them)
+//! - postgres: `crates/test-support/src/container.rs` `POSTGRES_TAG` (tests and the scripts of CI) ⇔
+//!   `.mise/config.toml` `postgres:…` (the task `dev:db`)
 //! - soak: every `minimumReleaseAge` in `.renovaterc.json5` ⇔ `web/pnpm-workspace.yaml`
 //!   `minimumReleaseAge` (minutes) — the supply-chain waiting period must be the same for both
 //!   bots that pick up new releases.
@@ -27,10 +29,10 @@ use std::path::Path;
 use anyhow::{Result, anyhow, bail};
 
 use super::pin_parsers::{
-    CARGO, DevEngine, MISE, MISE_LOCK, PACKAGE_JSON, PLAYWRIGHT, PLAYWRIGHT_IMAGE, TOOLCHAIN,
-    cargo_rust_version, docker_args, duration_minutes, locked_rust, lower_bound, mise_tool,
-    package_json, parse_version, playwright_images, pnpm_from_package_manager, renovate_ages,
-    toolchain_channel, yaml_top_scalar,
+    CARGO, DevEngine, MISE, MISE_LOCK, PACKAGE_JSON, PLAYWRIGHT, PLAYWRIGHT_IMAGE, TEST_CONTAINER,
+    TOOLCHAIN, cargo_rust_version, docker_args, duration_minutes, locked_rust, lower_bound,
+    mise_tool, package_json, parse_version, playwright_images, pnpm_from_package_manager,
+    postgres_images, postgres_tag, renovate_ages, toolchain_channel, yaml_top_scalar,
 };
 use crate::repo;
 use crate::report::{Report, Section};
@@ -57,6 +59,8 @@ pub(crate) struct Pins {
     pub(crate) docker_pnpm: Vec<String>,
     pub(crate) npm_playwright: String,
     pub(crate) docker_playwright: Vec<String>,
+    pub(crate) test_postgres: String,
+    pub(crate) mise_postgres: Vec<String>,
     pub(crate) renovate_ages: Vec<String>,
     pub(crate) pnpm_min_age: String,
 }
@@ -204,6 +208,20 @@ fn playwright_section(pins: &Pins) -> Section {
     )
 }
 
+fn postgres_section(pins: &Pins) -> Section {
+    let mut entries = vec![(
+        format!("{TEST_CONTAINER} POSTGRES_TAG"),
+        pins.test_postgres.clone(),
+    )];
+    entries.extend(located(&format!("{MISE} postgres"), &pins.mise_postgres));
+    agreement(
+        "postgres pin(s) disagree",
+        &entries,
+        "Development and tests run on the same Postgres: set POSTGRES_TAG and the image of \
+         `dev:db` to the same tag in one commit.",
+    )
+}
+
 fn npm_guard_section(pins: &Pins) -> Section {
     let on_fail = pins.dev_engines.on_fail.as_deref();
     let items = if on_fail == Some("error") {
@@ -260,8 +278,13 @@ pub(crate) fn evaluate(pins: &Pins) -> Report {
     let mut report = Report::new(
         "ratchet pins",
         format!(
-            "rust {}, node {}, pnpm {}, playwright {}, soak {} agree everywhere",
-            pins.mise_rust, pins.mise_node, pins.mise_pnpm, pins.npm_playwright, pins.pnpm_min_age
+            "rust {}, node {}, pnpm {}, playwright {}, postgres {}, soak {} agree everywhere",
+            pins.mise_rust,
+            pins.mise_node,
+            pins.mise_pnpm,
+            pins.npm_playwright,
+            pins.test_postgres,
+            pins.pnpm_min_age
         ),
     );
     report.push(rust_section(pins));
@@ -269,6 +292,7 @@ pub(crate) fn evaluate(pins: &Pins) -> Report {
     report.push(engines_section(pins));
     report.push(pnpm_section(pins));
     report.push(playwright_section(pins));
+    report.push(postgres_section(pins));
     report.push(npm_guard_section(pins));
     report.push(soak_section(pins));
     report
@@ -319,6 +343,11 @@ fn collect(root: &Path) -> Result<Pins> {
         docker_playwright: non_empty(
             playwright_images(&repo::read(root, BROWSER_DOCKERFILE)?),
             "web/e2e/Dockerfile `FROM mcr.microsoft.com/playwright:v...`",
+        )?,
+        test_postgres: postgres_tag(&repo::read(root, TEST_CONTAINER)?)?,
+        mise_postgres: non_empty(
+            postgres_images(&mise),
+            ".mise/config.toml `postgres:...` in a task",
         )?,
         renovate_ages: non_empty(
             renovate_ages(&repo::read(root, RENOVATE)?),

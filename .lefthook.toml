@@ -20,8 +20,8 @@ glob = "*.rs"
 run = "mise x -- cargo fmt --all"
 stage_fixed = true
 
-# INVARIANT: `exclude` MUST mirror .prettierignore — lefthook globs do not read it, and oxfmt
-# rejects an argv made only of ignored paths.
+# `exclude` mirrors .prettierignore, without what git ignores (`ratchet:test` compares them):
+# lefthook globs do not read it, and oxfmt rejects an argv made only of ignored paths.
 [pre-commit.commands.format-oxfmt]
 glob = [
   "*.ts",

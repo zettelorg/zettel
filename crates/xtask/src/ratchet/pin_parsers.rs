@@ -2,6 +2,7 @@
 
 use anyhow::{Context as _, Result, anyhow, bail};
 
+pub(super) const TEST_CONTAINER: &str = "crates/test-support/src/container.rs";
 pub(super) const MISE: &str = ".mise/config.toml";
 pub(super) const MISE_LOCK: &str = ".mise/mise.lock";
 pub(super) const CARGO: &str = "Cargo.toml";
@@ -122,6 +123,25 @@ pub(crate) fn playwright_images(text: &str) -> Vec<String> {
             let version = tag.trim_start_matches('v').split(['-', '@']).next()?;
             Some(version.to_owned())
         })
+        .collect()
+}
+
+/// `POSTGRES_TAG` in the test harness, which the scripts that start a Postgres read as well.
+pub(crate) fn postgres_tag(text: &str) -> Result<String> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("pub const POSTGRES_TAG: &str = "))
+        .and_then(|value| value.strip_suffix(';'))
+        .map(|value| unquote(value).to_owned())
+        .ok_or_else(|| anyhow!("{TEST_CONTAINER} has no `pub const POSTGRES_TAG: &str = \"...\";`"))
+}
+
+/// The tag of every `postgres:<tag>` image outside a comment, as in `docker run postgres:18-alpine`.
+pub(crate) fn postgres_images(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .flat_map(str::split_whitespace)
+        .filter_map(|word| word.trim_matches(['"', '\'']).strip_prefix("postgres:"))
+        .map(str::to_owned)
         .collect()
 }
 

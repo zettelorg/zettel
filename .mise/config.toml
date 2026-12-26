@@ -234,11 +234,11 @@ depends = ["test:rust", "test:ui", "ratchet:test"]
 # number that improved without being lowered ("slack") fails just like a regression.
 
 [tasks."ratchet:lines"]
-description = "Ratchet: no source file over 600 lines (Rust) or 400 (TS, JS, CSS) (CI gate)"
+description = "Ratchet: no source file over its line cap; docs/ratchets.md has the caps (CI gate)"
 run = "cargo xtask ratchet lines"
 
 [tasks."ratchet:complexity"]
-description = "Ratchet: cognitive complexity via arborist — fn <= 15, file SUM <= 150 (Rust) or 100 (TS, JS) (CI gate)"
+description = "Ratchet: cognitive complexity via arborist, per function and as a SUM per file; docs/ratchets.md has the caps (CI gate)"
 # arborist (tree-sitter, SonarSource cognitive complexity) inside xtask — NOT clippy's
 # cognitive_complexity lint, which scores a flat match dispatch far above its real difficulty.
 # Builds only xtask, never the workspace, so it is cheap enough for the static CI job.
