@@ -102,10 +102,20 @@ function asking<Question, Answer>(asked: Asked<Question, Answer>[]) {
     });
 }
 
-/** A server whose answers the test gives by hand, in any order: `parts[0].answer(aPart([…]))`. */
-export function manualSource() {
+/**
+ * A server whose answers the test gives by hand, in any order: `parts[0].answer(aPart([…]))`.
+ * It answers a question about the spaces at once, with `spaces`, unless `holdSpaces` is set: then
+ * those wait in `asked` like the others.
+ */
+export function manualSource(spaces: readonly Space[] = [], holdSpaces = false) {
   const parts: Asked<PageNode["id"] | null, TreePage>[] = [];
   const pages: Asked<readonly PageNode["id"][], readonly PageNode[]>[] = [];
-  const source: TreeSource = { part: asking(parts), pages: asking(pages) };
-  return { source, parts, pages };
+  const asked: Asked<null, readonly Space[]>[] = [];
+  const held = asking(asked);
+  const source: TreeSource = {
+    part: asking(parts),
+    pages: asking(pages),
+    spaces: () => (holdSpaces ? held(null) : Promise.resolve(spaces)),
+  };
+  return { source, parts, pages, spaces: asked };
 }

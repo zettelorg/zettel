@@ -1,5 +1,5 @@
 import { request } from "@/api/request";
-import type { PageId, PageNode, TreePage, WorkspaceId } from "@/api/types";
+import type { PageId, PageNode, Space, TreePage, WorkspaceId } from "@/api/types";
 
 /** Where the pages of a workspace come from. A test plays the server through this. */
 export interface TreeSource {
@@ -7,6 +7,8 @@ export interface TreeSource {
   part: (after: PageId | null, signal: AbortSignal) => Promise<TreePage>;
   /** Those of the pages `ids` that the reader can open now. */
   pages: (ids: readonly PageId[]) => Promise<readonly PageNode[]>;
+  /** The spaces the reader can open now. */
+  spaces: () => Promise<readonly Space[]>;
 }
 
 /** The most titles the browser holds. Beyond that the tree is cut off, and says so. */
@@ -51,5 +53,6 @@ export function treeSource(workspace: WorkspaceId): TreeSource {
       );
       return answers.flat();
     },
+    spaces: () => request("GET /api/workspaces/{workspace_id}/spaces", { path }),
   };
 }

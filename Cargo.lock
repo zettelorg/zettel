@@ -4771,6 +4771,7 @@ dependencies = [
  "serde",
  "toml",
  "zettel-find",
+ "zettel-text",
 ]
 
 [[package]]

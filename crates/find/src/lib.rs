@@ -7,6 +7,7 @@
 //! | Step                                            | Entry point                     |
 //! | ----------------------------------------------- | ------------------------------- |
 //! | what a query may mean                           | [`understand()`]                |
+//! | the same with compounds taken apart             | [`understand_in_parts`]         |
 //! | the same with other spellings                   | [`respell()`]                   |
 //! | which steps a search takes                      | [`Stage`]                       |
 //! | how well a word of a title answers a typed one  | [`quality()`]                   |
@@ -18,6 +19,8 @@
 //! pages that the person who searches may read. Every number that ranking depends on is in
 //! [`constants`].
 
+mod best;
+mod compounds;
 pub mod constants;
 mod dates;
 mod index;
@@ -49,7 +52,7 @@ pub use share::Share;
 pub use spelling::Speller;
 pub use stage::Stage;
 pub use terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
-pub use title::{Title, TitleMatch, is_excluded, match_title};
-pub use understand::understand;
+pub use title::{Title, TitleMatch, has_form, match_title};
+pub use understand::{understand, understand_in_parts};
 pub use vocabulary::{Errors, Similar, Vocabulary};
-pub use zettel_text::{Pattern, PhraseWord, WordEnd};
+pub use zettel_text::{Need, Pattern, PhraseWord, WordEnd};

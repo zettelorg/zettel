@@ -96,7 +96,7 @@ export function PagePicker({ onPick, exclude }: PagePickerProps) {
         const place = intent.do === "activate" ? placeOf(intent.row) : null;
         if (place !== null) onPick(place);
       }}
-      className="h-72 flex-none rounded-md bg-sunken p-1"
+      className="h-[calc(var(--row-h)*9)] flex-none rounded-md bg-sunken px-1"
     >
       {(row: Row, slot: RowSlot) =>
         row.kind === "label" ? null : (

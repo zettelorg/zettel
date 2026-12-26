@@ -55,8 +55,9 @@ class World {
       {
         part: (after) => this.#request(() => this.#part(after)),
         pages: (ids) => this.#request(() => ids.flatMap((id) => this.server.get(id) ?? [])),
+        spaces: () => this.#request(() => []),
       },
-      { gone: () => undefined, saved: () => undefined },
+      { gone: () => undefined, saved: () => undefined, spaces: () => undefined },
       (retry) => this.timers.push(retry),
     );
     for (let n = 1; n <= PAGES; n += 1) if (this.next() < 0.6) this.#write(n);
@@ -182,18 +183,24 @@ class World {
     );
   }
 
+  /** What can happen next, each with how likely it is. */
+  readonly happenings: readonly (readonly [number, () => void | Promise<void>])[] = [
+    [0.12, () => this.commitChange()],
+    [0.06, () => this.commitRemoval()],
+    [0.03, () => this.commitMany()],
+    [0.24, () => this.hear()],
+    [0.15, () => this.serverReads()],
+    [0.22, () => this.take(this.flights, "deliver")],
+    [0.04, () => this.take(this.flights, "fail")],
+    [0.03, () => this.reconnect()],
+    [0.06, () => this.mutate()],
+    [0.05, () => this.timers.shift()?.()],
+  ];
+
   async step(): Promise<void> {
-    const roll = this.next();
-    if (roll < 0.12) this.commitChange();
-    else if (roll < 0.18) this.commitRemoval();
-    else if (roll < 0.21) this.commitMany();
-    else if (roll < 0.45) this.hear();
-    else if (roll < 0.6) this.serverReads();
-    else if (roll < 0.82) await this.take(this.flights, "deliver");
-    else if (roll < 0.86) await this.take(this.flights, "fail");
-    else if (roll < 0.89) this.reconnect();
-    else if (roll < 0.95) this.mutate();
-    else this.timers.shift()?.();
+    let roll = this.next();
+    const happening = this.happenings.find(([chance]) => (roll -= chance) < 0);
+    await happening?.[1]();
   }
 
   /** Everything that is still on its way arrives, and nothing new happens. */

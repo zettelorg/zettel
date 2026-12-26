@@ -1,5 +1,5 @@
 import { behaviourOf } from "@/api/errors";
-import type { PageId, PageNode } from "@/api/types";
+import type { PageId, PageNode, Space } from "@/api/types";
 
 import { readTree, type TreeSource } from "./load";
 import { buildTree, patchTree, type Tree } from "./model";
@@ -17,6 +17,8 @@ export interface StoreHooks {
   gone: (ids: readonly PageId[]) => void;
   /** What the server said has changed, and `snapshot()` gives it. */
   saved: () => void;
+  /** The spaces as the server just said them, for whoever else keeps them. */
+  spaces: (spaces: readonly Space[]) => void;
 }
 
 /** Calls `again` later, the later the more often it has failed in a row. */
@@ -38,8 +40,13 @@ const loading: TreeState = { status: "loading" };
 /** Everything the screen shows of the tree. A new object whenever any of it changes. */
 export interface TreeView {
   state: TreeState;
-  /** Whether there is a tree to show. Until then `tree` is empty. */
+  /** Whether there are a tree and its spaces to show. Until then both are empty. */
   loaded: boolean;
+  /**
+   * The spaces the reader can open. They belong to the tree: a page at the top of a space is
+   * listed under it, so the two are read together and change on screen in one step.
+   */
+  spaces: readonly Space[];
   /** False when the workspace has more pages than the browser holds. */
   complete: boolean;
   /** The last attempt to read the tree failed, and another one is on its way. */
@@ -76,6 +83,10 @@ export class TreeStore {
   #base: Tree = buildTree([]);
   #ops: readonly PendingOp[] = [];
   #loaded = false;
+  #spaces: readonly Space[] = [];
+  #spacesKnown = false;
+  /** How many times the spaces were asked for. Only the answer to the last question is believed. */
+  #spacesAsked = 0;
   #complete = true;
   #failed = false;
   #failures = 0;
@@ -105,9 +116,11 @@ export class TreeStore {
   #draw(): TreeView {
     const shown = applyPending(this.#base, this.#ops);
     const complete = this.#complete;
+    const loaded = this.#loaded && this.#spacesKnown;
     return {
-      state: this.#loaded ? { status: "ready", tree: shown.tree, complete } : loading,
-      loaded: this.#loaded,
+      state: loaded ? { status: "ready", tree: shown.tree, complete } : loading,
+      loaded,
+      spaces: this.#spaces,
       complete,
       failed: this.#failed,
       ops: this.#ops,
@@ -120,12 +133,20 @@ export class TreeStore {
     return { pages: [...this.#base.byId.values()], complete: this.#complete };
   }
 
-  /** Shows a tree that was saved earlier, until the server has answered. */
-  seed({ pages, complete }: TreeSnapshot): void {
-    if (this.#loaded) return;
-    this.#base = patchTree(buildTree(pages), [...this.#base.byId.values()], []);
-    this.#loaded = true;
-    this.#complete = complete;
+  /** Shows a tree and spaces that were saved earlier, until the server has answered. */
+  seed(saved: TreeSnapshot | undefined, spaces: readonly Space[] | undefined): void {
+    const tree = this.#loaded ? undefined : saved;
+    const known = this.#spacesKnown ? undefined : spaces;
+    if (tree === undefined && known === undefined) return;
+    if (tree !== undefined) {
+      this.#base = patchTree(buildTree(tree.pages), [...this.#base.byId.values()], []);
+      this.#loaded = true;
+      this.#complete = tree.complete;
+    }
+    if (known !== undefined) {
+      this.#spaces = known;
+      this.#spacesKnown = true;
+    }
     this.#changed();
   }
 
@@ -136,6 +157,7 @@ export class TreeStore {
   halt(): void {
     this.#halted = true;
     this.#tickets.touchAll(null);
+    this.#spacesAsked += 1;
     this.#loading?.stop.abort();
   }
 
@@ -151,6 +173,36 @@ export class TreeStore {
     // what is shown, so they are shown, and the tree is read once more.
     else this.#loading.dirty = true;
   };
+
+  /** The spaces changed, and nothing else: asks for them. */
+  spacesChanged(): void {
+    if (this.#halted) return;
+    this.#readSpaces().then(
+      (spaces) => {
+        if (spaces === null) return;
+        this.#showSpaces(spaces);
+        this.#changed();
+      },
+      (error: unknown) => {
+        this.#recover(error);
+        this.#changed();
+      },
+    );
+  }
+
+  /** The spaces, or `null` when they were asked for again before this answer came. */
+  async #readSpaces(): Promise<readonly Space[] | null> {
+    this.#spacesAsked += 1;
+    const asked = this.#spacesAsked;
+    const spaces = await this.#source.spaces();
+    return asked === this.#spacesAsked ? spaces : null;
+  }
+
+  #showSpaces(spaces: readonly Space[]): void {
+    this.#spaces = spaces;
+    this.#spacesKnown = true;
+    this.#hooks.spaces(spaces);
+  }
 
   /** These pages changed: asks for them. */
   changed(ids: readonly PageId[]): void {
@@ -261,10 +313,18 @@ export class TreeStore {
       stop: new AbortController(),
     };
     this.#loading = loading;
-    let answer: Awaited<ReturnType<typeof readTree>> | null = null;
+    let read: {
+      tree: Awaited<ReturnType<typeof readTree>>;
+      spaces: readonly Space[] | null;
+    } | null = null;
     let failure: unknown = null;
     try {
-      answer = await readTree(this.#source, loading.stop.signal);
+      // Neither waits for the other, and both are shown together.
+      const [tree, spaces] = await Promise.all([
+        readTree(this.#source, loading.stop.signal),
+        this.#readSpaces(),
+      ]);
+      read = { tree, spaces };
     } catch (error) {
       failure = error;
     }
@@ -275,8 +335,11 @@ export class TreeStore {
       if (!this.#halted) this.reload();
       return;
     }
-    if (answer === null) this.#recover(failure);
-    else this.#swap(loading, answer.pages, answer.complete);
+    if (read === null) this.#recover(failure);
+    else {
+      if (read.spaces !== null) this.#showSpaces(read.spaces);
+      this.#swap(loading, read.tree.pages, read.tree.complete);
+    }
     this.#changed();
   }
 

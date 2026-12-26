@@ -85,10 +85,11 @@ fn an_unfinished_single_letter_is_ignored_next_to_other_words() {
 }
 
 #[test]
-fn a_single_digit_is_never_ignored() {
-    assert_eq!(typing("11 5"), "(11) & (5)");
-    assert_eq!(typing("\"11 5"), "(11 <1> 5)");
-    assert_eq!(typing("5"), "(5)");
+fn a_single_digit_is_a_beginning_that_counts() {
+    assert_eq!(typing("11 5"), "(11) & (5*)");
+    assert_eq!(typing("\"11 5"), "(11 <1> 5*)");
+    assert_eq!(typing("5"), "(5*)");
+    assert_eq!(submitted("11 5"), "(11) & (5)");
 }
 
 #[test]
@@ -117,7 +118,7 @@ fn filler_words_count_only_alone_or_quoted() {
 
 #[test]
 fn inputs_without_a_wanted_word_are_nothing_to_search() {
-    for input in ["", "  ", "\"", "\"\"", "-", "-\"", "&|!():*'\\ <->", "🎉"] {
+    for input in ["", "  ", "\"", "\"\"", "-", "-\"", "&|!():*'\\ <->", "→"] {
         assert_eq!(submitted(input), "NoWords", "{input}");
     }
     assert_eq!(submitted("-draft -\"to do\""), "OnlyExclusions");
@@ -156,4 +157,11 @@ fn only_plain_words_look_inside_names() {
     assert_eq!(submitted("\"db\" -java -\"ui\""), "(db) & !(java) & !(ui)");
     assert_eq!(typing("\"jav"), "(jav*)");
     assert_eq!(submitted("12 東京"), "(12) & (東京)");
+}
+
+#[test]
+fn an_emoji_is_asked_for_like_a_word() {
+    assert_eq!(typing("🎄"), "(🎄*)");
+    assert_eq!(typing("11 🎄"), "(11) & (🎄*)");
+    assert_eq!(typing("11 -🎄"), "(11) & !(🎄)");
 }

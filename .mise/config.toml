@@ -290,8 +290,15 @@ sources = [
   "crates/{text,find,find-wasm}/Cargo.toml",
   "crates/{text,find,find-wasm}/src/**/*.rs",
   "scripts/find/build.sh",
+  "rust-toolchain.toml",
 ]
-outputs = ["web/src/lib/title-index/wasm/zettel_find{.js,.d.ts,_bg.wasm,_bg.wasm.d.ts}"]
+# One by one: a pattern is fulfilled by any of the files it could match.
+outputs = [
+  "web/src/lib/title-index/wasm/zettel_find.js",
+  "web/src/lib/title-index/wasm/zettel_find.d.ts",
+  "web/src/lib/title-index/wasm/zettel_find_bg.wasm",
+  "web/src/lib/title-index/wasm/zettel_find_bg.wasm.d.ts",
+]
 run = "bash scripts/find/build.sh"
 
 [tasks."build:ui"]

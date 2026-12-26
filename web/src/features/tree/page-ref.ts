@@ -39,3 +39,11 @@ export function pageIdOf(ref: string): PageId | null {
   ];
   return parseId("PageId", [...parts, digits.slice(20)].join("-"));
 }
+
+/**
+ * The address of a page in the workspace `slug`, for the `href` of a link that is drawn very
+ * often: the same text the router makes of `/w/$slug/p/$pageRef`, without asking the router.
+ */
+export function pagePath(slug: string, page: Pick<PageNode, "id" | "title">): string {
+  return `/w/${encodeURIComponent(slug)}/p/${encodeURIComponent(pageRef(page))}`;
+}

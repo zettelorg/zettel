@@ -1,37 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@/api/errors";
 import { testId } from "@/test/ids";
 
 import { readTree } from "./load";
-import { TreeStore, type TreeView } from "./store";
-import { aChild, aNode, aPart, inPage, inSpace, manualSource } from "./testing";
+import { aStore, loadedWith } from "./store-testing";
+import { aChild, aNode, aPart, aSpace, manualSource } from "./testing";
 
 const page = (n: number) => testId("PageId", n);
-
-function aStore() {
-  const server = manualSource();
-  const hooks = { gone: vi.fn(), saved: vi.fn() };
-  const retry = vi.fn();
-  const store = new TreeStore(server.source, hooks, retry);
-  const views: TreeView[] = [];
-  store.subscribe(() => views.push(store.view()));
-  const titles = (n = 0) =>
-    store
-      .view()
-      .tree.childrenOf(n === 0 ? inSpace(1) : inPage(n))
-      .map(({ title }) => title);
-  return { ...server, store, hooks, retry, views, titles };
-}
-
-/** A store that has read a tree of these pages. */
-async function loadedWith(...nodes: ReturnType<typeof aNode>[]) {
-  const made = aStore();
-  made.store.reload();
-  await made.parts[0]?.answer(aPart(nodes));
-  made.views.length = 0;
-  return made;
-}
 
 describe("reading the tree", () => {
   it("shows nothing until the last part is there, and then all of it", async () => {
@@ -123,14 +99,16 @@ describe("reading the tree", () => {
 
   it("shows a saved tree until the server has answered, and then the server's", async () => {
     const { store, parts, titles, hooks } = aStore();
-    store.seed({ pages: [aNode(1), aNode(2)], complete: true });
+    store.seed({ pages: [aNode(1), aNode(2)], complete: true }, undefined);
+    expect(store.view().loaded).toBe(false);
+    store.seed(undefined, [aSpace(1)]);
     expect(store.view().loaded).toBe(true);
     expect(titles()).toEqual(["Page 1", "Page 2"]);
     store.reload();
     await parts[0]?.answer(aPart([aNode(2)]));
     expect(titles()).toEqual(["Page 2"]);
     expect(hooks.gone).toHaveBeenCalledExactlyOnceWith([page(1)]);
-    store.seed({ pages: [aNode(9)], complete: true });
+    store.seed({ pages: [aNode(9)], complete: true }, [aSpace(9)]);
     expect(titles()).toEqual(["Page 2"]);
   });
 });

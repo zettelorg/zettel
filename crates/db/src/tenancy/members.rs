@@ -8,9 +8,13 @@ use zettel_api::{ApiErrorCode, Member, MemberAccount, Person, UserId, WorkspaceI
 use super::commit_people;
 use super::invites::end_invites_of;
 use super::member_rules::{OtherOwners, Permit, Removed, removal, role_change};
+use super::tokens::{TokensOf, end_tokens};
+use crate::access::{drop_empty_private_space, give_private_space, held, stamp};
 use crate::codec::decode;
 use crate::write::retry;
-use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit};
+use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
+
+pub(crate) const NO_MEMBER: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such member");
 
 /// Members of the workspace `$1`.
 macro_rules! members {
@@ -91,7 +95,7 @@ async fn target(
     .bind(user.0)
     .fetch_optional(conn)
     .await?;
-    let row = row.ok_or(Refusal::new(ApiErrorCode::NotFound, "no such member"))?;
+    let row = row.ok_or(NO_MEMBER)?;
     let others = if row.has_other_owners {
         OtherOwners::Some
     } else {
@@ -118,7 +122,8 @@ impl Db {
         rows.into_iter().map(|row| row.seen_by(viewer)).collect()
     }
 
-    /// Gives `user` another role. Someone who falls below admin loses the invites they made.
+    /// Gives `user` another role. Someone who falls below admin loses the invites they made, and a guest who
+    /// is one no more gets a private space.
     ///
     /// # Errors
     ///
@@ -151,12 +156,20 @@ impl Db {
         if from == to {
             return Ok(member);
         }
+        let before = held(&mut tx).await?;
         sqlx::query("UPDATE memberships SET role = $3 WHERE workspace_id = $1 AND user_id = $2")
             .bind(workspace.0)
             .bind(user.0)
             .bind(to.as_str())
             .execute(tx.conn())
             .await?;
+        // A guest never has full access, so what only they had it to is nobody's now.
+        stamp(&mut tx, before, Some(user)).await?;
+        if from == WorkspaceRole::Guest
+            && let Some(list) = give_private_space(&mut tx, user).await?
+        {
+            tx.signal(WorkspaceSignal::SpacesChanged(list));
+        }
         if to < WorkspaceRole::Admin {
             end_invites_of(tx.conn(), workspace, user).await?;
         }
@@ -169,7 +182,8 @@ impl Db {
     }
 
     /// Removes `user` from the workspace, or lets the caller leave. Their API tokens for it, their
-    /// places in its groups and the invites they made go with the membership.
+    /// places in its groups, the invites they made and what was shared with them go with the membership,
+    /// and so does their private space if there is nothing in it.
     ///
     /// # Errors
     ///
@@ -192,13 +206,17 @@ impl Db {
         let workspace = scope.workspace_id();
         let (member, others) = target(tx.conn(), workspace, user).await?;
         removal(tx.scope().acting_role(), who, member.role, others)?;
+        end_tokens(&mut tx, TokensOf::Member(user)).await?;
         end_invites_of(tx.conn(), workspace, user).await?;
-        // The foreign keys delete the tokens and the places in groups.
+        let before = held(&mut tx).await?;
+        drop_empty_private_space(&mut tx, user).await?;
+        // The foreign keys delete the places in groups and what was shared with them.
         sqlx::query("DELETE FROM memberships WHERE workspace_id = $1 AND user_id = $2")
             .bind(workspace.0)
             .bind(user.0)
             .execute(tx.conn())
             .await?;
+        stamp(&mut tx, before, Some(user)).await?;
         commit_people(tx, Some(Readers::People(vec![user])), &entry).await
     }
 }

@@ -4,7 +4,7 @@ import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
 import { keys } from "@/api/keys";
 import type { PageId, WorkspaceId } from "@/api/types";
 
-import { favoritesQuery, recentQuery, spacesQuery } from "./queries";
+import { favoritesQuery, recentQuery } from "./queries";
 import type { TreeStore } from "./store";
 
 /** Why a workspace is over for the person: they were taken out of it, or it was deleted. */
@@ -38,16 +38,14 @@ function handlers(
 ): EventHandlers {
   const outdated = (queryKey: readonly unknown[], exact = false) =>
     void client.invalidateQueries({ queryKey, exact });
-  // What is kept next to the tree is asked for whether or not a screen shows it: the sidebar and
-  // the switcher read it without asking. Whoever shows one of them shows a failure too.
-  const askSpaces = () => void client.query(spacesQuery(workspace)).catch(unseen);
+  // What is kept next to the tree is asked for whether or not a screen shows it: the switcher
+  // reads it without asking. Whoever shows one of them shows a failure too.
   const askFavorites = () => void client.query(favoritesQuery(workspace)).catch(unseen);
   const askRecent = () => void client.query(recentQuery(workspace)).catch(unseen);
   /** Something was missed, or nothing is known yet: everything of the workspace is asked for anew. */
   const everything = () => {
     outdated(keys.workspace(workspace));
     store.reload();
-    askSpaces();
     askFavorites();
     askRecent();
   };
@@ -62,11 +60,12 @@ function handlers(
       store.removed(page_ids);
       forgetPages(client, workspace, page_ids);
     },
+    // The store reads the spaces with the tree, and puts both on screen in one step: after a
+    // change of access a space and its pages come and go together.
     tree_changed: store.reload,
     access_changed: store.reload,
     spaces_changed: () => {
-      outdated(keys.spaces(workspace));
-      askSpaces();
+      store.spacesChanged();
     },
     members_changed: () => {
       outdated(keys.members(workspace));

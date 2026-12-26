@@ -21,6 +21,8 @@
 //! An apostrophe separates too (`l'avion` contains `avion`), except in English contractions: `n't`
 //! joins its word (`dont`), and `'s 'd 'm 'll 're 've` are dropped (`Jon's` is `jon`).
 //!
+//! An emoji is a word of its own, whatever its skin tone. Bullets, arrows and other signs are not.
+//!
 //! # Compounds and names
 //!
 //! Words joined by single dots, dashes or underscores (`wi-fi`, `user_name`, `wiki.example.com`),
@@ -80,10 +82,9 @@
 //! # Searching as you type
 //!
 //! With [`LastWord::InProgress`] the last word also matches longer words, and the first letter of
-//! a further word is ignored. A single digit is different: it stays exact, because `Milestone 5`
-//! is complete. So on the way to `Milestone 12`, `Milestone 1` may find nothing. The same can
-//! happen in the middle of a Korean syllable. The interface is expected to keep showing the
-//! previous results when a keystroke finds nothing, until the typing stops.
+//! a further word is not required. In the middle of a Korean syllable a query can find nothing for
+//! a moment. The interface is expected to keep showing the previous results when a keystroke finds
+//! nothing, until the typing stops.
 
 mod block;
 mod clause;
@@ -95,6 +96,7 @@ mod query;
 mod runs;
 mod snippet;
 mod stem;
+mod symbol;
 mod terms;
 mod token;
 mod window;
@@ -109,7 +111,8 @@ pub use block::{Block, BlockKind};
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query};
 pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};
 pub use stem::stem;
-pub use terms::{Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};
+pub use symbol::is_symbol;
+pub use terms::{Need, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};
 pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_tokens, title_words};
 
 /// The version of the analyzer's output.
@@ -119,7 +122,7 @@ pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_token
 /// Unicode or stemmer dependency. Store it with each indexed page. A page whose stored version
 /// differs was built by another analyzer and must be re-indexed, or queries may miss it. Changes
 /// to query parsing or snippets alone need no bump.
-pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(4);
+pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(5);
 
 /// See [`ANALYZER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

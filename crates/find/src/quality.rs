@@ -2,16 +2,11 @@
 
 use zettel_text::WordEnd;
 
-use crate::constants::{INSIDE, NUMBER_PREFIX, OTHER_FORM, PREFIX, STARTS, TYPED_SHARE};
+use crate::constants::{
+    INSIDE, NUMBER_PREFIX, OTHER_FORM, OTHER_LETTERS, PREFIX, SAME_LETTERS, SHORTEST_PART, STARTS,
+    TYPED_SHARE,
+};
 use crate::share::Share;
-
-/// The shortest beginning of a word that counts although another word follows it, and the shortest
-/// text that is looked for inside words.
-const SHORTEST_PART: usize = 3;
-/// What two forms of a word have in common at least.
-const SAME_LETTERS: usize = 4;
-/// The most letters in which each of two forms differs from the other, at the end.
-const OTHER_LETTERS: usize = 3;
 
 /// How well `word`, of a title, answers `typed`. `None` if it does not. Both are folded.
 ///
@@ -52,7 +47,7 @@ fn beginning(typed: &str, end: WordEnd) -> Option<Share> {
     }
 }
 
-fn is_long_enough(typed: &str) -> bool {
+pub(crate) fn is_long_enough(typed: &str) -> bool {
     typed.chars().nth(SHORTEST_PART - 1).is_some()
 }
 

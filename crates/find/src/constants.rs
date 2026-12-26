@@ -52,8 +52,14 @@ pub const DEPTH: f64 = 0.02;
 pub const DEPTH_MOST: u8 = 6;
 /// How steeply a page falls when typed words are missing from it.
 pub const MISSING_POWER: f64 = 1.5;
+/// Scores that differ by less than one in so many are equal: logarithms differ in their last digits
+/// between a browser and a server.
+pub const SCORE_STEPS: f64 = 1e9;
 /// The least rarity of a word that was understood only by spelling it otherwise.
 pub const LEAST_RARITY: f64 = 0.1;
+/// The typed text is a title, and nothing but that. More than all that a page can have going for it
+/// otherwise, so that a pasted title always finds its page first.
+pub const WHOLE_TITLE: f64 = 3.0;
 /// It has every word as typed.
 pub const WHOLE: f64 = 1.0;
 /// It has every word, but some only in another spelling.
@@ -124,6 +130,28 @@ pub const CANDIDATE_TIE: f64 = 0.1;
 pub const AVERAGE_TITLE: f64 = 4.0;
 /// Words in a text on average, likewise.
 pub const AVERAGE_TEXT: f64 = 480.0;
+
+// ── Lengths of words, in characters ────────────────────────────────────────────────────────────────
+
+/// The shortest beginning of a word that counts although another word follows it, and the shortest
+/// text that is looked for inside words.
+pub const SHORTEST_PART: usize = 3;
+/// What two forms of a word have in common at least.
+pub const SAME_LETTERS: usize = 4;
+/// The most letters in which each of two forms differs from the other, at the end.
+pub const OTHER_LETTERS: usize = 3;
+/// The shortest word that is respelled, with one error.
+pub const ONE_ERROR: usize = 4;
+/// The shortest word in which two errors are looked for if one explains nothing.
+pub const TWO_ERRORS_IF_NEEDED: usize = 5;
+/// The shortest word with two errors from the start.
+pub const TWO_ERRORS: usize = 8;
+/// The shortest word that is split in two.
+pub const SPLIT_WORD: usize = 6;
+/// The fewest letters of each half.
+pub const SPLIT_LETTERS: usize = 3;
+/// The fewest digits of each half of a number.
+pub const SPLIT_DIGITS: usize = 2;
 
 // ── Limits ────────────────────────────────────────────────────────────────────────────────────────
 

@@ -34,7 +34,7 @@ export function MoveDialog({ page, onClose }: MoveDialogProps) {
       }}
       size="sm"
       title={`Move “${title === "" ? UNTITLED : title}” to`}
-      description="Choose a space or a page. The page goes to the end of it."
+      description="Choose the space or the page to put it in."
     >
       <PagePicker
         exclude={page}

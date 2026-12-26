@@ -124,8 +124,9 @@ export function typeAhead(list: RowList, focused: string, text: string): string 
   const start = (list.index.get(focused) ?? -1) + (text.length > 1 ? 0 : 1);
   for (let step = 0; step < Math.min(count, TYPE_AHEAD_REACH); step += 1) {
     const row = itemAt(list, (start + step + count) % count);
-    if (row?.kind === "group" || row?.kind === "page") {
-      if (nameOf(row).toLocaleLowerCase().startsWith(wanted)) return row.key;
+    // Only as much of the name as was typed is put into lower case: this runs for many rows.
+    if (row !== null && nameOf(row).slice(0, wanted.length).toLocaleLowerCase() === wanted) {
+      return row.key;
     }
   }
   return null;

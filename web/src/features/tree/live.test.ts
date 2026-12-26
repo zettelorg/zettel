@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keys } from "@/api/keys";
 import type { RecentPage, TreePage } from "@/api/types";
-import { mockApi, type MockHandlers } from "@/test/api-mock";
+import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { mockSockets, type MockSocket } from "@/test/socket-mock";
@@ -92,6 +92,9 @@ describe("the pages of a workspace, live", () => {
     await settled();
     expect(titles()).toEqual(["Page 1"]);
     expect(client.getQueryData(keys.recent(workspace))).toEqual([visit(1), visit(2)]);
+    // The spaces are shown with the tree, and are in the cache for every other screen.
+    expect(live.store.view().spaces).toEqual([aSpace(1)]);
+    expect(client.getQueryData(keys.spaces(workspace))).toEqual([aSpace(1)]);
   });
 
   it("asks for the parts of the tree one after the other, each after the last page of the one before", async () => {
@@ -170,8 +173,9 @@ describe("the pages of a workspace, live", () => {
       expect(client.getQueryData(keys.page(workspace, page(1)))).toBeUndefined();
       expect(client.getQueryData(keys.access(workspace, page(1)))).toBeUndefined();
       expect(client.getQueryData(keys.recent(workspace))).toEqual([visit(2)]);
-      // Only the tree: the rest of the workspace is as it was.
-      expect(api.calls(`GET ${W}/spaces`)).toHaveLength(1);
+      // The spaces come with the tree, at the same time. The rest of the workspace is as it was.
+      expect(api.calls(`GET ${W}/spaces`)).toHaveLength(2);
+      expect(api.calls(`GET ${W}/favorites`)).toHaveLength(1);
     },
   );
 
@@ -217,6 +221,35 @@ describe("the pages of a workspace, live", () => {
     await say({ type: "ready" });
     expect(api.calls(`GET ${W}/tree`)).toHaveLength(2);
   });
+
+  it.each([
+    { name: "signed out", code: "unauthenticated", session: true, end: null },
+    { name: "taken out of the workspace", code: "not_found", session: false, end: "removed" },
+  ] as const)(
+    "asks the server once when it is refused after a 1012, and stops trying for someone $name",
+    async ({ code, session, end }) => {
+      // A browser sees no status when a socket is refused, so the workspace is asked for.
+      const api = server(() => aPart([]), {
+        "GET /api/workspaces/{workspace_id}": () => apiFailure(code),
+      });
+      client.setQueryData(keys.session, signedIn());
+      await say({ type: "ready" });
+
+      last().drop(1012);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sockets).toHaveLength(2);
+      // Refused: it closes without ever having opened.
+      last().drop(1006);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(client.getQueryState(keys.session)?.isInvalidated).toBe(session);
+      expect(ended.mock.calls).toEqual(end === null ? [] : [[end]]);
+
+      // And no row of upgrades that fail, however long it lasts.
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(api.calls("GET /api/workspaces/{workspace_id}")).toHaveLength(1);
+      expect(sockets).toHaveLength(2);
+    },
+  );
 
   it("asks who is signed in when the session has ended", async () => {
     server(() => aPart([]));
