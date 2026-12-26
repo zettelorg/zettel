@@ -57,7 +57,7 @@ pub(super) struct Phrase {
     /// Never empty.
     pub(super) steps: Vec<Step>,
     /// If the phrase is a compound, its spelling in one word, which is an alternative to the
-    /// steps. It is found regardless of positions, so also at the end of a very long page.
+    /// steps.
     pub(super) joined: Option<Step>,
     pub(super) spelling: Spelling,
 }
@@ -280,11 +280,6 @@ impl Phrase {
             }),
             spelling,
         }
-    }
-
-    /// Whether the phrase asks for words in order, which takes positions.
-    pub(super) fn is_sequence(&self) -> bool {
-        self.steps.len() > 1
     }
 
     /// Lets the last word match longer words too. Digits are taken as typed: `Milestone 5` is

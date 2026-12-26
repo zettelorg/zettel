@@ -1,14 +1,16 @@
 //! Properties of the search analyzer that must hold for any input.
 
-// `cfg(test)` tells clippy that the helpers are test code too.
-#[cfg(test)]
-mod support;
+use std::ops::ControlFlow;
 
 use proptest::prelude::*;
-use support::{Query, Vector, block, confirms, relaxedly, search, strictly};
-use zettel_text::{
-    Block, BlockKind, Emphasis, LastWord, LimitedPages, SearchIn, Segment, SnippetWidth,
-    build_snippet, index_page, page_tokens, title_key,
+
+use super::matcher::Matcher;
+use super::query::{Operand, Phrase, Step};
+use super::testing::block;
+use super::token::MAX_WORD_BYTES;
+use super::{
+    Block, Emphasis, LastWord, PageToken, ParsedQuery, SearchQuery, Segment, SnippetWidth,
+    build_snippet, page_tokens, parse_query, title_words,
 };
 
 /// Few words, so that sequences of them come up by chance.
@@ -93,14 +95,54 @@ fn words_and_stretch() -> impl Strategy<Value = (Vec<String>, usize, usize)> {
     })
 }
 
-/// The vector of a page titled "A title".
-fn vector(text: &str) -> Vector {
-    Vector::parse(index_page("A title", [block(text)]).tsvector.as_str())
+fn search(input: &str, last_word: LastWord) -> Option<SearchQuery> {
+    match parse_query(input, last_word) {
+        ParsedQuery::Search(query) => Some(query),
+        ParsedQuery::Nothing(_) => None,
+    }
 }
 
-/// Whether searching for `input` finds a page with this text.
+/// Whether reading `text` finds all that `query` asks for, and nothing that it excludes.
+fn matches(query: &SearchQuery, text: &str) -> bool {
+    let mut is_found = vec![false; query.required.len() + query.excluded.len()];
+    let phrases = query.required.iter().chain(&query.excluded);
+    Matcher::new(phrases).scan([(0, text)], |_, matches| {
+        for found in matches {
+            is_found[found.phrase] = true;
+        }
+        ControlFlow::Continue(())
+    });
+    let (required, excluded) = is_found.split_at(query.required.len());
+    required.iter().all(|is_found| *is_found) && !excluded.contains(&true)
+}
+
+/// The same, decided by what is indexed for a page.
+fn is_indexed(query: &SearchQuery, page: &[PageToken]) -> bool {
+    let is_at = |step: &Step, start: u32| {
+        let position = start + u32::try_from(step.offset).unwrap();
+        let mut here = page.iter().filter(|token| token.position == position);
+        here.any(|token| {
+            step.operands.iter().any(|operand| match operand {
+                Operand::Whole(lexeme) => token.lexeme == lexeme.stored(),
+                Operand::Prefix(lexeme) => token.lexeme.starts_with(&lexeme.stored()),
+            })
+        })
+    };
+    let has = |phrase: &Phrase| {
+        page.iter().any(|token| {
+            phrase.steps.iter().all(|step| is_at(step, token.position))
+                || phrase
+                    .joined
+                    .iter()
+                    .any(|joined| is_at(joined, token.position))
+        })
+    };
+    query.required.iter().all(has) && !query.excluded.iter().any(has)
+}
+
+/// Whether searching for `input` finds a text.
 fn finds(input: &str, last_word: LastWord, text: &str) -> bool {
-    search(input, last_word).is_some_and(|query| strictly(&query, &vector(text)))
+    search(input, last_word).is_some_and(|query| matches(&query, text))
 }
 
 /// `word` without its last characters, keeping at least two. A single digit after a separator is
@@ -124,33 +166,33 @@ proptest! {
     })]
 
     #[test]
-    fn any_input_gives_well_formed_literals(title in any_text(), text in any_text()) {
-        let blocks = [BlockKind::Heading, BlockKind::Text].map(|kind| Block { kind, text: &text });
-        Vector::parse(index_page(&title, blocks).tsvector.as_str());
+    fn any_input_can_be_indexed_and_searched(title in any_text(), text in any_text()) {
+        let tokens = page_tokens(&title, [text.as_str()], [block(&text)]);
+        prop_assert!(tokens.is_sorted_by_key(|token| token.position));
+        for token in &tokens {
+            prop_assert!(!token.lexeme.trim_start_matches(['~', '+']).is_empty());
+            prop_assert!(!token.lexeme.contains(['\'', '\\', ' ', '\0']), "{:?}", token.lexeme);
+        }
         for last_word in [LastWord::InProgress, LastWord::Complete] {
-            if let Some(query) = search(&text, last_word) {
-                if let LimitedPages::Check(search) = query.limited_pages() {
-                    Query::parse(search.tsquery().as_str());
-                }
-                Query::parse(query.to_tsquery(SearchIn::WholePage).as_str());
-                let titles = query.to_tsquery(SearchIn::Titles);
-                Query::parse(&titles.as_str().replace(":*A", ":*").replace(":A", ""));
+            for term in search(&text, last_word).iter().flat_map(SearchQuery::terms) {
+                prop_assert!(!term.words.is_empty());
             }
         }
     }
 
     #[test]
-    fn page_tokens_are_what_the_index_holds(title in any_text(), text in any_text()) {
-        let page = index_page(&title, [block(&text)]);
-        let vector = Vector::parse(page.tsvector.as_str());
-        let mut indexed: Vec<_> = vector.0.iter()
-            .flat_map(|(lexeme, positions)| positions.iter().map(|at| (lexeme.clone(), u32::from(*at))))
-            .collect();
-        let tokens = page_tokens(&title, [], [block(&text)]);
-        let mut listed: Vec<_> = tokens.into_iter().map(|token| (token.lexeme, token.position)).collect();
-        indexed.sort();
-        listed.sort();
-        prop_assert_eq!(indexed, listed);
+    fn titles_have_the_words_that_pages_are_indexed_by(title in any_text()) {
+        let tokens = page_tokens(&title, [], []);
+        let is_indexed = |text: &str, at: usize| {
+            tokens.iter().any(|token| token.lexeme == text && token.position as usize == at + 1)
+        };
+        let title = title_words(&title);
+        for (at, word) in title.words.iter().enumerate() {
+            prop_assert!(is_indexed(word.text(), at));
+        }
+        for joined in &title.joined {
+            prop_assert!(is_indexed(&joined.text, joined.words.start));
+        }
     }
 
     #[test]
@@ -185,23 +227,7 @@ proptest! {
             return Ok(());
         };
         let text = page.join(" ");
-        let page = vector(&text);
-        let is_match = strictly(&query, &page);
-        if let Some(is_confirmed) = confirms(&query, &text) {
-            prop_assert_eq!(is_confirmed, is_match);
-        }
-        prop_assert!(!is_match || relaxedly(&query, &page));
-    }
-
-    #[test]
-    fn title_keys_are_stable_and_safe_in_patterns(title in any_text()) {
-        let Some(key) = title_key(&title) else {
-            prop_assert!(!title.contains(|c: char| c.is_ascii_alphanumeric()));
-            return Ok(());
-        };
-        prop_assert!(!key.as_str().trim().is_empty());
-        prop_assert_eq!(title_key(key.as_str()), Some(key.clone()));
-        prop_assert!(!key.as_str().contains(['%', '_', '\\', '\'', '\0']));
+        prop_assert_eq!(matches(&query, &text), is_indexed(&query, &page_tokens(&text, [], [])));
     }
 
     #[test]
@@ -230,7 +256,7 @@ proptest! {
     #[test]
     fn an_excluded_word_hides_pages_with_it(words in words(), excluded in word()) {
         let input = format!("title -\"{excluded}\"");
-        let text = format!("{} {excluded}", words.join(" "));
+        let text = format!("title {} {excluded}", words.join(" "));
         prop_assert!(!finds(&input, LastWord::Complete, &text));
     }
 
@@ -246,7 +272,8 @@ proptest! {
             let quoted = format!("\"{part}\"");
             prop_assert!(!finds(&quoted, LastWord::Complete, &name));
             let excluded = format!("title -{part}");
-            prop_assert!(finds(&excluded, LastWord::Complete, &name));
+            let text = format!("title {name}");
+            prop_assert!(finds(&excluded, LastWord::Complete, &text));
         }
     }
 
@@ -265,24 +292,13 @@ proptest! {
 }
 
 #[test]
-fn oversized_pages_stay_within_the_limits() {
-    let distinct: String = (0..200_000).map(|n| format!("word{n} ")).collect();
-    let ideographs: String = ('\u{4E00}'..'\u{9FFF}')
-        .cycle()
-        .step_by(7)
-        .take(300_000)
-        .collect();
+fn words_without_end_are_cut() {
     let marks = format!("a{}", "\u{1D165}".repeat(100_000));
     let compound = "a.".repeat(100_000);
     let name = "aB".repeat(100_000);
-    for text in [
-        distinct,
-        ideographs,
-        "x".repeat(3_000_000),
-        marks,
-        compound,
-        name,
-    ] {
-        vector(&text);
+    for text in ["x".repeat(3_000_000), marks, compound, name] {
+        for token in page_tokens(&text, [], []) {
+            assert!(token.lexeme.len() <= MAX_WORD_BYTES + 1);
+        }
     }
 }
