@@ -1,6 +1,14 @@
 # Zettel
 
-A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. The repository has:
+A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI.
+
+## Run it
+
+- [docs/kubernetes.md](docs/kubernetes.md): on Kubernetes, with the Helm chart and the image `git.example.org/perf3ct/zettel` that CI publishes.
+
+## What is in here
+
+The repository has:
 
 - **API**: [axum](https://github.com/tokio-rs/axum) with OpenAPI via utoipa, and Swagger UI at
   `/api/docs`.
@@ -21,7 +29,7 @@ A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. T
   `.mise/mise.lock`, and every task is defined there. CI steps are only `mise run <task>`, so
   local runs and CI run the same commands.
 - **Quality gates**: clippy with strict workspace lints, cargo-deny, nextest, eslint, tsc, vitest,
-  oxfmt, actionlint, zizmor, shellcheck, the Renovate config validator, and forward-only
+  oxfmt, actionlint, zizmor, shellcheck, helm lint and kubeconform, the Renovate config validator, and forward-only
   [ratchets](docs/ratchets.md) for file length, cognitive complexity, lint suppressions,
   agreement between pins, and SQL built at run time. The built UI has size caps, and
   [Playwright](https://playwright.dev) tests drive the container image in a real browser.
@@ -57,7 +65,8 @@ mise run ci
 
 `mise tasks` lists every task. `mise run build` produces a release binary with the UI embedded, and
 `docker build .` produces a distroless image. `mise run build:image` builds it and smoke-tests it
-against a throwaway Postgres; CI runs that on every pull request.
+against a throwaway Postgres; CI runs that on every pull request, and publishes the image and the chart from `main`
+([docs/ci.md](docs/ci.md#what-is-published)).
 
 ## Configuration
 
@@ -182,6 +191,7 @@ crates/server        zettel-server        axum router, Swagger UI, SPA embedding
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb
 crates/xtask         xtask                ratchets and ci-parity (see docs/ratchets.md)
 migrations/                               SQL migrations, embedded into `zettel-db`
+deploy/                                   the Helm chart, and examples for Kubernetes
 web/                 zettel-web           React + Vite UI, browser tests in web/e2e
 api/openapi.json                          generated, committed
 .mise/config.toml                         tool pins and all tasks

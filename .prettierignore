@@ -19,6 +19,9 @@ Cargo.lock
 .mise/mise.lock
 web/pnpm-lock.yaml
 
+# Helm templates are not YAML until Helm has filled them in.
+deploy/helm/zettel/templates/
+
 # Build output (also in .gitignore; repeated so `oxfmt --ignore-path .prettierignore` stays safe).
 target/
 web/dist/

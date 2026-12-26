@@ -9,12 +9,18 @@
 # also reads main's; only a run on main writes main's. BuildKit takes the credentials from the
 # environment, and nothing inside the build sees them.
 #
-# This image is built, smoke-tested and thrown away. One that is published must be built without
-# this cache: docs/ci.md, "Trust".
+# An image that gets published (a push to main, or the tag of a release) is built without any of this:
+# from nothing, in a step that has no credentials (docs/ci.md, "Trust"). It is kept as an OCI image layout
+# in target/image, the tests run what was loaded from there, and image-push.sh pushes that.
+#
+# `image-build.sh cache` comes after that push, and gives main's layer cache what was built, for the
+# branches.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=scripts/ci/lib.sh
 source scripts/ci/lib.sh
+# shellcheck source=scripts/ci/publish-lib.sh
+source scripts/ci/publish-lib.sh
 
 image=${ZETTEL_IMAGE:-zettel:dev}
 args=()
@@ -49,6 +55,62 @@ use_layer_cache() {
   echo "layer cache: ${ZETTEL_CACHE_BUCKET}/buildx/ as ${name}"
 }
 
+# The export is a run of its own, so that it can fail or be cut off without the build. Everything is
+# built by now. It names cache_from again because the steps that came from there are not all here.
+export_layer_cache() {
+  if [[ ${#cache_to[@]} -gt 0 && -z "${ZETTEL_CACHE_OFF:-}" ]] &&
+    ! timeout --kill-after=30 "${ZETTEL_CACHE_EXPORT_LIMIT:-300}" \
+      docker buildx build "${args[@]}" --output type=cacheonly "${cache_from[@]}" "${cache_to[@]}" .; then
+    annotate warning "could not write the layer cache: the next image build starts from an older one"
+  fi
+}
+
+# Builds the image that gets published, once in a job, and loads it into docker. The runners build for
+# their own platform. Another one goes in the same --platform: the layout then holds both, and
+# image-push.sh pushes it as it is. Only what is loaded here has to be picked out then.
+build_to_publish() {
+  local manifest
+  if [[ ! -e "${image_layout}/index.json" ]]; then
+    docker buildx build "${args[@]}" --no-cache --pull --provenance=false --platform linux/amd64 \
+      --output "type=oci,tar=false,dest=${image_layout}" .
+  fi
+  need_tools aqua:mikefarah/yq
+  manifest=$(layout_digest)
+  # A docker that keeps its images the older way reads this file, and not the layout.
+  image=$image yq --input-format json --output-format json '[{
+    "Config": "blobs/" + (.config.digest | sub(":", "/")),
+    "RepoTags": [strenv(image)],
+    "Layers": [.layers[].digest | "blobs/" + sub(":", "/")]
+  }]' "${image_layout}/blobs/${manifest/://}" >"${image_layout}/manifest.json"
+  tar -C "$image_layout" -cf - . | docker load
+}
+
+args+=(--tag "$image")
+
+if publishes; then
+  # They change with every commit, and the last step of the build with them, so only here.
+  version=$(image_version)
+  args+=(
+    --build-arg "ZETTEL_VERSION=${version}"
+    --label "org.opencontainers.image.title=Zettel"
+    --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+    --label "org.opencontainers.image.revision=${GITHUB_SHA}"
+    --label "org.opencontainers.image.version=${version}"
+  )
+  if [[ "${1:-}" != cache ]]; then
+    build_to_publish
+    echo "built ${image}, which is ${version}"
+  elif [[ "$GITHUB_REF" == refs/heads/main ]] && cache_ready; then
+    use_layer_cache
+    export_layer_cache
+  fi
+  exit 0
+fi
+if [[ "${1:-}" == cache ]]; then
+  echo "the build has written the layer cache of this branch already"
+  exit 0
+fi
+
 if [[ -n "${GITHUB_ACTIONS:-}" ]] && cache_ready; then
   use_layer_cache
 fi
@@ -62,8 +124,6 @@ if [[ -n "$mirror" ]]; then
     --secret "id=cargo-credentials,src=${mirror}/credentials.toml"
   )
 fi
-
-args+=(--tag "$image")
 
 # The version is the tag of exactly this commit (cliff.toml says what tags look like). Without one the
 # Dockerfile's own default stays.
@@ -90,11 +150,4 @@ if [[ ${#cache_from[@]} -eq 0 || -n "${ZETTEL_CACHE_OFF:-}" ]]; then
   docker buildx build "${args[@]}" --load .
 fi
 echo "built ${image}"
-
-# The export is a run of its own, so that it can fail or be cut off without the build. Everything is
-# built by now. It names cache_from again because the steps that came from there are not all here.
-if [[ ${#cache_to[@]} -gt 0 && -z "${ZETTEL_CACHE_OFF:-}" ]] &&
-  ! timeout --kill-after=30 "${ZETTEL_CACHE_EXPORT_LIMIT:-300}" \
-  docker buildx build "${args[@]}" --output type=cacheonly "${cache_from[@]}" "${cache_to[@]}" .; then
-  annotate warning "could not write the layer cache: the next image build starts from an older one"
-fi
+export_layer_cache

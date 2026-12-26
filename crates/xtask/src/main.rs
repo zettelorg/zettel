@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand};
 
 mod ci_jobs;
 mod ci_parity;
+mod ci_publish;
 mod ci_steps;
 mod ratchet;
 mod repo;
