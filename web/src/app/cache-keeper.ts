@@ -1,14 +1,13 @@
-import { dehydrate, hashKey, hydrate, type QueryClient } from "@tanstack/react-query";
-import type { PersistedClient } from "@tanstack/react-query-persist-client";
+import { hashKey, hydrate, type QueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
-import { BUILD } from "@/lib/build";
 import { onErase } from "@/lib/erasers";
 import { signedOutHere } from "@/lib/signed-out";
 import { readStored, writeStored } from "@/lib/storage";
 
 import { diskOwner } from "./erase";
+import { saysDisabled, sessionHash, smallCopy, smallKeys } from "./persist-copy";
 import {
   dropWorkspace,
   isCopyOf,
@@ -29,9 +28,11 @@ import {
  *
  * It holds titles, so every rule here is about whose they are, and for how long:
  *
- * - Seven days from the server's last answer, and reading renews nothing: a copy is only written
- *   after the server has answered, with the time of that answer. Within the seven days the app
- *   starts from it as often as it is opened, with or without the server.
+ * - Seven days from the last time the server named the person, and nothing else renews that:
+ *   not reading, not another answer, and not an answer that the session is over. A copy is only
+ *   written after the server has named them, with the time of that answer. Within the seven days
+ *   the app starts from it as often as it is opened, with or without the server. A page that is
+ *   open for longer asks again once a day, so that what it writes is not dated days back.
  * - A note in the storage says that the disk may hold a copy. Whatever erases the person's data
  *   takes the note with it, and a page that finds it gone stops writing for good.
  * - At every start whatever is not this person's is removed, and all of it after a sign-out. Once
@@ -46,6 +47,8 @@ const SAVE_EVERY_MS = 2000;
 const TREE_QUIET_MS = 5000;
 /** And at the latest this long after a change, however many follow. */
 const TREE_LATEST_MS = 60_000;
+/** A page that last heard its person named this long ago asks again before it writes on. */
+const ASK_AGAIN_MS = 24 * 60 * 60 * 1000;
 /** The note. Its text is the address of the workspace that was saved last. */
 const MARK = "cache";
 
@@ -53,18 +56,11 @@ export interface KeeperOptions {
   client: QueryClient;
   /** The address of the workspace the browser shows, if it shows one. */
   slugInAddress: () => string | null;
-  /** A session was read back: the server has to say whether it still holds. */
+  /** Asks the server who is signed in: a session that was read back may not hold any more. */
   confirm: () => void;
+  /** The server has said that the session is over. The cache still names the person it was. */
+  ended: () => boolean;
 }
-
-const sessionHash = hashKey(keys.session);
-
-/** What of a workspace is in its small copy, besides the session. */
-const smallKeys = ({ id }: WorkspaceSummary) => [
-  keys.spaces(id),
-  keys.recent(id),
-  keys.favorites(id),
-];
 
 type Timer = ReturnType<typeof setTimeout> | undefined;
 
@@ -78,6 +74,7 @@ export class CacheKeeper {
   readonly #client: QueryClient;
   readonly #slugInAddress: () => string | null;
   readonly #confirm: () => void;
+  readonly #ended: () => boolean;
   #started: Promise<void> | null = null;
   /** Which workspace each kept query is of, and whether it is its tree. */
   #kept: ReadonlyMap<string, Kept> | null = null;
@@ -93,19 +90,22 @@ export class CacheKeeper {
   /** The tree that was read back from the disk: it is there already, and not written again. */
   #treeReadBack: unknown = undefined;
   #work: Promise<void> = Promise.resolve();
-  /** When the server last answered, as far as this page knows. */
-  #answeredAt = 0;
-  /** The server has answered since the page started: only then is there anything new to write. */
-  #heardServer = false;
+  /** When the server last named the person, as far as this page knows. */
+  #namedAt = 0;
+  /** It has named them since the page started: only then is there anything to write. */
+  #named = false;
+  /** When this page last asked to hear it again. */
+  #askedAt = 0;
   /** This page has seen the note, or written it: if it is gone, somebody erased the disk. */
   #marked = false;
   /** Nothing is written any more: the person's data was erased, or there is no database. */
   #stopped = false;
 
-  constructor({ client, slugInAddress, confirm }: KeeperOptions) {
+  constructor({ client, slugInAddress, confirm, ended }: KeeperOptions) {
     this.#client = client;
     this.#slugInAddress = slugInAddress;
     this.#confirm = confirm;
+    this.#ended = ended;
     onErase(() => this.#stop());
   }
 
@@ -157,11 +157,12 @@ export class CacheKeeper {
     // been: whatever is there is nobody's to read. Somebody else's never is.
     const mine = mark !== null && !signedOutHere();
     await sweep((person) => mine && person === owner);
-    const slug = this.#slugInAddress() ?? (mark === "" ? null : mark);
-    if (owner === null || !mine || slug === null) return;
+    if (owner === null || !mine) return;
+    // Whatever workspace this page shows, and if it shows none: what is too old goes.
     void this.#then(() => sweepOld(owner));
-    const saved = await readCopy(owner, slug);
-    if (saved === null) return;
+    const slug = this.#slugInAddress() ?? (mark === "" ? null : mark);
+    const saved = slug === null ? null : await readCopy(owner, slug);
+    if (slug === null || saved === null) return;
     if (!isCopyOf(saved, owner)) {
       await dropWorkspace(owner, slug);
       return;
@@ -170,7 +171,7 @@ export class CacheKeeper {
       defaultOptions: { queries: { gcTime: Infinity } },
     });
     this.#marked = true;
-    this.#answeredAt = saved.timestamp;
+    this.#namedAt = saved.timestamp;
     void this.#then(() => this.#readTree(owner, slug));
     this.#confirm();
   }
@@ -190,32 +191,49 @@ export class CacheKeeper {
   /** Something in the cache changed. Only the session and what is kept of a workspace matter. */
   #heard(queryHash: string, answered: boolean): void {
     if (queryHash === sessionHash) {
-      if (answered) this.#answered();
+      // An answer that the session is over leaves the person in the cache, and names nobody.
+      const named = answered && !this.#ended() && this.#person() !== null;
       this.#mark();
       this.#kept = null;
-      this.#afterSession(answered);
+      if (named) this.#heardName();
+      this.#afterSession(named);
       return;
     }
     const kept = this.#keptOf().get(queryHash);
     if (kept === undefined) return;
+    this.#askAgain();
     if (kept.tree) this.#treeChanged(kept.workspace);
-    else {
-      if (answered) this.#answered();
-      this.#small = kept.workspace;
-      this.#smallTimer ??= setTimeout(() => void this.flush("small"), SAVE_EVERY_MS);
-    }
+    else this.#smallChanged(kept.workspace);
   }
 
-  #answered(): void {
-    this.#answeredAt = Date.now();
-    this.#heardServer = true;
+  #smallChanged(workspace: WorkspaceSummary): void {
+    this.#small = workspace;
+    this.#smallTimer ??= setTimeout(() => void this.flush("small"), SAVE_EVERY_MS);
+  }
+
+  /** The server has named the person. The copy of the workspace on screen is dated anew. */
+  #heardName(): void {
+    this.#namedAt = Date.now();
+    this.#named = true;
+    const slug = this.#slugInAddress() ?? readStored(MARK);
+    const workspace = this.#person()?.workspaces.find((one) => one.slug === slug);
+    if (workspace !== undefined) this.#smallChanged(workspace);
+  }
+
+  /** Something is about to be written with a date of days ago: the server is asked first. */
+  #askAgain(): void {
+    const now = Date.now();
+    if (!this.#named || now - this.#namedAt < ASK_AGAIN_MS || now - this.#askedAt < ASK_AGAIN_MS) {
+      return;
+    }
+    this.#askedAt = now;
+    this.#confirm();
   }
 
   /** The tree in the cache is another one. It comes from the server, by way of the sidebar. */
   #treeChanged(workspace: WorkspaceSummary): void {
     const tree = this.#client.getQueryData(keys.tree(workspace.id));
     if (tree === undefined || tree === this.#treeReadBack) return;
-    this.#answered();
     if (this.#tree === null) this.#treeWaitsSince = Date.now();
     this.#tree = workspace;
     const latest = this.#treeWaitsSince + TREE_LATEST_MS - Date.now();
@@ -276,7 +294,7 @@ export class CacheKeeper {
   /** Whether the disk is still the person's to write to. Once it is not, it never is again. */
   #mayWrite(): boolean {
     if (this.#marked && readStored(MARK) === null) this.#stopped = true;
-    return this.#marked && !this.#stopped && this.#heardServer;
+    return this.#marked && !this.#stopped && this.#named;
   }
 
   /** Does one thing after the other on the disk. A failure means that there is no database. */
@@ -314,7 +332,7 @@ export class CacheKeeper {
     this.#small = null;
     if (target === null) return;
     const { me, workspace } = target;
-    await writeCopy(me.user_id, workspace.slug, this.#copy(workspace));
+    await writeCopy(me.user_id, workspace.slug, smallCopy(this.#client, workspace, this.#namedAt));
     await this.#written(me, workspace);
   }
 
@@ -327,7 +345,7 @@ export class CacheKeeper {
         : this.#client.getQueryData<TreeCopy>(keys.tree(target.workspace.id));
     if (target === null || tree === undefined) return;
     const { me, workspace } = target;
-    await writeTree(me.user_id, workspace.slug, tree, this.#answeredAt, () => this.#mayWrite());
+    await writeTree(me.user_id, workspace.slug, tree, this.#namedAt, () => this.#mayWrite());
     await this.#written(me, workspace);
   }
 
@@ -335,32 +353,6 @@ export class CacheKeeper {
   async #written(me: Me, workspace: WorkspaceSummary): Promise<void> {
     if (this.#mayWrite()) writeStored(MARK, workspace.slug);
     else await dropWorkspace(me.user_id, workspace.slug);
-  }
-
-  /**
-   * The session and the small lists, as they were last answered. A list that could not be asked
-   * for again keeps what it had: a failed question is no reason to forget the answer before it.
-   */
-  #copy(workspace: WorkspaceSummary): PersistedClient {
-    const wanted = new Set([sessionHash, ...smallKeys(workspace).map((key) => hashKey(key))]);
-    const state = dehydrate(this.#client, {
-      shouldDehydrateQuery: (query) =>
-        query.state.data !== undefined && wanted.has(query.queryHash),
-      shouldDehydrateMutation: () => false,
-    });
-    const queries = state.queries.map((query) => ({
-      ...query,
-      state: {
-        ...query.state,
-        status: "success" as const,
-        fetchStatus: "idle" as const,
-        error: null,
-        fetchFailureCount: 0,
-        fetchFailureReason: null,
-        isInvalidated: false,
-      },
-    }));
-    return { buster: BUILD, timestamp: this.#answeredAt, clientState: { ...state, queries } };
   }
 
   /**
@@ -379,14 +371,4 @@ export class CacheKeeper {
     clearTimeout(this.#treeTimer);
     await this.#work;
   }
-}
-
-/** Whether an answer says that the account it is about is disabled, as a password reset's does. */
-function saysDisabled(answer: unknown): boolean {
-  return (
-    typeof answer === "object" &&
-    answer !== null &&
-    "account" in answer &&
-    answer.account === "disabled"
-  );
 }

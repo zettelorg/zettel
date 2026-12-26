@@ -1,6 +1,7 @@
 import { CacheKeeper } from "./cache-keeper";
 import { queryClient } from "./query-client";
 import { sessionQuery } from "./session";
+import { signInPrompt } from "./sign-in-prompt";
 
 /**
  * The app's own copy on this browser's disk: `cache-keeper.ts` says what is kept and whose it is,
@@ -22,7 +23,12 @@ function confirmSession(): void {
   void queryClient.query({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
 }
 
-const keeper = new CacheKeeper({ client: queryClient, slugInAddress, confirm: confirmSession });
+const keeper = new CacheKeeper({
+  client: queryClient,
+  slugInAddress,
+  confirm: confirmSession,
+  ended: signInPrompt.hasEnded,
+});
 
 /**
  * Call it before the first question of who is signed in, and wait for it: the answer may be on

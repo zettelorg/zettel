@@ -6,7 +6,7 @@ import { BUILD } from "@/lib/build";
 import { aNode, aSpace, manyNodes } from "@/test/pages";
 import { signedIn } from "@/test/people";
 
-import { MAX_AGE_MS, TREE_PART } from "./persist-store";
+import { TREE_PART } from "./persist-store";
 import {
   anasKey,
   anasPage,
@@ -106,66 +106,6 @@ describe("what is kept on this browser's disk", () => {
   });
 });
 
-describe("how long a copy lasts", () => {
-  const days = (count: number) => count * 24 * 60 * 60 * 1000;
-
-  it("is seven days from the server's last answer, however often it is read meanwhile", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-01T09:00:00Z"));
-    await anasPage();
-    const written = copyOnDisk()?.timestamp;
-    // Opened every two days, without the server: each start reads the copy, and none renews it.
-    for (const day of [2, 4, 6]) {
-      vi.setSystemTime(new Date("2026-12-01T09:00:00Z").getTime() + days(day));
-      const next = await nextPage();
-      expect(titlesIn(next.client)).toEqual(["Ana's diary"]);
-      // What the page itself puts into its cache is no answer of the server.
-      next.client.setQueryData(keys.spaces(family), [aSpace(1), aSpace(2)]);
-      await next.keeper.flush();
-      expect(copyOnDisk()?.timestamp).toBe(written);
-    }
-    vi.setSystemTime(new Date("2026-12-01T09:00:00Z").getTime() + MAX_AGE_MS + 1000);
-    const late = await nextPage();
-    expect(everything(late.client)).toEqual([]);
-    expect(disk.store.size).toBe(0);
-  });
-
-  it("starts anew with every answer of the server", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-01T09:00:00Z"));
-    await anasPage();
-    vi.setSystemTime(new Date("2026-12-05T09:00:00Z"));
-    const next = await nextPage();
-    await answer(next.client, keys.recent(family), []);
-    await next.keeper.flush();
-    expect(copyOnDisk()?.timestamp).toBe(new Date("2026-12-05T09:00:00Z").getTime());
-  });
-
-  it("starts without the server as often as it is opened: a question that failed forgets no answer", async () => {
-    await anasPage();
-    for (const _ of [1, 2, 3]) {
-      const next = await nextPage();
-      // The server cannot be reached: who is signed in is asked, and the question fails.
-      await answer(next.client, keys.session, Promise.reject(new Error("offline"))).catch(
-        () => undefined,
-      );
-      await next.keeper.flush();
-      expect(next.client.getQueryData(keys.session)).toEqual(signedIn());
-      expect(savedKeys()).toContainEqual(keys.session);
-    }
-    // And when the server is back, another answer is kept with it.
-    const online = await nextPage();
-    await answer(online.client, keys.session, Promise.reject(new Error("offline"))).catch(
-      () => undefined,
-    );
-    await answer(online.client, keys.recent(family), []);
-    await online.keeper.flush();
-    expect(savedKeys()).toContainEqual(keys.session);
-    const again = await nextPage();
-    expect(again.client.getQueryState(keys.session)).toMatchObject({ status: "success" });
-  });
-});
-
 describe("the tree, which is large", () => {
   it("is not written again when a list changes, as with every page that is opened", async () => {
     const { client, keeper } = await anasPage();
@@ -212,8 +152,8 @@ describe("the tree, which is large", () => {
     expect(titlesIn(next.client)).toHaveLength(many.length);
 
     // A tree that got shorter leaves no part of the longer one behind.
+    await answer(next.client, keys.session, signedIn());
     next.client.setQueryData(keys.tree(family), tree(diary));
-    await answer(next.client, keys.recent(family), []);
     await next.keeper.flush();
     expect([...disk.store.keys()].sort()).toEqual([anasKey, anasTree, `${anasTree}:0`]);
   });

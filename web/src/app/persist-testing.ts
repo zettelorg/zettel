@@ -41,8 +41,11 @@ export const diary = aNode(1, { title: "Ana's diary" });
 /** One page of the app: a cache of its own, and what keeps it on disk. */
 export function aPage(client = new QueryClient(), slug: string | null = "family") {
   const confirm = vi.fn();
-  const keeper = new CacheKeeper({ client, slugInAddress: () => slug, confirm });
-  return { client, keeper, confirm };
+  /** What the server last said of the session: a test turns it. */
+  const session = { ended: false };
+  const ended = () => session.ended;
+  const keeper = new CacheKeeper({ client, slugInAddress: () => slug, confirm, ended });
+  return { client, keeper, confirm, session };
 }
 
 /** The server answers a question of the page: the answer goes into the cache as one of its own. */

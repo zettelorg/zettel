@@ -18,8 +18,9 @@ import { BUILD } from "@/lib/build";
  * - `zettel:<person>:<slug>:tree:<n>`: its pages, in parts. A workspace can have a hundred
  *   thousand of them, and one write of all would hold up the page for a tenth of a second.
  *
- * Every copy says when the server last answered before it was written. Reading never renews
- * that, so a copy ends seven days after the server was last heard, however often it is read.
+ * The small copy and the head of the tree each say when the server last named the person before
+ * they were written. Reading never renews that, so each ends seven days after that answer,
+ * however often it is read, and what is left of a workspace without them goes with them.
  */
 
 /** How long a copy is good for after the server last answered. */
@@ -74,25 +75,50 @@ export async function readCopy(person: string, slug: string): Promise<PersistedC
   return null;
 }
 
-/** Removes the copies of the person's other workspaces that are too old, or another build's. */
+/**
+ * Removes what is too old of the person's, or another build's, whatever workspace it is of: a
+ * workspace whose small copy is, with its tree, and a tree whose head is, or that has none.
+ */
 export async function sweepOld(person: string): Promise<void> {
-  const copies = (await savedKeys()).filter((key) => {
+  const mine = (await savedKeys()).flatMap((key) => {
     const owner = ownerOf(key);
-    return owner !== null && key === copyKey(owner.person, owner.slug);
+    return owner?.person === person ? [{ key, slug: owner.slug }] : [];
   });
-  const read = await getMany(copies);
+  const slugs = [...new Set(mine.map(({ slug }) => slug))];
+  const [copies, heads] = await Promise.all([
+    getMany(slugs.map((slug) => copyKey(person, slug))),
+    getMany(slugs.map((slug) => treeKey(person, slug))),
+  ]);
   const now = Date.now();
-  const old = new Set<string>();
-  copies.forEach((key, at) => {
-    const saved = restored(read[at]);
-    const owner = ownerOf(key);
-    if (owner !== null && (saved === null || !isFresh(saved, now))) old.add(owner.slug);
+  const whole = new Set<string>();
+  const trees = new Set<string>();
+  slugs.forEach((slug, at) => {
+    const copy = restored(copies[at]);
+    const head = restoredTreeHead(heads[at]);
+    if (copy === null || !isFresh(copy, now)) whole.add(slug);
+    else if (head === null || !isFresh(head, now)) trees.add(slug);
   });
-  if (old.size > 0) await sweep((whose, slug) => whose !== person || !old.has(slug));
+  const old = mine
+    .filter(
+      ({ key, slug }) => whole.has(slug) || (trees.has(slug) && key !== copyKey(person, slug)),
+    )
+    .map(({ key }) => key);
+  if (old.length > 0) await delMany(old);
 }
 
-export function writeCopy(person: string, slug: string, copy: PersistedClient): Promise<void> {
-  return set(copyKey(person, slug), copy);
+/**
+ * Writes the small copy. The head of a tree that is still good is dated with it: the copy is
+ * dated by when the server last named the person, and that holds for their tree as well.
+ */
+export async function writeCopy(
+  person: string,
+  slug: string,
+  copy: PersistedClient,
+): Promise<void> {
+  await set(copyKey(person, slug), copy);
+  const head = restoredTreeHead(await get(treeKey(person, slug)));
+  if (head === null || !isFresh(head, Date.now()) || head.timestamp >= copy.timestamp) return;
+  await set(treeKey(person, slug), { ...head, timestamp: copy.timestamp });
 }
 
 /** The tree as it is kept in the cache. */
