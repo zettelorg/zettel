@@ -149,7 +149,8 @@ async fn a_page_of_which_nothing_is_left_can_begin_empty() -> Result<()> {
     let strange = "UPDATE page_projection SET blocks = '[{\"no\": 1}]' WHERE page_id = $1::uuid";
     let broken =
         "UPDATE page_doc SET snapshot = 'nonsense', damage = 'snapshot' WHERE page_id = $1::uuid";
-    for sql in [strange, broken] {
+    let kept = "UPDATE page_revision SET blocks = '1' WHERE page_id = $1::uuid";
+    for sql in [strange, broken, kept] {
         stage.db.run(sql, &[&other.0.to_string()]).await?;
     }
     recover(&stage, other, Value::Null)
