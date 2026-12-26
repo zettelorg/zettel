@@ -5085,6 +5085,7 @@ dependencies = [
  "hex",
  "password-auth",
  "proptest",
+ "serde",
  "serde_json",
  "sha2 0.11.3",
  "sqlx",

@@ -5,6 +5,7 @@ use zettel_api::{AccessLevel, ApiErrorCode, Icon, KnownTitles, Page, PageEdit, P
 use super::LivePage;
 use super::announce::announce_changed;
 use super::read::read_page;
+use crate::stub::not_built;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -42,6 +43,7 @@ pub(super) async fn store(
         }
         PageEdit::SetIcon { icon } => set_icon(tx, page, Some(icon)).await?,
         PageEdit::ClearIcon => set_icon(tx, page, None).await?,
+        PageEdit::SetOtherNames { .. } => return not_built(),
     }
     let changed = (page.page_id(), page.list().effective());
     announce_changed(tx, [changed]);

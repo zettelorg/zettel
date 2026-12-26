@@ -17,7 +17,7 @@ pub(crate) use principal::{
     PresentedSession, ai_client, presented,
 };
 pub(crate) use scoped::{
-    AnyMember, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,
+    AnyMember, AnyMemberAsking, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,
     FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin, WorkspaceAdminSession,
     WorkspaceOwnerSession,
 };

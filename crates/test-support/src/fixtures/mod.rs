@@ -2,13 +2,17 @@
 //! depend on the code under test.
 
 mod bodies;
+mod imports;
 mod pages;
 mod people;
 mod provider;
+mod tags;
 mod world;
 
 pub use bodies::{Bodies, BodyWorld, every_block, paragraph};
+pub use imports::{ImportWorld, Imports};
 pub use pages::{PageWorld, TestSpace, Tree};
 pub use people::{Actor, PASSWORD};
 pub use provider::ISSUER;
+pub use tags::{TagWorld, Tags};
 pub use world::{Fixture, World};

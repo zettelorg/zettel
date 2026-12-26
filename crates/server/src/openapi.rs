@@ -34,6 +34,7 @@ use crate::router::documented;
             zettel_api::PresentPerson,
             // In the query, where the types of a route are not found by themselves.
             zettel_api::FileDisposition,
+            zettel_api::ImportItemFilter,
             // The values of `kind` on a text in a document.
             zettel_api::TextKind,
         ),

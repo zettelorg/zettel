@@ -49,7 +49,7 @@ pub(crate) async fn create_page(
     Ok((StatusCode::CREATED, Json(page)))
 }
 
-/// Changes the title or the icon of a page.
+/// Changes the title, the icon or the other names of a page.
 ///
 /// `title_changed`: the page has a title that is not among the `expected` ones.
 /// `page_trashed`: the page is in the trash.

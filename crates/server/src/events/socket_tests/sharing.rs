@@ -370,6 +370,7 @@ impl Reader {
             | WorkspaceEvent::FavoritesChanged
             | WorkspaceEvent::SpacesChanged
             | WorkspaceEvent::MembersChanged
+            | WorkspaceEvent::TagsChanged
             | WorkspaceEvent::WorkspaceChanged => BTreeSet::new(),
         }
     }

@@ -292,6 +292,12 @@ async fn other_changes_have_events_of_the_same_name() -> Result<()> {
             Some(WorkspaceEvent::MembersChanged),
             None,
         ),
+        // It may be on a page that the guest can read.
+        (
+            WorkspaceSignal::TagsChanged,
+            Some(WorkspaceEvent::TagsChanged),
+            Some(WorkspaceEvent::TagsChanged),
+        ),
         (
             WorkspaceSignal::FavoritesChanged(me),
             Some(WorkspaceEvent::FavoritesChanged),
@@ -382,6 +388,11 @@ async fn a_program_for_one_space_hears_of_that_space_only() -> Result<()> {
         (
             WorkspaceSignal::MembersChanged,
             WorkspaceEvent::MembersChanged,
+            false,
+        ),
+        (
+            WorkspaceSignal::TagsChanged,
+            WorkspaceEvent::TagsChanged,
             false,
         ),
         (

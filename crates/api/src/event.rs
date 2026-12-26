@@ -31,6 +31,8 @@ pub enum WorkspaceEvent {
     MembersChanged,
     WorkspaceChanged,
     FavoritesChanged,
+    /// A tag was made, changed or deleted. A page that gets or loses one is in `pages_changed`.
+    TagsChanged,
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

@@ -66,7 +66,7 @@ except that an admin may appoint one when no owner's account is enabled.
 }
 
 === change_page
-Changes the title or the icon of a page.
+Changes the title, the icon or the other names of a page.
 
 `title_changed`: the page has a title that is not among the `expected` ones.
 `page_trashed`: the page is in the trash.
@@ -144,6 +144,31 @@ Changes the title or the icon of a page.
             }
           },
           "required": [
+            "edit"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Makes these, at most 10, all there are. The date of the last edit stays.",
+          "properties": {
+            "edit": {
+              "enum": [
+                "set_other_names"
+              ],
+              "type": "string"
+            },
+            "names": {
+              "items": {
+                "description": "Something else that people call a page, such as \"Vacation\" for \"Annual leave\". Search treats it like the\ntitle.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "names",
             "edit"
           ],
           "type": "object"
@@ -305,6 +330,124 @@ Renames a space, changes its icon, or moves it among the others.
     "space_id",
     "destination",
     "body"
+  ],
+  "type": "object"
+}
+
+=== change_tag
+Gives a tag another name or colour, on every page that has it.
+
+`conflict`: there is another one with this name, whatever its case (`field` is `name`).
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "One change to a tag, on every page that has it.",
+      "oneOf": [
+        {
+          "properties": {
+            "edit": {
+              "enum": [
+                "rename"
+              ],
+              "type": "string"
+            },
+            "name": {
+              "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "edit"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "color": {
+              "description": "The colours of callouts, text and tags.",
+              "enum": [
+                "grey",
+                "blue",
+                "green",
+                "amber",
+                "rose",
+                "violet"
+              ],
+              "type": "string"
+            },
+            "edit": {
+              "enum": [
+                "set_color"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "color",
+            "edit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id",
+    "destination",
+    "body"
+  ],
+  "type": "object"
+}
+
+=== copy_files
+Copies files of another page to this one.
+
+It takes `view` on the other page. The copies stay when the originals go. A file that is not on the
+other page is `not_found`, and nothing is copied then. `forbidden` also for a program that may not
+share, when other people read this page than the other one. `page_trashed`: this page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "file_ids": {
+      "description": "1 to 100.",
+      "items": {
+        "description": "A file on a page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "from_page_id": {
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "file_ids",
+    "from_page_id"
   ],
   "type": "object"
 }
@@ -499,6 +642,47 @@ Makes a team space, to which the caller has full access.
   "type": "object"
 }
 
+=== create_tag
+Makes a tag that is on no page yet.
+
+Everybody in the workspace but guests can see its name. `conflict`: there is one with this name, whatever
+its case (`field` is `name`).
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "color": {
+      "description": "The colours of callouts, text and tags.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination",
+    "color",
+    "name"
+  ],
+  "type": "object"
+}
+
 === delete_group
 Deletes a group, and with it the access it gave.
 
@@ -569,6 +753,29 @@ the trash count, also the ones the caller cannot see.
   },
   "required": [
     "space_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== delete_tag
+Deletes a tag and takes it off every page, also off those that the caller cannot see.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id",
     "consequence"
   ],
   "type": "object"
@@ -682,6 +889,57 @@ Whoever writes on it writes for all of them. It names nobody.
   "required": [
     "page_id"
   ],
+  "type": "object"
+}
+
+=== get_page_blocks
+Gets the content of a page as blocks.
+
+It is what is stored at this moment, also while people edit the page. `page_damaged`: the content
+cannot be read; the last version that can is at `recovery`.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_page_recovery
+Gets the last content of a damaged page that can still be read.
+
+`conflict`: the page is not damaged. `not_found`: also when nothing readable is left, and the page can
+only start empty.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_search_state
+Shows the state of the search index of the workspace.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
   "type": "object"
 }
 
@@ -811,6 +1069,28 @@ A page that they cannot see any more, or that is in the trash, is left out.
   "type": "object"
 }
 
+=== list_files
+Lists the files of a page, oldest first.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === list_groups
 The groups of the workspace, by name.
 
@@ -863,6 +1143,36 @@ The people in the workspace, by name.
     }
   },
   "required": [],
+  "type": "object"
+}
+
+=== list_page_backlinks
+Lists the pages that link to a page, by id and 100 at a time.
+
+Only those that the caller can see, and none that is in the trash. A new link is there after some
+seconds.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
   "type": "object"
 }
 
@@ -953,6 +1263,77 @@ Lists the spaces the caller can open, team spaces first, in their order.
     }
   },
   "required": [],
+  "type": "object"
+}
+
+=== list_tagged_pages
+Lists the pages that have a tag, by id and 100 at a time.
+
+Only those that the caller can see, and none that is in the trash. A tag that `list_tags` does not show the
+caller is `not_found`.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id"
+  ],
+  "type": "object"
+}
+
+=== list_tags
+Lists the tags of the workspace, by name.
+
+A guest, and a token for one space, get only those that are on a page they can read.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_tags_on_page
+Lists the ids of the tags on a page, by the names of the tags.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
   "type": "object"
 }
 
@@ -1192,6 +1573,48 @@ It is like `move_page`, but it agrees that other people can see the page afterwa
     "consequence",
     "order",
     "parent"
+  ],
+  "type": "object"
+}
+
+=== read_page
+Reads the content of a page as Markdown.
+
+Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller
+can see. `loses` names what the page has and Markdown cannot say. `page_damaged`: the content cannot be
+read; the last version that can is at `recovery`.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== rebuild_search
+Makes the search index of the workspace anew, in the background.
+
+The old one answers until then, unless it is damaged. `conflict`: that is being done already.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination"
   ],
   "type": "object"
 }
@@ -1576,6 +1999,243 @@ Runs a tool from `find_tools` that adds or changes something.
   "type": "object"
 }
 
+=== search_pages
+Searches the titles and the text of the pages that the caller can see, 20 at a time.
+
+Without any text, it lists the newest pages that the filters leave. A filter that names something the
+caller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the
+same search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "$defs": {
+    "DateRange": {
+      "description": "Some days, in UTC.",
+      "oneOf": [
+        {
+          "properties": {
+            "range": {
+              "enum": [
+                "today"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "range"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "days": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "range": {
+              "enum": [
+                "last_days"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "days",
+            "range"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Both days are part of it.",
+          "properties": {
+            "from": {
+              "description": "A day in UTC, such as `2026-12-25`.",
+              "format": "date",
+              "type": "string"
+            },
+            "range": {
+              "enum": [
+                "between"
+              ],
+              "type": "string"
+            },
+            "to": {
+              "description": "A day in UTC, such as `2026-12-25`.",
+              "format": "date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "to",
+            "range"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; `null` for the first part.\nA place in the results of a search. Send back what `next` says, with the same search.",
+      "maxLength": 48,
+      "minLength": 48,
+      "type": "string"
+    },
+    "filters": {
+      "description": "At most 20. Filters of one kind widen each other, and different kinds narrow.",
+      "items": {
+        "description": "Which pages to look at. One that names something the reader cannot see leaves nothing.",
+        "oneOf": [
+          {
+            "description": "Pages below this one, at any depth.",
+            "properties": {
+              "filter": {
+                "enum": [
+                  "below"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "space_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "space_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "tag"
+                ],
+                "type": "string"
+              },
+              "tag_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tag_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "created_by"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "edited",
+                  "created"
+                ],
+                "type": "string"
+              },
+              "within": {
+                "$ref": "#/$defs/DateRange"
+              }
+            },
+            "required": [
+              "within",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Looks for the words in titles and other names only.",
+            "properties": {
+              "filter": {
+                "enum": [
+                  "title_only"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "filter"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "sort": {
+      "description": "What comes first. `best` goes by how well a page fits; the others by when it was edited or made.",
+      "enum": [
+        "best",
+        "edited_newest",
+        "edited_oldest",
+        "created_newest",
+        "created_oldest"
+      ],
+      "type": "string"
+    },
+    "text": {
+      "description": "What somebody typed into the search, as they typed it: white space at the end says that the last word\nis whole. May be empty.",
+      "format": "single-line",
+      "maxLength": 500,
+      "minLength": 0,
+      "type": "string"
+    },
+    "typing": {
+      "description": "Whether somebody is still typing. With `in_progress` the last word may be only the beginning of one.",
+      "enum": [
+        "in_progress",
+        "complete"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "filters",
+    "sort",
+    "text",
+    "typing"
+  ],
+  "type": "object"
+}
+
 === set_page_access
 Shares a page with someone, changes their level, or stops sharing it with them.
 
@@ -1833,6 +2493,34 @@ shared. `not_found` also for a person or a group that is not in the workspace.
   "type": "object"
 }
 
+=== tag_page
+Puts a tag on a page.
+
+A page that has it already stays as it is. `page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "tag_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
 === trash_page
 Puts a page and everything below it in the trash.
 
@@ -1853,6 +2541,831 @@ Puts a page and everything below it in the trash.
   "required": [
     "page_id",
     "destination"
+  ],
+  "type": "object"
+}
+
+=== untag_page
+Takes a tag off a page.
+
+A page that does not have it stays as it is. `page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "tag_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
+=== write_page
+Writes Markdown at the end of a page, in place of all that is there, or in place of single pieces.
+
+It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its
+colours and comments. People who have the page open see it at once, and what they type meanwhile stays.
+`body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`
+also for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.
+`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
+or the page would get too large.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "What to do with the content of a page, in Markdown.",
+      "oneOf": [
+        {
+          "description": "Adds it at the end.",
+          "properties": {
+            "markdown": {
+              "type": "string"
+            },
+            "mode": {
+              "enum": [
+                "append"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "markdown",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.\n`expected` is the version that was read, and nothing is written if the page or a name in it has\nchanged since. `null` replaces whatever is there, and has to be said.",
+          "properties": {
+            "expected": {
+              "oneOf": [
+                {
+                  "description": "Which Markdown of a page somebody has read: the version of the page, and which titles of pages\nand names of people stood in it. Those belong to the text too: written back after such a title has\nchanged, the old one would be taken for words of the author.",
+                  "maxLength": 64,
+                  "minLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "markdown": {
+              "type": "string"
+            },
+            "mode": {
+              "enum": [
+                "replace"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "markdown",
+            "expected",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Changes 1 to 50 pieces of the text and leaves the rest alone. Each `old` has to occur exactly once\nin the Markdown that was read, and no two may overlap.",
+          "properties": {
+            "expected": {
+              "description": "Which Markdown of a page somebody has read: the version of the page, and which titles of pages\nand names of people stood in it. Those belong to the text too: written back after such a title has\nchanged, the old one would be taken for words of the author.",
+              "maxLength": 64,
+              "minLength": 64,
+              "type": "string"
+            },
+            "mode": {
+              "enum": [
+                "exchange"
+              ],
+              "type": "string"
+            },
+            "pieces": {
+              "items": {
+                "description": "A piece of the Markdown of a page, and what to put in its place.",
+                "properties": {
+                  "new": {
+                    "type": "string"
+                  },
+                  "old": {
+                    "description": "It has to occur exactly once in the page.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "old",
+                  "new"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "pieces",
+            "expected",
+            "mode"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "body"
+  ],
+  "type": "object"
+}
+
+=== write_page_blocks
+Writes blocks at the end of a page, or in place of all that is there.
+
+It answers once the change is stored. People who have the page open see it at once, and what they
+type meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`
+also for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its
+content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would
+get too large.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "$defs": {
+    "Block": {
+      "description": "One block of a page.",
+      "properties": {
+        "content": {
+          "oneOf": [
+            {
+              "properties": {
+                "text": {
+                  "items": {
+                    "$ref": "#/$defs/Inline"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "enum": [
+                    "paragraph",
+                    "bulleted",
+                    "toggle",
+                    "quote"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "level": {
+                  "enum": [
+                    "one",
+                    "two",
+                    "three"
+                  ],
+                  "type": "string"
+                },
+                "text": {
+                  "items": {
+                    "$ref": "#/$defs/Inline"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "enum": [
+                    "heading"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "level",
+                "text",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "start": {
+                  "description": "The number of this item. `null` goes on from the item before, or begins at 1.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "items": {
+                    "$ref": "#/$defs/Inline"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "enum": [
+                    "numbered"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "state": {
+                  "enum": [
+                    "open",
+                    "done"
+                  ],
+                  "type": "string"
+                },
+                "text": {
+                  "items": {
+                    "$ref": "#/$defs/Inline"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "enum": [
+                    "todo"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state",
+                "text",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "color": {
+                  "description": "The colours of callouts, text and tags.",
+                  "enum": [
+                    "grey",
+                    "blue",
+                    "green",
+                    "amber",
+                    "rose",
+                    "violet"
+                  ],
+                  "type": "string"
+                },
+                "icon": {
+                  "description": "The emoji in front of a page or a space.",
+                  "format": "emoji",
+                  "maxLength": 16,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "text": {
+                  "items": {
+                    "$ref": "#/$defs/Inline"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "enum": [
+                    "callout"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "color",
+                "text",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "language": {
+                  "description": "The language of a code block, such as `rust` or `c++`, in lower case.",
+                  "format": "code-language",
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "code"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "divider"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "alt": {
+                  "type": "string"
+                },
+                "file_id": {
+                  "description": "`null` while the picture is uploaded, or when it is lost.\nA file on a page.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "image"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "The width of an image in percent of the width of the text.",
+                  "format": "int32",
+                  "maximum": 100,
+                  "minimum": 10,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "alt",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "file_id": {
+                  "description": "`null` while the file is uploaded, or when it is lost.\nA file on a page.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "file"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "A link to a page on a line of its own. Readers see the title that the page has for them.",
+              "properties": {
+                "page_id": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "page_link"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "page_id",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "rows": {
+                  "items": {
+                    "properties": {
+                      "cells": {
+                        "items": {
+                          "properties": {
+                            "columns": {
+                              "description": "How many columns or rows a table cell covers.",
+                              "format": "int32",
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "kind": {
+                              "enum": [
+                                "data",
+                                "header"
+                              ],
+                              "type": "string"
+                            },
+                            "rows": {
+                              "description": "How many columns or rows a table cell covers.",
+                              "format": "int32",
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "text": {
+                              "items": {
+                                "$ref": "#/$defs/Inline"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "columns",
+                            "rows",
+                            "text"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "cells"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "enum": [
+                    "table"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rows",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Something this version does not know. It can be read, not written.",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "unsupported"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "text",
+                "type"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "id": {
+          "description": "`null` when the block has not been given one yet.\nThe identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
+          "format": "block-id",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "indent": {
+          "description": "0 for the first block, and at most one more than that of the block before: a larger one is\nlowered to that.\nHow deep a block is nested.",
+          "format": "int32",
+          "maximum": 32,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "indent",
+        "content"
+      ],
+      "type": "object"
+    },
+    "Inline": {
+      "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
+      "oneOf": [
+        {
+          "properties": {
+            "marks": {
+              "items": {
+                "description": "The look of a piece of text. A piece has each at most once, except comments.",
+                "oneOf": [
+                  {
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "bold",
+                          "italic",
+                          "underline",
+                          "strike",
+                          "code"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "href": {
+                        "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+                        "format": "link-address",
+                        "maxLength": 2048,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "link"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "href",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "background": {
+                        "description": "The colours of callouts, text and tags.",
+                        "enum": [
+                          "grey",
+                          "blue",
+                          "green",
+                          "amber",
+                          "rose",
+                          "violet"
+                        ],
+                        "type": "string"
+                      },
+                      "text": {
+                        "description": "The colours of callouts, text and tags.",
+                        "enum": [
+                          "grey",
+                          "blue",
+                          "green",
+                          "amber",
+                          "rose",
+                          "violet"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "color"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "description": "It can be read, not written.",
+                    "properties": {
+                      "thread_id": {
+                        "description": "The comment thread that a stretch of text belongs to.",
+                        "format": "thread-id",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "comment"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "thread_id",
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "text"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "marks",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "enum": [
+                "line_break"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "description": "The identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
+              "format": "block-id",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "mention"
+              ],
+              "type": "string"
+            },
+            "user_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "user_id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "page_id": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "page_link"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "page_id",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "What to do with the content of a page. A block that has the id of one on the page takes its place; one\nwithout an id is new, unless it equals a block that is there.",
+      "oneOf": [
+        {
+          "description": "Adds them at the end.",
+          "properties": {
+            "blocks": {
+              "items": {
+                "$ref": "#/$defs/Block"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "enum": [
+                "append"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "blocks",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Makes them all there is. `expected` is the version that was read, and nothing is written if the\npage has another one by now. `null` replaces whatever is there, and has to be said.",
+          "properties": {
+            "blocks": {
+              "items": {
+                "$ref": "#/$defs/Block"
+              },
+              "type": "array"
+            },
+            "expected": {
+              "oneOf": [
+                {
+                  "description": "One **stored** state of the body of a page: its generation, the number of its last log entry,\nand which start of the server wrote that entry. 48 hex digits in JSON, and the same 24 bytes in\nthe frames of the page's socket.\n\nThe start of the server is part of it because an entry number can come up twice after a backup\nwas restored. So two points are equal or they are not: there is no order, and comparing the\nnumbers alone says nothing.",
+                  "maxLength": 48,
+                  "minLength": 48,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "enum": [
+                "replace"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "blocks",
+            "expected",
+            "mode"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "body"
   ],
   "type": "object"
 }

@@ -227,3 +227,61 @@ fn others_are_said_beside_the_readers() {
         assert_eq!(no_longer_in(returned), said);
     }
 }
+
+#[test]
+fn a_tag_is_named_with_who_sees_it() {
+    let tag = || plain(TagName::try_from("Soup → Family".to_owned()).unwrap());
+    let seen_by = people(4, 1);
+    let to_name = |of| Deed::Name { of, seen_by };
+    let to_delete = |pages, hidden| Deed::DeleteTag {
+        tag: tag(),
+        pages,
+        hidden,
+    };
+    let on = || at("Family", &["Recipes"]);
+    // The arrow is ours alone.
+    for (deed, says) in [
+        (
+            to_name(Named::NewTag),
+            "New tag. The name is seen by 4 people, 1 of them a guest",
+        ),
+        (
+            to_name(Named::Tag(tag())),
+            "Rename a tag. The name is seen by 4 people, 1 of them a guest. Now: Soup Family",
+        ),
+        (
+            Deed::ColorTag {
+                tag: tag(),
+                seen_by,
+            },
+            "Change the color of a tag. It is seen by 4 people, 1 of them a guest: Soup Family",
+        ),
+        (
+            to_delete(3, Hidden::Nothing),
+            "For good: a tag, which goes off 3 of the pages that you can see: Soup Family",
+        ),
+        (
+            to_delete(0, Hidden::FromThePerson),
+            "For good: a tag, which goes off 0 of the pages that you can see, and some that you cannot \
+             see: Soup Family",
+        ),
+        (
+            Deed::TagPage {
+                tag: tag(),
+                to: on(),
+                readers: people(4, 0),
+            },
+            "Put a tag on a page. Read by 4 people: Soup Family → Family / Recipes",
+        ),
+        (
+            Deed::UntagPage {
+                tag: tag(),
+                from: on(),
+                readers: people(1, 0),
+            },
+            "Take a tag off a page. Read by 1 person: Soup Family → Family / Recipes",
+        ),
+    ] {
+        assert_eq!(line(&deed), says);
+    }
+}

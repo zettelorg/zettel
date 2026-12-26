@@ -7,9 +7,11 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::lists::a_few;
 use crate::newtypes::branded;
 use crate::{
-    AccessLevel, Icon, PageId, PageNode, PageOrder, PageTitle, ParentRef, Person, Timestamp,
+    AccessLevel, Icon, OtherName, PageId, PageNode, PageOrder, PageTitle, ParentRef, Person,
+    Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -58,6 +60,18 @@ pub enum PageEdit {
         icon: Icon,
     },
     ClearIcon,
+    /// Makes these, at most 10, all there are. The date of the last edit stays.
+    SetOtherNames {
+        names: Vec<OtherName>,
+    },
+}
+
+impl PageEdit {
+    pub const MAX_OTHER_NAMES: usize = 10;
+}
+
+fn some_names<'de, D: Deserializer<'de>>(json: D) -> Result<Option<Vec<OtherName>>, D::Error> {
+    a_few(json, 0..=PageEdit::MAX_OTHER_NAMES, "other names").map(Some)
 }
 
 /// At most 20 titles.
@@ -117,6 +131,7 @@ impl<'de> Deserialize<'de> for PageEdit {
             SetTitle,
             SetIcon,
             ClearIcon,
+            SetOtherNames,
         }
 
         #[derive(Deserialize)]
@@ -126,6 +141,8 @@ impl<'de> Deserialize<'de> for PageEdit {
             #[serde(default, deserialize_with = "given")]
             expected: Option<KnownTitles>,
             icon: Option<Icon>,
+            #[serde(default, deserialize_with = "some_names")]
+            names: Option<Vec<OtherName>>,
         }
 
         let fields = Fields::deserialize(deserializer)?;
@@ -139,6 +156,9 @@ impl<'de> Deserialize<'de> for PageEdit {
                 icon: fields.icon.ok_or_else(|| missing("icon"))?,
             },
             Edit::ClearIcon => Self::ClearIcon,
+            Edit::SetOtherNames => Self::SetOtherNames {
+                names: fields.names.ok_or_else(|| missing("names"))?,
+            },
         })
     }
 }
@@ -305,10 +325,12 @@ mod tests {
         let title = PageTitle::try_from("Fish".to_owned()).unwrap();
         let icon = Icon::try_from("\u{1f41f}".to_owned()).unwrap();
         let expected = None;
+        let names = vec![OtherName::try_from("Pisces".to_owned()).unwrap()];
         for (edit, belongs) in [
             (PageEdit::SetTitle { title, expected }, Some("title")),
             (PageEdit::SetIcon { icon }, Some("icon")),
             (PageEdit::ClearIcon, None),
+            (PageEdit::SetOtherNames { names }, Some("names")),
         ] {
             let mut written = serde_json::to_value(&edit).unwrap();
             let read: PageEdit = serde_json::from_value(written.clone()).unwrap();
@@ -350,6 +372,15 @@ mod tests {
         let without = json!({ "edit": "set_title", "title": "New" });
         let edit: PageEdit = serde_json::from_value(without.clone()).unwrap();
         assert_eq!(serde_json::to_value(edit).unwrap(), without);
+    }
+
+    #[test]
+    fn a_page_has_a_bounded_number_of_other_names() {
+        for (count, is_fine) in [(0, true), (10, true), (11, false)] {
+            let edit = json!({ "edit": "set_other_names", "names": vec!["Fish"; count] });
+            let read = serde_json::from_value::<PageEdit>(edit);
+            assert_eq!(read.is_ok(), is_fine, "{count}: {read:?}");
+        }
     }
 
     #[test]
