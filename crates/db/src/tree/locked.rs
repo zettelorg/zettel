@@ -202,7 +202,7 @@ impl LockedSpace {
 
 /// Where a page can be put: a space, or a page that is not in the trash. Read after the workspace's
 /// lock was taken; see [`LivePage`]. It does not say which access list applies there:
-/// [`list_in`](crate::access::list_in) does, when a page is put there.
+/// `access::list_in` does, when a page is put there.
 ///
 /// Only `WorkspaceTx::container` makes one.
 #[derive(Debug)]

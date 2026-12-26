@@ -132,7 +132,7 @@ async fn refuse_a_circle(
 }
 
 /// Stores the new place, and returns the pages to read again with the lists they have: `page`, or
-/// everything that goes to another space. The lists are for [`relabel`] to change.
+/// everything that goes to another space. The lists are for [`relabel()`] to change.
 async fn store(
     tx: &mut WorkspaceTx,
     page: &mut LivePage,
