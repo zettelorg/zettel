@@ -91,12 +91,14 @@ function keepAlive(bytes: number): { keepalive: boolean; over: () => void } {
 
 /**
  * What `fetch` is given for a request, and what to call when the request is over. A read can be
- * asked again by whoever comes back. A write cannot, so it is kept alive: see `keepAlive`.
+ * asked again by whoever comes back. A write cannot, so it is kept alive: see `keepAlive`. Unless
+ * it `endsWithPage`: see `RequestOptions`.
  */
 function outgoing(
   method: string,
   body: unknown,
   signal: AbortSignal | undefined,
+  endsWithPage: boolean,
 ): { init: RequestInit; over: () => void } {
   const headers = new Headers({ Accept: "application/json" });
   const init: RequestInit = { method, headers };
@@ -106,7 +108,7 @@ function outgoing(
     headers.set("Content-Type", "application/json");
     init.body = text;
   }
-  if (method === "GET") return { init, over: () => undefined };
+  if (method === "GET" || endsWithPage) return { init, over: () => undefined };
   const kept = keepAlive(new TextEncoder().encode(text ?? "").length);
   init.keepalive = kept.keepalive;
   return { init, over: kept.over };
@@ -167,6 +169,14 @@ async function heard(res: Response, alive: () => void): Promise<string> {
   }
 }
 
+export interface RequestOptions {
+  /**
+   * For a write whose answer must not arrive once its page is gone, because the answer itself acts
+   * on the browser, as the one to a sign-out does: it is not kept alive, and ends with the page.
+   */
+  endsWithPage?: boolean;
+}
+
 /**
  * A typed `request` over a table of routes. The route decides what goes in and what comes out;
  * `request.ts` holds the one for this app's own API. It fails with a `NoAnswer` when the server
@@ -177,11 +187,12 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
     route: Route,
     input: RouteInput<Routes[Route]>,
     signal?: AbortSignal,
+    { endsWithPage = false }: RequestOptions = {},
   ): Promise<Routes[Route]["response"]> {
     const parts: AnyInput = input;
     const { method, path, url } = routeUrl(route, parts);
     const limit = limited(`${method} ${path}`, signal);
-    const { init, over } = outgoing(method, parts.body, limit.signal);
+    const { init, over } = outgoing(method, parts.body, limit.signal, endsWithPage);
     const answered = async (): Promise<Routes[Route]["response"]> => {
       const res = await fetch(url, init);
       limit.alive();

@@ -65,7 +65,12 @@ export function useSignOutStanding(): SignOutStanding {
   return useSyncExternalStore(
     (watcher) => {
       watchers.add(watcher);
-      return () => watchers.delete(watcher);
+      // Another tab may be the one that reaches the server.
+      window.addEventListener("storage", watcher);
+      return () => {
+        watchers.delete(watcher);
+        window.removeEventListener("storage", watcher);
+      };
     },
     () => (!signOutOwed() ? "settled" : telling ? "telling" : "untold"),
   );
