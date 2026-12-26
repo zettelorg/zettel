@@ -309,42 +309,33 @@ fn when_the_batch_that_is_out_does_not_fit_the_room_waits_for_its_end() {
     assert_eq!(rig.why_closed(&ana), None);
 }
 
-/// The first update under an id says whose the id is. If it is left out, the next one has to.
+/// The first update under an id says whose the id is. If that is left out, the next one has to say it.
 #[test]
-fn an_id_keeps_its_owner_when_its_first_update_is_left_out() {
+fn an_id_gets_its_owner_although_its_first_update_is_left_out() {
     let mut rig = Rig::new();
-    let ana = rig.join(1, 1);
     let bob = rig.join(2, 2);
     let update = bob.editor.add_block(0, "b", "Bob");
-    rig.send(&bob, update.clone());
+    rig.send(&bob, update);
     rig.save();
-    let mut reader = ana.editor;
-    reader.receive(&update);
-    let ana = Tab {
-        editor: reader,
-        ..Tab::new(1, 1)
-    };
-    // Two updates, of which only the first needs what will be missing.
+    let mut ana = rig.join(1, 1);
+    rig.read(&mut ana);
     let update = ana.editor.type_in(0, true, "!");
     rig.send(&ana, update);
     let batch = rig.freeze();
-    let update = ana.editor.kill_without_naming(0);
-    rig.send(&ana, update);
     rig.answers = false;
     rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
+    // What she typed into is not on the page that is loaded now.
     for id in [77, 78] {
         let body = without_last(&rig);
         let client = crate::support::client(id);
         rig.input(Input::Reloaded { body, client });
     }
-    rig.save_all();
-    let owner = rig.db.owners.get(&ana.id).copied();
-    let is_known = rig
-        .db
-        .rows
-        .values()
-        .any(|row| row.author == Some(account(1)));
-    assert_eq!(owner.is_some(), is_known);
+    assert!(!rig.has_unsaved());
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "Ana");
+    rig.send(&ana, update);
+    rig.save();
+    assert_eq!(rig.db.owners.get(&ana.id), Some(&account(1)));
 }
 
 #[test]

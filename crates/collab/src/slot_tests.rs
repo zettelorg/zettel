@@ -287,3 +287,24 @@ fn a_batch_that_never_ends_goes_again_and_its_late_end_changes_nothing() {
         Settled::Stored(_)
     ));
 }
+
+#[test]
+fn a_group_that_is_left_out_leaves_the_owner_of_its_client_to_the_next() {
+    let slot = slot();
+    let row = ClientRow {
+        client: ClientId::new(7).unwrap(),
+        account: UserId(Uuid::nil()),
+    };
+    slot.push(Group {
+        client: Some(row),
+        ..group(1..=1, 10)
+    });
+    slot.push(group(2..=2, 10));
+    assert!(slot.remove(LogSeq::new(9)).is_none());
+    assert_eq!(slot.remove(LogSeq::new(1)).unwrap().client, None);
+    assert_eq!(slot.unsaved(), size(1, 10));
+    let batch = slot.freeze(Instant::now()).unwrap();
+    assert_eq!(batch.clients().collect::<Vec<_>>(), [row]);
+    // What is out stays as it is.
+    assert!(slot.remove(LogSeq::new(2)).is_none());
+}

@@ -302,3 +302,26 @@ fn a_job_that_nobody_hears_of_again_does_not_keep_the_room() {
     rig.wait(Duration::from_mins(2));
     assert!(rig.said.iter().any(|said| matches!(said, Output::Evict)));
 }
+
+#[test]
+fn late_news_of_a_job_that_was_given_up_are_not_about_the_next() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    rig.wait(SECOND);
+    type_and_save(&mut rig, &ana, "x");
+    rig.wait(SECOND);
+    let first = wishes(&mut rig).remove(0);
+    type_and_save(&mut rig, &ana, "y");
+    rig.wait(Duration::from_mins(6));
+    let second = wishes(&mut rig).remove(0);
+    assert_ne!(first, second);
+    let done = SettleNews::Done(SnapshotNews::None);
+    rig.input(Input::Settled(first, done));
+    rig.input(Input::Settled(second, SettleNews::Failed));
+    rig.wait(11 * SECOND);
+    assert_eq!(
+        wishes(&mut rig),
+        [second],
+        "nothing has settled the second edit"
+    );
+}
