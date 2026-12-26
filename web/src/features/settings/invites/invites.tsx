@@ -1,29 +1,22 @@
 import { MailPlus, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { errorCode } from "@/api/errors";
 import type { Invite, InviteGrant, InviteStatus } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { Badge, Button, FormError, Icon, MenuItem, type BadgeTone } from "@/ui";
+import { Badge, Button, Icon, MenuItem, type BadgeTone } from "@/ui";
 
 import { Only } from "../only";
 import { Confirm } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
+import { Failures } from "../shared/failures";
 import { SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
-import { said } from "../shared/refusals";
 import { roleNames } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
 import { SecretDialog, type Secret } from "../shared/secret";
 import { formatDate, When } from "../shared/time";
 import { NewInviteDialog } from "./new-invite";
-import {
-  renewRefusals,
-  revokeRefusals,
-  useInvites,
-  useRenewLink,
-  useRevokeInvite,
-} from "./use-invites";
+import { called, useEndInvite, useInvites, useRenewLink } from "./use-invites";
 
 type State = InviteStatus["status"];
 
@@ -52,11 +45,6 @@ function grantName(grant: InviteGrant): string {
     case "page":
       return "Guest";
   }
-}
-
-/** How an invite is called in a sentence: by its note, when it has one. */
-function called(invite: Invite): string {
-  return invite.label === "" ? "this invite" : `“${invite.label}”`;
 }
 
 function StateDetail({ invite }: { invite: Invite }) {
@@ -115,6 +103,8 @@ const columns: Column<Invite>[] = [
   },
 ];
 
+type Ending = ReturnType<typeof useEndInvite>;
+
 interface ConfirmProps {
   invite: Invite;
   onClose: () => void;
@@ -128,23 +118,22 @@ function RenewDialog({ invite, onShow, onClose }: ConfirmProps & { onShow: (s: S
       title={`Make a new link for ${called(invite)}?`}
       description={`The link you gave out before stops working at once. The invite still ends on ${formatDate(invite.expires_at)}, and from now on it counts as made by you.`}
       confirmLabel="Make new link"
-      onConfirm={() => renew.mutateAsync(invite.id)}
-      refusals={renewRefusals}
+      change={renew}
+      input={invite}
       onClose={onClose}
     />
   );
 }
 
-function RevokeDialog({ invite, onClose }: ConfirmProps) {
-  const revoke = useRevokeInvite();
+function RevokeDialog({ invite, end, onClose }: ConfirmProps & { end: Ending }) {
   return (
     <Confirm
       tone="danger"
       title={invite.label === "" ? "Revoke this invite?" : `Revoke the invite ${called(invite)}?`}
       description="Its link stops working at once. This cannot be undone: to invite the person after all, make a new invite."
       confirmLabel="Revoke invite"
-      onConfirm={() => revoke.mutateAsync(invite.id)}
-      refusals={revokeRefusals}
+      change={end}
+      input={invite}
       onClose={onClose}
     />
   );
@@ -153,7 +142,8 @@ function RevokeDialog({ invite, onClose }: ConfirmProps) {
 function Invites() {
   const workspace = useWorkspace();
   const invites = useInvites();
-  const remove = useRevokeInvite();
+  // One for the dialog and for the rows, so that a failure is said once, wherever it was asked.
+  const end = useEndInvite();
   const [asking, setAsking] = useState<Asking>(nothing);
   // The one place a link is kept, until its dialog is closed.
   const [secret, setSecret] = useState<Secret | null>(null);
@@ -176,7 +166,7 @@ function Invites() {
       </MenuItem>
     ),
     remove: (invite) => (
-      <MenuItem key="remove" onClick={() => remove.mutate(invite.id)}>
+      <MenuItem key="remove" onClick={() => end.mutate(invite)}>
         Remove from the list
       </MenuItem>
     ),
@@ -198,12 +188,7 @@ function Invites() {
       description={`Links that let someone join ${workspace.name}. An invite stops working when the person who made it is no longer an admin here.`}
       action={newInvite}
     >
-      {/* Gone already is what was wanted: the list, asked again, shows it. */}
-      {remove.isError && errorCode(remove.error) !== "not_found" && (
-        <FormError className="mb-4">
-          The invite was not removed. {said(remove.error, revokeRefusals)}
-        </FormError>
-      )}
+      <Failures of={end.failures} />
       <ListSection
         query={invites}
         what="the invites"
@@ -230,7 +215,9 @@ function Invites() {
       {asking.kind === "renew" && (
         <RenewDialog invite={asking.invite} onShow={setSecret} onClose={close} />
       )}
-      {asking.kind === "revoke" && <RevokeDialog invite={asking.invite} onClose={close} />}
+      {asking.kind === "revoke" && (
+        <RevokeDialog invite={asking.invite} end={end} onClose={close} />
+      )}
       <SecretDialog secret={secret} onClose={() => setSecret(null)} />
     </SettingsPage>
   );

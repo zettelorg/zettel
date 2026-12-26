@@ -67,9 +67,9 @@ impl Actor {
         .execute(pool)
         .await?;
         sqlx::query(
-            "INSERT INTO sso_pending_links (secret_sha256, user_id, password_sha256, issuer, subject,
+            "INSERT INTO sso_pending_links (id, secret_sha256, user_id, password_sha256, issuer, subject,
                                             auth_time, expires_at)
-             VALUES (sha256($1::uuid::text::bytea), $1, sha256('password'), $2, $3, now(),
+             VALUES (gen_random_uuid(), sha256($1::uuid::text::bytea), $1, sha256('password'), $2, $3, now(),
                      now() + interval '10 minutes')",
         )
         .bind(self.id.0)

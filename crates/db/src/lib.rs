@@ -8,6 +8,7 @@
 
 pub mod access;
 mod audit;
+mod cleanup;
 mod codec;
 mod connect;
 mod error;
@@ -20,7 +21,7 @@ mod queue;
 mod scope;
 mod secret;
 mod signal;
-mod sql;
+pub mod sql;
 pub mod sso;
 mod tenancy;
 pub mod tree;
@@ -32,10 +33,12 @@ pub use connect::connect_and_migrate;
 pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
 pub use password::{NotAHash, PasswordHash, VerifiedPassword};
-pub use principal::{ClientInfo, Credential, InstanceAdmin, Principal, SessionPrincipal};
+pub use principal::{
+    Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,
+};
 pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
-pub use signal::{AccountSignal, Committed, PageSet, WorkspaceSignal};
+pub use signal::{AccountSignal, Committed, PageSet, Readers, WorkspaceSignal};
 pub use tenancy::Invitee;
 pub use tree::{PageAccess, PageIds, PagePlace};
 

@@ -9,20 +9,31 @@ use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, UserId, WorkspaceId};
 
 use crate::codec::decode;
-use crate::{Db, DbError, Scope};
+use crate::{Db, DbError, Reach, Scope};
 
 /// The start of every statement that depends on what somebody can read: `WITH … readable AS (…)`,
 /// which has a row `(id, level)` for each access list they can read, and none for the others. Join
 /// it with `r.id = p.access_list_id`. Go on with a `SELECT`, or with a comma and another `WITH` query.
 ///
-/// `$1` is the workspace, `$2` the person and `$3` the highest level that counts; [`as_reader`] binds
-/// them, so a statement's own values start at `$4`.
+/// `$1` is the workspace, `$2` the person, `$3` the highest level that counts and `$4` the space that a
+/// program is confined to, or `NULL`; [`as_reader`] binds them, so a statement's own values start at
+/// `$5`.
 ///
 /// - Someone has the highest level granted to them, to a group they are in, or to everyone, on the
 ///   list or on one that it inherits from.
 /// - Everyone does not include guests, and a guest never has more than `edit` (30).
 /// - Role and groups are read here and not taken from a `Scope`, which may be older. Someone who is
 ///   not a member has nothing, whatever the grants say.
+/// - Inside a space there are its own list, and those of pages that add people to it. A restricted page
+///   starts afresh, so it is not there, nor is what is below it.
+/// - On a page that adds people a confined program has no more than `view` (10): more people read it than
+///   read the space. So whoever can read a page that such a program can write can also read every page
+///   that it can read.
+///
+/// Two things here are for the planner, which cannot tell how much a recursive query gives. `inside` is
+/// asked about with `IN`: joined, it is estimated at millions of rows, and Postgres spends 0.2 s on
+/// compiling the statement. And `readable` keeps its `GROUP BY`: without one it is merged into what
+/// follows, and the level is computed for every page instead of every list.
 macro_rules! readable_cte {
     () => {
         "WITH RECURSIVE me AS (
@@ -44,16 +55,27 @@ macro_rules! readable_cte {
            UNION
            SELECT l.id, mine.level FROM mine
              JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = mine.id
+         ), inside AS (
+           SELECT l.id, FALSE AS adds_people FROM access_lists l
+            WHERE l.workspace_id = $1 AND l.space_id = $4 AND l.page_id IS NULL
+           UNION
+           SELECT l.id, TRUE FROM inside
+             JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = inside.id
          ), readable AS (
            SELECT mine.id, LEAST(max(mine.level), $3::smallint,
-                    CASE WHEN me.role = 'guest' THEN 30 ELSE 40 END)::smallint AS level
-             FROM mine CROSS JOIN me GROUP BY mine.id, me.role
+                    CASE WHEN me.role = 'guest' THEN 30 ELSE 40 END,
+                    CASE WHEN mine.id IN (SELECT id FROM inside WHERE adds_people)
+                         THEN 10 ELSE 40 END)::smallint AS level
+             FROM mine CROSS JOIN me
+            WHERE $4::uuid IS NULL OR mine.id IN (SELECT id FROM inside)
+            GROUP BY mine.id, me.role
          ) "
     };
 }
 pub(crate) use readable_cte;
 
-/// A statement that begins with [`readable_cte`], for what a member sees now.
+/// A statement that begins with [`readable_cte`], for what the caller sees now: a member, or a program
+/// that acts for one.
 pub(crate) fn as_reader<T>(
     sql: &'static str,
     scope: &Scope,
@@ -61,11 +83,29 @@ pub(crate) fn as_reader<T>(
 where
     T: for<'r> sqlx::FromRow<'r, PgRow>,
 {
-    as_person(sql, scope.workspace_id(), scope.user_id(), scope.ceiling())
+    let space = match scope.reach() {
+        Reach::Workspace => None,
+        Reach::Space(space) => Some(space.0),
+    };
+    as_member(sql, scope.workspace_id(), scope.user_id(), scope.ceiling()).bind(space)
 }
 
-/// The same for somebody who does not call: whoever made an invite, for example.
+/// The same for somebody who does not call, and so is confined to nothing: whoever made an invite, for
+/// example.
 pub(crate) fn as_person<T>(
+    sql: &'static str,
+    workspace: WorkspaceId,
+    person: UserId,
+    ceiling: AccessLevel,
+) -> QueryAs<'static, Postgres, T, PgArguments>
+where
+    T: for<'r> sqlx::FromRow<'r, PgRow>,
+{
+    as_member(sql, workspace, person, ceiling).bind(None::<Uuid>)
+}
+
+/// Without the space, which each caller has to add.
+fn as_member<T>(
     sql: &'static str,
     workspace: WorkspaceId,
     person: UserId,

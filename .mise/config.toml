@@ -290,8 +290,15 @@ sources = [
   "crates/{text,find,find-wasm}/Cargo.toml",
   "crates/{text,find,find-wasm}/src/**/*.rs",
   "scripts/find/build.sh",
+  "rust-toolchain.toml",
 ]
-outputs = ["web/src/lib/title-index/wasm/zettel_find{.js,.d.ts,_bg.wasm,_bg.wasm.d.ts}"]
+# One by one: a pattern is fulfilled by any of the files it could match.
+outputs = [
+  "web/src/lib/title-index/wasm/zettel_find.js",
+  "web/src/lib/title-index/wasm/zettel_find.d.ts",
+  "web/src/lib/title-index/wasm/zettel_find_bg.wasm",
+  "web/src/lib/title-index/wasm/zettel_find_bg.wasm.d.ts",
+]
 run = "bash scripts/find/build.sh"
 
 [tasks."build:ui"]
@@ -327,6 +334,12 @@ run = "bash scripts/ci/e2e.sh"
 [tasks."dev:db"]
 description = "Run a throwaway Postgres for dev:server on 127.0.0.1:5432 (Docker; Ctrl-C removes it)"
 run = "docker run --rm --name zettel-dev-postgres -e POSTGRES_USER=zettel -e POSTGRES_PASSWORD=zettel -e POSTGRES_DB=zettel -p 127.0.0.1:5432:5432 postgres:18-alpine"
+
+[tasks."dev:seed"]
+description = "Fill a workspace of dev:db with made-up pages: mise run dev:seed -- -v slug=family -v pages=100000"
+# mise adds the arguments at the end, and psql takes the last value of each. The script says what there is
+# to set. It is SQL so that it can go to any Postgres, such as the one of the browser tests.
+run = "docker exec -i zettel-dev-postgres psql --quiet --username zettel --dbname zettel < scripts/dev/seed.sql"
 
 [tasks."dev:server"]
 description = "Run the API server on ZETTEL_BIND (default 127.0.0.1:8080) against DATABASE_URL (default: dev:db)"

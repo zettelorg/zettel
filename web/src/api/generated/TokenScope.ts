@@ -3,4 +3,4 @@
 /**
  * What a token may do, from least to most, within what its owner may do.
  */
-export type TokenScope = "read" | "write" | "admin";
+export type TokenScope = "read" | "write" | "full" | "admin";

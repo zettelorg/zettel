@@ -7,11 +7,10 @@ use zettel_api::{PageId, RecentPage, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, AnyMemberSession, Scoped};
+use crate::auth::{AnyMember, AnyMemberSession, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::PathParams;
 use crate::pages::PagePath;
-use crate::stub::not_built;
 
 /// Lists the pages the caller opened last, newest first, at most 200.
 ///
@@ -24,6 +23,7 @@ use crate::stub::not_built;
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -34,10 +34,10 @@ use crate::stub::not_built;
     )
 )]
 pub(crate) async fn list_recent_pages(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<Vec<RecentPage>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().recent(&scope).await?))
 }
 
 /// Remembers that the caller opened a page just now.
@@ -61,9 +61,10 @@ pub(crate) async fn list_recent_pages(
     )
 )]
 pub(crate) async fn record_page_visit(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberSession>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().record_visit(&scope, page_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

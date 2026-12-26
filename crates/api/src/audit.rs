@@ -32,6 +32,8 @@ pub enum AuditAction {
     // A workspace's log.
     WorkspaceRenamed,
     MemberJoined,
+    /// Signing in through the provider did it, because of a group there.
+    MemberJoinedByGroup,
     MemberRoleChanged,
     MemberRemoved,
     MemberLeft,
@@ -72,6 +74,7 @@ words! {
         SsoAdminRevoked = "sso_admin_revoked",
         WorkspaceRenamed = "workspace_renamed",
         MemberJoined = "member_joined",
+        MemberJoinedByGroup = "member_joined_by_group",
         MemberRoleChanged = "member_role_changed",
         MemberRemoved = "member_removed",
         MemberLeft = "member_left",

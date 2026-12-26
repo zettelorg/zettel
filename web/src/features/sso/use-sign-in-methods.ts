@@ -1,29 +1,16 @@
-import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError, errorCode, errorMessage } from "@/api/errors";
-import { keys } from "@/api/keys";
+import { behaviourOf, errorCode } from "@/api/errors";
+import { problemOf, type OwnWords } from "@/api/form-problem";
 import { request } from "@/api/request";
+import { signInMethodsQuery } from "@/api/sign-in-methods";
 import type { ApiErrorCode, ProviderKey, ProviderName, StartSso } from "@/api/types";
 
 import { leaveForProvider, stopLeaving, type Leaving } from "./leave";
 import { ProviderAddress } from "./provider-address";
 
-/**
- * What the sign-in page offers: whose password works, and the providers. The server answers from
- * its settings without asking the provider, so this is as fast as any other request. Whoever uses
- * it shows a failure itself, and still offers the password form.
- */
-export const signInMethodsQuery = queryOptions({
-  queryKey: keys.signInMethods,
-  queryFn: ({ signal }) => request("GET /api/auth/methods", {}, signal),
-  // It changes only when the server is started with other settings.
-  staleTime: 60_000,
-  // A second try would hold back the password form, which needs none of this.
-  retry: false,
-  meta: { handles: "all" },
-});
-
+/** What the sign-in page offers, which the first code of a page has asked for already. */
 export function useSignInMethods() {
   return useQuery(signInMethodsQuery);
 }
@@ -46,80 +33,106 @@ type Outcome = "left" | "stayed" | "refused";
 export const inviteOver =
   "This invite no longer works: it was used, revoked or has expired. Ask for a new one.";
 
-function waitText(error: unknown): string {
-  const seconds = error instanceof ApiError ? error.retryAfter : null;
-  const wait = seconds === null ? "a moment" : `${seconds} seconds`;
-  return `Too many attempts. Wait ${wait}, then try again.`;
+/**
+ * This feature's own words for what a start is refused with, which name the provider. Any other
+ * refusal is said in the server's words, and a 429 with how long to wait.
+ */
+const ownWords = (name: ProviderName): OwnWords => ({
+  not_found: `This server no longer signs people in through ${name}. Reload the page to see what it offers now.`,
+  conflict: `This account is already connected to ${name}. Use “Continue with ${name}” to sign in.`,
+  link_invalid: inviteOver,
+  invalid_credentials:
+    "That email address and password no longer match. Type them again, then try once more.",
+  unavailable: `Right now ${name} does not answer. Try again in a moment, or sign in another way if you have one.`,
+});
+
+const refusedAddress = (name: ProviderName) =>
+  `The server named something that is not a safe address for ${name}, so nothing was opened. Tell an admin of this server.`;
+
+/**
+ * One sentence about a start that failed, for next to its button. `null` for a session that has
+ * ended: that is the sign-in dialog's to say.
+ */
+function refusalText(error: unknown, name: ProviderName): string | null {
+  if (behaviourOf(error) === "sign_in") return null;
+  return problemOf(error, { inputs: {}, own: ownWords(name) })?.message ?? null;
 }
 
-/** The refusals of a start that are explained next to its button, in words that name the provider. */
-const refusals = {
-  bad_request: (_name, error) => errorMessage(error),
-  not_found: (name) =>
-    `This server no longer signs people in through ${name}. Reload the page to see what it offers now.`,
-  conflict: (name) =>
-    `This account is already connected to ${name}. Use “Continue with ${name}” to sign in.`,
-  link_invalid: () => inviteOver,
-  rate_limited: (_name, error) => waitText(error),
-  invalid_credentials: () =>
-    "That email address and password no longer match. Type them again, then try once more.",
-  unavailable: (name) =>
-    `Right now ${name} does not answer. Try again in a moment, or sign in another way if you have one.`,
-} as const satisfies Partial<Record<ApiErrorCode, (name: ProviderName, error: unknown) => string>>;
+/**
+ * Where a trip stands. `over`: it ended without leaving. `failure` is the sentence for next to the
+ * button, or `null` when a session has ended, which the sign-in dialog says. `refusal` is the
+ * server's code, for a page that has more to say about it.
+ */
+type Trip =
+  | { state: "ready" }
+  | { state: "asking" | "leaving"; provider: ProviderKey }
+  | { state: "over"; failure: string | null; refusal: ApiErrorCode | null };
 
-/** The same codes, for the mutation: no toast and no dialog comes on top of what is said here. */
-const explained = [
-  "bad_request",
-  "not_found",
-  "conflict",
-  "link_invalid",
-  "rate_limited",
-  "invalid_credentials",
-  "unavailable",
-] as const satisfies readonly (keyof typeof refusals)[];
+const ready: Trip = { state: "ready" };
 
-function failureText(
-  error: unknown,
-  outcome: Outcome | undefined,
-  name: ProviderName,
-): string | null {
-  if (outcome === "refused") {
-    return `The server named something that is not a safe address for ${name}, so nothing was opened. Tell an admin of this server.`;
-  }
-  const code = errorCode(error);
-  const own = explained.find((one) => one === code);
-  return own === undefined ? null : refusals[own](name, error);
+/** What the mutation is given: who is asked, and which attempt this is. Never what is sent. */
+interface Asked extends Pick<Departure, "provider" | "name"> {
+  attempt: number;
 }
 
 /**
  * Starts a sign-in at a provider and leaves for it. `busyWith` names the provider from the click
- * until the page is gone, so nothing starts twice. `failure` is one sentence for next to the
- * button, or `null`: a session that ended, or a server that is down, is said by the app as
- * everywhere else. `tried` says that an attempt has ended one way or another.
+ * until the page is gone, so nothing starts twice. `tried` says that an attempt has ended without
+ * leaving, whatever it ended with.
  */
 export function useStartSso() {
+  const [trip, setTrip] = useState<Trip>(ready);
   // Counts the starts and the calls of `stay`, so that an answer knows whether it is still wanted.
   const wanted = useRef(0);
-  const [returned, setReturned] = useState(false);
-  const { mutate, reset, data, error, variables, status } = useMutation({
-    mutationFn: async ({ provider, purpose, how, beforeLeaving }: Departure): Promise<Outcome> => {
-      const mine = (wanted.current += 1);
-      const input = { path: { provider }, body: purpose };
+  // What the request sends. It can hold a password, so it is kept here and handed over once:
+  // what a mutation is given stays in the cache of requests, where other code can read it.
+  const cargo = useRef<Pick<Departure, "purpose" | "how" | "beforeLeaving"> | null>(null);
+
+  const { mutate, reset } = useMutation({
+    mutationFn: async ({ provider, attempt }: Asked): Promise<Outcome> => {
+      const sent = cargo.current;
+      cargo.current = null;
+      if (sent === null) return "stayed";
+      const input = { path: { provider }, body: sent.purpose };
       const { url } = await request("POST /api/auth/sso/{provider}/start", input);
-      if (wanted.current !== mine) return "stayed";
+      if (wanted.current !== attempt) return "stayed";
       const to = ProviderAddress.read(url);
       if (to === null) return "refused";
-      beforeLeaving?.();
-      leaveForProvider(to, how);
+      sent.beforeLeaving?.();
+      leaveForProvider(to, sent.how);
       return "left";
     },
-    meta: { handles: explained },
+    onSuccess: (outcome, { provider, name }) => {
+      const after = {
+        left: { state: "leaving", provider },
+        refused: { state: "over", failure: refusedAddress(name), refusal: null },
+        // The person said so, and the page shows it already.
+        stayed: null,
+      } as const satisfies Record<Outcome, Trip | null>;
+      const next = after[outcome];
+      if (next !== null) setTrip(next);
+    },
+    onError: (error, { name, attempt }) => {
+      // The person said to stay meanwhile: what became of the attempt is nothing to them.
+      if (wanted.current !== attempt) return;
+      setTrip({ state: "over", failure: refusalText(error, name), refusal: errorCode(error) });
+    },
+    // Nothing of a request outlives it.
+    onSettled: () => {
+      reset();
+    },
+    gcTime: 0,
+    // Said next to the button, where the person is looking.
+    meta: { handles: "form" },
   });
 
-  // Back can bring this page out of the browser's memory as it was when it left: still busy.
+  // Back can bring this page out of the browser's memory as it was when it left: still leaving.
   useEffect(() => {
     const comeBack = ({ persisted }: PageTransitionEvent) => {
-      if (persisted) setReturned(true);
+      if (!persisted) return;
+      setTrip((now) =>
+        now.state === "leaving" ? { state: "over", failure: null, refusal: null } : now,
+      );
     };
     window.addEventListener("pageshow", comeBack);
     return () => {
@@ -127,24 +140,25 @@ export function useStartSso() {
     };
   }, []);
 
-  const leaving = data === "left" && !returned;
-  const busy = status === "pending" || leaving;
+  const over = trip.state === "over" ? trip : null;
+  const busyWith = trip.state === "asking" || trip.state === "leaving" ? trip.provider : null;
   return {
-    busyWith: busy ? variables.provider : null,
-    tried: status !== "idle" && !busy,
-    /** The code the server refused the last start with, for a page that has more to say about it. */
-    refusal: errorCode(error),
-    failure: variables === undefined ? null : failureText(error, data, variables.name),
-    start: (departure: Departure): void => {
-      if (busy) return;
-      setReturned(false);
-      mutate(departure);
+    busyWith,
+    tried: over !== null,
+    refusal: over?.refusal ?? null,
+    failure: over?.failure ?? null,
+    start: ({ provider, name, ...rest }: Departure): void => {
+      if (busyWith !== null) return;
+      cargo.current = rest;
+      setTrip({ state: "asking", provider });
+      mutate({ provider, name, attempt: (wanted.current += 1) });
     },
     /** The person wants to stay: an answer on its way is ignored, a page on its way is called off. */
     stay: (): void => {
       wanted.current += 1;
-      if (leaving) stopLeaving();
-      reset();
+      cargo.current = null;
+      if (trip.state === "leaving") stopLeaving();
+      setTrip(ready);
     },
   };
 }

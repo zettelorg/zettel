@@ -1,0 +1,133 @@
+import type { AccountRole, AccountStatus, AdminUser, UserChange } from "@/api/types";
+import type { Question } from "@/features/settings";
+
+/** Whether the account is the viewer's own: some changes mean something else then. */
+export type Whose = "own" | "other";
+
+/** Whom a change is made to. */
+export interface Target {
+  name: string;
+  whose: Whose;
+  role: AccountRole;
+}
+
+interface ChangeTexts {
+  /** The menu item. One that asks first ends in "…". */
+  item: string;
+  /** `null` for a change that loses nothing, which is made at once. */
+  ask: ((target: Target) => Question) | null;
+}
+
+const giveUp: Question = {
+  title: "Give up your server admin role?",
+  description:
+    "You lose these pages at once, and reset links you made for others stop working. You cannot undo this yourself: another server admin has to make you one again.",
+  confirmLabel: "Remove admin role",
+  tone: "danger",
+};
+
+/** What goes with the role, however somebody came by it. */
+const withTheRole =
+  "Reset links they made for others stop working. Accounts and admins they made stay. If somebody else used the account, disable it and reset its password instead.";
+
+/** What taking the admin role away means for each way of having it. */
+const takeAway: Record<AccountRole, (name: string) => string> = {
+  user: (name) => `${name} is not a server admin.`,
+  admin: (name) => `${name} can no longer open these pages. ${withTheRole}`,
+  admin_by_provider: (name) =>
+    `${name} is an admin through a group at the sign-in provider, so this lasts only until they next sign in. To end it for good, take them out of that group at the provider. ${withTheRole}`,
+};
+
+/** Every change an admin can make to an account. */
+export const changes: Record<UserChange, ChangeTexts> = {
+  disable: {
+    item: "Disable account…",
+    ask: ({ name }) => ({
+      title: `Disable the account of ${name}?`,
+      description: (
+        <>
+          Signs {name} out everywhere and stops their API tokens. Their workspaces, roles and pages
+          stay, and you can enable the account again.{" "}
+          <strong className="font-semibold text-ink">
+            If the account was broken into, also make a reset link before you enable it again.
+          </strong>{" "}
+          An intruder may have connected a sign-in of their own, and only a password reset removes
+          that.
+        </>
+      ),
+      confirmLabel: "Disable account",
+      tone: "danger",
+    }),
+  },
+  enable: { item: "Enable account", ask: null },
+  make_admin: {
+    item: "Make server admin…",
+    ask: ({ name }) => ({
+      title: `Make ${name} a server admin?`,
+      description:
+        "Server admins create workspaces, disable accounts and make reset links for anyone. With a reset link an admin can get into any account, and so into any workspace.",
+      confirmLabel: "Make admin",
+      tone: "default",
+    }),
+  },
+  remove_admin: {
+    item: "Remove server admin…",
+    ask: ({ name, whose, role }) =>
+      whose === "own"
+        ? giveUp
+        : {
+            title: `Take the server admin role from ${name}?`,
+            description: takeAway[role](name),
+            confirmLabel: "Remove admin role",
+            tone: "danger",
+          },
+  },
+};
+
+/**
+ * What each role on the server is shown as, and the changes that lead out of it. Someone who is
+ * an admin through the provider can be made one for good, or stop being one until they sign in
+ * again.
+ */
+export const roles: Record<AccountRole, { badge: string | null; changes: readonly UserChange[] }> =
+  {
+    user: { badge: null, changes: ["make_admin"] },
+    admin: { badge: "Admin", changes: ["remove_admin"] },
+    admin_by_provider: {
+      badge: "Admin through single sign-on",
+      changes: ["make_admin", "remove_admin"],
+    },
+  };
+
+type Status = AccountStatus["status"];
+
+export const statuses: Record<Status, { badge: string | null; change: UserChange }> = {
+  enabled: { badge: null, change: "disable" },
+  disabled: { badge: "Disabled", change: "enable" },
+};
+
+/** What the server refuses when it is done to one's own account. */
+const notToOneself: readonly UserChange[] = ["disable", "make_admin"];
+
+/** The changes on offer for an account, the most drastic last. */
+export function changesFor(user: AdminUser, whose: Whose): readonly UserChange[] {
+  const all = [...roles[user.instance_role].changes, statuses[user.account.status].change];
+  return whose === "own" ? all.filter((change) => !notToOneself.includes(change)) : all;
+}
+
+/** What a reset link does not do by itself, for an account that can sign in and one that cannot. */
+const untilUsed: Record<Status, string> = {
+  enabled:
+    "The old password works until the link is used. If the account was broken into, disable it first.",
+  disabled:
+    "The account stays disabled when the link is used. Enable it only afterwards: as soon as it is enabled, the old password works again.",
+};
+
+export function resetQuestion(name: string, status: Status): Question {
+  return {
+    title: `Make a reset link for ${name}?`,
+    description: `Whoever opens the link can choose a new password for this account, so give it to ${name} only. It works for 24 hours and replaces an older link. ${untilUsed[status]} Using the link signs ${name} out everywhere, deletes their API tokens, cancels the invites they made that are still open, and disconnects single sign-on.`,
+    confirmLabel: "Make reset link",
+    tone: "default",
+  };
+}

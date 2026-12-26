@@ -7,11 +7,10 @@ use zettel_api::{Favorite, PageId, SetFavorite, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, AnyMemberSession, Scoped};
+use crate::auth::{AnyMember, AnyMemberSession, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 
 /// Lists the caller's favourites in their order.
 ///
@@ -24,6 +23,7 @@ use crate::stub::not_built;
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -34,10 +34,10 @@ use crate::stub::not_built;
     )
 )]
 pub(crate) async fn list_favorites(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<Vec<Favorite>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().favorites(&scope).await?))
 }
 
 /// Makes a page a favourite, or moves it among the caller's favourites.
@@ -64,12 +64,13 @@ pub(crate) async fn list_favorites(
     )
 )]
 pub(crate) async fn set_favorite(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_body): Body<SetFavorite>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberSession>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(SetFavorite { order }): Body<SetFavorite>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().set_favorite(&scope, page_id, order).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Takes a page out of the caller's favourites.
@@ -95,9 +96,10 @@ pub(crate) async fn set_favorite(
     )
 )]
 pub(crate) async fn remove_favorite(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberSession>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().remove_favorite(&scope, page_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

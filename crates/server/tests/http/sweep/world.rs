@@ -2,8 +2,9 @@
 
 use std::ops::Deref;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use axum::http::header;
+use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{self, Actor, Fixture, PageWorld};
 
@@ -50,6 +51,20 @@ impl World {
             )
             .await?;
         }
+        // So that nobody sees an empty log.
+        let a = world.a.id.0.to_string();
+        db.run(
+            "INSERT INTO audit_log (workspace_id, id, actor_id, action)
+             VALUES ($1::uuid, uuidv7(), $2::uuid, 'workspace_renamed')",
+            &[&a, &both],
+        )
+        .await?;
+        db.run(
+            "INSERT INTO instance_audit_log (id, actor_id, action)
+             VALUES (uuidv7(), $1::uuid, 'password_reset')",
+            &[&both],
+        )
+        .await?;
         Ok(world)
     }
 }
@@ -78,75 +93,49 @@ impl Caller {
     }
 }
 
-/// `x-audience`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Audience {
-    Public,
-    /// The server of a sign-in provider: without a cookie or an API token, and from no browser.
-    Provider,
-    Session,
-    InstanceAdmin,
-    Member,
-    FullMember,
-    WorkspaceAdmin,
-    WorkspaceOwner,
+/// Whether a route with this audience asks for neither a cookie nor an API token. `None` is the server of
+/// a sign-in provider, which comes from no browser and has neither.
+pub(super) fn is_open(audience: Option<Audience>) -> bool {
+    matches!(audience, None | Some(Audience::Public))
 }
 
-impl Audience {
-    pub(super) fn read(word: &str) -> Result<Self> {
-        Ok(match word {
-            "public" => Self::Public,
-            "provider" => Self::Provider,
-            "session" => Self::Session,
-            "instance_admin" => Self::InstanceAdmin,
-            "member" => Self::Member,
-            "full_member" => Self::FullMember,
-            "workspace_admin" => Self::WorkspaceAdmin,
-            "workspace_owner" => Self::WorkspaceOwner,
-            _ => bail!("unknown x-audience {word:?}"),
-        })
+/// One person of every kind that may use the route.
+pub(super) fn inside(audience: Option<Audience>, world: &World) -> Vec<&Actor> {
+    let Fixture {
+        owner,
+        admin,
+        member,
+        guest,
+        ..
+    } = &world.a;
+    match audience {
+        None | Some(Audience::Public | Audience::Token) => Vec::new(),
+        Some(Audience::Session) => vec![&world.outsider, guest],
+        Some(Audience::InstanceAdmin) => vec![&world.instance_admin],
+        Some(Audience::Member) => vec![guest, member, admin, owner],
+        Some(Audience::FullMember) => vec![member, admin, owner],
+        Some(Audience::WorkspaceAdmin) => vec![admin, owner],
+        Some(Audience::WorkspaceOwner) => vec![owner],
     }
+}
 
-    /// Whether the route asks for neither a cookie nor an API token.
-    pub(super) fn is_open(self) -> bool {
-        matches!(self, Self::Public | Self::Provider)
-    }
-
-    /// One person of every kind that may use the route.
-    pub(super) fn inside(self, world: &World) -> Vec<&Actor> {
-        let Fixture {
-            owner,
-            admin,
-            member,
-            guest,
-            ..
-        } = &world.a;
-        match self {
-            Self::Public | Self::Provider => Vec::new(),
-            Self::Session => vec![&world.outsider, guest],
-            Self::InstanceAdmin => vec![&world.instance_admin],
-            Self::Member => vec![guest, member, admin, owner],
-            Self::FullMember => vec![member, admin, owner],
-            Self::WorkspaceAdmin => vec![admin, owner],
-            Self::WorkspaceOwner => vec![owner],
-        }
-    }
-
-    /// People who are signed in, and who may know about the route, but may not use it.
-    pub(super) fn outside(self, world: &World) -> Vec<&Actor> {
-        let Fixture {
-            admin,
-            member,
-            guest,
-            ..
-        } = &world.a;
-        match self {
-            Self::Public | Self::Provider | Self::Session | Self::Member => Vec::new(),
-            Self::InstanceAdmin => vec![&world.outsider, &world.a.owner],
-            Self::FullMember => vec![guest],
-            Self::WorkspaceAdmin => vec![guest, member],
-            Self::WorkspaceOwner => vec![guest, member, admin],
-        }
+/// People who are signed in, and who may know about the route, but may not use it.
+pub(super) fn outside(audience: Option<Audience>, world: &World) -> Vec<&Actor> {
+    let Fixture {
+        owner,
+        admin,
+        member,
+        guest,
+        ..
+    } = &world.a;
+    match audience {
+        None | Some(Audience::Public | Audience::Session | Audience::Member) => Vec::new(),
+        Some(Audience::InstanceAdmin) => vec![&world.outsider, owner],
+        Some(Audience::FullMember) => vec![guest],
+        Some(Audience::WorkspaceAdmin) => vec![guest, member],
+        Some(Audience::WorkspaceOwner) => vec![guest, member, admin],
+        // A program may, and not even the person who made its token.
+        Some(Audience::Token) => vec![&world.outsider, guest, owner],
     }
 }
 

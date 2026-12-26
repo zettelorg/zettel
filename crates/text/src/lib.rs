@@ -1,17 +1,16 @@
 //! The text analyzer behind full-text search.
 //!
-//! Pages and queries go through the same code, so both sides always agree on what a word is.
-//! Postgres only stores and matches the result: nothing here uses its dictionaries, and nothing
-//! here runs SQL.
+//! Pages and queries go through the same code, so both sides always agree on what a word is. The
+//! search index only stores and matches the result; it has no tokenizer or stemmer of its own.
 //!
-//! | Need                                 | Entry point         |
-//! | ------------------------------------ | ------------------- |
-//! | the `tsvector` of a page             | [`index_page`]      |
-//! | the `tsquery` of what a user typed   | [`parse_query`]     |
-//! | the text shown under a result        | [`build_snippet`]   |
-//! | a title with highlights              | [`highlight_title`] |
-//! | the trigram key of a title           | [`title_key`]       |
-//! | very long pages                      | [`LimitedPages`]    |
+//! | Need                                 | Entry point                      |
+//! | ------------------------------------ | -------------------------------- |
+//! | what a page is indexed by            | [`page_tokens`]                  |
+//! | the words of a title                 | [`title_words`]                  |
+//! | what a user typed                    | [`parse_query`]                  |
+//! | its terms, one by one                | [`SearchQuery::terms`]           |
+//! | the text shown under a result        | [`build_snippet`]                |
+//! | a title with highlights              | [`highlight_title`]              |
 //!
 //! # Words
 //!
@@ -21,6 +20,8 @@
 //!
 //! An apostrophe separates too (`l'avion` contains `avion`), except in English contractions: `n't`
 //! joins its word (`dont`), and `'s 'd 'm 'll 're 've` are dropped (`Jon's` is `jon`).
+//!
+//! An emoji is a word of its own, whatever its skin tone. Bullets, arrows and other signs are not.
 //!
 //! # Compounds and names
 //!
@@ -78,71 +79,50 @@
 //! `東京都` is `東京`, `京都`, `都`. The last character stands alone so that a one-character query,
 //! which is a prefix match, finds it at the end of a run too.
 //!
-//! # Limits of Postgres
-//!
-//! A lexeme holds 256 positions. The next ones go to another lexeme, `the~1`, then `the~2`, and
-//! sequences look there too, so repetition costs nothing. A `tsvector` holds about 16,000
-//! positions. Words after that are found, but sequences of them are not. [`Coverage`] marks such
-//! pages, and [`SearchQuery::limited_pages`] says how a query finds them: most queries like any
-//! other page, and queries for sequences or with exclusions in two steps.
-//!
-//! 1. Find candidates with [`CandidateSearch::tsquery`], which ignores the order of words.
-//! 2. Turn them into results with [`CandidateSearch::confirm`], which reads their text, up to a
-//!    limit per search.
-//!
 //! # Searching as you type
 //!
 //! With [`LastWord::InProgress`] the last word also matches longer words, and the first letter of
-//! a further word is ignored. A single digit is different: it stays exact, because `Milestone 5`
-//! is complete. So on the way to `Milestone 12`, `Milestone 1` may find nothing. The same can
-//! happen in the middle of a Korean syllable. The interface is expected to keep showing the
-//! previous results when a keystroke finds nothing, until the typing stops.
+//! a further word is not required. In the middle of a Korean syllable a query can find nothing for
+//! a moment. The interface is expected to keep showing the previous results when a keystroke finds
+//! nothing, until the typing stops.
 
 mod block;
-mod candidate;
 mod clause;
 mod excerpt;
 mod fold;
 mod lexeme;
-mod literal;
 mod matcher;
 mod query;
-mod render;
 mod runs;
 mod snippet;
 mod stem;
+mod symbol;
 mod terms;
-mod title;
 mod token;
-mod tsvector;
 mod window;
 mod words;
 
 #[cfg(test)]
+mod property_tests;
+#[cfg(test)]
 mod testing;
 
 pub use block::{Block, BlockKind};
-pub use candidate::{
-    Candidate, CandidateSearch, CandidateTsQuery, Completeness, Confirmation, Confirmed,
-    LimitedPages,
-};
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query};
-pub use render::{SearchIn, TsQueryLiteral};
 pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};
 pub use stem::stem;
-pub use terms::{Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};
-pub use title::{TitleKey, title_key};
-pub use tsvector::{Coverage, IndexedPage, TsVectorLiteral, index_page};
+pub use symbol::is_symbol;
+pub use terms::{Need, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};
 pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_tokens, title_words};
 
 /// The version of the analyzer's output.
 ///
-/// **Bump this in every change that alters what [`index_page`] or [`title_key`] returns for any
-/// input**: word splitting, folding, stemming, lexeme format, positions, limits, or an upgrade of a
+/// **Bump this in every change that alters what [`page_tokens`] or [`title_words`] returns for any
+/// input**: word splitting, folding, stemming, lexeme format, positions, or an upgrade of a
 /// Unicode or stemmer dependency. Store it with each indexed page. A page whose stored version
 /// differs was built by another analyzer and must be re-indexed, or queries may miss it. Changes
 /// to query parsing or snippets alone need no bump.
-pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(4);
+pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(5);
 
 /// See [`ANALYZER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    CopyableLink, CreatedInvite, Invite, InviteId, InviteToken, NewInvite, Timestamp, WorkspaceId,
+    CopyableLink, CreatedInvite, Invite, InviteId, InviteToken, NewInvite, SecretUrl, Timestamp,
+    WorkspaceId,
 };
 use zettel_db::SecretHash;
 
@@ -20,17 +21,25 @@ pub(crate) struct InvitePath {
     pub(crate) invite_id: InviteId,
 }
 
+/// A new secret for a link, and what the database keeps of it.
+pub(crate) fn new_secret() -> Result<(InviteToken, SecretHash<InviteToken>), AppError> {
+    let token = InviteToken::from_bytes(&random_bytes()?);
+    let hash = SecretHash::of(&token);
+    Ok((token, hash))
+}
+
 /// The link of an invite. The secret is after the `#`, which browsers do not send to any server.
-fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> CopyableLink {
+pub(crate) fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> CopyableLink {
     let path = format!("/invite#{}", token.expose());
     CopyableLink {
-        url: state.config().public_url.link(&path),
+        url: SecretUrl::new(state.config().public_url.link(&path)),
         expires_at,
     }
 }
 
-/// Invites to the workspace, newest first. Those that were accepted or
-/// have expired stay in the list for 30 days.
+/// Invites to the workspace, newest first.
+///
+/// Those that were accepted or have expired stay in the list for 30 days.
 ///
 /// Invites to a single page are not listed here.
 #[utoipa::path(
@@ -46,7 +55,7 @@ fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> Copyabl
         Refusals,
     )
 )]
-pub(crate) async fn invites(
+pub(crate) async fn list_invites(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<WorkspaceAdmin>,
 ) -> Result<Json<Vec<Invite>>, AppError> {
@@ -58,7 +67,11 @@ pub(crate) async fn invites(
     post,
     path = "/api/workspaces/{workspace_id}/invites",
     tag = "invites",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -73,21 +86,24 @@ pub(crate) async fn create_invite(
     Scoped(scope, _): Scoped<WorkspaceAdminSession>,
     Body(new): Body<NewInvite>,
 ) -> Result<(StatusCode, Json<CreatedInvite>), AppError> {
-    let token = InviteToken::from_bytes(&random_bytes()?);
-    let hash = SecretHash::of(&token);
+    let (token, hash) = new_secret()?;
     let invite = state.db().create_invite(&scope, &new, &hash).await?;
     let link = link(&state, &token, invite.expires_at);
     Ok((StatusCode::CREATED, Json(CreatedInvite { invite, link })))
 }
 
-/// Withdraws an invite. Its link stops working.
+/// Withdraws an invite, so that its link stops working.
 ///
 /// `conflict`: it has been accepted, and whoever used it is a member now.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/invites/{invite_id}",
     tag = "invites",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("invite_id" = InviteId, Path),
@@ -115,7 +131,11 @@ pub(crate) async fn revoke_invite(
     post,
     path = "/api/workspaces/{workspace_id}/invites/{invite_id}/link",
     tag = "invites",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("invite_id" = InviteId, Path),
@@ -131,8 +151,7 @@ pub(crate) async fn renew_invite_link(
     Scoped(scope, _): Scoped<WorkspaceAdminSession>,
     PathParams(InvitePath { invite_id }): PathParams<InvitePath>,
 ) -> Result<Json<CopyableLink>, AppError> {
-    let token = InviteToken::from_bytes(&random_bytes()?);
-    let hash = SecretHash::of(&token);
+    let (token, hash) = new_secret()?;
     let db = state.db();
     let expires_at = db.renew_invite_link(&scope, invite_id, &hash).await?;
     Ok(Json(link(&state, &token, expires_at)))

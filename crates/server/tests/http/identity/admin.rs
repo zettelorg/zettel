@@ -34,7 +34,10 @@ async fn reset(app: &App, token: &str, password: &str) -> Result<Answer> {
 
 /// The token in a link, and where the link leads.
 fn token_of(link: &CopyableLink) -> Result<&str> {
-    let token = link.url.strip_prefix("http://localhost:8080/reset#");
+    let token = link
+        .url
+        .expose()
+        .strip_prefix("http://localhost:8080/reset#");
     token.context("not a reset link")
 }
 

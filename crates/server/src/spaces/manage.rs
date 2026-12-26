@@ -7,10 +7,9 @@ use serde::Deserialize;
 use zettel_api::{NewSpace, Space, SpaceEdit, SpaceId, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, FullMember, Scoped, WorkspaceAdmin};
+use crate::auth::{AnyMember, FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
@@ -27,6 +26,7 @@ pub(crate) struct SpacePath {
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -37,10 +37,10 @@ pub(crate) struct SpacePath {
     )
 )]
 pub(crate) async fn list_spaces(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<Vec<Space>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().spaces(&scope).await?))
 }
 
 /// Makes a team space, to which the caller has full access.
@@ -63,11 +63,12 @@ pub(crate) async fn list_spaces(
     )
 )]
 pub(crate) async fn create_space(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    Body(_body): Body<NewSpace>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    Body(body): Body<NewSpace>,
 ) -> Result<(StatusCode, Json<Space>), AppError> {
-    Err(not_built())
+    let made = state.db().create_space(&scope, &body).await?;
+    Ok((StatusCode::CREATED, Json(made)))
 }
 
 /// Renames a space, changes its icon, or moves it among the others.
@@ -80,7 +81,7 @@ pub(crate) async fn create_space(
     tag = "spaces",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("change")),
         ("x-level" = json!("full")),
     ),
@@ -96,14 +97,13 @@ pub(crate) async fn create_space(
     )
 )]
 pub(crate) async fn change_space(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
-    PathParams(SpacePath {
-        space_id: _space_id,
-    }): PathParams<SpacePath>,
-    Body(_body): Body<SpaceEdit>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberWithFull>,
+    PathParams(SpacePath { space_id }): PathParams<SpacePath>,
+    Body(body): Body<SpaceEdit>,
 ) -> Result<Json<Space>, AppError> {
-    Err(not_built())
+    let changed = state.db().edit_space(&scope, space_id, &body).await?;
+    Ok(Json(changed))
 }
 
 /// Deletes an empty space.
@@ -116,7 +116,7 @@ pub(crate) async fn change_space(
     tag = "spaces",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),
         ("x-level" = json!("full")),
     ),
@@ -131,11 +131,10 @@ pub(crate) async fn change_space(
     )
 )]
 pub(crate) async fn delete_space(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
-    PathParams(SpacePath {
-        space_id: _space_id,
-    }): PathParams<SpacePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberWithFull>,
+    PathParams(SpacePath { space_id }): PathParams<SpacePath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().delete_space(&scope, space_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

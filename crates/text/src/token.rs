@@ -2,14 +2,12 @@
 
 use std::ops::Range;
 
-use unicode_segmentation::UnicodeSegmentation;
-
-use super::fold::{fold, only_char};
+use super::fold::{extends_word, fold, only_char};
 use super::runs::{Class, Run, Runs};
 
 /// Longest folded word or character that is kept, in bytes. Anything longer (encoded data, a
 /// letter with hundreds of marks) is cut to this length on both the page and the query side, so
-/// it is still found. Far below the 2046 bytes Postgres allows, to keep such junk cheap.
+/// it is still found. It keeps such junk cheap.
 pub(super) const MAX_WORD_BYTES: usize = 255;
 
 /// One position of a text.
@@ -88,6 +86,12 @@ pub(super) fn groups(text: &str) -> impl Iterator<Item = Group> {
         if first.class == Class::Unspaced {
             return Some(Group {
                 tokens: pair_tokens(text, first.range),
+                joined: None,
+            });
+        }
+        if first.class == Class::Symbol {
+            return Some(Group {
+                tokens: word_token(text, first.range).into_iter().collect(),
                 joined: None,
             });
         }
@@ -228,11 +232,10 @@ fn starts_part(before: char, c: char, next: Option<char>) -> bool {
 }
 
 fn pair_tokens(text: &str, range: Range<usize>) -> Vec<Token> {
-    let characters: Vec<(String, Range<usize>)> = text[range.clone()]
-        .grapheme_indices(true)
-        .map(|(offset, raw)| {
-            let start = range.start + offset;
-            (fold_capped(raw), start..start + raw.len())
+    let characters: Vec<(String, Range<usize>)> = characters(&text[range.clone()])
+        .map(|at| {
+            let at = range.start + at.start..range.start + at.end;
+            (fold_capped(&text[at.clone()]), at)
         })
         .filter(|(folded, _)| !folded.is_empty())
         .collect();
@@ -258,6 +261,36 @@ fn pair_tokens(text: &str, range: Range<usize>) -> Vec<Token> {
             },
         })
         .collect()
+}
+
+/// The characters of a text without spaces, as people count them: a letter with its marks, or a
+/// Korean syllable however it is written.
+fn characters(text: &str) -> impl Iterator<Item = Range<usize>> {
+    let mut before = None;
+    let mut starts = text.char_indices().filter_map(move |(at, c)| {
+        let is_joined = before.is_some_and(|before| continues_character(before, c));
+        before = Some(c);
+        (!is_joined).then_some(at)
+    });
+    let mut start = starts.next();
+    std::iter::from_fn(move || {
+        let from = start?;
+        start = starts.next();
+        Some(from..start.unwrap_or(text.len()))
+    })
+}
+
+/// Whether `c` belongs to the character that `before` is part of.
+fn continues_character(before: char, c: char) -> bool {
+    // Burmese and Khmer write the letter after these below the one before.
+    let is_stacked = matches!(before, '\u{1039}' | '\u{17D2}');
+    is_stacked
+        || extends_word(c)
+        || matches!(c,
+            // Thai and Lao: the vowel "am", which is not a mark by Unicode's count.
+            '\u{0E33}' | '\u{0EB3}'
+            // Korean vowels and finals written one by one, and half-width voicing marks.
+            | '\u{1160}'..='\u{11FF}' | '\u{D7B0}'..='\u{D7FF}' | '\u{FF9E}' | '\u{FF9F}')
 }
 
 fn fold_capped(raw: &str) -> String {

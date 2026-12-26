@@ -45,6 +45,11 @@ wire_id! {
     AccessListId
 }
 
+wire_id! {
+    /// A question before an account is connected (not its secret).
+    ConnectionId
+}
+
 /// Every id, whether or not a DTO holds one: some appear only in paths.
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     UserId::export_all(config)?;
@@ -56,5 +61,6 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     AuditEntryId::export_all(config)?;
     SpaceId::export_all(config)?;
     PageId::export_all(config)?;
-    AccessListId::export_all(config)
+    AccessListId::export_all(config)?;
+    ConnectionId::export_all(config)
 }

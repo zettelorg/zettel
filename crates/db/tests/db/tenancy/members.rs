@@ -1,7 +1,8 @@
 //! Roles, and removing people. What two people do at once is in `member_races.rs`.
 
 use anyhow::Result;
-use zettel_api::{ApiErrorCode, MemberAccount, TokenScope, UserId, WorkspaceRole};
+use zettel_api::{ApiErrorCode, ApiTokenId, MemberAccount, TokenScope, UserId, WorkspaceRole};
+use zettel_db::{Committed, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
@@ -109,7 +110,10 @@ async fn a_new_role_is_logged_and_announced_and_the_same_role_is_no_change() -> 
     assert_eq!((changed.user_id, changed.role), (world.a.member.id, role));
     let again = db.change_role(&admin, world.a.member.id, role).await?;
     assert_eq!(again, changed);
-    assert_eq!(announced(&mut signals), [people_changed(world.a.id)]);
+    assert_eq!(
+        announced(&mut signals),
+        [people_changed(world.a.id, world.a.member.id)]
+    );
     let lines = log(&test_db, world.a.id).await?;
     assert_eq!(lines, ["member_role_changed member → guest"]);
     let now = scope(&db, &world.a.member, world.a.id).await?;
@@ -233,11 +237,29 @@ async fn leaving_ends_everything_that_came_with_the_membership() -> Result<()> {
     let admin = &world.a.admin;
     give_belongings(&test_db, &world, admin).await?;
     assert_eq!(belongings(&test_db, admin).await?, (1, 1, 1));
+    // One of somebody else, which stays.
+    world
+        .a
+        .api_token(&test_db, &world.a.owner, TokenScope::Read)
+        .await?;
+    let token: uuid::Uuid = sqlx::query_scalar("SELECT id FROM api_tokens WHERE user_id = $1")
+        .bind(admin.id.0)
+        .fetch_one(test_db.pool())
+        .await?;
     let mut signals = db.signals();
     let own = scope(&db, admin, world.a.id).await?;
     db.remove_member(&own, admin.id).await?;
     assert_eq!(belongings(&test_db, admin).await?, (0, 0, 0));
-    assert_eq!(announced(&mut signals), [people_changed(world.a.id)]);
+    assert_eq!(belongings(&test_db, &world.a.owner).await?, (1, 0, 0));
+    let told = Committed::Workspace {
+        id: world.a.id,
+        signals: vec![
+            WorkspaceSignal::TokenEnded(ApiTokenId(token)),
+            WorkspaceSignal::MembersChanged,
+            WorkspaceSignal::AccessChanged(Readers::People(vec![admin.id])),
+        ],
+    };
+    assert_eq!(announced(&mut signals), [told]);
     assert_eq!(log(&test_db, world.a.id).await?, ["member_left"]);
     let entered = scope(&db, admin, world.a.id).await;
     assert!(entered.is_err(), "still a member");

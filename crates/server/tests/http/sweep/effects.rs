@@ -1,0 +1,177 @@
+//! `x-effect`, by what happens. A route that only reads changes nothing in the workspace. A route after which people can see or do more or less than before has
+//! the effect `share`, or `destroy`. Whoever asks a person before such a route is called goes by that
+//! word, and a name or a body does not always tell.
+
+use std::collections::BTreeSet;
+
+use anyhow::{Context as _, Result, ensure};
+use zettel_ops::Effect;
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::Fixture;
+
+use super::world::tenant_rows;
+
+/// What is stored, at one moment.
+pub(super) struct Rows {
+    access: Access,
+    /// Everything in workspace A.
+    all: Vec<Option<String>>,
+}
+
+impl Rows {
+    pub(super) async fn read(db: &TestDb, workspace: &Fixture) -> Result<Self> {
+        Ok(Self {
+            access: Access::read(db).await?,
+            all: tenant_rows(db, workspace).await?,
+        })
+    }
+}
+
+/// Who can do what, at one moment.
+struct Access {
+    /// Each with the ids of what it is about after the `|`.
+    rows: BTreeSet<String>,
+    /// Every workspace, person, space, page and group.
+    ids: BTreeSet<String>,
+}
+
+impl Access {
+    async fn read(db: &TestDb) -> Result<Self> {
+        let rows = db
+            .texts(
+                "SELECT concat_ws(' ', 'grant', g.access_list_id, g.user_id, g.group_id, g.level) || '|' ||
+                        concat_ws(',', g.workspace_id, l.space_id, l.page_id, g.user_id, g.group_id)
+                   FROM access_grants g JOIN access_lists l ON l.id = g.access_list_id
+                 UNION ALL
+                 SELECT concat_ws(' ', 'list', id, 'below', inherits_from) || '|' ||
+                        concat_ws(',', workspace_id, space_id, page_id) FROM access_lists
+                 UNION ALL
+                 SELECT concat_ws(' ', 'member', user_id, role) || '|' ||
+                        concat_ws(',', workspace_id, user_id) FROM memberships
+                 UNION ALL
+                 SELECT concat_ws(' ', 'in group', group_id, user_id) || '|' ||
+                        concat_ws(',', workspace_id, group_id, user_id) FROM group_members
+                 UNION ALL
+                 SELECT concat_ws(' ', 'page', id, 'uses', access_list_id) || '|' ||
+                        concat_ws(',', workspace_id, id) FROM pages",
+                &[],
+            )
+            .await?;
+        let ids = db
+            .texts(
+                "SELECT id::text FROM workspaces UNION ALL SELECT id::text FROM users
+                 UNION ALL SELECT id::text FROM spaces UNION ALL SELECT id::text FROM pages
+                 UNION ALL SELECT id::text FROM groups",
+                &[],
+            )
+            .await?;
+        Ok(Self {
+            rows: rows.into_iter().flatten().collect(),
+            ids: ids.into_iter().flatten().collect(),
+        })
+    }
+
+    /// What is different in `after`, as far as it is about things that were there before. What a new
+    /// page, person or workspace comes with takes nothing from anybody and shows nobody anything old.
+    fn changed(&self, after: &Self) -> Result<Vec<String>> {
+        let mut changed = Vec::new();
+        for row in self.rows.symmetric_difference(&after.rows) {
+            let (what, about) = row.split_once('|').context("no ids")?;
+            if about.split(',').all(|id| self.ids.contains(id)) {
+                changed.push(what.to_owned());
+            }
+        }
+        Ok(changed)
+    }
+}
+
+/// Fails if something changed between `before` and `after` that `effect` does not say.
+pub(super) fn check(effect: Option<Effect>, before: &Rows, after: &Rows) -> Result<()> {
+    ensure!(
+        effect != Some(Effect::Read) || before.all == after.all,
+        "it reads, and something has changed: {:?} became {:?}",
+        before.all,
+        after.all
+    );
+    let changed = before.access.changed(&after.access)?;
+    ensure!(
+        changed.is_empty() || effect >= Some(Effect::Share),
+        "who can do what has changed, and the effect is {effect:?}: {changed:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_route_that_does_not_say_that_it_shares_is_found() -> Result<()> {
+    let set = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
+    let state = |rows: &[&str], ids: &[&str]| Rows {
+        access: Access {
+            rows: set(rows),
+            ids: set(ids),
+        },
+        all: Vec::new(),
+    };
+    let before = state(
+        &["page p uses l|w,p", "member u guest|w,u"],
+        &["w", "p", "u"],
+    );
+    let same = state(
+        &["page p uses l|w,p", "member u guest|w,u"],
+        &["w", "p", "u"],
+    );
+    let new = state(
+        &[
+            "page p uses l|w,p",
+            "member u guest|w,u",
+            "page q uses l|w,q",
+            "member v owner|x,u",
+        ],
+        &["w", "p", "u", "q", "x"],
+    );
+    let moved = state(
+        &["page p uses k|w,p", "member u guest|w,u"],
+        &["w", "p", "u"],
+    );
+    let removed = state(&["page p uses l|w,p"], &["w", "p"]);
+    let added = state(
+        &[
+            "page p uses l|w,p",
+            "member u guest|w,u",
+            "grant k u 10|w,p,u",
+        ],
+        &["w", "p", "u"],
+    );
+    for (after, is_shared) in [
+        (&same, false),
+        (&new, false),
+        (&moved, true),
+        (&removed, true),
+        (&added, true),
+    ] {
+        for (effect, tells) in [
+            (None, false),
+            (Some(Effect::Change), false),
+            (Some(Effect::Share), true),
+            (Some(Effect::Destroy), true),
+        ] {
+            let found = check(effect, &before, after).is_err();
+            assert_eq!(found, is_shared && !tells, "{effect:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_route_that_reads_and_changes_something_is_found() {
+    let state = |row: &str| Rows {
+        access: Access {
+            rows: BTreeSet::new(),
+            ids: BTreeSet::new(),
+        },
+        all: vec![Some(row.to_owned())],
+    };
+    let (before, after) = (state("a"), state("b"));
+    assert!(check(Some(Effect::Read), &before, &before).is_ok());
+    assert!(check(Some(Effect::Read), &before, &after).is_err());
+    assert!(check(Some(Effect::Change), &before, &after).is_ok());
+}

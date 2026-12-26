@@ -6,11 +6,10 @@ use axum::http::StatusCode;
 use zettel_api::{SetGrant, SpaceId, SpaceSharing, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::auth::{FullMember, Scoped};
+use crate::auth::{FullMember, FullMemberWithFull, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::spaces::manage::SpacePath;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Tells who has access to a space, and with it to every page in it that has no access list of
@@ -34,13 +33,11 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn get_space_access(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
-    PathParams(SpacePath {
-        space_id: _space_id,
-    }): PathParams<SpacePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMember>,
+    PathParams(SpacePath { space_id }): PathParams<SpacePath>,
 ) -> Result<Json<SpaceSharing>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().space_sharing(&scope, space_id).await?))
 }
 
 /// Gives someone access to a space, changes their level, or takes it away.
@@ -53,7 +50,7 @@ pub(crate) async fn get_space_access(
     tag = "spaces",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
@@ -69,12 +66,11 @@ pub(crate) async fn get_space_access(
     )
 )]
 pub(crate) async fn set_space_access(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
-    PathParams(SpacePath {
-        space_id: _space_id,
-    }): PathParams<SpacePath>,
-    Body(_body): Body<SetGrant>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberWithFull>,
+    PathParams(SpacePath { space_id }): PathParams<SpacePath>,
+    Body(body): Body<SetGrant>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().set_space_grant(&scope, space_id, body).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

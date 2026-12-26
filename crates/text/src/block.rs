@@ -9,8 +9,6 @@ pub struct Block<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlockKind {
-    /// Weight B.
     Heading,
-    /// Weight D.
     Text,
 }

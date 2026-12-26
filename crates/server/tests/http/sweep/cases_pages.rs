@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::Caller;
-use super::{Area, Case, in_workspace, no_body, no_query};
+use super::{Area, Case, after_the_start, in_workspace, no_body, no_query};
 
 /// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
 /// get shorter.
@@ -34,7 +34,7 @@ fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/tree",
             path: in_workspace,
-            query: no_query,
+            query: after_the_start,
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,
@@ -155,4 +155,41 @@ fn cases() -> Vec<Case> {
             success: StatusCode::OK,
         },
     ]
+}
+
+/// Moves and restores that let other people read the page, and agree to it. Beside the cases above,
+/// which change nobody's access.
+pub(super) fn consenting() -> Area {
+    let cases = vec![
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/move",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.child.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.closed.id }, "order": { "to": "last" }, "access_change": "accept" }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.trashed.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |w| json!({ "to": "into", "parent": { "in": "space", "space_id": w.pages.closed.id }, "access_change": "accept" }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+    ];
+    Area {
+        cases,
+        not_built: NOT_BUILT,
+    }
 }

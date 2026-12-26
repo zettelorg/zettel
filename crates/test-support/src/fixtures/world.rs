@@ -2,7 +2,7 @@
 
 use sqlx::PgPool;
 use zettel_api::{
-    ApiTokenId, ApiTokenSecret, GroupId, InstanceRole, InviteId, InviteToken, ResetToken,
+    ApiTokenId, ApiTokenSecret, GroupId, InstanceRole, InviteId, InviteToken, ResetToken, SpaceId,
     TokenScope, WorkspaceId, WorkspaceRole,
 };
 
@@ -106,6 +106,27 @@ impl Fixture {
         scope: TokenScope,
     ) -> anyhow::Result<String> {
         Ok(token(db.pool(), self.id, actor, scope).await?.1)
+    }
+
+    /// The same for a token that may only go into `space`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the token cannot be stored, for example because its scope does not fit a space.
+    pub async fn space_token(
+        &self,
+        db: &TestDb,
+        actor: &Actor,
+        scope: TokenScope,
+        space: SpaceId,
+    ) -> anyhow::Result<String> {
+        let (id, secret) = token(db.pool(), self.id, actor, scope).await?;
+        sqlx::query("UPDATE api_tokens SET space_id = $2 WHERE id = $1")
+            .bind(id.0)
+            .bind(space.0)
+            .execute(db.pool())
+            .await?;
+        Ok(secret)
     }
 
     /// Creates an account called `name`, signs it in and makes it a member.

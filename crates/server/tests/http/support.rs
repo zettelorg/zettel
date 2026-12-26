@@ -4,17 +4,19 @@
 //! call.
 
 use anyhow::{Context as _, Result};
-use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode, header};
+use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
 use tower::ServiceExt as _;
 use zettel_api::{ApiErrorBody, ApiErrorCode};
-use zettel_db::Db;
+use zettel_db::{Channel, Db};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::{AppState, Config, NotBuilt};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
+
+use crate::described;
 
 /// Which site the page belongs to that a request comes from. Browsers add it to every request.
 pub(crate) const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
@@ -51,6 +53,15 @@ impl App {
         let db = Db::from_pool(db.pool().clone());
         let state = AppState::new(db, Config::for_tests());
         Self::with_state(state.with_hasher(PasswordHasher::new(no_room)))
+    }
+
+    /// One in which every request comes from an AI client, as the server passes one on.
+    pub(crate) fn for_ai_clients(db: &TestDb) -> Self {
+        let db = Db::from_pool(db.pool().clone());
+        let app = Self::with_state(AppState::new(db, Config::for_tests()));
+        Self {
+            router: app.router.layer(Extension(Channel::Mcp)),
+        }
     }
 
     /// One whose database never answers.
@@ -118,7 +129,11 @@ impl Call {
         self.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
     }
 
+    /// Sends the request. If it succeeds, both it and the answer have to be what the document says.
     pub(crate) async fn send(self) -> Result<Answer> {
+        let (path, query) = self.uri.split_once('?').unwrap_or((&self.uri, ""));
+        let operation = described::operation(&self.method, path)?;
+        let (query, sent) = (query.to_owned(), self.body.clone());
         let mut request = Request::builder().method(self.method).uri(self.uri);
         for (name, value) in self.headers {
             request = request.header(name, value);
@@ -127,12 +142,19 @@ impl Call {
             .router
             .oneshot(request.body(Body::from(self.body))?)
             .await?;
-        Ok(Answer {
+        let answer = Answer {
             status: response.status(),
             is_stub: response.extensions().get::<NotBuilt>().is_some(),
             headers: response.headers().clone(),
             body: to_bytes(response.into_body(), usize::MAX).await?,
-        })
+        };
+        let succeeds = answer.status.is_success() || answer.status.is_redirection();
+        if let Some(operation) = operation.filter(|_| succeeds) {
+            let compared = described::request(operation, &query, sent.as_bytes())
+                .and_then(|()| described::answer(operation, &answer));
+            compared.with_context(|| format!("{} {}", operation.method, operation.path))?;
+        }
+        Ok(answer)
     }
 }
 

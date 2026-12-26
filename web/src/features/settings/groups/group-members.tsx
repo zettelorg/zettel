@@ -3,13 +3,12 @@ import { useState } from "react";
 
 import type { Group, Member } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { Button, Checkbox, Dialog, DialogClose, FormError, Icon, Spinner, TextField } from "@/ui";
+import { Button, Checkbox, Dialog, DialogClose, Icon, Spinner, TextField } from "@/ui";
 
-import { failures } from "../shared/attempts";
+import { Failures } from "../shared/failures";
 import { LoadFailure, type ListState } from "../shared/list";
-import { said } from "../shared/refusals";
 import { RowTitle } from "../shared/row";
-import { membershipRefusals, useGroupMembership } from "./use-groups";
+import { useGroupMembership } from "./use-groups";
 
 const trust = "Whoever is in the group can open the pages shared with it.";
 
@@ -27,14 +26,8 @@ interface PickerProps {
 function Picker({ group, people }: PickerProps) {
   const workspace = useWorkspace();
   const [filter, setFilter] = useState("");
-  const membership = useGroupMembership(group.id);
+  const membership = useGroupMembership(group);
   const shown = people.filter((person) => matches(person, filter));
-  // Each change that was taken back, person by person. Whoever is in the group after that was
-  // to be removed, and whoever is not was to be added.
-  const undone = failures(membership.attempts).flatMap(([user_id, error]) => {
-    const person = people.find((one) => one.user_id === user_id);
-    return person === undefined ? [] : [{ person, error }];
-  });
   return (
     <div className="flex flex-col gap-3">
       <TextField
@@ -46,13 +39,7 @@ function Picker({ group, people }: PickerProps) {
         onValueChange={setFilter}
         autoComplete="off"
       />
-      {undone.map(({ person, error }) => (
-        <FormError key={person.user_id}>
-          {person.display_name} was not{" "}
-          {group.member_ids.includes(person.user_id) ? "removed from" : "added to"} {group.name}.{" "}
-          {said(error, membershipRefusals)}
-        </FormError>
-      ))}
+      <Failures of={membership.failures} />
       {shown.length === 0 ? (
         <p className="py-6 text-center text-sm text-ink-muted">
           Nobody in {workspace.name} matches “{filter.trim()}”.
@@ -66,9 +53,7 @@ function Picker({ group, people }: PickerProps) {
                 label={person.display_name}
                 description={person.email}
                 checked={group.member_ids.includes(person.user_id)}
-                onCheckedChange={(inGroup) =>
-                  membership.mutate({ user_id: person.user_id, inGroup })
-                }
+                onCheckedChange={(inGroup) => membership.mutate({ person, inGroup })}
               />
             </li>
           ))}

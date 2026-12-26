@@ -22,7 +22,7 @@ use crate::error::PublicRefusals;
         PublicRefusals,
     )
 )]
-pub(crate) async fn sign_in_methods(
+pub(crate) async fn list_sign_in_methods(
     State(state): State<AppState>,
 ) -> Result<Json<SignInMethods>, AppError> {
     let password = state.config().password_sign_in;

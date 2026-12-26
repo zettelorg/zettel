@@ -3,15 +3,17 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, ApiTokenSecret, GroupName, InviteRole, InviteViewer, NewApiToken, TokenLifetime,
-    TokenName, TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, GroupName, InviteRole, InviteViewer, NewApiToken,
+    RestrictKeep, SpaceEdit, SpaceOrder, TakeoverReason, TokenLifetime, TokenName, TokenScope,
+    WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Fixture, PageWorld, World};
 
 use super::invites::{invite, link, made};
-use super::{code, tenant_rows};
+use super::{EVERYWHERE, code, tenant_rows};
+use crate::access::{new_space, person, set};
 use crate::support::{scope, session, world};
 
 /// Gives the owner of both workspaces an API token, a place in a group and an open invite in this one.
@@ -20,6 +22,7 @@ async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<S
     let new = NewApiToken {
         name: TokenName::try_from(fixture.slug.clone())?,
         scope: TokenScope::Read,
+        reach: EVERYWHERE,
         lifetime: TokenLifetime::Week,
     };
     db.create_api_token(&both, &new, &ApiTokenSecret::from_bytes(&[n; 32]))
@@ -48,9 +51,8 @@ impl Untouched<'_> {
 #[tokio::test]
 async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    for workspace in [&world.a, &world.b] {
-        PageWorld::create(&test_db, workspace).await?;
-    }
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    PageWorld::create(&test_db, &world.b).await?;
     let both = settle_in(&db, &world, &world.a, 1).await?;
     let elsewhere = settle_in(&db, &world, &world.b, 2).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
@@ -85,6 +87,28 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
         .await?;
     db.revoke_invite(&both, world.a.invite).await?;
     b.after("changing an invite").await?;
+
+    let new = new_space("Kitchen", Some(AccessLevel::Edit))?;
+    let space = db.create_space(&both, &new).await?.id;
+    let order = SpaceOrder::First;
+    db.edit_space(&both, space, &SpaceEdit::Reorder { order })
+        .await?;
+    let guest = person(&world.a.guest);
+    db.set_space_grant(&both, space, set(guest, AccessLevel::View))
+        .await?;
+    db.delete_space(&both, space).await?;
+    b.after("changing spaces").await?;
+    db.set_page_grant(&owner, pages.root, set(guest, AccessLevel::View))
+        .await?;
+    db.restrict_page(&owner, pages.root, RestrictKeep::CurrentPeople)
+        .await?;
+    db.restrict_page(&owner, pages.root, RestrictKeep::OnlyMe)
+        .await?;
+    db.inherit_page_access(&owner, pages.root).await?;
+    b.after("sharing a page").await?;
+    let reason = TakeoverReason::try_from("Nobody is left".to_owned())?;
+    db.take_over(&both, pages.orphaned_list, &reason).await?;
+    b.after("taking over").await?;
 
     for role in [WorkspaceRole::Member, WorkspaceRole::Owner] {
         db.change_role(&owner, world.both.id, role).await?;

@@ -31,13 +31,17 @@ use std::time::Duration;
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use tokio::sync::oneshot;
-use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug};
+use zettel_api::{
+    AccessListId, AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+};
 
+use crate::access::{open_general, welcome};
+use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
 use crate::{
-    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
-    WorkspaceSignal,
+    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
+    WorkspaceAudit, WorkspaceSignal,
 };
 
 /// How long a `COMMIT` may take before its outcome counts as unknown. Tests do not wait that long.
@@ -195,8 +199,9 @@ impl WriteTx {
         self.open.commit(Committed::Account(self.signals)).await
     }
 
-    /// Makes a workspace without members, and goes on inside it: call [`LockedTx::join`] next. Nobody
-    /// else sees the new row before the commit, so it is as good as locked.
+    /// Makes a workspace with a space and without members, and goes on inside it: call
+    /// [`LockedTx::join`] next. Nobody else sees the new row before the commit, so it is as good as
+    /// locked.
     ///
     /// A transaction announces one kind of change, so this fails if it has signals already.
     pub(crate) async fn new_workspace(
@@ -221,12 +226,14 @@ impl WriteTx {
         // Nobody else knows the id yet, so this does not wait.
         self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
         self.open.row = Row::New;
+        let general = open_general(self.conn(), workspace, creator).await?;
         let entry = InstanceAudit::WorkspaceCreated { workspace, name };
         entry.record(self.conn(), Actor::Account(creator)).await?;
         Ok(LockedTx {
             open: self.open,
             workspace,
             signals: Vec::new(),
+            general: Some(general),
         })
     }
 }
@@ -237,6 +244,9 @@ pub(crate) struct LockedTx {
     open: Open,
     workspace: WorkspaceId,
     signals: Vec<WorkspaceSignal>,
+    /// The list of the first space, in a workspace that this transaction makes. The first one to join
+    /// gets full access to it.
+    general: Option<AccessListId>,
 }
 
 impl LockedTx {
@@ -257,15 +267,51 @@ impl LockedTx {
         self.open.commit(committed).await
     }
 
-    /// Makes `user` a member, logs and announces it, and goes on in their name. The only place that
-    /// adds a membership, so none can be added unseen.
+    /// The role that `user` has in the workspace, or `None` for somebody who is no member.
+    pub(crate) async fn role_of(&mut self, user: UserId) -> Result<Option<WorkspaceRole>, DbError> {
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT role FROM memberships WHERE workspace_id = $1 AND user_id = $2",
+        )
+        .bind(self.workspace.0)
+        .bind(user.0)
+        .fetch_optional(self.conn())
+        .await?;
+        role.as_deref().map(decode).transpose()
+    }
+
+    /// Makes `user` a member with what comes with that, logs and announces it, and goes on in their
+    /// name. The only place that adds a membership, so none can be added unseen.
     ///
     /// Refuses someone who is a member already as [`Refusal::ALREADY_A_MEMBER`]. The caller has
     /// established that the person behind the request is `user`, or has just made that account.
     pub(crate) async fn join(
+        self,
+        user: UserId,
+        role: WorkspaceRole,
+    ) -> Result<WorkspaceTx, DbError> {
+        self.add(user, role, &WorkspaceAudit::MemberJoined { user, role })
+            .await
+    }
+
+    /// The same for somebody who is in a group of the sign-in provider, which the log says.
+    pub(crate) async fn join_by_group(
+        self,
+        user: UserId,
+        role: WorkspaceRole,
+    ) -> Result<WorkspaceTx, DbError> {
+        self.add(
+            user,
+            role,
+            &WorkspaceAudit::MemberJoinedByGroup { user, role },
+        )
+        .await
+    }
+
+    async fn add(
         mut self,
         user: UserId,
         role: WorkspaceRole,
+        entry: &WorkspaceAudit<'_>,
     ) -> Result<WorkspaceTx, DbError> {
         let added = sqlx::query(
             "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
@@ -279,24 +325,41 @@ impl LockedTx {
         if added.rows_affected() == 0 {
             return Err(Refusal::ALREADY_A_MEMBER.into());
         }
+        let general = self.general.take();
         let mut tx = WorkspaceTx {
             id: TxId::next(),
             scope: Scope::newcomer(self.workspace, user, role),
             locked: self,
         };
-        tx.audit(&WorkspaceAudit::MemberJoined { user, role })
-            .await?;
+        welcome(&mut tx, general).await?;
+        tx.audit(entry).await?;
         tx.signal(WorkspaceSignal::MembersChanged);
-        tx.signal(WorkspaceSignal::AccessChanged);
+        tx.access_changed(Readers::People(vec![user]));
         Ok(tx)
+    }
+
+    /// Goes on in the name of `user`, who is a member already, with the role they have now. Writes
+    /// nothing.
+    ///
+    /// Refuses somebody who is no member as [`Refusal::NO_WORKSPACE`]. The caller has established that the
+    /// person behind the request is `user`, or that what is done in their name now is what they made an
+    /// invite for.
+    pub(crate) async fn go_on_as(mut self, user: UserId) -> Result<WorkspaceTx, DbError> {
+        let role = self.role_of(user).await?.ok_or(Refusal::NO_WORKSPACE)?;
+        Ok(WorkspaceTx {
+            id: TxId::next(),
+            scope: Scope::newcomer(self.workspace, user, role),
+            locked: self,
+        })
     }
 }
 
 /// A write by a member of the workspace, whose role was read after its lock was taken.
 ///
-/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`] and
-/// [`LockedTx::join`] make one, and nothing outside this crate can call those. The first of these two
-/// compiles, so nothing but `write_in` can be what is wrong with the second.
+/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`],
+/// [`LockedTx::join`] and [`LockedTx::go_on_as`] make one, and nothing outside this crate can call
+/// those. The first of these two examples compiles, so nothing but `write_in` can be what is wrong with
+/// the second.
 ///
 /// ```
 /// # use zettel_db::{Db, Scope};
@@ -344,8 +407,25 @@ impl WorkspaceTx {
         self.locked.signal(signal);
     }
 
+    /// Announces that these people may be able to do more or less than before. The only place that does.
+    /// Whoever is put on a list or taken off it has to be named, or meant by [`Readers::Everyone`].
+    pub(crate) fn access_changed(&mut self, readers: Readers) {
+        self.signal(WorkspaceSignal::AccessChanged(readers));
+    }
+
     pub(crate) async fn commit(self) -> Result<(), DbError> {
         self.locked.commit().await
+    }
+
+    /// Ends the part of the transaction that is in this member's name, for [`LockedTx::go_on_as`] to go on
+    /// in somebody else's. Pages and spaces that were read before are of no use after it.
+    pub(crate) fn hand_over(self) -> LockedTx {
+        self.locked
+    }
+
+    /// See [`LockedTx::role_of`].
+    pub(crate) async fn role_of(&mut self, user: UserId) -> Result<Option<WorkspaceRole>, DbError> {
+        self.locked.role_of(user).await
     }
 
     /// Who writes, with the role they have now.
@@ -417,6 +497,7 @@ impl Db {
             open,
             workspace,
             signals: Vec::new(),
+            general: None,
         })
     }
 
@@ -455,6 +536,10 @@ where
 #[cfg(test)]
 #[path = "write_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "go_on_as_tests.rs"]
+mod go_on_as_tests;
 
 #[cfg(test)]
 #[path = "commit_tests.rs"]

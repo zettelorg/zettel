@@ -1,17 +1,15 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-
 import type { ConnectionKind, PendingConnection, ProviderName } from "@/api/types";
 import { useSession } from "@/app/session";
 import { Button, Skeleton, VisuallyHidden } from "@/ui";
+import { AuthPage, textLink } from "@/lib/auth-page";
 
-import { Standalone } from "./frame";
-import { LoadFailure, textLink } from "./parts";
-import { useConnection, type Refusal } from "./use-connection";
+import { LoadFailure } from "./parts";
+import { useConnection, type Connection, type Refusal } from "./use-connection";
 
 /** An address in the question. It may be long, and must stay whole enough to be compared. */
 function Address({ children }: { children: string }) {
-  return <strong className="font-semibold break-words text-ink">{children}</strong>;
+  return <strong className="font-semibold text-ink">{children}</strong>;
 }
 
 const confirmLabels = {
@@ -80,7 +78,7 @@ function Question({ pending, answering, confirming, onConfirm, onCancel }: Quest
 /** Why a yes connected nothing, and what to do next. */
 const refusals = {
   taken: (provider) =>
-    `This ${provider} account already belongs to another account here, or a newer attempt took the place of this one. Start again, and ask an admin of this server if it ends here twice.`,
+    `Nothing was connected: this ${provider} account, or your account here, is connected already. Your sign-in methods show how it stands. Ask an admin of this server if it is not what you expect.`,
   signed_out: () =>
     "You are no longer signed in as the person who asked for this connection. Sign in, then start again from your sign-in methods.",
 } as const satisfies Record<Refusal, (provider: ProviderName) => string>;
@@ -99,76 +97,96 @@ function StartAgain() {
   );
 }
 
-function Notice({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Standalone title={title}>
-      {children}
-      <p className="text-sm">
-        <StartAgain />
-      </p>
-    </Standalone>
-  );
+/** The name of the page in each of its states. An ending has a name of its own. */
+const titles = {
+  loading: "Connect your account",
+  waiting: "Connect your account",
+  unknown: "Connect your account",
+  late: "This took too long",
+  closed: "This question is no longer open",
+  refused: "Nothing was connected",
+} as const satisfies Record<Connection["state"], string>;
+
+type BodyProps = ReturnType<typeof useConnection>;
+
+function Body({ connection, answering, confirming, confirm, cancel, asking, askAgain }: BodyProps) {
+  switch (connection.state) {
+    case "loading":
+      return (
+        <div aria-busy="true" className="grid gap-3">
+          <VisuallyHidden>Looking for the connection that waits for your answer</VisuallyHidden>
+          <Skeleton className="w-full" />
+          <Skeleton className="w-2/3" />
+        </div>
+      );
+    case "waiting": {
+      const { pending } = connection;
+      return (
+        <Question
+          pending={pending}
+          answering={answering}
+          confirming={confirming}
+          onConfirm={() => confirm(pending)}
+          onCancel={() => cancel(pending.kind)}
+        />
+      );
+    }
+    case "late":
+      return (
+        <p>
+          The question about connecting your account is kept for ten minutes, and that time is over.
+          Nothing was connected.
+        </p>
+      );
+    case "closed":
+      return (
+        <p>
+          Either you were asked a newer one in another tab, or this one waited longer than ten
+          minutes. Nothing was connected from this page: a yes counts only for the question that is
+          open.
+        </p>
+      );
+    case "refused":
+      return <p>{refusals[connection.why](connection.provider)}</p>;
+    case "unknown":
+      return (
+        <LoadFailure
+          what="the connection that waits for your answer"
+          error={connection.error}
+          retrying={asking}
+          onRetry={askAgain}
+        />
+      );
+  }
 }
 
-/** The page's name while there is a question, or may be one. Each ending has a name of its own. */
-const title = "Connect your account";
+/** Whether the page has nothing more to ask, and so offers the way back to where it began. */
+const over = {
+  loading: false,
+  waiting: false,
+  unknown: true,
+  late: true,
+  closed: true,
+  refused: true,
+} as const satisfies Record<Connection["state"], boolean>;
 
 /**
  * Where the provider sends somebody who is connecting an account: the question, and nothing else.
  * Outside the shell, because whoever comes with a password is not signed in yet.
  */
 export function ConnectPage() {
-  const { connection, answering, confirming, confirm, cancel, asking, askAgain } = useConnection();
-  switch (connection.state) {
-    case "loading":
-      return (
-        <Standalone title={title}>
-          <div aria-busy="true" className="grid gap-3">
-            <VisuallyHidden>Looking for the connection that waits for your answer</VisuallyHidden>
-            <Skeleton className="w-full" />
-            <Skeleton className="w-2/3" />
-          </div>
-        </Standalone>
-      );
-    case "waiting": {
-      const { pending } = connection;
-      return (
-        <Standalone title={title}>
-          <Question
-            pending={pending}
-            answering={answering}
-            confirming={confirming}
-            onConfirm={() => confirm(pending)}
-            onCancel={() => cancel(pending.kind)}
-          />
-        </Standalone>
-      );
-    }
-    case "late":
-      return (
-        <Notice title="This took too long">
-          <p>
-            The question about connecting your account is kept for ten minutes, and that time is
-            over. Nothing was connected.
+  const connection = useConnection();
+  const { state } = connection.connection;
+  return (
+    <AuthPage title={titles[state]} standIn={state === "loading"}>
+      <div className="grid gap-4 text-base text-pretty wrap-anywhere">
+        <Body {...connection} />
+        {over[state] && (
+          <p className="text-sm">
+            <StartAgain />
           </p>
-        </Notice>
-      );
-    case "refused":
-      return (
-        <Notice title="Nothing was connected">
-          <p>{refusals[connection.why](connection.provider)}</p>
-        </Notice>
-      );
-    case "unknown":
-      return (
-        <Notice title={title}>
-          <LoadFailure
-            what="the connection that waits for your answer"
-            error={connection.error}
-            retrying={asking}
-            onRetry={askAgain}
-          />
-        </Notice>
-      );
-  }
+        )}
+      </div>
+    </AuthPage>
+  );
 }

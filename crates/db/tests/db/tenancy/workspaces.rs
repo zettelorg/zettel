@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceSlug};
-use zettel_db::{Committed, Constraint, DbError, WorkspaceSignal};
+use zettel_db::{Committed, Constraint, DbError, Readers, WorkspaceSignal};
 use zettel_test_support::fixtures::PageWorld;
 
 use super::{announced, tenant_rows, until_waiting};
@@ -63,7 +63,7 @@ async fn creating_a_workspace_makes_its_first_owner_and_logs_both() -> Result<()
         id: created.id,
         signals: vec![
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
+            WorkspaceSignal::AccessChanged(Readers::People(vec![world.instance_admin.id])),
         ],
     };
     assert_eq!(*signals.try_recv()?, joined);

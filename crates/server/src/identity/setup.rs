@@ -21,7 +21,7 @@ use crate::{ApiError, AppState};
     post,
     path = "/api/setup",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("add"))),
     request_body = ClaimInstance,
     responses(
         (status = 201, description = "The new account", body = Me),

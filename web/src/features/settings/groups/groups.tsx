@@ -16,14 +16,9 @@ import { ListSection } from "../shared/list";
 import { problemIn } from "../shared/refusals";
 import { atLeast } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
+import { useWhileHere } from "../shared/viewer";
 import { GroupMembersDialog } from "./group-members";
-import {
-  deleteRefusals,
-  nameRefusals,
-  useDeleteGroup,
-  useGroups,
-  useSaveGroup,
-} from "./use-groups";
+import { nameRefusals, useDeleteGroup, useGroups, useSaveGroup } from "./use-groups";
 
 /** What the page is showing above the list. A group is held by its id: the list may change. */
 type Asking =
@@ -44,11 +39,12 @@ function headcount(count: number): string {
 function NameDialog({ group, onClose }: { group: Group | null; onClose: () => void }) {
   const [name, setName] = useState(group?.name ?? "");
   const save = useSaveGroup(group);
+  const whileHere = useWhileHere();
   const typed = name.trim();
   const problem = problemIn(
     save.error,
     { inputs: { name: "name" } },
-    nameRefusals.about(save.variables ?? typed),
+    whileHere(nameRefusals.about(save.variables ?? typed)),
   );
   return (
     <FormDialog
@@ -87,8 +83,8 @@ function DeleteDialog({ group, onClose }: { group: Group; onClose: () => void })
       title={`Delete the group ${group.name}?`}
       description={`${who} access to every page that is shared with them only through ${group.name}. This cannot be undone.`}
       confirmLabel="Delete group"
-      onConfirm={() => remove.mutateAsync(group.id)}
-      refusals={deleteRefusals}
+      change={remove}
+      input={group}
       onClose={onClose}
     />
   );

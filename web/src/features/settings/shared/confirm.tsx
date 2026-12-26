@@ -1,29 +1,37 @@
-import { AlertDialog, type AlertDialogTone } from "@/ui";
+import type { ReactNode } from "react";
 
-import { said, type Refusals } from "./refusals";
+import { AlertDialog, type AlertDialogTone } from "@/ui";
 
 /** The question before a change: what it does, whether it can be undone, and the verb to say yes. */
 export interface Question {
   title: string;
-  description: string;
+  description: ReactNode;
   confirmLabel: string;
   /** `danger` when something is lost or someone is shut out. */
   tone: AlertDialogTone;
 }
 
-export interface ConfirmProps extends Question {
-  /** Makes the change. The dialog is busy until the request settles, and closes when it succeeded. */
-  onConfirm: () => Promise<unknown>;
-  /** The refusals this change has its own words for. Any other is said in the server's. */
-  refusals?: Refusals;
+/** The part of `useChange` a confirm dialog needs. */
+export interface Confirmable<Input> {
+  confirmed: (input: Input) => Promise<unknown>;
+  explain: (input: Input, error: unknown) => string;
+}
+
+export interface ConfirmProps<Input> extends Question {
+  /** The change to make, from `useChange`. Its words for a failure are the dialog's too. */
+  change: Confirmable<Input>;
+  /** What to change. */
+  input: Input;
   onClose: () => void;
 }
 
 /**
  * Asks before a change that waits for the server: removing, revoking, anything about roles. Its
- * owner shows it while there is something to ask. A refusal stays in the dialog, in words.
+ * owner shows it while there is something to ask. The dialog is busy until the request has
+ * settled and closes when it succeeded. A refusal stays in the dialog, in the sentence the change
+ * has for it at that moment, and nowhere else.
  */
-export function Confirm({ onConfirm, refusals, onClose, ...question }: ConfirmProps) {
+export function Confirm<Input>({ change, input, onClose, ...question }: ConfirmProps<Input>) {
   return (
     <AlertDialog
       open
@@ -31,8 +39,8 @@ export function Confirm({ onConfirm, refusals, onClose, ...question }: ConfirmPr
         if (!open) onClose();
       }}
       {...question}
-      onConfirm={onConfirm}
-      failureMessage={(error) => said(error, refusals)}
+      onConfirm={() => change.confirmed(input)}
+      failureMessage={(error) => change.explain(input, error)}
     />
   );
 }

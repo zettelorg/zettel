@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, bail};
+use zettel_ops::Catalog;
 
 // A sibling file in `src/bin/` would be a binary of its own.
 #[path = "gen/route_table.rs"]
@@ -92,8 +93,7 @@ fn render() -> anyhow::Result<BTreeMap<PathBuf, String>> {
     }
     fs::remove_dir_all(&scratch)?;
 
-    let routes =
-        route_table::render(&zettel_server::document()).context("writing the route table")?;
+    let routes = route_table::render(&Catalog::read(&zettel_server::document())?)?;
     files.insert(Path::new(TS_DIR).join("ApiRoutes.ts"), routes);
     Ok(files)
 }

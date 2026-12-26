@@ -5,7 +5,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use zettel_api::{ConfirmConnection, ConnectionKind, PendingConnection};
+use zettel_api::{ConfirmConnection, ConnectionId, ConnectionKind, PendingConnection};
 use zettel_db::sso::{ConfirmedBy, HeldConnection, PendingSecret, SsoSession};
 use zettel_db::{Refusal, SecretHash, SessionSecret};
 
@@ -31,17 +31,19 @@ use crate::{ApiError, AppState};
         (status = 404, response = ApiError),
     )
 )]
-pub(crate) async fn pending_connection(
+pub(crate) async fn get_pending_connection(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<PendingConnection>, AppError> {
     let question = Question::find(&state, &headers)?;
     let HeldConnection {
+        id,
         kind,
         account_email,
         provider_email,
     } = question.read(&state).await?;
     Ok(Json(PendingConnection {
+        id,
         kind,
         provider: question.provider.config().name.clone(),
         provider_email,
@@ -49,16 +51,18 @@ pub(crate) async fn pending_connection(
     }))
 }
 
-/// Says yes. For `sign_in`, the browser is signed in to the account afterwards.
+/// Says yes to connecting the account that this browser is asked about.
 ///
-/// `not_found`: there is nothing to confirm, or it took too long. `unauthenticated`: the session that
-/// asked has ended, or this is another one. `conflict`: one of the two is connected already, or
-/// another email address was shown.
+/// For `sign_in`, the browser is signed in to the account afterwards.
+///
+/// `not_found`: there is nothing to confirm, it took too long, or another tab has asked something else
+/// since. `unauthenticated`: the session that asked has ended, or this is another one. `conflict`: one
+/// of the two is connected already.
 #[utoipa::path(
     post,
     path = "/api/auth/connect",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("change"))),
     request_body = ConfirmConnection,
     responses(
         (status = 204, description = "The account is connected"),
@@ -74,15 +78,14 @@ pub(crate) async fn confirm_connection(
     PresentedSession(replaced): PresentedSession,
     headers: HeaderMap,
     client: Client,
-    Body(body): Body<ConfirmConnection>,
+    Body(ConfirmConnection { id }): Body<ConfirmConnection>,
 ) -> Result<(SetCookie, Option<SetCookie>, StatusCode), AppError> {
     let question = Question::find(&state, &headers)?;
-    let shown = body.provider_email.as_deref();
     let signed_in = match question.read(&state).await?.kind {
         ConnectionKind::Link => {
             let session = session.ok_or(Refusal::SIGN_IN_FIRST)?;
             let by = ConfirmedBy::Session(&session);
-            question.confirm(&state, shown, by).await?;
+            question.confirm(&state, id, by).await?;
             None
         }
         ConnectionKind::SignIn => {
@@ -96,19 +99,21 @@ pub(crate) async fn confirm_connection(
                     replaces: replaced.as_ref(),
                 },
             };
-            question.confirm(&state, shown, by).await?;
+            question.confirm(&state, id, by).await?;
             Some(state.session_cookie().set(&secret))
         }
     };
     Ok((question.cookie.clear(), signed_in, StatusCode::NO_CONTENT))
 }
 
-/// Says no, and forgets the question. Also succeeds when there is none.
+/// Says no to connecting the account that this browser is asked about, and forgets the question.
+///
+/// Also succeeds when there is none.
 #[utoipa::path(
     delete,
     path = "/api/auth/connect",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("change"))),
     responses(
         (status = 204, description = "Nothing was connected"),
         PublicRefusals,
@@ -159,13 +164,11 @@ impl<'a> Question<'a> {
     async fn confirm(
         &self,
         state: &AppState,
-        shown: Option<&str>,
+        id: ConnectionId,
         by: ConfirmedBy<'_>,
     ) -> Result<(), AppError> {
         let issuer = &self.provider.config().issuer;
         let db = state.db();
-        Ok(db
-            .confirm_connection(&self.secret, issuer, shown, by)
-            .await?)
+        Ok(db.confirm_connection(&self.secret, issuer, id, by).await?)
     }
 }

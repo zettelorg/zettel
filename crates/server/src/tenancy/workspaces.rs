@@ -17,14 +17,18 @@ pub(crate) struct Confirm {
     pub(crate) confirm: WorkspaceSlug,
 }
 
-/// Creates a workspace. Whoever creates it is its owner.
+/// Creates a workspace, whose owner is whoever creates it.
 ///
 /// `slug_taken`: another workspace has this address.
 #[utoipa::path(
     post,
     path = "/api/workspaces",
     tag = "workspaces",
-    extensions(("x-audience" = json!("instance_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("instance_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("add")),
+    ),
     request_body = NewWorkspace,
     responses(
         (status = 201, description = "The new workspace", body = WorkspaceSummary),
@@ -55,19 +59,25 @@ pub(crate) async fn create_workspace(
         Refusals,
     )
 )]
-pub(crate) async fn workspace(
+pub(crate) async fn get_workspace(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMember>,
 ) -> Result<Json<WorkspaceSummary>, AppError> {
     Ok(Json(state.db().workspace(&scope).await?))
 }
 
-/// Renames the workspace. Its address stays the same.
+/// Renames the workspace.
+///
+/// Its address stays the same.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}",
     tag = "workspaces",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("admin")),
+        ("x-effect" = json!("change")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -92,7 +102,11 @@ pub(crate) async fn rename_workspace(
     delete,
     path = "/api/workspaces/{workspace_id}",
     tag = "workspaces",
-    extensions(("x-audience" = json!("workspace_owner")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("workspace_owner")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("destroy")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("confirm" = WorkspaceSlug, Query, description = "The address of the workspace"),

@@ -8,8 +8,8 @@ use utoipa::ToSchema;
 
 use crate::words::words;
 use crate::{
-    DisplayName, EmailAddress, InviteRole, InviteToken, PasswordInput, ProviderKey, ProviderName,
-    ReturnPath, Timestamp, UserId, WorkspaceSlug,
+    ConnectionId, DisplayName, EmailAddress, InviteRole, InviteToken, PasswordInput, ProviderKey,
+    ProviderName, ReturnPath, Timestamp, UserId, WorkspaceSlug,
 };
 
 /// Whose password signs them in.
@@ -156,6 +156,7 @@ pub enum ConnectionKind {
 /// The question before an account is connected. Nothing is connected without a yes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PendingConnection {
+    pub id: ConnectionId,
     pub kind: ConnectionKind,
     pub provider: ProviderName,
     /// What the provider says, if it says anything.
@@ -163,10 +164,10 @@ pub struct PendingConnection {
     pub account_email: EmailAddress,
 }
 
-/// A yes. It repeats what was shown, so that it never counts for something else.
+/// A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ConfirmConnection {
-    pub provider_email: Option<String>,
+    pub id: ConnectionId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]

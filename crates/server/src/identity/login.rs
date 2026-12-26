@@ -21,7 +21,7 @@ use crate::{ApiError, AppState};
     post,
     path = "/api/auth/login",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("change"))),
     request_body = LoginRequest,
     responses(
         (status = 200, description = "The signed-in account", body = Me),
@@ -30,7 +30,7 @@ use crate::{ApiError, AppState};
         (status = 403, response = ApiError),
     )
 )]
-pub(crate) async fn login(
+pub(crate) async fn start_session(
     State(state): State<AppState>,
     PresentedSession(replaces): PresentedSession,
     client: Client,
@@ -75,18 +75,20 @@ pub(crate) async fn check_password(
     Ok(found)
 }
 
-/// Signs out. Also succeeds when nobody is signed in.
+/// Signs out.
+///
+/// Also succeeds when nobody is signed in.
 #[utoipa::path(
     post,
     path = "/api/auth/logout",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("change"))),
     responses(
         (status = 204, description = "The session has ended"),
         PublicRefusals,
     )
 )]
-pub(crate) async fn logout(
+pub(crate) async fn end_this_session(
     State(state): State<AppState>,
     PresentedSession(secret): PresentedSession,
 ) -> Result<(SetCookie, StatusCode), AppError> {

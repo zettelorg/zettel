@@ -10,8 +10,11 @@ pub use cookie::{HostCookie, SessionCookie, SetCookie};
 pub use password::{HashError, HashingRoom, PasswordHasher};
 pub use secret::random_bytes;
 
-pub(crate) use principal::{AsInstanceAdmin, CurrentSession, MaybeSession, PresentedSession};
+pub(crate) use principal::{
+    AsInstanceAdmin, Caller, CurrentSession, MaybeSession, PresentedSession,
+};
 pub(crate) use scoped::{
-    AnyMember, AnyMemberSession, FullMember, FullMemberSession, Scoped, WorkspaceAdmin,
-    WorkspaceAdminSession, WorkspaceOwnerSession,
+    AnyMember, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,
+    FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin, WorkspaceAdminSession,
+    WorkspaceOwnerSession,
 };

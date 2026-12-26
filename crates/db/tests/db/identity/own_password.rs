@@ -211,6 +211,7 @@ async fn a_request_that_began_with_the_old_secret_changes_nothing() -> Result<()
     let token = NewApiToken {
         name: TokenName::try_from("Eve".to_owned())?,
         scope: TokenScope::Admin,
+        reach: crate::tenancy::EVERYWHERE,
         lifetime: TokenLifetime::Year,
     };
     let secret = ApiTokenSecret::from_bytes(&[5; 32]);

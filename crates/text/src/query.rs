@@ -22,7 +22,7 @@ const FILLER_WORDS: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LastWord {
     /// Search as you type: a last word that touches the end of the input also matches longer
-    /// words. A single letter there is ignored while other words are present.
+    /// words. A single letter there is not required next to other words.
     InProgress,
     /// The query was submitted: match it as written.
     Complete,
@@ -48,6 +48,8 @@ pub enum NothingToSearch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchQuery {
     pub(super) required: Vec<Phrase>,
+    /// Typed words that a page need not have, each with the number of required phrases before it.
+    pub(super) optional: Vec<(usize, Phrase)>,
     pub(super) excluded: Vec<Phrase>,
 }
 
@@ -57,7 +59,7 @@ pub(super) struct Phrase {
     /// Never empty.
     pub(super) steps: Vec<Step>,
     /// If the phrase is a compound, its spelling in one word, which is an alternative to the
-    /// steps. It is found regardless of positions, so also at the end of a very long page.
+    /// steps.
     pub(super) joined: Option<Step>,
     pub(super) spelling: Spelling,
 }
@@ -103,16 +105,11 @@ enum Capacity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Content,
-    /// A common word.
+    /// A common word. It is only asked for if there is nothing else.
     Filler,
-}
-
-/// What the end of an unfinished phrase is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ending {
-    Settled,
-    /// The first letter of an unfinished word.
-    SingleLetter,
+    /// The first letter of an unfinished word next to other words. Asking for it would make the
+    /// results vanish at the start of every new word.
+    Letter,
 }
 
 #[derive(Debug, Default)]
@@ -120,7 +117,6 @@ struct Draft {
     required: Vec<(Phrase, Role)>,
     excluded: Vec<Phrase>,
     words: usize,
-    ending: Option<Ending>,
 }
 
 impl Draft {
@@ -142,8 +138,7 @@ impl Draft {
         match (clause.polarity, read.capacity) {
             (Polarity::Required, _) => {
                 let role = if is_unfinished {
-                    self.ending = Some(phrase.extend_last_word(clause.spelling));
-                    Role::Content
+                    phrase.extend_last_word(self.required.len())
                 } else {
                     role(&read.tokens, clause.spelling)
                 };
@@ -166,19 +161,26 @@ impl Draft {
         }
     }
 
-    fn finish(mut self) -> ParsedQuery {
-        self.drop_single_letter();
+    fn finish(self) -> ParsedQuery {
         let has_content = self.required.iter().any(|(_, role)| *role == Role::Content);
         let mut required: Vec<Phrase> = Vec::new();
+        let mut optional: Vec<(usize, Phrase)> = Vec::new();
         for (phrase, role) in self.required {
-            let is_wanted = role == Role::Content || !has_content;
-            if is_wanted && !required.contains(&phrase) {
+            let is_wanted = match role {
+                Role::Content => true,
+                Role::Filler => !has_content,
+                Role::Letter => false,
+            };
+            if !is_wanted {
+                optional.push((required.len(), phrase));
+            } else if !required.contains(&phrase) {
                 required.push(phrase);
             }
         }
         if !required.is_empty() {
             return ParsedQuery::Search(SearchQuery {
                 required,
+                optional,
                 excluded: self.excluded,
             });
         }
@@ -187,22 +189,6 @@ impl Draft {
         } else {
             NothingToSearch::OnlyExclusions
         })
-    }
-
-    /// Ignores an unfinished word of one letter unless it is all there is. Matching it as a word
-    /// would make the results vanish at the start of every new word.
-    fn drop_single_letter(&mut self) {
-        if self.ending != Some(Ending::SingleLetter) {
-            return;
-        }
-        let phrases = self.required.len();
-        if let Some((phrase, _)) = self.required.last_mut() {
-            if phrase.steps.len() > 1 {
-                phrase.steps.pop();
-            } else if phrases > 1 {
-                self.required.pop();
-            }
-        }
     }
 }
 
@@ -282,26 +268,27 @@ impl Phrase {
         }
     }
 
-    /// Whether the phrase asks for words in order, which takes positions.
-    pub(super) fn is_sequence(&self) -> bool {
-        self.steps.len() > 1
-    }
-
-    /// Lets the last word match longer words too. Digits are taken as typed: `Milestone 5` is
-    /// complete, and `5` would match too many other numbers.
-    fn extend_last_word(&mut self, spelling: Spelling) -> Ending {
+    /// Lets the last word match longer words too, and says what the phrase is then. `before` is the
+    /// number of phrases before it.
+    fn extend_last_word(&mut self, before: usize) -> Role {
         if let Some(joined) = &mut self.joined {
-            joined.extend(spelling);
+            joined.extend(self.spelling);
         }
+        let is_alone = self.steps.len() == 1;
         let Some(last) = self.steps.last_mut() else {
-            return Ending::Settled;
+            return Role::Content;
         };
-        match last.only_character() {
-            None => last.extend(spelling),
-            Some(c) if c.is_numeric() => {}
-            Some(_) => return Ending::SingleLetter,
+        let is_letter = last.only_character().is_some_and(char::is_alphabetic);
+        if is_letter && !is_alone {
+            self.steps.pop();
+            return Role::Content;
         }
-        Ending::Settled
+        last.extend(self.spelling);
+        if is_letter && before > 0 {
+            Role::Letter
+        } else {
+            Role::Content
+        }
     }
 }
 

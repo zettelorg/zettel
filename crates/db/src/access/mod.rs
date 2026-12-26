@@ -4,17 +4,28 @@
 //! code. Outside this crate they are of no use: whatever changes something takes a
 //! `WorkspaceTx`, which only this crate can open.
 
+mod chain;
 mod entries;
+mod given_spaces;
 mod grants;
 mod invite_rights;
 mod level;
 mod lists;
 mod orphans;
+mod readers;
 mod restrict;
+mod space_order;
 mod spaces;
 
-pub use invite_rights::{can_be_accepted, prune_page_invites};
+pub(crate) use chain::chain_cte;
+pub(crate) use given_spaces::{
+    drop_empty_private_space, give_private_space, open_general, welcome,
+};
+pub(crate) use grants::share_at_least;
+pub(crate) use invite_rights::{can_be_accepted, prune_page_invites};
 pub use level::ReadableLists;
 pub(crate) use level::{as_person, as_reader, readable_cte};
 pub(crate) use lists::stored_list;
 pub use lists::{PageList, list_in};
+pub(crate) use orphans::{held, stamp};
+pub(crate) use readers::readers_of;
