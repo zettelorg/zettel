@@ -1,0 +1,197 @@
+import { TextSelection } from "@tiptap/pm/state";
+import { describe, expect, it } from "vitest";
+
+import { moveBlock, moveUp } from "../flat/moving";
+import { joinForward, splitBlock } from "../flat/text";
+import { turnInto } from "../flat/turnInto";
+import { type Client, linesOf, select, stopCapturing, type } from "../fuzz/client";
+import { closeClientsAfterEach, Pair, runAt } from "../fuzz/pair";
+import { block } from "../fuzz/seed";
+
+closeClientsAfterEach();
+
+/** Everybody has seen and stored everything. */
+function settled(pair: Pair): string {
+  pair.sync();
+  for (const person of [pair.a, pair.b]) person.guard.allStored();
+  return pair.merged();
+}
+
+/** The pages after each step. */
+const after = (pair: Pair, person: Client, steps: readonly ("undo" | "redo")[]): string[] =>
+  steps.map((step) => {
+    person.editor.commands[step]();
+    return settled(pair);
+  });
+
+const tables = ({ editor }: Client): number =>
+  editor.state.doc.children.filter((node) => node.type.name === "table").length;
+
+/** Deletes from one place to another one further down. */
+function deleteAcross({ editor }: Client, from: [number, number], to: [number, number]): void {
+  const lines = linesOf(editor.state.doc);
+  const [start, end] = [from, to].map(([line, offset]) => (lines[line]?.start ?? 0) + offset);
+  const range = TextSelection.create(editor.state.doc, start ?? 0, end);
+  editor.view.dispatch(editor.state.tr.setSelection(range).deleteSelection());
+}
+
+describe("lines that say the same", () => {
+  const lines = ["Title", "Notes", ">Notes", "Milk", "Eggs", "Bread", "Tea"];
+  const page = lines.map((line, index) =>
+    block(`b${index}`, line.replace(">", ""), line.startsWith(">") ? 1 : 0),
+  );
+
+  it("are not taken for each other when both are moved twice", () => {
+    const pair = new Pair(page);
+    runAt(pair.a, 0, 0, moveBlock(1, { before: 6, indent: 0 }));
+    settled(pair);
+    runAt(pair.b, 0, 0, moveBlock(4, { before: 7, indent: 0 }));
+    settled(pair);
+    for (const text of after(pair, pair.a, ["undo", "redo", "undo"])) {
+      expect(text.split("Notes")).toHaveLength(3);
+      expect(text.split(" | ")).toHaveLength(lines.length);
+    }
+  });
+
+  it("are not taken for each other when they are cells", () => {
+    const pair = new Pair([{ ...block("t", "aaaa"), table: true }, block("x", "Milk")]);
+    runAt(pair.a, 4, 0, moveUp);
+    settled(pair);
+    // Bob empties the first cell, which Ana has written again.
+    select(pair.b, 1, 0, 1);
+    pair.b.editor.commands.deleteSelection();
+    settled(pair);
+    expect(after(pair, pair.a, ["undo", "redo"]).at(-1)).toBe(
+      "Milk | tableCell: | tableCell:a | tableCell:a | tableCell:a",
+    );
+  });
+});
+
+describe("a block that somebody typed in after it was written again", () => {
+  it("is there once after an undo and a redo", () => {
+    const pair = new Pair([block("x", "Milk"), block("y", "Eggs")]);
+    runAt(pair.a, 1, 0, moveUp);
+    settled(pair);
+    type(pair.b, 1, 4, " theirs");
+    settled(pair);
+    expect(after(pair, pair.a, ["undo", "redo", "undo", "redo"])).toEqual([
+      "Milk | Eggs |  theirs",
+      "Eggs | Milk theirs",
+      "Milk | Eggs |  theirs",
+      "Eggs | Milk theirs",
+    ]);
+  });
+
+  it("is there once when it is code", () => {
+    const pair = new Pair([block("x", "Milk"), block("y", "Eggs")]);
+    runAt(pair.a, 0, 0, turnInto({ kind: "code" }));
+    settled(pair);
+    type(pair.b, 0, 4, " theirs");
+    settled(pair);
+    expect(after(pair, pair.a, ["undo", "redo"]).at(-1)).toBe("codeBlock:Milk theirs | Eggs");
+  });
+
+  it("is there once when it is a table", () => {
+    const pair = new Pair([{ ...block("t", "abcd"), table: true }, block("x", "Milk")]);
+    runAt(pair.a, 4, 0, moveUp);
+    settled(pair);
+    type(pair.b, 1, 1, "theirs");
+    const moved = settled(pair);
+    expect(after(pair, pair.a, ["undo", "redo"]).at(-1)).toBe(moved);
+    expect(tables(pair.a)).toBe(1);
+  });
+});
+
+it("a redo takes away again what only its own undo had brought back", () => {
+  const pair = new Pair([block("x", "Buy milk today"), block("y", "and some eggs")]);
+  deleteAcross(pair.b, [0, 9], [1, 4]);
+  stopCapturing(pair.b);
+  expect(settled(pair)).toBe("Buy milk some eggs");
+  select(pair.a, 0, 13, 18);
+  pair.a.editor.commands.deleteSelection();
+  settled(pair);
+  expect(after(pair, pair.b, ["undo", "redo", "undo", "redo"])).toEqual([
+    "Buy milk today | and some eggs",
+    "Buy milk some",
+    "Buy milk today | and some eggs",
+    "Buy milk some",
+  ]);
+});
+
+it("a redo keeps text that was on the page before its undo in a copy that somebody else made", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two")]);
+  for (const line of [0, 1]) runAt(pair.b, line, 0, turnInto({ kind: "code" }));
+  settled(pair);
+  runAt(pair.a, 0, 3, joinForward);
+  settled(pair);
+  // This brings the second line back, as a block that Ana wrote.
+  after(pair, pair.a, ["undo"]);
+  for (const text of after(pair, pair.b, ["undo", "redo", "undo", "redo"])) {
+    const lines = text.replaceAll("codeBlock:", "").split(" | ");
+    expect(lines.toSorted()).toEqual(["one", "two"]);
+  }
+});
+
+describe("undoing a page link", () => {
+  const link = ({ editor }: Client, pageId: string) =>
+    editor.commands.insertContent({ type: "pageLink", attrs: { pageId } });
+  const links = ({ editor }: Client) =>
+    JSON.stringify(editor.getJSON()).match(/FIRST|SECOND/g) ?? [];
+
+  it("does not double the line behind it when somebody has typed there", () => {
+    const pair = new Pair([block("x", "The quick brown fox")]);
+    select(pair.a, 0, 0);
+    link(pair.a, "FIRST");
+    stopCapturing(pair.a);
+    settled(pair);
+    type(pair.b, 0, 11, "red ");
+    settled(pair);
+    const pages = after(pair, pair.a, ["undo", "redo", "undo", "redo"]);
+    expect(pages.map((text) => Array.from(text.replaceAll(" ", "")).toSorted().join(""))).toEqual(
+      pages.map(() => Array.from("Thequickredbrownfox").toSorted().join("")),
+    );
+    expect(pages.at(-1)).toBe("The quick red brown fox");
+    expect(links(pair.a)).toEqual(["FIRST"]);
+  });
+
+  it("takes that one away and not the one beside it", () => {
+    const pair = new Pair([block("x", "one two"), block("y", "end")]);
+    runAt(pair.b, 0, 0, moveBlock(0, { before: 2, indent: 0 }));
+    for (const id of ["FIRST", "SECOND"]) {
+      select(pair.a, 0, 4);
+      link(pair.a, id);
+      stopCapturing(pair.a);
+    }
+    settled(pair);
+    expect(links(pair.a).toSorted()).toEqual(["FIRST", "SECOND"]);
+    after(pair, pair.a, ["undo"]);
+    expect(links(pair.a)).toEqual(["FIRST"]);
+  });
+});
+
+it("a redo brings back what was in a text that its undo had joined with another one", () => {
+  const pair = new Pair([block("x", "!")]);
+  select(pair.a, 0, 0);
+  const text = (words: string) => ({ type: "text", text: words });
+  const lines = [text("one"), { type: "hardBreak" }, text("two"), { type: "hardBreak" }];
+  pair.a.editor.commands.insertContent([...lines, text("three")]);
+  stopCapturing(pair.a);
+  settled(pair);
+  // Bob takes the second line break away, so that he has written "three!" again.
+  select(pair.b, 0, 7, 8);
+  pair.b.editor.commands.deleteSelection();
+  expect(settled(pair)).toBe("onetwothree!");
+  expect(after(pair, pair.a, ["undo", "redo"]).at(-1)).toBe("onetwothree!");
+});
+
+it("text that has to stay after an undo keeps its block", () => {
+  const pair = new Pair([block("x", "one two")]);
+  runAt(pair.b, 0, 4, splitBlock);
+  stopCapturing(pair.b);
+  settled(pair);
+  runAt(pair.a, 1, 0, moveUp);
+  settled(pair);
+  expect(after(pair, pair.b, ["undo", "redo", "undo", "redo"])).toEqual(
+    Array.from({ length: 4 }, () => "two | one "),
+  );
+});

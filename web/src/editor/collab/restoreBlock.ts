@@ -70,11 +70,16 @@ function fill(copy: Y.XmlElement, dead: Y.XmlElement, counts: Counts): void {
  * with everything else that is known of it. The cells of a table have no names to be found by, so they
  * come with their text.
  */
-export function restoreBlock(body: Y.XmlFragment, dead: Y.XmlElement, counts: Counts): void {
+export function restoreBlock(
+  body: Y.XmlFragment,
+  dead: Y.XmlElement,
+  counts: Counts,
+): Y.XmlElement {
   const block = new Y.XmlElement(dead.nodeName);
   insertBelow(body, liveBlockBefore(dead, body), block);
   if (holdsInlineContent(dead)) {
     setAttributes(block, attributesOf(dead, counts));
     block.insert(0, [new Y.XmlText()]);
   } else fill(block, dead, counts);
+  return block;
 }

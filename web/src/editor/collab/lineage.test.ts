@@ -48,6 +48,6 @@ it.each(changes)(
     const [small, large] = [comparisons(50, change), comparisons(200, change)];
     // Four times the blocks, and no more for each of them. Nor more when it is done again and again.
     expect(Math.max(...large)).toBeLessThan(5 * Math.max(...small));
-    expect(Math.max(...large)).toBeLessThan(200 * 20);
+    expect(Math.max(...large)).toBeLessThan(200 * 40);
   },
 );

@@ -2,11 +2,16 @@ import * as Y from "yjs";
 
 import { createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
-import { type Edit, Lineage, noEdit } from "./lineage";
+import { type Edit, readEdit, type Write } from "./edits";
+import { hasChanged, isAlive, spansIn, wasThereBefore } from "./changes";
+import { nameOf } from "./inlinePieces";
+import { type Joined, joinTexts } from "./joinTexts";
+import { Lineage } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
-import { blockId, blocksOf } from "./blocks";
+import { blockId, blocksOf, copyId } from "./blocks";
 import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from "./rescue";
-import { collectTaken, type Step, wasAliveBefore } from "./undone";
+import { judge, type Outcome, type Step } from "./undone";
+import { Received } from "./received";
 import { restoreBlock } from "./restoreBlock";
 
 /** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
@@ -40,7 +45,10 @@ export class MergeGuard {
   private readonly watchers = new Set<() => () => void>();
   private readonly copies: Copies;
   private readonly lineage: Lineage;
-  private edit = noEdit();
+  private readonly received: Received;
+  private write: Write | null = null;
+  private edit: Edit | null = null;
+  private joined: Joined[] = [];
 
   constructor(fragment: Y.XmlFragment, { createId = createRandomId }: MergeGuardOptions = {}) {
     if (!fragment.doc) throw new Error("The fragment must belong to a document");
@@ -49,12 +57,20 @@ export class MergeGuard {
     this.createId = createId;
     this.copies = new Copies(fragment);
     this.lineage = new Lineage(fragment);
+    this.received = new Received(fragment, this.lineage);
     // An undo of Yjs 13.6 fails when it comes to a block it has restored before and that Yjs has cleared
     // since somebody else deleted it. This keeps only what is deleted while the page is open.
     this.doc.gc = false;
+    this.doc.on("beforeObserverCalls", (transaction: Y.Transaction) => {
+      this.observeUndo(transaction);
+      const joined = joinTexts(transaction, mergeGuardOrigin);
+      for (const { from, to } of joined.flatMap(({ copies }) => copies)) this.lineage.add(from, to);
+      this.joined.push(...joined);
+    });
     this.doc.on("afterTransaction", (transaction: Y.Transaction) => {
-      if (transaction.origin instanceof Y.UndoManager) return;
-      this.edit = this.lineage.observe(transaction);
+      this.edit = this.write ? readEdit(transaction, this.write, this.lineage) : null;
+      this.write = null;
+      this.received.observe(transaction);
     });
   }
 
@@ -118,48 +134,72 @@ export class MergeGuard {
     this.repair();
   }
 
-  /** What the change that has just been made was meant to do. To be asked in `afterTransaction`. */
-  get lastEdit(): Edit {
+  /** What somebody has just done in the editor. To be asked in `afterTransaction`. */
+  get lastEdit(): Edit | null {
     return this.edit;
   }
 
-  /**
-   * After an undo or a redo. It can remove what somebody else still needs, or the last copy of
-   * something that was only moved, restore a block that others have moved, and leave a block without
-   * an id for what they put into it. Returns the text that is back.
-   */
-  afterUndo(step: Step): LostRun[] {
-    const { blocks, runs } = collectTaken(step, this.fragment, this.lineage);
-    this.doc.transact(() => {
-      for (const block of blocks) {
-        restoreBlock(this.fragment, block, (item) => wasAliveBefore(step, item));
-      }
-      // The cells of a table are back with it. Nobody but this client knows of the rest, so there is
-      // nothing of the server's to look for.
-      const inTables = (run: LostRun) => blocks.some((block) => isInside(run.container, block));
-      for (const run of runs) {
-        if (!inTables(run)) this.place([{ ...run, client: null }], run.client);
-      }
-      for (const block of blocksOf(this.fragment)) {
-        if (blockId(block) === null) block.setAttribute("id", this.createId());
-      }
-      this.copies.resolve();
-    }, mergeGuardOrigin);
-    return runs;
+  /** The texts that were joined since the last call. */
+  takeJoined(): Joined[] {
+    const { joined } = this;
+    this.joined = [];
+    return joined;
   }
 
-  /** Puts text back, and remembers of what `author` typed it is the copy. */
-  private place(runs: readonly LostRun[], author: number | null): PutBack[] {
-    const putBack = placeRuns(this.fragment, runs, this.createId);
-    if (author === null) return putBack;
-    for (const { original, written } of putBack.flatMap(({ copies }) => copies)) {
-      const [[from, len], [to]] = [original, written];
-      this.lineage.add(
-        { client: author, clock: from, len },
-        { client: this.doc.clientID, clock: to, len },
-      );
+  /** The change that is being made is what somebody did in the editor. */
+  expect(write: Write): void {
+    this.write = write;
+  }
+
+  /**
+   * After an undo or a redo, in `afterTransaction`. It can remove what somebody else still needs, or the last copy of
+   * something that was only moved, restore a block that others have moved, and leave a block without
+   * an id for what they put into it.
+   */
+  afterUndo(step: Step): Outcome {
+    const outcome = judge(step, this.fragment, this.lineage);
+    const { blocks, runs } = outcome;
+    const wasThere = (item: Y.Item) => wasThereBefore(step.transaction, item);
+    this.doc.transact(() => {
+      for (const block of blocks) {
+        const again = restoreBlock(this.fragment, block, wasThere);
+        this.lineage.addAll(spansIn(block, wasThere), spansIn(again, isAlive));
+      }
+      // The cells of a table are back with it.
+      const isBack = (run: LostRun) => blocks.some((block) => isInside(run.container, block));
+      const missing = runs.filter((run) => !isBack(run));
+      this.note(placeRuns(this.fragment, missing, { createId: this.createId, isKnown: false }));
+      for (const block of blocksOf(this.fragment)) this.name(block);
+      this.copies.resolve();
+    }, mergeGuardOrigin);
+    return outcome;
+  }
+
+  /** An undo takes the id with the block, but leaves the block when others wrote in it. */
+  private name(block: Y.XmlElement): void {
+    if (blockId(block) !== null) return;
+    const [name, id] = [nameOf(block), block._item?.id];
+    block.setAttribute("id", name !== null && id ? copyId(name, id) : this.createId());
+  }
+
+  /** Remembers of what the text that was put back is a copy. */
+  private note(putBack: readonly PutBack[]): void {
+    for (const { client, copies } of putBack) {
+      if (client === null) continue;
+      for (const { original, written } of copies) {
+        const [[from, len], [to]] = [original, written];
+        this.lineage.add(
+          { client, clock: from, len },
+          { client: this.doc.clientID, clock: to, len },
+        );
+      }
     }
-    return putBack;
+  }
+
+  private observeUndo(transaction: Y.Transaction): void {
+    const manager: unknown = transaction.origin;
+    const undone = manager instanceof Y.UndoManager ? manager.currStackItem : null;
+    if (undone) this.lineage.observeUndo(transaction, undone.deletions);
   }
 
   /** To be called when everything this client changed so far is stored, its repairs included. */
@@ -169,7 +209,7 @@ export class MergeGuard {
 
   private inspect(transaction: Y.Transaction, deletions: DeleteSet[]): void {
     if (transaction.local) return;
-    this.blocksChanged ||= changedTypes(transaction).has(this.fragment);
+    this.blocksChanged ||= hasChanged(transaction, this.fragment);
     const explicit = Y.mergeDeleteSets(deletions);
     this.lost.push(
       ...collectLostContent({
@@ -184,13 +224,15 @@ export class MergeGuard {
 
   private rescue(runs: readonly LostRun[]): void {
     const isOwn = ({ client }: LostRun) => client === this.doc.clientID;
+    const options = { createId: this.createId, isKnown: true };
     // Text of a document that this one replaced has clocks of another client.
     placeRuns(
       this.fragment,
       runs.filter((run) => !isOwn(run)),
-      this.createId,
+      options,
     );
-    const putBack = this.place(runs.filter(isOwn), this.doc.clientID);
+    const putBack = placeRuns(this.fragment, runs.filter(isOwn), options);
+    this.note(putBack);
     if (putBack.length > 0) for (const tell of this.listeners) tell(putBack);
   }
 
@@ -206,10 +248,6 @@ export class MergeGuard {
     this.blocksChanged = false;
   }
 }
-
-/** Yjs types the keys more narrowly than what they are looked up with. */
-const changedTypes = (transaction: Y.Transaction): ReadonlyMap<unknown, unknown> =>
-  transaction.changed;
 
 /** Whether the element is somewhere in the other one, and not that itself. */
 function isInside(element: Y.XmlElement | null, outer: Y.XmlElement): boolean {
