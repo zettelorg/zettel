@@ -1,0 +1,157 @@
+//! API tokens. Everybody sees and revokes their own only.
+
+use sqlx::types::time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{
+    ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, NewApiToken, TokenScope, WorkspaceRole,
+};
+
+use super::read_all;
+use crate::codec::decode;
+use crate::write::retry;
+use crate::{Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal};
+
+/// The columns of a [`TokenRow`].
+macro_rules! with_token_columns {
+    ($before:literal, $after:literal) => {
+        concat!(
+            $before,
+            " id, name, scope, last_four, created_at, last_used_at, expires_at ",
+            $after
+        )
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct TokenRow {
+    id: Uuid,
+    name: String,
+    scope: String,
+    last_four: String,
+    created_at: OffsetDateTime,
+    last_used_at: Option<OffsetDateTime>,
+    expires_at: OffsetDateTime,
+}
+
+impl TryFrom<TokenRow> for ApiToken {
+    type Error = DbError;
+
+    fn try_from(row: TokenRow) -> Result<Self, DbError> {
+        Ok(Self {
+            id: ApiTokenId(row.id),
+            name: decode(row.name)?,
+            scope: decode(row.scope.as_str())?,
+            last_four: row.last_four,
+            created_at: row.created_at.into(),
+            last_used_at: row.last_used_at.map(Into::into),
+            expires_at: row.expires_at.into(),
+        })
+    }
+}
+
+/// The least role somebody needs to make a token with `scope`.
+fn role_for(scope: TokenScope) -> WorkspaceRole {
+    match scope {
+        TokenScope::Read | TokenScope::Write => WorkspaceRole::Member,
+        TokenScope::Admin => WorkspaceRole::Admin,
+    }
+}
+
+impl Db {
+    /// The caller's own API tokens for the workspace, newest first.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn api_tokens(&self, scope: &Scope) -> Result<Vec<ApiToken>, DbError> {
+        let rows: Vec<TokenRow> = sqlx::query_as(with_token_columns!(
+            "SELECT",
+            "FROM api_tokens WHERE workspace_id = $1 AND user_id = $2
+              ORDER BY created_at DESC, id DESC"
+        ))
+        .bind(scope.workspace_id().0)
+        .bind(scope.user_id().0)
+        .fetch_all(&self.pool)
+        .await?;
+        read_all(rows)
+    }
+
+    /// Makes an API token with the given secret, in the caller's name.
+    ///
+    /// # Errors
+    ///
+    /// `forbidden` for a guest, and for the `admin` scope below admin. Otherwise fails if a query
+    /// fails.
+    pub async fn create_api_token(
+        &self,
+        scope: &Scope,
+        new: &NewApiToken,
+        secret: &ApiTokenSecret,
+    ) -> Result<ApiToken, DbError> {
+        retry(|| self.create_api_token_once(scope, new, secret)).await
+    }
+
+    async fn create_api_token_once(
+        &self,
+        scope: &Scope,
+        new: &NewApiToken,
+        secret: &ApiTokenSecret,
+    ) -> Result<ApiToken, DbError> {
+        let mut tx = self.write_in(scope).await?;
+        tx.require(role_for(new.scope))?;
+        let id = ApiTokenId::generate();
+        let row: TokenRow = sqlx::query_as(with_token_columns!(
+            "INSERT INTO api_tokens
+                (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(days => $8))
+             RETURNING",
+            ""
+        ))
+        .bind(scope.workspace_id().0)
+        .bind(id.0)
+        .bind(scope.user_id().0)
+        .bind(new.name.as_str())
+        .bind(SecretHash::of(secret).as_bytes())
+        .bind(secret.last_four())
+        .bind(new.scope.as_str())
+        .bind(i32::from(new.lifetime.days()))
+        .fetch_one(tx.conn())
+        .await?;
+        let entry = WorkspaceAudit::TokenCreated {
+            token: id,
+            scope: new.scope,
+        };
+        tx.audit(&entry).await?;
+        tx.commit().await?;
+        row.try_into()
+    }
+
+    /// Revokes one of the caller's own API tokens.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for a token that does not exist or is somebody else's. Otherwise fails if a query
+    /// fails.
+    pub async fn revoke_api_token(&self, scope: &Scope, id: ApiTokenId) -> Result<(), DbError> {
+        retry(|| self.revoke_api_token_once(scope, id)).await
+    }
+
+    async fn revoke_api_token_once(&self, scope: &Scope, id: ApiTokenId) -> Result<(), DbError> {
+        let mut tx = self.write_in(scope).await?;
+        let deleted = sqlx::query(
+            "DELETE FROM api_tokens WHERE workspace_id = $1 AND id = $2 AND user_id = $3",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(id.0)
+        .bind(scope.user_id().0)
+        .execute(tx.conn())
+        .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(Refusal::new(ApiErrorCode::NotFound, "no such API token").into());
+        }
+        tx.audit(&WorkspaceAudit::TokenRevoked { token: id })
+            .await?;
+        tx.signal(WorkspaceSignal::TokenEnded(id));
+        tx.commit().await
+    }
+}

@@ -1,10 +1,35 @@
 //! Workspaces.
 
-use zettel_api::{NewWorkspace, WorkspaceName, WorkspaceRole, WorkspaceSummary};
+use sqlx::PgConnection;
+use zettel_api::{
+    ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
+};
 
 use crate::codec::decode;
 use crate::write::retry;
-use crate::{Db, DbError, InstanceAdmin, Scope, WorkspaceAudit, WorkspaceSignal};
+use crate::{
+    Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal, Scope, WorkspaceAudit,
+    WorkspaceSignal,
+};
+
+/// The workspace as the member behind `scope` sees it.
+pub(super) async fn summary(
+    conn: &mut PgConnection,
+    scope: &Scope,
+) -> Result<WorkspaceSummary, DbError> {
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT name, slug FROM workspaces WHERE id = $1")
+            .bind(scope.workspace_id().0)
+            .fetch_optional(conn)
+            .await?;
+    let (name, slug) = row.ok_or(Refusal::NO_WORKSPACE)?;
+    Ok(WorkspaceSummary {
+        id: scope.workspace_id(),
+        name: decode(name)?,
+        slug: decode(slug)?,
+        role: scope.shown_role(),
+    })
+}
 
 impl Db {
     /// Makes a workspace, whose first owner is `admin`.
@@ -29,6 +54,16 @@ impl Db {
         };
         tx.commit().await?;
         Ok(created)
+    }
+
+    /// The workspace, with the caller's role in it.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_WORKSPACE`] if it was deleted just now. Otherwise fails if the query fails.
+    pub async fn workspace(&self, scope: &Scope) -> Result<WorkspaceSummary, DbError> {
+        let mut conn = self.pool.acquire().await?;
+        summary(&mut conn, scope).await
     }
 
     /// Renames the workspace. Its address stays as it is, so links to it stay valid.
@@ -68,5 +103,48 @@ impl Db {
         tx.signal(WorkspaceSignal::WorkspaceChanged);
         tx.commit().await?;
         Ok(renamed)
+    }
+
+    /// Deletes the workspace and everything in it. `confirm` is its address, typed by the caller.
+    ///
+    /// # Errors
+    ///
+    /// `forbidden` below owner, `bad_request` if `confirm` is not the address. Otherwise fails if a
+    /// query fails.
+    pub async fn delete_workspace(
+        &self,
+        scope: &Scope,
+        confirm: &WorkspaceSlug,
+    ) -> Result<(), DbError> {
+        retry(|| self.delete_workspace_once(scope, confirm)).await
+    }
+
+    async fn delete_workspace_once(
+        &self,
+        scope: &Scope,
+        confirm: &WorkspaceSlug,
+    ) -> Result<(), DbError> {
+        let mut tx = self.write_in(scope).await?;
+        tx.require(WorkspaceRole::Owner)?;
+        let doomed = summary(tx.conn(), scope).await?;
+        if doomed.slug != *confirm {
+            let wrong = "`confirm` is not the address of this workspace";
+            return Err(Refusal::new(ApiErrorCode::BadRequest, wrong).into());
+        }
+        // Every table of a workspace refers to this row, and goes with it.
+        sqlx::query("DELETE FROM workspaces WHERE id = $1")
+            .bind(doomed.id.0)
+            .execute(tx.conn())
+            .await?;
+        // In the server's log, because the workspace's own is gone.
+        let entry = InstanceAudit::WorkspaceDeleted {
+            workspace: doomed.id,
+            name: &doomed.name,
+        };
+        entry
+            .record(tx.conn(), Actor::Account(scope.user_id()))
+            .await?;
+        tx.signal(WorkspaceSignal::WorkspaceDeleted);
+        tx.commit().await
     }
 }

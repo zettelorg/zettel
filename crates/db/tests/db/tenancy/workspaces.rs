@@ -1,9 +1,11 @@
 //! Changing a workspace.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceSlug};
+use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceId, WorkspaceName, WorkspaceSlug};
 use zettel_db::{Committed, Constraint, DbError, WorkspaceSignal};
+use zettel_test_support::TestDb;
 
+use super::announced;
 use crate::support::{refused_as, scope, session, world};
 
 #[tokio::test]
@@ -85,5 +87,87 @@ async fn creating_a_workspace_makes_its_first_owner_and_logs_both() -> Result<()
         "{again:?}"
     );
     assert!(signals.try_recv().is_err(), "nothing was announced");
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn every_member_sees_the_workspace_with_their_own_role() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    for actor in [&world.a.guest, &world.a.owner] {
+        let scope = scope(&db, actor, world.a.id).await?;
+        let seen = db.workspace(&scope).await?;
+        assert_eq!((seen.id, seen.name.as_str()), (world.a.id, "Workspace a"));
+        assert_eq!((seen.slug.as_str(), seen.role), ("a", scope.shown_role()));
+    }
+    test_db.close().await
+}
+
+/// How many rows each table has that belong to `workspace`. The tables come from the catalog.
+async fn rows_per_table(db: &TestDb, workspace: WorkspaceId) -> Result<Vec<(String, i64)>> {
+    let counts = sqlx::query_as(
+        "SELECT c.relname::text,
+                (xpath('/row/n/text()', query_to_xml(format(
+                   'SELECT count(*) AS n FROM %I WHERE workspace_id = %L', c.relname, $1),
+                   false, true, '')))[1]::text::bigint
+           FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+            AND a.attname = 'workspace_id'
+          ORDER BY c.relname",
+    )
+    .bind(workspace.0)
+    .fetch_all(db.pool())
+    .await?;
+    Ok(counts)
+}
+
+#[tokio::test]
+async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
+    // A line in both logs, so that no table is empty.
+    let name = WorkspaceName::try_from("Family".to_owned())?;
+    db.rename_workspace(&owner, &name).await?;
+    db.rename_workspace(&elsewhere, &name).await?;
+    let before = rows_per_table(&test_db, world.a.id).await?;
+    assert!(before.iter().all(|(_, rows)| *rows > 0), "{before:?}");
+    let others = rows_per_table(&test_db, world.b.id).await?;
+    let mut signals = db.signals();
+
+    let slug = WorkspaceSlug::try_from("a".to_owned())?;
+    let wrong = WorkspaceSlug::try_from("b".to_owned())?;
+    let refused = db.delete_workspace(&owner, &wrong).await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::BadRequest));
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let refused = db.delete_workspace(&admin, &slug).await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
+    assert_eq!(rows_per_table(&test_db, world.a.id).await?, before);
+    assert!(announced(&mut signals).is_empty());
+
+    db.delete_workspace(&owner, &slug).await?;
+    let after = rows_per_table(&test_db, world.a.id).await?;
+    assert_eq!(after.len(), before.len());
+    assert!(after.iter().all(|(_, rows)| *rows == 0), "{after:?}");
+    assert_eq!(rows_per_table(&test_db, world.b.id).await?, others);
+    let deleted = Committed::Workspace {
+        id: world.a.id,
+        signals: vec![WorkspaceSignal::WorkspaceDeleted],
+    };
+    assert_eq!(announced(&mut signals), [deleted]);
+    let (owner_id, workspace) = (world.a.owner.id.0, world.a.id.0);
+    let log = test_db
+        .texts(
+            "SELECT action || ' ' || detail FROM instance_audit_log
+              WHERE actor_id = $1::uuid AND subject_id = $2::uuid",
+            &[&owner_id.to_string(), &workspace.to_string()],
+        )
+        .await?;
+    assert_eq!(log, [Some("workspace_deleted Family".to_owned())]);
+
+    // Whoever still holds a scope finds nothing.
+    let gone = db.workspace(&owner).await;
+    assert_eq!(refused_as(gone), Some(ApiErrorCode::NotFound));
+    let again = db.delete_workspace(&owner, &slug).await;
+    assert_eq!(refused_as(again), Some(ApiErrorCode::NotFound));
     test_db.close().await
 }
