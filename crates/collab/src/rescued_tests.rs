@@ -29,7 +29,7 @@ fn added(parts: &[(u64, &str)]) -> Vec<AddedText> {
 fn left(texts: &[UnseenText], claims: &[(u64, u64)], parts: &[(u64, &str)]) -> Vec<String> {
     let claims = claims.iter().map(|(clock, length)| *clock..clock + length);
     let rescue = Rescue::new(claims.collect()).unwrap();
-    let clocks = arrived(&rescue, &added(parts), texts);
+    let (clocks, _) = arrived(&rescue, &added(parts), texts);
     let left = texts.iter().map(|text| {
         let mut text = text.clone();
         text.take_out(&clocks);
@@ -340,6 +340,155 @@ fn a_thousand_paragraphs_are_found() {
     let added: Vec<_> = lost
         .iter()
         .map(|(clock, text)| (end + clock, text.as_str()))
+        .collect();
+    assert_eq!(left(&texts, &claims, &added).concat(), "");
+}
+
+/// Somebody types one letter into a sentence that is lost, before they hear of it. Their page puts back
+/// what they see, in one piece, and names the sentence and the letter.
+#[test]
+fn a_letter_in_the_middle_of_a_sentence_doubles_nothing() {
+    let sentence = "the letter e here";
+    let mut doubled = Vec::new();
+    for at in 0..=sentence.len() {
+        for letter in "abehlrt ".chars() {
+            let letter = letter.to_string();
+            let texts = [unseen(&[(1, sentence)]), unseen(&[(50, &letter)])];
+            let copy = format!("{}{letter}{}", &sentence[..at], &sentence[at..]);
+            let claims = [(1, sentence.len() as u64), (50, 1)];
+            // The letter itself is in the same update, or was in an earlier one.
+            for page in [&[(50, letter.as_str()), (60, &copy)][..], &[(60, &copy)]] {
+                if !left(&texts, &claims, page).concat().is_empty() {
+                    doubled.push(copy.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(doubled, Vec::<String>::new());
+}
+
+/// Texts that were typed into each other and died together. The page puts back what it shows: each text
+/// with the others in the middle of it, as one piece.
+fn woven_game(seed: u64, letters: u64) -> usize {
+    let random = seed * 0x9E37_79B9;
+    let mut game = Game { random, clock: 1 };
+    // Everything that the page shows, as (letter, text that it is from).
+    let mut shown: Vec<Vec<(char, usize)>> = Vec::new();
+    let mut lost = Vec::new();
+    for text in 0..2 + game.below(5) {
+        let len = [1, 1, 2, 4, 9, 17][usize::try_from(game.below(6)).unwrap()];
+        let clock = game.clock;
+        game.clock += len;
+        let new: String = (0..len)
+            .map(|_| char::from(b'a' + u8::try_from(game.below(letters)).unwrap()))
+            .collect();
+        let row = new
+            .chars()
+            .map(|letter| (letter, usize::try_from(text).unwrap()));
+        if shown.is_empty() || game.below(4) == 0 {
+            shown.push(row.collect());
+        } else {
+            let block = usize::try_from(game.below(shown.len() as u64)).unwrap();
+            let at = usize::try_from(game.below(shown[block].len() as u64 + 1)).unwrap();
+            shown[block].splice(at..at, row);
+        }
+        lost.push((clock, new));
+    }
+    let mut added = Vec::new();
+    let new = usize::try_from(game.below(lost.len() as u64)).unwrap();
+    added.extend(lost[new..].iter().cloned());
+    for row in &shown {
+        let copy: String = row.iter().map(|(letter, _)| letter).collect();
+        let len = copy.len() as u64;
+        added.push((game.clock + 5, copy));
+        game.clock += len + 9;
+    }
+    let texts: Vec<_> = lost
+        .iter()
+        .map(|(clock, text)| unseen(&[(*clock, text)]))
+        .collect();
+    let claims: Vec<_> = lost
+        .iter()
+        .map(|(clock, text)| (*clock, text.len() as u64))
+        .collect();
+    let added: Vec<_> = added
+        .iter()
+        .map(|(clock, text)| (*clock, text.as_str()))
+        .collect();
+    usize::from(!left(&texts, &claims, &added).concat().is_empty())
+}
+
+#[test]
+fn texts_that_were_typed_into_each_other_are_found() {
+    // Of few letters, one text can fit into two places, and somebody else's goes there first. Then it
+    // is on the page twice.
+    for (letters, most) in [(26, 0), (4, 20)] {
+        let doubled: usize = (1..20_000).map(|seed| woven_game(seed, letters)).sum();
+        assert!(doubled <= most, "{letters} letters: {doubled}");
+    }
+}
+
+/// Every letter could be the beginning of every text.
+#[test]
+fn a_crafted_weave_costs_little() {
+    let many: Vec<_> = (0..1_000)
+        .map(|at| (1 + 40 * at, "a".repeat(30) + "b"))
+        .collect();
+    let texts: Vec<_> = many
+        .iter()
+        .map(|(clock, text)| unseen(&[(*clock, text)]))
+        .collect();
+    let claims: Vec<_> = many.iter().map(|(clock, _)| (*clock, 31)).collect();
+    let page = "a".repeat(100_000);
+    assert_eq!(
+        left(&texts, &claims, &[(100_000, &page)]).concat().len(),
+        31_000
+    );
+    let rescue = Rescue::new(
+        claims
+            .iter()
+            .map(|(clock, len)| *clock..clock + len)
+            .collect(),
+    );
+    let (_, steps) = arrived(&rescue.unwrap(), &added(&[(100_000, &page)]), &texts);
+    assert!((1 << 20..=MOST_STEPS).contains(&steps), "{steps}");
+}
+
+/// Five hundred, after their author has typed a letter into each: a claim has no more ranges than that.
+#[test]
+fn five_hundred_paragraphs_with_a_letter_more_are_found() {
+    let mut game = Game {
+        random: 7,
+        clock: 1,
+    };
+    let (mut lost, mut copies) = (Vec::new(), Vec::new());
+    for _ in 0..500 {
+        let len = 50 + game.below(300);
+        let text: String = (0..len)
+            .map(|_| char::from(b'a' + u8::try_from(game.below(20)).unwrap()))
+            .collect();
+        let at = usize::try_from(game.below(len)).unwrap();
+        lost.push((game.clock, text.clone()));
+        copies.push(format!("{}e{}", &text[..at], &text[at..]));
+        game.clock += len;
+    }
+    let late: Vec<_> = (0..500)
+        .map(|at| (game.clock + at, "e".to_owned()))
+        .collect();
+    lost.extend(late);
+    game.clock += 500;
+    let mut added = Vec::new();
+    for copy in &copies {
+        added.push((game.clock + 5, copy.as_str()));
+        game.clock += copy.len() as u64 + 9;
+    }
+    let texts: Vec<_> = lost
+        .iter()
+        .map(|(clock, text)| unseen(&[(*clock, text)]))
+        .collect();
+    let claims: Vec<_> = lost
+        .iter()
+        .map(|(clock, text)| (*clock, text.len() as u64))
         .collect();
     assert_eq!(left(&texts, &claims, &added).concat(), "");
 }
