@@ -17,8 +17,11 @@ nextest() {
 }
 
 if [[ -n "${ZETTEL_TEST_ARCHIVES:-}" ]]; then
+  # Unpacked into the checkout, as target/: a test that starts a binary has its path from compile time
+  # (`env!("CARGO_BIN_EXE_zettel")`), and the archive's key makes sure that the checkout is where it was.
   for archive in workspace server; do
-    nextest run --archive-file "${ZETTEL_TEST_ARCHIVES}/${archive}.tar.zst" --workspace-remap .
+    nextest run --archive-file "${ZETTEL_TEST_ARCHIVES}/${archive}.tar.zst" \
+      --workspace-remap . --extract-to . --extract-overwrite
   done
   exit 0
 fi
