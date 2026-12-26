@@ -58,8 +58,9 @@ async fn everything_below_goes_along_and_its_readers_are_told() -> Result<()> {
     let shown = line(&stage, &stage.member, pages.root).await?;
     let shown = shown.context("it is in the trash")?;
     assert_eq!((shown.level, shown.restore), (EDIT, RestorePlace::Original));
-    let by = shown.by.map(|person| person.user_id);
-    assert_eq!(by, Some(stage.member.user_id()));
+    let by = shown.by.context("the account is there")?;
+    assert_eq!(by.user_id, stage.member.user_id());
+    assert_eq!(by.display_name.as_str(), "member-a");
     // It went along with one that they see.
     assert_eq!(line(&stage, &stage.member, pages.child).await?, None);
     let again = db.trash_page(&stage.member, pages.child).await;

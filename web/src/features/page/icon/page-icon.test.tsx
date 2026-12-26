@@ -1,0 +1,62 @@
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { Page } from "@/api/types";
+
+import { addressOf, iconServer, open, P, plan, roadmap, serve, titleField } from "../testing";
+
+const rocket: Page = { ...plan, node: { ...plan.node, icon: "🚀" } };
+
+describe("the icon of a page", () => {
+  it("is chosen from the emoji, shown at once in the head and in the sidebar, and sent", async () => {
+    // jsdom paints nothing, so every emoji counts as one this device draws.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const served = iconServer(plan);
+    const { user } = await open(addressOf(plan.node), served);
+    await titleField();
+    await user.click(screen.getByRole("button", { name: "Add icon" }));
+    expect(await screen.findByRole("searchbox", { name: "Search emoji" })).toBeInTheDocument();
+    // Searching, and choosing with the keyboard, need a browser that lays the list out
+    // (e2e/page.spec.ts). The first row is drawn here too.
+    await user.click(await screen.findByRole("gridcell", { name: "Grinning face" }));
+    expect(await screen.findByRole("button", { name: "Change icon, 😀" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "Plan" })).toHaveTextContent("😀");
+    await waitFor(() => expect(served.sent).toEqual([{ edit: "set_icon", icon: "😀" }]));
+    expect(screen.queryByRole("searchbox", { name: "Search emoji" })).not.toBeInTheDocument();
+  });
+
+  it("is taken away again from the same place", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const served = iconServer(rocket);
+    const { user } = await open(addressOf(plan.node), served);
+    await titleField();
+    await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(await screen.findByRole("button", { name: "Add icon" })).toBeInTheDocument();
+    await waitFor(() => expect(served.sent).toEqual([{ edit: "clear_icon" }]));
+  });
+
+  it("is put back when the server refuses the new one", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const served = serve({ pages: [roadmap, rocket] });
+    served.api.mock({
+      [`PATCH ${P}`]: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    const { user } = await open(addressOf(plan.node), served);
+    await titleField();
+    await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    expect((await screen.findAllByText(/Could not reach the server/)).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("button", { name: "Change icon, 🚀" })).toBeInTheDocument();
+  });
+
+  it("is shown to a reader, who cannot change it", async () => {
+    const readable: Page = { ...rocket, node: { ...rocket.node, level: "view" } };
+    await open(addressOf(plan.node), serve({ pages: [roadmap, readable] }));
+    await screen.findByRole("heading", { level: 1, name: "Plan" });
+    expect(screen.getByRole("main")).toHaveTextContent("🚀");
+    expect(screen.queryByRole("button", { name: /icon/i })).not.toBeInTheDocument();
+  });
+});

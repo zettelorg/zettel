@@ -13,6 +13,10 @@ pub enum DbError {
     /// later can succeed.
     #[error("database unavailable")]
     Unavailable(#[source] anyhow::Error),
+    /// The change was sent to be committed, and no answer came. It may be stored, now or in a moment, or
+    /// not. Doing it again could do it twice.
+    #[error("it is not known whether this was stored")]
+    OutcomeUnknown(#[source] anyhow::Error),
     /// The data broke a rule the schema enforces.
     #[error("{}", .constraint.message())]
     Constraint {
@@ -212,7 +216,10 @@ impl DbError {
                 .downcast_ref()
                 .and_then(sql_state)
                 .is_some_and(|state| RETRYABLE.contains(&state.as_ref())),
-            Self::Constraint { .. } | Self::Refused(_) | Self::Internal(_) => false,
+            Self::OutcomeUnknown(_)
+            | Self::Constraint { .. }
+            | Self::Refused(_)
+            | Self::Internal(_) => false,
         }
     }
 }

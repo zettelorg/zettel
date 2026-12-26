@@ -36,6 +36,7 @@ export const errorBehaviour = {
   payload_too_large: "toast",
   rate_limited: "inline",
   internal: "toast",
+  outcome_unknown: "toast",
   unavailable: "toast",
 } as const satisfies Record<ApiErrorCode, ErrorBehaviour>;
 
@@ -82,6 +83,10 @@ export function behaviourOf(error: unknown): ErrorBehaviour {
 /** One sentence about `error` for the person at the screen. Never a status, a URL or a stack. */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    // The one failure after which "try again" would be wrong.
+    if (error.code === "outcome_unknown") {
+      return "This took too long, and may be saved or not. Look before you try again.";
+    }
     if (error.body === null || error.status >= 500 || error.code === "internal") {
       return "Something went wrong on the server. Try again.";
     }

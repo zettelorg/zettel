@@ -14,7 +14,11 @@
 //! One way is left to reviewers: a string built once into a `static` `OnceLock` or `LazyLock` is a
 //! `&'static str` too.
 //!
-//! The name is assembled with `concat!` so this file does not flag itself.
+//! It also refuses to have Postgres check deferred constraints before the `COMMIT`, in the sources and the
+//! migrations. Which access list each page has is checked by triggers that, after many pages, look at the
+//! whole workspace once and then no more, because nothing changes after them.
+//!
+//! The names are assembled with `concat!` so this file does not flag itself.
 
 use std::path::Path;
 
@@ -25,6 +29,8 @@ use crate::repo;
 use crate::report::{Report, Section};
 
 const WRAPPER: &str = concat!("Assert", "SqlSafe");
+
+const EARLY_CHECK: &str = concat!("SET ", "CONSTRAINTS");
 
 const THIS_FILE: &str = "crates/xtask/src/ratchet/sql.rs";
 
@@ -59,20 +65,40 @@ struct FileUses {
     path: String,
     /// 1-based line numbers.
     lines: Vec<usize>,
+    /// Where it has constraints checked early. Always empty for a test, which may try what happens then.
+    early_checks: Vec<usize>,
 }
 
-/// Finds every line of code that names the wrapper. Pure.
-fn scan(path: &str, content: &str) -> FileUses {
-    let lines = content
+/// The lines of code that contain `what`, which is not a comment in Rust or SQL.
+fn lines_with(content: &str, what: &str) -> Vec<usize> {
+    let is_comment = |line: &str| {
+        let line = line.trim_start();
+        line.starts_with("//") || line.starts_with("--")
+    };
+    content
         .lines()
         .enumerate()
-        .filter(|(_, line)| !line.trim_start().starts_with("//") && line.contains(WRAPPER))
+        .filter(|(_, line)| !is_comment(line) && line.contains(what))
         .map(|(at, _)| at + 1)
-        .collect();
+        .collect()
+}
+
+/// Finds every line of code that names the wrapper, or checks constraints early. Pure.
+fn scan(path: &str, content: &str) -> FileUses {
+    let is_test = path.contains("/tests/");
     FileUses {
         path: path.to_owned(),
-        lines,
+        lines: lines_with(content, WRAPPER),
+        early_checks: if is_test {
+            Vec::new()
+        } else {
+            lines_with(&content.to_uppercase(), EARLY_CHECK)
+        },
     }
+}
+
+fn places<'a>(path: &'a str, lines: &'a [usize]) -> impl Iterator<Item = String> + 'a {
+    lines.iter().map(move |line| format!("{path}:{line}"))
 }
 
 fn is_allowed(path: &str, allowed: &[Allowed]) -> bool {
@@ -90,7 +116,7 @@ fn evaluate(files: &[FileUses], allowed: &[Allowed], min_scanned: usize) -> Repo
     let mut report = Report::new(
         "ratchet sql",
         format!(
-            "{} Rust file(s) scanned; {WRAPPER} only in the {} allowed",
+            "{} Rust and SQL file(s) scanned; {WRAPPER} only in the {} allowed",
             files.len(),
             allowed.len()
         ),
@@ -101,13 +127,17 @@ fn evaluate(files: &[FileUses], allowed: &[Allowed], min_scanned: usize) -> Repo
         files
             .iter()
             .filter(|file| !is_allowed(&file.path, allowed))
-            .flat_map(|file| {
-                file.lines
-                    .iter()
-                    .map(|line| format!("{}:{line}", file.path))
-            })
+            .flat_map(|file| places(&file.path, &file.lines))
             .collect(),
         "Write the statement as a string literal and pass every value with `.bind(..)`.",
+    ));
+    report.push(Section::new(
+        format!("use(s) of {EARLY_CHECK}"),
+        files
+            .iter()
+            .flat_map(|file| places(&file.path, &file.early_checks))
+            .collect(),
+        "Leave the check to the COMMIT. The trigger `pages_nearest_list` counts on being the last.",
     ));
     report.push(Section::new(
         format!("allowed file(s) that do not use {WRAPPER}"),
@@ -124,7 +154,7 @@ fn evaluate(files: &[FileUses], allowed: &[Allowed], min_scanned: usize) -> Repo
 fn collect(root: &Path) -> Result<Vec<FileUses>> {
     repo::listed_files(root)?
         .into_iter()
-        .filter(|path| repo::extension(path).as_deref() == Some("rs"))
+        .filter(|path| matches!(repo::extension(path).as_deref(), Some("rs" | "sql")))
         .map(|path| Ok(scan(&path, &repo::read(root, &path)?)))
         .collect()
 }
@@ -155,6 +185,24 @@ mod tests {
         assert_eq!(scan("a.rs", &trailing).lines, vec![1]);
         let prose = format!("//! {WRAPPER}\n    /// {WRAPPER}\n// {WRAPPER}\n");
         assert!(scan("a.rs", &prose).lines.is_empty());
+    }
+
+    #[test]
+    fn constraints_are_checked_early_in_tests_only() {
+        let early = format!(
+            "    sql(\"{} ALL IMMEDIATE\");\n",
+            EARLY_CHECK.to_lowercase()
+        );
+        for (path, content, problems) in [
+            ("crates/db/src/tree/moves.rs", early.as_str(), 1),
+            ("migrations/1_x.sql", early.as_str(), 1),
+            ("crates/db/tests/db/access/nearest.rs", early.as_str(), 0),
+            ("migrations/1_x.sql", &format!("  -- {EARLY_CHECK}\n"), 0),
+        ] {
+            let files = [scan("harness.rs", &wrapped("s")), scan(path, content)];
+            let report = evaluate(&files, &[HARNESS], 2);
+            assert_eq!(report.problem_count(), problems, "{path}: {content}");
+        }
     }
 
     #[test]

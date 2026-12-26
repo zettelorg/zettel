@@ -74,6 +74,29 @@ macro_rules! readable_cte {
 }
 pub(crate) use readable_cte;
 
+/// The level on a list that is known to be in `readable`, in a statement that has thousands of rows.
+///
+/// A join with `readable` says the same. But Postgres cannot tell how many lists that has, nor, before the
+/// first `ANALYZE`, how many pages there are, and it may compare each page with each list. This looks the
+/// list up, in a table per level that is made once, whatever the planner expects.
+macro_rules! readable_level {
+    ($list:literal) => {
+        concat!(
+            "CASE WHEN ",
+            $list,
+            " IN (SELECT id FROM readable WHERE level = 40) THEN 40
+                  WHEN ",
+            $list,
+            " IN (SELECT id FROM readable WHERE level = 30) THEN 30
+                  WHEN ",
+            $list,
+            " IN (SELECT id FROM readable WHERE level = 20) THEN 20
+                  ELSE 10 END::smallint"
+        )
+    };
+}
+pub(crate) use readable_level;
+
 /// A statement that begins with [`readable_cte`], for what the caller sees now: a member, or a program
 /// that acts for one.
 pub(crate) fn as_reader<T>(

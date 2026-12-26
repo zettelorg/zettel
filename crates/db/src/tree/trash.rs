@@ -12,7 +12,7 @@ use super::announce::{announce_gone, announce_new, with_lists};
 use super::moves::relocate;
 use super::read::read_page;
 use super::{LivePage, PageInTrash, part};
-use crate::access::{as_reader, readable_cte};
+use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::write::{WorkspaceTx, retry};
@@ -30,13 +30,16 @@ impl Refusal {
 /// a page has a root exactly if it is in the trash.
 const TRASH: &str = concat!(
     readable_cte!(),
-    "SELECT p.id, p.title, p.icon, r.level, p.trashed_at, p.trashed_by,
+    "SELECT p.id, p.title, p.icon, ",
+    readable_level!("p.access_list_id"),
+    " AS level, p.trashed_at, p.trashed_by,
             trasher.display_name AS trasher_name,
             above.trashed_at IS NULL AS can_go_back
-       FROM pages p JOIN readable r ON r.id = p.access_list_id
+       FROM pages p
        LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
        LEFT JOIN users trasher ON trasher.id = p.trashed_by
       WHERE p.workspace_id = $1 AND p.trash_root_id IS NOT NULL
+        AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE
         AND (p.trash_root_id = p.id OR above.id IS NULL
              OR above.access_list_id NOT IN (SELECT id FROM readable))
         AND ($5::timestamptz IS NULL OR p.trashed_at < $5 OR (p.trashed_at = $5 AND p.id > $6))

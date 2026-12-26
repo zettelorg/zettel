@@ -16,6 +16,8 @@ use crate::ApiError;
 /// How long a request may take until its answer begins. Whatever it holds is given back then: a
 /// database connection, a turn in a workspace. An open WebSocket has been answered long ago.
 pub(super) const TIME_LIMIT: Duration = Duration::from_secs(30);
+// Whoever gives up on a write before its outcome is known would call a change refused that is stored.
+const _: () = assert!(TIME_LIMIT.as_secs() > zettel_db::WRITE_LIMIT.as_secs());
 
 /// Names the request in the answer, as the log does.
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");

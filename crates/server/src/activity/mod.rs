@@ -95,23 +95,32 @@ pub(crate) async fn follow(
     let Some((scope, operation)) = noted.0.get() else {
         return response;
     };
-    let is_done = response.status().is_success();
-    if is_done {
+    let outcome = outcome(&response);
+    if outcome == Some(Ok(())) {
         state.read_counts().add(scope, operation);
     }
-    let Some(line) = scope.activity() else {
-        return response;
-    };
-    if is_done {
-        let (response, subject) = with_its_id(response).await;
-        state.db().end_activity(line, Ok(()), subject);
-        return response;
+    match (scope.activity(), outcome) {
+        (None, _) | (_, None) => response,
+        (Some(line), Some(Ok(()))) => {
+            let (response, subject) = with_its_id(response).await;
+            state.db().end_activity(line, Ok(()), subject);
+            response
+        }
+        (Some(line), Some(Err(code))) => {
+            state.db().end_activity(line, Err(code), None);
+            response
+        }
     }
-    // Every error of the API brings its code along. For anything else, nobody knows.
-    if let Some(code) = response.extensions().get::<ApiErrorCode>() {
-        state.db().end_activity(line, Err(*code), None);
+}
+
+/// What became of a request, or `None` if nobody knows. Every error of the API brings its code along, and
+/// one of them says that the server does not know either.
+fn outcome(response: &Response) -> Option<Result<(), ApiErrorCode>> {
+    if response.status().is_success() {
+        return Some(Ok(()));
     }
-    response
+    let code = *response.extensions().get::<ApiErrorCode>()?;
+    (code != ApiErrorCode::OutcomeUnknown).then_some(Err(code))
 }
 
 /// The answer, and the id of what it is about: its own, or for a page the one in its node.
@@ -177,4 +186,25 @@ pub(crate) async fn list_token_reads(
     Scoped(scope, _): Scoped<AnyMemberSession>,
 ) -> Result<Json<Vec<TokenReads>>, AppError> {
     Ok(Json(state.db().token_reads(&scope).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+
+    use super::*;
+    use crate::ApiError;
+
+    #[test]
+    fn what_nobody_knows_is_not_called_refused() {
+        let of = |response: Response| outcome(&response);
+        let error = |code| of(ApiError::new(code, "x").into_response());
+        assert_eq!(of(StatusCode::NO_CONTENT.into_response()), Some(Ok(())));
+        let conflict = ApiErrorCode::Conflict;
+        assert_eq!(error(conflict), Some(Err(conflict)));
+        assert_eq!(error(ApiErrorCode::OutcomeUnknown), None);
+        // Whatever does not come from the API.
+        assert_eq!(of(StatusCode::BAD_GATEWAY.into_response()), None);
+    }
 }

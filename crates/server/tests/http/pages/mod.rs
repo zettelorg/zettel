@@ -235,3 +235,23 @@ async fn a_program_for_one_space_finds_only_that_in_the_trash() -> Result<()> {
     assert_eq!(all.pages.len(), 4, "the member sees all of them");
     stage.db.close().await
 }
+
+/// A form puts the message next to the field that is named.
+#[tokio::test]
+async fn a_bad_title_or_icon_of_a_page_is_named() -> Result<()> {
+    let stage = Stage::new().await?;
+    let one = path(stage.pages.child, "");
+    for (field, edit) in [
+        (
+            "title",
+            json!({ "edit": "set_title", "title": "x".repeat(501) }),
+        ),
+        ("icon", json!({ "edit": "set_icon", "icon": "x" })),
+    ] {
+        let refused = stage.send(&stage.world.a.owner, Method::PATCH, &one, edit);
+        let refused = refused.await?;
+        assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+        assert_eq!(refused.error()?.field.as_deref(), Some(field));
+    }
+    stage.db.close().await
+}

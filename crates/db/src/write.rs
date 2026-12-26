@@ -31,6 +31,7 @@ use std::time::Duration;
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 use zettel_api::{
     AccessListId, AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
@@ -44,8 +45,17 @@ use crate::{
     WorkspaceAudit, WorkspaceSignal,
 };
 
+/// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
+const LIMIT_BEFORE_COMMIT: Duration = Duration::from_secs(12);
+/// How long the connection may take to say that nothing has failed so far.
+const PROBE_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 3 });
 /// How long a `COMMIT` may take before its outcome counts as unknown. Tests do not wait that long.
-const COMMIT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+///
+/// Postgres checks every page that was changed here, so this is what decides how many pages one change may
+/// have: see `MOST` in `tree::moves`.
+const COMMIT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 12 });
+/// The three together. Whoever stops waiting for a write earlier than that cannot say whether it was stored.
+pub const WRITE_LIMIT: Duration = Duration::from_secs(12 + 3 + 12);
 /// How often to ask whether a lost commit is over.
 const ASK_AGAIN: Duration = Duration::from_secs(1);
 
@@ -57,6 +67,8 @@ struct Open {
     /// The turn in the workspace that this writes in. It ends when the change is announced.
     turn: Option<Turn>,
     row: Row,
+    /// When the caller began to wait for this transaction.
+    began: Instant,
 }
 
 /// Whether others can see the row of the workspace that a transaction writes in.
@@ -84,13 +96,15 @@ impl Open {
             let _ = tell.send(Err(undone));
             return;
         }
-        let Self { tx, db, turn, row } = self;
+        let Self {
+            tx, db, turn, row, ..
+        } = self;
         let mut commit = Box::pin(tx.commit());
         let answer = tokio::time::timeout(COMMIT_LIMIT, &mut commit).await;
         let answer = answer.map(|answer| answer.map_err(DbError::from));
         // Whether the connection has answered, if only that it is lost.
         let (outcome, answered) = match answer {
-            Ok(Err(lost @ DbError::Unavailable(_))) if !lost.is_retryable() => (lost, true),
+            Ok(Err(lost)) if is_open(&lost) => (lost.into(), true),
             Ok(known) => {
                 if known.is_ok() {
                     db.hub.announce(committed);
@@ -100,13 +114,13 @@ impl Open {
             }
             Err(elapsed) => {
                 let error = anyhow::Error::from(elapsed).context("COMMIT does not answer");
-                (DbError::Unavailable(error), false)
+                (error, false)
             }
         };
         // Postgres may or may not have committed.
         db.hub.announce(Committed::Resync);
         drop(turn);
-        let _ = tell.send(Err(outcome));
+        let _ = tell.send(Err(DbError::OutcomeUnknown(outcome)));
         let locked = match row {
             Row::Shared => committed.workspace_id(),
             Row::New => None,
@@ -126,9 +140,15 @@ impl Open {
 
     /// Fails if a statement has failed. Postgres undoes such a transaction at `COMMIT` and calls
     /// that a success, so a caller that went on after an error would announce what never happened.
+    ///
+    /// Fails as well if there is not enough time left to wait for the answer to a `COMMIT`.
     async fn check(&mut self) -> Result<(), DbError> {
+        if self.began.elapsed() > LIMIT_BEFORE_COMMIT {
+            let error = anyhow::anyhow!("a write took too long before its COMMIT, and is undone");
+            return Err(DbError::Unavailable(error));
+        }
         let probe = sqlx::query("SELECT 1").execute(&mut *self.tx);
-        match tokio::time::timeout(COMMIT_LIMIT, probe).await {
+        match tokio::time::timeout(PROBE_LIMIT, probe).await {
             Ok(answer) => answer.map(drop).map_err(DbError::from),
             Err(elapsed) => {
                 let error = anyhow::Error::from(elapsed);
@@ -136,6 +156,11 @@ impl Open {
             }
         }
     }
+}
+
+/// Whether a `COMMIT` that failed like this may have been stored all the same.
+fn is_open(failure: &DbError) -> bool {
+    matches!(failure, DbError::Unavailable(_)) && !failure.is_retryable()
 }
 
 /// Tells the caller how the commit went. They may be gone.
@@ -467,19 +492,20 @@ impl WorkspaceTx {
 }
 
 impl Db {
-    async fn open(&self, turn: Option<Turn>) -> Result<Open, DbError> {
+    async fn open(&self, turn: Option<Turn>, began: Instant) -> Result<Open, DbError> {
         Ok(Open {
             tx: self.pool.begin().await?,
             db: self.clone(),
             turn,
             row: Row::Shared,
+            began,
         })
     }
 
     /// A transaction outside any workspace.
     pub(crate) async fn write(&self) -> Result<WriteTx, DbError> {
         Ok(WriteTx {
-            open: self.open(None).await?,
+            open: self.open(None, Instant::now()).await?,
             signals: Vec::new(),
         })
     }
@@ -489,9 +515,10 @@ impl Db {
         &self,
         workspace: WorkspaceId,
     ) -> Result<LockedTx, DbError> {
+        let began = Instant::now();
         // Before a connection is taken: see `queue.rs`.
         let turn = self.queue.turn(workspace).await?;
-        let mut open = self.open(Some(turn)).await?;
+        let mut open = self.open(Some(turn), began).await?;
         // A statement of its own: everything else is read by later ones, and so sees what was
         // committed while this one waited. One statement that locks and reads sees old rows.
         let found: Option<i32> =
