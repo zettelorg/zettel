@@ -110,3 +110,19 @@ it("an undo takes text that was put back with the edit it came from, and with no
   });
   expect(undone).toEqual(["two | one2 | three1", "two | one | three1", "two | one | three"]);
 });
+
+it("undoing a page link that was put back keeps what others typed behind it", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two")]);
+  runAt(pair.a, 1, 0, moveUp);
+  type(pair.a, 1, 3, " theirs");
+  select(pair.b, 0, 3);
+  pair.b.editor.commands.insertContent({ type: "pageLink", attrs: { pageId: "p1" } });
+  const links = () => JSON.stringify(pair.b.editor.getJSON()).split('"p1"').length - 1;
+  // All at once, so that the link goes in front of what is there already.
+  pair.sync({ asBatch: true });
+  expect(pair.merged()).toBe("two | one theirs");
+  expect(links()).toBe(1);
+  pair.b.editor.commands.undo();
+  expect(pair.merged()).toBe("two | one theirs");
+  expect(links()).toBe(0);
+});

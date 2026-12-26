@@ -115,7 +115,7 @@ export class MergeGuard {
   afterUndo(undone: Undone, undoing: Y.Transaction): LostRun[] {
     const overreach = collectOverreach(undoing, this.fragment, undone);
     this.doc.transact((transaction) => {
-      const unrestored = collectUnrestored(transaction, this.fragment, undone);
+      const unrestored = collectUnrestored(transaction, this.fragment, undone, undoing);
       placeRuns(this.fragment, [...overreach, ...unrestored], this.createId);
       for (const block of blocksOf(this.fragment)) {
         if (blockId(block) === null) block.setAttribute("id", this.createId());

@@ -70,9 +70,14 @@ export function collectUnrestored(
   transaction: Y.Transaction,
   body: Y.XmlFragment,
   { insertions, deletions }: Undone,
+  undoing: Y.Transaction,
 ): LostRun[] {
+  // What had gone before is with the block it was in, or was put back from there.
+  const isRemoved = ({ item }: Dead) => Y.isDeleted(undoing.deleteSet, item.id);
   const copies = [...containersIn(transaction, insertions)].flatMap((container) =>
-    deadIn(container, insertions).map(({ piece }) => piece),
+    deadIn(container, insertions)
+      .filter(isRemoved)
+      .map(({ piece }) => piece),
   );
   return [...containersIn(transaction, deletions)].flatMap((container) => {
     if (!container._item?.deleted) return [];

@@ -57,23 +57,22 @@ export class Notes {
 
   /**
    * The page says that it put back what it typed at these clocks, with the entry `at`, which `added`
-   * something. Every character that is named leaves its note, if all those of the note are there in
-   * their order under later clocks. What was added once counts once.
+   * something. Each range is decided for itself: its characters leave the notes of this client if they
+   * are there in their order under later clocks. What was added once counts once.
    */
   settle(client: number, clocks: readonly ClockRange[], added: readonly Typed[], at: number): void {
-    const isNamed = ({ clock }: Typed) =>
-      clocks.some(([start, length]) => clock >= start && clock < start + length);
-    for (const { unseen, waiting } of this.notes) {
-      if (unseen.client !== client) continue;
-      const named = waiting.filter((one) => one.done === null && isNamed(one));
-      const last = Math.max(...named.map(({ clock }) => clock));
-      const used = findIn(
-        added.filter(({ clock }) => clock > last),
-        named,
-      );
-      if (used.length < named.length) continue;
-      for (const one of used) one.unit = GAP;
-      for (const one of named) one.done = at;
+    const own = this.notes.filter(({ unseen }) => unseen.client === client);
+    for (const [start, length] of clocks) {
+      const later = added.filter(({ clock }) => clock >= start + length);
+      for (const { waiting } of own) {
+        const named = waiting.filter(
+          ({ clock, done }) => done === null && clock >= start && clock < start + length,
+        );
+        const used = findIn(later, named);
+        if (used.length < named.length) continue;
+        for (const one of used) one.unit = GAP;
+        for (const one of named) one.done = at;
+      }
     }
   }
 

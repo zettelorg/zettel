@@ -112,6 +112,13 @@ function childAt(element: Y.XmlElement, offset: number): { index: number; within
   return { index: children.length, within: 0 };
 }
 
+/** Makes a place for an inline node: what is behind it in its text is written again. */
+export function splitAt(element: Y.XmlElement, offset: number): void {
+  const { index, within } = childAt(element, offset);
+  const child = index < element.length ? element.get(index) : null;
+  if (child instanceof Y.XmlText && within > 0) splitText(element, index, child, within);
+}
+
 function insertPiece(element: Y.XmlElement, offset: number, piece: InlinePiece): void {
   const { index, within } = childAt(element, offset);
   const child = index < element.length ? element.get(index) : null;

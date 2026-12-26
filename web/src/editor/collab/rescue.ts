@@ -2,7 +2,7 @@ import * as Y from "yjs";
 
 import type { CreateId } from "../schema/ids";
 import { blockId, blocksOf, insertBelow, originalId } from "./blocks";
-import { holdsInlineContent, insertInline, placeIn, units } from "./inlineContent";
+import { holdsInlineContent, insertInline, placeIn, splitAt, units } from "./inlineContent";
 import { type InlinePiece, setAttributes } from "./inlinePieces";
 import type { LostPiece, LostRun, LostText } from "./lostContent";
 import { type Insertion, placesBesideServer } from "./serverPart";
@@ -133,6 +133,9 @@ function insertAll(home: Y.XmlElement, planned: readonly Planned[]): PutBack[] {
     .toSorted((a, b) => a.at - b.at)
     .map(({ at, pieces, made }) => {
       const shifted = at + size() - before;
+      const hasNodes = pieces.some(({ piece }) => piece.type === "node");
+      // Before anything is recorded: what others typed there does not belong to this text.
+      if (hasNodes && home.nodeName !== "codeBlock") splitAt(home, shifted);
       const inserted = recordClocks(home.doc, () =>
         insertInline(home, shifted, inOnePiece(pieces)),
       );
