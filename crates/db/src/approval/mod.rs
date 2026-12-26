@@ -18,7 +18,8 @@ use std::fmt::Debug;
 use zettel_api::ApiErrorCode;
 
 pub use deed::{
-    Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Shift, Thing, Who,
+    Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned, Shift,
+    Thing, Who,
 };
 pub(crate) use tell::{Doomed, Turn, hides_some_below};
 

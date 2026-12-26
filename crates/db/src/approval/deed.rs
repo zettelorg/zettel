@@ -182,6 +182,15 @@ pub struct Opens {
     pub less: u32,
 }
 
+/// Somebody who was a guest is a member again, and gets their private space back. Whoever else has been let
+/// into it meanwhile has to leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Returned {
+    pub from: Readers,
+    /// Whether the caller is one of those.
+    pub from_the_caller: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Deed {
     /// Text goes to a page or the top of a space, or to its name.
@@ -201,15 +210,19 @@ pub enum Deed {
         page: Thing,
         to: Place,
         readers: Change,
+        /// Those who read a page below it afterwards, and not this one.
+        only_below: Readers,
     },
     /// Out of the trash.
     Restore {
         page: Thing,
         to: Place,
         readers: Change,
+        only_below: Readers,
     },
     Trash {
         page: Thing,
+        /// Of any of these pages, also of one below that they were given by itself.
         readers: Readers,
     },
     DeletePage {
@@ -218,6 +231,7 @@ pub enum Deed {
         /// Whether some below are kept, because the caller has no full access to them. How many is not said:
         /// they may be hidden.
         keeps_some: bool,
+        /// Of any page that is gone then.
         readers: Readers,
     },
     /// Somebody can do more or less with a page or a space.
@@ -260,5 +274,6 @@ pub enum Deed {
         who: Who,
         to: WorkspaceRole,
         opens: Opens,
+        returned: Option<Returned>,
     },
 }

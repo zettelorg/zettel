@@ -106,6 +106,9 @@ Most assistants ask before they call a tool. What to look at:
   `https://<your server>/api`, and with `ztl`, and nobody is asked. An assistant that can run commands is such a program.
   So give a `full` or `admin` token only to an assistant that cannot.
 
+  "Read by" counts everybody who reads the page, and for the trash and for deleting also those who read only a page below
+  it.
+
 - The line does not repeat the **text** that is written, such as a new title or the name of a space. That is in the other
   arguments. Read it, if other people read it afterwards.
 - Tools that **share, delete for good, or name something that others see** (a space, a group, the workspace) run only
