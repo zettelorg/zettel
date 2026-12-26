@@ -131,8 +131,9 @@ function Providers({ place, address, standing, sso, purpose }: ChoicesProps) {
   if (standing.state !== "offered") return null;
   const { methods, first } = standing;
   // On the sign-in page, unless its address says that the person signed out just now: the page
-  // then tells them what that leaves open. A dialog is for somebody who is still at work.
-  const warns = place === "page" && !address.signedOut;
+  // then tells them what that leaves open. A dialog is for somebody who is still at work. And not
+  // next to a failure at the provider, which is the news then and must not be one of two boxes.
+  const warns = place === "page" && !address.signedOut && address.failure === null;
   return (
     <>
       {warns && <LastUserWarning providers={methods.providers} verb="Continue" />}
