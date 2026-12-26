@@ -20,7 +20,7 @@ use crate::{ApiError, AppState};
     post,
     path = "/api/auth/invites/preview",
     tag = "invites",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("read"))),
     request_body = InviteTokenInput,
     responses(
         (status = 200, description = "The invite", body = InvitePreview),
@@ -49,7 +49,7 @@ pub(crate) async fn preview_invite(
     post,
     path = "/api/auth/invites/accept",
     tag = "invites",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("share"))),
     request_body = AcceptInvite,
     responses(
         (status = 200, description = "The joined workspace", body = WorkspaceSummary),

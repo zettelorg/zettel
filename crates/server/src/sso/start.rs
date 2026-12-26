@@ -20,8 +20,9 @@ use crate::{ApiError, AppState};
 /// How old the login at the provider may be where a new one is needed.
 pub(super) const FRESH: MaxAge = MaxAge::THIRTY_SECONDS;
 
-/// Begins an attempt to sign in, and says where to send the browser. Its cookie belongs to this
-/// attempt, which works once and for 10 minutes.
+/// Begins an attempt to sign in, and says where to send the browser.
+///
+/// Its cookie belongs to this attempt, which works once and for 10 minutes.
 ///
 /// `not_found`: there is no such provider. `unavailable`: it does not answer. `bad_request`: the
 /// browser opened this server under another address than `ZETTEL_PUBLIC_URL`, to which the provider
@@ -35,7 +36,7 @@ pub(super) const FRESH: MaxAge = MaxAge::THIRTY_SECONDS;
     post,
     path = "/api/auth/sso/{provider}/start",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("change"))),
     params(
         ("provider" = ProviderKey, Path),
     ),
@@ -50,7 +51,7 @@ pub(super) const FRESH: MaxAge = MaxAge::THIRTY_SECONDS;
         (status = 410, response = ApiError),
     )
 )]
-pub(crate) async fn start(
+pub(crate) async fn start_sso_sign_in(
     State(state): State<AppState>,
     MaybeSession(session): MaybeSession,
     PathParams(ProviderPath { provider: key }): PathParams<ProviderPath>,

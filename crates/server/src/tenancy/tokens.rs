@@ -31,7 +31,7 @@ pub(crate) struct TokenPath {
         Refusals,
     )
 )]
-pub(crate) async fn api_tokens(
+pub(crate) async fn list_tokens(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMemberSession>,
 ) -> Result<Json<Vec<ApiToken>>, AppError> {
@@ -49,7 +49,11 @@ pub(crate) async fn api_tokens(
     post,
     path = "/api/workspaces/{workspace_id}/tokens",
     tag = "tokens",
-    extensions(("x-audience" = json!("full_member")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -59,7 +63,7 @@ pub(crate) async fn api_tokens(
         Refusals,
     )
 )]
-pub(crate) async fn create_api_token(
+pub(crate) async fn create_token(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
     Body(new): Body<NewApiToken>,
@@ -80,7 +84,11 @@ pub(crate) async fn create_api_token(
     delete,
     path = "/api/workspaces/{workspace_id}/tokens/{token_id}",
     tag = "tokens",
-    extensions(("x-audience" = json!("member")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("token_id" = ApiTokenId, Path),
@@ -90,7 +98,7 @@ pub(crate) async fn create_api_token(
         Refusals,
     )
 )]
-pub(crate) async fn revoke_api_token(
+pub(crate) async fn revoke_token(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMemberSession>,
     PathParams(TokenPath { token_id }): PathParams<TokenPath>,

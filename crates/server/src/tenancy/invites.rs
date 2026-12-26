@@ -29,8 +29,9 @@ fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> Copyabl
     }
 }
 
-/// Invites to the workspace, newest first. Those that were accepted or
-/// have expired stay in the list for 30 days.
+/// Invites to the workspace, newest first.
+///
+/// Those that were accepted or have expired stay in the list for 30 days.
 ///
 /// Invites to a single page are not listed here.
 #[utoipa::path(
@@ -46,7 +47,7 @@ fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> Copyabl
         Refusals,
     )
 )]
-pub(crate) async fn invites(
+pub(crate) async fn list_invites(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<WorkspaceAdmin>,
 ) -> Result<Json<Vec<Invite>>, AppError> {
@@ -58,7 +59,11 @@ pub(crate) async fn invites(
     post,
     path = "/api/workspaces/{workspace_id}/invites",
     tag = "invites",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -80,14 +85,18 @@ pub(crate) async fn create_invite(
     Ok((StatusCode::CREATED, Json(CreatedInvite { invite, link })))
 }
 
-/// Withdraws an invite. Its link stops working.
+/// Withdraws an invite, so that its link stops working.
 ///
 /// `conflict`: it has been accepted, and whoever used it is a member now.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/invites/{invite_id}",
     tag = "invites",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("invite_id" = InviteId, Path),
@@ -115,7 +124,11 @@ pub(crate) async fn revoke_invite(
     post,
     path = "/api/workspaces/{workspace_id}/invites/{invite_id}/link",
     tag = "invites",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("invite_id" = InviteId, Path),

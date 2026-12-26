@@ -7,7 +7,6 @@
 mod catalog;
 mod effect;
 mod names;
-mod not_yet;
 mod operation;
 mod problem;
 mod read;
@@ -16,7 +15,7 @@ mod schema;
 #[cfg(test)]
 mod testing;
 
-pub use catalog::{Catalog, outdated};
+pub use catalog::Catalog;
 pub use effect::{Audience, Effect, Exposure, Reason, TokenNeed};
 pub use names::{Group, OperationId};
 pub use operation::{

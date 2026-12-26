@@ -10,8 +10,8 @@ use crate::effect::{Audience, Effect, Exposure, Level, TokenNeed};
 use crate::names::{Group, OperationId, command};
 use crate::operation::{Answer, Method, Operation, PathTemplate};
 use crate::problem::{Broken, Problem};
+use crate::rules;
 use crate::schema::Schemas;
-use crate::{not_yet, rules};
 
 /// What the document says, and everything that is wrong with it. Without a problem nothing is missing.
 pub(crate) struct Reading {
@@ -27,7 +27,6 @@ pub(crate) fn read(document: &OpenApi) -> Reading {
         for (method, operation) in methods(item) {
             let name = format!("{method} {path}");
             let mut route = Route {
-                name: &name,
                 method,
                 path: PathTemplate::new(path),
                 item,
@@ -81,7 +80,6 @@ const EXTENSIONS: [&str; 6] = [
 /// One route while it is read. What is wrong with it is collected in `broken`, and reading goes on, so
 /// that its author sees everything at once.
 struct Route<'a> {
-    name: &'a str,
     method: &'a str,
     path: PathTemplate,
     item: &'a PathItem,
@@ -193,7 +191,7 @@ impl Route<'_> {
             (_, true) => said,
             (_, false) => {
                 self.broken.push(Broken::NoEffect);
-                not_yet::effect(self.name)
+                None
             }
         }
     }

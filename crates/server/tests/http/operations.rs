@@ -3,7 +3,7 @@
 
 use anyhow::{Context as _, Result};
 use serde_json::Value;
-use zettel_ops::{Answer, Catalog, Effect, outdated};
+use zettel_ops::{Answer, Catalog, Effect};
 
 #[test]
 fn every_operation_can_be_a_command() -> Result<()> {
@@ -14,13 +14,6 @@ fn every_operation_can_be_a_command() -> Result<()> {
     let all = paths.values().filter_map(Value::as_object).flatten();
     let ours = all.filter(|(_, operation)| operation["x-audience"] != "provider");
     assert_eq!(catalog.operations().len(), ours.count(), "one is missing");
-
-    let outdated = outdated(&document);
-    assert!(
-        outdated.is_empty(),
-        "take these out of NOT_YET in crates/ops/src/not_yet.rs:\n{}",
-        outdated.join("\n")
-    );
     Ok(())
 }
 

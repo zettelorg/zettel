@@ -31,7 +31,7 @@ pub(crate) struct UserPath {
         Refusals,
     )
 )]
-pub(crate) async fn users(
+pub(crate) async fn list_accounts(
     State(state): State<AppState>,
     AsInstanceAdmin(admin): AsInstanceAdmin,
 ) -> Result<Json<Vec<AdminUser>>, AppError> {
@@ -51,7 +51,11 @@ pub(crate) async fn users(
     patch,
     path = "/api/admin/users/{user_id}",
     tag = "admin",
-    extensions(("x-audience" = json!("instance_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("instance_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("user_id" = UserId, Path),
     ),
@@ -62,7 +66,7 @@ pub(crate) async fn users(
         (status = 409, response = ApiError),
     )
 )]
-pub(crate) async fn change_user(
+pub(crate) async fn change_account(
     State(state): State<AppState>,
     AsInstanceAdmin(admin): AsInstanceAdmin,
     PathParams(UserPath { user_id }): PathParams<UserPath>,
@@ -82,7 +86,11 @@ pub(crate) async fn change_user(
     post,
     path = "/api/admin/users/{user_id}/reset-link",
     tag = "admin",
-    extensions(("x-audience" = json!("instance_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("instance_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("user_id" = UserId, Path),
     ),
@@ -122,7 +130,7 @@ pub(crate) async fn create_reset_link(
         Refusals,
     )
 )]
-pub(crate) async fn instance_audit(
+pub(crate) async fn list_instance_audit(
     State(state): State<AppState>,
     AsInstanceAdmin(admin): AsInstanceAdmin,
     Query(Before { before }): Query<Before>,

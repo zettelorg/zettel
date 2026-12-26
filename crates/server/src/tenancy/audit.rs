@@ -25,7 +25,7 @@ use crate::http::{Before, Query};
         Refusals,
     )
 )]
-pub(crate) async fn audit(
+pub(crate) async fn list_audit(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<WorkspaceAdmin>,
     Query(Before { before }): Query<Before>,

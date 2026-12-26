@@ -2,7 +2,6 @@
 
 use utoipa::openapi::OpenApi;
 
-use crate::not_yet::{NOT_YET, excuses};
 use crate::operation::{Method, Operation};
 use crate::problem::Problems;
 use crate::read::{Reading, read};
@@ -26,9 +25,8 @@ impl Catalog {
         let Reading {
             operations,
             schemas,
-            mut problems,
+            problems,
         } = read(document);
-        problems.retain(|problem| !excuses(&problem.about, &problem.broken));
         if problems.is_empty() {
             Ok(Self {
                 operations,
@@ -60,17 +58,4 @@ impl Catalog {
         let mut operations = self.operations.iter();
         operations.find(|it| it.method == *method && it.path.as_str() == matched_path)
     }
-}
-
-/// The routes that are still listed as being from before the rules, though they keep them now or are
-/// gone.
-#[must_use]
-pub fn outdated(document: &OpenApi) -> Vec<&'static str> {
-    let problems = read(document).problems;
-    let is_excused = |route: &str| {
-        let mut own = problems.iter().filter(|problem| problem.about == route);
-        own.any(|problem| excuses(route, &problem.broken))
-    };
-    let listed = NOT_YET.iter().map(|(route, _)| *route);
-    listed.filter(|route| !is_excused(route)).collect()
 }

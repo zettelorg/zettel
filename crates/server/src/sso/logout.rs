@@ -42,7 +42,7 @@ impl fmt::Debug for LogoutForm {
     post,
     path = "/api/auth/sso/{provider}/logout",
     tag = "session",
-    extensions(("x-audience" = json!("provider"))),
+    extensions(("x-audience" = json!("provider")), ("x-effect" = json!("change"))),
     params(
         ("provider" = ProviderKey, Path),
     ),
@@ -53,7 +53,7 @@ impl fmt::Debug for LogoutForm {
         (status = 404, response = ApiError),
     )
 )]
-pub(crate) async fn provider_logout(
+pub(crate) async fn end_provider_sessions(
     State(state): State<AppState>,
     PathParams(ProviderPath { provider: key }): PathParams<ProviderPath>,
     form: Result<Form<LogoutForm>, FormRejection>,

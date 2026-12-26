@@ -1,10 +1,10 @@
 use serde_json::{Value, json};
 
 use super::MAX_CORE;
+use crate::Catalog;
 use crate::testing::{
-    ROUTE, answers, complaints, content, document, good, only, parameter, reference, with,
+    ROUTE, answers, complaints, content, document, good, parameter, reference, with,
 };
-use crate::{Catalog, Effect, outdated};
 
 /// Types that a route must not send or show without saying so.
 fn types() -> Value {
@@ -268,35 +268,4 @@ fn only_so_many_tools_are_in_the_first_list() {
         found,
         ["the document: 21 routes are `x-mcp: core`; at most 20 may be"]
     );
-}
-
-/// `POST /api/setup` is listed. What the list does not name is said about it as about any other route.
-#[test]
-fn an_old_route_may_break_the_rules_it_is_listed_for_and_no_others() {
-    let old = json!({
-        "operationId": "setup", "summary": "One. Two.", "x-effect": null, "parameters": null,
-    });
-    let old = with(good(), &old);
-    // It is there, with the effect that the list names.
-    assert_eq!(only("post /api/setup", old.clone()).effect, Effect::Add);
-    assert_eq!(problems(&[("post /api/pages", old.clone())]).len(), 3);
-    let untagged = with(old, &json!({ "tags": null }));
-    let found = problems(&[("post /api/setup", untagged)]);
-    assert_eq!(
-        found,
-        ["POST /api/setup: needs exactly one tag, of small letters"]
-    );
-}
-
-#[test]
-fn an_old_route_that_keeps_the_rules_has_to_leave_the_list() {
-    let route = "POST /api/setup";
-    let is_outdated = |operation: Value| {
-        outdated(&document(&[("post /api/setup", operation)], &json!({}))).contains(&route)
-    };
-    let kept = with(good(), &json!({ "parameters": null }));
-    assert!(is_outdated(kept.clone()));
-    assert!(!is_outdated(with(kept, &json!({ "x-effect": null }))));
-    // It is gone.
-    assert!(outdated(&document(&[], &json!({}))).contains(&route));
 }
