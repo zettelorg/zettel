@@ -8,6 +8,10 @@ mod setup;
 
 use anyhow::{Context as _, Result};
 use axum::http::{Method, header};
+use zettel_db::Db;
+use zettel_server::auth::{HashingRoom, PasswordHasher};
+use zettel_server::{AppState, Config};
+use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
 use crate::support::{Answer, App};
@@ -44,4 +48,16 @@ async fn is_signed_in(app: &App, cookie: &str) -> Result<bool> {
 
 async fn is_still_signed_in(app: &App, actor: &Actor) -> Result<bool> {
     is_signed_in(app, &actor.cookie()).await
+}
+
+/// The same server twice, with the same limits: once without room to hash a password, and once with.
+fn busy_and_not(db: &TestDb) -> (App, App) {
+    let db = Db::from_pool(db.pool().clone());
+    let state = AppState::new(db, Config::for_tests());
+    let no_room = PasswordHasher::new(HashingRoom {
+        running: 0,
+        waiting: 0,
+    });
+    let busy = state.clone().with_hasher(no_room);
+    (App::with_state(busy), App::with_state(state))
 }

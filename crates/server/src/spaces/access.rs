@@ -1,0 +1,79 @@
+//! Who can open a space.
+
+use axum::Json;
+use axum::extract::State;
+use zettel_api::{SetGrant, SpaceId, SpaceSharing, WorkspaceId};
+
+use crate::app_error::AppError;
+use crate::auth::{FullMember, Scoped};
+use crate::error::Refusals;
+use crate::http::{Body, PathParams};
+use crate::spaces::manage::SpacePath;
+use crate::stub::not_built;
+use crate::{ApiError, AppState};
+
+/// Tells who has access to a space, and with it to every page in it that has no access list of
+/// its own.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{workspace_id}/spaces/{space_id}/access",
+    tag = "spaces",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("space_id" = SpaceId, Path),
+    ),
+    responses(
+        (status = 200, description = "Who has access", body = SpaceSharing),
+        Refusals,
+    )
+)]
+pub(crate) async fn get_space_access(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<FullMember>,
+    PathParams(SpacePath {
+        space_id: _space_id,
+    }): PathParams<SpacePath>,
+) -> Result<Json<SpaceSharing>, AppError> {
+    Err(not_built())
+}
+
+/// Gives someone access to a space, changes their level, or takes it away.
+///
+/// `last_full_access`: nobody would have full access. `conflict`: a private space cannot be
+/// shared. `not_found` also for a person or a group that is not in the workspace.
+#[utoipa::path(
+    put,
+    path = "/api/workspaces/{workspace_id}/spaces/{space_id}/access",
+    tag = "spaces",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("share")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("space_id" = SpaceId, Path),
+    ),
+    request_body = SetGrant,
+    responses(
+        (status = 200, description = "Who has access now", body = SpaceSharing),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn set_space_access(
+    State(_state): State<AppState>,
+    Scoped(_scope, _): Scoped<FullMember>,
+    PathParams(SpacePath {
+        space_id: _space_id,
+    }): PathParams<SpacePath>,
+    Body(_body): Body<SetGrant>,
+) -> Result<Json<SpaceSharing>, AppError> {
+    Err(not_built())
+}

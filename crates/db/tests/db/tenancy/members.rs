@@ -1,7 +1,7 @@
 //! Roles, and removing people. What two people do at once is in `member_races.rs`.
 
 use anyhow::Result;
-use zettel_api::{ApiErrorCode, TokenScope, UserId, WorkspaceRole};
+use zettel_api::{ApiErrorCode, MemberAccount, TokenScope, UserId, WorkspaceRole};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
@@ -67,6 +67,35 @@ async fn members_are_listed_by_name_but_not_to_guests() -> Result<()> {
     let guest = scope(&db, &world.a.guest, world.a.id).await?;
     let refused = db.members(&guest).await;
     assert_eq!(code(refused), Some(ApiErrorCode::Forbidden));
+    test_db.close().await
+}
+
+/// An admin has to see that no owner can sign in, to know that they may appoint one.
+#[tokio::test]
+async fn only_admins_see_whose_account_is_disabled() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    for owner in [&world.a.owner, &world.both] {
+        run(test_db.pool(), DISABLE, owner).await?;
+    }
+    let (enabled, disabled) = (Some(MemberAccount::Enabled), Some(MemberAccount::Disabled));
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let program = |scope| token_scope(&test_db, &db, &world.a, &world.a.admin, scope);
+    for who in [admin.clone(), program(TokenScope::Admin).await?] {
+        let seen = db.members(&who).await?;
+        // By name: admin-a, Both, guest-a, member-a, owner-a.
+        let seen: Vec<_> = seen.iter().map(|member| member.account).collect();
+        assert_eq!(seen, [enabled, disabled, enabled, enabled, disabled]);
+    }
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    for who in [member, program(TokenScope::Read).await?] {
+        let seen = db.members(&who).await?;
+        assert_eq!(seen.len(), 5);
+        assert!(seen.iter().all(|member| member.account.is_none()));
+    }
+
+    let owner = WorkspaceRole::Owner;
+    let appointed = db.change_role(&admin, world.a.member.id, owner).await?;
+    assert_eq!((appointed.role, appointed.account), (owner, enabled));
     test_db.close().await
 }
 
@@ -271,6 +300,8 @@ async fn a_stranger_is_not_found_and_only_admins_learn_that() -> Result<()> {
         let removed = db.remove_member(&admin, stranger).await;
         assert_eq!(code(removed), Some(ApiErrorCode::NotFound));
         let asked = db.remove_member(&guest, stranger).await;
+        assert_eq!(code(asked), Some(ApiErrorCode::Forbidden));
+        let asked = db.change_role(&guest, stranger, role).await;
         assert_eq!(code(asked), Some(ApiErrorCode::Forbidden));
     }
     for (who, target) in [

@@ -5,12 +5,13 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, SessionDevice, SessionId, SessionInfo};
 
-use super::resets::set_password;
+use super::resets::{forget_links_made_by, forget_own_link, set_password};
 use super::sessions::lock_if_unchanged;
 use crate::sso::accounts::forget_attempts;
 use crate::write::{WriteTx, retry};
 use crate::{
-    AccountSignal, Db, DbError, PasswordHash, Refusal, SessionPrincipal, VerifiedPassword,
+    AccountSignal, Db, DbError, PasswordHash, Refusal, SecretHash, SessionPrincipal, SessionSecret,
+    VerifiedPassword,
 };
 
 const NO_SESSION: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such session");
@@ -116,9 +117,10 @@ impl Db {
         tx.commit().await
     }
 
-    /// Sets a new password for somebody who has just typed the old one. Whoever else got in with the
-    /// old one is out: the other sessions end, and an open reset link and attempts to connect the
-    /// account to a provider are deleted.
+    /// Sets a new password for somebody who has just typed the old one, and gives their session the new
+    /// `secret`. Without that, a copy of the cookie would go on working. Whoever else got in with the
+    /// old one is out: the other sessions end, and an open reset link, the links that the account made
+    /// for others and attempts to connect it to a provider are deleted.
     ///
     /// # Errors
     ///
@@ -130,8 +132,9 @@ impl Db {
         principal: &SessionPrincipal,
         password: &VerifiedPassword,
         new: &PasswordHash,
+        secret: &SecretHash<SessionSecret>,
     ) -> Result<(), DbError> {
-        retry(|| self.change_password_once(principal, password, new)).await
+        retry(|| self.change_password_once(principal, password, new, secret)).await
     }
 
     async fn change_password_once(
@@ -139,6 +142,7 @@ impl Db {
         principal: &SessionPrincipal,
         password: &VerifiedPassword,
         new: &PasswordHash,
+        secret: &SecretHash<SessionSecret>,
     ) -> Result<(), DbError> {
         let user = principal.user_id();
         let mut tx = self.write().await?;
@@ -148,10 +152,9 @@ impl Db {
         }
         set_password(tx.conn(), user, new).await?;
         end_all_but(&mut tx, principal).await?;
-        sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
-            .bind(user.0)
-            .execute(tx.conn())
-            .await?;
+        renew_session(tx.conn(), principal.session_id(), secret).await?;
+        forget_own_link(tx.conn(), user).await?;
+        forget_links_made_by(tx.conn(), user).await?;
         forget_attempts(tx.conn(), user).await?;
         tx.commit().await
     }
@@ -195,7 +198,33 @@ pub(super) async fn lock_own_account(
     }
 }
 
+/// Gives a session another secret, and with it another id.
+///
+/// The secret alone would not be enough. A request that came in with the old one may still be waiting for
+/// its body or for a lock, and every check that follows looks its session up by the id. So the id has to go
+/// as well: such a request then finds no session. And because the id is the key, this waits for everybody
+/// who holds the session (`FOR KEY SHARE`), and what comes after it sees what they did.
+///
+/// What belongs to the session follows it (`ON UPDATE CASCADE`), like its connection to the provider.
+async fn renew_session(
+    conn: &mut PgConnection,
+    old: SessionId,
+    secret: &SecretHash<SessionSecret>,
+) -> Result<(), DbError> {
+    sqlx::query("UPDATE sessions SET id = $2, token_sha256 = $3 WHERE id = $1")
+        .bind(old.0)
+        .bind(SessionId::generate().0)
+        .bind(secret.as_bytes())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Ends every session of the account but the one that asks, and announces it.
+///
+/// After a change of the password that session has another id, but it is announced under the old one: the
+/// person's open sockets know no other. They end at their next check, when the browser has its new cookie.
+/// If they ended now, it would ask who is signed in with the old one, and hear that nobody is.
 async fn end_all_but(tx: &mut WriteTx, this: &SessionPrincipal) -> Result<(), DbError> {
     let (user_id, session_id) = (this.user_id(), this.session_id());
     sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")

@@ -1,11 +1,58 @@
 //! Who calls, and how they prove it.
 
+use std::ops::Deref;
+
 use anyhow::{Result, bail, ensure};
 use axum::http::header;
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture, World};
+use zettel_test_support::fixtures::{self, Actor, Fixture, PageWorld};
 
 use crate::support::Call;
+
+/// The people and workspaces of [`fixtures::World`], which it can be used as, and pages in both. A
+/// case finds the ids it needs in `a` and `pages`.
+#[derive(Debug, Clone)]
+pub(super) struct World {
+    people: fixtures::World,
+    /// In workspace A.
+    pub(super) pages: PageWorld,
+    pages_of_b: PageWorld,
+}
+
+impl Deref for World {
+    type Target = fixtures::World;
+
+    fn deref(&self) -> &Self::Target {
+        &self.people
+    }
+}
+
+impl World {
+    /// Fills an empty database. The owner of both workspaces has full access to everything in either,
+    /// so when they are refused, it is because an id is from the other one.
+    pub(super) async fn create(db: &TestDb) -> Result<Self> {
+        let people = fixtures::World::create(db).await?;
+        let world = Self {
+            pages: PageWorld::create(db, &people.a).await?,
+            pages_of_b: PageWorld::create(db, &people.b).await?,
+            people,
+        };
+        let both = world.both.id.0.to_string();
+        for pages in [&world.pages, &world.pages_of_b] {
+            // One list has to stay without anybody.
+            let orphaned = pages.orphaned_list.0.to_string();
+            db.run(
+                "INSERT INTO access_grants (workspace_id, access_list_id, user_id, level)
+                 SELECT l.workspace_id, l.id, $1::uuid, 40 FROM access_lists l
+                   JOIN access_lists orphaned ON orphaned.workspace_id = l.workspace_id
+                  WHERE orphaned.id = $2::uuid AND l.id <> orphaned.id",
+                &[&both, &orphaned],
+            )
+            .await?;
+        }
+        Ok(world)
+    }
+}
 
 /// Who a case is called by when it should succeed. In workspace A.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,10 +175,15 @@ impl Credential {
 
 /// The same world with A and B exchanged, to ask a case for ids in B.
 pub(super) fn swapped(world: &World) -> World {
+    let (a, b) = (world.b.clone(), world.a.clone());
     World {
-        a: world.b.clone(),
-        b: world.a.clone(),
-        ..world.clone()
+        people: fixtures::World {
+            a,
+            b,
+            ..world.people.clone()
+        },
+        pages: world.pages_of_b.clone(),
+        pages_of_b: world.pages.clone(),
     }
 }
 

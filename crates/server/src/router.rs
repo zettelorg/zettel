@@ -10,7 +10,10 @@ use utoipa_swagger_ui::SwaggerUi;
 use zettel_api::ApiErrorCode;
 
 use crate::openapi::describe;
-use crate::{ApiError, AppState, http, identity, meta, spa, sso, tenancy};
+use crate::{
+    ApiError, AppState, events, http, identity, meta, pages, personal, sharing, spa, spaces, sso,
+    tenancy,
+};
 
 /// Builds the full application router.
 pub fn router(state: AppState) -> Router {
@@ -33,6 +36,11 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(identity::routes())
         .merge(tenancy::routes())
         .merge(sso::routes())
+        .merge(spaces::routes())
+        .merge(pages::routes())
+        .merge(sharing::routes())
+        .merge(personal::routes())
+        .merge(events::routes())
         .split_for_parts()
 }
 

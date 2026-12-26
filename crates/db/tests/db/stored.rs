@@ -7,9 +7,12 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use sqlx::PgPool;
 use zettel_api::{
-    DisplayName, EmailAddress, GroupName, InstanceRole, InviteLabel, InviteRole, ReturnPath,
-    TokenName, TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessLevel, DisplayName, EmailAddress, GroupName, GuestLevel, Icon, InstanceRole, InviteLabel,
+    InviteRole, PageTitle, Position, ReturnPath, SpaceName, TokenName, TokenScope, WorkspaceName,
+    WorkspaceRole, WorkspaceSlug,
 };
+
+use zettel_test_support::fixtures::PageWorld;
 
 use crate::support::world;
 
@@ -63,6 +66,7 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
     )
     .execute(pool)
     .await?;
+    PageWorld::create(&db, &world.a).await?;
     let email = format!("{}@example.org", "a".repeat(EmailAddress::MAX_CHARS - 12));
     // Characters, not bytes, on both sides.
     let wide = |chars| "é".repeat(chars);
@@ -95,6 +99,19 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         column::<InviteLabel>(
             "UPDATE invites SET label = $1",
             wide(InviteLabel::MAX_CHARS),
+        )?,
+        column::<SpaceName>("UPDATE spaces SET name = $1", wide(SpaceName::MAX_CHARS))?,
+        column::<Icon>("UPDATE spaces SET icon = $1", wide(Icon::MAX_CHARS))?,
+        column::<Position>(
+            "UPDATE spaces SET position = $1",
+            "a".repeat(Position::MAX_CHARS),
+        )?,
+        column::<PageTitle>("UPDATE pages SET title = $1", wide(PageTitle::MAX_CHARS))?,
+        column::<Icon>("UPDATE pages SET icon = $1", wide(Icon::MAX_CHARS))?,
+        // Siblings differ in theirs.
+        column::<Position>(
+            "UPDATE pages SET position = $1 WHERE id = (SELECT id FROM pages LIMIT 1)",
+            "a".repeat(Position::MAX_CHARS),
         )?,
     ];
     for column in columns {
@@ -172,5 +189,35 @@ async fn enums_have_the_same_words_in_both_places() -> Result<()> {
     ] {
         assert_eq!(words(db.pool(), constraint).await?, known, "{constraint}");
     }
+    db.close().await
+}
+
+/// The numbers in a check such as `level IN (10, 20)`.
+async fn numbers(pool: &PgPool, constraint: &str) -> Result<Vec<i16>> {
+    let definition: String = sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = $1",
+    )
+    .bind(constraint)
+    .fetch_one(pool)
+    .await
+    .with_context(|| constraint.to_owned())?;
+    let numbers = definition.split(|c: char| !c.is_ascii_digit());
+    let numbers = numbers.filter(|digits| !digits.is_empty());
+    Ok(numbers.map(str::parse).collect::<Result<_, _>>()?)
+}
+
+#[tokio::test]
+async fn levels_have_the_same_numbers_in_both_places() -> Result<()> {
+    let (db, ..) = world().await?;
+    let levels = numbers(db.pool(), "access_grants_level_check").await?;
+    assert_eq!(levels, AccessLevel::ALL.map(AccessLevel::as_i16));
+    let guest = [GuestLevel::View, GuestLevel::Comment, GuestLevel::Edit];
+    let levels = numbers(db.pool(), "invites_level_check").await?;
+    assert_eq!(levels, guest.map(|level| AccessLevel::from(level).as_i16()));
+    assert_eq!(
+        words(db.pool(), "spaces_kind_check").await?,
+        BTreeSet::from(["private".to_owned(), "team".to_owned()]),
+        "read by `space_kind` in codec.rs"
+    );
     db.close().await
 }

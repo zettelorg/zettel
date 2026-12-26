@@ -1,0 +1,153 @@
+//! Somebody who is in two workspaces. Their id is the same in both, so a statement that forgets the
+//! workspace would reach from one into the other, and tests with people of one workspace do not see it.
+
+use anyhow::{Context as _, Result};
+use zettel_api::{
+    ApiErrorCode, ApiTokenSecret, GroupName, InviteRole, InviteViewer, NewApiToken, TokenLifetime,
+    TokenName, TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+};
+use zettel_db::{Db, Invitee, Scope};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Fixture, PageWorld, World};
+
+use super::invites::{invite, link, made};
+use super::{code, tenant_rows};
+use crate::support::{scope, session, world};
+
+/// Gives the owner of both workspaces an API token, a place in a group and an open invite in this one.
+async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<Scope> {
+    let both = scope(db, &world.both, fixture.id).await?;
+    let new = NewApiToken {
+        name: TokenName::try_from(fixture.slug.clone())?,
+        scope: TokenScope::Read,
+        lifetime: TokenLifetime::Week,
+    };
+    db.create_api_token(&both, &new, &ApiTokenSecret::from_bytes(&[n; 32]))
+        .await?;
+    db.add_group_member(&both, fixture.group, world.both.id)
+        .await?;
+    invite(db, &both, InviteRole::Member, n).await?;
+    Ok(both)
+}
+
+/// Workspace B, and what it held at the beginning.
+struct Untouched<'a> {
+    db: &'a TestDb,
+    world: &'a World,
+    rows: Vec<(String, String)>,
+}
+
+impl Untouched<'_> {
+    async fn after(&self, what: &str) -> Result<()> {
+        let now = tenant_rows(self.db, self.world.b.id).await?;
+        assert_eq!(now, self.rows, "{what} reached into the other workspace");
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    for workspace in [&world.a, &world.b] {
+        PageWorld::create(&test_db, workspace).await?;
+    }
+    let both = settle_in(&db, &world, &world.a, 1).await?;
+    let elsewhere = settle_in(&db, &world, &world.b, 2).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let b = Untouched {
+        db: &test_db,
+        world: &world,
+        rows: tenant_rows(&test_db, world.b.id).await?,
+    };
+    assert!(
+        b.rows.iter().all(|(_, rows)| !rows.is_empty()),
+        "an empty table proves nothing"
+    );
+
+    let tokens = db.api_tokens(&both).await?;
+    let names: Vec<_> = tokens.iter().map(|token| token.name.as_str()).collect();
+    assert_eq!(names, ["a"], "only the token for this workspace");
+    let theirs = db.api_tokens(&elsewhere).await?;
+    let foreign = db.revoke_api_token(&both, theirs[0].id).await;
+    assert_eq!(code(foreign), Some(ApiErrorCode::NotFound));
+    b.after("revoking").await?;
+    db.revoke_api_token(&both, tokens[0].id).await?;
+    b.after("revoking the token of this workspace").await?;
+
+    let family = GroupName::try_from("Family".to_owned())?;
+    db.rename_group(&both, world.a.group, &family).await?;
+    db.remove_group_member(&both, world.a.group, world.both.id)
+        .await?;
+    db.add_group_member(&both, world.a.group, world.both.id)
+        .await?;
+    b.after("changing a group").await?;
+    db.renew_invite_link(&both, world.a.invite, &link(3))
+        .await?;
+    db.revoke_invite(&both, world.a.invite).await?;
+    b.after("changing an invite").await?;
+
+    for role in [WorkspaceRole::Member, WorkspaceRole::Owner] {
+        db.change_role(&owner, world.both.id, role).await?;
+        b.after("changing a role").await?;
+    }
+    let both = settle_in(&db, &world, &world.a, 4).await?;
+    db.remove_member(&both, world.both.id).await?;
+    b.after("leaving").await?;
+    db.delete_group(&owner, world.a.group).await?;
+    b.after("deleting a group").await?;
+    let name = WorkspaceName::try_from("Renamed".to_owned())?;
+    db.rename_workspace(&owner, &name).await?;
+    b.after("renaming").await?;
+    db.delete_workspace(&owner, &WorkspaceSlug::try_from("a".to_owned())?)
+        .await?;
+    b.after("deleting").await?;
+    // Their other membership is as good as before.
+    let still = scope(&db, &world.both, world.b.id).await?;
+    assert_eq!(still.shown_role(), WorkspaceRole::Owner);
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn being_removed_from_one_workspace_leaves_the_other() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    settle_in(&db, &world, &world.a, 1).await?;
+    settle_in(&db, &world, &world.b, 2).await?;
+    let b = Untouched {
+        db: &test_db,
+        world: &world,
+        rows: tenant_rows(&test_db, world.b.id).await?,
+    };
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    db.remove_member(&owner, world.both.id).await?;
+    b.after("removing somebody").await?;
+    test_db.close().await
+}
+
+/// What the maker of an invite and whoever looks at it are elsewhere does not count.
+#[tokio::test]
+async fn an_invite_asks_about_its_own_workspace_only() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    settle_in(&db, &world, &world.a, 1).await?;
+    sqlx::query("UPDATE memberships SET role = 'member' WHERE user_id = $1 AND workspace_id = $2")
+        .bind(world.both.id.0)
+        .bind(world.a.id.0)
+        .execute(test_db.pool())
+        .await?;
+    let shown = db.preview_invite(&link(1), None).await;
+    let invalid = Some(ApiErrorCode::LinkInvalid);
+    assert_eq!(
+        code(shown),
+        invalid,
+        "its maker is an owner of the other one"
+    );
+    let outsider = session(&db, &world.outsider).await?.context("signed in")?;
+    let invitee = Invitee::Current(&outsider);
+    assert_eq!(code(db.accept_invite(&link(1), invitee).await), invalid);
+
+    let member = session(&db, &world.b.member).await?;
+    let token = made(&world.a.invite_token)?;
+    let shown = db.preview_invite(&token, member.as_ref()).await?;
+    let is_new = matches!(shown.viewer, InviteViewer::SignedIn { .. });
+    assert!(is_new, "a member of the other one: {:?}", shown.viewer);
+    test_db.close().await
+}

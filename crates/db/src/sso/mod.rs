@@ -15,6 +15,8 @@
 pub(crate) mod accounts;
 mod attempts;
 mod connection;
+mod groups;
+mod invites;
 mod issuer;
 mod links;
 mod logout;
