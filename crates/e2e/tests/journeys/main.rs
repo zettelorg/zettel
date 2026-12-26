@@ -4,6 +4,7 @@ mod access_ends;
 mod command_line;
 mod database_gone;
 mod dying;
+mod files;
 mod harness;
 mod new_server;
 mod operator;

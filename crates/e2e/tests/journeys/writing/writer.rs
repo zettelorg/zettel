@@ -9,7 +9,7 @@ use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, DuplicatePage, DuplicatedPage, Grantee, Group,
     GroupInput, MovePage, Page, PageEdit, PageId, PageOrder, ParentRef, RestorePage, RestrictKeep,
-    RestrictPage, SubpageCopy,
+    RestrictPage, StoredFile, SubpageCopy,
 };
 use zettel_e2e::{CallError, Member, Person, Stage, refused, typed, until};
 use zettel_test_support::TestDb;
@@ -123,7 +123,7 @@ impl Writer {
     ) -> Result<Vec<Fate>> {
         let mut dice = dice(0);
         let mut fates = Vec::new();
-        for kind in 0..Book::KINDS {
+        for kind in 0..Book::OF_ONE_COMMIT {
             // Until there is something that it can be done with.
             let change = loop {
                 if let Some(change) = self.book.think_of(kind, &mut dice) {
@@ -185,6 +185,12 @@ impl Writer {
                 let subpages = SubpageCopy::All;
                 let copy = call("duplicate_page", page).body(&DuplicatePage { subpages });
                 copy.get::<DuplicatedPage>().await?;
+            }
+            Change::Upload(page) => {
+                // More than one piece, and different each time.
+                let bytes = title.repeat(300_000 / title.len());
+                let upload = call("upload_file", page).query("name", &title);
+                upload.file(bytes.into()).get::<StoredFile>().await?;
             }
             Change::MakeGroup => {
                 let name = typed(&title)?;
