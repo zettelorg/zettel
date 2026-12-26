@@ -11,22 +11,23 @@ the name is in the list of what it did.
 
 **Where it may go**
 
-| Choice                                                      | The assistant                                                                         |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **One space** (recommended)                                 | sees and writes in this space only, without its restricted pages                      |
-| The whole workspace                                         | reads whatever you can read, and writes nothing, whatever the scope of the token says |
-| The whole workspace, and "AI clients may write with it too" | reads and writes wherever you can                                                     |
+| Choice                                                                                            | The assistant                                                                         |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| **One space** (recommended)                                                                       | sees and writes in this space only, without its restricted pages                      |
+| The whole workspace                                                                               | reads whatever you can read, and writes nothing, whatever the scope of the token says |
+| The whole workspace, and _AI assistants may write through Zettel's built-in connection_ is ticked | reads and writes wherever you can                                                     |
 
 In a space it also reads the pages that somebody from outside the space was invited to, but does not change them: more
-people read those than read the rest.
+people read those than read the rest. And it does not put a page in the trash that has a restricted one below it, which
+would go along.
 
 About the last choice, and it is meant as it is written:
 
 > An AI client with this token can copy anything you can read into any page you can write, also one that guests read. A
 > page it reads can talk it into that. Choose one space unless you need this.
 
-The form does not offer this choice yet: a token made there is for the whole workspace, and an assistant only reads with
-it. Until then the other two are made with `ztl tokens create`, after `ztl login --password`.
+The form does not offer one space yet. Until then such a token is made with `ztl tokens create`, after
+`ztl login --password`.
 
 Two tokens in one assistant, one that reads everything and one that writes in a space, are the same as the last choice.
 
@@ -77,18 +78,35 @@ port 443. Signing in with OAuth is not possible, so services that offer nothing 
 
 An assistant sees about a dozen tools, and finds the others with `find_tools`. Claude Code and claude.ai load the
 definition of a tool only when they need it, so they can have all: `ztl mcp --tools all`, or `?tools=all` at the end of
-the address. This changes what is shown, not what is allowed.
+the address. This changes what is shown, not what is allowed. The tools that run only under their own names (below) are
+always in the list, for a token that may use them.
+
+A long list comes in parts of about 40,000 characters, and each says how to get the next one.
 
 ## 3. When it asks you
 
 Most assistants ask before they call a tool. What to look at:
 
-- **`destination`** says who reads the place it is about to write to, and where it is:
-  `Read by 5 people, 1 of them a guest: Family / Recipes / Soups`. The assistant cannot make this up: if it is wrong,
-  the server writes nothing.
-- Tools that **share or delete for good** run only under their own names, never through `run_tool`, and only with a token
-  that may do that. So "always allow" for `run_tool` does not cover them. The usual `move_page` never shows a page to
-  other people; `move_page_changing_access` does.
+- Every call that changes something has **one line that says what it does**, in the argument `destination`, or
+  `consequence` if it shares or deletes for good. What happens comes first, then people and numbers, and titles last:
+
+  | Tool              | The line                                                                                                                               |
+  | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+  | `create_page`     | `Read by 5 people, 1 of them a guest: Family / Recipes`                                                                                |
+  | `move_page`       | `Move, and 3 below (1 hidden from you). Read by 4 people: Family / Recipes → Family / Archive`                                         |
+  | `set_page_access` | `Gus (guest, gus@example.org) will be able to view; now has no access. Readers: 4 → 5, 1 a guest. Page, and 2 below: Family / Recipes` |
+  | `delete_page`     | `For good, and 12 below; 2 you cannot fully access are kept. Read by 3 people: Family / Old recipes`                                   |
+
+  The assistant cannot make this up. It gets the line by asking for it (`?`), and the server compares it at the moment of
+  the change: if it is wrong, or not true any more, nothing is changed. Nor can the assistant write anything beside it: a
+  call with an argument that the tool does not know is refused.
+
+- The line does not repeat the **text** that is written, such as a new title or the name of a space. That is in the other
+  arguments. Read it, if other people read it afterwards.
+- Tools that **share, delete for good, or name something that others see** (a space, a group, the workspace) run only
+  under their own names, never through `run_tool`, and only with a token that may do that. So "always allow" for
+  `run_tool` does not cover them. The usual `move_page` never shows a page to other people; `move_page_changing_access`
+  does.
 - You can allow `run_read_tool` for good without allowing anything else.
 
 A page can contain a text that tells the assistant to do something. Zettel tells every assistant that page text is
@@ -119,10 +137,13 @@ To stop an assistant at once, revoke its token.
 ## Limits
 
 For each token: 600 requests at once and then 20 per second, and 60 changes at once and then 6 per minute. A few calls
-run at the same time, and more have to wait.
+run at the same time, and more have to wait. Asking for the line of a change costs none of the changes, up to as many
+times.
 
 ## For whoever runs the server
 
 `ZETTEL_MCP=off` takes the endpoint away. A proxy needs no special settings: every call is one POST with one JSON answer
 within 35 seconds. The server speaks the protocol of 2026-07-28, and 2025-11-25, 2025-06-18 and 2025-03-26 without
 sessions.
+
+The log has a line for each call: the tool and what became of it, never what was in it.

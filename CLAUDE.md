@@ -151,9 +151,10 @@ membership. Take locks in this order: the workspace, then `users`.
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
    The 403 for other sites and the 413 are added to the document by `describe_layers`.
-6. If it takes a token, it is an MCP tool as well, without more work. `sweep/tools.rs` tries it with every wrong
-   token. A change to a page asks for its `destination`, unless the route is in `WRITE_NOTHING`
-   (`crates/mcp/src/destination.rs`). An answer with the text of a page or a file, or a search, goes in the
+6. If it takes a token, it is an MCP tool as well. `sweep/tools.rs` tries it with every wrong token. A person
+   approves what a tool changes by one line, so the function in `zettel-db` that writes says what it does with one
+   of the `tell_…` in `crates/db/src/approval`, before `WorkspaceTx::commit`, which fails without that for an AI
+   client. A new kind of `Deed` gets its words in `crates/server/src/mcp/line.rs`. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
 7. `mise run gen`, and add a new type to `web/src/api/types.ts`.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
