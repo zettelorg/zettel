@@ -4457,6 +4457,11 @@ dependencies = [
 [[package]]
 name = "zettel-ops"
 version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+ "utoipa",
+]
 
 [[package]]
 name = "zettel-server"

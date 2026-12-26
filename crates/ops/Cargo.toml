@@ -12,3 +12,6 @@ workspace = true
 
 # None of our own crates: the command line, the MCP server and `gen` all depend on this one.
 [dependencies]
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+utoipa = { workspace = true }

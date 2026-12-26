@@ -1,0 +1,301 @@
+use serde_json::{Value, json};
+
+use super::MAX_CORE;
+use crate::testing::{
+    ROUTE, answers, complaints, content, document, good, parameter, reference, with,
+};
+use crate::{Catalog, outdated};
+
+/// Types that a route must not send or show without saying so.
+fn types() -> Value {
+    let words = json!({ "type": "string", "enum": ["a", "b"] });
+    let holds = |name: &str| json!({ "type": "object", "properties": { "it": reference(name) } });
+    let secret = json!({ "type": "string", "format": "secret" });
+    json!({
+        "AccessLevel": words, "Grantee": words, "GuestLevel": words,
+        "InviteRole": words, "WorkspaceRole": words,
+        "Invite": { "oneOf": [holds("InviteRole"), { "type": "null" }] },
+        "Link": secret,
+        "Created": { "type": "object", "properties": {
+            "links": { "type": "array", "items": reference("Link") },
+        } },
+        "SignIn": { "type": "object", "properties": {
+            "password": { "type": "string", "format": "password" },
+        } },
+    })
+}
+
+fn sends(name: &str) -> Value {
+    json!({ "content": content(&reference(name)), "required": true })
+}
+
+/// What is said about the good route after these changes.
+fn said(changes: &Value) -> Vec<String> {
+    let said = complaints(changes, &types()).into_iter();
+    said.map(|it| it.replace("PUT /api/pages/{page_id}: ", ""))
+        .collect()
+}
+
+#[test]
+fn a_good_route_breaks_no_rule() {
+    assert_eq!(said(&json!({})), [""; 0]);
+}
+
+/// Each change breaks one rule, and nothing else is said.
+#[test]
+fn every_rule_is_enforced() {
+    let long = format!("{}.", "a".repeat(200));
+    let in_query = |text: Value| {
+        let mut after = parameter("query", "after", false, &reference("PageId"));
+        after["description"] = text;
+        json!([
+            parameter("path", "page_id", true, &reference("PageId")),
+            after
+        ])
+    };
+    let cases = [
+        (json!({ "operationId": null }), "its name is not"),
+        (json!({ "operationId": "page" }), "its name is not"),
+        (json!({ "operationId": "pages_by_id" }), "its name is not"),
+        (json!({ "operationId": "change_" }), "its name is not"),
+        (json!({ "operationId": "change_page_" }), "its name is not"),
+        (json!({ "operationId": "change_Page" }), "its name is not"),
+        (
+            json!({ "summary": null }),
+            "its summary is not one sentence",
+        ),
+        (
+            json!({ "summary": "Changes a page" }),
+            "its summary is not one sentence",
+        ),
+        (
+            json!({ "summary": "One. Two." }),
+            "its summary is not one sentence",
+        ),
+        (
+            json!({ "summary": "One.\nTwo." }),
+            "its summary is not one sentence",
+        ),
+        (
+            json!({ "summary": long }),
+            "its summary is not one sentence",
+        ),
+        (json!({ "x-effect": null }), "needs an `x-effect`"),
+        (
+            json!({ "x-effect": "edit" }),
+            "`x-effect` cannot be \"edit\"",
+        ),
+        (json!({ "x-audience": null }), "needs `x-audience`"),
+        (
+            json!({ "x-audience": "all" }),
+            "`x-audience` cannot be \"all\"",
+        ),
+        (json!({ "x-token": "all" }), "`x-token` cannot be \"all\""),
+        (
+            json!({ "x-token": null }),
+            "`x-token` goes with every audience",
+        ),
+        (
+            json!({ "x-audience": "public" }),
+            "`x-token` goes with every audience",
+        ),
+        (json!({ "x-level": "none" }), "`x-level` cannot be \"none\""),
+        (
+            json!({ "x-in-space": false }),
+            "`x-in-space` cannot be false",
+        ),
+        (json!({ "x-mcp": "main" }), "`x-mcp` cannot be \"main\""),
+        (json!({ "x-efect": "change" }), "`x-efect` means nothing"),
+        (json!({ "x-level": "full" }), "`x-level: full` on a change"),
+        (
+            json!({ "x-token": "none", "x-mcp": "core" }),
+            "`x-mcp: core` is for",
+        ),
+        (
+            json!({ "x-effect": "share", "x-mcp": "core" }),
+            "`x-mcp: core` is for",
+        ),
+        (
+            json!({ "parameters": in_query(json!(null)) }),
+            "after: a parameter in the query",
+        ),
+        (
+            json!({ "parameters": in_query(json!("")) }),
+            "after: a parameter in the query",
+        ),
+        (
+            json!({ "requestBody": sends("AccessLevel") }),
+            "the type AccessLevel, so",
+        ),
+        (
+            json!({ "requestBody": sends("Grantee") }),
+            "the type Grantee, so",
+        ),
+        (
+            json!({ "requestBody": sends("GuestLevel") }),
+            "the type GuestLevel, so",
+        ),
+        (
+            json!({ "requestBody": sends("Invite") }),
+            "the type InviteRole, so",
+        ),
+        (
+            json!({ "requestBody": sends("WorkspaceRole") }),
+            "the type WorkspaceRole, so",
+        ),
+        (
+            json!({ "responses": answers(&reference("Created")) }),
+            "has the secret Link",
+        ),
+        (
+            json!({ "responses": answers(&reference("SignIn")) }),
+            "has the secret SignIn",
+        ),
+        (
+            json!({ "responses": answers(&json!({ "type": "array", "items": reference("Link") })) }),
+            "has the secret Link",
+        ),
+    ];
+    for (changes, want) in cases {
+        let found = said(&changes);
+        assert_eq!(found.len(), 1, "{changes}: {found:?}");
+        assert!(found[0].contains(want), "wanted {want:?} in {found:?}");
+    }
+}
+
+/// The other side of the same rules.
+#[test]
+fn what_the_rules_allow() {
+    let sends_level = sends("AccessLevel");
+    let created = answers(&reference("Created"));
+    for changes in [
+        json!({ "x-effect": "share", "requestBody": sends_level }),
+        json!({ "x-effect": "destroy", "requestBody": sends_level }),
+        json!({ "x-token": "none", "responses": created }),
+        json!({ "x-token": null, "x-audience": "public", "responses": created }),
+        json!({ "x-token": "full", "x-level": "full" }),
+        json!({ "x-token": "admin", "x-level": "full" }),
+        json!({ "x-token": "none", "x-level": "full" }),
+        json!({ "x-token": "read", "x-level": "full", "x-effect": "read" }),
+        json!({ "x-token": "read", "x-audience": "token" }),
+        json!({ "x-in-space": true, "x-mcp": "core" }),
+        json!({ "summary": format!("{}.", "a".repeat(199)) }),
+    ] {
+        assert_eq!(said(&changes), [""; 0], "{changes}");
+    }
+}
+
+fn problems(routes: &[(&str, Value)]) -> Vec<String> {
+    match Catalog::read(&document(routes, &json!({}))) {
+        Ok(_) => Vec::new(),
+        Err(problems) => problems.iter().map(ToString::to_string).collect(),
+    }
+}
+
+#[test]
+fn a_get_reads_and_does_not_say_so() {
+    let get = |effect: Value| {
+        let changes = json!({ "x-effect": effect, "requestBody": null });
+        problems(&[("get /api/pages/{page_id}", with(good(), &changes))])
+    };
+    assert_eq!(get(json!(null)), [""; 0]);
+    let found = get(json!("read"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("is a GET"), "{found:?}");
+}
+
+#[test]
+fn a_change_of_access_answers_without_the_new_state() {
+    let share = json!({ "x-effect": "share", "x-token": "full" });
+    let nothing = json!({ "responses": { "204": { "description": "" } } });
+    for path in [
+        "put /api/pages/{page_id}/access",
+        "put /api/pages/{page_id}/access/restrict",
+    ] {
+        let found = problems(&[(path, with(good(), &share))]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("changes who has access"), "{found:?}");
+        assert_eq!(
+            problems(&[(path, with(with(good(), &share), &nothing))]),
+            [""; 0]
+        );
+    }
+    let get = json!({ "x-effect": null, "requestBody": null });
+    let get = with(good(), &get);
+    assert_eq!(
+        problems(&[("get /api/pages/{page_id}/access", get)]),
+        [""; 0]
+    );
+}
+
+#[test]
+fn names_and_commands_are_there_once() {
+    let twice = [(ROUTE, good()), ("post /api/pages/{page_id}", good())];
+    let found = problems(&twice);
+    assert_eq!(
+        found,
+        [
+            "POST /api/pages/{page_id}: has the same name as PUT /api/pages/{page_id}",
+            "POST /api/pages/{page_id}: has the same command as PUT /api/pages/{page_id}",
+        ]
+    );
+    // The word of the group is left out of `change_page`, and is not there in `change`.
+    let same = json!({ "operationId": "change_pages" });
+    let found = problems(&[
+        (ROUTE, good()),
+        ("post /api/pages/{page_id}", with(good(), &same)),
+    ]);
+    assert_eq!(
+        found,
+        ["POST /api/pages/{page_id}: has the same command as PUT /api/pages/{page_id}"]
+    );
+}
+
+#[test]
+fn only_so_many_tools_are_in_the_first_list() {
+    let paths: Vec<_> = (0..=MAX_CORE)
+        .map(|n| format!("put /api/pages/{{page_id}}/{n}"))
+        .collect();
+    let routes: Vec<_> = (paths.iter().enumerate())
+        .map(|(n, path)| {
+            let core = json!({ "operationId": format!("change_{n}"), "x-mcp": "core" });
+            (path.as_str(), with(good(), &core))
+        })
+        .collect();
+    assert_eq!(problems(&routes[1..]), [""; 0]);
+    let found = problems(&routes);
+    assert_eq!(
+        found,
+        ["the document: 21 routes are `x-mcp: core`; at most 20 may be"]
+    );
+}
+
+/// `POST /api/setup` is listed. What the list does not name is said about it as about any other route.
+#[test]
+fn an_old_route_may_break_the_rules_it_is_listed_for_and_no_others() {
+    let old = json!({
+        "operationId": "setup", "summary": "One. Two.", "x-effect": null, "parameters": null,
+    });
+    let old = with(good(), &old);
+    assert_eq!(problems(&[("post /api/setup", old.clone())]), [""; 0]);
+    assert_eq!(problems(&[("post /api/pages", old.clone())]).len(), 3);
+    let untagged = with(old, &json!({ "tags": null }));
+    let found = problems(&[("post /api/setup", untagged)]);
+    assert_eq!(
+        found,
+        ["POST /api/setup: needs exactly one tag, of small letters"]
+    );
+}
+
+#[test]
+fn an_old_route_that_keeps_the_rules_has_to_leave_the_list() {
+    let route = "POST /api/setup";
+    let is_outdated = |operation: Value| {
+        outdated(&document(&[("post /api/setup", operation)], &json!({}))).contains(&route)
+    };
+    let kept = with(good(), &json!({ "parameters": null }));
+    assert!(is_outdated(kept.clone()));
+    assert!(!is_outdated(with(kept, &json!({ "x-effect": null }))));
+    // It is gone.
+    assert!(outdated(&document(&[], &json!({}))).contains(&route));
+}

@@ -1,0 +1,150 @@
+//! What a route declares about itself in `x-…`, and what follows for the MCP server.
+
+use std::fmt;
+
+use crate::operation::{Answer, Body};
+
+/// An enum whose variants are words in the document.
+macro_rules! words {
+    ($(#[$about:meta])* $visibility:vis $name:ident { $($(#[$note:meta])* $variant:ident = $word:literal,)+ }) => {
+        $(#[$about])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        $visibility enum $name {
+            $($(#[$note])* $variant,)+
+        }
+
+        impl $name {
+            pub(crate) fn read(word: &str) -> Option<Self> {
+                match word {
+                    $($word => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(match self {
+                    $(Self::$variant => $word,)+
+                })
+            }
+        }
+    };
+}
+pub(crate) use words;
+
+words! {
+    /// `x-audience`: who may call a route. Routes for the server of a sign-in provider are in no
+    /// [`Catalog`](crate::Catalog).
+    pub Audience {
+        Public = "public",
+        Session = "session",
+        InstanceAdmin = "instance_admin",
+        /// Guests too.
+        Member = "member",
+        FullMember = "full_member",
+        WorkspaceAdmin = "workspace_admin",
+        WorkspaceOwner = "workspace_owner",
+        /// An API token, and never a session.
+        Token = "token",
+    }
+}
+
+words! {
+    /// `x-effect`: what a route does to things. One that can do several has the last of them in this
+    /// order.
+    pub Effect {
+        /// Nothing changes. Every GET, and a POST that only asks.
+        Read = "read",
+        /// Something new, and nothing that exists changes.
+        Add = "add",
+        /// Something that exists changes. No promise that it can be put back.
+        Change = "change",
+        /// Somebody can see or do more or less than before.
+        Share = "share",
+        /// Gone for good.
+        Destroy = "destroy",
+    }
+}
+
+words! {
+    /// `x-level`: what the caller must be able to do with the page or space.
+    pub(crate) Level {
+        View = "view",
+        Comment = "comment",
+        Edit = "edit",
+        Full = "full",
+    }
+}
+
+/// `x-token`: the least scope an API token needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenNeed {
+    /// Anybody may call it, with or without one.
+    NotAsked,
+    /// `none`: no token gets in, whatever its scope.
+    Refused,
+    Read,
+    Write,
+    Full,
+    Admin,
+}
+
+impl TokenNeed {
+    pub(crate) fn read(word: &str) -> Option<Self> {
+        match word {
+            "none" => Some(Self::Refused),
+            "read" => Some(Self::Read),
+            "write" => Some(Self::Write),
+            "full" => Some(Self::Full),
+            "admin" => Some(Self::Admin),
+            _ => None,
+        }
+    }
+}
+
+/// How an AI client reaches a route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exposure {
+    /// In the short list that a client gets first: `x-mcp: "core"`.
+    Core,
+    Listed,
+    /// Only by calling the tool itself, never through one that runs others.
+    ByName,
+    Off(Reason),
+}
+
+/// Why a route is no tool. Every reason follows from the route itself, so nobody can leave one out by
+/// hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    RefusesTokens,
+    NeedsNoToken,
+    Socket,
+    Redirect,
+    Bytes,
+}
+
+impl Exposure {
+    pub(crate) fn of(
+        token: TokenNeed,
+        effect: Effect,
+        (body, answer): (&Body, &Answer),
+        is_core: bool,
+    ) -> Self {
+        let off = match (token, body, answer) {
+            (TokenNeed::NotAsked, _, _) => Some(Reason::NeedsNoToken),
+            (TokenNeed::Refused, _, _) => Some(Reason::RefusesTokens),
+            (_, _, Answer::Socket) => Some(Reason::Socket),
+            (_, _, Answer::Redirect) => Some(Reason::Redirect),
+            (_, Body::Bytes, _) | (_, _, Answer::Bytes) => Some(Reason::Bytes),
+            (_, Body::None | Body::Json(_), Answer::Nothing | Answer::Json(_)) => None,
+        };
+        match (off, effect) {
+            (Some(reason), _) => Self::Off(reason),
+            (None, Effect::Share | Effect::Destroy) => Self::ByName,
+            (None, Effect::Read | Effect::Add | Effect::Change) if is_core => Self::Core,
+            (None, Effect::Read | Effect::Add | Effect::Change) => Self::Listed,
+        }
+    }
+}

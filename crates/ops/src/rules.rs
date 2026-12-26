@@ -1,0 +1,154 @@
+//! What every route has to keep to, so that a command and a tool can be made from it.
+
+use std::collections::BTreeMap;
+
+use crate::effect::{Effect, Exposure, Level, TokenNeed};
+use crate::operation::{Answer, Body, Operation, Parameter, Place};
+use crate::problem::{Broken, Problem};
+use crate::schema::{SchemaRef, Schemas};
+
+/// What the name of an operation begins with.
+const VERBS: [&str; 18] = [
+    "change",
+    "create",
+    "delete",
+    "duplicate",
+    "get",
+    "inherit",
+    "list",
+    "move",
+    "record",
+    "remove",
+    "renew",
+    "restore",
+    "restrict",
+    "revoke",
+    "set",
+    "take",
+    "trash",
+    "watch",
+];
+
+/// Whoever sends one of these decides who can see or do what.
+const SHARING: [&str; 5] = [
+    "AccessLevel",
+    "Grantee",
+    "GuestLevel",
+    "InviteRole",
+    "WorkspaceRole",
+];
+
+/// The tools that every AI client has in front of it. More of them make it choose worse.
+pub(crate) const MAX_CORE: usize = 20;
+
+pub(crate) fn name(id: &str) -> Option<Broken> {
+    let is_word = |word: &str| {
+        let mut letters = word.bytes();
+        !word.is_empty() && letters.all(|it| it.is_ascii_lowercase() || it.is_ascii_digit())
+    };
+    let is_named = id
+        .split_once('_')
+        .is_some_and(|(verb, object)| VERBS.contains(&verb) && object.split('_').all(is_word));
+    (!is_named).then_some(Broken::Name)
+}
+
+/// `summary` is on one line.
+pub(crate) fn summary(summary: &str) -> Option<Broken> {
+    let is_one_sentence = summary.ends_with('.') && !summary.contains(". ");
+    (!is_one_sentence || summary.chars().count() > 200).then_some(Broken::Summary)
+}
+
+/// The rules for a route by itself, once it is read.
+pub(crate) fn alone(
+    operation: &Operation,
+    level: Option<Level>,
+    is_core: bool,
+    schemas: &Schemas,
+) -> Vec<Broken> {
+    let mut broken: Vec<_> = (operation.parameters.iter())
+        .filter_map(description)
+        .collect();
+    broken.extend(shares(operation, schemas));
+    broken.extend(answers_after_share(operation));
+    broken.extend(full_level(operation, level));
+    broken.extend(secret(operation, schemas));
+    broken.extend((is_core && operation.tool != Exposure::Core).then_some(Broken::Core));
+    broken
+}
+
+fn description(parameter: &Parameter) -> Option<Broken> {
+    let is_missing = parameter.place == Place::Query && parameter.description.is_empty();
+    is_missing.then(|| Broken::NoDescription(parameter.name.clone()))
+}
+
+fn shares(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
+    let Body::Json(body) = &operation.body else {
+        return None;
+    };
+    let mut reachable = schemas.reachable(body).into_iter();
+    let found = reachable.find(|schema| SHARING.contains(&schema.name()))?;
+    (operation.effect < Effect::Share).then(|| Broken::Shares(found.to_string()))
+}
+
+/// Whoever takes away their own access gets no answer about the page any more, though the change was
+/// made. So these routes say only that it was.
+fn answers_after_share(operation: &Operation) -> Option<Broken> {
+    let mut parts = operation.path.as_str().split('/');
+    let changes = operation.effect != Effect::Read && parts.any(|part| part == "access");
+    (changes && operation.answer != Answer::Nothing).then_some(Broken::AnswersAfterShare)
+}
+
+/// Whoever has full access shares and deletes for good, which a token that only writes must not.
+fn full_level(operation: &Operation, level: Option<Level>) -> Option<Broken> {
+    let is_too_low = match operation.token {
+        TokenNeed::NotAsked | TokenNeed::Read | TokenNeed::Write => true,
+        TokenNeed::Refused | TokenNeed::Full | TokenNeed::Admin => false,
+    };
+    let needs_full = level == Some(Level::Full) && operation.effect != Effect::Read;
+    (needs_full && is_too_low).then_some(Broken::FullLevel)
+}
+
+/// What a tool answers is read by a model, and kept by whoever runs it.
+fn secret(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
+    let is_tool = match operation.tool {
+        Exposure::Core | Exposure::Listed | Exposure::ByName => true,
+        Exposure::Off(_) => false,
+    };
+    let answer = answered(&operation.answer).filter(|_| is_tool)?;
+    let secret = schemas.secret_in(answer)?;
+    Some(Broken::Secret(secret.to_string()))
+}
+
+fn answered(answer: &Answer) -> Option<&SchemaRef> {
+    match answer {
+        Answer::Json(shape) => Some(shape.schema()),
+        Answer::Nothing | Answer::Bytes | Answer::Socket | Answer::Redirect => None,
+    }
+}
+
+/// The rules for all routes together.
+pub(crate) fn together(operations: &[Operation]) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    let mut ids = BTreeMap::new();
+    let mut commands = BTreeMap::new();
+    for operation in operations {
+        let route = format!("{} {}", operation.method, operation.path);
+        if let Some(first) = ids.insert(&operation.id, route.clone()) {
+            problems.push(Problem::new(&route, Broken::SameId(first)));
+        }
+        let command = (&operation.group, &operation.verb);
+        if let Some(first) = commands.insert(command, route.clone()) {
+            problems.push(Problem::new(&route, Broken::SameCommand(first)));
+        }
+    }
+    let core = operations.iter().filter(|it| it.tool == Exposure::Core);
+    let core = core.count();
+    if core > MAX_CORE {
+        problems.push(Problem::new("the document", Broken::TooManyCore(core)));
+    }
+    problems
+}
+
+#[cfg(test)]
+#[path = "rules_tests.rs"]
+mod tests;

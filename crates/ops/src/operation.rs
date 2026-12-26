@@ -1,0 +1,149 @@
+//! One route, with everything a program has to know to call it.
+
+use std::fmt;
+
+use crate::effect::{Audience, Effect, Exposure, TokenNeed, words};
+use crate::names::{Group, OperationId};
+use crate::schema::SchemaRef;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Operation {
+    /// Also the name of the MCP tool.
+    pub id: OperationId,
+    pub method: Method,
+    pub path: PathTemplate,
+    /// The first word of the command.
+    pub group: Group,
+    /// The rest of the command: `add-member`.
+    pub verb: String,
+    /// One sentence on one line.
+    pub summary: String,
+    /// Conditions and error codes, in paragraphs. May be empty.
+    pub details: String,
+    pub audience: Audience,
+    pub token: TokenNeed,
+    pub effect: Effect,
+    /// Whether a token for one space may call it.
+    pub in_space: bool,
+    pub tool: Exposure,
+    /// Those of the path in its order, then those of the query. None for [`Answer::Redirect`]: another
+    /// server sends a browser there, with whatever that server chose.
+    pub parameters: Vec<Parameter>,
+    pub body: Body,
+    pub answer: Answer,
+}
+
+words! {
+    pub Method {
+        Get = "GET",
+        Put = "PUT",
+        Post = "POST",
+        Patch = "PATCH",
+        Delete = "DELETE",
+    }
+}
+
+impl Method {
+    /// `None` for a method that no route has.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::read(name)
+    }
+}
+
+/// `/api/workspaces/{workspace_id}`, which is also what axum calls the matched path.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PathTemplate(String);
+
+impl PathTemplate {
+    pub(crate) fn new(path: &str) -> Self {
+        Self(path.to_owned())
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The names in the braces, in their order.
+    pub fn placeholders(&self) -> impl Iterator<Item = &str> {
+        self.0
+            .split('{')
+            .skip(1)
+            .filter_map(|rest| Some(rest.split_once('}')?.0))
+    }
+}
+
+impl fmt::Display for PathTemplate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parameter {
+    pub name: String,
+    pub place: Place,
+    pub required: bool,
+    /// Never empty for one in the query.
+    pub description: String,
+    /// A list is written as `a,b,c`.
+    pub value: Named,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Path,
+    Query,
+}
+
+/// A type with a name in `crates/api`, or a list of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Named {
+    One(SchemaRef),
+    List(SchemaRef),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Body {
+    None,
+    Json(SchemaRef),
+    Bytes,
+}
+
+/// The one successful answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// A 204.
+    Nothing,
+    Json(Shape),
+    Bytes,
+    /// A 101: the route opens a WebSocket.
+    Socket,
+    /// Nothing but a 3xx: for browsers only.
+    Redirect,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shape {
+    One(SchemaRef),
+    List(SchemaRef),
+    /// One part of a long list. `items` and `next` are fields of `whole`; to go on, send the value of
+    /// `next` in `parameter`, until it is null.
+    Part {
+        whole: SchemaRef,
+        items: String,
+        next: String,
+        parameter: String,
+    },
+}
+
+impl Shape {
+    /// The type that was given a name: the items of a list, everything else as a whole.
+    #[must_use]
+    pub fn schema(&self) -> &SchemaRef {
+        match self {
+            Self::One(schema) | Self::List(schema) | Self::Part { whole: schema, .. } => schema,
+        }
+    }
+}
