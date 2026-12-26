@@ -2,16 +2,16 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, InstanceRole, InviteRole, NewWorkspace, SpaceKind, TokenScope, WorkspaceName,
-    WorkspaceRole, WorkspaceSlug,
+    AccessLevel, InstanceRole, InviteRole, NewWorkspace, RestrictKeep, SpaceKind, TakeoverReason,
+    TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 use zettel_db::{Committed, Db, Invitee, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
 
 use super::invites::{invite, link};
-use super::{announced, people_changed};
-use crate::access::{sees, touches};
+use super::{announced, log, people_changed};
+use crate::access::{person, remove, sees, touches};
 use crate::support::{scope, session, world};
 
 const PRIVATE: &str = "space Private full";
@@ -222,5 +222,91 @@ async fn a_private_space_goes_with_its_owner_unless_there_is_something_in_it() -
         !back.iter().any(|line| line.starts_with("Diary")),
         "{back:?}"
     );
+    test_db.close().await
+}
+
+/// Whoever is no guest is alone on the default list of their private space.
+const NOT_ALONE: &str = "SELECT s.id::text FROM spaces s
+      JOIN memberships m ON m.workspace_id = s.workspace_id AND m.user_id = s.owner_id
+      JOIN access_lists l ON l.space_id = s.id AND l.page_id IS NULL
+      JOIN access_grants g ON g.access_list_id = l.id
+     WHERE s.kind = 'private' AND m.role <> 'guest' AND g.user_id IS DISTINCT FROM s.owner_id";
+
+/// An admin made them a guest, took over what was nobody's then, and makes them a member again: whatever
+/// role they come back with, the admin is out, and the pages that were shared one by one stay shared.
+#[tokio::test]
+async fn whoever_is_a_member_again_is_alone_in_their_private_space() -> Result<()> {
+    for role in [
+        WorkspaceRole::Member,
+        WorkspaceRole::Admin,
+        WorkspaceRole::Owner,
+    ] {
+        let (test_db, world, db) = world().await?;
+        let pages = PageWorld::create(&test_db, &world.a).await?;
+        let a = &world.a;
+        let tree = Tree::new(&test_db, a);
+        let shared = tree.page(pages.private.top(), "Shared").await?;
+        let shared_list = tree.extend(shared).await?;
+        tree.grant(shared_list, person(&a.owner), AccessLevel::View)
+            .await?;
+        let (owner, member) = (
+            scope(&db, &a.owner, a.id).await?,
+            scope(&db, &a.member, a.id).await?,
+        );
+        let before = sees(&test_db, &db, &member).await?;
+        db.change_role(&owner, a.member.id, WorkspaceRole::Guest)
+            .await?;
+        let why = TakeoverReason::try_from("Bob is a guest now".to_owned())?;
+        db.take_over(&owner, pages.private.list, &why).await?;
+        // The admin shuts them out of a page of theirs.
+        db.restrict_page(&owner, pages.diary, RestrictKeep::OnlyMe)
+            .await?;
+        assert!(
+            !sees(&test_db, &db, &member)
+                .await?
+                .contains(&"Diary edit".to_owned())
+        );
+
+        let mut signals = db.signals();
+        db.change_role(&owner, a.member.id, role).await?;
+        assert_eq!(test_db.texts(NOT_ALONE, &[]).await?, [], "{role:?}");
+        assert_eq!(sees(&test_db, &db, &member).await?, before, "{role:?}");
+        let seen = sees(&test_db, &db, &owner).await?;
+        assert!(
+            !seen.iter().any(|line| line.contains("Private")),
+            "{seen:?}"
+        );
+        assert!(seen.contains(&"Shared view".to_owned()), "{seen:?}");
+        // They have full access to that page too, and can take the admin off it.
+        let off = remove(person(&a.owner));
+        db.set_page_grant(&member, pages.diary, off).await?;
+        let told = announced(&mut signals);
+        let Some(Committed::Workspace { signals: told, .. }) = told.first() else {
+            anyhow::bail!("nothing was announced");
+        };
+        assert!(told.contains(&touches(&[&a.owner])), "{told:?}");
+        let log = log(&test_db, a.id).await?;
+        assert_eq!(
+            log.iter()
+                .filter(|line| *line == "private_space_returned")
+                .count(),
+            1
+        );
+        test_db.close().await?;
+    }
+    Ok(())
+}
+
+/// Nobody was in it, so there is nothing to give back and nothing to log.
+#[tokio::test]
+async fn a_private_space_that_nobody_took_over_is_not_given_back() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    for role in [WorkspaceRole::Guest, WorkspaceRole::Member] {
+        db.change_role(&owner, world.a.member.id, role).await?;
+    }
+    let log = log(&test_db, world.a.id).await?;
+    assert_eq!(log.len(), 2, "{log:?}");
     test_db.close().await
 }

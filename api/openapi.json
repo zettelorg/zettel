@@ -556,11 +556,16 @@
           "invite_created",
           "invite_link_renewed",
           "invite_revoked",
+          "page_invite_created",
+          "page_invite_link_renewed",
+          "page_invite_revoked",
           "token_created",
           "token_revoked",
           "space_created",
+          "space_renamed",
           "space_deleted",
           "space_access_changed",
+          "private_space_returned",
           "access_taken_over"
         ],
         "type": "string"
@@ -585,7 +590,7 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "detail": {
-            "description": "Never holds a page title.",
+            "description": "Never holds a page title. `null` also for the name of a space whose `subject` is `null`.",
             "type": [
               "string",
               "null"
@@ -595,14 +600,14 @@
             "$ref": "#/components/schemas/AuditEntryId"
           },
           "subject": {
-            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own.",
+            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own. `null` for an invite to a page, and for a space that the reader can neither\nopen nor has changed themselves in this entry.",
             "type": [
               "string",
               "null"
             ]
           },
           "subject_name": {
-            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, or a\ngroup. `null` for everything else, and once it is deleted.",
+            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, a group,\nor a space that the reader can open. `null` for everything else, and once it is deleted.",
             "type": [
               "string",
               "null"

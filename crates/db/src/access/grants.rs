@@ -4,8 +4,8 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, GrantChange, Grantee, PageId, SetGrant, SharingMode,
-    UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, GrantChange, Grantee, GroupId, PageId, SetGrant,
+    SharingMode, UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::orphans::require_held;
@@ -31,6 +31,34 @@ fn columns(to: Grantee) -> (Option<Uuid>, Option<Uuid>) {
         Grantee::User { user_id } => (Some(user_id.0), None),
         Grantee::Group { group_id } => (None, Some(group_id.0)),
     }
+}
+
+/// The other way round.
+pub(super) fn grantee((user, group): (Option<Uuid>, Option<Uuid>)) -> Grantee {
+    match (user, group) {
+        (Some(user), _) => Grantee::User {
+            user_id: UserId(user),
+        },
+        (None, Some(group)) => Grantee::Group {
+            group_id: GroupId(group),
+        },
+        (None, None) => Grantee::Everyone,
+    }
+}
+
+/// Everybody who is on a list.
+pub(super) async fn grantees_on(
+    tx: &mut WorkspaceTx,
+    list: AccessListId,
+) -> Result<Vec<Grantee>, DbError> {
+    let sql = "SELECT user_id, group_id FROM access_grants
+                WHERE workspace_id = $1 AND access_list_id = $2";
+    let rows = sqlx::query_as(sql)
+        .bind(tx.scope().workspace_id().0)
+        .bind(list.0)
+        .fetch_all(tx.conn())
+        .await?;
+    Ok(rows.into_iter().map(grantee).collect())
 }
 
 /// Puts somebody on a list, or changes the level they have there. `by` is who did it.
@@ -190,23 +218,13 @@ async fn unshare(tx: &mut WorkspaceTx, page: &mut LivePage, from: Grantee) -> Re
         PageList::Restricted(own) => ungrant(tx, own, from).await,
         PageList::Extended { own, .. } => {
             ungrant(tx, own, from).await?;
-            if has_grants(tx, own).await? {
-                Ok(())
-            } else {
+            if grantees_on(tx, own).await?.is_empty() {
                 change_mode(tx, page, SharingMode::Inherited).await
+            } else {
+                Ok(())
             }
         }
     }
-}
-
-async fn has_grants(tx: &mut WorkspaceTx, list: AccessListId) -> Result<bool, DbError> {
-    let sql = "SELECT EXISTS (
-                 SELECT 1 FROM access_grants WHERE workspace_id = $1 AND access_list_id = $2)";
-    Ok(sqlx::query_scalar(sql)
-        .bind(tx.scope().workspace_id().0)
-        .bind(list.0)
-        .fetch_one(tx.conn())
-        .await?)
 }
 
 /// What somebody may do where `list` decides, whatever a page below adds: a person in every way there is,
