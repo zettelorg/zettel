@@ -6,8 +6,8 @@ use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, Grantee, SpaceId, UserId, WorkspaceId, WorkspaceRole};
 
 use super::grants::{grant, grantees_on, store_grant, ungrant};
+use super::readers_of;
 use super::spaces::{SpaceSeed, delete_space_row, has_pages, insert_space};
-use super::{as_person, readable_cte, readers_of};
 use crate::tree::position::between;
 use crate::write::WorkspaceTx;
 use crate::{DbError, WorkspaceAudit};
@@ -70,8 +70,8 @@ pub(crate) async fn give_private_space(
     tx: &mut WorkspaceTx,
     member: UserId,
 ) -> Result<Option<AccessListId>, DbError> {
-    if let Some((space, list)) = private_space(tx, member).await? {
-        give_back(tx, member, space, list).await?;
+    if let Some((_, list)) = private_space(tx, member).await? {
+        give_back(tx, member, list).await?;
         return Ok(None);
     }
     let seed = SpaceSeed {
@@ -92,14 +92,13 @@ pub(crate) async fn give_private_space(
 /// had full access to it, so an admin may have taken it over; and nobody could take that back, because a
 /// private space cannot be shared.
 ///
-/// Pages in it that have lists of their own keep them. Whoever is taken off may have shut the owner out of
-/// some: see [`let_in`]. If nobody is, nothing changes.
-async fn give_back(
-    tx: &mut WorkspaceTx,
-    owner: UserId,
-    space: SpaceId,
-    list: AccessListId,
-) -> Result<(), DbError> {
+/// It touches no other list, and must not. Not even to let the owner back into a page in the space from
+/// which an admin has shut them out: a restricted page there may be somebody else's, which came along when
+/// the owner moved a page above it, and whoever had full access to it did not decide to let the owner in.
+/// Two admins could open any restricted page below one of theirs that way. And there is nothing to repair:
+/// an admin with full access to a page could also delete it for good, the takeover is in the log, and a page
+/// that nobody can manage any more is listed among the orphans.
+async fn give_back(tx: &mut WorkspaceTx, owner: UserId, list: AccessListId) -> Result<(), DbError> {
     let owner_line = Grantee::User { user_id: owner };
     let mut others = grantees_on(tx, list).await?;
     others.retain(|grantee| *grantee != owner_line);
@@ -110,44 +109,9 @@ async fn give_back(
         let readers = readers_of(tx, other).await?;
         ungrant(tx, list, other).await?;
         tx.access_changed(readers);
-        match other {
-            Grantee::User { user_id } => let_in(tx, owner, space, user_id).await?,
-            // Only a takeover puts anybody on such a list, and that is a person.
-            Grantee::Group { .. } | Grantee::Everyone => {}
-        }
     }
     tx.audit(&WorkspaceAudit::PrivateSpaceReturned { owner })
         .await
-}
-
-/// Gives `owner` full access to those restricted pages in their private space to which `by`, who had taken
-/// it over, has full access. So `by` could have let them in, and they get nothing that nobody could give
-/// them.
-///
-/// The others stay closed, and the owner does not learn of them: somebody else may have restricted a page
-/// before it came into the space, below one that was moved there.
-async fn let_in(
-    tx: &mut WorkspaceTx,
-    owner: UserId,
-    space: SpaceId,
-    by: UserId,
-) -> Result<(), DbError> {
-    let sql = concat!(
-        readable_cte!(),
-        "SELECT l.id FROM access_lists l JOIN readable r ON r.id = l.id
-          WHERE l.workspace_id = $1 AND l.space_id = $5 AND l.page_id IS NOT NULL
-            AND l.inherits_from IS NULL AND r.level = 40"
-    );
-    let workspace = tx.scope().workspace_id();
-    let lists: Vec<(Uuid,)> = as_person(sql, workspace, by, AccessLevel::Full)
-        .bind(space.0)
-        .fetch_all(tx.conn())
-        .await?;
-    let owner = Grantee::User { user_id: owner };
-    for (list,) in lists {
-        grant(tx, AccessListId(list), owner, AccessLevel::Full).await?;
-    }
-    Ok(())
 }
 
 /// Deletes the private space of somebody who is about to leave, if nothing was ever put in it or all of
