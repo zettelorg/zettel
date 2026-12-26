@@ -1,17 +1,8 @@
 import { vi } from "vitest";
 
-import openapi from "../../../api/openapi.json?raw";
 import type { RouteKey } from "../api/request";
 import type { ApiErrorBody, ApiErrorCode, ApiRoutes } from "../api/types";
-
-/** The status the server sends each code with, from `x-status` in the OpenAPI document. */
-export const errorStatuses = new Map<string, number>();
-JSON.parse(openapi, (key, value: unknown) => {
-  if (key === "x-status" && typeof value === "object" && value !== null) {
-    for (const [code, status] of Object.entries(value)) errorStatuses.set(code, Number(status));
-  }
-  return value;
-});
+import { errorStatuses } from "./error-statuses";
 
 interface FailureOptions {
   message?: string;
@@ -35,9 +26,7 @@ class MockFailure {
     const headers = new Headers();
     if (retryAfter !== undefined) headers.set("Retry-After", String(retryAfter));
     const body: ApiErrorBody = { code: this.code, message, field };
-    const status = errorStatuses.get(this.code);
-    if (status === undefined) throw new Error(`api/openapi.json has no status for ${this.code}`);
-    return Response.json(body, { status, headers });
+    return Response.json(body, { status: errorStatuses[this.code], headers });
   }
 }
 
