@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use zettel_doc::search::{
+use zettel_text::{
     ANALYZER_VERSION, Block, BlockKind, LastWord, TitleKey, index_page, parse_query, title_key,
 };
 

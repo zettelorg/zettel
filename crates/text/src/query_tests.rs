@@ -1,5 +1,5 @@
 use super::*;
-use crate::search::SearchIn;
+use crate::SearchIn;
 
 fn literal(input: &str, last_word: LastWord) -> String {
     match parse_query(input, last_word) {

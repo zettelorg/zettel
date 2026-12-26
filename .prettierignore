@@ -22,3 +22,4 @@ web/pnpm-lock.yaml
 target/
 web/dist/
 web/node_modules/
+web/src/lib/title-index/wasm/

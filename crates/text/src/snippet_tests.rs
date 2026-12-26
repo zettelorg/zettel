@@ -1,6 +1,6 @@
 use super::*;
-use crate::search::LastWord;
-use crate::search::testing::{self, block};
+use crate::LastWord;
+use crate::testing::{self, block};
 
 fn query(input: &str) -> SearchQuery {
     testing::query(input, LastWord::InProgress)
