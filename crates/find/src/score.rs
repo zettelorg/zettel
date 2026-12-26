@@ -8,6 +8,7 @@ use crate::constants::{
     VISITS, VISITS_FULL, VISITS_HALF_LIFE, WHOLE, WHOLE_RESPELLED, WHOLE_TITLE,
 };
 use crate::share::Share;
+use crate::stage::Certainty;
 use crate::tally::Mean;
 use crate::terms::Terms;
 use crate::title::TitleMatch;
@@ -95,7 +96,10 @@ pub enum Whole {
 /// It is rounded far below any difference that matters, because logarithms differ in their last
 /// digits between a browser and a server.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Score(f64);
+pub struct Score {
+    certainty: Certainty,
+    points: f64,
+}
 
 impl Days {
     /// Anything below nothing counts as nothing: the clock of a browser may be behind.
@@ -151,12 +155,25 @@ impl Standing {
 
 impl Score {
     fn new(value: f64) -> Self {
-        Self((value * SCORE_STEPS).round() / SCORE_STEPS)
+        Self {
+            certainty: Certainty::Complete,
+            points: (value * SCORE_STEPS).round() / SCORE_STEPS,
+        }
     }
 
     #[must_use]
     pub const fn get(self) -> f64 {
-        self.0
+        self.points
+    }
+
+    /// Whether the page has all that was typed.
+    #[must_use]
+    pub const fn certainty(self) -> Certainty {
+        self.certainty
+    }
+
+    pub(crate) const fn with(self, certainty: Certainty) -> Self {
+        Self { certainty, ..self }
     }
 }
 
@@ -170,7 +187,8 @@ impl PartialOrd for Score {
 
 impl Ord for Score {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.0.total_cmp(&other.0)
+        let is_surer = other.certainty.cmp(&self.certainty);
+        is_surer.then(self.points.total_cmp(&other.points))
     }
 }
 

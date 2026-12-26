@@ -142,6 +142,9 @@ fn a_file_that_was_removed_is_damage() {
     }
     let found = search(&index);
     assert!(matches!(found, Err(Broken::Damaged(_))), "{found:?}");
+    // It stays so, for whoever reads something else too.
+    let other = index.view(&ReadableLists::new([]), People::default());
+    assert!(matches!(other, Err(Broken::Damaged(_))), "{other:?}");
 }
 
 /// A view goes on reading files that were joined into others since. They go when it does.

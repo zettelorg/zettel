@@ -149,7 +149,7 @@ impl Faulty {
         if let Joining::Slowly(steps) = &self.joining
             && is_joining()
         {
-            std::thread::sleep(std::time::Duration::from_millis(3));
+            std::thread::sleep(std::time::Duration::from_millis(20));
             steps.fetch_add(1, Ordering::SeqCst);
             return Ok(());
         }
@@ -441,7 +441,7 @@ fn a_writer_that_is_dropped_has_ended() {
         assert!(!fails || left.load(Ordering::SeqCst) > 0, "nothing failed");
         let ended = steps.load(Ordering::SeqCst);
         assert!(ended > 0, "no files were joined");
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(std::time::Duration::from_millis(200));
         assert_eq!(steps.load(Ordering::SeqCst), ended, "{fails}");
         drop(index);
         assert_eq!(versions(&open(folder.path()).unwrap()).unwrap(), stored);

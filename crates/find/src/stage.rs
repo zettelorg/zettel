@@ -24,7 +24,8 @@ pub enum Stage {
     OneDropped,
     /// Two may.
     TwoDropped,
-    /// Only the rarest of the words that any page has is asked for.
+    /// Any one of the words that some page has is enough, if no page has every word. All of them are still asked for, so the rarest
+    /// decides which page comes first, and it can be said which ones a page lacks.
     Rarest,
 }
 
@@ -63,10 +64,11 @@ impl Stage {
             | Self::Typed
             | Self::InParts
             | Self::Inside
-            | Self::Respelled
-            | Self::Rarest => 0,
+            | Self::Respelled => 0,
             Self::OneDropped => 1,
             Self::TwoDropped => 2,
+            // All but one, however many there are. One is always asked for, see `Step::least`.
+            Self::Rarest => usize::MAX,
         }
     }
 
@@ -93,7 +95,7 @@ impl Stage {
             Self::InParts | Self::Inside => found < ENOUGH,
             Self::OneDropped => found < ENOUGH && required >= 2,
             Self::TwoDropped => found < ENOUGH && required >= 4,
-            Self::Rarest => found == 0 && required >= 2,
+            Self::Rarest => found < ENOUGH && required >= 2,
         }
     }
 

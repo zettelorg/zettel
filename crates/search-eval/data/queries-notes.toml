@@ -872,3 +872,17 @@ kind = "forgiving"
 text = "alarm code office wifi"
 want = ["n-keys"]
 set = "notes"
+
+# Three pages have the 3rd of April in their title, as 2026-04-03. The school dates have 2022-03-04 in their text.
+[[query]]
+kind = "forms"
+text = "4.3."
+want = ["n-schule", "school-calendar"]
+set = "notes"
+
+# "hat" is a rare word where most write English, and no page has two of these.
+[[query]]
+kind = "forgiving"
+text = "hat der solicitor geantwortet"
+want = ["n-will"]
+set = "notes"

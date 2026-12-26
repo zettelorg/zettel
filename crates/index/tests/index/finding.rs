@@ -476,6 +476,42 @@ fn a_date_is_found_however_it_is_written() {
     assert_eq!(found("12. april"), BTreeSet::from([4]));
 }
 
+#[test]
+fn any_known_word_is_enough_in_the_end() {
+    let sheets = [
+        with_text(1, "Bees", "Jonas has a hat with a net"),
+        with_text(2, "Doctor", "The tetanusimpfung is due"),
+        with_text(3, "Friends", "Jonas and Olga and the others"),
+        with_text(4, "Friends", "Jonas calls"),
+        with_text(5, "Boats", "one was sold"),
+    ];
+    let index = index(&sheets, 2);
+    let text = "hat eine xylotrope tetanusimpfung quellbrook ";
+    let found = pages(&candidates(&view(&index), &asker(0), text, Stage::Rarest));
+    assert_eq!(BTreeSet::from_iter(found), BTreeSet::from([1, 2]));
+}
+
+#[test]
+fn a_date_is_not_found_in_another_one() {
+    let sheets = [
+        with_text(1, "Fifth", "on 5 November"),
+        with_text(2, "Eleventh", "on 2022-05-11"),
+        with_text(3, "Eleventh", "on 11.05.2022"),
+        with_text(4, "Fifth", "on 05.11.2023, at noon"),
+        with_text(5, "Fifth", "2023-11-05"),
+        with_text(6, "Eleventh", "until 11. Mai"),
+        with_text(7, "Fifth", "from 5.11.23"),
+    ];
+    let index = index(&sheets, 2);
+    let found = |text| BTreeSet::from_iter(typed(&index, text));
+    for text in ["5 november ", "5.11.", "05.11. "] {
+        assert_eq!(found(text), BTreeSet::from([1, 4, 5, 7]), "{text}");
+    }
+    for text in ["11 may ", "11. mai ", "11.5.", "11.05. "] {
+        assert_eq!(found(text), BTreeSet::from([2, 3, 6]), "{text}");
+    }
+}
+
 /// Whatever somebody pastes takes a moment and some memory, and no more.
 #[test]
 fn no_text_is_too_much() {
