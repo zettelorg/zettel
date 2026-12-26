@@ -1,0 +1,71 @@
+import * as Y from "yjs";
+
+import { textItems } from "../collab/inlinePieces";
+
+/** Where a character lives in the shared document: its own Yjs id and its block's. */
+interface Placement {
+  item: string;
+  container: string;
+}
+
+const key = (id: Y.ID | undefined, offset = 0): string =>
+  id ? `${id.client}:${id.clock + offset}` : "root";
+
+function placements(
+  parent: Y.XmlFragment,
+  into = new Map<string, Placement>(),
+): Map<string, Placement> {
+  const container = key(parent._item?.id);
+  for (const child of parent.toArray()) {
+    if (child instanceof Y.XmlElement) placements(child, into);
+    if (!(child instanceof Y.XmlText)) continue;
+    for (const { item, text } of textItems(child, () => false)) {
+      if (item.deleted) continue;
+      for (const [at, char] of text.split("").entries()) {
+        into.set(char, { item: key(item.id, at), container });
+      }
+    }
+  }
+  return into;
+}
+
+/**
+ * Explains failures by what each operation did to the shared document rather than by which change
+ * made them visible, because changes arrive out of order.
+ */
+export class History {
+  /** Operations that stored a character again under a new id. Two of them make a duplicate. */
+  private readonly copiedBy = new Map<string, string[]>();
+  /** Operations that deleted the block a character was in. */
+  private readonly blockDeletedBy = new Map<string, Set<string>>();
+  private readonly homes = new Map<string, string>();
+
+  record(fragment: Y.XmlFragment, operation: string, act: () => void): void {
+    const before = placements(fragment);
+    act();
+    const after = placements(fragment);
+    const containers = new Set(Array.from(after.values(), ({ container }) => container));
+    for (const [char, { item, container }] of before) {
+      const now = after.get(char);
+      if (now && now.item !== item) {
+        this.copiedBy.set(char, [...(this.copiedBy.get(char) ?? []), operation]);
+      }
+      if (!containers.has(container)) {
+        const deleters = this.blockDeletedBy.get(container) ?? new Set();
+        this.blockDeletedBy.set(container, deleters.add(operation));
+      }
+    }
+    for (const [char, { container }] of after) {
+      if (before.get(char)?.container !== container) this.homes.set(char, container);
+    }
+  }
+
+  whyLost(char: string): string {
+    const deleters = this.blockDeletedBy.get(this.homes.get(char) ?? "");
+    return deleters ? [...deleters].toSorted().join("+") : "no block deletion";
+  }
+
+  whyDuplicated(char: string): string {
+    return [...new Set(this.copiedBy.get(char) ?? ["unknown"])].toSorted().join("+");
+  }
+}

@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "nodes": {
+    "textBlock": {
+      "group": "block",
+      "content": "inline*",
+      "marks": true,
+      "attributes": {
+        "id": null,
+        "indent": 0,
+        "kind": "paragraph",
+        "level": null,
+        "start": null,
+        "checked": null,
+        "icon": null,
+        "color": null
+      }
+    },
+    "doc": {
+      "group": null,
+      "content": "block*",
+      "marks": false,
+      "attributes": {}
+    },
+    "codeBlock": {
+      "group": "block",
+      "content": "text*",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0,
+        "language": null
+      }
+    },
+    "divider": {
+      "group": "block",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0
+      }
+    },
+    "image": {
+      "group": "block",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0,
+        "fileId": null,
+        "alt": null,
+        "width": null
+      }
+    },
+    "file": {
+      "group": "block",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0,
+        "fileId": null,
+        "name": null
+      }
+    },
+    "pageBlock": {
+      "group": "block",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0,
+        "pageId": null
+      }
+    },
+    "table": {
+      "group": "block",
+      "content": "tableRow*",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0
+      }
+    },
+    "tableRow": {
+      "group": null,
+      "content": "(tableCell | tableHeader)*",
+      "marks": false,
+      "attributes": {}
+    },
+    "tableCell": {
+      "group": null,
+      "content": "inline*",
+      "marks": true,
+      "attributes": {
+        "colspan": 1,
+        "rowspan": 1,
+        "colwidth": null
+      }
+    },
+    "tableHeader": {
+      "group": null,
+      "content": "inline*",
+      "marks": true,
+      "attributes": {
+        "colspan": 1,
+        "rowspan": 1,
+        "colwidth": null
+      }
+    },
+    "hardBreak": {
+      "group": "inline",
+      "content": "",
+      "marks": false,
+      "attributes": {}
+    },
+    "mention": {
+      "group": "inline",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "userId": null
+      }
+    },
+    "pageLink": {
+      "group": "inline",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "pageId": null
+      }
+    }
+  },
+  "marks": {
+    "link": {
+      "attributes": {
+        "href": null
+      },
+      "excludes": ["link"]
+    },
+    "bold": {
+      "attributes": {},
+      "excludes": ["bold"]
+    },
+    "italic": {
+      "attributes": {},
+      "excludes": ["italic"]
+    },
+    "underline": {
+      "attributes": {},
+      "excludes": ["underline"]
+    },
+    "strike": {
+      "attributes": {},
+      "excludes": ["strike"]
+    },
+    "code": {
+      "attributes": {},
+      "excludes": ["code"]
+    },
+    "color": {
+      "attributes": {
+        "text": null,
+        "background": null
+      },
+      "excludes": ["color"]
+    },
+    "comment": {
+      "attributes": {
+        "threadId": null
+      },
+      "excludes": []
+    }
+  },
+  "text_kinds": [
+    "paragraph",
+    "heading",
+    "bulleted",
+    "numbered",
+    "todo",
+    "toggle",
+    "quote",
+    "callout"
+  ]
+}

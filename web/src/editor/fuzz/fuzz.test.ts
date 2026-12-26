@@ -1,0 +1,117 @@
+import { afterAll, describe, expect, it } from "vitest";
+
+import { describeWorld, shrink } from "./explain";
+import { Shuffle } from "./network";
+import { AfterCommit, type Trouble } from "./socket/afterCommit";
+import type { MixName } from "./operations";
+import { generateTrace, type Trace } from "./trace";
+import { type Failure, type MakeNetwork, runTrace } from "./world";
+
+/**
+ * Random edits by two or three people at once. A few traces guard every run of the tests. For many,
+ * in `web/`:
+ *
+ *   VITE_FUZZ_TRACES=5000 VITE_FUZZ_SEED=1 pnpm vitest run src/editor/fuzz --silent=false
+ *
+ * VITE_FUZZ_VARIANTS  names from `variants`, with commas; without it all of them
+ * VITE_FUZZ_MIX       all, nesting, arranging or tables
+ * VITE_FUZZ_LENGTH    operations per trace
+ * VITE_FUZZ_SHRINK    set: prints the shortest trace with the same failure, step by step
+ */
+const troubles: Record<string, Trouble> = {
+  afterCommitCrash: { crashes: true },
+  afterCommitOutage: { crashes: true, outages: true },
+  reloadPutBack: { reloads: true },
+  forgetPutBack: { forgets: true },
+  allPutBack: { crashes: true, outages: true, reloads: true, forgets: true },
+};
+
+const variants = new Map<string, MakeNetwork>([
+  ...Object.entries(troubles).map(([name, trouble]): [string, MakeNetwork] => [
+    name,
+    (clients, page) => new AfterCommit(clients, page, trouble),
+  ]),
+  ["shuffle", (clients) => new Shuffle(clients)],
+]);
+
+const env = new Map<string, unknown>(Object.entries(import.meta.env));
+
+const setting = (name: string): string | null => {
+  const value = env.get(`VITE_FUZZ_${name}`);
+  return typeof value === "string" ? value : null;
+};
+
+const isLong = setting("TRACES") !== null;
+const TRACES = Number(setting("TRACES") ?? 60);
+const FIRST_SEED = Number(setting("SEED") ?? 1);
+const LENGTH = Number(setting("LENGTH") ?? 14);
+const NAMES = setting("VARIANTS")?.split(",") ?? [...variants.keys()];
+const MIXES: readonly MixName[] = ["all", "nesting", "arranging", "tables"];
+
+/** Every mix in a long run. In a short one only for the variant with the most trouble. */
+function mixesFor(name: string): readonly MixName[] {
+  const chosen = MIXES.filter((mix) => mix === setting("MIX"));
+  if (chosen.length > 0) return chosen;
+  return isLong || name === "allPutBack" ? MIXES : ["all"];
+}
+
+/** One kind of failure, in how many traces it came, and the first of them. */
+interface Finding {
+  failure: Failure;
+  traces: number;
+  example: Trace;
+}
+
+async function findFailures(makeNetwork: MakeNetwork, mix: MixName): Promise<Finding[]> {
+  const findings = new Map<string, Finding>();
+  for (let seed = FIRST_SEED; seed < FIRST_SEED + TRACES; seed++) {
+    // Editors are freed only once their timers have run.
+    if (seed % 20 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    const trace = generateTrace(seed, mix, LENGTH);
+    const failures = runTrace(makeNetwork, trace);
+    const kinds = new Map(
+      failures.map((failure) => [`${failure.class} ${failure.cause}`, failure]),
+    );
+    for (const [kind, failure] of kinds) {
+      const { traces, example } = findings.get(kind) ?? { traces: 0, example: trace };
+      findings.set(kind, { failure, traces: traces + 1, example });
+    }
+  }
+  return [...findings.values()].toSorted((a, b) => b.traces - a.traces);
+}
+
+function report(name: string, makeNetwork: MakeNetwork, findings: readonly Finding[]): string[] {
+  return [
+    `## ${name}: ${TRACES} traces from seed ${FIRST_SEED}`,
+    ...findings.flatMap(({ failure, traces, example }) => [
+      `${traces}\t${failure.class}: ${failure.cause}\tseed ${example.seed}`,
+      ...(setting("SHRINK") === null
+        ? []
+        : describeWorld(makeNetwork, shrink(makeNetwork, example, failure)).map(
+            (line) => `\t${line}`,
+          )),
+    ]),
+  ];
+}
+
+describe("people editing at the same time lose nothing", () => {
+  const lines: string[] = [];
+  const cases = NAMES.flatMap((name) => {
+    const makeNetwork = variants.get(name);
+    if (!makeNetwork) throw new Error(`There is no variant ${name}`);
+    return mixesFor(name).map((mix) => ({ name, mix, makeNetwork }));
+  });
+
+  it.each(cases)("$name, $mix", { timeout: 3_600_000 }, async ({ name, mix, makeNetwork }) => {
+    const findings = await findFailures(makeNetwork, mix);
+    const described = report(`${name}, ${mix}`, makeNetwork, findings);
+    lines.push(...described);
+    // Yjs has no way to say that two people moved the same text, so some copies remain.
+    const serious = findings.filter(({ failure }) => failure.class !== "duplicated");
+    if (serious.length > 0) expect.fail(described.join("\n"));
+  });
+
+  afterAll(() => {
+    if (isLong) console.log(lines.join("\n"));
+  });
+});

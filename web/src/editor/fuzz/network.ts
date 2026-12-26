@@ -1,0 +1,46 @@
+import type { Client } from "./client";
+
+/** How changes get from one client to the others. */
+export interface Network {
+  send: (from: number, update: Uint8Array) => void;
+  /** Delivers something that waits, chosen by `pick` in [0, 1). False when nothing is waiting. */
+  deliver: (pick: number) => boolean;
+  /** Interrupts the connection of a client, or takes it up again. */
+  toggleConnection: (client: number) => void;
+  reconnectAll: () => void;
+  /** What the server could not put back, and nobody is to blame for. */
+  readonly leftOut: string;
+}
+
+/**
+ * Everybody sends to everybody and changes arrive in any order, so documents often wait for a
+ * change that is still on its way. No server does this. It is here for what the guard does then.
+ */
+export class Shuffle implements Network {
+  readonly leftOut = "";
+  private readonly queue: { to: Client; update: Uint8Array }[] = [];
+  private readonly clients: readonly Client[];
+
+  constructor(clients: readonly Client[]) {
+    this.clients = clients;
+  }
+
+  send(from: number, update: Uint8Array): void {
+    for (const to of this.clients) if (to.index !== from) this.queue.push({ to, update });
+  }
+
+  deliver(pick: number): boolean {
+    const [next] = this.queue.splice(Math.floor(pick * this.queue.length), 1);
+    next?.to.receive([next.update]);
+    return next !== undefined;
+  }
+
+  /** An interruption is only a long delay. */
+  toggleConnection(): void {
+    return;
+  }
+
+  reconnectAll(): void {
+    return;
+  }
+}

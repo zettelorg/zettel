@@ -1,0 +1,66 @@
+{
+  "blocks": [
+    {
+      "id": "a",
+      "indent": 0,
+      "content": {
+        "type": "heading",
+        "level": "one",
+        "text": [
+          {
+            "type": "text",
+            "text": "Trip",
+            "marks": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "b",
+      "indent": 0,
+      "content": {
+        "type": "paragraph",
+        "text": [
+          {
+            "type": "text",
+            "text": "Pack the bags",
+            "marks": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "c",
+      "indent": 1,
+      "content": {
+        "type": "todo",
+        "state": "done",
+        "text": [
+          {
+            "type": "text",
+            "text": "Passport",
+            "marks": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "d",
+      "indent": 0,
+      "content": {
+        "type": "paragraph",
+        "text": []
+      }
+    },
+    {
+      "id": "e",
+      "indent": 0,
+      "content": {
+        "type": "code",
+        "language": null,
+        "text": "a\nb"
+      }
+    }
+  ],
+  "update": "ARgHAAcBB2RlZmF1bHQDCXRleHRCbG9jaygABwACaWQBdwFhKAAHAARraW5kAXcHaGVhZGluZygABwAFbGV2ZWwBfQEHAAcABgQABwQEVHJpcIcHAAMJdGV4dEJsb2NrKAAHCQJpZAF3AWIHAAcJBgQABwsNUGFjayB0aGUgYmFnc4cHCQMJdGV4dEJsb2NrKAAHGQJpZAF3AWMoAAcZBGtpbmQBdwR0b2RvKAAHGQdjaGVja2VkAXgoAAcZBmluZGVudAF9AQcABxkGBAAHHghQYXNzcG9ydIcHGQMJdGV4dEJsb2NrKAAHJwJpZAF3AWQHAAcnBocHJwMJY29kZUJsb2NrKAAHKgJpZAF3AWUHAAcqBgQABywDYQpiAA=="
+}

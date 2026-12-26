@@ -1,0 +1,189 @@
+import type { Editor } from "@tiptap/core";
+import * as Y from "yjs";
+
+import { bodyOf } from "../collab/body";
+import { type Client, createClient, destroyClient, onLocalUpdate } from "./client";
+import { Budget, LoopError } from "./limits";
+import type { Network } from "./network";
+import { type Operation, perform } from "./operations";
+import { Oracle } from "./oracle";
+import { Rng } from "./rng";
+import { seedPage } from "./seed";
+import { characters, type Step, type Trace } from "./trace";
+
+export type FailureClass =
+  | "diverged"
+  | "lost"
+  | "duplicated"
+  | "misplaced"
+  | "invalid"
+  | "livelock"
+  | "crash";
+
+export interface Failure {
+  class: FailureClass;
+  /** The operations to blame, or what is wrong. */
+  cause: string;
+  detail: string;
+}
+
+export type MakeNetwork = (clients: readonly Client[], page: Uint8Array) => Network;
+
+const MAX_ROUNDS = 2000;
+const MAX_MILLISECONDS = 5000;
+
+/**
+ * Two comments on the same text have no fixed order: each client lists them as its own copy of Yjs
+ * iterates them, and splits runs of text by that order. Only the set of marks matters.
+ */
+function canonical({ state }: Editor): string {
+  const lines: string[] = [];
+  let marks: string | null = null;
+  state.doc.descendants((node, _pos, parent) => {
+    if (!node.isText) {
+      marks = null;
+      lines.push(`${parent?.type.name ?? ""}>${node.type.name}${JSON.stringify(node.attrs)}`);
+      return;
+    }
+    const own = JSON.stringify(node.marks.map((mark) => JSON.stringify(mark)).toSorted());
+    if (own === marks) lines.push(`${lines.pop() ?? ""}${node.text ?? ""}`);
+    else lines.push(own, node.text ?? "");
+    marks = own;
+  });
+  return lines.join("\n");
+}
+
+/** The people of one trace, what is between them, and what they did. */
+export class World {
+  readonly clients: readonly Client[];
+  readonly failures: Failure[] = [];
+  private readonly oracle = new Oracle();
+  private readonly network: Network;
+  private readonly keepsBlocks: boolean;
+  private readonly budget = new Budget(MAX_MILLISECONDS);
+  private readonly newText = characters("typing");
+
+  constructor(makeNetwork: MakeNetwork, { mix, blocks, clientIds }: Trace) {
+    this.keepsBlocks = mix === "arranging";
+    const page = seedPage(blocks);
+    this.oracle.add(blocks.map((block) => block.text).join(""), -1);
+    this.clients = clientIds.map((clientId, index) => createClient(page, { index, clientId }));
+    this.network = makeNetwork(this.clients, page);
+    for (const client of this.clients) {
+      this.budget.watch(client.doc);
+      onLocalUpdate(client, (update) => this.network.send(client.index, update));
+    }
+  }
+
+  run(step: Step): void {
+    this.budget.nextStep();
+    switch (step.type) {
+      case "operation":
+        this.operate(step.client, step.operation);
+        break;
+      case "deliver":
+        this.network.deliver(step.pick);
+        break;
+      case "connection":
+        this.network.toggleConnection(step.client);
+        break;
+      case "settle":
+        this.settle(step.seed);
+        break;
+    }
+  }
+
+  private operate(index: number, operation: Operation): void {
+    const client = this.clients[index];
+    if (!client) return;
+    const newText = (length: number) => {
+      const text = this.newText(length);
+      this.oracle.add(text, index);
+      return text;
+    };
+    const { name } = operation;
+    const wrong = this.oracle.observe(client, name, () => perform(client, operation, newText));
+    // An undo may take away what somebody else moved. Whether it is lost shows in the end.
+    if (wrong.length > 0 && name !== "undo" && name !== "redo") {
+      this.fail("crash", name, `the command itself dropped ${wrong.join("")}`);
+    }
+  }
+
+  private fail(kind: FailureClass, cause: string, detail: string): void {
+    this.failures.push({ class: kind, cause, detail });
+  }
+
+  settle(seed: number): void {
+    const rng = new Rng(seed);
+    this.network.reconnectAll();
+    let rounds = 0;
+    while (this.network.deliver(rng.next())) {
+      this.budget.nextStep();
+      if (++rounds > MAX_ROUNDS) throw new LoopError("repairs never settle");
+    }
+    const [first, ...others] = this.clients;
+    if (first) this.check(first, others);
+  }
+
+  private check(first: Client, others: readonly Client[]): void {
+    const page = canonical(first.editor);
+    for (const { editor } of others) this.compare("documents differ", page, editor);
+    for (const client of this.clients) this.checkClient(client);
+    const { lost, duplicated } = this.oracle.judge(first, this.network.leftOut);
+    for (const [char, cause] of lost) this.fail("lost", cause, char);
+    for (const [char, cause] of duplicated) this.fail("duplicated", cause, char);
+    const [misplaced] = this.keepsBlocks ? this.oracle.misplaced(first) : [];
+    if (misplaced !== undefined) this.fail("misplaced", "typed into another block", misplaced);
+    this.checkReload(page, first);
+  }
+
+  private compare(cause: string, page: string, editor: Editor): void {
+    const other = canonical(editor);
+    if (other !== page) this.fail("diverged", cause, `${page}\n\n${other}`);
+  }
+
+  private checkClient({ editor, contentErrors, guard, index }: Client): void {
+    try {
+      editor.state.doc.check();
+    } catch (error) {
+      this.fail("invalid", "the page breaks the schema", `client ${index}: ${String(error)}`);
+    }
+    const [error] = contentErrors;
+    if (error !== undefined) this.fail("invalid", error.slice(0, 80), contentErrors.join("; "));
+    if (guard.isWaiting()) this.fail("invalid", "the document still waits", `client ${index}`);
+    if (guard.held().length > 0) this.fail("lost", "held for good", JSON.stringify(guard.held()));
+  }
+
+  /** Somebody who opens the page now must see the same and write nothing. */
+  private checkReload(page: string, { doc }: Client): void {
+    const fresh = createClient(Y.encodeStateAsUpdate(doc), { index: 99, clientId: 9 });
+    let writes = 0;
+    fresh.doc.on("update", () => writes++);
+    this.compare("a fresh client differs", page, fresh.editor);
+    destroyClient(fresh);
+    if (writes > 0) this.fail("invalid", "opening the page rewrites it", bodyOf(doc).toJSON());
+  }
+
+  destroy(): void {
+    this.clients.forEach(destroyClient);
+  }
+}
+
+/** Runs the whole trace, or up to the first step after which something is wrong. */
+export function runTrace(makeNetwork: MakeNetwork, trace: Trace): Failure[] {
+  const world = new World(makeNetwork, trace);
+  try {
+    for (const step of trace.steps) {
+      world.run(step);
+      if (world.failures.length > 0) return world.failures;
+    }
+    world.settle(trace.seed);
+  } catch (error) {
+    const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    const kind = error instanceof LoopError ? "livelock" : "crash";
+    world.failures.push({ class: kind, cause: String(error), detail });
+  } finally {
+    world.destroy();
+  }
+  return world.failures;
+}
