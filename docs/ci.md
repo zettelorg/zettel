@@ -29,8 +29,8 @@ its memory.
 A job runs in an Ubuntu container of its own, with a docker daemon next to it. That daemon is remote
 (`DOCKER_HOST`, over TLS). It cannot see the job's files, so there are no bind mounts and no host
 networking, and a file gets into a container through `docker cp` or an image. A port that a container
-publishes is reachable on `localhost`. The `image` job also needs the Compose plugin of docker, for
-`test:restore`. The registry credentials are mounted read-only at
+publishes is reachable on `localhost`. Docker needs no plugin for Compose:
+`test:restore` uses the one that mise installs (`ci:compose`). The registry credentials are mounted read-only at
 `DOCKER_CONFIG`, so a job that builds an image or logs in to a registry first runs
 `mise run ci:docker-config`, which gives its later steps a writable copy.
 

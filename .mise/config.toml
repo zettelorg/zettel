@@ -41,6 +41,9 @@ actionlint = "1.7.12"
 # else. Neither does anything locally unless the CI cache environment is set.
 "aqua:mozilla/sccache" = "0.18.0"
 "aqua:peak/s5cmd" = "2.3.0"
+# For `test:restore`, which runs compose.yaml. The program of its own and not the plugin of docker, which a
+# runner need not have.
+"aqua:docker/compose" = "5.8.1"
 # Renders CHANGELOG.md from conventional commits (cliff.toml). `mise run changelog`.
 git-cliff = "2.14.2"
 
@@ -354,8 +357,8 @@ depends = ["build:image"]
 run = "bash scripts/ci/e2e.sh"
 
 [tasks."test:restore"]
-description = "Use compose.yaml as docs/install.md and docs/backup.md say, restore a backup made while somebody types, and verify it (CI gate). Needs Docker with Compose"
-# `bash scripts/ci/restore-drill.sh` runs it against the image as it was last built.
+description = "Use compose.yaml as docs/install.md and docs/backup.md say, restore a backup made while somebody types, and verify it (CI gate). Needs Docker"
+# Compose is the one in [tools]. `bash scripts/ci/restore-drill.sh` runs it against the image as it was last built.
 depends = ["build:image"]
 run = "bash scripts/ci/restore-drill.sh"
 
@@ -437,6 +440,10 @@ run = "bash scripts/ci/web-cache.sh restore"
 [tasks."ci:web:save"]
 description = "CI: put web/node_modules in the S3 cache when it is not there"
 run = "bash scripts/ci/web-cache.sh save"
+
+[tasks."ci:compose"]
+description = "CI: install Compose alone, for test:restore, in the job that needs no other tool"
+run = "mise install --locked aqua:docker/compose"
 
 [tasks."ci:docker-config"]
 description = "CI: point DOCKER_CONFIG at a writable copy of the runner's read-only one"

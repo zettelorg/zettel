@@ -243,7 +243,7 @@ jobs:
 
   # No other job runs the Dockerfile, so without this one an image that no longer builds is first seen
   # at release time. The toolchains live in the image's build stages; the job itself needs only docker
-  # and bash, so mise installs no tools here.
+  # and bash, so mise installs no tools here but Compose, for the last step.
   image:
     name: Container image (build, smoke test and browser tests, no push)
     runs-on: duck-runner-big
@@ -279,6 +279,9 @@ jobs:
       # Asks for the image again, which the builder still has. Without the credentials: a browser test
       # needs none.
       - run: mise run test:e2e
+      - run: mise run ci:compose
+        env:
+          MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
       # Restores a backup of a server that somebody is using, in half a minute.
       - run: mise run test:restore
 
