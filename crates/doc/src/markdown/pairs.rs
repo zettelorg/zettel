@@ -45,8 +45,7 @@ pub(super) fn origins(
     }
     let mut moved: HashMap<usize, VecDeque<usize>> = HashMap::new();
     for (index, name) in plain_names.iter().enumerate() {
-        // Moving a block that says nothing would only shift others.
-        if !taken[index] && !says_nothing(&plain[index].content) {
+        if !taken[index] {
             moved.entry(*name).or_default().push_back(index);
         }
     }
@@ -71,11 +70,6 @@ pub(super) fn origins(
         }
     }
     origins
-}
-
-fn says_nothing(content: &BlockContent) -> bool {
-    let is_empty_line = content.as_line().is_some() && text_of(content).is_empty();
-    is_empty_line || *content == BlockContent::Divider
 }
 
 /// The most combinations that are looked at between two blocks that are the same.

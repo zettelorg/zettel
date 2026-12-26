@@ -86,6 +86,15 @@ fn a_word_inside_a_colored_stretch_gets_its_color() {
     assert_rewritten(rewritten, &wanted, &[]);
 }
 
+/// The colour stops before the word and begins again behind it.
+#[test]
+fn a_word_between_colored_ones_gets_no_color() {
+    let red = |line: &str| marked(line, &[colored()]);
+    let with = |word: &str| one(sentence(vec![red("one "), text(word), red(" three")]));
+    let rewritten = exchange(&with("two"), &[("two", "2")]).unwrap();
+    assert_rewritten(rewritten, &with("2"), &[]);
+}
+
 #[test]
 fn a_replaced_word_loses_what_only_it_had() {
     let current = one(sentence(vec![
@@ -314,6 +323,36 @@ fn a_table_is_changed_cell_by_cell() {
         &[("c", true), ("d", true), ("y", false)],
     ]);
     assert_rewritten(rewritten, &wanted, &[]);
+
+    // One goes and another comes.
+    let three = one(grid(&[&[("a", false)], &[("b", true)], &[("c", true)]]));
+    let rewritten = whole(&three, "| a |\n|-|\n| c |\n| x |\n");
+    let wanted = one(grid(&[&[("a", false)], &[("c", true)], &[("x", false)]]));
+    assert_rewritten(rewritten, &wanted, &[MarkdownLoss::Color]);
+
+    // Headers at the side stay there.
+    let side = |rows: &[[&str; 2]]| {
+        let row = |[a, b]: &[&str; 2]| TableRow {
+            cells: vec![
+                cell(CellKind::Header, 1, 1, vec![text(a)]),
+                cell(CellKind::Data, 1, 1, vec![text(b)]),
+            ],
+        };
+        let rows = rows.iter().map(row).collect();
+        one(BlockContent::Table { rows })
+    };
+    let markdown = "| a | b |\n|-|-|\n| c | d |\n| x | y |\n";
+    let rewritten = whole(&side(&[["a", "b"], ["c", "d"]]), markdown);
+    let BlockContent::Table { rows } = &rewritten.blocks[0].content else {
+        panic!("no table");
+    };
+    assert_eq!(rows[..2], {
+        let wanted = side(&[["a", "b"], ["c", "d"]]);
+        let BlockContent::Table { rows } = wanted[0].content.clone() else {
+            panic!("no table");
+        };
+        rows
+    });
 
     // A row that is shorter than the others, which only we allow.
     let rewritten = whole(&current, "| a |\n|-|\n| c | d |\n");

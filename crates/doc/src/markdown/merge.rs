@@ -210,7 +210,7 @@ fn merge_tables(old: &[TableRow], new: &[TableRow], lost: &mut Losses) -> Vec<Ta
     let Some(layout) = Layout::of(old, usize::MAX) else {
         return new.to_vec();
     };
-    if keeps_layout(&layout, new) {
+    if !layout.is_plain && keeps_layout(&layout, new) {
         return merge_cells(old, &layout, new, lost);
     }
     if !layout.is_plain {

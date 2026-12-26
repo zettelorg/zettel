@@ -368,6 +368,13 @@ fn many_changes_in_a_long_page_are_one() {
         "{} changes",
         edits.len()
     );
+    // An id is a change too.
+    wanted[7_900].id = Some(block_id("other"));
+    for block in wanted.iter_mut().skip(2).step_by(2).take(3_900) {
+        block.content = paragraph("newer");
+    }
+    let edits = change(&mut page, &wanted);
+    assert!(matches!(&edits[..], [Edit::Replace { range, .. }] if *range == (2..7_901)));
     // What did not change is the same to the letter, even if it could not be written.
     assert_eq!(page.tree().unwrap().children[3], nodes[3]);
 }
