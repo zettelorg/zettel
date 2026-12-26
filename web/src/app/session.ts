@@ -265,8 +265,10 @@ function welcomeBack(): void {
  */
 export async function completeSignIn(me: Me): Promise<void> {
   const standing = comparePerson(idOf(currentPerson()), me.user_id);
-  // Another tab may have what the person before left unsaved. They are asked before it goes.
-  if (standing !== "same" && !(await othersLetGo())) return undoSignIn();
+  // Another tab may have what the person before left unsaved. They are asked before it goes. If
+  // the browser was this person's, it is their own, and that tab saves it now that they are back.
+  const isNew = standing !== "same" && diskOwner() !== me.user_id;
+  if (isNew && !(await othersLetGo())) return undoSignIn();
   hear(me.user_id);
   if (standing === "replaced") {
     announcePerson(me.user_id);

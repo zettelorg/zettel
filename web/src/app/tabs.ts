@@ -9,6 +9,8 @@ import { markWork, tabsWithWork } from "./work-mark";
 
 /** How long a tab has to say what it has. One that does not answer counts as having nothing. */
 export const ANSWER_WITHIN_MS = 1000;
+/** How long something has to be unsaved before the tab says so to the others by its mark. */
+export const MARK_AFTER_MS = 500;
 
 const NOTHING: Elsewhere = { pages: 0, uploads: 0, silent: 0 };
 
@@ -120,6 +122,42 @@ function hear(message: Message, on: TabHandlers): void {
   }
 }
 
+/**
+ * Keeps the mark of this tab at what it has, for the tabs that ask while it cannot answer. Work
+ * that is saved within half a second, as nearly every letter is, leaves no mark: each one is told
+ * to all other tabs. A page that goes takes its mark with it, however it goes, and one that comes
+ * back out of the browser's memory puts it back.
+ */
+function keepMarked(on: TabHandlers, signal: AbortSignal): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const has = () => {
+    const { pages, uploads } = on.work();
+    return pages + uploads > 0;
+  };
+  const markNow = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    markWork(me, has());
+  };
+  const mark = () => {
+    if (!has()) markNow();
+    else timer ??= setTimeout(markNow, MARK_AFTER_MS);
+  };
+  const unmark = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    markWork(me, false);
+  };
+  window.addEventListener("pagehide", unmark, { signal });
+  window.addEventListener("pageshow", markNow, { signal });
+  const stop = on.onWork(mark);
+  markNow();
+  return () => {
+    stop();
+    unmark();
+  };
+}
+
 /** Joins the other tabs until the result is called. */
 export function joinTabs(on: TabHandlers): () => void {
   const joined = new BroadcastChannel("zettel");
@@ -136,16 +174,9 @@ export function joinTabs(on: TabHandlers): () => void {
   document.addEventListener("visibilitychange", hello, { signal });
   window.addEventListener("pagehide", () => post({ is: "roll", tab: me, says: "bye" }), { signal });
   hello();
-  // For the tabs that ask while this one cannot answer.
-  const mark = () => {
-    const { pages, uploads } = on.work();
-    markWork(me, pages + uploads > 0);
-  };
-  const unmark = on.onWork(mark);
-  mark();
+  const unmark = keepMarked(on, signal);
   return () => {
     unmark();
-    markWork(me, false);
     stop.abort();
     joined.close();
     others.clear();

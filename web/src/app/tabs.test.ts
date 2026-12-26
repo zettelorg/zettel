@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { pause } from "@/test/rest";
 
-import { announcePerson, ANSWER_WITHIN_MS, askTabs, joinTabs } from "./tabs";
+import { announcePerson, ANSWER_WITHIN_MS, askTabs, joinTabs, MARK_AFTER_MS } from "./tabs";
 import { forgetMarks, markWork, tabsWithWork } from "./work-mark";
 
 /** Another tab of the browser, played by the test: what it hears, and a way to say something. */
@@ -105,12 +105,60 @@ describe("a tab that has something unsaved and does not answer", () => {
   it("is this tab itself for the others, for as long as it has something", async () => {
     work = { pages: 1, uploads: 0 };
     changed();
+    await pause(MARK_AFTER_MS + 50);
     expect([...(await tabsWithWork("somebody else"))]).toHaveLength(1);
     // Its own mark is no other tab's.
     expect(await askTabs()).toEqual({ pages: 0, uploads: 0, silent: 0 });
     work = { pages: 0, uploads: 0 };
     changed();
     expect([...(await tabsWithWork("somebody else"))]).toEqual([]);
+  });
+});
+
+describe("the mark that a tab has something unsaved", () => {
+  afterEach(() => forgetMarks());
+  const marked = async () => (await tabsWithWork("somebody else")).size;
+
+  it("is not set for what is saved within half a second, as nearly every letter is", async () => {
+    vi.useFakeTimers();
+    const written = vi.spyOn(Storage.prototype, "setItem");
+    for (let letter = 0; letter < 50; letter += 1) {
+      work = { pages: 1, uploads: 0 };
+      changed();
+      await vi.advanceTimersByTimeAsync(100);
+      work = { pages: 0, uploads: 0 };
+      changed();
+    }
+    expect(written).not.toHaveBeenCalled();
+    // What stays unsaved is marked, once.
+    work = { pages: 1, uploads: 0 };
+    changed();
+    await vi.advanceTimersByTimeAsync(200);
+    changed();
+    await vi.advanceTimersByTimeAsync(MARK_AFTER_MS);
+    expect(written).toHaveBeenCalledTimes(1);
+    expect(await marked()).toBe(1);
+    written.mockRestore();
+  });
+
+  it("goes with the page, however that goes, and is back with a page that comes back as it was", async () => {
+    work = { pages: 1, uploads: 0 };
+    changed();
+    await pause(MARK_AFTER_MS + 50);
+    expect(await marked()).toBe(1);
+    // A reload that the person agreed to, with the words unsaved.
+    window.dispatchEvent(new Event("pagehide"));
+    expect(await marked()).toBe(0);
+    window.dispatchEvent(new Event("pageshow"));
+    expect(await marked()).toBe(1);
+  });
+
+  it("is taken away when the tab leaves the others", async () => {
+    work = { pages: 1, uploads: 0 };
+    changed();
+    await pause(MARK_AFTER_MS + 50);
+    stop();
+    expect(await marked()).toBe(0);
   });
 });
 
