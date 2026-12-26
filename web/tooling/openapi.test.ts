@@ -6,11 +6,17 @@ import { errorStatuses } from "../src/test/error-statuses";
 
 const openapi = readFileSync(new URL("../../api/openapi.json", import.meta.url), "utf8");
 
-/** Each `pattern` in the document, read as a JSON Schema validator does: as a Unicode RegExp. */
-const patterns = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)].map(([, quoted]) => {
-  const pattern: unknown = JSON.parse(quoted ?? "");
-  return new RegExp(String(pattern), "u");
-});
+/** The `pattern` of a text of one line, which may be empty: `single-line.test.ts` reads that one. */
+const lines = /^\^\[\^[^\]]*\]\*\$$/;
+
+/**
+ * Each `pattern` of a name in the document, read as a JSON Schema validator does: as a Unicode
+ * RegExp.
+ */
+const patterns = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)]
+  .map(([, quoted]): unknown => JSON.parse(quoted ?? ""))
+  .filter((pattern) => !lines.test(String(pattern)))
+  .map((pattern) => new RegExp(String(pattern), "u"));
 
 it("documents names with patterns that JavaScript reads as the server means them", () => {
   expect(patterns.length).toBeGreaterThan(0);
