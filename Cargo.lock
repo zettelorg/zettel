@@ -5030,6 +5030,7 @@ dependencies = [
  "thiserror",
  "time",
  "ts-rs",
+ "unicode-normalization",
  "utoipa",
  "uuid",
 ]
@@ -5100,6 +5101,7 @@ dependencies = [
  "zettel-collab",
  "zettel-doc",
  "zettel-test-support",
+ "zettel-text",
 ]
 
 [[package]]
