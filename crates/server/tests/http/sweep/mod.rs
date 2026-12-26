@@ -447,11 +447,7 @@ impl Sweep<'_> {
 /// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
 /// shorter.
 fn not_built() -> impl Iterator<Item = &'static str> {
-    let areas = [
-        cases_files::NOT_BUILT,
-        cases_imports::NOT_BUILT,
-        cases_search::NOT_BUILT,
-    ];
+    let areas = [cases_files::NOT_BUILT, cases_imports::NOT_BUILT];
     areas.into_iter().flatten().copied()
 }
 

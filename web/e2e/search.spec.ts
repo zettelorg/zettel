@@ -197,12 +197,16 @@ test.describe("against the server's own search", () => {
    * Waits until a search finds something. The server reads a page a moment after it was changed, and
    * an open list keeps what it was told for a while.
    */
-  async function searchable(page: Page, search: object): Promise<void> {
+  async function searchable(
+    page: Page,
+    text: string,
+    filters: { filter: "tag"; tag_id: string }[] = [],
+  ) {
     const workspace_id = await workspaceId(page, "family");
     const found = async () => {
       const { body } = await call(page, `POST ${W}/search`, {
         path: { workspace_id },
-        body: search,
+        body: { text, typing: "complete", filters, sort: "best", after: null },
       });
       return JSON.stringify(body).includes('"hits":[{');
     };
@@ -217,7 +221,7 @@ test.describe("against the server's own search", () => {
     await write(page, id, "The quince tree needs pruning in February.");
 
     await expect(tree(bobs)).toBeVisible();
-    await searchable(bobs, { text: "quince" });
+    await searchable(bobs, "quince");
     await openSwitcher(bobs);
     await bobs.keyboard.type("quince");
     await expect(inText(bobs).first()).toContainText("Garden");
@@ -252,7 +256,7 @@ test.describe("against the server's own search", () => {
     expect(named.status, JSON.stringify(named.body)).toBe(200);
     await write(page, id, "Whoever is abroad on 2026-12-24 tells the secretary.");
 
-    await searchable(page, { text: "secretary" });
+    await searchable(page, "secretary");
     await openSwitcher(page);
 
     for (const [typed, shown] of [
@@ -283,8 +287,7 @@ test.describe("against the server's own search", () => {
 
     const results = group(page, "Results").getByRole("option");
     const chosen = group(page, "Filters").getByRole("button", { name: /^Remove filter/ });
-    const filter = { filter: "tag", tag_id: read(tag, "id") };
-    await searchable(page, { text: "plum", filters: [filter] });
+    await searchable(page, "plum", [{ filter: "tag", tag_id: read(tag, "id") }]);
     await openSwitcher(page);
     await page.keyboard.type("tag:recipes ");
     await expect(results).toHaveText([/^Orchard/]);

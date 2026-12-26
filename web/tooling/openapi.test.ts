@@ -21,8 +21,8 @@ it("documents versions of a page, and a place in the results of a search, as a f
   const versions = all.filter(isOfBytes);
   expect(versions.map(({ source }) => source).toSorted()).toEqual([
     "^[0-9a-f]{48}$",
-    "^[0-9a-f]{48}$",
     "^[0-9a-f]{64}$",
+    "^[0-9a-f]{66}$",
   ]);
 });
 

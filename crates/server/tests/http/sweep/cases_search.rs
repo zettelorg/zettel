@@ -6,9 +6,6 @@ use serde_json::json;
 use super::world::Caller;
 use super::{Case, in_workspace, no_body, no_query};
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[];
-
 pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
