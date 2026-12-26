@@ -1,0 +1,21 @@
+{
+  "name": "zettel-engine-fixtures",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Records the documents the engine tests read. See generate.mjs.",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "dependencies": {
+    "@tiptap/y-tiptap": "3.3.3",
+    "lib0": "0.2.121",
+    "prosemirror-model": "1.26.0",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.13.1",
+    "prosemirror-view": "1.45.0",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
+  },
+  "packageManager": "pnpm@12.14.0"
+}

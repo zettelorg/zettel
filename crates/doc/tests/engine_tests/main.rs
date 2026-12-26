@@ -1,0 +1,27 @@
+//! The document engine, seen from outside.
+
+// `cfg(test)` tells clippy that all of it is test code.
+#[cfg(test)]
+mod browsers;
+#[cfg(test)]
+mod crafted;
+#[cfg(test)]
+mod documents;
+#[cfg(test)]
+mod edits;
+#[cfg(test)]
+mod faults;
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod hostile;
+#[cfg(test)]
+mod limits;
+#[cfg(test)]
+mod messages;
+#[cfg(test)]
+mod peers;
+#[cfg(test)]
+mod properties;
+#[cfg(test)]
+mod timing;
