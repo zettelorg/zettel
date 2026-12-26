@@ -1,62 +1,29 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { PageNode, RecentPage } from "@/api/types";
-import { daysFromNow, testId } from "@/test/ids";
-import { aChild, aDetached, aNode } from "@/test/pages";
-import {
-  addressOf,
-  engineering as engineeringSpace,
-  openApp,
-  P,
-  W,
-  type Opening,
-} from "@/test/workspace";
+import { aNode } from "@/test/pages";
+import { addressOf, openApp, P, W } from "@/test/workspace";
 
 import { openTitles } from "./open-titles";
-import { fakeTitleIndex, noTitleIndex, slowTitleIndex } from "./testing";
+import {
+  acks,
+  backup,
+  group,
+  highlighted,
+  openSwitcher,
+  options,
+  packing,
+  pageOf,
+  pages,
+  visit,
+} from "./screen-testing";
+import { fakeTitleIndex, noTitleIndex } from "./testing";
 
 vi.mock(import("./open-titles"));
 
 beforeEach(() => {
   vi.mocked(openTitles).mockImplementation(fakeTitleIndex);
 });
-
-const architecture = aNode(1, { title: "Architecture" });
-const acks = aChild(2, 1, { title: "Save acknowledgements" });
-const backup = aNode(3, { title: "Backup and restore", icon: "🌱" });
-const packing = aNode(4, { title: "Packing list", space_id: testId("SpaceId", 2) });
-const shared = aDetached(5, { title: "Shared plan" });
-const pages = [architecture, acks, backup, packing, shared];
-
-const visit = (page: PageNode, daysAgo: number): RecentPage => ({
-  page_id: page.id,
-  visited_at: daysFromNow(-daysAgo),
-  score_milli: 1000,
-});
-
-/** Opens the workspace, waits for its pages, and opens the switcher with its key. */
-async function openSwitcher(opening: Partial<Opening> = {}) {
-  const app = await openApp({ pages, ...opening });
-  await screen.findByRole("button", { name: /^Search ?Ctrl K$/ });
-  await waitFor(() => expect(app.api.calls(`GET ${W}/tree`)).not.toHaveLength(0));
-  // The answers of the first questions are on their way: let them land before anything is counted.
-  await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
-  await app.user.keyboard("{Control>}k{/Control}");
-  const box = await screen.findByRole("combobox", { name: "Find a page" });
-  await waitFor(() => expect(box).toHaveFocus());
-  return { ...app, box };
-}
-
-/** What is listed, but for the entry that makes a page of the text, which is always the last. */
-const options = () =>
-  screen
-    .queryAllByRole("option")
-    .map((option) => option.textContent)
-    .filter((text) => !text.startsWith("New page “"));
-const highlighted = () =>
-  document.querySelector("[role=option][aria-selected=true]")?.textContent ?? "";
-const group = (name: string) => screen.getByRole("group", { name });
 
 describe("the quick switcher, opened", () => {
   it("lists the recent pages with the time, then the other favourites, without a request", async () => {
@@ -259,44 +226,6 @@ describe("actions in the switcher", () => {
   });
 });
 
-function pageOf(node: PageNode) {
-  return {
-    node,
-    state: { state: "live" } as const,
-    created_by: null,
-    created_at: node.updated_at,
-  };
-}
-
-describe("a page that is not there yet", () => {
-  it("is made from the last entry, called what was typed", async () => {
-    const { user, api } = await openSwitcher({
-      more: { [`POST ${P}`]: ({ body }) => pageOf(aNode(9, { title: body.title })) },
-    });
-    await user.keyboard("pack");
-    const entry = await screen.findByRole("option", { name: "New page “pack”" });
-    expect(screen.getAllByRole("option").at(-1)).toBe(entry);
-    // The page that was found is the one Enter opens: the entry is an offer, not the answer.
-    expect(highlighted()).toContain("Packing list");
-
-    await user.keyboard("ing for the sea");
-    expect(await screen.findByText("Nothing found for “packing for the sea”.")).toBeVisible();
-    await waitFor(() => expect(highlighted()).toBe("New page “packing for the sea”"));
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
-    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({ title: "packing for the sea" });
-  });
-
-  it("is not offered to a reader who may write nowhere", async () => {
-    const { user } = await openSwitcher({
-      spaces: [{ ...engineeringSpace, level: "view" }],
-    });
-    await user.keyboard("pack");
-    await screen.findByRole("option", { name: /Packing list/ });
-    expect(screen.queryByRole("option", { name: /^New page/ })).not.toBeInTheDocument();
-  });
-});
-
 describe("a text that finds nothing", () => {
   it("keeps the last rows dimmed, where Enter does nothing, and then says so", async () => {
     const { user, router } = await openSwitcher();
@@ -382,84 +311,5 @@ describe("in a browser that cannot run the index of titles", () => {
     expect(options()).toEqual(["🌱Backup and restoreEngineeringyesterday"]);
     await user.keyboard("pack");
     expect(await screen.findByText(/Titles cannot be searched in this browser/)).toBeVisible();
-  });
-});
-
-describe("Enter, when the matcher is slower than the person", () => {
-  it("opens the page that was typed, not a row that was listed before", async () => {
-    const slow = slowTitleIndex();
-    vi.mocked(openTitles).mockImplementation(slow.open);
-    const { user, router, box } = await openSwitcher({
-      more: { [`GET ${W}/recent`]: () => [visit(backup, 1)] },
-    });
-    expect(highlighted()).toContain("Backup and restore");
-    slow.hold();
-    // The text and Enter in one burst: no answer has come when Enter is pressed.
-    await user.keyboard("packing{Enter}");
-    expect(options()).toEqual(["🌱Backup and restoreEngineeringyesterday"]);
-    expect(highlighted()).toBe("");
-    expect(router.state.location.pathname).toBe("/w/family");
-    expect(box).toBeInTheDocument();
-
-    act(() => slow.release());
-    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(packing)));
-  });
-
-  it("opens nothing when the answer finds nothing", async () => {
-    const slow = slowTitleIndex();
-    vi.mocked(openTitles).mockImplementation(slow.open);
-    const { user, router } = await openSwitcher({
-      more: { [`GET ${W}/recent`]: () => [visit(backup, 1)] },
-    });
-    slow.hold();
-    await user.keyboard("zzz{Enter}");
-    act(() => slow.release());
-    expect(await screen.findByText("Nothing found for “zzz”.")).toBeVisible();
-    expect(router.state.location.pathname).toBe("/w/family");
-  });
-});
-
-describe("the selection, when the lists change under it", () => {
-  it("stays on its page when the server's recent pages arrive after a start from the copy", async () => {
-    let recent = [visit(packing, 1)];
-    const { say, queryClient, user, router } = await openSwitcher({
-      more: { [`GET ${W}/recent`]: () => recent },
-    });
-    expect(highlighted()).toContain("Packing list");
-    // The list is asked for again, and another page is first in it now.
-    recent = [visit(backup, 0), visit(packing, 1)];
-    say({ type: "resync" });
-    await waitFor(() => expect(options()).toHaveLength(2));
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(highlighted()).toContain("Packing list");
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(packing)));
-  });
-
-  it("stays on its page when somebody else renames a page that then matches better", async () => {
-    const { user, say, api } = await openSwitcher();
-    await user.keyboard("pack");
-    await waitFor(() => expect(highlighted()).toContain("Packing list"));
-    // A colleague's page gets a title that is found too, and is listed above.
-    api.mock({ [`GET ${P}`]: () => [{ ...architecture, title: "Pack of cards" }] });
-    say({ type: "pages_changed", page_ids: [architecture.id] });
-    await waitFor(() => expect(options()).toHaveLength(2));
-    expect(options()[0]).toContain("Pack of cards");
-    expect(highlighted()).toContain("Packing list");
-  });
-});
-
-describe("rows of a text that finds nothing", () => {
-  it("are not opened by Ctrl and Enter either, nor by a click", async () => {
-    const opened = vi.spyOn(window, "open").mockReturnValue(null);
-    const { user, router } = await openSwitcher();
-    await user.keyboard("pack");
-    const option = await screen.findByRole("option", { name: /Packing list/ });
-    await user.keyboard("x");
-    await waitFor(() => expect(option).toHaveAttribute("aria-disabled", "true"));
-    await user.keyboard("{Control>}{Enter}{/Control}");
-    await user.click(option);
-    expect(opened).not.toHaveBeenCalled();
-    expect(router.state.location.pathname).toBe("/w/family");
   });
 });
