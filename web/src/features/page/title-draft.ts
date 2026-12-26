@@ -38,7 +38,12 @@ export type TitleDraft =
       theirs: string | null;
     }
   /** The last title sent was not saved (`why`), or nobody knows (`lost`). The text stays. */
-  | { status: "failed"; draft: string; base: string; lost: boolean; why: string };
+  | { status: "failed"; draft: string; base: string; lost: boolean; why: string }
+  /**
+   * The server refused the title because `theirs` stands there, which this change did not know
+   * of. The text stays, and nothing is sent until the person has said which of the two it is.
+   */
+  | { status: "taken"; draft: string; theirs: string };
 
 export interface TitleState {
   title: TitleDraft;
@@ -52,8 +57,11 @@ export interface TitleState {
   left: boolean;
   /** How many titles were sent. Each save has its number, and an answer says which it is to. */
   sends: number;
-  /** Titles whose answer never came. When one of them turns up at the server, it is this one's. */
-  unanswered: readonly string[];
+  /**
+   * Titles this change has sent that may still arrive at the server: their answer never came, or
+   * a newer one overtook them. When one turns up it is this change's own, and nobody else's.
+   */
+  own: readonly string[];
   /** How many characters the last input was longer than a title may be, and was cut by. */
   cut: number;
 }
@@ -67,7 +75,7 @@ export function untouched(server: string): TitleState {
     due: null,
     left: false,
     sends: 0,
-    unanswered: [],
+    own: [],
     cut: 0,
   };
 }
@@ -91,12 +99,24 @@ export type TitleEvent =
   /** Save `id` was answered: `title` is what the server made of it. */
   | { type: "saved"; id: number; title: string; now: number }
   /** Save `id` was refused (`why`), or its answer never came (`lost`). */
-  | { type: "failed"; id: number; lost: boolean; why: string; now: number };
+  | { type: "failed"; id: number; lost: boolean; why: string; now: number }
+  /** Save `id` was refused because `theirs` stands at the server, which it did not know of. */
+  | { type: "taken"; id: number; theirs: string; now: number }
+  /** The person has seen the other title, and says that theirs is to replace it. */
+  | { type: "insist"; now: number }
+  /** The person has seen the other title, and lets it stand. */
+  | { type: "yield" };
 
 /** A title to send. */
 export interface Save {
   id: number;
   title: string;
+  /**
+   * The titles this change knows: the one it was typed over, the one it has seen at the server
+   * since, and every one it has sent that may still arrive. The server refuses the save when
+   * another title stands there, so nobody's title is ever replaced unseen.
+   */
+  expected: readonly string[];
 }
 
 /** A typed title that could not be saved and has no field to stay in: for the person to keep. */
@@ -104,6 +124,8 @@ export interface Unsaved {
   title: string;
   lost: boolean;
   why: string;
+  /** Somebody else's title that stands at the server in its place, if that is why. */
+  theirs: string | null;
 }
 
 export interface Step {
@@ -145,6 +167,19 @@ const idle = (state: TitleState): TitleState => ({
 /** When to send a draft that was typed at `now`. */
 const dueAfter = (state: TitleState, now: number) => (state.composing ? null : now + SAVE_AFTER_MS);
 
+/**
+ * How many of its own titles a change remembers. The server takes 20 known titles with a save,
+ * and two of them are the one it was typed over and the one that stands there now.
+ */
+const MOST_OWN = 18;
+
+const unique = (titles: readonly string[]) => [...new Set(titles)];
+
+/** `state` with one more title of its own that may still arrive. */
+function owning(state: TitleState, title: string): TitleState {
+  return { ...state, own: unique([...state.own, title]).slice(-MOST_OWN) };
+}
+
 /** Sends `draft` as the next save. `over` is somebody else's title that it replaces for certain. */
 function send(
   state: TitleState,
@@ -158,13 +193,13 @@ function send(
   const title: Saving = { status: "saving", draft, sent, id, base, over, theirs: null };
   return {
     ...only({ ...state, sends: id, due: now + GIVE_UP_AFTER_MS, title }),
-    save: { id, title: sent },
+    save: { id, title: sent, expected: unique([base, state.server, ...state.own]) },
   };
 }
 
 /** Somebody else's title that stands at the server now, where `base` was expected. */
-function theirsNow({ server, unanswered }: TitleState, base: string): string | null {
-  return server === base || unanswered.includes(server) ? null : server;
+function theirsNow({ server, own }: TitleState, base: string): string | null {
+  return server === base || own.includes(server) ? null : server;
 }
 
 /** How a draft that is not sent ends: the field goes on as it is, or it is over. */
@@ -217,6 +252,13 @@ function typed(state: TitleState, raw: string, now: number): Step {
         due: dueAfter(state, now),
         title: { status: "editing", draft: text, base: title.base },
       });
+    case "taken":
+      // They have seen the other title, and type on: over that one, then.
+      return only({
+        ...next,
+        due: dueAfter(state, now),
+        title: { status: "editing", draft: text, base: title.theirs },
+      });
   }
 }
 
@@ -233,14 +275,15 @@ function composing(state: TitleState, on: boolean, now: number): Step {
  * there is no field, is handed back.
  */
 function notSaved(state: TitleState, title: Saving, lost: boolean, why: string, now: number): Step {
-  const known = lost ? { ...state, unanswered: [...state.unanswered, title.sent] } : state;
+  const known = lost ? owning(state, title.sent) : state;
   const { draft, base } = title;
   const newer = draft.trim() !== title.sent;
   if (newer && (!state.composing || state.left)) {
     const rest = state.left ? "ends" : "stays";
     return sendOrRest(known, draft, base, rest, now, title.theirs ?? title.over);
   }
-  if (state.left) return { ...only(idle(known)), unsaved: { title: draft, lost, why } };
+  if (state.left)
+    return { ...only(idle(known)), unsaved: { title: draft, lost, why, theirs: null } };
   return only({ ...known, due: null, title: { status: "failed", draft, base, lost, why } });
 }
 
@@ -250,6 +293,7 @@ function tick(state: TitleState, now: number): Step {
   switch (title.status) {
     case "idle":
     case "failed":
+    case "taken":
       // A title that failed waits for the person, not for the clock.
       return only({ ...state, due: null });
     case "editing":
@@ -267,7 +311,9 @@ function flush(state: TitleState, now: number): Step {
   switch (title.status) {
     case "idle":
     case "saving":
-      // One title is on its way at a time. What was typed meanwhile follows it.
+    case "taken":
+      // One title is on its way at a time, and what was typed meanwhile follows it. A title
+      // that somebody else's stands in the way of waits for the person's word.
       return only(state);
     case "editing":
     case "failed":
@@ -275,44 +321,59 @@ function flush(state: TitleState, now: number): Step {
   }
 }
 
-/** Sends the newest text next to the one that is on its way, whose answer counts no more. */
-function overtake(state: TitleState, title: Saving, rest: Rest, now: number): Step {
-  if (title.draft.trim() === title.sent) return only(state);
-  const draft = rest === "ends" ? title.draft.trim() : title.draft;
-  return send(state, draft, title.base, title.theirs ?? title.over, now);
-}
-
-/** The window goes, and may never come back: everything typed is sent now, composed or not. */
+/**
+ * The window goes, and may never come back: everything typed is sent now, composed or not, also
+ * next to a title that is on its way. That one counts no more, but it may still arrive, after the
+ * newer one too: the server refuses it then, because it does not know the newer one.
+ */
 function hide(state: TitleState, now: number): Step {
   const { title } = state;
   switch (title.status) {
     case "idle":
+    case "taken":
       return only(state);
     case "editing":
     case "failed":
       return sendOrRest(state, title.draft, title.base, "stays", now);
     case "saving":
-      return overtake(state, title, "stays", now);
+      if (title.draft.trim() === title.sent) return only(state);
+      return send(
+        owning(state, title.sent),
+        title.draft,
+        title.base,
+        title.theirs ?? title.over,
+        now,
+      );
   }
 }
 
-/** The field is gone, and the composition with it. Nothing typed waits for anything after this. */
+/** A typed title for which there is no field any more, handed back to the person. */
+function handBack(state: TitleState, unsaved: Unsaved): Step {
+  return { ...only(idle(state)), unsaved };
+}
+
+/**
+ * The field is gone, and the composition with it. What was typed is sent, unless a title is on
+ * its way: then it follows that one, as it would with the field there. A title that could not be
+ * saved has no field to stay in any more, and is handed back.
+ */
 function leave(state: TitleState, now: number): Step {
   const gone = { ...state, left: true, composing: false };
   const { title } = state;
   switch (title.status) {
     case "idle":
+    case "saving":
       return only(gone);
     case "editing":
       return sendOrRest(gone, title.draft, title.base, "ends", now);
-    case "saving":
-      return overtake(gone, title, "ends", now);
     case "failed": {
       const { draft, lost, why } = title;
       // It may have gone through after all.
       if (draft.trim() === state.server) return only(idle(gone));
-      return { ...only(idle(gone)), unsaved: { title: draft, lost, why } };
+      return handBack(gone, { title: draft, lost, why, theirs: null });
     }
+    case "taken":
+      return handBack(gone, { title: title.draft, lost: false, why: "", theirs: title.theirs });
   }
 }
 
@@ -329,22 +390,22 @@ function serverChanged(state: TitleState, server: string): Step {
     }
     case "saving": {
       // The echo of this browser's own titles is nobody else's.
-      const own = [title.sent, title.base, title.draft.trim(), ...state.unanswered];
+      const own = [title.sent, title.base, title.draft.trim(), ...state.own];
       return only(own.includes(server) ? known : { ...known, title: { ...title, theirs: server } });
     }
     case "failed":
       // It went through after all.
       return only(title.draft.trim() === server ? idle(known) : known);
+    case "taken":
+      // Somebody gave it the typed title after all, or yet another one.
+      if (title.draft.trim() === server) return only(idle(known));
+      return only({ ...known, title: { ...title, theirs: server } });
   }
 }
 
 function saved(state: TitleState, id: number, answer: string, now: number): Step {
   const { title } = state;
-  const known = {
-    ...state,
-    server: answer,
-    unanswered: state.unanswered.filter((one) => one !== answer),
-  };
+  const known = { ...state, server: answer };
   // An answer that was given up on comes late, and says that the text in the field was saved.
   if (title.status === "failed") {
     return only(title.draft.trim() === answer ? idle(known) : state);
@@ -365,6 +426,32 @@ function failed(state: TitleState, id: number, lost: boolean, why: string, now: 
   const { title } = state;
   if (title.status !== "saving" || title.id !== id) return only(state);
   return notSaved(state, title, lost, why, now);
+}
+
+/**
+ * The server refused save `id`: `theirs` stands there, and the save did not know of it. Nothing
+ * follows by itself, also not a newer text: the person is shown both titles, and says which.
+ */
+function taken(state: TitleState, id: number, theirs: string, now: number): Step {
+  const { title } = state;
+  if (title.status !== "saving" || title.id !== id) return only(state);
+  // The title that stands there is the one that was sent: an earlier request of this change's
+  // own got there first, and the title is saved.
+  if (theirs === title.sent) return saved(state, id, theirs, now);
+  const known = { ...state, server: theirs, due: null };
+  if (state.left) {
+    return handBack(known, { title: title.draft, lost: false, why: "", theirs });
+  }
+  return only({ ...known, title: { status: "taken", draft: title.draft, theirs } });
+}
+
+/** The person has seen both titles and says which it is: theirs is sent over the other, or not. */
+function decided(state: TitleState, which: "mine" | "theirs", now: number): Step {
+  const { title } = state;
+  if (title.status !== "taken") return only(state);
+  if (which === "theirs") return only(idle(state));
+  // They were shown the other title, so nothing more is said about replacing it.
+  return send(state, title.draft, title.theirs, null, now);
 }
 
 /** What an event makes of the state, and what is to be done because of it. */
@@ -390,5 +477,11 @@ export function titleStep(state: TitleState, event: TitleEvent): Step {
       return saved(state, event.id, event.title, event.now);
     case "failed":
       return failed(state, event.id, event.lost, event.why, event.now);
+    case "taken":
+      return taken(state, event.id, event.theirs, event.now);
+    case "insist":
+      return decided(state, "mine", event.now);
+    case "yield":
+      return decided(state, "theirs", 0);
   }
 }

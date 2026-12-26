@@ -14,12 +14,35 @@ const cell = "col-start-1 row-start-1 min-w-0 wrap-anywhere whitespace-pre-wrap"
 
 const counted = new Intl.NumberFormat();
 
+interface NoticeProps {
+  state: TitleState;
+  /** Sends the text again. */
+  onRetry: () => void;
+  /** Sends the text over somebody else's title. */
+  onInsist: () => void;
+  /** Lets somebody else's title stand. */
+  onGiveWay: () => void;
+}
+
 /**
  * What the field has to say about its text: that it is not the title the server has, with the
- * reason and the way to send it again, or that what was put in was longer than a title may be.
+ * reason and the way on, or that what was put in was longer than a title may be.
  */
-function Notice({ state, onRetry }: { state: TitleState; onRetry: () => void }) {
+function Notice({ state, onRetry, onInsist, onGiveWay }: NoticeProps) {
   const { title, cut } = state;
+  if (title.status === "taken") {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <FormError>
+          Somebody else gave this page{" "}
+          {title.theirs === "" ? "no title at all" : <bdi>“{title.theirs}”</bdi>} as its title while
+          you were typing. Yours is not saved.
+        </FormError>
+        <Button onClick={onInsist}>Use mine</Button>
+        <Button onClick={onGiveWay}>Use theirs</Button>
+      </div>
+    );
+  }
   if (title.status === "failed") {
     return (
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -100,7 +123,12 @@ export function TitleField({ page, title }: TitleFieldProps) {
           {shown === "" ? UNTITLED : shown}{" "}
         </span>
       </PageHeading>
-      <Notice state={state} onRetry={() => session.flush()} />
+      <Notice
+        state={state}
+        onRetry={() => session.flush()}
+        onInsist={() => session.insist()}
+        onGiveWay={() => session.giveWay()}
+      />
     </>
   );
 }

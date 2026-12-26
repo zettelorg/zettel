@@ -86,4 +86,20 @@ describe("what is kept until it has settled", () => {
     expect(kept.get("a", () => new Work())).toBe(work);
     release();
   });
+
+  it("lists what it keeps, shown or not, and keeps nothing once it is cleared", () => {
+    const kept = new Kept<Work>();
+    const shown = kept.get("a", () => new Work());
+    const release = kept.hold("a", shown);
+    const left = kept.get("b", () => new Work());
+    left.set(true);
+    kept.hold("b", left)();
+    expect(kept.all()).toEqual([shown, left]);
+    kept.clear();
+    expect(kept.all()).toEqual([]);
+    // Whoever still held one lets go of nothing.
+    release();
+    left.set(false);
+    expect(kept.size).toBe(0);
+  });
 });

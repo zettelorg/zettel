@@ -109,19 +109,32 @@ describe("leaving a page while its title is on its way, and coming back", () => 
     await waitFor(() => expect(served.titles()).toEqual(["Plan one"]));
     await user.type(field, " two");
     await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
-    expect(served.titles()).toEqual(["Plan one", "Plan one two"]);
+    // One title at a time, also with the screen gone: nothing goes out next to " one".
+    expect(served.titles()).toEqual(["Plan one"]);
 
     await router.navigate({ href: addressOf(plan.node) });
     const again = await titleField();
     expect(again).toHaveValue("Plan one two");
     await user.type(again, " three");
-    for (const answer of served.held) answer();
-    await waitFor(() =>
-      expect(served.titles()).toEqual(["Plan one", "Plan one two", "Plan one two three"]),
-    );
+    served.held[0]?.();
+    await waitFor(() => expect(served.titles()).toEqual(["Plan one", "Plan one two three"]));
     served.held.at(-1)?.();
     await waitFor(() => expect(served.now(plan).node.title).toBe("Plan one two three"));
     expect(again).toHaveValue("Plan one two three");
+  });
+
+  it("sends what waits behind a save when the window goes, although the page was left", async () => {
+    const served = slow();
+    const { user, router } = await open(addressOf(plan.node), served);
+    const field = await titleField();
+    await user.type(field, " one{Enter}");
+    await waitFor(() => expect(served.titles()).toEqual(["Plan one"]));
+    await user.type(field, " two");
+    await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
+    expect(served.titles()).toEqual(["Plan one"]);
+    fireEvent(window, new Event("pagehide"));
+    await waitFor(() => expect(served.titles()).toEqual(["Plan one", "Plan one two"]));
+    for (const answer of served.held) answer();
   });
 });
 

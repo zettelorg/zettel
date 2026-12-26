@@ -17,15 +17,23 @@ export type Told =
   /** A typed title could not be saved, and its field is gone: here it is, to keep. */
   | ({ what: "unsaved" } & Unsaved);
 
+/** What a save that failed was. */
+export type Failure =
+  /** No answer came: nobody knows whether the title was saved. */
+  | { kind: "lost" }
+  /** The server said no, with its reason in a sentence. */
+  | { kind: "refused"; why: string }
+  /** The server said no because `theirs` stands there, which the save did not know of. */
+  | { kind: "taken"; theirs: string };
+
 /** What a title needs of the app around it. */
 export interface TitleSessionOptions {
   /**
    * Sends a title, and answers with what the server made of it. It rejects when the title was not
    * saved, or when nobody knows. `signal` lets a request go that nobody waits for any longer.
    */
-  send: (title: string, signal: AbortSignal) => Promise<string>;
-  /** What a failure was: no answer (`lost`), or a refusal with its reason in a sentence. */
-  failure: (error: unknown) => { lost: boolean; why: string };
+  send: (save: Save, signal: AbortSignal) => Promise<string>;
+  failure: (error: unknown) => Failure;
   tell: (told: Told) => void;
 }
 
@@ -42,6 +50,7 @@ export class TitleSession {
   readonly #requests = new Map<number, AbortController>();
   #state: TitleState;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #ended = false;
 
   /** `server` is the title as the server has it now. `serverChanged` says when it changes. */
   constructor(server: string, options: TitleSessionOptions) {
@@ -99,7 +108,30 @@ export class TitleSession {
     this.#apply({ type: "server", title });
   }
 
+  /** Somebody else's title stands in the way, and the person says that theirs is to replace it. */
+  insist(): void {
+    this.#apply({ type: "insist", now: Date.now() });
+  }
+
+  /** Somebody else's title stands in the way, and the person lets it stand. */
+  giveWay(): void {
+    this.#apply({ type: "yield" });
+  }
+
+  /**
+   * The person this was typed by is no longer the one at this browser. From now on nothing is
+   * sent and nothing is told, whatever happens: what is on its way is let go, and what is in the
+   * field stays there, for a page that is about to be replaced.
+   */
+  end(): void {
+    this.#ended = true;
+    clearTimeout(this.#timer);
+    for (const request of this.#requests.values()) request.abort();
+    this.#requests.clear();
+  }
+
   #apply(event: TitleEvent): void {
+    if (this.#ended) return;
     const step = titleStep(this.#state, event);
     if (step.state === this.#state && step.save === null) return;
     this.#state = step.state;
@@ -130,18 +162,31 @@ export class TitleSession {
     );
   }
 
-  #send({ id, title }: Save): void {
+  #send(save: Save): void {
+    const { id } = save;
     const request = new AbortController();
     this.#requests.set(id, request);
-    this.#options.send(title, request.signal).then(
+    this.#options.send(save, request.signal).then(
       (answer) => {
         this.#requests.delete(id);
         this.#apply({ type: "saved", id, title: answer, now: Date.now() });
       },
       (error: unknown) => {
         this.#requests.delete(id);
-        this.#apply({ type: "failed", id, ...this.#options.failure(error), now: Date.now() });
+        this.#apply(this.#failed(id, this.#options.failure(error)));
       },
     );
+  }
+
+  #failed(id: number, failure: Failure): TitleEvent {
+    const now = Date.now();
+    switch (failure.kind) {
+      case "lost":
+        return { type: "failed", id, lost: true, why: "", now };
+      case "refused":
+        return { type: "failed", id, lost: false, why: failure.why, now };
+      case "taken":
+        return { type: "taken", id, theirs: failure.theirs, now };
+    }
   }
 }

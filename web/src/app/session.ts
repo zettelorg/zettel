@@ -299,6 +299,15 @@ function followOtherTab(person: string | null): void {
   }
 }
 
+/**
+ * Whether this browser still belongs to `person`, by what every tab reads: the note of who
+ * signed in last. A page learns that it was replaced a moment after that note is written, and in
+ * that moment it must send nothing of its person's any more: the cookie is somebody else's.
+ */
+export function browserBelongsTo(person: string): boolean {
+  return diskOwner() === person;
+}
+
 /** Back can bring a page out of the browser's memory as it was, after its person has left. */
 function checkRestored({ persisted }: PageTransitionEvent): void {
   if (!persisted) return;
