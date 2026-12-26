@@ -109,11 +109,11 @@ pub(super) struct File {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(super) struct Tag {
-    workspace: Uuid,
+    pub(super) workspace: Uuid,
     pub(super) id: Uuid,
     name: String,
     /// Those that have it.
-    pages: Vec<Uuid>,
+    pub(super) pages: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -187,14 +187,14 @@ pub(super) struct Truth {
     log: Vec<LogLine>,
     programs_did: Vec<Asked>,
     server_log: Vec<Uuid>,
-    accounts: Vec<Uuid>,
+    pub(super) accounts: Vec<Uuid>,
     /// Everybody who was ever in a workspace. What they made still names them.
     #[serde(skip)]
     ever: BTreeSet<(Uuid, Uuid)>,
 }
 
 /// Everything that an answer to somebody may name.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Known {
     pub(super) ids: BTreeSet<Uuid>,
     /// Titles of pages and names of spaces.
@@ -339,7 +339,7 @@ impl Truth {
 
     /// Everybody but guests knows all tags. A guest, and a program for one space, know of a tag by a page that
     /// they can read.
-    fn knows_tag(&self, caller: &Caller, tag: &Tag) -> bool {
+    pub(super) fn knows_tag(&self, caller: &Caller, tag: &Tag) -> bool {
         let mut pages = tag.pages.iter().filter_map(|page| self.page(*page));
         self.is_signed_in(caller)
             && (self.is_full_member(tag.workspace, caller)

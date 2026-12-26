@@ -106,6 +106,33 @@ describe("the favourites in the sidebar", () => {
     });
   });
 
+  it("sends two changes one after the other: the second is about the order the first left", async () => {
+    const answers: (() => void)[] = [];
+    const { user, api } = await open(
+      [favourite(notes, 0), favourite(budget, 1), favourite(plan, 2)],
+      {
+        [`PUT ${P}/{page_id}/favorite`]: () =>
+          new Promise<null>((resolve) => answers.push(() => resolve(null))),
+      },
+    );
+    await waitFor(async () => expect(await names()).toHaveLength(3));
+    within(await section())
+      .getByRole("link", { name: "Notes" })
+      .focus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(async () => expect(await names()).toEqual(["🌱Budget", "Notes", "Plan"]));
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(async () => expect(await names()).toEqual(["🌱Budget", "Plan", "Notes"]));
+    // Both are on screen, and the server has only been asked for the first.
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.calls(`PUT ${P}/{page_id}/favorite`)).toHaveLength(1);
+    answers[0]?.();
+    await waitFor(() => expect(api.calls(`PUT ${P}/{page_id}/favorite`)).toHaveLength(2));
+    expect(api.calls(`PUT ${P}/{page_id}/favorite`)[1]?.body).toEqual({ order: { to: "last" } });
+    answers[1]?.();
+  });
+
   it("puts one back where it was when the server refuses", async () => {
     const { user } = await open([favourite(notes, 0), favourite(budget, 1)], {
       [`PUT ${P}/{page_id}/favorite`]: () => apiFailure("not_found"),

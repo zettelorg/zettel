@@ -23,4 +23,5 @@ mod spaces;
 mod sso;
 mod support;
 mod sweep;
+mod tags;
 mod tenancy;

@@ -2,7 +2,7 @@
  * The pages of a workspace: the tree in the sidebar, the changes to it, and what other screens
  * need of both.
  */
-export { PagesLayout } from "./PagesLayout";
+export { PagesLayout, WorkspacePages } from "./PagesLayout";
 export { useTree } from "./tree";
 export type { TreeState } from "./store";
 export { buildTree, type Tree, type TreeParent } from "./model";
@@ -18,7 +18,7 @@ export { PageGlyph, RowTitle } from "./row-parts";
 export { called, sentenceStart, SHARED_WITH_ME, spaceLabel, UNTITLED } from "./names";
 export { copyPageLink } from "./copy-link";
 export { useSpaces } from "./places";
-export { useNewPage } from "./use-new-page";
+export { useNewPage, useNewPagePlaces, type NewPagePlace } from "./use-new-page";
 export { usePageAnswers, type PageAnswer } from "./answers";
 export { useWorkspaceEvents } from "./workspace-events";
 export { leftOutOfCopy } from "./names";

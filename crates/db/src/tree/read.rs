@@ -3,7 +3,7 @@
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
-use zettel_api::{Page, PageId, PageNode, PageState, SpaceId, TreePage};
+use zettel_api::{Page, PageId, PageList, PageNode, PageState, SpaceId, TagId, TreePage};
 
 use super::locate::placement;
 use super::{PageAccess, PageIds, part};
@@ -14,6 +14,9 @@ use crate::{Db, DbError, Refusal, Scope};
 
 /// How many pages one part of the tree has.
 const PART: u16 = 5000;
+
+/// And one part of another list.
+const SHORT_PART: u16 = 100;
 
 /// A query for pages as their reader may know them: [`NodeRow`], with more columns and joins, and what
 /// comes after `WHERE workspace_id = $1 AND`, up to a `LIMIT`. Its own values start at `$5`.
@@ -27,14 +30,21 @@ const PART: u16 = 5000;
 /// - It asks with `IN (SELECT id FROM readable)` whether the space and the page above are readable, and not
 ///   with a join. That looks a list up in a table made once, whatever the planner expects.
 /// - The level comes from [`readable_level`], for the same reason.
+///
+/// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages.
 macro_rules! nodes {
     ($columns:literal, $joins:literal, $which:literal) => {
+        nodes!($columns, $joins, chosen (
+            "SELECT * FROM pages
+              WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
+            $which
+        ))
+    };
+    ($columns:literal, $joins:literal, chosen ($($chosen:tt)+)) => {
         concat!(
             readable_cte!(),
-            ", chosen AS MATERIALIZED (
-               SELECT * FROM pages
-                WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
-            $which,
+            ", chosen AS MATERIALIZED (",
+            $($chosen)+,
             ")
              SELECT p.id, CASE WHEN top.id IN (SELECT id FROM readable) THEN p.space_id END AS space_id,
                     p.parent_id,
@@ -131,6 +141,42 @@ pub(super) async fn read_page(
         created_by: person(row.created_by, row.creator_name)?,
         created_at: row.created_at.into(),
     })
+}
+
+/// The live pages with a tag, by id: a part of them, as `Db::tagged_pages` answers with it.
+///
+/// It goes through the pages with the tag in the order of their ids, and stops when it has enough. The two
+/// `OFFSET 0` keep the planner to that, or it may ask about every page of the workspace for a tag that is on
+/// five of them. Before the first `ANALYZE` it still reads the ids of all pages with the tag and sorts them, but
+/// no more than the ids.
+pub(crate) async fn tagged_part(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    tag: TagId,
+    after: Option<PageId>,
+) -> Result<PageList, DbError> {
+    let sql = nodes!(
+        "",
+        "",
+        chosen(
+            "SELECT p.* FROM (
+               SELECT v.page_id FROM property_values v
+                WHERE v.workspace_id = $1 AND v.option_id = $5 AND v.page_id > $6
+                ORDER BY v.page_id OFFSET 0
+             ) tagged CROSS JOIN LATERAL (
+               SELECT * FROM pages
+                WHERE workspace_id = $1 AND id = tagged.page_id AND trashed_at IS NULL
+                  AND (access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
+             ) p ORDER BY tagged.page_id LIMIT $7"
+        )
+    );
+    let rows = as_reader::<NodeRow>(sql, scope)
+        .bind(tag.0)
+        .bind(after.map_or(Uuid::nil(), |page| page.0))
+        .bind(part::limit(SHORT_PART));
+    let pages: Vec<PageNode> = read_all(rows.fetch_all(conn).await?)?;
+    let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
+    Ok(PageList { pages, next })
 }
 
 impl Db {

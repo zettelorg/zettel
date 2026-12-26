@@ -13,6 +13,21 @@ export const sizes = [
 const themes = ["dark", "light"] as const;
 
 /**
+ * Waits until nothing on the page fades or moves any more. What has faded in by half has half the contrast.
+ * What goes round for ever, such as a spinner, is not waited for. Nor is what is not drawn, as the text
+ * of a closed `details`: a change of the theme starts transitions there that never run and never end.
+ */
+async function comeToRest(page: Page): Promise<void> {
+  // As text, like all code here that runs in the page: these files are compiled for Node.
+  await page.evaluate(`Promise.allSettled(
+    document.getAnimations()
+      .filter(({ effect }) => effect?.target?.checkVisibility() !== false)
+      .filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity)
+      .map((animation) => animation.finished),
+  ).then(() => undefined)`);
+}
+
+/**
  * Fails when axe finds a problem on the page as it is now, in either theme. The page has to follow
  * the system's theme, so a test that chooses one cannot use this afterwards.
  *
@@ -24,6 +39,7 @@ export async function expectAccessible(page: Page, part?: "[role=menu]"): Promis
   for (const theme of themes) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await comeToRest(page);
     const axe = new AxeBuilder({ page });
     const { violations } = await (part === undefined ? axe : axe.include(part)).analyze();
     for (const { id, help, nodes } of violations) {

@@ -158,7 +158,6 @@ pub enum Named {
     Workspace(WorkspaceName),
     Group(Label<GroupName>),
     NewGroup,
-    Tag(Label<TagName>),
     NewTag,
 }
 
@@ -197,6 +196,13 @@ pub struct Returned {
 pub enum Deed {
     /// Text goes to a page or the top of a space, or to its name.
     Write {
+        to: Place,
+        readers: Readers,
+    },
+    /// So many files of a page go to another one as well.
+    CopyFiles {
+        count: u32,
+        from: Place,
         to: Place,
         readers: Readers,
     },
@@ -277,6 +283,12 @@ pub enum Deed {
         to: WorkspaceRole,
         opens: Opens,
         returned: Option<Returned>,
+    },
+    /// These people see the new name.
+    RenameTag {
+        /// With the name that it has had.
+        tag: Label<TagName>,
+        seen_by: Readers,
     },
     /// These people see the new colour.
     ColorTag {

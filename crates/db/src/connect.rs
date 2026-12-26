@@ -40,7 +40,21 @@ const LIMITS: [(&str, Duration); 3] = [
     ),
 ];
 
+/// What is different where bodies are written. Whoever writes one locks the page's row, and others go on
+/// without it. So nobody waits long for such a lock, and a transaction that has lost its server gives its
+/// own up soon.
+const BODY_LIMITS: [(&str, Duration); 2] = [
+    ("lock_timeout", Duration::from_secs(1)),
+    (
+        "idle_in_transaction_session_timeout",
+        Duration::from_secs(10),
+    ),
+];
+
 /// Connects to `database_url` and applies every pending migration.
+///
+/// This is for commands that change accounts. It takes no part in who may write bodies: see
+/// [`start`](crate::body::start) for the server.
 ///
 /// # Errors
 ///
@@ -48,38 +62,61 @@ const LIMITS: [(&str, Duration); 3] = [
 /// migration fails.
 pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
     let options = read_url(database_url)?;
+    let mut one = connect_one(options.clone()).await?;
+    migrate(&mut one).await?;
+    one.close().await.context("closing a connection")?;
+    connect_pools(options).await
+}
+
+/// The settings that every connection has. The driver takes a URL with any scheme, and would look for Postgres
+/// where a MySQL is.
+pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
+    let is_postgres = ["postgres://", "postgresql://"]
+        .iter()
+        .any(|scheme| database_url.starts_with(scheme));
+    ensure!(is_postgres, "DATABASE_URL is not a Postgres URL");
+    let options: PgConnectOptions = database_url
+        .parse()
+        .context("DATABASE_URL is not a Postgres URL")?;
     // The planner expects far more access lists than there are, and Postgres then compiles queries that
     // take a few milliseconds. The compiling takes several hundred.
-    let options = options.options([("jit", "off")]);
-    // On a connection without the limits: a migration may take long.
-    let one = connect(options.clone(), 1).await?;
-    migrate(&one).await?;
-    one.close().await;
-    let limits = LIMITS.map(|(name, limit)| (name, format!("{}ms", limit.as_millis())));
-    let options = options.options(limits);
+    Ok(options.options([("jit", "off")]))
+}
+
+/// A connection of no pool and without the limits: a migration may take long. While Postgres starts, this
+/// tries for as long as a pool does.
+pub(crate) async fn connect_one(options: PgConnectOptions) -> anyhow::Result<PgConnection> {
+    let pool = connect(options, 1).await?;
+    let conn = pool.acquire().await.context("connecting to DATABASE_URL")?;
+    Ok(conn.detach())
+}
+
+/// The connections that a server works with.
+pub(crate) async fn connect_pools(options: PgConnectOptions) -> anyhow::Result<Db> {
+    let limit =
+        |(name, limit): (&'static str, Duration)| (name, format!("{}ms", limit.as_millis()));
+    let options = options.options(LIMITS.map(limit));
+    let for_bodies = options.clone().options(BODY_LIMITS.map(limit));
+    // Even if the owner of the database has turned it off to have it faster: people are told "Saved".
+    let for_bodies = for_bodies.options([("synchronous_commit", "on")]);
     Ok(Db::from_pools(
-        connect(options.clone(), POOL_SIZE).await?,
-        connect(options, BODY_POOL_SIZE).await?,
+        connect(options, POOL_SIZE).await?,
+        connect(for_bodies, BODY_POOL_SIZE).await?,
     ))
 }
 
-/// The driver takes a URL with any scheme, and would look for Postgres where a MySQL is.
-fn read_url(url: &str) -> anyhow::Result<PgConnectOptions> {
-    let is_postgres = ["postgres://", "postgresql://"]
-        .iter()
-        .any(|scheme| url.starts_with(scheme));
-    ensure!(is_postgres, "DATABASE_URL is not a Postgres URL");
-    url.parse().context("DATABASE_URL is not a Postgres URL")
-}
-
 /// How long a connection has to answer when it is given back.
-const SIGN_OF_LIFE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+pub(crate) const SIGN_OF_LIFE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 
-/// Asks a connection that is given back for a sign of life. sqlx does so too, but waits for as long
-/// as it takes, and a connection whose other end went silent would be missing from the pool until
-/// the operating system gives up on it, many minutes later. An error makes the pool close it.
-pub(crate) async fn is_alive(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
-    match tokio::time::timeout(SIGN_OF_LIFE, conn.ping()).await {
+/// The same when somebody waits for it. Less than [`ACQUIRE_TIMEOUT`], so that after a break of the network
+/// the next one is tried, and not each dead connection makes one request or one save fail.
+const SIGN_OF_LIFE_NOW: Duration = Duration::from_secs(1);
+
+/// Asks a connection for a sign of life. sqlx does so too, but waits for as long as it takes, and a
+/// connection whose other end went silent would be missing from the pool until the operating system gives
+/// up on it, many minutes later. An error makes the pool close it.
+async fn is_alive(conn: &mut PgConnection, limit: Duration) -> Result<bool, sqlx::Error> {
+    match tokio::time::timeout(limit, conn.ping()).await {
         Ok(answer) => answer.map(|()| true),
         Err(elapsed) => Err(sqlx::Error::Io(elapsed.into())),
     }
@@ -89,22 +126,20 @@ pub(crate) async fn connect(options: PgConnectOptions, connections: u32) -> anyh
     PgPoolOptions::new()
         .max_connections(connections)
         .acquire_timeout(ACQUIRE_TIMEOUT)
-        .after_release(|conn, _| Box::pin(is_alive(conn)))
+        .test_before_acquire(false)
+        .before_acquire(|conn, _| Box::pin(is_alive(conn, SIGN_OF_LIFE_NOW)))
+        .after_release(|conn, _| Box::pin(is_alive(conn, SIGN_OF_LIFE)))
         .connect_with(options)
         .await
         .context("connecting to DATABASE_URL")
 }
 
-async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
-    let mut conn = pool.acquire().await.context("connecting to DATABASE_URL")?;
-    refuse_old_server(&mut conn).await?;
-    MIGRATOR
-        .run(&mut *conn)
-        .await
-        .context("applying migrations")
+pub(crate) async fn migrate(conn: &mut PgConnection) -> anyhow::Result<()> {
+    refuse_old_server(conn).await?;
+    MIGRATOR.run(conn).await.context("applying migrations")
 }
 
-async fn refuse_old_server(conn: &mut PgConnection) -> anyhow::Result<()> {
+pub(crate) async fn refuse_old_server(conn: &mut PgConnection) -> anyhow::Result<()> {
     let version: i32 = sqlx::query_scalar("SELECT current_setting('server_version_num')::int")
         .fetch_one(conn)
         .await
@@ -148,6 +183,20 @@ mod tests {
 
         let jit: String = sqlx::query_scalar("SHOW jit").fetch_one(&db.pool).await?;
         assert_eq!(jit, "off");
+        // The database of the tests has it off.
+        for (name, set) in [
+            ("synchronous_commit", "on"),
+            ("lock_timeout", "1000"),
+            ("statement_timeout", "30000"),
+            ("jit", "off"),
+        ] {
+            let found: String =
+                sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")
+                    .bind(name)
+                    .fetch_one(&db.body_pool)
+                    .await?;
+            assert_eq!(found, set, "{name}, where bodies are written");
+        }
 
         let id = WorkspaceId::generate();
         sqlx::query("INSERT INTO workspaces (id, name, slug) VALUES ($1, 'A', 'a')")

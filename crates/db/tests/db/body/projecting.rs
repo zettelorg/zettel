@@ -1,0 +1,371 @@
+//! What is made from the content of a page, and who hears of it.
+
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result};
+use time::OffsetDateTime;
+use tokio::sync::broadcast::Receiver;
+use uuid::Uuid;
+use zettel_api::{AccessListId, Block, BlockContent, Inline, Mark, PageId};
+use zettel_collab::{LogSeq, Position};
+use zettel_db::body::{PageContent, Projection};
+use zettel_db::{Committed, DbError, PageSet, WorkspaceSignal};
+use zettel_doc::engine::{DocEngine as _, Element, Node, TextRun};
+use zettel_test_support::fixtures::{Tree, paragraph};
+use zettel_test_support::open_page::load;
+
+use super::support::{Server, end, point};
+
+/// The entry `seq` of the page, whoever wrote it.
+fn at(end: Position, seq: u32) -> Position {
+    Position {
+        seq: LogSeq::new(seq),
+        ..end
+    }
+}
+
+fn text(lines: &[&str]) -> Vec<Block> {
+    lines.iter().map(|line| paragraph(line)).collect()
+}
+
+async fn project(
+    server: &Server,
+    page: PageId,
+    at: Position,
+    blocks: Vec<Block>,
+) -> Result<bool, DbError> {
+    let body = server.body(page).await.map_err(DbError::Internal)?;
+    let content = PageContent::new(blocks);
+    let projection = Projection { at, content };
+    let stored = server
+        .db()
+        .store_projection(server.writer(), &body, &projection);
+    stored.await
+}
+
+/// The date of a page, and the marker for the search index.
+async fn marks(server: &Server, page: PageId) -> Result<(OffsetDateTime, Uuid)> {
+    let marks = sqlx::query_as("SELECT updated_at, search_version FROM pages WHERE id = $1");
+    Ok(marks.bind(page.0).fetch_one(server.test_db.pool()).await?)
+}
+
+/// When the entries of a page were written, on the hour of the day given for each.
+async fn typed_at(server: &Server, page: PageId, hours: &[i32]) -> Result<()> {
+    for (seq, hour) in (1_i64..).zip(hours) {
+        sqlx::query(
+            "UPDATE page_doc_update SET created_at = '2027-01-01Z'::timestamptz + $3 * interval '1 hour'
+              WHERE page_id = $1 AND seq = $2",
+        )
+        .bind(page.0)
+        .bind(seq)
+        .bind(hour)
+        .execute(server.test_db.pool())
+        .await?;
+    }
+    Ok(())
+}
+
+fn hour(at: OffsetDateTime) -> (i32, u8) {
+    (at.year(), at.hour())
+}
+
+#[tokio::test]
+async fn the_date_moves_with_the_content_and_never_back() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three", "Four"]).await?;
+    typed_at(&server, page, &[10, 11, 12, 9]).await?;
+    let last = end(&server.read(page).await?);
+    let before = marks(&server, page).await?;
+
+    assert!(project(&server, page, at(last, 1), text(&["a"])).await?);
+    let first = marks(&server, page).await?;
+    assert_eq!(hour(first.0), (2027, 10));
+    assert_ne!(first.1, before.1);
+
+    // The same content under a later entry.
+    assert!(project(&server, page, at(last, 2), text(&["a"])).await?);
+    assert_eq!(marks(&server, page).await?, first);
+
+    // An older projection that comes late, and the same once more.
+    assert!(!project(&server, page, at(last, 1), text(&["old"])).await?);
+    assert!(!project(&server, page, at(last, 2), text(&["old"])).await?);
+    assert_eq!(marks(&server, page).await?, first);
+
+    // Bold. That is another content and the same text.
+    let mut bold = text(&["a"]);
+    bold[0].content = BlockContent::Paragraph {
+        text: vec![Inline::Text {
+            text: "a".to_owned(),
+            marks: vec![Mark::Bold],
+        }],
+    };
+    assert!(project(&server, page, at(last, 3), bold).await?);
+    let third = marks(&server, page).await?;
+    assert_eq!(hour(third.0), (2027, 12));
+
+    // The clock went back before the last edit.
+    assert!(project(&server, page, at(last, 4), text(&["b"])).await?);
+    let fourth = marks(&server, page).await?;
+    assert_eq!(fourth.0, third.0);
+    assert_ne!(fourth.1, third.1);
+    server.close().await
+}
+
+/// The date is that of the new title already, so nothing seems to change.
+#[tokio::test]
+async fn text_from_before_the_page_was_renamed_gets_into_the_index() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    typed_at(&server, page, &[10, 11]).await?;
+    let last = end(&server.read(page).await?);
+    assert!(project(&server, page, at(last, 1), text(&["a"])).await?);
+    server
+        .run(
+            "UPDATE pages SET title = 'New', updated_at = '2027-01-01 12:00Z' WHERE id = $1",
+            page,
+        )
+        .await?;
+    let renamed = marks(&server, page).await?;
+    assert!(project(&server, page, last, text(&["b"])).await?);
+    let projected = marks(&server, page).await?;
+    assert_eq!(projected.0, renamed.0);
+    assert_ne!(projected.1, renamed.1);
+    server.close().await
+}
+
+/// What was announced since the last time.
+fn told(signals: &mut Receiver<Arc<Committed>>) -> Vec<WorkspaceSignal> {
+    let mut told = Vec::new();
+    while let Ok(committed) = signals.try_recv() {
+        if let Committed::Workspace { signals, .. } = &*committed {
+            told.extend(signals.iter().cloned());
+        }
+    }
+    told
+}
+
+#[tokio::test]
+async fn the_index_hears_of_every_change_and_browsers_once_a_minute() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three"]).await?;
+    let last = end(&server.read(page).await?);
+    let mut signals = server.db().signals();
+    let projected = WorkspaceSignal::BodyProjected(page);
+
+    project(&server, page, at(last, 1), text(&["a"])).await?;
+    let list: Uuid = sqlx::query_scalar("SELECT access_list_id FROM pages WHERE id = $1")
+        .bind(page.0)
+        .fetch_one(server.test_db.pool())
+        .await?;
+    let list = AccessListId(list);
+    let changed = WorkspaceSignal::Pages(PageSet::Changed {
+        before: list,
+        after: list,
+        page_ids: vec![page],
+    });
+    assert_eq!(told(&mut signals), [projected.clone(), changed]);
+    project(&server, page, at(last, 2), text(&["b"])).await?;
+    assert_eq!(told(&mut signals), [projected]);
+    // Nothing new, and something old.
+    project(&server, page, at(last, 3), text(&["b"])).await?;
+    project(&server, page, at(last, 1), text(&["c"])).await?;
+    assert_eq!(told(&mut signals), []);
+    // Nobody lists the pages in the trash. Search still has to know.
+    let page = server.pages.trashed;
+    server.write(page, &["One"]).await?;
+    let last = end(&server.read(page).await?);
+    project(&server, page, last, text(&["d"])).await?;
+    assert_eq!(told(&mut signals), [WorkspaceSignal::BodyProjected(page)]);
+    server.close().await
+}
+
+/// An empty page that is projected for the first time is as empty as before.
+#[tokio::test]
+async fn a_page_without_content_changes_nothing() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.restricted;
+    drop(server.open(page).await?);
+    let before = marks(&server, page).await?;
+    let mut signals = server.db().signals();
+    let last = end(&server.read(page).await?);
+    assert!(project(&server, page, last, Vec::new()).await?);
+    assert_eq!(marks(&server, page).await?, before);
+    assert_eq!(told(&mut signals), []);
+    server.close().await
+}
+
+async fn linked_from(server: &Server, page: PageId) -> Result<Vec<Uuid>> {
+    let targets = sqlx::query_scalar(
+        "SELECT target_page_id FROM page_link WHERE source_page_id = $1 ORDER BY target_page_id",
+    );
+    Ok(targets
+        .bind(page.0)
+        .fetch_all(server.test_db.pool())
+        .await?)
+}
+
+fn linking(pages: &[PageId]) -> Vec<Block> {
+    let block = |page: &PageId| Block::new(BlockContent::PageLink { page_id: *page });
+    pages.iter().map(block).collect()
+}
+
+#[tokio::test]
+async fn links_are_those_of_the_content_to_pages_that_are_there() -> Result<()> {
+    let server = Server::start().await?;
+    let pages = &server.pages;
+    let page = pages.child;
+    server.write(page, &["Three"]).await?;
+    let last = end(&server.read(page).await?);
+    let tree = Tree::new(&server.test_db, &server.world.b);
+    let space = tree.team_space("Elsewhere").await?;
+    let elsewhere = tree.page(space.top(), "Elsewhere").await?;
+    // `child` links to `extended` already.
+    assert_eq!(linked_from(&server, page).await?, [pages.extended.0]);
+
+    let named = [
+        pages.root,
+        pages.extended,
+        elsewhere,
+        PageId::generate(),
+        pages.root,
+    ];
+    assert!(project(&server, page, at(last, 1), linking(&named)).await?);
+    let mut expected = [pages.root.0, pages.extended.0];
+    expected.sort_unstable();
+    assert_eq!(linked_from(&server, page).await?, expected);
+
+    assert!(project(&server, page, at(last, 2), linking(&[pages.root])).await?);
+    assert_eq!(linked_from(&server, page).await?, [pages.root.0]);
+    // An older one changes no links either.
+    assert!(!project(&server, page, at(last, 1), linking(&named)).await?);
+    assert_eq!(linked_from(&server, page).await?, [pages.root.0]);
+    assert!(project(&server, page, last, Vec::new()).await?);
+    assert!(linked_from(&server, page).await?.is_empty());
+    server.close().await
+}
+
+/// Whoever deletes pages has locked some and waits for others. A projection that waited for one of the
+/// first, with its own page locked, would never end.
+#[tokio::test]
+async fn a_link_to_a_page_that_is_being_deleted_is_left_for_later() -> Result<()> {
+    let server = Server::start().await?;
+    let (page, target) = (server.pages.child, server.pages.root);
+    let last = end(&server.read(page).await?);
+    let mut deleting = server.test_db.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM pages WHERE id = $1 FOR UPDATE")
+        .bind(target.0)
+        .execute(&mut *deleting)
+        .await?;
+    let refused = project(&server, page, last, linking(&[target])).await;
+    assert!(
+        matches!(refused, Err(DbError::Unavailable(_))),
+        "{refused:?}"
+    );
+    let body = server.body(page).await?;
+    assert_eq!(
+        server.db().projected_body(&body).await?,
+        None,
+        "nothing is stored"
+    );
+    deleting.rollback().await?;
+    assert!(project(&server, page, last, linking(&[target])).await?);
+    // One that is there already needs no lock.
+    let mut deleting = server.test_db.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM pages WHERE id = $1 FOR UPDATE")
+        .bind(target.0)
+        .execute(&mut *deleting)
+        .await?;
+    drop(deleting);
+    assert_eq!(linked_from(&server, page).await?, [target.0]);
+    server.close().await
+}
+
+/// The content that people and programs read without opening the page.
+#[tokio::test]
+async fn a_plain_read_gets_the_newest_content_or_none() -> Result<()> {
+    let server = Server::start().await?;
+    let pages = &server.pages;
+    let read = async |page| {
+        let body = server.body(page).await?;
+        anyhow::Ok(server.db().projected_body(&body).await?)
+    };
+    let written = read(pages.extended).await?.context("it is projected")?;
+    assert_eq!(written.blocks, server.bodies.written);
+    assert_eq!(written.version, server.bodies.written_at);
+
+    // Never opened, and then opened and not edited.
+    let empty = read(pages.restricted).await?.context("it is empty")?;
+    assert!(empty.blocks.is_empty());
+    drop(server.open(pages.restricted).await?);
+    assert_eq!(empty.version, point(&server.read(pages.restricted).await?));
+
+    // Entries without a projection, a new entry, another version of the code, and damage.
+    assert_eq!(read(pages.child).await?, None);
+    let last = end(&server.read(pages.child).await?);
+    project(&server, pages.child, last, text(&["a"])).await?;
+    assert_eq!(
+        read(pages.child).await?.context("projected")?.version,
+        last.into()
+    );
+    server.write(pages.child, &["Three"]).await?;
+    assert_eq!(read(pages.child).await?, None);
+    server
+        .run(
+            "UPDATE page_projection SET projector_version = 0 WHERE page_id = $1",
+            pages.extended,
+        )
+        .await?;
+    assert_eq!(read(pages.extended).await?, None);
+    assert_eq!(read(server.bodies.damaged).await?, None);
+    server.close().await
+}
+
+/// After an update of the server, or going back to the one before.
+#[tokio::test]
+async fn the_version_of_the_code_that_runs_makes_its_own_projection() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.extended;
+    let last = end(&server.read(page).await?);
+    for version in ["0", "2"] {
+        let set =
+            "UPDATE page_projection SET projector_version = $2::smallint WHERE page_id = $1::uuid";
+        server
+            .test_db
+            .run(set, &[&page.0.to_string(), version])
+            .await?;
+        assert!(
+            project(&server, page, last, text(&["a"])).await?,
+            "{version}"
+        );
+        assert!(
+            !project(&server, page, last, text(&["a"])).await?,
+            "{version}"
+        );
+    }
+    server.close().await
+}
+
+/// A document may hold it, and Postgres takes it nowhere.
+#[tokio::test]
+async fn a_page_with_a_nul_character_is_projected() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.restricted;
+    let (mut open, mut tab) = server.typist(page, 11).await?;
+    let element = |name| {
+        let text = Element::new(name).with_child(TextRun::new("c\0d"));
+        let text = text
+            .with_attribute("id", "a\0b")
+            .with_attribute("language", "e\0f");
+        Node::from(text.with_attribute("href", "https://a.example/\0"))
+    };
+    let nodes = ["textBlock", "codeBlock", "unknown"].map(element);
+    open.insert(&mut tab, nodes.to_vec())?;
+    server.save_all(&mut open).await?;
+    let read = server.read(page).await?;
+    let blocks = zettel_doc::blocks::read(&load(&read.content, tab.client)?.tree()?);
+    assert_eq!(blocks.len(), 3);
+    assert!(project(&server, page, end(&read), blocks).await?);
+    server.close().await
+}

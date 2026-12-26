@@ -17,22 +17,23 @@ use super::{Case, Promise, Sweep, promises};
 use crate::mcp::{Assistant, Told, trusted};
 use crate::support::App;
 
-fn every_case() -> impl Iterator<Item = Case> {
-    let areas = [
-        super::cases_tenancy::cases(),
-        super::cases_spaces::cases(),
-        super::cases_pages::cases(),
-        super::cases_live::cases(),
-        super::cases_identity::cases(),
-        super::cases_sso::cases(),
-        super::cases_bodies::cases(),
-        super::cases_files::cases(),
-        super::cases_tags::cases(),
-        super::cases_imports::cases(),
-        super::cases_search::cases(),
-    ];
-    areas.into_iter().flatten()
-}
+/// The cases of one area. Each area is a test of its own, so that they run side by side: together they would
+/// take longer with every new route.
+type Area = fn() -> Vec<Case>;
+
+const AREAS: [Area; 11] = [
+    super::cases_tenancy::cases,
+    super::cases_spaces::cases,
+    super::cases_pages::cases,
+    super::cases_live::cases,
+    super::cases_identity::cases,
+    super::cases_sso::cases,
+    super::cases_bodies::cases,
+    super::cases_files::cases,
+    super::cases_tags::cases,
+    super::cases_imports::cases,
+    super::cases_search::cases,
+];
 
 fn is_tool(operation: &Operation) -> bool {
     match operation.tool {
@@ -294,26 +295,60 @@ fn rows_that_count(rows: Vec<Option<String>>) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test]
-async fn every_tool_is_refused_as_its_route_is() -> Result<()> {
+async fn refused_as_their_routes_are(area: Area) -> Result<()> {
     let promises = promises()?;
-    let (mut problems, mut tools) = (Vec::new(), 0);
-    for case in every_case() {
+    let mut problems = Vec::new();
+    for case in area() {
         let promise = promises.get(case.op).with_context(|| case.op.to_owned())?;
         let Some(operation) = promise.operation.filter(|operation| is_tool(operation)) else {
             continue;
         };
-        tools += 1;
         let name = operation.id.as_str();
         if let Err(problem) = check(&case, promise, name).await {
             problems.push(format!("{name}: {problem:#}"));
         }
     }
     ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
-    let documented = promises.values().filter_map(|promise| promise.operation);
-    assert_eq!(
-        tools,
-        documented.filter(|operation| is_tool(operation)).count()
-    );
     Ok(())
+}
+
+macro_rules! each_area {
+    ($($name:ident = $index:literal),* $(,)?) => {
+        $(
+            #[tokio::test]
+            async fn $name() -> Result<()> {
+                refused_as_their_routes_are(AREAS[$index]).await
+            }
+        )*
+
+        /// That every tool is in an area with a test.
+        #[test]
+        fn every_tool_is_in_a_test() -> Result<()> {
+            assert_eq!([$($index),*], std::array::from_fn::<usize, { AREAS.len() }, _>(|index| index));
+            let promises = promises()?;
+            let documented = promises.values().filter_map(|promise| promise.operation);
+            let mut expected: Vec<_> = documented.filter(|it| is_tool(it)).map(|it| it.id.as_str()).collect();
+            expected.sort_unstable();
+            let cases = AREAS.iter().flat_map(|area| area());
+            let operations = cases.filter_map(|case| promises.get(case.op)?.operation);
+            let mut tried: Vec<_> = operations.filter(|it| is_tool(it)).map(|it| it.id.as_str()).collect();
+            tried.sort_unstable();
+            assert_eq!(tried, expected);
+            Ok(())
+        }
+    };
+}
+
+each_area! {
+    tools_of_the_workspace_are_refused_as_their_routes_are = 0,
+    tools_of_spaces_are_refused_as_their_routes_are = 1,
+    tools_of_pages_are_refused_as_their_routes_are = 2,
+    tools_of_live_events_are_refused_as_their_routes_are = 3,
+    tools_of_accounts_are_refused_as_their_routes_are = 4,
+    tools_of_single_sign_on_are_refused_as_their_routes_are = 5,
+    tools_of_texts_are_refused_as_their_routes_are = 6,
+    tools_of_files_are_refused_as_their_routes_are = 7,
+    tools_of_tags_are_refused_as_their_routes_are = 8,
+    tools_of_imports_are_refused_as_their_routes_are = 9,
+    tools_of_search_are_refused_as_their_routes_are = 10,
 }

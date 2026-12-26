@@ -54,7 +54,7 @@ pub(super) fn announce_gone(
 }
 
 /// For pages to read again that keep their list.
-pub(super) fn announce_changed(
+pub(crate) fn announce_changed(
     tx: &mut WorkspaceTx,
     pages: impl IntoIterator<Item = (PageId, AccessListId)>,
 ) {

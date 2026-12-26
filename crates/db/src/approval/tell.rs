@@ -6,16 +6,18 @@ use std::collections::BTreeSet;
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, Grantee, GroupId, PageId, SharingMode, SpaceId, SpaceName, UserId,
-    WorkspaceRole,
+    AccessLevel, AccessListId, Grantee, GroupId, PageId, SharingMode, SpaceId, SpaceName, TagEdit,
+    TagId, TagName, UserId, WorkspaceRole,
 };
 
 use super::deed::{
-    Change, Deed, Hidden, InGroup, Named, Opens, People, Place, Readers, Returned, Thing, Who,
+    Change, Deed, Hidden, InGroup, Label, Named, Opens, People, Place, Readers, Returned, Thing,
+    Who,
 };
 use super::measure::{
-    Along, Lists, below, label_of_group, lists_of, lists_of_pages, lists_with, members, opens,
-    people_on, people_on_any, place_of, seen_lists, space_label, spot_of, who,
+    Along, Lists, below, label_of_group, label_of_tag, lists_of, lists_of_pages, lists_with,
+    members, opens, pages_with, people_on, people_on_any, place_of, seen_lists, space_label,
+    spot_of, who, who_sees,
 };
 use crate::DbError;
 use crate::access::{level_on, private_list, stored_list};
@@ -227,6 +229,30 @@ impl WorkspaceTx {
         Ok(())
     }
 
+    /// `count` files of the page `from` are on the page `to` as well.
+    pub(crate) async fn tell_files(
+        &mut self,
+        from: PageId,
+        to: PageId,
+        count: usize,
+    ) -> Result<(), DbError> {
+        if !self.needs_approval() {
+            return Ok(());
+        }
+        let (above, _) = spot_of(self, from).await?.container();
+        let from = place_of(self, (above, Some(from))).await?;
+        let spot = spot_of(self, to).await?;
+        let people = people_on(self, spot.list()).await?;
+        let to = place_of(self, (spot.container().0, Some(to))).await?;
+        self.tell(Deed::CopyFiles {
+            count: number(count)?,
+            from,
+            to,
+            readers: Readers::of(&people),
+        });
+        Ok(())
+    }
+
     pub(crate) async fn tell_trash(&mut self, before: Option<Before>) -> Result<(), DbError> {
         if let Some(Before {
             thing,
@@ -359,13 +385,13 @@ impl WorkspaceTx {
         Ok(())
     }
 
-    /// The names of groups are seen by everybody but guests, and that of the workspace by all. Guests see a
-    /// tag as well once it is on a page that they can read.
+    /// The names of groups are seen by everybody but guests, and that of the workspace by all. A new tag
+    /// is on no page yet, where guests could see it.
     pub(crate) async fn tell_name(&mut self, of: Named) -> Result<(), DbError> {
         if self.needs_approval() {
             let all = members(self, None).await?;
             let seen_by = match of {
-                Named::Workspace(_) | Named::Tag(_) => all,
+                Named::Workspace(_) => all,
                 Named::Group(_) | Named::NewGroup | Named::NewTag => Readers {
                     people: all.people.saturating_sub(all.guests),
                     guests: 0,
@@ -374,6 +400,75 @@ impl WorkspaceTx {
             self.tell(Deed::Name { of, seen_by });
         }
         Ok(())
+    }
+
+    pub(crate) async fn tell_new_tag(&mut self) -> Result<(), DbError> {
+        self.tell_name(Named::NewTag).await
+    }
+
+    /// Before it gets another name or colour.
+    pub(crate) async fn tell_tag_edit(
+        &mut self,
+        tag: TagId,
+        edit: &TagEdit,
+    ) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let (name, seen_by) = (label_of_tag(self, tag).await?, who_sees(self, tag).await?);
+            self.tell(match edit {
+                TagEdit::Rename { .. } => Deed::RenameTag { tag: name, seen_by },
+                TagEdit::SetColor { .. } => Deed::ColorTag { tag: name, seen_by },
+            });
+        }
+        Ok(())
+    }
+
+    /// Before it is deleted.
+    pub(crate) async fn tell_tag_gone(&mut self, tag: TagId) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let (pages, hidden) = pages_with(self, tag).await?;
+            let tag = label_of_tag(self, tag).await?;
+            self.tell(Deed::DeleteTag { tag, pages, hidden });
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn tell_tagging(
+        &mut self,
+        tag: TagId,
+        space: SpaceId,
+        page: PageId,
+    ) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let (tag, to, readers) = self.tag_and_page(tag, space, page).await?;
+            self.tell(Deed::TagPage { tag, to, readers });
+        }
+        Ok(())
+    }
+
+    /// Before it is taken off.
+    pub(crate) async fn tell_untagging(
+        &mut self,
+        tag: TagId,
+        space: SpaceId,
+        page: PageId,
+    ) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let (tag, from, readers) = self.tag_and_page(tag, space, page).await?;
+            self.tell(Deed::UntagPage { tag, from, readers });
+        }
+        Ok(())
+    }
+
+    async fn tag_and_page(
+        &mut self,
+        tag: TagId,
+        space: SpaceId,
+        page: PageId,
+    ) -> Result<(Label<TagName>, Place, Readers), DbError> {
+        let tag = label_of_tag(self, tag).await?;
+        let list = spot_of(self, page).await?.list();
+        let readers = Readers::of(&people_on(self, list).await?);
+        Ok((tag, place_of(self, (space, Some(page))).await?, readers))
     }
 
     /// Before it gets another name.

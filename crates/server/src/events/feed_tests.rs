@@ -1,8 +1,8 @@
 //! The lists are real ones, read from the database twice: nothing else can make a [`ReadableLists`].
 
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, ApiTokenId, ApiTokenSecret, Grantee, TokenScope, UserId};
-use zettel_db::{Channel, ClientInfo, Db, SecretHash, SessionSecret};
+use zettel_api::{AccessLevel, ApiTokenId, ApiTokenSecret, Grantee, SessionId, TokenScope, UserId};
+use zettel_db::{AccountSignal, Channel, ClientInfo, Credential, Db, SecretHash, SessionSecret};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
 
@@ -292,11 +292,10 @@ async fn other_changes_have_events_of_the_same_name() -> Result<()> {
             Some(WorkspaceEvent::MembersChanged),
             None,
         ),
-        // It may be on a page that the guest can read.
         (
-            WorkspaceSignal::TagsChanged,
+            WorkspaceSignal::TagsChanged(vec![rig.id(List::Always)]),
             Some(WorkspaceEvent::TagsChanged),
-            Some(WorkspaceEvent::TagsChanged),
+            None,
         ),
         (
             WorkspaceSignal::FavoritesChanged(me),
@@ -391,9 +390,14 @@ async fn a_program_for_one_space_hears_of_that_space_only() -> Result<()> {
             false,
         ),
         (
-            WorkspaceSignal::TagsChanged,
+            WorkspaceSignal::TagsChanged(vec![outside]),
             WorkspaceEvent::TagsChanged,
             false,
+        ),
+        (
+            WorkspaceSignal::TagsChanged(vec![outside, inside]),
+            WorkspaceEvent::TagsChanged,
+            true,
         ),
         (
             WorkspaceSignal::FavoritesChanged(owner.id),

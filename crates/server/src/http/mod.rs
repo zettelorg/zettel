@@ -3,8 +3,9 @@
 pub(crate) mod buckets;
 mod callers;
 mod client_ip;
-mod connections;
+pub(crate) mod connections;
 mod extract;
+pub(crate) mod fair;
 mod file_bytes;
 mod headers;
 mod layers;
@@ -12,7 +13,8 @@ pub(crate) mod lines;
 mod origin;
 mod rate_limit;
 mod shares;
-mod turns;
+mod stream_body;
+pub(crate) mod turns;
 mod upgrade;
 
 pub(crate) use callers::{Place, admit};
@@ -22,7 +24,8 @@ pub(crate) use file_bytes::FileBytes;
 pub(crate) use origin::is_from_elsewhere;
 pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
-pub(crate) use upgrade::upgrade_required;
+pub(crate) use stream_body::{Chunks, announced};
+pub(crate) use upgrade::{last_word, upgrade_required};
 
 use std::time::Duration;
 

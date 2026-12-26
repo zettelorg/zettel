@@ -1,9 +1,86 @@
 //! Which tags there are, and on which pages.
 
-use zettel_api::{PageId, PageList, Tag, TagId};
+use sqlx::{FromRow, PgExecutor};
+use uuid::Uuid;
+use zettel_api::{PageId, PageList, Tag, TagId, WorkspaceId};
 
-use crate::stub::not_built;
-use crate::{Db, DbError, PageAccess, Scope};
+use crate::access::{as_reader, readable_cte};
+use crate::codec::decode;
+use crate::tenancy::read_all;
+use crate::tree::tagged_part;
+use crate::{Constraint, Db, DbError, PageAccess, Scope};
+
+/// `WITH … seen AS (…)`, which has the tags that the caller may know of: all of them for a member who is no
+/// guest, and for everybody else those on a page that they can read, also if that is in the trash. A row has the
+/// columns of `property_options`. Go on with a `SELECT`; its own values start at `$5`.
+macro_rules! seen_tags {
+    () => {
+        concat!(
+            $crate::access::readable_cte!(),
+            ", seen AS NOT MATERIALIZED (
+               SELECT o.* FROM property_options o
+                 JOIN properties t ON t.workspace_id = $1 AND t.id = o.property_id AND t.role = 'tags'
+                WHERE o.workspace_id = $1
+                  AND (($4::uuid IS NULL AND EXISTS (SELECT 1 FROM me WHERE me.role <> 'guest'))
+                       OR EXISTS (SELECT 1 FROM property_values v
+                                    JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
+                                   WHERE v.workspace_id = $1 AND v.option_id = o.id
+                                     AND p.access_list_id IN (SELECT id FROM readable)))
+             ) "
+        )
+    };
+}
+pub(crate) use seen_tags;
+
+#[derive(FromRow)]
+pub(super) struct TagRow {
+    id: Uuid,
+    name: String,
+    color: String,
+}
+
+impl TryFrom<TagRow> for Tag {
+    type Error = DbError;
+
+    fn try_from(row: TagRow) -> Result<Self, DbError> {
+        Ok(Self {
+            id: TagId(row.id),
+            name: decode(row.name)?,
+            color: decode(row.color.as_str())?,
+        })
+    }
+}
+
+/// Fails as [`Constraint::TagUnknown`] for a tag that the caller may not know of, as for one that is not there.
+pub(super) async fn knows(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    tag: TagId,
+) -> Result<(), DbError> {
+    let sql = concat!(seen_tags!(), "SELECT id FROM seen WHERE id = $5");
+    let found: Option<(Uuid,)> = as_reader(sql, scope)
+        .bind(tag.0)
+        .fetch_optional(conn)
+        .await?;
+    found
+        .map(drop)
+        .ok_or_else(|| Constraint::TagUnknown.refusal().into())
+}
+
+/// The access lists of all pages that have a tag, in the trash or not.
+pub(crate) async fn lists_with_tag(
+    conn: impl PgExecutor<'_>,
+    workspace: WorkspaceId,
+    tag: TagId,
+) -> Result<Vec<Uuid>, DbError> {
+    let lists = sqlx::query_scalar(
+        "SELECT DISTINCT p.access_list_id FROM property_values v
+           JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
+          WHERE v.workspace_id = $1 AND v.option_id = $2",
+    );
+    let lists = lists.bind(workspace.0).bind(tag.0);
+    Ok(lists.fetch_all(conn).await?)
+}
 
 impl Db {
     /// The tags of the workspace, by name. A guest, and a program for one space, get those that are on a page
@@ -12,8 +89,13 @@ impl Db {
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn tags(&self, _scope: &Scope) -> Result<Vec<Tag>, DbError> {
-        not_built()
+    pub async fn tags(&self, scope: &Scope) -> Result<Vec<Tag>, DbError> {
+        let sql = concat!(
+            seen_tags!(),
+            "SELECT id, name, color FROM seen ORDER BY lower(name), id"
+        );
+        let rows = as_reader::<TagRow>(sql, scope);
+        read_all(rows.fetch_all(&self.pool).await?)
     }
 
     /// The live pages with a tag that the caller can see, by id: the first 100, or those that follow `after`.
@@ -21,14 +103,17 @@ impl Db {
     /// # Errors
     ///
     /// `not_found` for a tag that does not exist, and for one that [`Db::tags`] does not give the caller: the
-    /// two must not be told apart. Otherwise fails if the query fails.
+    /// two must not be told apart. Otherwise fails if a query fails.
     pub async fn tagged_pages(
         &self,
-        _scope: &Scope,
-        _tag: TagId,
-        _after: Option<PageId>,
+        scope: &Scope,
+        tag: TagId,
+        after: Option<PageId>,
     ) -> Result<PageList, DbError> {
-        not_built()
+        let known = knows(&self.pool, scope, tag);
+        let part = tagged_part(&self.pool, scope, tag, after);
+        let ((), part) = tokio::try_join!(known, part)?;
+        Ok(part)
     }
 
     /// The tags on a page, by name.
@@ -36,7 +121,21 @@ impl Db {
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn tags_on_page(&self, _page: &PageAccess) -> Result<Vec<TagId>, DbError> {
-        not_built()
+    pub async fn tags_on_page(&self, page: &PageAccess) -> Result<Vec<TagId>, DbError> {
+        // Whoever has lost the page since does not see what is on it.
+        let sql = concat!(
+            readable_cte!(),
+            "SELECT o.id FROM pages p
+               JOIN property_values v ON v.workspace_id = $1 AND v.page_id = p.id
+               JOIN property_options o
+                 ON o.workspace_id = $1 AND o.property_id = v.property_id AND o.id = v.option_id
+               JOIN properties t ON t.workspace_id = $1 AND t.id = o.property_id AND t.role = 'tags'
+              WHERE p.workspace_id = $1 AND p.id = $5
+                AND p.access_list_id IN (SELECT id FROM readable)
+              ORDER BY lower(o.name), o.id"
+        );
+        let rows = as_reader::<(Uuid,)>(sql, page.scope()).bind(page.page_id().0);
+        let rows = rows.fetch_all(&self.pool).await?;
+        Ok(rows.into_iter().map(|(id,)| TagId(id)).collect())
     }
 }

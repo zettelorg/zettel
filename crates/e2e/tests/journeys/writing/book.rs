@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::Rng;
-use zettel_api::PageId;
+use zettel_api::{PageId, TagId};
 
-/// The writer's own name for a page: a number that is never used again.
+/// The writer's own name for a page or a tag: a number that is never used again.
 type Key = u32;
 
 #[derive(Debug, Clone)]
@@ -18,23 +18,46 @@ struct Written {
     is_restricted: bool,
     /// The page it went to the trash with.
     trashed_with: Option<Key>,
+    tags: BTreeSet<Key>,
 }
 
-/// Everything in the space of one writer, and the groups they made.
+#[derive(Debug, Clone)]
+struct WrittenTag {
+    /// `None` as for a page.
+    id: Option<TagId>,
+    name: String,
+}
+
+/// What is new with a change, by the id that the answer says.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Made {
+    Page(PageId),
+    Tag(TagId),
+}
+
+/// Everything in the space of one writer, and the groups and tags they made.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Book {
     name: String,
     next: Key,
     pages: BTreeMap<Key, Written>,
+    tags: BTreeMap<Key, WrittenTag>,
     groups: Vec<String>,
+    /// The page of each, and its name.
+    files: Vec<(Key, String)>,
 }
 
 /// One change. Each is possible with the book that it was made for.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Change {
-    Write { below: Option<Key> },
+    Write {
+        below: Option<Key>,
+    },
     Rename(Key),
-    Move { page: Key, below: Option<Key> },
+    Move {
+        page: Key,
+        below: Option<Key>,
+    },
     Restrict(Key),
     Inherit(Key),
     Trash(Key),
@@ -42,11 +65,25 @@ pub(super) enum Change {
     Delete(Key),
     Duplicate(Key),
     MakeGroup,
+    Tag(TagChange),
+    /// A file, on this page.
+    Upload(Key),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum TagChange {
+    Make,
+    Rename(Key),
+    Delete(Key),
+    Put { page: Key, tag: Key },
+    TakeOff { page: Key, tag: Key },
 }
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 20;
+    pub(super) const KINDS: u32 = 31;
+    /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first.
+    pub(super) const OF_ONE_COMMIT: u32 = 29;
 
     pub(super) fn of(name: &str) -> Self {
         Self {
@@ -63,6 +100,11 @@ impl Book {
     /// The id of a page that a [`Change`] names.
     pub(super) fn id(&self, page: Key) -> PageId {
         self.pages[&page].id.unwrap()
+    }
+
+    /// The id of a tag that a [`Change`] names.
+    pub(super) fn tag_id(&self, tag: Key) -> TagId {
+        self.tags[&tag].id.unwrap()
     }
 
     /// The title of whatever is written or renamed next.
@@ -82,6 +124,9 @@ impl Book {
 
     /// A change of this kind, if there is something to do it with.
     pub(super) fn think_of(&self, kind: u32, dice: &mut impl Rng) -> Option<Change> {
+        if (20..Self::OF_ONE_COMMIT).contains(&kind) {
+            return self.think_of_tags(kind, dice).map(Change::Tag);
+        }
         let mut one_of = |fits: &dyn Fn(Key, &Written) -> bool| {
             let known = self.pages.iter().filter(|(_, page)| page.id.is_some());
             let fitting: Vec<Key> = known
@@ -117,7 +162,44 @@ impl Book {
             })?),
             17 => Change::Delete(one_of(&is_trashed)?),
             18 => Change::Duplicate(one_of(&is_live)?),
-            _ => Change::MakeGroup,
+            19 => Change::MakeGroup,
+            _ => Change::Upload(one_of(&is_live)?),
+        })
+    }
+
+    fn think_of_tags(&self, kind: u32, dice: &mut impl Rng) -> Option<TagChange> {
+        let known = self.tags.iter().filter(|(_, tag)| tag.id.is_some());
+        let known: Vec<Key> = known.map(|(key, _)| *key).collect();
+        let pages = self.pages.iter();
+        let pages = pages.filter(|(_, page)| page.id.is_some() && page.trashed_with.is_none());
+        // Every tag with every page that has it, or does not.
+        let pairs = |has: bool| -> Vec<(Key, Key)> {
+            let with_each = pages.clone().flat_map(|(key, page)| {
+                let tags = known
+                    .iter()
+                    .filter(move |tag| page.tags.contains(*tag) == has);
+                tags.map(move |tag| (*key, *tag))
+            });
+            with_each.collect()
+        };
+        let at = usize::try_from(dice.next_u32()).unwrap();
+        let one = || known.get(at.checked_rem(known.len())?).copied();
+        let pair = |has| {
+            let pairs = pairs(has);
+            pairs.get(at.checked_rem(pairs.len())?).copied()
+        };
+        Some(match kind {
+            20 | 21 => TagChange::Make,
+            22..=25 => {
+                let (page, tag) = pair(false)?;
+                TagChange::Put { page, tag }
+            }
+            26 => {
+                let (page, tag) = pair(true)?;
+                TagChange::TakeOff { page, tag }
+            }
+            27 => TagChange::Rename(one()?),
+            _ => TagChange::Delete(one()?),
         })
     }
 
@@ -140,19 +222,23 @@ impl Book {
         }
     }
 
-    /// The book after a change. `id` is that of a page which is new with it, if the answer says so.
-    pub(super) fn after(&self, change: Change, id: Option<PageId>) -> Self {
+    /// The book after a change. `made` is what is new with it, if the answer says so.
+    pub(super) fn after(&self, change: Change, made: Option<Made>) -> Self {
         let mut next = self.clone();
         let title = self.next_title();
         next.next += 1;
         match change {
             Change::Write { below } => {
                 let page = Written {
-                    id,
+                    id: match made {
+                        Some(Made::Page(id)) => Some(id),
+                        Some(Made::Tag(_)) | None => None,
+                    },
                     above: below,
                     title,
                     is_restricted: false,
                     trashed_with: None,
+                    tags: BTreeSet::new(),
                 };
                 next.pages.insert(self.next, page);
             }
@@ -175,23 +261,57 @@ impl Book {
             Change::Delete(page) => {
                 let gone = self.below(page);
                 next.pages.retain(|key, _| !gone.contains(key));
+                next.files.retain(|(page, _)| !gone.contains(page));
             }
             Change::Duplicate(page) => next.copy(page, self.pages[&page].above, " (copy)"),
             Change::MakeGroup => next.groups.push(title),
+            Change::Tag(change) => next.change_tags(change, title, made),
+            Change::Upload(page) => next.files.push((page, title)),
         }
         next
+    }
+
+    /// `name` is for a tag that is new or gets another one.
+    fn change_tags(&mut self, change: TagChange, name: String, made: Option<Made>) {
+        // The number that was next before this change.
+        let key = self.next - 1;
+        match change {
+            TagChange::Make => {
+                let id = match made {
+                    Some(Made::Tag(id)) => Some(id),
+                    Some(Made::Page(_)) | None => None,
+                };
+                self.tags.insert(key, WrittenTag { id, name });
+            }
+            TagChange::Rename(tag) => {
+                self.tags.entry(tag).and_modify(|tag| tag.name = name);
+            }
+            TagChange::Delete(tag) => {
+                self.tags.remove(&tag);
+                for page in self.pages.values_mut() {
+                    page.tags.remove(&tag);
+                }
+            }
+            TagChange::Put { page, tag } => {
+                self.page(page).tags.insert(tag);
+            }
+            TagChange::TakeOff { page, tag } => {
+                self.page(page).tags.remove(&tag);
+            }
+        }
     }
 
     fn page(&mut self, page: Key) -> &mut Written {
         self.pages.get_mut(&page).unwrap()
     }
 
-    /// Without what is in the trash, or below another page with an access list of its own.
+    /// Without what is in the trash, or below another page with an access list of its own, and without tags.
     fn copy(&mut self, page: Key, above: Option<Key>, suffix: &str) {
         let copy = Written {
             id: None,
             above,
             title: format!("{}{suffix}", self.pages[&page].title),
+            tags: BTreeSet::new(),
             ..self.pages[&page].clone()
         };
         let key = self.next;
@@ -232,13 +352,24 @@ impl Book {
         });
         let groups = self.groups.iter();
         let groups = groups.flat_map(|name| [format!("group {name}"), format!("logged {name}")]);
-        let mut lines: Vec<String> = pages.chain(groups).collect();
+        let tags = self.tags.values().map(|tag| format!("tag {}", tag.name));
+        let on_pages = self.pages.values().flat_map(|page| {
+            let names = page.tags.iter().map(|tag| &self.tags[tag].name);
+            names.map(|name| format!("tag {name} on {}", page.title))
+        });
+        let tags = tags.chain(on_pages);
+        let files = self.files.iter().map(|(page, name)| {
+            let page = &self.pages[page].title;
+            format!("file {name} on {page}, whole")
+        });
+        let lines = pages.chain(groups).chain(tags).chain(files);
+        let mut lines: Vec<String> = lines.collect();
         lines.sort();
         lines
     }
 }
 
-/// Of the space `$1`, and the groups whose names begin with `$2`: one line for each thing that is stored.
+/// Of the space `$1`, and the groups and tags whose names begin with `$2`: one line for each thing that is stored.
 pub(super) const PICTURE: &str = "
     SELECT p.title || ' in ' || coalesce(above.title, 'the space') || ', '
         || CASE WHEN l.page_id IS DISTINCT FROM p.id THEN 'inherits'
@@ -250,7 +381,20 @@ pub(super) const PICTURE: &str = "
       LEFT JOIN pages root ON root.id = p.trash_root_id
      WHERE p.space_id = $1::uuid
     UNION ALL
+    SELECT 'file ' || f.name || ' on ' || p.title || CASE
+           WHEN b.size_bytes = (SELECT sum(octet_length(c.data)) FROM blob_chunks c WHERE c.blob_id = b.id)
+           THEN ', whole' ELSE ', in part' END
+      FROM files f JOIN pages p ON p.id = f.page_id JOIN blobs b ON b.id = f.blob_id
+     WHERE p.space_id = $1::uuid
+    UNION ALL
     SELECT 'group ' || name FROM groups WHERE starts_with(name, $2 || '-')
     UNION ALL
     SELECT 'logged ' || detail FROM audit_log
-     WHERE action = 'group_created' AND starts_with(detail, $2 || '-')";
+     WHERE action = 'group_created' AND starts_with(detail, $2 || '-')
+    UNION ALL
+    SELECT 'tag ' || name FROM property_options WHERE starts_with(name, $2 || '-')
+    UNION ALL
+    SELECT 'tag ' || o.name || ' on ' || p.title FROM property_values v
+      JOIN property_options o ON o.id = v.option_id
+      JOIN pages p ON p.id = v.page_id
+     WHERE p.space_id = $1::uuid";

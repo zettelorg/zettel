@@ -94,6 +94,7 @@ fn every_title_finds_itself() {
         title: title.clone(),
         names: Vec::new(),
         age: zettel_find::Days::new(500.0),
+        above: None,
     });
     index.patch(added, []);
 

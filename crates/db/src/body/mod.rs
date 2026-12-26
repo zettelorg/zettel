@@ -11,19 +11,34 @@
 //!
 //! What is written here takes no lock of the workspace: an import, or a move of a thousand pages, must not
 //! keep anybody's text from being saved. The locks come in this order: `server_writer`, those of
-//! `write.rs`, `page_doc`. All of it runs on connections of its own, so that requests cannot keep it waiting.
+//! `write.rs`, the page's row in `pages`, `page_doc`. A page in a save that somebody else has locked is left
+//! out, so there is no order among those.
+//!
+//! It is written on connections of its own, so that requests cannot keep it waiting, and read on theirs: a
+//! hundred people who open pages must not keep others' text from being saved either. That includes the empty
+//! row that a page gets when it is first opened.
+//!
+//! **Nobody here asks whether somebody may do this, or has agreed to it.** [`seed_body`] writes in a
+//! transaction of the workspace, which asks when it is committed. The others do not: whoever calls them has
+//! asked before. For an edit that is before it goes to the room. A batch has the text of several people in
+//! it, and none of it may be thrown away because of what one of them was not to do.
 
 mod behind;
 mod catch_up;
 mod cleanup;
+mod column;
 mod damage;
+mod json;
+mod notes;
 mod open;
 mod projection;
 mod revisions;
+mod rows;
 mod save;
 mod seed;
 mod snapshot;
 mod start_over;
+mod told;
 mod writer;
 
 pub use behind::{Behind, Needs};
@@ -36,7 +51,8 @@ pub use save::SaveError;
 pub use seed::seed_body;
 pub use snapshot::NewSnapshot;
 pub use start_over::{NewBody, Restart};
-pub use writer::{ServerLock, Started, TakenBack, Writer, start};
+pub(crate) use told::Told;
+pub use writer::{Fenced, ServerLock, Started, TakenBack, Writer, start};
 
 use zettel_api::{PageId, WorkspaceId};
 use zettel_collab::{BodyId, Generation};

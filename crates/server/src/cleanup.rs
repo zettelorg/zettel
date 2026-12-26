@@ -1,4 +1,4 @@
-//! Tidying up once an hour, and when the server starts.
+//! Tidying up once an hour, and when the server starts. The bytes of files go as soon as nobody has them.
 
 use std::time::Duration;
 
@@ -15,8 +15,10 @@ pub(crate) async fn run(db: Db, stop: CancellationToken) {
         let mut times = interval(EVERY);
         times.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            times.tick().await;
-            db.clean_up().await;
+            tokio::select! {
+                _ = times.tick() => db.clean_up().await,
+                () = db.chunks_dropped() => db.clean_up_dropped().await,
+            }
         }
     };
     // `None`: it was stopped, the only way out.

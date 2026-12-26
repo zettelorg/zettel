@@ -4,21 +4,9 @@ use axum::http::StatusCode;
 use serde_json::json;
 use zettel_api::TagId;
 
-use super::cases_bodies::{edited_by_members, read_by_all};
+use super::cases_bodies::{edited_by_members, on_page, read_by_all};
 use super::world::{Caller, World};
 use super::{Case, after_the_start, in_workspace, no_body, no_query};
-
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "GET /api/workspaces/{workspace_id}/tags",
-    "POST /api/workspaces/{workspace_id}/tags",
-    "PATCH /api/workspaces/{workspace_id}/tags/{tag_id}",
-    "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}",
-    "GET /api/workspaces/{workspace_id}/tags/{tag_id}/pages",
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/tags",
-    "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
-    "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
-];
 
 type Path = Vec<(&'static str, String)>;
 
@@ -84,8 +72,9 @@ pub(super) fn cases() -> Vec<Case> {
         },
         Case {
             op: "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
-            // The page does not have this one yet.
-            path: |w| with_tag(edited_by_members(w), w.tags.unused),
+            // The page does not have this one yet. It is on others of the space, where a program that may only
+            // go in there knows it from.
+            path: |w| with_tag(on_page(w, w.pages.root), w.tags.read_me),
             query: no_query,
             body: no_body,
             caller: Caller::Member,

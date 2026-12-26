@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result, ensure};
+use axum::http::Method;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -76,11 +77,13 @@ async fn take(
     let after = before.next(&stage.db).await?;
     let (made, refused) = changes.entry(step.what).or_default();
     let twin = about_nothing(step, before, steps.workspace, caller);
-    if !answer.status.is_success() {
+    // To take away what is not there succeeds, and so it does when it is hidden.
+    let is_nothing_done = twin.is_some() && step.method == Method::DELETE;
+    if !answer.status.is_success() || is_nothing_done {
         *refused += 1;
         ensure!(
             before.is_unchanged_in(&after),
-            "it was refused and changed something"
+            "it was refused, or is about something hidden, and changed something"
         );
         names_only(&Known::default(), &answer)?;
         if let Some(twin) = twin {
@@ -121,10 +124,11 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
     let mut truth = Truth::read(&stage.db).await?;
     let mut tally = Tally::default();
     for number in 0..count {
-        let kind = steps.chance.of(&[0, 0, 0, 1, 1, 2]).copied();
+        let kind = steps.chance.of(&[0, 0, 0, 1, 1, 2, 3]).copied();
         let next = match kind {
             Some(0) => steps.on_pages(&truth, &stage.callers),
             Some(1) => steps.on_access(&truth, &stage.callers),
+            Some(3) => steps.on_tags(&truth, &stage.callers),
             Some(_) | None => steps.on_people(&truth, &stage.callers),
         };
         // Nothing to do it with, such as a page in the trash.

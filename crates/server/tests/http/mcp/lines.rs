@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use zettel_api::{AccessLevel, Grantee, PageId, ParentRef, SpaceId, TokenScope, WorkspaceRole};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
+use zettel_test_support::fixtures::{Actor, BodyWorld, PageWorld, Tree, World};
 
 use super::{Assistant, Told, trusted};
 use crate::support::App;
@@ -134,6 +134,32 @@ async fn what_happens_to_a_page_is_said() -> Result<()> {
             "delete_page",
             json!({ "page_id": pages.trashed }),
             "For good, and 1 below. Read by 4 people. Page: General / Old plan",
+        ),
+    ];
+    say(&assistant, &expected).await?;
+    scene.db.close().await
+}
+
+#[tokio::test]
+async fn where_files_go_is_said() -> Result<()> {
+    let scene = Scene::new().await?;
+    let pages = &scene.pages;
+    let bodies = BodyWorld::create(&scene.db, &scene.world.a, pages).await?;
+    let copy = |count: usize, to: PageId| {
+        let files = vec![bodies.file; count];
+        json!({ "page_id": to, "from_page_id": pages.extended, "file_ids": files })
+    };
+    let assistant = scene.assistant(&scene.world.a.member).await?;
+    let expected = [
+        (
+            "copy_files",
+            copy(1, pages.child),
+            "Copy 1 file. Read by 4 people. Page: General / Plan / Notes for Gus → General / Plan / Budget",
+        ),
+        (
+            "copy_files",
+            copy(2, pages.diary),
+            "Copy 2 files. Read by 1 person. Page: General / Plan / Notes for Gus → Private / Diary",
         ),
     ];
     say(&assistant, &expected).await?;

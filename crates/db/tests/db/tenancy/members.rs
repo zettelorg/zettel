@@ -342,3 +342,17 @@ async fn a_stranger_is_not_found_and_only_admins_learn_that() -> Result<()> {
     assert_eq!(rows.await?.rows_affected(), 1, "B kept its member");
     test_db.close().await
 }
+
+#[tokio::test]
+async fn everybody_is_shown_by_their_name_guests_and_programs_too() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    for actor in [&world.a.owner, &world.a.guest] {
+        let scope = scope(&db, actor, world.a.id).await?;
+        let caller = db.caller(&scope).await?;
+        let name = "SELECT display_name FROM users WHERE id = $1::uuid";
+        let name = test_db.texts(name, &[&actor.id.0.to_string()]).await?;
+        assert_eq!(caller.user_id, actor.id);
+        assert_eq!(Some(caller.display_name.as_str()), name[0].as_deref());
+    }
+    test_db.close().await
+}

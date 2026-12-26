@@ -445,7 +445,6 @@ fn not_built() -> impl Iterator<Item = &'static str> {
     let areas = [
         cases_bodies::NOT_BUILT,
         cases_files::NOT_BUILT,
-        cases_tags::NOT_BUILT,
         cases_imports::NOT_BUILT,
         cases_search::NOT_BUILT,
     ];

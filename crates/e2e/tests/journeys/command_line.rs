@@ -13,13 +13,13 @@ use zettel_test_support::fixtures::PASSWORD;
 use zettel_test_support::shell::{Ran, Shell};
 
 /// What a command answers, as a program reads it.
-async fn json<T: DeserializeOwned>(shell: &Shell, line: &str) -> Result<T> {
+pub(crate) async fn json<T: DeserializeOwned>(shell: &Shell, line: &str) -> Result<T> {
     let ran = shell.run(&format!("{line} -o json")).await?;
     serde_json::from_str(ran.printed()).with_context(|| format!("{line}: {ran:?}"))
 }
 
 /// Somebody who signs in with a password, at a shell of their own.
-async fn sign_in(server: &Server, email: &str, workspace: &str) -> Result<Shell> {
+pub(crate) async fn sign_in(server: &Server, email: &str, workspace: &str) -> Result<Shell> {
     let shell = shell()?;
     let line = format!(
         "login --password --server {} --workspace {workspace} --email {email} --password-file -",

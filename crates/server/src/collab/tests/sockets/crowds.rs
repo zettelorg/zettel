@@ -1,0 +1,119 @@
+//! Many sockets at once, of one person and of many.
+
+use std::time::Instant;
+
+use anyhow::Result;
+use futures_util::future::try_join_all;
+use zettel_api::WorkspaceRole;
+use zettel_test_support::Browser;
+use zettel_test_support::page_client::{Address, Gone, PageClient, ROOMY, connect};
+
+use super::{Rig, ms};
+use crate::{Collab, Cpu};
+
+#[tokio::test]
+async fn a_ninth_tab_with_the_same_page_is_told_to_wait() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut tabs = Vec::new();
+    for client in 1..=8 {
+        tabs.push(rig.open(page, &a.member, client).await?);
+    }
+    let mut ninth = PageClient::join(rig.at(page), &a.member, Browser::new(9)?).await?;
+    assert_eq!(ninth.end().await?, Gone::Closed(1013));
+    // Another page, and another person.
+    rig.open(rig.pages.child, &a.member, 9).await?;
+    rig.open(page, &a.owner, 10).await?;
+    tabs.pop();
+    let mut again = None;
+    while again.is_none() {
+        let mut tab = PageClient::join(rig.at(page), &a.member, Browser::new(9)?).await?;
+        tab.until(|tab| tab.gone.is_some() || tab.level().is_some())
+            .await?;
+        again = tab.gone.is_none().then_some(tab);
+        tokio::time::sleep(ms(20)).await;
+    }
+    rig.stop().await
+}
+
+/// After a restart, everybody comes back at the same moment, each with what they had and something typed.
+#[tokio::test]
+async fn a_hundred_people_come_back_at_once() -> Result<()> {
+    let rig = Rig::new().await?;
+    let mut people = Vec::new();
+    for number in 0..100 {
+        let name = format!("Person {number}");
+        let person = rig
+            .world
+            .a
+            .person(&rig.test_db, &name, WorkspaceRole::Member);
+        people.push(person.await?);
+    }
+    let pages = [rig.pages.root, rig.pages.child, rig.pages.extended];
+    let open = people.iter().enumerate().map(async |(number, person)| {
+        let page = pages[number % 3];
+        let mut tab = rig.open(page, person, u32::try_from(number)? + 1).await?;
+        tab.write("before").await?;
+        tab.saved().await?;
+        let mut browser = tab.browser;
+        browser.type_line("while the server was away")?;
+        anyhow::Ok((page, browser))
+    });
+    let browsers = try_join_all(open).await?;
+    let rig = rig.restart().await?;
+    let before = Instant::now();
+    let back = browsers.into_iter().zip(&people);
+    let back = back.map(async |((page, browser), person)| {
+        let mut tab = PageClient::open(rig.at(page), person, browser).await?;
+        tab.saved().await?;
+        anyhow::Ok(tab)
+    });
+    let tabs = try_join_all(back).await?;
+    println!("everybody is back after {:?}", before.elapsed());
+    for (number, page) in pages.into_iter().enumerate() {
+        let there = 2 * tabs.iter().skip(number).step_by(3).count();
+        assert_eq!(rig.stored(page, |page| page.rows.len()), there);
+    }
+    rig.stop().await
+}
+
+/// A server that may not write bodies says so to whoever opens one, and does everything else.
+#[tokio::test]
+async fn without_a_store_every_page_is_closed() -> Result<()> {
+    let rig = Rig::new().await?;
+    let state = rig
+        .state
+        .clone()
+        .with_collab(Collab::closed(Cpu::default()));
+    let (server, _serving) = super::serve(state).await?;
+    let at = Address {
+        server,
+        ..rig.at(rig.pages.root)
+    };
+    let member = &rig.world.a.member;
+    let mut tab = PageClient::join(at, member, Browser::new(1)?).await?;
+    assert_eq!(tab.end().await?, Gone::Closed(1012));
+    rig.stop().await
+}
+
+/// Nobody has said anything yet, and the server stops. It does not wait for them.
+#[tokio::test]
+async fn a_server_that_stops_waits_for_nobody_who_says_nothing() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, member) = (rig.pages.root, &rig.world.a.member);
+    let silent = connect(rig.at(page), member, ROOMY).await?;
+    let mut silent = PageClient {
+        browser: Browser::new(1)?,
+        stream: silent.map_err(|status| anyhow::anyhow!("refused: {status}"))?,
+        gone: None,
+    };
+    let mut open = rig.open(page, member, 2).await?;
+    let before = Instant::now();
+    rig.state.collab().stop().await;
+    assert_eq!(silent.end().await?, Gone::Closed(1001));
+    assert_eq!(open.end().await?, Gone::Closed(1001));
+    assert!(before.elapsed() < ms(1_000), "{:?}", before.elapsed());
+    let mut late = PageClient::join(rig.at(page), member, Browser::new(3)?).await?;
+    assert_eq!(late.end().await?, Gone::Closed(1001));
+    rig.stop().await
+}

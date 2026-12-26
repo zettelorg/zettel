@@ -62,8 +62,9 @@ impl<'a> Imports<'a> {
         let id = ImportId::generate();
         sqlx::query(
             "WITH archive AS (
-               INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, sha256, media_type)
-               VALUES ($1, uuidv7(), 1, 'archive', $5, $6, 'application/zip') RETURNING id
+               INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, charged_bytes, sha256,
+                                  media_type)
+               VALUES ($1, uuidv7(), 1, 'archive', $5, storage_charge($5), $6, 'application/zip') RETURNING id
              ), chunk AS (
                INSERT INTO blob_chunks (workspace_id, blob_id, seq, data) SELECT $1, id, 0, $7 FROM archive
              ) INSERT INTO imports (workspace_id, id, status, file_name, archive_id, report, created_by,

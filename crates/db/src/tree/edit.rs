@@ -1,11 +1,12 @@
-//! Changing what a page is called and its icon.
+//! Changing what a page is called, also by other names, and its icon.
 
-use zettel_api::{AccessLevel, ApiErrorCode, Icon, KnownTitles, Page, PageEdit, PageId, PageTitle};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, Icon, KnownTitles, OtherName, Page, PageEdit, PageId, PageTitle,
+};
 
 use super::LivePage;
 use super::announce::announce_changed;
 use super::read::read_page;
-use crate::stub::not_built;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -20,6 +21,10 @@ const SET_TITLE: &str = "UPDATE pages
     AND ($4::text[] IS NULL OR title = ANY($4) OR title = $3)";
 
 const SET_ICON: &str = "UPDATE pages SET icon = $3 WHERE workspace_id = $1 AND id = $2";
+
+/// It is no edit of the page, so the date of the last one stays. Search is told by its trigger.
+const SET_OTHER_NAMES: &str =
+    "UPDATE pages SET other_names = $3 WHERE workspace_id = $1 AND id = $2";
 
 impl Refusal {
     /// For a new title in the place of one that the caller did not expect. It does not say which: they may
@@ -43,7 +48,7 @@ pub(super) async fn store(
         }
         PageEdit::SetIcon { icon } => set_icon(tx, page, Some(icon)).await?,
         PageEdit::ClearIcon => set_icon(tx, page, None).await?,
-        PageEdit::SetOtherNames { .. } => return not_built(),
+        PageEdit::SetOtherNames { names } => set_other_names(tx, page, names).await?,
     }
     let changed = (page.page_id(), page.list().effective());
     announce_changed(tx, [changed]);
@@ -88,8 +93,23 @@ async fn set_icon(
     Ok(())
 }
 
+async fn set_other_names(
+    tx: &mut WorkspaceTx,
+    page: &LivePage,
+    names: &[OtherName],
+) -> Result<(), DbError> {
+    let names: Vec<&str> = names.iter().map(OtherName::as_str).collect();
+    sqlx::query(SET_OTHER_NAMES)
+        .bind(tx.scope().workspace_id().0)
+        .bind(page.page_id().0)
+        .bind(names)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
 impl Db {
-    /// Changes the title or the icon of a page.
+    /// Changes the title, the icon or the other names of a page.
     ///
     /// # Errors
     ///

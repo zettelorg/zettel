@@ -1,6 +1,7 @@
 //! Finding titles: first the text as a title, then as a query, step by step.
 
 use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 use zettel_text::{Need, Pattern, PhraseWord, TitleWord, WordEnd, title_words};
 
@@ -9,7 +10,7 @@ use super::lexicon::Slot;
 use super::marks::marks;
 use super::row::{Named, Row};
 use super::{FoundBy, TitleHit, TitleIndex};
-use crate::constants::{LEAST_RARITY, TITLES_FOUND};
+use crate::constants::{LEAST_RARITY, PAGES_ABOVE, TITLES_FOUND};
 use crate::respell::{Respelled, respell};
 use crate::score::{Score, Signals, Whole, score};
 use crate::share::Share;
@@ -151,8 +152,16 @@ impl TitleIndex {
     }
 
     fn best(&self, found: Found) -> Vec<TitleHit> {
+        // For each step, the rows that have each of its required terms: made when two rows are equal.
+        let mut having: BTreeMap<usize, Vec<BTreeSet<Slot>>> = BTreeMap::new();
+        let above = |slot: Slot, step: usize, terms: &Terms| {
+            let having = having
+                .entry(step)
+                .or_insert_with(|| self.rows_having(terms));
+            self.above_have(slot, having)
+        };
         let hits = found
-            .best(TITLES_FOUND)
+            .best(TITLES_FOUND, above)
             .filter_map(|(Hit { place, by, .. }, terms)| {
                 let (_, named) = self.row(place.slot)?.called().find(|named| named.0 == by)?;
                 let marks = named.read(&self.lexicon, |title| {
@@ -166,6 +175,40 @@ impl TitleIndex {
                 })
             });
         hits.collect()
+    }
+
+    /// For each required term, the rows that are called something with it.
+    fn rows_having(&self, terms: &Terms) -> Vec<BTreeSet<Slot>> {
+        let required = terms.terms.iter().filter(|term| term.is_required());
+        let rows = required.map(|term| {
+            let mut rows = BTreeSet::new();
+            for Alternative { form, .. } in &term.alternatives {
+                self.rows_with(form, |slot| {
+                    rows.insert(slot);
+                });
+            }
+            rows
+        });
+        rows.collect()
+    }
+
+    /// How many of the terms the pages above a row have between them. "Meeting notes" below
+    /// "Website" has one more of "website meeting" than "Meeting notes" below "Kitchen".
+    fn above_have(&self, slot: Slot, having: &[BTreeSet<Slot>]) -> u32 {
+        let mut found: BTreeSet<usize> = BTreeSet::new();
+        let mut above = self.row(slot).and_then(|row| row.above);
+        for _ in 0..PAGES_ABOVE {
+            let Some(slot) = above.and_then(|number| self.slots.get(&number)) else {
+                break;
+            };
+            let has = having
+                .iter()
+                .enumerate()
+                .filter(|(_, rows)| rows.contains(slot));
+            found.extend(has.map(|(term, _)| term));
+            above = self.row(*slot).and_then(|row| row.above);
+        }
+        u32::try_from(found.len()).unwrap_or(u32::MAX)
     }
 }
 
