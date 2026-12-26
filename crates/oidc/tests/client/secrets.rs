@@ -59,7 +59,7 @@ async fn debug_output_of_a_whole_sign_in_reveals_nothing() -> Result<()> {
     Ok(())
 }
 
-/// This crate logs nothing itself. The libraries below it do, when somebody turns that on.
+/// This crate logs almost nothing itself. The libraries below it do, when somebody turns that on.
 #[tokio::test]
 async fn the_most_talkative_log_reveals_nothing() -> Result<()> {
     let log = Log::default();

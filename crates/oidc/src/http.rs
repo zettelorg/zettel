@@ -15,7 +15,6 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest answer that is read.
 const MAX_BODY: usize = 256 * 1024;
 
-#[derive(Clone)]
 pub(crate) struct Http(reqwest::Client);
 
 pub(crate) struct Answer {

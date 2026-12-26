@@ -4,18 +4,18 @@
 //! change its own. Such a test runs itself again in a second process that has the right one.
 
 use std::ffi::OsStr;
-use std::io::Read as _;
+use std::io::{Read as _, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tokio::task::JoinSet;
-use tokio::time::timeout;
+use tokio::time::{advance, timeout};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::crypto::CryptoProvider;
@@ -36,6 +36,8 @@ fn run_again(test: &str, variables: &[(&str, &OsStr)]) -> bool {
     }
     let mut command = Command::new(std::env::current_exe().unwrap());
     command.args(["--exact", &format!("http::connections::{test}")]);
+    // This machine's own list of certificates must not help.
+    command.env("SSL_CERT_DIR", "");
     command.env(AGAIN, "1").envs(variables.iter().copied());
     let output = command.output().unwrap();
     let text = String::from_utf8_lossy(&output.stdout);
@@ -116,6 +118,18 @@ impl TlsServer {
     }
 }
 
+fn client_of(issuer: &Url) -> Client {
+    let settings = Settings::new(Registration {
+        issuer: issuer.as_str(),
+        client_id: "zettel",
+        client_secret: "secret",
+        scopes: "openid",
+        redirect_uri: "https://notes.example.test/callback",
+        other_audiences: &[],
+    });
+    Client::new(settings.unwrap())
+}
+
 /// The server is refused for its certificate, before it is told anything.
 async fn assert_refused(server: &TlsServer, reason: &str) {
     for reach in EVERYWHERE {
@@ -133,15 +147,7 @@ async fn a_certificate_nobody_vouches_for_is_refused() {
     assert_refused(&server, "UnknownIssuer").await;
 
     let issuer = server.url();
-    let settings = Settings::new(Registration {
-        issuer: issuer.as_str(),
-        client_id: "zettel",
-        client_secret: "secret",
-        scopes: "openid",
-        redirect_uri: "https://notes.example.test/callback",
-        other_audiences: &[],
-    });
-    let error = Client::new(settings.unwrap()).check().await.unwrap_err();
+    let error = client_of(&issuer).check().await.unwrap_err();
     assert!(error.to_string().contains("UnknownIssuer"), "{error}");
     assert_eq!(server.requests(), 0);
 }
@@ -233,6 +239,62 @@ async fn ask_both_ways() {
     assert!(timeout(Duration::from_secs(1), tunnel).await.is_err());
 }
 
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Without certificates no connection can work. That is said plainly, not over and over, and the
+/// file is read again once somebody has repaired it.
+#[tokio::test(start_paused = true)]
+async fn a_file_without_certificates_is_reported_and_read_again() {
+    let file = ScratchFile::new("useless.pem");
+    let test = "a_file_without_certificates_is_reported_and_read_again";
+    if run_again(test, &[("SSL_CERT_FILE", file.0.as_os_str())]) {
+        return;
+    }
+    let file = PathBuf::from(std::env::var_os("SSL_CERT_FILE").unwrap());
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+    let server = TlsServer::start("127.0.0.1").await;
+    for useless in [
+        "",
+        "garbage",
+        "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+    ] {
+        std::fs::write(&file, useless).unwrap();
+        log.0.lock().unwrap().clear();
+        let client = client_of(&server.url());
+        for _ in 0..5 {
+            let error = client.check().await.unwrap_err();
+            assert!(matches!(error, Error::Unavailable(_)), "{error}");
+            assert!(error.to_string().contains("SSL_CERT_FILE"), "{error}");
+        }
+        let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(text.matches("SSL_CERT_FILE").count(), 1, "{text}");
+        assert!(text.contains("ERROR"), "{text}");
+
+        std::fs::write(&file, &server.certificate).unwrap();
+        advance(Duration::from_secs(10)).await;
+        let before = server.requests();
+        let error = client.check().await.unwrap_err();
+        assert_eq!(server.requests(), before + 1, "still not trusted: {error}");
+    }
+}
+
 /// The certificates are a pipe here, so reading them takes until somebody writes. Meanwhile the
 /// only runtime thread has to go on.
 #[tokio::test]
@@ -256,15 +318,7 @@ async fn reading_the_certificates_blocks_nobody() {
         std::thread::sleep(Duration::from_secs(2));
         std::fs::write(pipe, "").unwrap();
     });
-    let settings = Settings::new(Registration {
-        issuer: "https://127.0.0.1:1/",
-        client_id: "zettel",
-        client_secret: "secret",
-        scopes: "openid",
-        redirect_uri: "https://notes.example.test/callback",
-        other_audiences: &[],
-    });
-    let client = Client::new(settings.unwrap());
+    let client = client_of(&Url::parse("https://127.0.0.1:1/").unwrap());
     let began = Instant::now();
     let outcome = timeout(Duration::from_millis(100), client.check()).await;
     let took = began.elapsed();
