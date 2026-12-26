@@ -15,7 +15,7 @@ mod spaces;
 
 use anyhow::Result;
 use uuid::Uuid;
-use zettel_api::{AccessLevel, GrantChange, Grantee, PageId, SetGrant};
+use zettel_api::{AccessLevel, GrantChange, Grantee, NewSpace, PageId, SetGrant, SpaceName};
 use zettel_db::{Db, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
@@ -52,6 +52,14 @@ fn word(level: AccessLevel) -> &'static str {
         AccessLevel::Edit => "edit",
         AccessLevel::Full => "full",
     }
+}
+
+pub(crate) fn new_space(name: &str, everyone: Option<AccessLevel>) -> Result<NewSpace> {
+    Ok(NewSpace {
+        name: SpaceName::try_from(name.to_owned())?,
+        icon: None,
+        everyone,
+    })
 }
 
 pub(crate) fn person(actor: &Actor) -> Grantee {

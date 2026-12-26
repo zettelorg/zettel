@@ -384,7 +384,7 @@ async fn sharing_does_not_count_as_editing() -> Result<()> {
     let edited = "SELECT id::text || updated_at::text FROM pages ORDER BY id";
     let before = test_db.texts(edited, &[]).await?;
     let guest = person(&world.a.guest);
-    let new = super::spaces::new_space("Kitchen", None)?;
+    let new = super::new_space("Kitchen", None)?;
     db.create_space(&owner, &new).await?;
     db.edit_space(&owner, pages.team.id, &super::spaces::rename("Family")?)
         .await?;

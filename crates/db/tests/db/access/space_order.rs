@@ -6,8 +6,8 @@ use zettel_db::{Committed, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Fixture, PageWorld, TestSpace, Tree};
 
-use super::person;
-use super::spaces::{names, new_space};
+use super::spaces::names;
+use super::{new_space, person};
 use crate::support::{scope, world};
 use crate::tenancy::{announced, code};
 

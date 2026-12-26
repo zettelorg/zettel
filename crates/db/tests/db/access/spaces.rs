@@ -9,17 +9,9 @@ use zettel_db::{Committed, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
-use super::{person, remove, sees, set};
+use super::{new_space, person, remove, sees, set};
 use crate::support::{scope, world};
 use crate::tenancy::{announced, code, log, program, tenant_rows, token_scope};
-
-pub(super) fn new_space(name: &str, everyone: Option<AccessLevel>) -> Result<NewSpace> {
-    Ok(NewSpace {
-        name: SpaceName::try_from(name.to_owned())?,
-        icon: None,
-        everyone,
-    })
-}
 
 pub(super) fn rename(name: &str) -> Result<SpaceEdit> {
     let name = SpaceName::try_from(name.to_owned())?;
