@@ -89,11 +89,11 @@ pub use error::{
 };
 pub use limits::{Limits, MessageLimits};
 pub use mark::{Mark, MarkName, MarkValue, Marks};
-pub use octo::OctoEngine;
+pub use octo::{OctoEngine, unseen_text};
 pub use protocol::{Message, MessageError};
 pub use snapshot::{Snapshot, Stored};
 pub use tree::{Element, Node, Revision, TextRun, Tree};
-pub use unseen::UnseenRanges;
+pub use unseen::{UnseenRanges, UnseenText};
 pub use value::{AttrValue, Attributes, Number, OpaqueValue};
 pub use wire::{MAX_SAFE_INTEGER, WireError};
 
@@ -109,7 +109,8 @@ pub enum Applied {
         /// An update by the engine, which tidies up after this one.
         cleanup: Option<Vec<u8>>,
         /// What this update killed without its author knowing of it, and text that it brought for a
-        /// place that is gone. It is empty for nearly every update.
+        /// place that is gone. It is empty for nearly every update. If it is not, get the text with
+        /// [`unseen_text`] and put it back: nobody has decided to delete it.
         unseen: UnseenRanges,
     },
 }
@@ -147,6 +148,11 @@ pub trait DocEngine: Sized + Send {
     /// A [`Refusal`] leaves the document as it was. After a [`Fault`] the document may hold half of
     /// the update; only a crafted update causes one. Both are always the doing of this peer.
     fn apply_update(&mut self, update: &[u8], writer: ClientId) -> Result<Applied, ApplyError>;
+
+    /// The characters that an update brings and this document does not have, without those it deletes
+    /// again. An update that only repeats what is known gives none, and neither does one that is not
+    /// valid.
+    fn new_text(&self, update: &[u8]) -> String;
 
     /// How many client ids have ever written in the document.
     fn clients(&self) -> usize;
