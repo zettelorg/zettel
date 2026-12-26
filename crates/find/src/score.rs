@@ -112,13 +112,12 @@ impl Visits {
         Self { score, since }
     }
 
-    /// `score` as it is now, after it was halved for the time since the last visit too.
+    /// The score as it is now, after it was halved for the time since the last visit too, in
+    /// thousandths. That is how the server tells the browser.
     #[must_use]
-    pub fn as_of_now(score: f64, since: Days) -> Self {
-        Self::new(
-            score / since.left(VISITS_HALF_LIFE).max(f64::MIN_POSITIVE),
-            since,
-        )
+    pub fn as_of_now(thousandths: u32, since: Days) -> Self {
+        let left = since.left(VISITS_HALF_LIFE).max(f64::MIN_POSITIVE);
+        Self::new(f64::from(thousandths) / 1_000.0 / left, since)
     }
 
     fn weight(self) -> f64 {
@@ -196,13 +195,26 @@ fn relevance(signals: &Signals, terms: &Terms) -> f64 {
             }
         })
         .collect();
-    let in_title = by_rarity(&title.per_term, terms)
-        * (TITLE + TITLE_COVERAGE * title.coverage.get() + TITLE_ORDER * title.order.get());
+    let in_title = title_points(
+        by_rarity(&title.per_term, terms),
+        title.coverage,
+        title.order,
+    );
     let in_body = body.map_or(0.0, |body| {
         let length = 1.0 + LENGTH * (f64::from(body.words) / USUAL_WORDS).ln_1p();
         BODY * by_rarity(&body.per_term, terms) / length + PROXIMITY * body.nearness.get()
     });
     (in_title + in_body) * by_rarity(&present, terms).powf(MISSING_POWER)
+}
+
+fn title_points(answered: f64, coverage: Share, order: Share) -> f64 {
+    answered * (TITLE + TITLE_COVERAGE * coverage.get() + TITLE_ORDER * order.get())
+}
+
+/// About the score of a title that was not read yet, to tell which ones to read. `worth` is that of
+/// its [`Standing`].
+pub(crate) fn estimate(answered: Share, coverage: Share, worth: f64) -> Score {
+    Score::new(title_points(answered.get(), coverage, Share::NONE) + worth)
 }
 
 /// The average over the terms, in which a rare one counts for more.

@@ -4622,6 +4622,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-search-eval"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "toml",
+ "zettel-find",
+]
+
+[[package]]
 name = "zettel-server"
 version = "0.0.0"
 dependencies = [

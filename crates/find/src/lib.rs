@@ -15,6 +15,7 @@ mod score;
 mod share;
 mod spelling;
 mod split;
+mod stage;
 mod terms;
 mod title;
 mod understand;
@@ -23,7 +24,7 @@ mod vocabulary;
 #[cfg(test)]
 mod testing;
 
-pub use index::{TitleHit, TitleIndex, TitleRow};
+pub use index::{FoundBy, Mark, TitleHit, TitleIndex, TitleRow};
 pub use quality::quality;
 pub use respell::{Respelled, respell};
 pub use score::{
@@ -31,6 +32,7 @@ pub use score::{
 };
 pub use share::Share;
 pub use spelling::Speller;
+pub use stage::Stage;
 pub use terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
 pub use title::{Title, TitleMatch, is_excluded, match_title};
 pub use understand::understand;

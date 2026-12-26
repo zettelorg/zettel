@@ -126,19 +126,16 @@ pub(crate) fn weigh(term: &mut Term, words: &dyn Vocabulary) {
     term.rarity = Rarity::new(term.pages, words.pages());
 }
 
-/// Leaves out the most common of too many terms. The others stay in order.
+/// Leaves out the most common of too many terms, and of equal ones the last. The others stay in order.
 fn keep_rarest(terms: &mut Vec<Term>) {
-    if terms.len() <= TERMS {
-        return;
-    }
-    let mut by_rarity: Vec<usize> = (0..terms.len()).collect();
-    by_rarity.sort_by_key(|at| terms.get(*at).map(|term| term.pages));
-    let kept = by_rarity.get(..TERMS).unwrap_or_default();
-    let mut at = 0;
+    let pages: Vec<(u32, usize)> = (0..)
+        .zip(&*terms)
+        .map(|(at, term)| (term.pages, at))
+        .collect();
+    let mut all = pages.iter();
     terms.retain(|_| {
-        let is_kept = kept.contains(&at);
-        at += 1;
-        is_kept
+        let place = |term: &(u32, usize)| pages.iter().filter(|other| *other < term).count();
+        all.next().is_some_and(|term| place(term) < TERMS)
     });
 }
 

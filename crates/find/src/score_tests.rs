@@ -153,11 +153,11 @@ fn standing_is_the_persons_own() {
 #[test]
 fn a_score_of_now_is_the_same_as_one_of_the_last_visit() {
     let since = Days::new(45.0);
-    let now = 7.0 * 0.5_f64.powf(1.5);
-    let [then, now] = [Visits::new(7.0, since), Visits::as_of_now(now, since)];
-    assert!((then.weight() - now.weight()).abs() < 1e-12);
+    // 7 · 0.5^1.5
+    let [then, now] = [Visits::new(7.0, since), Visits::as_of_now(2_475, since)];
+    assert!((then.weight() - now.weight()).abs() < 1e-4);
     // Long ago is no reason for a number that is not one.
-    let ancient = Visits::as_of_now(0.0, Days::new(1e9));
+    let ancient = Visits::as_of_now(0, Days::new(1e9));
     assert_eq!(ancient.weight(), 0.0);
 }
 

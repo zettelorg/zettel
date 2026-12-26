@@ -134,7 +134,7 @@ fn guesses(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Vec<Guess> 
     if guesses.is_empty() && doubt == Doubt::Unknown && length >= SHORTEST_FOR_TWO {
         guesses = guesses_within(Errors::Two, typed, doubt, words);
     }
-    guesses.sort_by(|a, b| {
+    guesses.sort_unstable_by(|a, b| {
         let by_cost = a.cost().total_cmp(&b.cost());
         by_cost.then_with(|| a.found.word.cmp(&b.found.word))
     });
