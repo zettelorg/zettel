@@ -8,7 +8,7 @@ use zettel_db::Db;
 
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::config::Config;
-use crate::events::SocketLimits;
+use crate::events::EventSockets;
 use crate::http::Limits;
 use crate::sso::SsoProviderState;
 
@@ -19,7 +19,7 @@ pub struct AppState {
     config: Arc<Config>,
     hasher: PasswordHasher,
     limits: Arc<Limits>,
-    socket_limits: SocketLimits,
+    event_sockets: EventSockets,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
     sockets: TaskTracker,
@@ -38,7 +38,7 @@ impl AppState {
             config: Arc::new(config),
             hasher: PasswordHasher::default(),
             limits: Arc::default(),
-            socket_limits: SocketLimits::default(),
+            event_sockets: EventSockets::default(),
             shutdown: CancellationToken::new(),
             sockets: TaskTracker::new(),
         }
@@ -48,6 +48,15 @@ impl AppState {
     #[must_use]
     pub fn with_hasher(self, hasher: PasswordHasher) -> Self {
         Self { hasher, ..self }
+    }
+
+    /// The same with event sockets that a test can hold back and announce things to.
+    #[cfg(test)]
+    pub(crate) fn with_event_sockets(self, event_sockets: EventSockets) -> Self {
+        Self {
+            event_sockets,
+            ..self
+        }
     }
 
     /// The database handle.
@@ -71,8 +80,8 @@ impl AppState {
         &self.limits
     }
 
-    pub(crate) fn socket_limits(&self) -> &SocketLimits {
-        &self.socket_limits
+    pub(crate) fn event_sockets(&self) -> &EventSockets {
+        &self.event_sockets
     }
 
     /// The provider people can sign in through, if there is one.

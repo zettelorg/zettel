@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::fold::{ZERO_WIDTH_SPACE, extends_word, is_apostrophe};
+use super::symbol::{emoji_len, is_emoji};
 
 /// A maximal stretch of word characters of one class.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,11 +15,13 @@ pub(super) struct Run {
     pub(super) class: Class,
 }
 
-/// Whether a script puts spaces between words.
+/// What a run is made of: whether its script puts spaces between words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Class {
     Spaced,
     Unspaced,
+    /// One emoji.
+    Symbol,
 }
 
 impl Class {
@@ -44,6 +47,7 @@ impl Class {
             | '\u{FF66}'..='\u{FFDC}'
             | '\u{1AFF0}'..='\u{1B16F}'
             | '\u{20000}'..='\u{3FFFF}' => Self::Unspaced,
+            _ if is_emoji(c) => Self::Symbol,
             _ => Self::Spaced,
         }
     }
@@ -71,7 +75,7 @@ impl Iterator for Runs<'_> {
         let end = run_end(self.text, start, class);
         let (end, resume) = match class {
             Class::Spaced => split_contraction(self.text, start..end),
-            Class::Unspaced => (end, end),
+            Class::Unspaced | Class::Symbol => (end, end),
         };
         self.at = resume;
         Some(Run {
@@ -83,7 +87,7 @@ impl Iterator for Runs<'_> {
 }
 
 fn starts_word(c: char) -> bool {
-    c.is_alphanumeric() && !is_apostrophe(c)
+    (c.is_alphanumeric() && !is_apostrophe(c)) || is_emoji(c)
 }
 
 fn continues(c: char, class: Class) -> bool {
@@ -93,6 +97,9 @@ fn continues(c: char, class: Class) -> bool {
 }
 
 fn run_end(text: &str, start: usize, class: Class) -> usize {
+    if class == Class::Symbol {
+        return start + emoji_len(&text[start..]);
+    }
     text[start..]
         .find(|c| !continues(c, class))
         .map_or(text.len(), |length| start + length)

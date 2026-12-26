@@ -124,6 +124,27 @@ fn at_most_six_spellings_are_tried() {
     assert_eq!(spellings, SPELLINGS);
 }
 
+#[test]
+fn a_respelled_word_always_weighs_something() {
+    let words = Words::new(1, &[("there", 1)]);
+    let Respelled::Changed(terms) = respell(typing("thare ", &words), &words) else {
+        panic!("a misspelling");
+    };
+    assert!(terms.terms[0].rarity.get() >= LEAST_RARITY);
+    let words = Words::new(100_000, &[("there", 100_000)]);
+    let Respelled::Changed(terms) = respell(typing("thare ", &words), &words) else {
+        panic!("a misspelling");
+    };
+    assert_eq!(terms.terms[0].rarity.get(), LEAST_RARITY);
+}
+
+#[test]
+fn optional_words_are_not_respelled() {
+    let words = Words::new(10_000, &[("form", 900), ("dad", 50)]);
+    let terms = typing("from dad ", &words);
+    assert!(matches!(respell(terms, &words), Respelled::Unchanged(_)));
+}
+
 fn similar(errors: Errors) -> Similar {
     Similar {
         word: "word".to_owned(),

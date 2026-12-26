@@ -81,6 +81,14 @@ pub(crate) fn refusal<T: std::fmt::Debug>(result: Result<T, DbError>) -> Result<
     }
 }
 
+/// Whoever holds the API token with this secret.
+pub(crate) async fn program(db: &Db, workspace: &Fixture, secret: String) -> Result<Scope> {
+    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
+    let token = db.principal_by_token(&secret, Channel::Rest).await?;
+    let token = token.context("not a valid token")?;
+    Ok(db.enter(&token, workspace.id).await?)
+}
+
 /// `actor` through an API token.
 pub(crate) async fn token_scope(
     test_db: &TestDb,
@@ -90,9 +98,5 @@ pub(crate) async fn token_scope(
     scope: TokenScope,
 ) -> Result<Scope> {
     let secret = fixture.api_token(test_db, actor, scope).await?;
-    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
-    let program = db.principal_by_token(&secret, Channel::Rest).await?;
-    Ok(db
-        .enter(&program.context("not a valid token")?, fixture.id)
-        .await?)
+    program(db, fixture, secret).await
 }

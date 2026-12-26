@@ -56,21 +56,15 @@ impl Watcher {
         client: &mpsc::Sender<WorkspaceEvent>,
         check: Duration,
     ) -> Result<Infallible, Goodbye> {
-        let mut access = self.start().await?;
+        let mut access = self.start(false).await?;
         say(client, WorkspaceEvent::Ready)?;
         let mut checks = interval_at(Instant::now() + check, check);
         checks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             let mut backlog = Backlog::default();
-            tokio::select! {
-                heard = self.commits.recv() => hear(&self.listener, &mut backlog, heard)?,
-                _ = checks.tick() => {
-                    let caller = self.db.revalidate(&self.listener.caller).await;
-                    if caller.map_err(failed)?.is_none() {
-                        return Err(self.why_signed_out(&mut backlog).await);
-                    }
-                    continue;
-                }
+            // Ready when it is time for a check, unless a commit comes first.
+            if self.listening_once(&mut backlog, checks.tick()).await? {
+                self.check(&mut backlog).await?;
             }
             for event in self.catch_up(&mut access, backlog).await? {
                 say(client, event)?;
@@ -78,19 +72,30 @@ impl Watcher {
         }
     }
 
-    /// Looks everything up, after subscribing. What was checked before the upgrade does not count: what
-    /// ended between that check and the subscription was announced to nobody here.
+    /// Looks whether the session or API token is still valid, while it goes on listening.
+    async fn check(&mut self, backlog: &mut Backlog) -> Result<(), Goodbye> {
+        let (db, caller) = (self.db.clone(), self.listener.caller.clone());
+        let found = self.listening(backlog, async move { db.revalidate(&caller).await });
+        match found.await?.map_err(failed)? {
+            Some(_) => Ok(()),
+            None => Err(self.why_signed_out(backlog).await),
+        }
+    }
+
+    /// Looks everything up. What was checked before the upgrade does not count: it may have ended since.
+    /// What was announced since then is heard first, because it says why.
     ///
     /// Commits that arrive meanwhile are in what the client loads next. But once access changes, nobody
-    /// can tell whether that is in what was loaded, so it begins again.
-    async fn start(&mut self) -> Result<Access, Goodbye> {
+    /// can tell whether that is in what was loaded, so it begins again. `has_a_gap`: something was missed
+    /// before.
+    async fn start(&mut self, mut has_a_gap: bool) -> Result<Access, Goodbye> {
         for _ in 0..TRIES {
-            self.commits = self.commits.resubscribe();
-            let mut backlog = Backlog::default();
+            let mut backlog = Backlog::new(has_a_gap);
             let access = self.load(&mut backlog).await?;
             if backlog.is_loaded() && !backlog.has_missed_some() {
                 return Ok(access);
             }
+            has_a_gap |= backlog.has_missed_some();
         }
         Err(Goodbye::TooSlow)
     }
@@ -116,7 +121,7 @@ impl Watcher {
             }
             reloaded = Some(self.load(&mut backlog).await?);
         }
-        *access = self.start().await?;
+        *access = self.start(true).await?;
         Ok(vec![WorkspaceEvent::Resync])
     }
 
@@ -125,11 +130,14 @@ impl Watcher {
     async fn load(&mut self, backlog: &mut Backlog) -> Result<Access, Goodbye> {
         // An error would only mean that there is no limit.
         let turn = self.loads.clone().turn();
-        let _turn = self.listening(backlog, turn).await?;
+        let turn = self.listening(backlog, turn).await?;
         self.hear_the_rest(backlog)?;
         backlog.is_loading();
         let load = check_in(self.db.clone(), self.listener.clone());
-        let access = match self.listening(backlog, load).await? {
+        let loaded = self.listening(backlog, load).await?;
+        // Whatever comes now, others can ask the database.
+        drop(turn);
+        let access = match loaded {
             Err(Goodbye::SignedOut) => return Err(self.why_signed_out(backlog).await),
             loaded => loaded?,
         };
@@ -138,8 +146,15 @@ impl Watcher {
     }
 
     /// A session that is not found has ended, or has another id since the password was changed. The
-    /// announcement says which, and may come a moment later.
+    /// announcement says which, and may come a moment later. If it was missed, the client may as well
+    /// connect again: whoever is signed out is refused then. An API token never gets another id.
     async fn why_signed_out(&mut self, backlog: &mut Backlog) -> Goodbye {
+        if self.listener.is_program() {
+            return Goodbye::SignedOut;
+        }
+        if backlog.has_a_gap() {
+            return Goodbye::Renewed;
+        }
         let forever = std::future::pending::<Infallible>();
         match timeout(A_MOMENT, self.listening(backlog, forever)).await {
             Ok(Err(goodbye)) => goodbye,
@@ -147,6 +162,22 @@ impl Watcher {
         }
     }
 
+    /// Waits for a commit and hears it, or until `other` is done, which returns `true`.
+    async fn listening_once<T>(
+        &mut self,
+        backlog: &mut Backlog,
+        other: impl Future<Output = T>,
+    ) -> Result<bool, Goodbye> {
+        tokio::select! {
+            _ = other => Ok(true),
+            heard = self.commits.recv() => {
+                hear(&self.listener, backlog, heard)?;
+                Ok(false)
+            }
+        }
+    }
+
+    /// Hears every commit until `work` is done.
     async fn listening<T>(
         &mut self,
         backlog: &mut Backlog,

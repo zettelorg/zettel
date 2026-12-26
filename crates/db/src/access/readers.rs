@@ -7,11 +7,7 @@ use crate::{DbError, Readers};
 
 /// Whoever is meant by a line on an access list, as it is in this transaction. Ask before a group or
 /// somebody's place in it is deleted.
-///
-/// # Errors
-///
-/// Fails if the query fails.
-pub async fn readers_of(tx: &mut WorkspaceTx, grantee: Grantee) -> Result<Readers, DbError> {
+pub(crate) async fn readers_of(tx: &mut WorkspaceTx, grantee: Grantee) -> Result<Readers, DbError> {
     let group = match grantee {
         Grantee::Everyone => return Ok(Readers::Everyone),
         Grantee::User { user_id } => return Ok(Readers::People(vec![user_id])),

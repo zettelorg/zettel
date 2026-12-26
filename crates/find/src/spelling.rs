@@ -10,11 +10,11 @@ use crate::vocabulary::Errors;
 #[derive(Debug)]
 pub struct Speller {
     typed: Vec<char>,
-    most: u8,
+    most: u16,
     end: WordEnd,
     /// The errors between each beginning of the typed word and the beginning of the other word that
     /// was read so far; then the same for the beginnings one and two letters shorter.
-    rows: [Vec<u8>; 3],
+    rows: [Vec<u16>; 3],
 }
 
 impl Speller {
@@ -24,7 +24,7 @@ impl Speller {
         let row = vec![0; typed.len() + 1];
         Self {
             typed,
-            most: most.count(),
+            most: u16::from(most.count()),
             end,
             rows: [row.clone(), row.clone(), row],
         }
@@ -49,7 +49,7 @@ impl Speller {
         }
     }
 
-    fn distance(&mut self, word: &str) -> Option<u8> {
+    fn distance(&mut self, word: &str) -> Option<u16> {
         for (count, errors) in (0..).zip(&mut self.rows[0]) {
             *errors = count;
         }
@@ -72,29 +72,29 @@ impl Speller {
     }
 
     /// The errors of the whole typed word so far.
-    fn last(&self) -> u8 {
+    fn last(&self) -> u16 {
         self.rows[0].last().copied().unwrap_or_default()
     }
 
     /// Reads the letter number `at` of the other word, and returns the least errors in its row.
-    fn read(&mut self, at: u8, letter: char, before: Option<char>) -> u8 {
+    fn read(&mut self, at: u16, letter: char, before: Option<char>) -> u16 {
         self.rows.rotate_right(1);
         let [row, last, second_last] = &mut self.rows;
         let mut left = at;
         let mut least = at;
-        let mut diagonal = last.first().copied().unwrap_or(u8::MAX);
+        let mut diagonal = last.first().copied().unwrap_or(u16::MAX);
         if let Some(first) = row.first_mut() {
             *first = at;
         }
         let mut typed_before = None;
         let cells = row.iter_mut().zip(last.iter()).skip(1);
         for (index, ((cell, above), typed)) in cells.zip(&self.typed).enumerate() {
-            let replaced = diagonal.saturating_add(u8::from(*typed != letter));
+            let replaced = diagonal.saturating_add(u16::from(*typed != letter));
             let mut errors = replaced.min(left.min(*above).saturating_add(1));
             if before == Some(*typed) && typed_before == Some(letter) {
                 // `index` letters of the typed word are before this one, the last of them swapped.
                 let swapped = index.checked_sub(1).and_then(|at| second_last.get(at));
-                errors = errors.min(swapped.map_or(u8::MAX, |errors| errors.saturating_add(1)));
+                errors = errors.min(swapped.map_or(u16::MAX, |errors| errors.saturating_add(1)));
             }
             *cell = errors;
             least = least.min(errors);
@@ -134,6 +134,18 @@ mod tests {
         ] {
             assert_eq!(errors(typed, word, WordEnd::Whole), whole, "{typed} {word}");
             assert_eq!(errors(typed, word, WordEnd::Open), open, "{typed} {word}…");
+        }
+    }
+
+    #[test]
+    fn long_words_are_compared_too() {
+        for length in [253, 254, 255, 256, 400] {
+            let word = "x".repeat(length);
+            for (typed, count) in [(word.clone(), None), (word.replacen('x', "y", 1), Some(1))] {
+                assert_eq!(errors(&typed, &word, WordEnd::Whole), count, "{length}");
+            }
+            assert_eq!(errors("xxxxy", &word, WordEnd::Open), Some(1), "{length}");
+            assert_eq!(errors(&word, "xx", WordEnd::Whole), None, "{length}");
         }
     }
 

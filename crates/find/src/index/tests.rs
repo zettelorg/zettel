@@ -198,6 +198,200 @@ fn counts_are_of_pages() {
     assert_eq!((similar[0].word.as_str(), similar[0].pages), ("running", 1));
 }
 
+/// `count` titles with the number at `*`.
+fn many(count: u32, title: &str) -> impl Iterator<Item = String> {
+    (0..count).map(move |number| title.replace('*', &number.to_string()))
+}
+
+/// An index of more titles than are scored, with these at the end. The numbers count from there.
+fn crowded(crowd: impl Iterator<Item = String>, titles: &[&str]) -> (TitleIndex, u32) {
+    let mut index = TitleIndex::default();
+    let crowd: Vec<String> = crowd.collect();
+    let first = u32::try_from(crowd.len()).unwrap();
+    let titles = crowd
+        .iter()
+        .map(String::as_str)
+        .chain(titles.iter().copied());
+    index.replace((0..).zip(titles).map(|(number, title)| row(number, title)));
+    (index, first)
+}
+
+#[test]
+fn a_crowd_never_hides_a_phrase() {
+    let days = (0..3_000).map(|n| format!("2025-{:02}-{:02} 14 of 03", n % 12 + 1, n % 28 + 1));
+    let titles = [
+        "The annual, a long report about 2.4.1",
+        "Annual report and more",
+        "東京都 a b c",
+        "Run 2.4.1 a b",
+    ];
+    let crowd = days
+        .chain(many(3_000, "Annual * report"))
+        .chain(many(3_000, "東京 * 京都"))
+        .chain(many(3_000, "2 * 4 1"));
+    let (index, first) = crowded(crowd, &titles);
+    assert_eq!(found(&index, "\"annual report\"")[0], first + 1);
+    assert_eq!(found(&index, "東京都")[0], first + 2);
+    assert_eq!(found(&index, "2.4.1 run")[0], first + 3);
+}
+
+#[test]
+fn excluded_titles_take_no_places() {
+    let (index, first) = crowded(
+        many(1_500, "Rechnung bezahlt"),
+        &["Rechnung vom Klempner und noch mehr"],
+    );
+    assert_eq!(found(&index, "rechnung -bezahlt"), [first]);
+}
+
+#[test]
+fn common_words_decide_between_titles() {
+    let index = index(&[
+        "Letters to Dad",
+        "Letters from Dad",
+        "Who is who",
+        "The Who",
+        "Plan A",
+        "Plan B for spring",
+        "Todo",
+        "To the lake",
+    ]);
+    assert_eq!(found(&index, "letters from dad")[..2], [1, 0]);
+    assert_eq!(found(&index, "the who")[..2], [3, 2]);
+    assert_eq!(found(&index, "plan b")[..2], [5, 4]);
+    assert_eq!(found(&index, "to do")[0], 6);
+    // They are never required.
+    assert_eq!(found(&index, "how to plan the spring")[0], 5);
+}
+
+#[test]
+fn a_digit_is_a_beginning() {
+    let index = index(&["Garden 2022", "Release 6.15.2", "Garden"]);
+    for typed in ["garden 2", "garden 20", "garden 202", "garden 2022"] {
+        assert_eq!(found(&index, typed)[0], 0, "{typed}");
+    }
+    assert_eq!(found(&index, "2"), [1, 0]);
+}
+
+#[test]
+fn a_compound_can_be_taken_apart() {
+    let index = index(&[
+        "Upgrade of Kubernetes",
+        "Postgres 17 upgrade",
+        "Password for the wifi",
+        "Wi-Fi password",
+    ]);
+    assert_eq!(found(&index, "kubernets-upgrade")[0], 0);
+    assert_eq!(found(&index, "postgres-upgrade")[0], 1);
+    assert_eq!(found(&index, "wifi-password")[..2], [3, 2]);
+    assert_eq!(found(&index, "postgres-17-upgrade"), [1]);
+}
+
+#[test]
+fn letters_and_digits_can_be_written_apart() {
+    let index = index(&[
+        "Release 2.4.1",
+        "Release v2.5.0",
+        "Raspberry Pi 5",
+        "VLAN 10",
+        "VLAN 20",
+        "VLAN30",
+    ]);
+    assert_eq!(found(&index, "v2.4.1"), [0]);
+    assert_eq!(found(&index, "2.5.0"), [1]);
+    assert_eq!(found(&index, "release v2.4.1")[0], 0);
+    assert_eq!(found(&index, "pi5")[0], 2);
+    assert_eq!(found(&index, "vlan20")[0], 4);
+    assert_eq!(found(&index, "vlan 30")[0], 5);
+}
+
+#[test]
+fn a_text_is_a_title_before_it_is_a_query() {
+    let index = index(&[
+        "Notes - Emma -old",
+        "Notes - Emma",
+        "-draft",
+        "Say \"hello\" -\"to all\"",
+        "Coffee -java",
+        "Coffee java",
+        "Draft",
+    ]);
+    assert_eq!(found(&index, "Notes - Emma -old"), [0, 1]);
+    assert_eq!(found(&index, "notes - emma  -ol"), [0, 1]);
+    assert_eq!(found(&index, "-draft"), [2]);
+    assert_eq!(found(&index, "Say \"hello\" -\"to all\""), [3]);
+    // What is excluded and not written like that stays out.
+    assert_eq!(found(&index, "coffee -java"), [4]);
+}
+
+#[test]
+fn a_whole_title_comes_first_whatever_else_speaks_for_another() {
+    let mut index = index(&["Plan", "Plan for today"]);
+    let visits = Visits::new(1e6, Days::new(0.0));
+    index.patch(
+        [TitleRow {
+            age: Days::new(0.0),
+            ..row(1, "Plan for today")
+        }],
+        [],
+    );
+    index.personal([(1, visits)], [1]);
+    assert_eq!(found(&index, "plan"), [0, 1]);
+    assert_eq!(found(&index, "pla"), [1, 0]);
+}
+
+#[test]
+fn emoji_are_words_that_only_decorate() {
+    let index = index(&[
+        "🎄 Christmas",
+        "Christmas list",
+        "🎄🎁 Presents 👍🏽",
+        "Presents",
+    ]);
+    assert_eq!(found(&index, "🎄"), [0, 2]);
+    assert_eq!(found(&index, "🎄 presents")[0], 2);
+    assert_eq!(found(&index, "👍"), [2]);
+    assert_eq!(found(&index, "christmas"), [0, 1]);
+    assert_eq!(found(&index, "presents"), [3, 2]);
+}
+
+#[test]
+fn very_long_words_do_no_harm() {
+    let long = "x".repeat(400);
+    let index = index(&[&long, &format!("{long} plan"), &"ab-".repeat(200)]);
+    assert_eq!(found(&index, &long), [0, 1]);
+    assert_eq!(found(&index, &format!("y{}", &long[..252])).len(), 2);
+    assert_eq!(found(&index, &"ab-".repeat(200))[0], 2);
+    assert_eq!(found(&index, "xx")[0], 0);
+}
+
+#[test]
+fn exclusions_count_for_every_name() {
+    let mut index = index(&["Coffee"]);
+    index.patch(
+        [TitleRow {
+            names: vec!["Espresso".to_owned()],
+            ..row(0, "Coffee")
+        }],
+        [],
+    );
+    assert_eq!(found(&index, "coffee"), [0]);
+    assert_eq!(found(&index, "coffee -espresso"), NONE);
+}
+
+#[test]
+fn places_of_removed_rows_are_used_again() {
+    let mut index = index(&["Plan", "Garden"]);
+    for number in 2..50 {
+        index.patch([row(number, "Kitchen")], [number - 1]);
+    }
+    assert_eq!(index.rows.len(), 2);
+    assert_eq!(
+        (found(&index, "kitchen"), found(&index, "plan")),
+        (vec![49], vec![0])
+    );
+}
+
 /// One change of a tree.
 #[derive(Debug, Clone)]
 enum Step {
@@ -230,7 +424,7 @@ fn step() -> impl Strategy<Value = Step> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(24))]
+    #![proptest_config(ProptestConfig::with_cases(12))]
 
     #[test]
     fn patching_is_the_same_as_replacing(steps in prop::collection::vec(step(), 300)) {

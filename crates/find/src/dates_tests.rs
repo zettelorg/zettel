@@ -19,7 +19,7 @@ fn words() -> Words {
     Words::new(100, &[("notes", 3)])
 }
 
-/// Percent of the weakest term.
+/// Percent of the weakest term that is required.
 fn answered(typed: &str, title: &str) -> f64 {
     let terms = typing(typed, &words());
     let title = title_words(title);
@@ -34,7 +34,10 @@ fn answered(typed: &str, title: &str) -> f64 {
         joined: &joined,
     };
     let shares = match_title(&terms, title).per_term.into_iter();
-    let least = shares.map(|share| share.get()).fold(1.0, f64::min);
+    let required = shares
+        .zip(&terms.terms)
+        .filter(|(_, term)| term.is_required());
+    let least = required.map(|(share, _)| share.get()).fold(1.0, f64::min);
     (least * 100.0).round()
 }
 
@@ -46,6 +49,10 @@ fn every_spelling_of_a_date_finds_every_other() {
         "14 мар 2026 ",
         "2026-03-14",
         "14th march 2026 ",
+        "14th of march 2026 ",
+        "14.03.2026",
+        "14.3.2026",
+        "14/03/2026",
     ] {
         for title in SPELLINGS {
             assert_eq!(answered(typed, title), 100.0, "{typed:?} in {title:?}");
@@ -75,6 +82,10 @@ fn other_words_and_numbers_are_no_dates() {
         "0 may ",
         "2026-13-14",
         "2026-3-32",
+        "32.03.2026",
+        "14.13.2026",
+        "14.03.26",
+        "014.03.2026",
         "\"14 march\"",
         "1.2.3 ",
     ] {
@@ -82,7 +93,7 @@ fn other_words_and_numbers_are_no_dates() {
         assert!(
             alternatives
                 .iter()
-                .all(|spelling| !spelling.contains("mars") && !spelling.contains(".03.")),
+                .all(|spelling| !spelling.contains("mars") && !spelling.contains("2026.0")),
             "{typed}: {alternatives:?}"
         );
     }

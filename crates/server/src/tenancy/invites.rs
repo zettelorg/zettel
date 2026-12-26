@@ -21,8 +21,15 @@ pub(crate) struct InvitePath {
     pub(crate) invite_id: InviteId,
 }
 
+/// A new secret for a link, and what the database keeps of it.
+pub(crate) fn new_secret() -> Result<(InviteToken, SecretHash<InviteToken>), AppError> {
+    let token = InviteToken::from_bytes(&random_bytes()?);
+    let hash = SecretHash::of(&token);
+    Ok((token, hash))
+}
+
 /// The link of an invite. The secret is after the `#`, which browsers do not send to any server.
-fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> CopyableLink {
+pub(crate) fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> CopyableLink {
     let path = format!("/invite#{}", token.expose());
     CopyableLink {
         url: SecretUrl::new(state.config().public_url.link(&path)),
@@ -79,8 +86,7 @@ pub(crate) async fn create_invite(
     Scoped(scope, _): Scoped<WorkspaceAdminSession>,
     Body(new): Body<NewInvite>,
 ) -> Result<(StatusCode, Json<CreatedInvite>), AppError> {
-    let token = InviteToken::from_bytes(&random_bytes()?);
-    let hash = SecretHash::of(&token);
+    let (token, hash) = new_secret()?;
     let invite = state.db().create_invite(&scope, &new, &hash).await?;
     let link = link(&state, &token, invite.expires_at);
     Ok((StatusCode::CREATED, Json(CreatedInvite { invite, link })))
@@ -145,8 +151,7 @@ pub(crate) async fn renew_invite_link(
     Scoped(scope, _): Scoped<WorkspaceAdminSession>,
     PathParams(InvitePath { invite_id }): PathParams<InvitePath>,
 ) -> Result<Json<CopyableLink>, AppError> {
-    let token = InviteToken::from_bytes(&random_bytes()?);
-    let hash = SecretHash::of(&token);
+    let (token, hash) = new_secret()?;
     let db = state.db();
     let expires_at = db.renew_invite_link(&scope, invite_id, &hash).await?;
     Ok(Json(link(&state, &token, expires_at)))
