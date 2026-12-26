@@ -95,6 +95,7 @@ export type { ImportSkip } from "./generated/ImportSkip";
 export type { ImportStatus } from "./generated/ImportStatus";
 export type { ImportWarning } from "./generated/ImportWarning";
 export type { Indent } from "./generated/Indent";
+export type { IndexProgress } from "./generated/IndexProgress";
 export type { IndexState } from "./generated/IndexState";
 export type { Info } from "./generated/Info";
 export type { Inline } from "./generated/Inline";

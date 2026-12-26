@@ -256,7 +256,7 @@ describe("asking the server for the text of pages", () => {
     const { hits, texts, answer } = setUp();
     hits.ask(asking("so"));
     await rest();
-    await answer("so", found([aHit(soup)], { index: { index: "building", percent: 40 } }));
+    await answer("so", found([aHit(soup)], { index: { index: "building" } }));
     hits.ask(asking("sou"));
     hits.ask(asking("so"));
     // Asked again: by now the server may have read the rest.

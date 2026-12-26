@@ -151,6 +151,10 @@ pub const COMPOUNDS: usize = 32;
 pub const CANDIDATES: usize = 200;
 /// How often it may go on with the next ones.
 pub const ROUNDS: usize = 5;
+/// So many times it does go on, if there are more, before it stops with a full list. The index only expects an order: it
+/// does not know how deep in the tree a page is, or in what order the words are in its title. With one round, 10 of 120
+/// searches for a common word lost pages of the first places in a workspace of 100,000 pages, and with three none did.
+pub const LEAST_ROUNDS: usize = 3;
 /// The most words with one beginning whose places in a text are compared.
 pub const WORDS_OF_A_BEGINNING: usize = 64;
 /// The fewest typed words side by side that count as the wording of a text.

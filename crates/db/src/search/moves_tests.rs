@@ -53,6 +53,44 @@ fn these(pages: &[PageId]) -> Moved {
     Moved::Pages(pages.iter().copied().collect())
 }
 
+fn differs(page: PageId, had: AccessListId, list: Option<AccessListId>) -> Differs {
+    Differs { page, had, list }
+}
+
+/// Moves between lists that somebody could never read are nothing that their search looks at.
+#[tokio::test]
+async fn whoever_searches_looks_at_pages_that_were_on_their_own_lists() {
+    let stage = Stage::new();
+    let ([mine, hidden], [a, b, c, d, ..]) = (stage.lists, stage.pages);
+    let elsewhere = AccessListId::generate();
+    let moves = |before, after, page_ids| PageSet::Changed {
+        before,
+        after,
+        page_ids,
+    };
+    let looked_at = || {
+        let noted = stage.db.hub.moves.noted();
+        let lists = &noted.workspaces[&stage.workspace].by_list;
+        lists.get(&mine).map_or(0, HashSet::len)
+    };
+    stage.announce(stage.workspace, moves(hidden, elsewhere, vec![a, b]));
+    assert_eq!((stage.moved(), looked_at()), (these(&[]), 0));
+    // From theirs to a hidden list, and on to another one: the index may still have it on theirs.
+    stage.announce(stage.workspace, moves(mine, hidden, vec![c]));
+    stage.announce(stage.workspace, moves(hidden, elsewhere, vec![c]));
+    assert_eq!((stage.moved(), looked_at()), (these(&[c]), 1));
+    // Nobody heard of the first of two moves, and the comparison finds where the index has it.
+    stage.db.follow_moves(stage.workspace);
+    let read = stage.db.mark();
+    stage.announce(stage.workspace, moves(hidden, elsewhere, vec![d]));
+    let differ = [differs(d, mine, Some(hidden))];
+    stage.db.have_compared(stage.workspace, differ, read);
+    assert_eq!((stage.moved(), looked_at()), (these(&[d]), 1));
+    let now = stage.db.mark();
+    stage.db.have_settled(stage.workspace, &[d], now);
+    assert_eq!((stage.moved(), looked_at()), (these(&[]), 0));
+}
+
 #[tokio::test]
 async fn a_page_is_left_out_from_its_move_until_the_index_has_read_it_again() {
     let stage = Stage::new();
@@ -126,7 +164,11 @@ async fn whoever_does_not_know_the_pages_says_so_until_the_index_is_compared() {
         let [first, other] = stage.lists;
         db.have_compared(
             workspace,
-            [(a, None), (c, Some(other)), (d, Some(first))],
+            [
+                differs(a, first, None),
+                differs(c, first, Some(other)),
+                differs(d, first, Some(first)),
+            ],
             read,
         );
         assert_eq!(stage.moved(), these(&[a, b, c]));
@@ -137,7 +179,8 @@ async fn whoever_does_not_know_the_pages_says_so_until_the_index_is_compared() {
     db.follow_moves(workspace);
     let read = db.mark();
     db.hub.announce(Committed::Resync);
-    db.have_compared(workspace, [(a, None)], read);
+    let [first, _] = stage.lists;
+    db.have_compared(workspace, [differs(a, first, None)], read);
     assert_eq!(stage.moved(), Moved::Unknown);
 }
 

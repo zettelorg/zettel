@@ -222,7 +222,7 @@ fn what_is_stored_in_between_can_be_opened() {
     let Opened::Ready(index) = Index::open(folder.path()) else {
         panic!("it is whole");
     };
-    let stored = index.versions().unwrap().len();
+    let stored = index.stored().unwrap().len();
     assert!((50..60).contains(&stored), "{stored}");
 }
 
@@ -408,6 +408,24 @@ fn places_on_a_page_are_work_too() {
     };
     assert!(work("log ") < 100, "{}", work("log "));
     assert!(work("\"ab cd\"") > 10_000, "{}", work("\"ab cd\""));
+}
+
+/// Of each page once, and as it was written last.
+#[test]
+fn an_index_says_on_which_list_it_has_a_page() {
+    let index = Index::in_memory().unwrap();
+    let mut writer = index.writer().unwrap();
+    for (number, list) in [(1, 1), (2, 2), (3, 2)] {
+        writer.put(&page(number, list, "Log", &[])).unwrap();
+    }
+    writer.commit().unwrap();
+    writer.put(&page(1, 3, "Log", &[])).unwrap();
+    writer.remove(PageId(id(3))).unwrap();
+    writer.commit().unwrap();
+    let mut stored = index.stored().unwrap();
+    stored.sort_by_key(|it| it.page);
+    let on: Vec<_> = stored.iter().map(|it| (it.page.0, it.list.0)).collect();
+    assert_eq!(on, [(id(1), id(3)), (id(2), id(2))]);
 }
 
 /// Of a page that is far too long only the beginning is indexed, and a search says so.

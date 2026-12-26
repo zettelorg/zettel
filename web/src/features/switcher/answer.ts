@@ -288,7 +288,7 @@ export function textNote(
   // While rows of the question before hold the place, nothing needs saying.
   if (state.status === "waiting") return shown === 0 ? { note: "searching" } : null;
   const index = state.answer?.index;
-  if (index?.index === "building") return { note: "building", percent: index.percent };
+  if (index?.index === "building") return { note: "building" };
   return state.moreFailed ? { note: "more_failed" } : null;
 }
 

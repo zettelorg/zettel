@@ -206,7 +206,7 @@ async fn run_server() -> anyhow::Result<()> {
     let cpu = Cpu::default();
     let collab = Collab::new(store, cpu.clone(), config.memory);
     open_files::allow_many();
-    let search = Search::new(db.clone(), cpu, config.cache_dir.clone());
+    let search = Search::new(db.clone(), cpu, config.cache_dir.clone(), &collab);
     search.begin();
     let state = AppState::new(db.clone(), config)
         .with_collab(collab.clone())

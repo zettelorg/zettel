@@ -20,9 +20,9 @@ use zettel_api::{
 use zettel_db::Scope;
 use zettel_db::search::{FoundPage, Searcher};
 use zettel_find::{Favourite, Visits};
-use zettel_index::{Asker, Broken, OwnPage, People, ReadableLists};
+use zettel_index::{Asker, Broken, Cause, Index, OwnPage, People, ReadableLists};
 
-use super::desk::{Open, Standing};
+use super::desk::{Desk, Open};
 use super::hits::{self, Page};
 use super::look::{Look, Results, Stop, days_since, look};
 use super::wanted::Wanted;
@@ -94,6 +94,10 @@ async fn once(
         standing,
     } = open;
     let lists = searcher.lists.iter().count();
+    let index_state = match standing.is_behind_for(&searcher.lists) {
+        true => IndexState::Building,
+        false => IndexState::Ready,
+    };
     let asked = Look {
         wanted: Arc::clone(wanted),
         lists: ReadableLists::new(searcher.lists.iter()),
@@ -122,7 +126,7 @@ async fn once(
     let results: Result<Results, Stop> = results.await?;
     let results = match results {
         Ok(results) => results,
-        Err(Stop::Index(broken)) => return failed(broken, || desk.is_damaged(&index)),
+        Err(Stop::Index(broken)) => return failed(broken, &desk, &index),
         Err(Stop::InVain) => return Err(gone()),
     };
     let took = began.elapsed();
@@ -132,7 +136,6 @@ async fn once(
         let (files, effort) = (results.files, results.effort);
         tracing::info!(?took, lists, files, words, effort, "a slow search");
     }
-    let readable = results.readable;
     let answer = show(state, scope, wanted, results).await?;
     let Some((hits, read_as, next)) = answer else {
         return Ok(Err(Again::NothingLeft));
@@ -140,7 +143,7 @@ async fn once(
     Ok(Ok(SearchResponse {
         hits,
         read_as,
-        index: index_state(state, scope, standing, readable).await?,
+        index: index_state,
         next,
     }))
 }
@@ -166,15 +169,21 @@ fn asker(scope: &Scope, searcher: &Searcher, now: OffsetDateTime) -> Asker {
 
 fn failed(
     broken: Broken,
-    is_damaged: impl FnOnce(),
+    desk: &Desk,
+    index: &Arc<Index>,
 ) -> Result<Result<SearchResponse, Again>, AppError> {
     match broken {
         Broken::TooMuch => Err(AppError::refused(
             ApiErrorCode::SearchTooBroad,
             "this search matches too much to look through: add a word or a filter",
         )),
+        // It may be this search and not the index, and would then be the same in every other one.
+        Broken::Damaged(Cause::Panic(_)) => {
+            desk.is_doubted(index);
+            Err(AppError::SearchUnavailable(broken.into()))
+        }
         Broken::Damaged(_) => {
-            is_damaged();
+            desk.is_damaged(index);
             Ok(Err(Again::Index(broken)))
         }
         // It is about to be exchanged.
@@ -243,35 +252,6 @@ async fn show(
     let hits = pages.into_iter().zip(snippets);
     let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text, &url));
     Ok(Some((hits.collect(), read_as, next)))
-}
-
-/// Whether every page that this person can read can be found. It says nothing about others: a member must not
-/// see that somebody imports ten thousand pages elsewhere.
-async fn index_state(
-    state: &AppState,
-    scope: &Scope,
-    standing: Standing,
-    found: u32,
-) -> Result<IndexState, AppError> {
-    match standing {
-        Standing::Whole => Ok(IndexState::Ready),
-        Standing::Behind(_) => {
-            let all = state.db().count_readable(scope).await?;
-            Ok(if found >= all {
-                IndexState::Ready
-            } else {
-                IndexState::Building {
-                    percent: percent(found, all),
-                }
-            })
-        }
-    }
-}
-
-/// Never all of it.
-pub(super) fn percent(done: u32, all: u32) -> u32 {
-    let percent = u64::from(done) * 100 / u64::from(all.max(1));
-    u32::try_from(percent.min(99)).unwrap_or(99)
 }
 
 #[cfg(test)]

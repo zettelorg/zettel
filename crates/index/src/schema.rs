@@ -128,8 +128,8 @@ pub(crate) fn id_term(field: Field, id: Uuid) -> Term {
 }
 
 impl Fields {
-    /// What is stored of a page, and whether that is all of it.
-    pub(crate) fn document(&self, page: &Page<'_>) -> (TantivyDocument, Coverage) {
+    /// What is stored of a page, and whether that is all of it. It is not if `most` says so.
+    pub(crate) fn document(&self, page: &Page<'_>, most: Coverage) -> (TantivyDocument, Coverage) {
         let mut document = TantivyDocument::new();
         let mut ids = vec![
             (self.page, page.id.0),
@@ -141,7 +141,12 @@ impl Fields {
         for (field, id) in ids {
             document.add_bytes(field, id.as_bytes());
         }
-        let (words, coverage) = self.add_words(page, &mut document);
+        let (words, found) = self.add_words(page, &mut document);
+        let coverage = if most == Coverage::Whole {
+            found
+        } else {
+            Coverage::InPart
+        };
 
         let mut shortest = u64::MAX;
         for name in names(page) {

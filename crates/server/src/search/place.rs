@@ -113,8 +113,17 @@ impl IndexFolder {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
             Ok(()) | Err(_) => {}
         }
-        fs::rename(&self.next, &self.current)?;
+        if let Err(error) = fs::rename(&self.next, &self.current) {
+            // The old one goes on.
+            fs::rename(&self.old, &self.current)?;
+            return Err(error);
+        }
         remove(&self.old)
+    }
+
+    /// Removes one that was not finished, and with it what it takes on the disk.
+    pub(super) fn clear_next(&self) -> io::Result<()> {
+        remove(&self.next)
     }
 
     /// Whether there is an index.

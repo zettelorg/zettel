@@ -1,5 +1,6 @@
 //! Finding pages by what is on them, and the index that does it.
 
+mod backlog;
 mod copy;
 mod desk;
 mod flow;
@@ -10,6 +11,7 @@ mod listen;
 mod look;
 mod marks;
 mod place;
+mod room;
 mod service;
 mod shared;
 #[cfg(test)]
@@ -17,7 +19,6 @@ mod stale_tests;
 #[cfg(test)]
 mod testing;
 mod wanted;
-mod writers;
 
 pub use service::Search;
 
@@ -29,7 +30,7 @@ use axum::http::StatusCode;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zettel_api::{
-    ApiErrorCode, IndexState, SearchIndexInfo, SearchRequest, SearchResponse, WorkspaceId,
+    ApiErrorCode, IndexProgress, SearchIndexInfo, SearchRequest, SearchResponse, WorkspaceId,
 };
 use zettel_db::Scope;
 
@@ -145,6 +146,12 @@ pub(crate) async fn rebuild_search(
     Ok((StatusCode::ACCEPTED, Json(info(&state, &scope).await?)))
 }
 
+/// Never all of it.
+fn percent(done: u32, all: u32) -> u32 {
+    let percent = u64::from(done) * 100 / u64::from(all.max(1));
+    u32::try_from(percent.min(99)).unwrap_or(99)
+}
+
 async fn info(state: &AppState, scope: &Scope) -> Result<SearchIndexInfo, AppError> {
     let search = state.search();
     let Report {
@@ -165,19 +172,38 @@ async fn info(state: &AppState, scope: &Scope) -> Result<SearchIndexInfo, AppErr
     let number = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
     let building = |Progress { done, all }: Progress| {
         let number = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
-        IndexState::Building {
-            percent: flow::percent(number(done), number(all)),
+        IndexProgress::Building {
+            percent: percent(number(done), number(all)),
         }
     };
     Ok(SearchIndexInfo {
         state: match (rebuild, standing) {
-            (Rebuild::Running(progress), _) | (Rebuild::No, Standing::Behind(progress)) => {
+            (Rebuild::Running(progress), _) | (Rebuild::No, Standing::Behind { progress, .. }) => {
                 building(progress)
             }
             (Rebuild::Wanted, _) => building(Progress { done: 0, all: 1 }),
-            (Rebuild::No, Standing::Whole) => IndexState::Ready,
+            (Rebuild::No, Standing::Whole) => IndexProgress::Ready,
         },
         size_kib: number(size.bytes / 1024),
         written_at: written,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::percent;
+
+    #[test]
+    fn a_part_of_the_pages_is_never_all_of_them() {
+        for (done, all, expected) in [
+            (0, 0, 0),
+            (0, 5, 0),
+            (1, 3, 33),
+            (5, 5, 99),
+            (999, 1000, 99),
+            (u32::MAX, 1, 99),
+        ] {
+            assert_eq!(percent(done, all), expected);
+        }
+    }
 }

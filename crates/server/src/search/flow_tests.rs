@@ -4,6 +4,9 @@ use anyhow::{Result, anyhow};
 use serde_json::json;
 use zettel_api::{PageId, RestrictKeep, SearchCertainty, SearchRank};
 
+use zettel_test_support::fixtures::Tree;
+
+use super::super::desk::{Job, Rebuild};
 use super::super::look::{Detail, How, Row};
 use super::super::marks::Marks;
 use super::super::testing::{Stage, query};
@@ -63,7 +66,6 @@ async fn a_page_that_goes_before_it_is_shown_is_in_no_part_of_the_answer() -> Re
         let results = Results {
             rows: vec![row(first, 3.0), row(second, 2.0), row(third, 1.0)],
             has_more,
-            readable: 3,
             effort: 0,
             files: 1,
         };
@@ -130,35 +132,76 @@ async fn whoever_searches_too_much_at_once_waits_and_nobody_else_does() -> Resul
 /// to do. What is wrong with the index is not their business.
 #[test]
 fn a_search_that_is_too_much_says_what_to_do() {
-    let not_damaged = || panic!("nothing is wrong with the index");
+    let index = Arc::new(Index::in_memory().unwrap());
+    let desk = Desk::new(zettel_api::WorkspaceId::generate());
+    desk.put(Some(Arc::clone(&index)));
     let sent = |error: AppError| crate::ApiError::from(error);
-    let too_much = failed(Broken::TooMuch, not_damaged)
+    let too_much = failed(Broken::TooMuch, &desk, &index)
         .err()
         .map(sent)
         .unwrap();
     assert_eq!(too_much.status().as_u16(), 422);
     let cause = || zettel_index::Cause::File;
     for broken in [Broken::Unavailable(cause()), Broken::NotWritten(cause())] {
-        let refused = failed(broken, not_damaged).err().map(sent).unwrap();
+        let refused = failed(broken, &desk, &index).err().map(sent).unwrap();
         assert_eq!(refused.status().as_u16(), 503);
     }
-    let mut is_told = false;
-    let again = failed(Broken::Damaged(cause()), || is_told = true)
+    assert_eq!(desk.take(), None, "nothing is wrong with the index");
+    let again = failed(Broken::Damaged(cause()), &desk, &index)
         .ok()
         .unwrap();
-    assert!(matches!(again, Err(Again::Index(_))) && is_told);
+    assert!(matches!(again, Err(Again::Index(_))));
+    assert_eq!(desk.take(), Some(Job::Replace));
 }
 
+/// A search that makes the program panic would do so in any index. So it must not take the index from everybody else,
+/// each time that somebody asks for it.
 #[test]
-fn a_part_of_the_pages_is_never_all_of_them() {
-    for (done, all, expected) in [
-        (0, 0, 0),
-        (0, 5, 0),
-        (1, 3, 33),
-        (5, 5, 99),
-        (999, 1000, 99),
-        (u32::MAX, 1, 99),
-    ] {
-        assert_eq!(percent(done, all), expected);
+fn a_search_that_panics_takes_the_index_from_nobody() {
+    let index = Arc::new(Index::in_memory().unwrap());
+    let desk = Desk::new(zettel_api::WorkspaceId::generate());
+    desk.put(Some(Arc::clone(&index)));
+    for job in [Some(Job::Rebuild), None, None] {
+        let panic = Broken::Damaged(Cause::Panic("as the test wants it".to_owned()));
+        let answer = failed(panic, &desk, &index);
+        assert!(matches!(answer, Err(AppError::SearchUnavailable(_))));
+        // Another one is made beside it, and only once.
+        assert_eq!(desk.take(), job);
+        desk.rebuilds(Rebuild::No);
     }
+}
+
+/// A list by date has no place to say that a title was only guessed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_is_guessed_in_a_list_by_date() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    stage.page("Harbour", &["The lighthouse"]).await?;
+    stage.settle().await?;
+    for (sort, count) in [("best", 1), ("edited_newest", 0), ("created_oldest", 0)] {
+        let mut search = query("harbuor");
+        search["sort"] = json!(sort);
+        let answer = stage.ask(&member, search).await;
+        let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
+        assert_eq!(answer.hits.len(), count, "{sort}");
+    }
+    stage.close().await
+}
+
+/// The index puts equal titles in the order of their ids, and does not know how deep in the tree a page is. The best one
+/// is on the first part all the same, though hundreds come before it in the index.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_best_of_many_with_one_title_is_the_first() -> Result<()> {
+    let stage = Stage::new().await?;
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    tree.many(stage.pages.child, 450).await?;
+    let same = "UPDATE pages SET title = 'Guide' WHERE title LIKE 'Page %'";
+    stage.test_db.run(same, &[]).await?;
+    let best = stage.page("Guide", &["Read this first"]).await?;
+    stage.settle().await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    let answer = stage.ask(&member, query("guide")).await;
+    let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
+    assert_eq!(answer.hits.first().map(|hit| hit.page.id), Some(best));
+    stage.close().await
 }

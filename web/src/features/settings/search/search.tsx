@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { IndexState, SearchIndexInfo } from "@/api/types";
+import type { IndexProgress, SearchIndexInfo } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Skeleton } from "@/ui";
 
@@ -25,7 +25,7 @@ export function sizeWords(kib: number): string {
   return mib < 1024 ? `${number.format(mib)} MB` : `${number.format(mib / 1024)} GB`;
 }
 
-function stateWords(state: IndexState): string {
+function stateWords(state: IndexProgress): string {
   switch (state.index) {
     case "ready":
       return "Ready";

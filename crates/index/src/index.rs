@@ -13,15 +13,17 @@ use crate::broken::{Broken, reading, writing};
 use crate::columns::Columns;
 use crate::files::Files;
 use crate::lists::ReadableLists;
-use crate::page::{Page, Version};
+use crate::page::{Page, Stored};
 use crate::people::People;
-use crate::readable::{Limits, Views};
+use crate::readable::{Limits, Views, each_with_list};
 use crate::schema::{Fields, id_term};
 use crate::stamp::Stamp;
 use crate::view::ReadableView;
 
 /// What a writer keeps in memory before it writes, in bytes. It needs as much once more while it writes.
 pub const WRITER_MEMORY: usize = 50_000_000;
+/// The least that a writer can do with.
+pub const LEAST_WRITER_MEMORY: usize = 15_000_000;
 /// The share of a file's pages that may be deleted before it is written anew.
 const DELETED_MOST: f32 = 0.3;
 
@@ -94,10 +96,15 @@ impl Index {
     /// has another place. A writer from before that goes on, and spoils whatever is in the folder's place: so end it
     /// first.
     pub fn writer(&self) -> Result<Writer, Broken> {
+        self.writer_with(WRITER_MEMORY)
+    }
+
+    /// The same with so many bytes to collect pages in, [`LEAST_WRITER_MEMORY`] or more.
+    pub fn writer_with(&self, memory: usize) -> Result<Writer, Broken> {
         self.files.at_home()?;
         let writer = writing(|| {
             let options = IndexWriterOptions::builder()
-                .memory_budget_per_thread(WRITER_MEMORY)
+                .memory_budget_per_thread(memory)
                 .num_worker_threads(1)
                 .num_merge_threads(1)
                 .build();
@@ -145,18 +152,25 @@ impl Index {
         })
     }
 
-    /// Every page with the version that the index has of it, in no order.
-    pub fn versions(&self) -> Result<Vec<(PageId, Version)>, Broken> {
+    /// Every page that the index has, in no order.
+    pub fn stored(&self) -> Result<Vec<Stored>, Broken> {
         self.files.whole()?;
         reading(|| {
             let searcher = self.reader.searcher();
-            let mut versions = Vec::new();
+            let mut stored = Vec::new();
             for segment in searcher.segment_readers() {
                 let columns = Columns::open(segment)?;
-                let pages = segment.doc_ids_alive();
-                versions.extend(pages.map(|doc| (columns.page(doc), columns.version(doc))));
+                each_with_list(segment, &self.fields, |doc, list| {
+                    if !segment.is_deleted(doc) {
+                        stored.push(Stored {
+                            page: columns.page(doc),
+                            version: columns.version(doc),
+                            list,
+                        });
+                    }
+                })?;
             }
-            Ok(versions)
+            Ok(stored)
         })
     }
 
@@ -176,11 +190,20 @@ impl Writer {
     /// Adds a page, or replaces what the index has of it.
     /// Says whether all of the page can be found.
     pub fn put(&mut self, page: &Page<'_>) -> Result<Coverage, Broken> {
+        self.put_as(page, Coverage::Whole)
+    }
+
+    /// The same for a page of which something was left out. Whoever finds it is told so.
+    pub fn put_in_part(&mut self, page: &Page<'_>) -> Result<Coverage, Broken> {
+        self.put_as(page, Coverage::InPart)
+    }
+
+    fn put_as(&mut self, page: &Page<'_>, most: Coverage) -> Result<Coverage, Broken> {
         self.files.whole()?;
         let texts = page.body.iter().map(|block| block.text.len());
         self.waiting += page.title.len() + texts.sum::<usize>();
         writing(|| {
-            let (document, coverage) = self.fields.document(page);
+            let (document, coverage) = self.fields.document(page, most);
             let replaced = id_term(self.fields.page, page.id.0);
             let tantivy = self.tantivy()?;
             tantivy.delete_term(replaced);

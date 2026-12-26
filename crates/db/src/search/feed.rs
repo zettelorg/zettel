@@ -14,9 +14,6 @@ use crate::{Db, DbError};
 /// How many versions one question gets.
 const VERSIONS: i64 = if cfg!(test) { 3 } else { 20_000 };
 
-/// How much text is read at once, in bytes. A page that has more is read alone.
-const TEXT: i64 = 16 << 20;
-
 /// `pages.search_version`: which state of a page something was made from. It has no order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SearchVersion(pub Uuid);
@@ -43,8 +40,8 @@ pub struct PagesToIndex {
     pub pages: Vec<PageToIndex>,
     /// They are in the trash, or gone.
     pub gone: Vec<PageId>,
-    /// There was too much text to read these as well. Ask for them again.
-    pub left: Vec<PageId>,
+    /// There was too much text to read these as well. Ask for them again. Each with its list.
+    pub left: Vec<(PageId, AccessListId)>,
 }
 
 #[derive(FromRow)]
@@ -121,7 +118,31 @@ impl Db {
             .collect())
     }
 
-    /// Reads pages for an index, each as it is now. Those of a workspace that was deleted are gone.
+    /// The list that each of these pages is on now. `None`: it is in the trash, or gone.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn lists_of(
+        &self,
+        workspace: WorkspaceId,
+        pages: &[PageId],
+    ) -> Result<Vec<(PageId, Option<AccessListId>)>, DbError> {
+        let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT asked.id, p.access_list_id FROM unnest($2::uuid[]) AS asked (id)
+               LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = asked.id AND p.trashed_at IS NULL",
+        )
+        .bind(workspace.0)
+        .bind(uuids(pages))
+        .fetch_all(&self.pool)
+        .await?;
+        let rows = rows.into_iter();
+        Ok(rows
+            .map(|(page, list)| (PageId(page), list.map(AccessListId)))
+            .collect())
+    }
+
+    /// Reads pages for an index, each as it is now. About `text` bytes of text at once, and one page at least. Those of a workspace that was deleted are gone.
     ///
     /// # Errors
     ///
@@ -130,6 +151,7 @@ impl Db {
         &self,
         workspace: WorkspaceId,
         pages: &[PageId],
+        text: usize,
     ) -> Result<PagesToIndex, DbError> {
         // The length of a text is known without reading it.
         let rows: Vec<Row> = sqlx::query_as(
@@ -156,7 +178,7 @@ impl Db {
         )
         .bind(workspace.0)
         .bind(uuids(pages))
-        .bind(TEXT)
+        .bind(i64::try_from(text).unwrap_or(i64::MAX))
         .fetch_all(&self.pool)
         .await?;
         let mut found = PagesToIndex::default();
@@ -165,7 +187,9 @@ impl Db {
             gone.remove(&PageId(row.id));
             match row.search_text.take() {
                 Some(text) => found.pages.push(row.into_page(text)),
-                None => found.left.push(PageId(row.id)),
+                None => found
+                    .left
+                    .push((PageId(row.id), AccessListId(row.access_list_id))),
             }
         }
         found.gone = gone.into_iter().collect();

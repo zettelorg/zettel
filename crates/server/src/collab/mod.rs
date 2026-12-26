@@ -36,7 +36,7 @@ mod tests;
 mod watch;
 
 pub(crate) use damage::damage_of;
-pub(crate) use memory::ForContent;
+pub(crate) use memory::{ForContent, Job, Jobs};
 pub(crate) use page::OpenPage;
 pub(crate) use settle::load;
 pub use store::{BodyStore, Stored, WriterDb};

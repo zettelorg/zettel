@@ -22,6 +22,7 @@ mod meta;
 mod openapi;
 mod pages;
 mod personal;
+mod places;
 mod redacted;
 mod router;
 mod search;

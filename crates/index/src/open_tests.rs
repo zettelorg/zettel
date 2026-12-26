@@ -51,7 +51,7 @@ pub(super) fn write(folder: &Path) {
 fn reason(folder: &Path) -> Option<RebuildReason> {
     match Index::open(folder) {
         Opened::Ready(index) => {
-            assert_eq!(index.versions().unwrap().len(), 29);
+            assert_eq!(index.stored().unwrap().len(), 29);
             None
         }
         Opened::Rebuild(reason) => Some(reason),

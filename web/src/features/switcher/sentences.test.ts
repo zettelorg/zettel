@@ -45,10 +45,10 @@ describe("the lines under the list", () => {
     ],
     [
       "the server is still reading, and found nothing yet",
-      { note: "nothing", textNote: { note: "building", percent: 40 } },
+      { note: "nothing", textNote: { note: "building" } },
       [
         "Nothing found so far.",
-        "The server has read 40% of this workspace's pages: something may be missing.",
+        "The server is still reading the text of pages: something may be missing.",
       ],
     ],
     [
@@ -123,21 +123,21 @@ describe("the switcher, when the server cannot search", () => {
     expect(model.view().announcement).toBe("1 page. The server cannot search right now.");
   });
 
-  it("says how far the server has read, with what it found so far or that it found nothing yet", () => {
+  it("says that the server is still reading, with what it found so far or that it found nothing yet", () => {
     const { model, answer, texts, pass } = failing();
     model.type("ledger");
     answer("ledger");
-    texts.found([], { index: { index: "building", percent: 40 } });
+    texts.found([], { index: { index: "building" } });
     pass(REST_MS);
     pass(ANNOUNCE_MS);
-    const read = "The server has read 40% of this workspace's pages: something may be missing.";
+    const read = "The server is still reading the text of pages: something may be missing.";
     expect(model.view().lines).toEqual(["Nothing found so far.", read]);
     expect(model.view().announcement).toBe(`Nothing found so far. ${read}`);
 
     model.type("ledgers");
     answer("ledgers");
-    texts.found([aHit(aNode(40))], { index: { index: "building", percent: 60 } });
+    texts.found([aHit(aNode(40))], { index: { index: "building" } });
     pass(ANNOUNCE_MS);
-    expect(model.view().announcement).toMatch(/^1 in page text\. The server has read 60%/);
+    expect(model.view().announcement).toMatch(/^1 in page text\. The server is still reading/);
   });
 });

@@ -12,7 +12,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use zettel_api::PageId;
-use zettel_index::{Broken, Index, Opened, RebuildReason};
+use zettel_index::{Broken, Cause, Index, Opened, RebuildReason};
 
 use super::copy::{Copy, Difference, Role, Store, Trouble};
 use super::desk::{BATCH, Desk, Job, Progress, Rebuild, Standing};
@@ -51,6 +51,8 @@ struct Live {
     /// How many pages the backlog had when it began.
     all: usize,
     compared: Instant,
+    /// The one before it was thrown away.
+    is_remade: bool,
 }
 
 /// The index that will take its place.
@@ -97,7 +99,10 @@ impl Keeper {
         let mut failures = 0;
         loop {
             match self.step().await {
-                Ok(After::GoOn) => failures = 0,
+                Ok(After::GoOn) => {
+                    failures = 0;
+                    self.desk.is_in_trouble(false);
+                }
                 Ok(After::End) => return,
                 Ok(After::Rest) => {
                     if self.rest().await == After::End {
@@ -106,6 +111,7 @@ impl Keeper {
                 }
                 Err(failed) => {
                     self.recover(failed, failures).await;
+                    self.desk.is_in_trouble(true);
                     let wait = AGAIN.get(failures).or(AGAIN.last());
                     tokio::time::sleep(wait.copied().unwrap_or_default()).await;
                     failures += 1;
@@ -163,19 +169,20 @@ impl Keeper {
         if lives == Lives::InMemory {
             self.folder = None;
         }
-        self.begins_anew = false;
-        self.serve(Arc::new(index)).await
+        let is_remade = std::mem::take(&mut self.begins_anew);
+        self.serve(Arc::new(index), is_remade).await
     }
 
     /// Puts an index on the desk. Nobody searches in it before it is known in what it differs from the database;
     /// and if that is little, not before that is read.
-    async fn serve(&mut self, index: Arc<Index>) -> Result<(), Trouble> {
+    async fn serve(&mut self, index: Arc<Index>, is_remade: bool) -> Result<(), Trouble> {
         let workspace = self.desk.workspace;
         self.shared.db.follow_moves(workspace);
         self.live = Some(Live {
             copy: Copy::new(Arc::clone(&index), workspace, Role::Everybody),
             all: 0,
             compared: Instant::now(),
+            is_remade,
         });
         self.desk.put(Some(index));
         self.compare().await
@@ -195,22 +202,23 @@ impl Keeper {
             return Ok(());
         };
         let difference = live.copy.compare(&self.shared).await?;
-        let Difference { since, other, new } = difference;
         live.compared = Instant::now();
-        // The last ones are read first: those that somebody may miss, and of the others the newest.
-        let gone_or_other = other.iter().map(|(page, _)| *page);
-        live.copy.backlog = new.into_iter().chain(gone_or_other).collect();
+        live.copy.backlog = difference.backlog();
         live.all = live.copy.backlog.len();
+        let Difference { since, other, .. } = difference;
         let mut unread = other;
         let mut read = Ok(());
         if (1..=BATCH).contains(&live.all) {
-            let batch = std::mem::take(&mut live.copy.backlog);
+            let batch = live.copy.next_batch(true);
+            let batch = batch.map_or_else(Vec::new, |(pages, _)| pages);
             let beside = self.next.as_mut().map(|next| &mut next.copy);
             let shared = &self.shared;
             read = live.copy.read(shared, batch, Store::Now, beside).await;
             if read.is_ok() {
                 self.desk.is_written(OffsetDateTime::now_utc().into());
-                unread.retain(|(page, _)| live.copy.backlog.contains(page));
+                let (_, lists) = live.copy.lacks();
+                // What did not fit in one go. It does no harm to name a page that has been read.
+                unread.retain(|it| it.list.is_some_and(|list| lists.contains(&list)));
             }
         }
         let workspace = self.desk.workspace;
@@ -237,7 +245,8 @@ impl Keeper {
         let Some(live) = &mut self.live else {
             return Ok(false);
         };
-        let Some((pages, store)) = live.copy.next_batch() else {
+        let is_wanted = self.shared.room.is_wanted();
+        let Some((pages, store)) = live.copy.next_batch(is_wanted) else {
             return Ok(false);
         };
         let beside = self.next.as_mut().map(|next| &mut next.copy);
@@ -253,7 +262,7 @@ impl Keeper {
     /// Lets go of the writer if somebody else waits for one.
     async fn share_writer(&mut self) -> Result<(), Trouble> {
         match &mut self.live {
-            Some(live) if self.shared.writers.are_wanted() => {
+            Some(live) if self.shared.room.is_wanted() => {
                 live.copy.close_writer(&self.shared).await
             }
             Some(_) | None => Ok(()),
@@ -264,13 +273,16 @@ impl Keeper {
         let Some(live) = &self.live else {
             return;
         };
-        let left = live.copy.backlog.len();
+        let (left, lists) = live.copy.lacks();
         self.desk.stands(match left {
             0 => Standing::Whole,
-            left => Standing::Behind(Progress {
-                done: live.all.saturating_sub(left),
-                all: live.all.max(left),
-            }),
+            left => Standing::Behind {
+                progress: Progress {
+                    done: live.all.saturating_sub(left),
+                    all: live.all.max(left),
+                },
+                lists: Arc::new(lists),
+            },
         });
     }
 
@@ -287,7 +299,7 @@ impl Keeper {
         });
         let index = Arc::new(made.await??);
         let mut copy = Copy::new(index, self.desk.workspace, Role::Nobody);
-        copy.backlog = copy.compare(&self.shared).await?.new;
+        copy.backlog = copy.compare(&self.shared).await?.backlog();
         let all = copy.backlog.len();
         self.next = Some(Next { copy, all });
         Ok(())
@@ -298,22 +310,22 @@ impl Keeper {
         let Some(next) = &mut self.next else {
             return Ok(());
         };
-        if let Some((pages, store)) = next.copy.next_batch() {
+        let is_wanted = self.shared.room.is_wanted();
+        if let Some((pages, store)) = next.copy.next_batch(is_wanted) {
             let beside = self.live.as_mut().map(|live| &mut live.copy);
             next.copy.read(&self.shared, pages, store, beside).await?;
             let done = next.all.saturating_sub(next.copy.backlog.len());
             let all = next.all.max(1);
             self.desk.rebuilds(Rebuild::Running(Progress { done, all }));
-            if store == Store::Now && self.shared.writers.are_wanted() {
+            if store == Store::Now && self.shared.room.is_wanted() {
                 next.copy.close_writer(&self.shared).await?;
             }
             return Ok(());
         }
         // This finds what changed meanwhile. A little is left for the comparison after the change.
-        let Difference { other, new, .. } = next.copy.compare(&self.shared).await?;
-        if other.len() + new.len() > BATCH {
-            let other = other.into_iter().map(|(page, _)| page);
-            next.copy.backlog = new.into_iter().chain(other).collect();
+        let missing = next.copy.compare(&self.shared).await?.backlog();
+        if missing.len() > BATCH {
+            next.copy.backlog = missing;
             return Ok(());
         }
         self.change_over().await
@@ -328,7 +340,7 @@ impl Keeper {
         let Some(folder) = self.folder.clone() else {
             let index = Arc::clone(&next.copy.index);
             self.desk.rebuilds(Rebuild::No);
-            return self.serve(index).await;
+            return self.serve(index, false).await;
         };
         // Whoever has it open while it gets its name could not write in it. And the writer of the old one has to
         // have ended: it would write its lists over those of the new one.
@@ -361,33 +373,64 @@ impl Keeper {
                 // The old one goes on, and whoever wanted another can ask again.
                 let error = anyhow::Error::from(trouble);
                 tracing::error!(%workspace, ?error, "a search index cannot be made anew");
-                if let Some(next) = &mut self.next {
-                    next.copy.end_writer().await;
-                }
-                self.next = None;
+                self.forget_next().await;
                 self.desk.rebuilds(Rebuild::No);
             }
-            Failed::Live(Trouble::Index(broken))
-                if matches!(broken, Broken::Damaged(_) | Broken::Elsewhere)
-                    || self.is_deleted() =>
-            {
+            Failed::Live(Trouble::Index(broken)) if self.is_lost(&broken) => {
                 let error = anyhow::Error::from(broken);
                 tracing::error!(%workspace, ?error, "a search index is damaged, and is made anew");
                 self.give_up().await;
             }
             Failed::Live(trouble) => {
                 let is_hopeless = matches!(trouble, Trouble::Index(Broken::NotWritten(_)))
-                    && failures >= HOPELESS;
+                    && failures == HOPELESS;
                 let error = anyhow::Error::from(trouble);
                 tracing::error!(%workspace, ?error, "a search index is behind, and is written again later");
-                if let Some(live) = &mut self.live {
-                    let pages = live.copy.give_back().await;
-                    live.copy.backlog.extend(pages);
-                }
+                self.is_behind().await;
                 if is_hopeless {
                     self.desk.ask_for_rebuild();
                 }
             }
+        }
+    }
+
+    /// What was read and not stored is read again, and until then everybody who can read it is told that something is
+    /// missing.
+    async fn is_behind(&mut self) {
+        let Some(live) = &mut self.live else {
+            return;
+        };
+        let pages = live.copy.give_back().await;
+        match self.shared.db.lists_of(self.desk.workspace, &pages).await {
+            Ok(pages) => live.copy.backlog.extend(pages),
+            // Then nobody can search either. The comparison finds the same pages.
+            Err(_) => self.desk.is_unsure(),
+        }
+        self.tell_standing();
+    }
+
+    /// Lets go of the index that is being made, and of what it takes on the disk: the old one may need that.
+    async fn forget_next(&mut self) {
+        if let Some(next) = &mut self.next {
+            next.copy.end_writer().await;
+        }
+        self.next = None;
+        if let Some(folder) = self.folder.clone() {
+            let removed = self.shared.index_work(move || folder.clear_next()).await;
+            if let Ok(Err(error)) = removed {
+                tracing::warn!(%error, "an unfinished search index goes at the next start");
+            }
+        }
+    }
+
+    /// Whether the index is of no use any more. A panic is only a reason once: if it happens again in a new index, that
+    /// is no better.
+    fn is_lost(&self, broken: &Broken) -> bool {
+        let is_remade = self.live.as_ref().is_some_and(|live| live.is_remade);
+        match broken {
+            Broken::Damaged(Cause::Panic(_)) => !is_remade,
+            Broken::Damaged(_) | Broken::Elsewhere => true,
+            Broken::NotWritten(_) | Broken::Unavailable(_) | Broken::TooMuch => self.is_deleted(),
         }
     }
 
@@ -407,7 +450,7 @@ impl Keeper {
         let shared = Arc::clone(&self.shared);
         let is_unused = tokio::select! {
             () = self.desk.work() => false,
-            () = shared.writers.wanted(), if has_writer => true,
+            () = shared.room.wanted(), if has_writer => true,
             () = tokio::time::sleep(shared.patience.writer), if has_writer => true,
             () = tokio::time::sleep(LOOK.min(shared.patience.index)) => false,
         };
@@ -521,3 +564,7 @@ fn make(folder: &Path) -> Result<Index, Trouble> {
 #[cfg(test)]
 #[path = "keeper_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "trouble_tests.rs"]
+mod trouble_tests;

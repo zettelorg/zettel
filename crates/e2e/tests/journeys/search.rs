@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use zettel_api::{
-    IndexState, PageId, SearchIndexInfo, SearchRequest, SearchResponse, SearchSort, TokenScope,
-    Typing,
+    IndexProgress, IndexState, PageId, SearchIndexInfo, SearchRequest, SearchResponse, SearchSort,
+    TokenScope, Typing,
 };
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told, typed, until};
 use zettel_test_support::page_client::Address;
@@ -47,7 +47,7 @@ async fn until_whole(stage: &Stage) -> Result<()> {
     until("the index is whole", async || {
         let state = owner.call("get_search_state", &[]);
         let state: SearchIndexInfo = state.get().await?;
-        Ok(state.state == IndexState::Ready)
+        Ok(state.state == IndexProgress::Ready)
     })
     .await
 }

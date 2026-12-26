@@ -18,6 +18,7 @@ use super::flow;
 use super::service::Search;
 use super::shared::{PATIENCE, Patience};
 use crate::app_error::AppError;
+use crate::collab::Jobs;
 use crate::{AppState, Config, Cpu};
 
 /// Two workspaces with pages in the first, and a server that searches.
@@ -35,10 +36,19 @@ impl Stage {
 
     /// With indexes in a folder, if there is one.
     pub(super) async fn with(cache: Option<&Path>, patience: Patience) -> Result<Self> {
+        Self::counting(cache, patience, None).await
+    }
+
+    /// The same on a server that has so much memory for all jobs.
+    pub(super) async fn counting(
+        cache: Option<&Path>,
+        patience: Patience,
+        memory: Option<Jobs>,
+    ) -> Result<Self> {
         let test_db = TestDb::new().await?;
         let world = World::create(&test_db).await?;
         let pages = PageWorld::create(&test_db, &world.a).await?;
-        let state = state(&test_db, cache, patience);
+        let state = state(&test_db, memory, (cache, patience));
         Ok(Self {
             test_db,
             world,
@@ -50,7 +60,7 @@ impl Stage {
     /// Another server on the same database, once this one has stopped.
     pub(super) async fn restart(&mut self, cache: Option<&Path>) {
         self.state.search().stop().await;
-        self.state = state(&self.test_db, cache, PATIENCE);
+        self.state = state(&self.test_db, None, (cache, PATIENCE));
     }
 
     pub(super) fn db(&self) -> &Db {
@@ -151,8 +161,8 @@ impl Stage {
         let workspace = self.workspace().0.to_string();
         let live = self.test_db.texts(live, &[&workspace]).await?;
         let live: HashSet<String> = live.into_iter().flatten().collect();
-        let known = index.versions()?.into_iter();
-        let known = known.map(|(page, version)| format!("{} {}", page.0, version.0));
+        let known = index.stored()?.into_iter();
+        let known = known.map(|it| format!("{} {}", it.page.0, it.version.0));
         let known: HashSet<String> = known.collect();
         let pages = live.symmetric_difference(&known);
         let pages: HashSet<_> = pages.filter_map(|row| row.split(' ').next()).collect();
@@ -165,11 +175,23 @@ impl Stage {
     }
 }
 
-fn state(test_db: &TestDb, cache: Option<&Path>, patience: Patience) -> AppState {
+fn state(
+    test_db: &TestDb,
+    memory: Option<Jobs>,
+    (cache, patience): (Option<&Path>, Patience),
+) -> AppState {
     let db = Db::from_pool(test_db.pool().clone());
     let cache = cache.map(Path::to_owned);
-    let search = Search::with(db.clone(), Cpu::default(), cache, patience);
+    let search = Search::with(db.clone(), Cpu::default(), memory, (cache, patience));
     AppState::new(db, Config::for_tests()).with_search(search)
+}
+
+/// In a title or in a line of a text: nobody can read a page with it into an index.
+pub(super) const POISON: &str = "poison";
+
+pub(super) fn trip(title: &str, body: &[zettel_text::Block<'_>]) {
+    let is_there = title.contains(POISON) || body.iter().any(|line| line.text.contains(POISON));
+    assert!(!is_there, "as the test wants it");
 }
 
 pub(super) fn query(text: &str) -> Value {

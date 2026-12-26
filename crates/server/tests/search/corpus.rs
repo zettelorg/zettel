@@ -69,7 +69,7 @@ fn row(page: &Page, parent: Option<u32>, spaces: &[TestSpace], ana: &str) -> Res
 fn serve(db: &TestDb, workspace: &Fixture, cache: Option<&Path>) -> (AppState, Asker) {
     let db = Db::from_pool(db.pool().clone());
     let search = match cache {
-        Some(cache) => Search::new(db.clone(), Cpu::default(), cache.to_owned()),
+        Some(cache) => Search::alone(db.clone(), Cpu::default(), cache.to_owned()),
         None => Search::in_memory(db.clone(), Cpu::default()),
     };
     let state = AppState::new(db, Config::for_tests()).with_search(search);

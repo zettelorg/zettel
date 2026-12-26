@@ -75,7 +75,8 @@ export type Note = "nothing" | "reading" | "unavailable" | "incomplete" | "empty
 /**
  * A line about the search in the text of pages, which the server does:
  * - `searching`: asked, and nothing of it to show yet;
- * - `building`: the server has not read every page yet, so something may be missing;
+ * - `building`: the server has not read every page yet that this person can open, so something may be
+ *   missing. How many there are it does not say;
  * - `more_failed`: the next part of its answer did not come;
  * - `unreachable`: the server gave no answer;
  * - `refused`: it answered that it cannot search right now;
@@ -83,7 +84,7 @@ export type Note = "nothing" | "reading" | "unavailable" | "incomplete" | "empty
  */
 export type TextNote =
   | { note: "searching" }
-  | { note: "building"; percent: number }
+  | { note: "building" }
   | { note: "more_failed" }
   | { note: "unreachable" }
   | { note: "refused" }

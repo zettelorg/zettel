@@ -9,12 +9,14 @@ use tokio::task::spawn_blocking;
 use tokio_util::task::task_tracker::TaskTrackerToken;
 use zettel_api::{AccessListId, PageId, WorkspaceId};
 use zettel_db::DbError;
-use zettel_db::search::{Mark, PageToIndex, PagesToIndex, SearchVersion};
-use zettel_index::{Broken, Index, Tag, Version, Writer};
+use zettel_db::search::{Differs, Mark, PageToIndex, PagesToIndex, SearchVersion};
+use zettel_index::{Broken, Cause, Index, Stored, Tag, Version, Writer};
+use zettel_text::Block;
 
+use super::backlog::{Backlog, Listed};
 use super::desk::BATCH;
+use super::room::Place;
 use super::shared::Shared;
-use super::writers::Place;
 use crate::CpuPanic;
 
 /// Why nothing came of it this time.
@@ -33,6 +35,17 @@ pub(super) enum Trouble {
     Queue(#[from] AcquireError),
 }
 
+impl Trouble {
+    /// Whether it may be about one of the pages that were just read, and not about the index: something in them made
+    /// the program panic.
+    fn may_be_a_page(&self) -> bool {
+        matches!(
+            self,
+            Self::Panic(_) | Self::Index(Broken::Damaged(Cause::Panic(_)))
+        )
+    }
+}
+
 /// An index with whoever writes in it. Nobody else does.
 #[derive(Debug)]
 pub(super) struct Copy {
@@ -41,10 +54,11 @@ pub(super) struct Copy {
     role: Role,
     /// The lock is only there to lend it to a thread.
     writer: Option<Arc<Mutex<Held>>>,
-    /// Pages to read, the last one first.
-    pub(super) backlog: Vec<PageId>,
+    pub(super) backlog: Backlog,
     /// What was read and is not stored yet, with the moment before it was read.
     unstored: Vec<(Vec<PageId>, Mark)>,
+    /// The lists of what came out of the backlog and is not stored yet.
+    on_the_way: HashSet<AccessListId>,
 }
 
 /// Who searches in it.
@@ -75,10 +89,28 @@ pub(super) struct Ended(());
 pub(super) struct Difference {
     /// Whatever was announced after this may be missing.
     pub(super) since: Mark,
-    /// Pages that the index has in another state, each with the list that it is on now. `None`: it is gone.
-    pub(super) other: Vec<(PageId, Option<AccessListId>)>,
-    /// Pages that it does not have.
-    pub(super) new: Vec<PageId>,
+    /// Pages that the index has in another state.
+    pub(super) other: Vec<Differs>,
+    /// Pages that it does not have, each with its list.
+    pub(super) new: Vec<Listed>,
+}
+
+impl Difference {
+    /// The pages to read, the last one first: those that somebody may miss, and of the others the newest.
+    pub(super) fn backlog(&self) -> Backlog {
+        let other = self.other.iter().map(|it| (it.page, it.list));
+        self.new.iter().copied().chain(other).collect()
+    }
+}
+
+/// How much of a page is read into the index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Of {
+    Whole,
+    /// Something in its text cannot be read.
+    Title,
+    /// Nor can its title. It is only there to be listed, and so that nobody tries again before it changes.
+    Nothing,
 }
 
 /// Whether what is read is stored at once, for everybody to find.
@@ -96,8 +128,9 @@ impl Copy {
             workspace,
             role,
             writer: None,
-            backlog: Vec::new(),
+            backlog: Backlog::default(),
             unstored: Vec::new(),
+            on_the_way: HashSet::new(),
         }
     }
 
@@ -106,9 +139,9 @@ impl Copy {
         let since = shared.db.mark();
         let index = Arc::clone(&self.index);
         let known = shared.index_work(move || {
-            let versions = index.versions()?;
-            let versions = versions.into_iter().map(|(page, Version(v))| (page, v));
-            Ok::<HashMap<_, _>, Broken>(versions.collect())
+            let stored = index.stored()?.into_iter();
+            let stored = stored.map(|it: Stored| (it.page, (it.version, it.list)));
+            Ok::<HashMap<_, _>, Broken>(stored.collect())
         });
         let mut known = known.await??;
         let (mut other, mut new) = (Vec::new(), Vec::new());
@@ -122,13 +155,21 @@ impl Copy {
             after = Some(*last);
             for (page, SearchVersion(version), list) in part {
                 match known.remove(&page) {
-                    Some(known) if known == version => {}
-                    Some(_) => other.push((page, Some(list))),
-                    None => new.push(page),
+                    Some((known, _)) if known == Version(version) => {}
+                    Some((_, had)) => other.push(Differs {
+                        page,
+                        had,
+                        list: Some(list),
+                    }),
+                    None => new.push((page, Some(list))),
                 }
             }
         }
-        other.extend(known.into_keys().map(|page| (page, None)));
+        other.extend(known.into_iter().map(|(page, (_, had))| Differs {
+            page,
+            had,
+            list: None,
+        }));
         Ok(Difference { since, other, new })
     }
 
@@ -136,12 +177,62 @@ impl Copy {
     ///
     /// Whatever fails, call [`give_back`](Self::give_back) then: some of it may not be stored. `beside` is the other
     /// index of this workspace. It lets go of its writer if there is no second one.
+    ///
+    /// If something in a page makes the program panic, that page is left out and the others are read.
     pub(super) async fn read(
         &mut self,
         shared: &Shared,
         pages: Vec<PageId>,
         store: Store,
+        mut beside: Option<&mut Self>,
+    ) -> Result<(), Trouble> {
+        let other = beside.as_deref_mut();
+        let read = self.read_once(shared, pages, store, other, Of::Whole).await;
+        match read {
+            Err(trouble) if trouble.may_be_a_page() => self.read_apart(shared, beside).await,
+            read => read,
+        }
+    }
+
+    /// Finds out which page it was: reads what is not stored again, each time half of it, and stores it at once.
+    async fn read_apart(
+        &mut self,
+        shared: &Shared,
+        mut beside: Option<&mut Self>,
+    ) -> Result<(), Trouble> {
+        let mut left = vec![self.give_back().await];
+        while let Some(mut pages) = left.pop() {
+            let mut of = Of::Whole;
+            loop {
+                let (other, now) = (beside.as_deref_mut(), Store::Now);
+                let read = self.read_once(shared, pages.clone(), now, other, of).await;
+                let trouble = match read {
+                    Ok(()) => break,
+                    Err(trouble) => trouble,
+                };
+                if trouble.may_be_a_page() && pages.len() > 1 {
+                    self.give_back().await;
+                    left.push(pages.split_off(pages.len() / 2));
+                } else if let Some(less) = of.less().filter(|_| trouble.may_be_a_page()) {
+                    self.give_back().await;
+                    of = less;
+                } else {
+                    // It is the index after all, or something else.
+                    self.unstored.push((left.concat(), shared.db.mark()));
+                    return Err(trouble);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn read_once(
+        &mut self,
+        shared: &Shared,
+        pages: Vec<PageId>,
+        store: Store,
         beside: Option<&mut Self>,
+        of: Of,
     ) -> Result<(), Trouble> {
         let mark = shared.db.mark();
         self.unstored.push((pages.clone(), mark));
@@ -149,18 +240,21 @@ impl Copy {
         let held = self.writer(shared, beside).await?;
         // One batch each, in the order in which they came: so nobody waits for all of a large workspace.
         let turn = shared.turns.acquire().await?;
-        let read = shared.db.pages_to_index(self.workspace, &pages).await?;
+        let text = shared.room.size.text;
+        let read = shared.db.pages_to_index(self.workspace, &pages, text);
+        let read = read.await?;
         let PagesToIndex { pages, gone, left } = read;
         if !left.is_empty() {
-            let left_out: HashSet<PageId> = left.iter().copied().collect();
+            let left_out: HashSet<PageId> = left.iter().map(|(page, _)| *page).collect();
             if let Some((read, _)) = self.unstored.last_mut() {
                 read.retain(|page| !left_out.contains(page));
             }
+            let left = left.into_iter().map(|(page, list)| (page, Some(list)));
             self.backlog.extend(left);
         }
         let written = shared.index_work(move || {
             let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
-            write(&mut held.writer, &pages, &gone)?;
+            write(&mut held.writer, (&pages, of), &gone)?;
             match store {
                 Store::Now => held.writer.commit(),
                 Store::Later => Ok(()),
@@ -182,19 +276,20 @@ impl Copy {
         if let Some(held) = &self.writer {
             return Ok(Arc::clone(held));
         }
-        let place = match shared.writers.free() {
+        let place = match shared.room.free() {
             Some(place) => place,
             None => {
                 if let Some(beside) = beside {
                     beside.close_writer(shared).await?;
                 }
-                shared.writers.place().await?
+                shared.room.place().await?
             }
         };
         let (index, counted) = (Arc::clone(&self.index), shared.tasks.token());
+        let memory = shared.room.size.writer;
         let held = shared.index_work(move || {
             Ok::<Held, Broken>(Held {
-                writer: index.writer()?,
+                writer: index.writer_with(memory)?,
                 place,
                 counted,
             })
@@ -207,6 +302,7 @@ impl Copy {
     /// Everything that was read can be found now.
     fn settle(&mut self, shared: &Shared) {
         let stored = std::mem::take(&mut self.unstored);
+        self.on_the_way = HashSet::new();
         if self.role == Role::Nobody {
             return;
         }
@@ -232,17 +328,29 @@ impl Copy {
         Ended(())
     }
 
-    /// The next pages of the backlog, and whether to store them with all before.
-    pub(super) fn next_batch(&mut self) -> Option<(Vec<PageId>, Store)> {
+    /// How many pages are missing that nobody has just changed, and on which lists they are.
+    pub(super) fn lacks(&self) -> (usize, HashSet<AccessListId>) {
+        let unstored = match self.on_the_way.is_empty() {
+            true => 0,
+            false => self.unstored.iter().map(|(pages, _)| pages.len()).sum(),
+        };
+        let lists = self.on_the_way.iter().copied().chain(self.backlog.lists());
+        (self.backlog.len() + unstored, lists.collect())
+    }
+
+    /// The next pages of the backlog, and whether to store them with all before: at once if somebody waits for the
+    /// writer.
+    pub(super) fn next_batch(&mut self, is_wanted: bool) -> Option<(Vec<PageId>, Store)> {
         /// So many batches are stored together.
         const STORED: usize = 10;
         if self.backlog.is_empty() {
             return None;
         }
-        let batch = self
-            .backlog
-            .split_off(self.backlog.len().saturating_sub(BATCH));
-        let is_due = self.backlog.is_empty() || self.unstored.len() + 1 >= STORED;
+        let batch = self.backlog.take(BATCH);
+        self.on_the_way
+            .extend(batch.iter().filter_map(|(_, list)| *list));
+        let batch = batch.into_iter().map(|(page, _)| page).collect();
+        let is_due = is_wanted || self.backlog.is_empty() || self.unstored.len() + 1 >= STORED;
         Some((batch, if is_due { Store::Now } else { Store::Later }))
     }
 
@@ -295,14 +403,40 @@ impl Drop for Copy {
     }
 }
 
-fn write(writer: &mut Writer, pages: &[PageToIndex], gone: &[PageId]) -> Result<(), Broken> {
+impl Of {
+    /// What can be tried when this could not be read.
+    fn less(self) -> Option<Self> {
+        match self {
+            Self::Whole => Some(Self::Title),
+            Self::Title => Some(Self::Nothing),
+            Self::Nothing => None,
+        }
+    }
+
+    /// The title, the names and the text of a page, as far as they are read.
+    fn part(self, page: &PageToIndex) -> (&str, &[String], Vec<Block<'_>>) {
+        match self {
+            Self::Whole => (&page.title, &page.names, page.text.lines().collect()),
+            Self::Title => (&page.title, &page.names, Vec::new()),
+            Self::Nothing => ("", &[], Vec::new()),
+        }
+    }
+}
+
+fn write(
+    writer: &mut Writer,
+    (pages, of): (&[PageToIndex], Of),
+    gone: &[PageId],
+) -> Result<(), Broken> {
     for page in gone {
         writer.remove(*page)?;
     }
     for page in pages {
         let tags: Vec<Tag> = page.tags.iter().map(|tag| Tag(tag.0)).collect();
-        let body: Vec<_> = page.text.lines().collect();
-        writer.put(&zettel_index::Page {
+        let (title, names, body) = of.part(page);
+        #[cfg(test)]
+        super::testing::trip(title, &body);
+        let to_write = zettel_index::Page {
             id: page.id,
             version: Version(page.version.0),
             list: page.list,
@@ -311,10 +445,18 @@ fn write(writer: &mut Writer, pages: &[PageToIndex], gone: &[PageId]) -> Result<
             tags: &tags,
             edited: page.edited.into(),
             created: page.created.into(),
-            title: &page.title,
-            names: &page.names,
+            title,
+            names,
             body: &body,
-        })?;
+        };
+        if of == Of::Whole {
+            writer.put(&to_write)?;
+        } else {
+            writer.put_in_part(&to_write)?;
+            let (id, version) = (page.id.0, page.version.0);
+            // The version is stored with it, so nobody tries again before the page changes, or the index is made anew.
+            tracing::error!(%id, %version, read = ?of, "search cannot read a page, and leaves out what it cannot read");
+        }
     }
     Ok(())
 }

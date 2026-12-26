@@ -303,14 +303,21 @@ pub struct ReadAs {
     pub words: Vec<String>,
 }
 
+/// Whether the reader can find every page that they can open. It says nothing about others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "index", rename_all = "snake_case")]
 pub enum IndexState {
     Ready,
-    /// Not every page that the reader can open can be found yet: the index is being made, or is behind.
-    Building {
-        percent: u32,
-    },
+    /// Not yet: the index is being made, or is behind.
+    Building,
+}
+
+/// The same for all pages of the workspace, for its admins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "index", rename_all = "snake_case")]
+pub enum IndexProgress {
+    Ready,
+    Building { percent: u32 },
 }
 
 /// Up to 20 pages. There is no total: it would count pages that the reader cannot see.
@@ -327,7 +334,7 @@ pub struct SearchResponse {
 /// there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchIndexInfo {
-    pub state: IndexState,
+    pub state: IndexProgress,
     pub size_kib: u32,
     /// When something was last written to it; `null` if nothing was since the server started.
     pub written_at: Option<Timestamp>,

@@ -7,6 +7,7 @@
 //! They are noted where a commit is announced, before the answer to whoever made the change goes out. So a
 //! search that begins after that answer knows them, however far behind the index is.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -41,17 +42,32 @@ struct Noted {
     workspaces: HashMap<WorkspaceId, InWorkspace>,
 }
 
-/// Where a page is now, and since when that is known.
-#[derive(Debug, Clone, Copy)]
+/// Where a page is now, since when that is known, and where an index may have it.
+#[derive(Debug, Clone)]
 struct Place {
     /// `None` if it is in the trash, or gone.
     list: Option<AccessListId>,
     since: Mark,
+    /// Nearly always one list. More if it was moved again before an index has read it.
+    had: Vec<AccessListId>,
+}
+
+/// A page that an index has in another state than the database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Differs {
+    pub page: PageId,
+    /// The list that the index has it on.
+    pub had: AccessListId,
+    /// The list that it is on now. `None`: it is in the trash, or gone.
+    pub list: Option<AccessListId>,
 }
 
 #[derive(Debug, Default)]
 struct InWorkspace {
     pages: HashMap<PageId, Place>,
+    /// The same pages by the lists on which an index may have them. So whoever searches looks at those on their own
+    /// lists only, and it takes them no longer when others move pages that they could never read.
+    by_list: HashMap<AccessListId, HashSet<PageId>>,
     /// How many were noted since the pages were all known.
     count: usize,
     /// Since when nobody knows which pages there are besides.
@@ -67,8 +83,10 @@ impl InWorkspace {
     }
 
     fn note(&mut self, signal: &WorkspaceSignal, at: Mark) {
-        let (list, page_ids) = match signal {
-            WorkspaceSignal::Pages(PageSet::Disappeared { page_ids, .. }) => (None, page_ids),
+        let (before, list, page_ids) = match signal {
+            WorkspaceSignal::Pages(PageSet::Disappeared { before, page_ids }) => {
+                (*before, None, page_ids)
+            }
             WorkspaceSignal::Pages(PageSet::Appeared { after, page_ids }) => {
                 return self.is_back(*after, page_ids, at);
             }
@@ -76,7 +94,7 @@ impl InWorkspace {
                 before,
                 after,
                 page_ids,
-            }) if before != after => (Some(*after), page_ids),
+            }) if before != after => (*before, Some(*after), page_ids),
             WorkspaceSignal::Pages(PageSet::Changed { .. })
             | WorkspaceSignal::WorkspaceChanged
             | WorkspaceSignal::WorkspaceDeleted
@@ -92,9 +110,49 @@ impl InWorkspace {
         if self.count > MOST {
             return self.forget_which(at);
         }
-        let place = Place { list, since: at };
-        self.pages
-            .extend(page_ids.iter().map(|page| (*page, place)));
+        for page in page_ids {
+            let place = self.pages.entry(*page).or_insert_with(|| Place {
+                list,
+                since: at,
+                had: Vec::new(),
+            });
+            (place.list, place.since) = (list, at);
+            self.may_be_on(*page, before);
+        }
+    }
+
+    /// An index may have this page, which is noted, on this list.
+    fn may_be_on(&mut self, page: PageId, list: AccessListId) {
+        if let Some(place) = self.pages.get_mut(&page)
+            && !place.had.contains(&list)
+        {
+            place.had.push(list);
+            self.by_list.entry(list).or_default().insert(page);
+        }
+    }
+
+    /// The index has this page as it is now.
+    fn settle(&mut self, page: PageId) {
+        let had = self.pages.remove(&page).map(|place| place.had);
+        for list in had.into_iter().flatten() {
+            // An empty set goes, and with it the memory of one that once held a hundred thousand.
+            if let Entry::Occupied(mut pages) = self.by_list.entry(list) {
+                pages.get_mut().remove(&page);
+                if pages.get().is_empty() {
+                    pages.remove();
+                }
+            }
+        }
+    }
+
+    /// The pages that count for somebody only because the index has them where they were. It looks at nothing else than
+    /// what the index may have on their lists.
+    fn left_out(&self, lists: &ReadableLists) -> impl Iterator<Item = PageId> {
+        let may_be_there = lists.iter().filter_map(|list| self.by_list.get(&list));
+        may_be_there.flatten().copied().filter(|page| {
+            let now = self.pages.get(page).and_then(|place| place.list);
+            now.is_none_or(|list| lists.level(list).is_none())
+        })
     }
 
     /// Pages that come out of the trash. The index still has those that are noted since they went there, and no
@@ -102,10 +160,7 @@ impl InWorkspace {
     fn is_back(&mut self, list: AccessListId, pages: &[PageId], at: Mark) {
         for page in pages {
             if let Some(place) = self.pages.get_mut(page) {
-                *place = Place {
-                    list: Some(list),
-                    since: at,
-                };
+                (place.list, place.since) = (Some(list), at);
             }
         }
     }
@@ -164,9 +219,7 @@ impl Db {
         let known = noted.workspaces.get(&workspace);
         let known = known.filter(|it| it.unknown.is_none());
         known.map_or(Moved::Unknown, |it| {
-            let is_out = |place: &Place| place.list.is_none_or(|list| lists.level(list).is_none());
-            let out = it.pages.iter().filter(|(_, place)| is_out(place));
-            Moved::Pages(out.map(|(page, _)| *page).collect())
+            Moved::Pages(it.left_out(lists).collect())
         })
     }
 
@@ -192,7 +245,7 @@ impl Db {
         };
         for page in pages {
             if workspace.pages.get(page).is_some_and(|it| it.since <= read) {
-                workspace.pages.remove(page);
+                workspace.settle(*page);
             }
         }
         if workspace.pages.is_empty() {
@@ -202,12 +255,11 @@ impl Db {
         }
     }
 
-    /// The index was compared with the database after `read`, and differs in these pages and in no others. Each has
-    /// the list that it is on now, or none if it is in the trash or gone.
+    /// The index was compared with the database after `read`, and differs in these pages and in no others.
     pub fn have_compared(
         &self,
         workspace: WorkspaceId,
-        differ: impl IntoIterator<Item = (PageId, Option<AccessListId>)>,
+        differ: impl IntoIterator<Item = Differs>,
         read: Mark,
     ) {
         let mut noted = self.hub.moves.noted();
@@ -218,10 +270,17 @@ impl Db {
             return;
         }
         workspace.unknown = None;
-        workspace.pages.retain(|_, it| it.since > read);
-        for (page, list) in differ {
-            let place = Place { list, since: read };
-            workspace.pages.entry(page).or_insert(place);
+        let known = workspace.pages.iter().filter(|(_, it)| it.since <= read);
+        let known: Vec<PageId> = known.map(|(page, _)| *page).collect();
+        known.into_iter().for_each(|page| workspace.settle(page));
+        for Differs { page, had, list } in differ {
+            // One that has moved since then is somewhere else by now.
+            workspace.pages.entry(page).or_insert_with(|| Place {
+                list,
+                since: read,
+                had: Vec::new(),
+            });
+            workspace.may_be_on(page, had);
         }
     }
 }

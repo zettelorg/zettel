@@ -85,7 +85,7 @@ function aboutText(note: TextNote): string {
     case "searching":
       return "Looking in the text of pages…";
     case "building":
-      return `The server has read ${note.percent}% of this workspace's pages: something may be missing.`;
+      return "The server is still reading the text of pages: something may be missing.";
     case "more_failed":
       return "More results could not be loaded. Choose “More results” to try again.";
     case "refused":

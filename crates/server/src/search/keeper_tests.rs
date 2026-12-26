@@ -8,7 +8,8 @@ use zettel_api::{
 };
 use zettel_db::{DbError, Scope};
 
-use super::super::shared::{PATIENCE, Patience, WRITERS};
+use super::super::room::WRITERS;
+use super::super::shared::{PATIENCE, Patience};
 use super::super::testing::Stage;
 use super::*;
 
@@ -170,7 +171,7 @@ async fn whoever_does_not_know_what_changed_compares_everything() -> Result<()> 
 }
 
 /// A keeper that a test leads step by step.
-fn by_hand(stage: &Stage) -> Keeper {
+pub(super) fn by_hand(stage: &Stage) -> Keeper {
     Keeper {
         shared: Arc::clone(&stage.search().shared),
         desk: Arc::new(Desk::new(stage.workspace())),
@@ -183,67 +184,26 @@ fn by_hand(stage: &Stage) -> Keeper {
 
 impl Keeper {
     /// Until there is nothing more to do.
-    async fn finish(&mut self) {
+    pub(super) async fn finish(&mut self) {
         while self.step().await.unwrap() != After::Rest {}
     }
 
     /// Notes a page, and waits until it is time to read it.
-    async fn hears_of(&self, page: PageId) {
+    pub(super) async fn hears_of(&self, page: PageId) {
         self.desk.note([page]).unwrap();
         self.desk.work().await;
         self.desk.work().await;
     }
 
-    fn index(&self) -> &Arc<Index> {
+    pub(super) fn index(&self) -> &Arc<Index> {
         &self.live.as_ref().unwrap().copy.index
     }
 }
 
-async fn rename(stage: &Stage, page: PageId, to: &str) -> Result<()> {
+pub(super) async fn rename(stage: &Stage, page: PageId, to: &str) -> Result<()> {
     let sql = "UPDATE pages SET title = $2 WHERE id = $1::uuid";
     stage.test_db.run(sql, &[&page.0.to_string(), to]).await?;
     Ok(())
-}
-
-#[tokio::test]
-async fn what_fails_is_done_again() -> Result<()> {
-    let stage = Stage::new().await?;
-    let mut keeper = by_hand(&stage);
-    keeper.finish().await;
-    let page = stage.pages.root;
-    rename(&stage, page, "Harbour").await?;
-    let away = "ALTER TABLE page_projection RENAME TO away";
-    stage.test_db.run(away, &[]).await?;
-    keeper.hears_of(page).await;
-    let failed = keeper.step().await.unwrap_err();
-    assert!(
-        matches!(failed, Failed::Live(Trouble::Database(_))),
-        "{failed:?}"
-    );
-    keeper.recover(failed, 0).await;
-    let back = "ALTER TABLE away RENAME TO page_projection";
-    stage.test_db.run(back, &[]).await?;
-    assert_eq!(stage.lacks_in(keeper.index()).await?, 1);
-    keeper.finish().await;
-    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
-
-    // An index that cannot be written stays, and after some time another one is made beside it.
-    let full = || {
-        Failed::Live(Trouble::Index(Broken::NotWritten(
-            zettel_index::Cause::File,
-        )))
-    };
-    let index = Arc::clone(keeper.index());
-    keeper.recover(full(), 0).await;
-    keeper.finish().await;
-    assert!(Arc::ptr_eq(&index, keeper.index()));
-    keeper.recover(full(), HOPELESS).await;
-    keeper.finish().await;
-    assert!(!Arc::ptr_eq(&index, keeper.index()));
-    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
-    // Whoever stops waits for everybody who can still write.
-    drop(keeper);
-    stage.close().await
 }
 
 /// Pages change, move and go while the new index is being made, and the old one answers.
@@ -328,7 +288,7 @@ async fn whoever_waits_for_a_writer_has_none() -> Result<()> {
     assert!(keeper.live.as_ref().unwrap().copy.has_writer());
     let mut others = Vec::new();
     for _ in 1..WRITERS {
-        others.push(keeper.shared.writers.place().await?);
+        others.push(keeper.shared.room.place().await?);
     }
 
     keeper.desk.ask_for_rebuild();
@@ -346,54 +306,6 @@ async fn whoever_waits_for_a_writer_has_none() -> Result<()> {
     assert!(!Arc::ptr_eq(&before, keeper.index()));
     assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
     drop((keeper, others));
-    stage.close().await
-}
-
-/// Whatever became of the files, everything is found again.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_damaged_index_is_made_anew() -> Result<()> {
-    let home = TempDir::new()?;
-    let cache = home.path().join("zettel");
-    let mut stage = Stage::with(Some(&cache), PATIENCE).await?;
-    stage.page("Harbour", &["The lighthouse"]).await?;
-    stage.settle().await?;
-    let folder = cache.join("search").join(stage.workspace().0.to_string());
-    for how in ["cut", "gone", "empty folder", "no folder"] {
-        stage.search().stop().await;
-        let file = fs::read_dir(&folder)?
-            .filter_map(|entry| Some(entry.ok()?.path()))
-            .find(|path| path.extension().is_some_and(|it| it == "term"))
-            .context("no file with words")?;
-        match how {
-            "cut" => fs::write(&file, &fs::read(&file)?[..20])?,
-            "gone" => fs::remove_file(&file)?,
-            "no folder" => fs::remove_dir_all(&folder)?,
-            _ => {
-                fs::remove_dir_all(&folder)?;
-                fs::create_dir(&folder)?;
-            }
-        }
-        stage.restart(Some(&cache)).await;
-        let member = stage.scope(&stage.world.a.member).await?;
-        assert_eq!(
-            stage.titles(&member, "lighthouse").await?,
-            ["Harbour"],
-            "{how}"
-        );
-        stage.settle().await?;
-    }
-
-    // While it is open: whoever searches says so, and it is as if nothing had happened.
-    let member = stage.scope(&stage.world.a.member).await?;
-    let (desk, open) = stage.open().await?;
-    desk.is_damaged(&open.index);
-    assert_eq!(stage.titles(&member, "lighthouse").await?, ["Harbour"]);
-    let (_, now) = stage.open().await?;
-    assert!(!Arc::ptr_eq(&open.index, &now.index));
-    // Somebody who was slower finds the same about the old one. Nobody throws the new one away.
-    desk.is_damaged(&open.index);
-    let (_, still) = stage.open().await?;
-    assert!(Arc::ptr_eq(&still.index, &now.index));
     stage.close().await
 }
 
@@ -447,12 +359,12 @@ async fn a_large_workspace_keeps_no_other_waiting() -> Result<()> {
     let large = stage.search().desk(stage.workspace());
     // It has begun, and has eleven parts before it.
     let (_, open) = stage.open().await?;
-    assert!(matches!(open.standing, Standing::Behind(_)));
+    assert!(matches!(open.standing, Standing::Behind { .. }));
     let small = stage.search().desk(stage.world.b.id);
     small.whole().await.ok().context("closed")?;
     let report = large.report(stage.db()).await.ok().context("closed")?;
     assert!(
-        matches!(report.standing, Standing::Behind(_)),
+        matches!(report.standing, Standing::Behind { .. }),
         "the large one was first"
     );
     large.whole().await.ok().context("closed")?;

@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::Value;
-use zettel_api::{ApiErrorCode, IndexState, SearchCoverage, SearchIndexInfo, SearchResponse};
+use zettel_api::{
+    ApiErrorCode, IndexProgress, IndexState, SearchCoverage, SearchIndexInfo, SearchResponse,
+};
 use zettel_doc::blocks::SearchText;
 use zettel_test_support::fixtures::paragraph;
 use zettel_text::SEARCHED_TEXT;
@@ -30,7 +32,7 @@ async fn an_admin_sees_the_index_and_has_it_made_anew_while_everybody_searches()
     let shown = shown.json::<BTreeMap<String, Value>>()?;
     let names: Vec<_> = shown.keys().map(String::as_str).collect();
     assert_eq!(names, ["size_kib", "state", "written_at"]);
-    assert_eq!(before.state, IndexState::Ready);
+    assert_eq!(before.state, IndexProgress::Ready);
     assert!(before.written_at.is_some());
 
     let at = uri(&library.world.a, REBUILD);
@@ -41,7 +43,7 @@ async fn an_admin_sees_the_index_and_has_it_made_anew_while_everybody_searches()
         let answer = library.search(library.member(), &query("plan")).await?;
         assert_eq!(titles(&answer), ["Plan"]);
         assert_eq!(answer.index, IndexState::Ready);
-        if state().await?.state == IndexState::Ready {
+        if state().await?.state == IndexProgress::Ready {
             break;
         }
     }

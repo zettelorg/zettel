@@ -12,6 +12,7 @@ use zettel_api::{
 };
 use zettel_db::Scope;
 
+use super::desk::Standing;
 use super::testing::{Stage, query};
 
 /// Texts to search for: words that only some pages have, their beginnings and misspellings, and common ones.
@@ -254,14 +255,43 @@ async fn nobody_is_told_that_others_have_pages_that_are_not_read_yet() -> Result
     while state(&member).await? == zettel_api::IndexState::Ready {
         tokio::task::yield_now().await;
     }
-    assert_eq!(
-        state(&member).await?,
-        zettel_api::IndexState::Building { percent: 0 }
-    );
+    assert_eq!(state(&member).await?, zettel_api::IndexState::Building);
     assert_eq!(state(&guest).await?, zettel_api::IndexState::Ready);
     drop(stopped);
     stage.settle().await?;
     assert_eq!(state(&member).await?, zettel_api::IndexState::Ready);
+    stage.close().await
+}
+
+/// Somebody makes a page while others import pages that they cannot open. What they are told of the index is the same as
+/// if nobody did.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    stage.settle().await?;
+    let stopped = stage.stopped().await?;
+    stage.many(1_500, "Filling", "of no interest").await?;
+    let hide = "UPDATE pages SET access_list_id = $1::uuid, space_id = $2::uuid WHERE title LIKE 'Filling%'";
+    let empty = stage.pages.empty;
+    let hidden = [empty.list.0.to_string(), empty.id.0.to_string()];
+    stage.test_db.run(hide, &[&hidden[0], &hidden[1]]).await?;
+    let desk = stage.search().desk(stage.workspace());
+    desk.is_unsure();
+    while desk.standing() == Standing::Whole {
+        tokio::task::yield_now().await;
+    }
+    let new = zettel_api::NewPage {
+        parent: stage.pages.private.top(),
+        order: zettel_api::PageOrder::Last,
+        title: zettel_api::PageTitle::try_from("My own".to_owned())?,
+        icon: None,
+    };
+    stage.db().create_page(&member, &new).await?;
+    let answer = stage.ask(&member, query("notes")).await;
+    let answer = answer.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    assert_eq!(answer.index, zettel_api::IndexState::Ready);
+    drop(stopped);
     stage.close().await
 }
 

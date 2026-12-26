@@ -9,9 +9,11 @@ use zettel_db::{Db, ReadableLists};
 
 use super::desk::{Desk, Open, Report};
 use super::listen::listen;
+use super::room::WritersRoom;
 use super::shared::{PATIENCE, Patience, Shared};
-use crate::Cpu;
 use crate::app_error::AppError;
+use crate::collab::Jobs;
+use crate::{Collab, Cpu};
 
 /// How many workspaces are gone through at the same time at the start.
 const AT_THE_START: usize = 4;
@@ -27,21 +29,34 @@ pub struct Search {
 }
 
 impl Search {
-    /// With indexes in `cache`, a folder that nobody else can look into.
+    /// With indexes in `cache`, a folder that nobody else can look into. The memory to write them is part of what
+    /// `collab` has for all jobs.
     #[must_use]
-    pub fn new(db: Db, cpu: Cpu, cache: PathBuf) -> Self {
-        Self::with(db, cpu, Some(cache), PATIENCE)
+    pub fn new(db: Db, cpu: Cpu, cache: PathBuf, collab: &Collab) -> Self {
+        Self::with(db, cpu, collab.jobs(), (Some(cache), PATIENCE))
+    }
+
+    /// The same on a server without pages that people have open, where nobody else needs the memory.
+    #[must_use]
+    pub fn alone(db: Db, cpu: Cpu, cache: PathBuf) -> Self {
+        Self::with(db, cpu, None, (Some(cache), PATIENCE))
     }
 
     /// With indexes in memory, which are gone with the server.
     #[must_use]
     pub fn in_memory(db: Db, cpu: Cpu) -> Self {
-        Self::with(db, cpu, None, PATIENCE)
+        Self::with(db, cpu, None, (None, PATIENCE))
     }
 
-    pub(super) fn with(db: Db, cpu: Cpu, cache: Option<PathBuf>, patience: Patience) -> Self {
+    pub(super) fn with(
+        db: Db,
+        cpu: Cpu,
+        memory: Option<Jobs>,
+        (cache, patience): (Option<PathBuf>, Patience),
+    ) -> Self {
+        let room = WritersRoom::new(memory);
         Self {
-            shared: Arc::new(Shared::new(db, cpu, cache, patience)),
+            shared: Arc::new(Shared::new(db, cpu, room, (cache, patience))),
             listens: Arc::default(),
         }
     }
@@ -66,7 +81,7 @@ impl Search {
             let each = stream::iter(all).for_each_concurrent(AT_THE_START, |workspace| {
                 let desk = shared.desk(workspace);
                 // An error only means that it is closed again.
-                async move { desk.whole().await.unwrap_or_default() }
+                async move { desk.whole_or_in_trouble().await.unwrap_or_default() }
             });
             each.await;
         };

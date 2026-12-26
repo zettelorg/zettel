@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tokio::sync::Notify;
 use tokio::time::Instant;
-use zettel_api::{PageId, Timestamp, WorkspaceId};
+use zettel_api::{AccessListId, PageId, Timestamp, WorkspaceId};
 use zettel_db::search::Moved;
 use zettel_db::{Db, ReadableLists};
 use zettel_index::Index;
@@ -41,16 +41,42 @@ struct State {
     rebuild: Rebuild,
     used: Instant,
     written: Option<Timestamp>,
+    /// Something went wrong the last time, and is tried again.
+    is_in_trouble: bool,
+    /// A search made the program panic in this index, and a new one was asked for.
+    is_doubted: bool,
     /// Nobody looks after it any more. Whoever has it gets another one.
     is_closed: bool,
 }
 
 /// Whether the index has every page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Standing {
     /// But for those of the last moment.
     Whole,
-    Behind(Progress),
+    Behind {
+        progress: Progress,
+        /// Where something is missing. That is nobody's business who can read none of these.
+        lists: Arc<HashSet<AccessListId>>,
+    },
+}
+
+impl Standing {
+    /// Before anybody has looked.
+    fn unknown() -> Self {
+        Self::Behind {
+            progress: Progress { done: 0, all: 1 },
+            lists: Arc::default(),
+        }
+    }
+
+    /// Whether somebody may miss a page who can read these lists.
+    pub(super) fn is_behind_for(&self, readable: &ReadableLists) -> bool {
+        match self {
+            Self::Whole => false,
+            Self::Behind { lists, .. } => lists.iter().any(|list| readable.level(*list).is_some()),
+        }
+    }
 }
 
 /// How far something is.
@@ -116,17 +142,25 @@ pub(super) enum Job {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Closed;
 
+impl State {
+    fn is_whole(&self) -> bool {
+        self.index.is_some() && self.standing == Standing::Whole
+    }
+}
+
 impl Desk {
     pub(super) fn new(workspace: WorkspaceId) -> Self {
         Self {
             workspace,
             state: Mutex::new(State {
                 index: None,
-                standing: Standing::Behind(Progress { done: 0, all: 1 }),
+                standing: Standing::unknown(),
                 changes: Changes::default(),
                 rebuild: Rebuild::No,
                 used: Instant::now(),
                 written: None,
+                is_in_trouble: false,
+                is_doubted: false,
                 is_closed: false,
             }),
             changed: Notify::new(),
@@ -168,7 +202,7 @@ impl Desk {
                 Moved::Pages(moved) => Some(Open {
                     index,
                     moved,
-                    standing: state.standing,
+                    standing: state.standing.clone(),
                 }),
                 // The keeper compares, or has heard that it has to.
                 Moved::Unknown => None,
@@ -183,7 +217,7 @@ impl Desk {
             Some(Report {
                 // Before it is compared, what it has says little.
                 index: Arc::clone(index.filter(|_| db.knows_moves(self.workspace))?),
-                standing: state.standing,
+                standing: state.standing.clone(),
                 rebuild: state.rebuild,
                 written: state.written,
             })
@@ -191,13 +225,21 @@ impl Desk {
         .await
     }
 
-    /// Waits until the index has every page.
+    /// Waits until the index has every page. Only for tests: it may never have.
+    #[cfg(test)]
     pub(super) async fn whole(&self) -> Result<(), Closed> {
-        self.wait_for(|state| {
-            let is_whole = state.index.is_some() && state.standing == Standing::Whole;
-            is_whole.then_some(())
-        })
-        .await
+        self.wait_for(|state| state.is_whole().then_some(())).await
+    }
+
+    /// Waits until the index has every page, or something went wrong and is tried again later.
+    pub(super) async fn whole_or_in_trouble(&self) -> Result<(), Closed> {
+        self.wait_for(|state| (state.is_whole() || state.is_in_trouble).then_some(()))
+            .await
+    }
+
+    pub(super) fn is_in_trouble(&self, is_so: bool) {
+        self.state().is_in_trouble = is_so;
+        self.changed.notify_waiters();
     }
 
     /// Notes pages that changed, for the keeper. Fails if nobody looks after this any more.
@@ -250,6 +292,20 @@ impl Desk {
             state.changes.is_damaged = true;
             drop(state);
             self.work.notify_one();
+        }
+    }
+
+    /// A search made the program panic. That may be the index or the search, so the index goes on, and another one is
+    /// made beside it, once: whoever searches for that again must not keep the server busy with it.
+    pub(super) fn is_doubted(&self, index: &Arc<Index>) {
+        let mut state = self.state();
+        let is_this_one = state
+            .index
+            .as_ref()
+            .is_some_and(|it| Arc::ptr_eq(it, index));
+        if is_this_one && !std::mem::replace(&mut state.is_doubted, true) {
+            drop(state);
+            self.ask_for_rebuild();
         }
     }
 
@@ -320,6 +376,11 @@ impl Desk {
     /// Something else that a search waits for has changed.
     pub(super) fn tell(&self) {
         self.changed.notify_waiters();
+    }
+
+    #[cfg(test)]
+    pub(super) fn standing(&self) -> Standing {
+        self.state().standing.clone()
     }
 
     pub(super) fn stands(&self, standing: Standing) {

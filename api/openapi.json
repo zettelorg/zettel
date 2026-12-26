@@ -2439,7 +2439,8 @@
         "minimum": 0,
         "type": "integer"
       },
-      "IndexState": {
+      "IndexProgress": {
+        "description": "The same for all pages of the workspace, for its admins.",
         "oneOf": [
           {
             "properties": {
@@ -2456,7 +2457,6 @@
             "type": "object"
           },
           {
-            "description": "Not every page that the reader can open can be found yet: the index is being made, or is behind.",
             "properties": {
               "index": {
                 "enum": [
@@ -2472,6 +2472,39 @@
             },
             "required": [
               "percent",
+              "index"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "IndexState": {
+        "description": "Whether the reader can find every page that they can open. It says nothing about others.",
+        "oneOf": [
+          {
+            "properties": {
+              "index": {
+                "enum": [
+                  "ready"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "index"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "index": {
+                "enum": [
+                  "building"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
               "index"
             ],
             "type": "object"
@@ -5043,7 +5076,7 @@
             "type": "integer"
           },
           "state": {
-            "$ref": "#/components/schemas/IndexState"
+            "$ref": "#/components/schemas/IndexProgress"
           },
           "written_at": {
             "oneOf": [

@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::time::timeout;
 use zettel_api::{UserId, WorkspaceId};
 
-use super::jobs::Job;
+use super::jobs::{Job, Jobs};
 use super::ledger::{Load, Payer};
 use crate::collab::Collab;
 
@@ -50,6 +50,11 @@ impl Collab {
             page: pools.most_of_page(),
             all: pools.jobs.size(),
         })
+    }
+
+    /// The memory that all jobs share. `None` for a server that counts nothing.
+    pub(crate) fn jobs(&self) -> Option<Jobs> {
+        Some(self.rooms.as_ref()?.pools.jobs.clone())
     }
 
     /// Whether so much is large. One account does one such thing at a time.

@@ -18,7 +18,7 @@ use zettel_api::PageId;
 pub use check::{Confirmed, PageFilters};
 pub use feed::{PageToIndex, PagesToIndex, SearchVersion};
 pub(crate) use moves::Moves;
-pub use moves::{Mark, Moved};
+pub use moves::{Differs, Mark, Moved};
 pub use reader::{OwnPage, Searcher};
 pub use shown::FoundPage;
 

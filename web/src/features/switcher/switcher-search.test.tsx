@@ -152,7 +152,7 @@ describe("what the list says about itself", () => {
 
   it("that the server has not read every page yet", async () => {
     const { user } = await searching(() =>
-      found([aHit(minutes)], { index: { index: "building", percent: 40 } }),
+      found([aHit(minutes)], { index: { index: "building" } }),
     );
     await user.keyboard("minutes");
     expect(await screen.findByText(/has read 40% of this workspace's pages/)).toBeVisible();

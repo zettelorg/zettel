@@ -15,15 +15,13 @@ use zettel_db::Db;
 use super::desk::Desk;
 use super::keeper;
 use super::place::Folder;
-use super::writers::Writers;
+use super::room::WritersRoom;
 use crate::http::fair::{FairLine, Size};
 use crate::http::turns::Room;
 use crate::{Cpu, CpuPanic, Lane};
 
 /// How many workspaces are read at the same time, one batch each.
 const TURNS: usize = 2;
-/// How many writers there are at most.
-pub(super) const WRITERS: usize = 8;
 /// More indexes than this are not kept open when nobody uses them.
 const OPEN: usize = 64;
 
@@ -63,7 +61,8 @@ pub(super) struct Shared {
     pub(super) db: Db,
     pub(super) cpu: Cpu,
     pub(super) turns: Semaphore,
-    pub(super) writers: Writers,
+    /// For whoever writes.
+    pub(super) room: WritersRoom,
     pub(super) patience: Patience,
     pub(super) line: FairLine<UserId>,
     /// Where the folder should be. `None`: indexes live in memory, and are gone with the server.
@@ -76,12 +75,17 @@ pub(super) struct Shared {
 }
 
 impl Shared {
-    pub(super) fn new(db: Db, cpu: Cpu, cache: Option<PathBuf>, patience: Patience) -> Self {
+    pub(super) fn new(
+        db: Db,
+        cpu: Cpu,
+        room: WritersRoom,
+        (cache, patience): (Option<PathBuf>, Patience),
+    ) -> Self {
         Self {
             db,
             cpu,
             turns: Semaphore::new(TURNS),
-            writers: Writers::new(WRITERS),
+            room,
             patience,
             line: FairLine::new(LINE),
             cache,

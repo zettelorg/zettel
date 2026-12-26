@@ -12,10 +12,9 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 use zettel_api::{PageId, SearchCertainty, SearchRank};
 use zettel_db::search::Confirmed;
-use zettel_find::constants::{CANDIDATES, ENOUGH, ROUNDS};
+use zettel_find::constants::{CANDIDATES, ENOUGH, LEAST_ROUNDS, ROUNDS};
 use zettel_find::{
     Authorship, Certainty, Days, Favourite, Found, FoundBy, Hit, Reading, Stage, Standing, Step,
-    Vocabulary as _,
 };
 use zettel_index::{
     Asker, Broken, Candidate, Coverage, Dated, Filters, Index, Order, People, ReadableLists,
@@ -71,8 +70,6 @@ pub(super) struct Results {
     pub(super) rows: Vec<Row>,
     /// Whether others come after these, all of which may be shown.
     pub(super) has_more: bool,
-    /// How many pages the index has that this person can read.
-    pub(super) readable: u32,
     /// How much work it was.
     pub(super) effort: u64,
     /// In how many files it was looked. Like the effort for the log and for nobody else.
@@ -125,7 +122,6 @@ pub(super) fn look(index: &Index, look: &Look, database: &mut Database) -> Resul
     Ok(Results {
         rows,
         has_more,
-        readable: view.pages(),
         effort: view.effort(),
         files: view.files(),
     })
@@ -210,7 +206,7 @@ impl Ranking<'_, '_> {
     fn take_step(&mut self, search: &Search<'_>, step: &Step) -> Result<(), Stop> {
         let mut matches = search.find(step)?;
         self.found.begin(step.clone());
-        for _ in 0..ROUNDS {
+        for round in 1..=ROUNDS {
             let candidates = matches.next_candidates()?;
             let candidates = candidates.into_iter();
             let candidates: Vec<_> = candidates.filter(|it| self.found.wants(it.page)).collect();
@@ -218,7 +214,7 @@ impl Ranking<'_, '_> {
             for candidate in candidates {
                 self.add(step, candidate);
             }
-            if self.has_enough() || !matches.has_more() {
+            if (round >= LEAST_ROUNDS && self.has_enough()) || !matches.has_more() {
                 break;
             }
         }

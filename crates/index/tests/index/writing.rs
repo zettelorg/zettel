@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use zettel_api::PageId;
 use zettel_find::Typing;
-use zettel_index::{Broken, Filters, Index, Opened, People, Size, Version};
+use zettel_index::{Broken, Filters, Index, Opened, People, Size};
 
 use crate::support::{Sheet, asker, id, index, lists};
 
@@ -29,11 +29,11 @@ fn number(PageId(page): PageId) -> u32 {
 }
 
 fn versions(index: &Index) -> BTreeMap<u32, u128> {
-    let versions = index.versions().unwrap();
+    let versions = index.stored().unwrap();
     let count = versions.len();
     let versions = versions
         .into_iter()
-        .map(|(page, Version(version))| (number(page), version.as_u128()));
+        .map(|it| (number(it.page), it.version.0.as_u128()));
     let versions: BTreeMap<_, _> = versions.collect();
     assert_eq!(versions.len(), count, "a page is there twice");
     versions
