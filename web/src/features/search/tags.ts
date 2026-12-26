@@ -14,8 +14,8 @@ export function tagsQuery(workspace: WorkspaceId) {
   return queryOptions({
     queryKey: [...keys.tags(workspace), "names"] as const,
     queryFn: async ({ signal }): Promise<Named<TagId>[]> => {
-      const path = { workspace_id: workspace };
-      const tags = await request("GET /api/workspaces/{workspace_id}/tags", { path }, signal);
+      const input = { path: { workspace_id: workspace }, query: { name: null } };
+      const tags = await request("GET /api/workspaces/{workspace_id}/tags", input, signal);
       return tags.map(({ id, name }) => ({ id, name }));
     },
     staleTime: 60_000,

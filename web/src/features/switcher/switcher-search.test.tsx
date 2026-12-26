@@ -100,7 +100,8 @@ describe("what the server finds in the text of pages", () => {
         }),
     );
     await user.keyboard("vacation{Enter}");
-    await waitFor(() => expect(asked).toHaveLength(1));
+    // Whoever types slowly is asked about before the last letter too.
+    await waitFor(() => expect(asked.at(-1)?.text).toBe("vacation"));
     expect(router.state.location.pathname).toBe("/w/family");
     answer(found([aHit(leave), aHit(minutes)]));
     await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(leave)));
@@ -117,7 +118,7 @@ describe("what the server finds in the text of pages", () => {
     await user.keyboard("pack");
     await screen.findByRole("option", { name: /Packing list/ });
     const before = screen.getAllByRole("option").map((option) => option.textContent);
-    await waitFor(() => expect(asked).toHaveLength(1));
+    await waitFor(() => expect(asked.at(-1)?.text).toBe("pack"));
     answer(found([aHit(minutes)]));
     await inText();
     expect(highlighted()).toContain("Packing list");
