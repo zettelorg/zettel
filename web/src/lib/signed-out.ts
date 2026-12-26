@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 import { readStored, writeStored } from "./storage";
 
 const mark = "signed-out";
@@ -23,6 +25,14 @@ export function clearSignedOut(): void {
 
 const owed = "sign-out-owed";
 
+/** Whoever shows how far a sign-out has got, and whether this page is telling the server now. */
+const watchers = new Set<() => void>();
+let telling = false;
+
+function changed(): void {
+  for (const watcher of watchers) watcher();
+}
+
 /**
  * Notes that the person signed out here and the server has not confirmed it: it may still hold
  * the session, and the browser its cookie. Until the server was told, this browser asks it nothing
@@ -30,11 +40,35 @@ const owed = "sign-out-owed";
  */
 export function markSignOutOwed(): void {
   writeStored(owed, "yes");
+  changed();
 }
 
 /** The server has ended the session, or says that there is none. */
 export function clearSignOutOwed(): void {
   writeStored(owed, null);
+  changed();
+}
+
+/** This page is telling the server of the sign-out, or has stopped. */
+export function tellingOfSignOut(now: boolean): void {
+  telling = now;
+  changed();
+}
+
+/**
+ * What a page says about a sign-out here: nothing once the server knows (`settled`) and while it
+ * is being told (`telling`), and that it could not be told when the try has failed (`untold`).
+ */
+export type SignOutStanding = "settled" | "telling" | "untold";
+
+export function useSignOutStanding(): SignOutStanding {
+  return useSyncExternalStore(
+    (watcher) => {
+      watchers.add(watcher);
+      return () => watchers.delete(watcher);
+    },
+    () => (!signOutOwed() ? "settled" : telling ? "telling" : "untold"),
+  );
 }
 
 /** Whether a sign-out here still has to reach the server. */

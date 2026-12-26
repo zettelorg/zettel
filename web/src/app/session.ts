@@ -2,14 +2,14 @@ import { CancelledError, queryOptions, useSuspenseQuery } from "@tanstack/react-
 import { notFound, useParams } from "@tanstack/react-router";
 
 import { resumeWorkspaceEvents } from "@/api/events";
-import { behaviourOf } from "@/api/errors";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
-import { clearSignOutOwed, markSignedOut, markSignOutOwed, signOutOwed } from "@/lib/signed-out";
+import { markSignedOut, markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
+import { startSettlingSignOut } from "./owed-sign-out";
 import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
 import { announcePerson, onPersonChange } from "./tabs";
@@ -87,41 +87,16 @@ async function startAgain(at: Destination): Promise<void> {
   }
 }
 
-/** How long the server gets to end a session. The person is signed out here without it. */
-const SIGN_OUT_PATIENCE = 5000;
-
-/**
- * Tells the server to end the session, and whether it has none of it any more. An answer that
- * nobody is signed in is as good as the one that it was ended.
- */
-async function endSession(): Promise<boolean> {
-  const stop = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const tooLate = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => {
-      stop.abort();
-      resolve(false);
-    }, SIGN_OUT_PATIENCE);
-  });
-  const told = request("POST /api/auth/logout", {}, stop.signal).then(
-    () => true,
-    (error: unknown) => behaviourOf(error) === "sign_in",
-  );
-  const ended = await Promise.race([told, tooLate]);
-  clearTimeout(timer);
-  return ended;
-}
-
 /** For a page that is about to go: nothing it could still learn may be drawn or saved. */
 const never = () => new Promise<never>(() => undefined);
 
 async function loadSession(signal: AbortSignal): Promise<SessionState> {
-  // Somebody signed out here, and the server has not heard of it: it is told first. Until it
-  // has, nobody is signed in in this browser, whatever cookie it still holds. The page that is
-  // signing out tells the server itself.
+  // Somebody signed out here, and the server has not heard of it. Nobody is signed in in this
+  // browser then, whatever cookie it still holds, and the page is drawn for nobody at once: the
+  // server is told meanwhile, and before anybody signs in.
   if (!leaving && signOutOwed()) {
-    if (!(await endSession())) return { state: "anonymous" };
-    clearSignOutOwed();
+    startSettlingSignOut();
+    return { state: "anonymous" };
   }
   const isOutdated = watchForNews();
   // Every request has a time limit: a question that gets no answer would otherwise stay on its
@@ -305,10 +280,11 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
 }
 
 /**
- * Signs the person out of this browser: erases its copy of their data first, then tells the
- * server, and loads the login page, in every tab. The person is signed out here whatever the
- * server does. When it could not be told in time, a note says so: the login page shows it, and
- * the next page that loads tells the server before it asks anything else.
+ * Signs the person out of this browser: erases its copy of their data, and loads the login page,
+ * in every tab. The server is told on the way out and nobody waits for its answer: the person is
+ * signed out here whatever it does. A note says that it is owed the news until it has answered.
+ * The login page tells it again if it must, says so when it cannot, and holds every sign-in
+ * until the session is ended.
  */
 export async function signOut(): Promise<void> {
   announcePerson(null);
@@ -316,7 +292,7 @@ export async function signOut(): Promise<void> {
     // A disk that is somebody else's by now is theirs, and so is the session behind the cookie.
     if (!(await eraseMine())) return;
     markSignOutOwed();
-    if (await endSession()) clearSignOutOwed();
+    startSettlingSignOut();
   } finally {
     markSignedOut();
     leaveFor(signedOut);
