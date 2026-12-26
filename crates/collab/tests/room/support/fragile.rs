@@ -1,8 +1,10 @@
 //! An engine that breaks when it is asked to.
 
+use std::ops::Range;
+
 use zettel_doc::engine::{
     AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
-    LoadError, OctoEngine, Revision, Snapshot, SnapshotError, Stored, Tree,
+    LoadError, OctoEngine, Revision, Snapshot, SnapshotError, Stored, Tree, Written,
 };
 
 /// Whoever types this breaks the document, as some crafted updates do.
@@ -58,5 +60,13 @@ impl DocEngine for Fragile {
 
     fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError> {
         self.0.edit(at, edit)
+    }
+
+    fn withdraw(
+        &mut self,
+        text: &Written,
+        letters: &[Range<u64>],
+    ) -> Result<Option<Vec<u8>>, Fault> {
+        self.0.withdraw(text, letters)
     }
 }

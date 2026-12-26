@@ -32,4 +32,6 @@ mod timing;
 #[cfg(test)]
 mod unseen;
 #[cfg(test)]
+mod written;
+#[cfg(test)]
 mod yjs;
