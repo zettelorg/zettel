@@ -7,7 +7,7 @@ use zettel_api::{
 };
 use zettel_db::{Db, Invitee, Scope, SecretHash};
 
-use super::{announced, code, log, tenant_rows, token_scope};
+use super::{announced, code, log, tenant_rows, token_scope, until_waiting};
 use crate::support::{run, scope, session, world};
 
 /// The link's secret number `n`.
@@ -212,5 +212,27 @@ async fn an_invite_that_was_accepted_cannot_be_withdrawn() -> Result<()> {
         .execute(test_db.pool())
         .await?;
     db.revoke_invite(&admin, old.id).await?;
+    test_db.close().await
+}
+
+/// A password reset of its maker deletes an invite without the lock of the workspace.
+#[tokio::test]
+async fn an_invite_that_ends_meanwhile_is_not_logged_as_withdrawn() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let mut reset = test_db.pool().begin().await?;
+    sqlx::query("DELETE FROM invites WHERE id = $1")
+        .bind(world.a.invite.0)
+        .execute(&mut *reset)
+        .await?;
+    let revoking = db.revoke_invite(&admin, world.a.invite);
+    let ending = async {
+        until_waiting(&test_db, 1).await?;
+        anyhow::Ok(reset.commit().await?)
+    };
+    let (revoked, ended) = tokio::join!(revoking, ending);
+    ended?;
+    assert_eq!(code(revoked), Some(ApiErrorCode::NotFound));
+    assert!(log(&test_db, world.a.id).await?.is_empty());
     test_db.close().await
 }

@@ -258,11 +258,15 @@ impl Db {
         if was_accepted.ok_or(NO_INVITE)? {
             return Err(ACCEPTED.into());
         }
-        sqlx::query("DELETE FROM invites WHERE workspace_id = $1 AND id = $2")
+        let deleted = sqlx::query("DELETE FROM invites WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
             .execute(tx.conn())
             .await?;
+        // Gone by now if whoever made it has reset their password: see `end_all_invites_of`.
+        if deleted.rows_affected() == 0 {
+            return Err(NO_INVITE.into());
+        }
         tx.audit(&WorkspaceAudit::InviteRevoked { invite: id })
             .await?;
         tx.commit().await
