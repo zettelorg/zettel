@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -127,6 +127,60 @@ describe("choosing a new password", () => {
     await user.click(screen.getByRole("link", { name: "Sign in" }));
     expect(await screen.findByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
     expect(api.calls("GET /api/session")).toHaveLength(2);
+  });
+});
+
+describe("another reset link, pasted into the same tab", () => {
+  const other = "9d".repeat(32);
+
+  it("gets the form again after a link that no longer worked", async () => {
+    const api = mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () => apiFailure("link_invalid"),
+    });
+    const { user, router } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+    await screen.findByRole("heading", { level: 1, name: "This reset link no longer works" });
+
+    api.mock({ "POST /api/auth/password-reset": () => null });
+    act(() => router.history.push(`/reset#${other}`));
+    expect(await screen.findByLabelText("New password")).toHaveValue("");
+    await user.type(password(), "another good passphrase");
+    await user.click(button());
+    await screen.findByRole("heading", { level: 1, name: "Your password is changed" });
+    expect(api.calls("POST /api/auth/password-reset")[1]?.body).toEqual({
+      token: other,
+      password: "another good passphrase",
+    });
+  });
+
+  it("gets the form again after a link that was used here", async () => {
+    mockApi({ "GET /api/session": anonymous, "POST /api/auth/password-reset": () => null });
+    const { user, router } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+    await screen.findByRole("heading", { level: 1, name: "Your password is changed" });
+
+    act(() => router.history.push(`/reset#${other}`));
+    expect(await screen.findByLabelText("New password")).toBeInTheDocument();
+  });
+});
+
+describe("a reset link opened while the server does not answer", () => {
+  it("loses its token from the address all the same, and keeps it for another try", async () => {
+    const api = mockApi({ "GET /api/session": () => apiFailure("unavailable") });
+    const { user, router } = await open();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Something went wrong");
+    expect(router.state.location.href).toBe("/reset");
+    expect(router.history.length).toBe(1);
+
+    api.mock({ "GET /api/session": anonymous, "POST /api/auth/password-reset": () => null });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.type(await screen.findByLabelText("New password"), "correct horse battery");
+    await user.click(button());
+    await screen.findByRole("heading", { level: 1, name: "Your password is changed" });
+    expect(api.calls("POST /api/auth/password-reset")[0]?.body).toMatchObject({ token });
   });
 });
 

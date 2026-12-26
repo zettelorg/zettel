@@ -14,7 +14,7 @@ import { linkToken } from "./fragment-token";
 import { useFormRequest } from "./use-form-request";
 
 /** The token of the link that the server prints while nobody has set it up. */
-export const setupLink = linkToken((raw) => parseText("SetupToken", raw));
+export const setupLink = linkToken("/setup", (raw) => parseText("SetupToken", raw));
 
 type Input = AccountInput | "workspace_name";
 

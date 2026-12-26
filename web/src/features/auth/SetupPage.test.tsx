@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -204,6 +204,27 @@ describe("a setup link that cannot be used", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Restart the server/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+
+  it("takes a new link that is pasted into the same tab", async () => {
+    const other = "6f".repeat(32);
+    const api = mockApi({
+      "GET /api/session": unclaimed,
+      "POST /api/setup": () => apiFailure("link_invalid"),
+    });
+    const { user, router } = await open();
+    await fillIn(user);
+    await user.click(button());
+    await screen.findByRole("heading", { level: 1, name: "This setup link no longer works" });
+
+    api.mock({ "POST /api/setup": () => aPerson() });
+    act(() => router.history.push(`/setup#${other}`));
+    expect(await screen.findByLabelText("Your name")).toHaveValue("");
+    await fillIn(user);
+    await user.click(button());
+    await waitFor(() =>
+      expect(api.calls("POST /api/setup")[1]?.body).toMatchObject({ token: other }),
+    );
   });
 
   it("sends someone to the sign-in page once the server is set up", async () => {

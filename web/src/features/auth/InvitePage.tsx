@@ -3,6 +3,7 @@ import type { InviteToken, WorkspaceSummary } from "@/api/types";
 import { Button, FormError, Skeleton } from "@/ui";
 
 import { ActionLink, AuthPage, WayOn } from "./AuthPage";
+import { linkKey } from "./fragment-token";
 import { InviteOffer } from "./InviteOffer";
 import { inviteLink, useAcceptInvite, useInvitePreview } from "./use-invite";
 
@@ -72,7 +73,7 @@ function Invite({ token, serial }: { token: InviteToken; serial: number }) {
 export function InvitePage() {
   const link = inviteLink.useToken();
   if (link.status === "present") {
-    return <Invite key={link.serial} token={link.token} serial={link.serial} />;
+    return <Invite key={linkKey(link)} token={link.token} serial={link.serial} />;
   }
   return (
     <UnusableInvite title="This invite link is not complete">

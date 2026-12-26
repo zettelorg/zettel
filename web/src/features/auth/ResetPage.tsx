@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router";
 
+import type { ResetToken } from "@/api/types";
 import { FormError, PasswordField } from "@/ui";
 
 import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
 import { at, newPasswordRule } from "./form";
+import { linkKey, type LinkToken } from "./fragment-token";
 import { resetLink, useReset } from "./use-reset";
 
 const backToSignIn = (
@@ -60,9 +62,7 @@ function UnusableLink({ title, children }: { title: string; children: string }) 
   return <AuthPage title={title} lead={<p>{children}</p>} footer={backToSignIn} />;
 }
 
-/** `/reset`: reached by a link that an admin of the server made for somebody. */
-export function ResetPage() {
-  const link = resetLink.useToken();
+function Reset({ link }: { link: LinkToken<ResetToken> }) {
   const reset = useReset(link.status === "present" ? link.token : null);
 
   if (reset.succeeded) return <Changed />;
@@ -83,4 +83,10 @@ export function ResetPage() {
     );
   }
   return <ResetForm {...reset} />;
+}
+
+/** `/reset`: reached by a link that an admin of the server made for somebody. */
+export function ResetPage() {
+  const link = resetLink.useToken();
+  return <Reset key={linkKey(link)} link={link} />;
 }

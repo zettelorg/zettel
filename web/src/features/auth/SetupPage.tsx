@@ -1,11 +1,13 @@
 import { useState } from "react";
 
+import type { SetupToken } from "@/api/types";
 import { useSession } from "@/app/session";
 import { FormError, TextField } from "@/ui";
 
 import { AccountFields } from "./AccountFields";
 import { AuthPage, CodeLine, howToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
 import { at } from "./form";
+import { linkKey, type LinkToken } from "./fragment-token";
 import { setupLink, useSetup } from "./use-setup";
 import { suggestSlug } from "./slug";
 
@@ -122,10 +124,8 @@ function AlreadySetUp() {
   );
 }
 
-/** `/setup`: the first page anybody sees of a new server, reached by the link in its log. */
-export function SetupPage() {
+function Setup({ link }: { link: LinkToken<SetupToken> }) {
   const session = useSession();
-  const link = setupLink.useToken();
   const setup = useSetup(link.status === "present" ? link.token : null);
 
   // While the new account is on its way into the app, the form stays, busy.
@@ -135,4 +135,10 @@ export function SetupPage() {
   if (setup.failure === "link_invalid") return <DeadLink />;
   if (link.status !== "present") return <NoLink malformed={link.status === "malformed"} />;
   return <SetupForm {...setup} />;
+}
+
+/** `/setup`: the first page anybody sees of a new server, reached by the link in its log. */
+export function SetupPage() {
+  const link = setupLink.useToken();
+  return <Setup key={linkKey(link)} link={link} />;
 }

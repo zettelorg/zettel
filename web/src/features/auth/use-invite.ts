@@ -13,7 +13,7 @@ import { linkToken } from "./fragment-token";
 import { useFormRequest } from "./use-form-request";
 
 /** The token of an invite link, which an admin of a workspace makes for somebody. */
-export const inviteLink = linkToken((raw) => parseText("InviteToken", raw));
+export const inviteLink = linkToken("/invite", (raw) => parseText("InviteToken", raw));
 
 /**
  * What the invite is for, and who the server takes the person at this browser for. `serial` stands

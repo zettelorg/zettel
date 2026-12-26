@@ -11,7 +11,7 @@ import { linkToken } from "./fragment-token";
 import { useFormRequest } from "./use-form-request";
 
 /** The token of a reset link, which an admin of the server makes for somebody. */
-export const resetLink = linkToken((raw) => parseText("ResetToken", raw));
+export const resetLink = linkToken("/reset", (raw) => parseText("ResetToken", raw));
 
 const inputs = { password: "password" } as const;
 
@@ -24,7 +24,7 @@ export function useReset(token: ResetToken | null) {
     done: async () => {
       // The reset ended every session of the account, perhaps the one in this browser.
       await client.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
-      resetLink.forget();
+      // The token is used up and stays known: the page that says so is drawn for this link.
     },
   });
 

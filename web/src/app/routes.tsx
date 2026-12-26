@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 
 import type { SessionState } from "@/api/types";
+import { takeLinkFragment } from "@/lib/link-fragment";
 import { safeNext } from "@/lib/local-path";
 
 import { diskOwner, wasSignedOut } from "./erase";
@@ -82,7 +83,10 @@ function requireMe(session: SessionState, href: string) {
 }
 
 const root = createRootRoute({
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
+    // Before anything is asked or loaded, so that the secret of a link is gone from the address
+    // even when the server does not answer.
+    takeLinkFragment(location);
     loadShellEarly();
     // From the cache, or from the server once it was invalidated.
     return { session: await queryClient.query(sessionQuery) };
