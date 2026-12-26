@@ -2,6 +2,7 @@ import { parseText, timestamp } from "@/api/boundary";
 import type { PageNode, Position, Space, TreePage } from "@/api/types";
 import { testId, testTime } from "@/test/ids";
 
+import type { TreeSource } from "./load";
 import type { TreeParent } from "./model";
 
 /** A position for a test, as it comes in a response: `testPosition("a0")`. */
@@ -70,4 +71,41 @@ export function manyNodes(count: number, perParent = 10): PageNode[] {
     nodes.push(parent === 0 ? aNode(n, { updated_at }) : aChild(n, parent, { updated_at }));
   }
   return nodes;
+}
+
+/** A question the code under test asked, for the test to answer when it likes. */
+export interface Asked<Question, Answer> {
+  question: Question;
+  answer(value: Answer): Promise<void>;
+  fail(error: Error): Promise<void>;
+}
+
+/** Lets what follows an answer happen before the test goes on. */
+export async function settled(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+}
+
+function asking<Question, Answer>(asked: Asked<Question, Answer>[]) {
+  return (question: Question) =>
+    new Promise<Answer>((resolve, reject) => {
+      asked.push({
+        question,
+        answer: (value) => {
+          resolve(value);
+          return settled();
+        },
+        fail: (error) => {
+          reject(error);
+          return settled();
+        },
+      });
+    });
+}
+
+/** A server whose answers the test gives by hand, in any order: `parts[0].answer(aPart([…]))`. */
+export function manualSource() {
+  const parts: Asked<PageNode["id"] | null, TreePage>[] = [];
+  const pages: Asked<readonly PageNode["id"][], readonly PageNode[]>[] = [];
+  const source: TreeSource = { part: asking(parts), pages: asking(pages) };
+  return { source, parts, pages };
 }
