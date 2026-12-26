@@ -58,14 +58,14 @@ run = "mise lock && git add .mise/mise.lock"
 
 [pre-commit.commands.shellcheck]
 glob = "*.sh"
-run = "mise x -- shellcheck {staged_files}"
+run = "mise x -- shellcheck -x {staged_files}"
 
 [pre-commit.commands.actionlint]
-glob = ".github/workflows/*.{yml,yaml}"
-run = "mise x -- actionlint {staged_files}"
+glob = ".gitea/workflows/*.{yml,yaml}"
+run = "mise x -- actionlint -config-file .gitea/actionlint.yaml {staged_files}"
 
 [pre-commit.commands.zizmor]
-glob = ".github/workflows/*.{yml,yaml}"
+glob = ".gitea/workflows/*.{yml,yaml}"
 run = "mise x -- zizmor --offline {staged_files}"
 
 # Optional but cheap: the ratchets build only xtask, never the workspace, so they catch a

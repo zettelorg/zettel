@@ -3,7 +3,7 @@
 #   Onboard:          mise trust && mise install   (tools, git hooks, blame config, web deps)
 #   Run a task:       mise run dev:server
 #   List all tasks:   mise tasks
-#   Definition of done: `mise run ci` — it runs exactly the gates .github/workflows/ci.yml runs
+#   Definition of done: `mise run ci` — it runs exactly the gates .gitea/workflows/ci.yaml runs
 #   (`mise run ci:parity` enforces that the two lists never drift).
 #
 # Every CI step is `run: mise run <task>`, so there is no second copy of any command to keep in
@@ -37,6 +37,10 @@ shellcheck = "0.11.0"
 actionlint = "1.7.12"
 # Fully-qualified so mise never falls back to the registry's `cargo:zizmor` source build.
 "aqua:zizmorcore/zizmor" = "1.30.1"
+# The CI cache (docs/ci.md): sccache keeps compiled crates in the S3 bucket, s5cmd moves everything
+# else. Neither does anything locally unless the CI cache environment is set.
+"aqua:mozilla/sccache" = "0.18.0"
+"aqua:peak/s5cmd" = "2.3.0"
 # Renders CHANGELOG.md from conventional commits (cliff.toml). `mise run changelog`.
 git-cliff = "2.14.2"
 
@@ -133,8 +137,12 @@ run = "pnpm lint"
 
 [tasks."lint:workflows"]
 description = "actionlint + zizmor over the CI workflows (CI gate)"
-# actionlint also shellchecks every `run:` block (shellcheck is on PATH via [tools]).
-run = ["actionlint", "zizmor --offline .github/workflows"]
+# actionlint also shellchecks every `run:` block (shellcheck is on PATH via [tools]). It looks for
+# workflows and its configuration under .github/ only, so both are named.
+run = [
+  "actionlint -config-file .gitea/actionlint.yaml .gitea/workflows/*.yaml",
+  "zizmor --offline .gitea/workflows/*.yaml",
+]
 
 [tasks."lint:shell"]
 description = "shellcheck every tracked *.sh file (CI gate)"
@@ -146,7 +154,7 @@ if [ -z "$(git ls-files '*.sh')" ]; then
   echo "no tracked *.sh files; nothing to shellcheck"
   exit 0
 fi
-git ls-files -z '*.sh' | xargs -0 shellcheck
+git ls-files -z '*.sh' | xargs -0 shellcheck -x
 '''
 
 [tasks."lint:renovate"]
@@ -208,16 +216,8 @@ depends = ["web:dist:ensure"]
 # The database tests get Postgres from nextest's setup script (.config/nextest.toml): one
 # testcontainers Postgres per run, removed when the run ends, or the server named by
 # ZETTEL_TEST_DATABASE_URL if that is set. See crates/test-support.
-# xtask is excluded here because `ratchet:test` runs it as its own gate; running it twice in one
-# `mise run ci` buys nothing.
-#
-# The second run is the server's tests alone in the build without `embed-ui`, for the ones that
-# feature compiles out. `--workspace` plus a filter, not `-p`, so that cargo resolves the same
-# dependency features and rebuilds only the server.
-run = [
-  "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --all-features --locked --exclude xtask",
-  "mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --workspace --locked --exclude xtask -E 'package(zettel-server)'",
-]
+# The two nextest runs are in the script. In CI it runs the binaries the `build` job compiled.
+run = "bash scripts/ci/nextest-run.sh"
 
 [tasks."test:ui"]
 description = "vitest for the web UI (CI gate)"
@@ -241,7 +241,7 @@ run = "cargo xtask ratchet lines"
 description = "Ratchet: cognitive complexity via arborist — fn <= 15, file SUM <= 150 (Rust) or 100 (TS, JS) (CI gate)"
 # arborist (tree-sitter, SonarSource cognitive complexity) inside xtask — NOT clippy's
 # cognitive_complexity lint, which scores a flat match dispatch far above its real difficulty.
-# Builds only xtask, never the workspace, so it is cheap enough for the static CI job.
+# Builds only xtask, never the workspace, so it is cheap enough to run early.
 run = "cargo xtask ratchet complexity"
 
 [tasks."ratchet:suppressions"]
@@ -293,10 +293,10 @@ run = "cargo build --locked --release -p zettel-server --features embed-ui"
 
 [tasks."build:image"]
 description = "Build the container image (docker buildx build --load, never pushed) and smoke-test it (CI gate). Needs Docker"
-# ZETTEL_IMAGE names the result (default zettel:dev). The work is in scripts/ci/image-build.sh: the
-# smoke test runs the image against a throwaway Postgres on a private docker network, with no published
-# port and no mount, so it works against a remote Docker-in-Docker daemon too.
-run = "bash scripts/ci/image-build.sh"
+# ZETTEL_IMAGE names the result (default zettel:dev). The smoke test runs the image against a throwaway
+# Postgres on a private docker network, with no published port and no mount, so it works against a
+# remote Docker-in-Docker daemon too.
+run = ["bash scripts/ci/image-build.sh", "bash scripts/ci/image-smoke.sh"]
 
 [tasks."dev:db"]
 description = "Run a throwaway Postgres for dev:server on 127.0.0.1:5432 (Docker; Ctrl-C removes it)"
@@ -318,16 +318,69 @@ run = "pnpm dev"
 description = "Render CHANGELOG.md from conventional commits (git-cliff, cliff.toml)"
 run = "git-cliff --output CHANGELOG.md"
 
+[tasks."pr:title"]
+description = "Check that a PR title is a Conventional Commit: mise run pr:title \"feat: ...\" (CI passes TITLE)"
+run = "bash scripts/ci/pr-title.sh"
+
+# ── CI set-up (docs/ci.md) ────────────────────────────────────────────────────────────────────
+# Steps that prepare a CI job: they check nothing, so they are not in [tasks.ci].depends, and
+# `ci:parity` has the list of them (SETUP_TASKS). Without the cache credentials that the workflow
+# passes, each does nothing, except that `ci:tools` is then a plain `mise install --locked`.
+
+[tasks."ci:tools"]
+description = "CI: install every mise tool, from the S3 cache when an earlier job left them there"
+# The workflow step sets MISE_TASK_RUN_AUTO_INSTALL=false. `mise run` would otherwise install every
+# missing tool itself before this task could restore them.
+run = "bash scripts/ci/tools.sh"
+
+[tasks."ci:cargo-mirror"]
+description = "CI: download crates through the crates.io mirror in CARGO_MIRROR_INDEX, if there is one"
+run = "bash scripts/ci/cargo-mirror.sh"
+
+[tasks."ci:crates"]
+description = "CI: put every crate in Cargo.lock into CARGO_HOME, from the S3 cache"
+run = "bash scripts/ci/crates.sh"
+
+[tasks."ci:cache:setup"]
+description = "CI: route rustc through sccache on the S3 cache"
+run = "bash scripts/ci/cache-setup.sh"
+
+[tasks."ci:cache:stats"]
+description = "CI: print sccache's hit rate for the job"
+run = "bash scripts/ci/cache-stats.sh"
+
+[tasks."ci:tests:build"]
+description = "CI: compile the Rust tests once and put them in the S3 cache"
+depends = ["web:dist:ensure"]
+run = "bash scripts/ci/nextest-archive.sh"
+
+[tasks."ci:tests:fetch"]
+description = "CI: get the Rust tests that ci:tests:build compiled, for test:rust to run"
+run = "bash scripts/ci/nextest-fetch.sh"
+
+[tasks."ci:web:restore"]
+description = "CI: restore web/node_modules from the S3 cache"
+run = "bash scripts/ci/web-cache.sh restore"
+
+[tasks."ci:web:save"]
+description = "CI: put web/node_modules in the S3 cache when it is not there"
+run = "bash scripts/ci/web-cache.sh save"
+
+[tasks."ci:docker-config"]
+description = "CI: point DOCKER_CONFIG at a writable copy of the runner's read-only one"
+run = "bash scripts/ci/docker-config.sh"
+
 # ── The gate list ─────────────────────────────────────────────────────────────────────────────
 
 [tasks."ci:parity"]
-description = "Fail if ci.yml's `mise run` steps and [tasks.ci].depends differ, a gated job is outside the ci job's needs or its result loop, or a step may fail (CI gate)"
+description = "Fail if ci.yaml's `mise run` steps and [tasks.ci].depends differ, a job is outside the ci job's needs or its result loop, a step may fail, or a workflow is left in .github/workflows (CI gate)"
 run = "cargo xtask ci-parity"
 
 [tasks.ci]
 description = "Everything CI runs. If this passes locally it passes in CI."
 # THIS LIST IS THE PARITY SOURCE: `ci:parity` requires it to equal the set of `mise run <task>`
-# steps in .github/workflows/ci.yml, in both directions. Add a gate in both places or neither.
+# steps in .gitea/workflows/ci.yaml, in both directions, once the set-up tasks above are taken out.
+# Add a gate in both places or neither.
 #
 # Ordered cheap-first so a human reading output sees fast failures first — but note that mise
 # runs `depends` IN PARALLEL (default `--jobs` 4; this config sets none), so the order is a
