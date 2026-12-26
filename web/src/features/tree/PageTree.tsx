@@ -12,10 +12,10 @@ import {
 import type { PageId, Space } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
-import { ContextMenu } from "@/ui";
+import { ContextMenu, showToast } from "@/ui";
 
 import { DropLine } from "./DropLine";
-import { stepMove, type RowList, type Step } from "./drop-target";
+import { stepMove, stillThere, type RowList, type Step } from "./drop-target";
 import { parentKey, parentOf, type Tree } from "./model";
 import { pageIdOf } from "./page-ref";
 import { useSpaces } from "./places";
@@ -107,10 +107,14 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
   const me = useMe().user_id;
   const { role } = useWorkspace();
   const { tree, pending } = view;
-  const list = useMemo<RowList>(() => {
+  const rowsNow = useMemo<RowList>(() => {
     const rows = flatten(tree, { spaces, me }, ui.toggled);
     return { tree, rows, index: indexRows(rows) };
   }, [tree, spaces, me, ui.toggled]);
+  // While a row is dragged the rows stand still: the page under the pointer stays the page that
+  // was aimed at, whatever others change meanwhile. What they changed shows when it is let go.
+  const [held, setHeld] = useState<RowList | null>(null);
+  const list = held ?? rowsNow;
   const current = useCurrentPage();
   useUnfoldTo(tree, current, ui.unfold);
 
@@ -128,8 +132,22 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
       () => frame.current?.querySelector<HTMLElement>("[role=tree]")?.parentElement ?? null,
       [],
     ),
-    commands.move,
-    ui.focus,
+    {
+      onStart: (key) => {
+        ui.focus(key);
+        setHeld(rowsNow);
+      },
+      onDrop: (row, drop) => {
+        // The drop was aimed at the rows as they stood. It is made in the tree as it is now.
+        if (stillThere(rowsNow, row, drop)) commands.move(row, drop);
+        else
+          showToast({
+            title: "That place is no longer there.",
+            description: "The page was not moved.",
+          });
+      },
+      onEnd: () => setHeld(null),
+    },
   );
   const on = useMemo<RowEvents>(
     () => ({ ...commands.rows, menu: menu.openAt, attach: drag.attach }),

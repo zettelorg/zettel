@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { PageOrder, ParentRef } from "@/api/types";
 import { testId } from "@/test/ids";
 
-import { dropTarget, stepMove, type Edge, type RowList } from "./drop-target";
-import { buildTree, parentKey } from "./model";
+import { dropTarget, stepMove, stillThere, type Edge, type RowList } from "./drop-target";
+import { buildTree, parentKey, patchTree } from "./model";
 import { flatten, indexRows, type ItemRow, type PageRow } from "./rows";
 import { aChild, aDetached, aNode, aSpace } from "./testing";
 
@@ -275,5 +275,50 @@ describe("stepMove", () => {
   ])("$name", ({ drag, step, to }) => {
     const drop = stepMove(list, pageRow(drag), step);
     expect(drop === null ? null : [drop.parent, drop.order]).toEqual(to);
+  });
+});
+
+describe("stillThere", () => {
+  /** The rows after a change that the dragging did not see. */
+  function changedBy(changed: Parameters<typeof patchTree>[1], removed: number[] = []): RowList {
+    const next = patchTree(tree, changed, removed.map(page));
+    return { tree: next, rows, index: list.index };
+  }
+
+  it.each<{ name: string; now: RowList; to: [ParentRef, PageOrder]; there: boolean }>([
+    { name: "nothing changed", now: list, to: [below(1), after(2)], there: true },
+    { name: "into a space", now: list, to: [space(1), { to: "last" }], there: true },
+    {
+      name: "the page it goes into is gone",
+      now: changedBy([], [2]),
+      to: [below(2), { to: "last" }],
+      there: false,
+    },
+    {
+      name: "the page it goes next to is gone",
+      now: changedBy([], [2]),
+      to: [below(1), after(2)],
+      there: false,
+    },
+    {
+      name: "the page it goes next to went elsewhere",
+      now: changedBy([aNode(2)]),
+      to: [below(1), before(2)],
+      there: false,
+    },
+    {
+      name: "the page itself is gone",
+      now: changedBy([], [5]),
+      to: [below(1), { to: "last" }],
+      there: false,
+    },
+    {
+      name: "a space that is not listed",
+      now: list,
+      to: [space(9), { to: "first" }],
+      there: false,
+    },
+  ])("$name", ({ now, to, there }) => {
+    expect(stillThere(now, pageRow(5), { parent: to[0], order: to[1] })).toBe(there);
   });
 });

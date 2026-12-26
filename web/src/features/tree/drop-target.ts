@@ -1,6 +1,6 @@
 import type { PageOrder, ParentRef } from "@/api/types";
 
-import { parentKey, type Tree } from "./model";
+import { parentKey, parentOf, type Tree } from "./model";
 import { canEdit } from "./names";
 import type { ItemRow, PageRow, Row } from "./rows";
 
@@ -173,4 +173,26 @@ function stepPlace(list: RowList, row: PageRow, step: Step): Place | null {
 /** The same moves as dragging makes, one step at a time, for the keyboard. */
 export function stepMove(list: RowList, row: PageRow, step: Step): Drop | null {
   return checked(list, row, stepPlace(list, row, step));
+}
+
+/**
+ * Whether a move that was aimed at one list of rows can still be made in another: the page, what
+ * it goes into and the page it goes next to are all still there, and that page is still in the
+ * same place. The rows stand still while a page is dragged, and the tree may have changed under
+ * them by the time it is dropped.
+ */
+export function stillThere(
+  now: RowList,
+  row: PageRow,
+  drop: Pick<Drop, "parent" | "order">,
+): boolean {
+  const { tree } = now;
+  if (!tree.byId.has(row.node.id)) return false;
+  const { parent, order } = drop;
+  const placeThere =
+    parent.in === "page" ? tree.byId.has(parent.page_id) : now.index.has(parentKey(parent));
+  if (!placeThere) return false;
+  if (order.to === "first" || order.to === "last") return true;
+  const next = tree.byId.get(order.page_id);
+  return next !== undefined && parentKey(parentOf(next)) === parentKey(parent);
 }
