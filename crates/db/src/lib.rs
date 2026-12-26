@@ -6,6 +6,7 @@
 //! `query!` macros, so building never needs a live database or an offline
 //! query cache. The tests in `tests/` are what check the SQL.
 
+pub mod access;
 mod audit;
 mod codec;
 mod connect;
@@ -13,13 +14,16 @@ mod error;
 mod identity;
 mod last_used;
 mod password;
+mod personal;
 mod principal;
 mod queue;
 mod scope;
 mod secret;
 mod signal;
+mod sql;
 pub mod sso;
 mod tenancy;
+pub mod tree;
 mod write;
 
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
