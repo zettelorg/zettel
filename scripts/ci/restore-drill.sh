@@ -7,7 +7,7 @@
 #  2. Somebody sets the server up in a browser (web/e2e/drill/restored.spec.ts) and types on a page while
 #     pg_dump makes the backup. Afterwards they type on, and delete a page for good.
 #  3. The backup is tried out in a database of its own, beside the running server: `zettel verify` finds
-#     nothing wrong there. Then a byte of a file is changed, a page loses a part, and it does.
+#     nothing wrong there. Then a byte of a file is changed, and the text of a page, and it does.
 #  4. The backup takes the place of the database. The browser is told, still has every line that was typed
 #     since, and offers it for copying. The deleted page is back, with its file.
 #  5. `down` and `up`: all of it is still there.
@@ -127,9 +127,9 @@ in_db psql --quiet --username zettel --dbname zettel_check --command \
 verify 1 zettel_check
 [[ "$said" == *"its content is not what was stored"* ]] || fail "nothing was said about the file"
 in_db psql --quiet --username zettel --dbname zettel_check --command \
-  "DELETE FROM page_doc WHERE page_id = (SELECT page_id FROM files)"
+  "UPDATE page_doc SET snapshot = 'no document' WHERE page_id = (SELECT page_id FROM files)"
 verify 1 zettel_check
-[[ "$said" == *"a part of its text is missing"* ]] || fail "nothing was said about the page"
+[[ "$said" == *"its text cannot be read"* ]] || fail "nothing was said about the page"
 verify 2 zettel_nowhere
 in_db dropdb --username zettel zettel_check
 

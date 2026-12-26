@@ -134,8 +134,9 @@ Start it all:
 docker compose up --detach --wait
 ```
 
-If you have a proxy already, it needs nothing special: pass everything on to port 8080, WebSockets included, and set no limit for the size
-of a request or for its time.
+If you have a proxy already, it needs nothing special: pass everything on to port 8080, WebSockets included, and set no limit for the
+size of a request or for its time. If it runs on another machine, `ZETTEL_LISTEN=0.0.0.0:8080` lets it in, and `ZETTEL_TRUSTED_PROXIES` has
+to name that machine, such as `192.168.1.2/32`.
 
 ### In the home network, without HTTPS
 
