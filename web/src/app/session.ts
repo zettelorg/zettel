@@ -3,7 +3,7 @@ import { notFound, useParams } from "@tanstack/react-router";
 import { createContext, use } from "react";
 
 import { resumeWorkspaceEvents } from "@/api/events";
-import { closeAllBodies, KeptOpen, resumeBodies, unsavedWork } from "@/editor";
+import { resumeBodies, unsavedWork } from "@/editor";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
@@ -13,9 +13,10 @@ import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { startSettlingSignOut } from "./owed-sign-out";
+import { pagesClosed } from "./pages-closed";
 import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
-import { announcePerson, askTabs, joinTabs } from "./tabs";
+import { announcePerson, joinTabs } from "./tabs";
 
 export { eraseLocalData, useSessionEnded };
 
@@ -290,21 +291,6 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
   const workspaces = [...others, workspace].sort((a, b) => a.name.localeCompare(b.name));
   const session: SessionState = { state: "authenticated", me: { ...me, workspaces } };
   queryClient.setQueryData(sessionQuery.queryKey, session);
-}
-
-/**
- * Closes the pages that are open, once nothing is unsaved on them or in another tab of this browser:
- * after the sign-out all of that is gone from the browser, in every tab. `false` when the person,
- * shown what is not saved, chose to stay: then nothing has happened, and nothing is to be said.
- */
-async function pagesClosed(): Promise<boolean> {
-  try {
-    await closeAllBodies(askTabs);
-    return true;
-  } catch (error) {
-    if (error instanceof KeptOpen) return false;
-    throw error;
-  }
 }
 
 /**
