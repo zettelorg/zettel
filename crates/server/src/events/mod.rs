@@ -59,6 +59,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     responses(
         (status = 101, description = "The socket"),
         Refusals,
+        (status = 426, response = ApiError),
     )
 )]
 pub(crate) async fn watch_events(
