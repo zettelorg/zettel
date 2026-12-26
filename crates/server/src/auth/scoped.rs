@@ -6,7 +6,7 @@ use axum::extract::{FromRequestParts, MatchedPath, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
-use zettel_api::{TokenScope, WorkspaceId, WorkspaceRole};
+use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Channel, Credential, Principal, Refusal, Scope};
 use zettel_mcp::Approval;
 use zettel_ops::Effect;
@@ -121,7 +121,7 @@ enum OneSpace {
 }
 
 /// Into the workspace in the path, and through the gate `G`. What a program is let in for is counted and
-/// written down, unless it only reads.
+/// written down, unless it only reads. So is what it is not let in for: its owner wants to see that most.
 async fn enter<G: Gate>(
     parts: &mut Parts,
     state: &AppState,
@@ -136,19 +136,34 @@ async fn enter<G: Gate>(
         return Err(Refusal::NO_WORKSPACE.into());
     };
     let scope = state.db().enter(&caller, workspace_id).await?;
-    scope.require(G::MIN_ROLE)?;
-    if !goes_far_enough(scope.authority(), G::TOKENS, &parts.method) {
-        return Err(Refusal::TOKEN_TOO_WEAK.into());
+    if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space) {
+        activity::refused(&scope, parts, state, refusal.code).await;
+        return Err(refusal.into());
     }
-    if scope.is_confined() && one_space == OneSpace::IsNotEnough {
-        return Err(Refusal::CONFINED.into());
+    if let Err(error) = count_change_by_ai(&caller, parts, state) {
+        if matches!(error, AppError::RateLimited { .. }) {
+            activity::refused(&scope, parts, state, ApiErrorCode::RateLimited).await;
+        }
+        return Err(error);
     }
-    count_change_by_ai(&caller, parts, state)?;
     let scope = activity::begin(scope, parts, state).await?;
     Ok(match parts.extensions.get::<Approval>() {
         Some(approval) => mcp::asking(scope, approval),
         None => scope,
     })
+}
+
+/// Whether somebody who is in the workspace gets through the gate `G`: by their role, by what their token
+/// may do, and by where it may go.
+fn pass<G: Gate>(scope: &Scope, method: &Method, one_space: OneSpace) -> Result<(), Refusal> {
+    scope.require(G::MIN_ROLE)?;
+    if !goes_far_enough(scope.authority(), G::TOKENS, method) {
+        return Err(Refusal::TOKEN_TOO_WEAK);
+    }
+    if scope.is_confined() && one_space == OneSpace::IsNotEnough {
+        return Err(Refusal::CONFINED);
+    }
+    Ok(())
 }
 
 /// Counts what an AI client is about to change. Reading is free, also by a `POST` that only asks.
