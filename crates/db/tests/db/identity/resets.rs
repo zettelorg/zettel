@@ -1,8 +1,10 @@
 //! Choosing a new password with a link.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, NewPassword, PasswordInput, ResetToken, TokenScope};
+use zettel_api::{ApiErrorCode, ApiTokenId, NewPassword, PasswordInput, ResetToken, TokenScope};
 use zettel_db::{AccountSignal, Committed, PasswordHash, SecretHash};
 use zettel_test_support::fixtures::ISSUER;
 
@@ -83,6 +85,46 @@ async fn a_reset_shuts_out_everybody_who_was_in() -> Result<()> {
 
     let again = db.reset_password(&link, &new_hash()?).await;
     assert_eq!(refused_as(again), Some(ApiErrorCode::LinkInvalid));
+    test_db.close().await
+}
+
+/// An intruder makes a token while the reset is under way. Whoever makes one holds a lock on the
+/// session they use, so the reset waits, and must then see the token.
+#[tokio::test]
+async fn a_token_made_during_a_reset_does_not_survive_it() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let ana = &world.a.member;
+    let give = "UPDATE password_resets SET user_id = $1";
+    run(test_db.pool(), give, ana).await?;
+
+    let mut intruder = test_db.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM sessions WHERE id = $1 FOR SHARE")
+        .bind(ana.session.0)
+        .execute(&mut *intruder)
+        .await?;
+    let mut resetting = JoinSet::new();
+    resetting.spawn({
+        let (db, link, new) = (db.clone(), link(&world.reset_token)?, new_hash()?);
+        async move { db.reset_password(&link, &new).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(resetting.try_join_next().is_none(), "it did not wait");
+    sqlx::query(
+        "INSERT INTO api_tokens
+            (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at)
+         VALUES ($1, $2, $3, 'Late', sha256('late'), 'late', 'write', now() + interval '1 day')",
+    )
+    .bind(world.a.id.0)
+    .bind(ApiTokenId::generate().0)
+    .bind(ana.id.0)
+    .execute(&mut *intruder)
+    .await?;
+    intruder.commit().await?;
+    resetting.join_next().await.context("no task")???;
+
+    let left = "SELECT name FROM api_tokens WHERE user_id = $1::uuid";
+    let left = test_db.texts(left, &[&ana.id.0.to_string()]).await?;
+    assert_eq!(left, []);
     test_db.close().await
 }
 

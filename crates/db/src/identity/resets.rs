@@ -45,6 +45,8 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.write().await?;
         let user = claim_link(tx.conn(), token).await?;
+        // The sessions go before the API tokens, each in a statement of its own. Somebody who is making
+        // a token holds a lock on their session: this waits for them, and then sees that token too.
         sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
             .bind(user.0)
             .bind(new.as_str())
