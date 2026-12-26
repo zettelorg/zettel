@@ -16,7 +16,7 @@ import { landing } from "./landing";
 import { loginSearch, ssoSearch } from "./login-search";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
-import { sessionQuery } from "./session";
+import { latestSession } from "./session";
 import { WorkspaceLayout } from "./workspace";
 
 // Each of these is a chunk of its own, loaded when one of its screens is first shown.
@@ -59,8 +59,7 @@ const root = createRootRoute({
     // even when the server does not answer.
     takeLinkFragment(location);
     askEarly(location.pathname, { auth, shell, tree, page });
-    // From the cache, or from the server once it was invalidated.
-    return { session: await queryClient.query(sessionQuery) };
+    return { session: await latestSession() };
   },
   component: RootLayout,
 });
