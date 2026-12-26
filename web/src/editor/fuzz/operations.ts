@@ -75,6 +75,16 @@ export const OPERATION_MIXES = {
     ["moveUp", 3],
     ["moveDown", 3],
   ],
+  /** What undo and redo bring back meets what others did meanwhile. */
+  undoing: [
+    ["type", 25],
+    ["deleteRange", 14],
+    ["undo", 30],
+    ["redo", 8],
+    ["deleteBlock", 6],
+    ["split", 6],
+    ["join", 6],
+  ],
 } as const satisfies Record<string, OperationMix>;
 
 export type MixName = keyof typeof OPERATION_MIXES;

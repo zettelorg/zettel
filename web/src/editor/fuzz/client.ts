@@ -6,6 +6,7 @@ import { vi } from "vitest";
 import * as Y from "yjs";
 
 import { openBody, pageBodyOptions } from "../collab/body";
+import type { CompositionGate } from "../collab/composition";
 import type { MergeGuard } from "../collab/mergeGuard";
 import { LoopLimit } from "./limits";
 
@@ -39,6 +40,7 @@ export class Client {
   doc: Y.Doc;
   editor: Editor;
   guard: MergeGuard;
+  gate: CompositionGate;
   private readonly without: ReadonlySet<string>;
   private readonly openers: ((doc: Y.Doc) => void)[] = [];
   private created = 0;
@@ -46,14 +48,15 @@ export class Client {
   constructor(page: Uint8Array, { index = 0, clientId = 100, without = [] }: ClientOptions = {}) {
     this.index = index;
     this.without = new Set(without);
-    ({ doc: this.doc, editor: this.editor, guard: this.guard } = this.open(page, clientId));
+    const opened = this.open(page, clientId);
+    ({ doc: this.doc, editor: this.editor, guard: this.guard, gate: this.gate } = opened);
   }
 
   private open(page: Uint8Array, clientId: number) {
     const doc = new Y.Doc();
     doc.clientID = clientId;
     Y.applyUpdate(doc, page);
-    const { guard, extensions } = openBody(doc, () => `c${this.index}-${this.created++}`);
+    const { guard, gate, extensions } = openBody(doc, () => `c${this.index}-${this.created++}`);
     const left = this.without;
     const editor = new Editor({
       element: document.createElement("div"),
@@ -62,7 +65,7 @@ export class Client {
       onContentError: ({ error }) => this.contentErrors.push(error.message),
       extensions: [...extensions.filter(({ name }) => !left.has(name)), LoopLimit],
     });
-    return { doc, editor, guard };
+    return { doc, editor, guard, gate };
   }
 
   /** Calls back with the document, and with the next one when the page is loaded again. */

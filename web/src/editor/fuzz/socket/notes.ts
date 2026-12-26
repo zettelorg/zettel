@@ -7,6 +7,8 @@ const PATIENCE = 40;
 /** One unit of the text, and the entry of the log with which it was dealt with. */
 interface Waiting extends Typed {
   done: number | null;
+  /** The page of its author has said that it put it back, whether or not it was found. */
+  isClaimed: boolean;
 }
 
 interface Note {
@@ -23,6 +25,11 @@ export interface Due {
   client: number;
   patience: number;
   units: readonly Typed[];
+  /**
+   * The page has put back all of it, but somebody has deleted a character from its middle meanwhile, so
+   * it is not found in one piece. The text will be there twice.
+   */
+  isTorn: boolean;
 }
 
 const isOpen = ({ waiting }: Note): boolean => waiting.some(({ done }) => done === null);
@@ -53,7 +60,7 @@ export class Notes {
   private notes: Note[] = [];
 
   add(unseen: Unseen, since: number): void {
-    const waiting = unseen.units.map((unit) => ({ ...unit, done: null }));
+    const waiting = unseen.units.map((unit) => ({ ...unit, done: null, isClaimed: false }));
     this.notes.push({ unseen, waiting, patience: PATIENCE, since });
   }
 
@@ -72,6 +79,7 @@ export class Notes {
       wanted: open.filter(({ clock }) => clock >= start && clock < start + length),
       later: added.filter(({ clock }) => clock >= start + length),
     }));
+    for (const one of ranges.flatMap(({ wanted }) => wanted)) one.isClaimed = true;
     const taken = new Set<Typed>();
     // One that is found can be what stands between the characters of another one.
     for (let count = -1; count !== ranges.length;) {
@@ -107,6 +115,9 @@ export class Notes {
           client: unseen.client,
           patience,
           units: waiting.filter(({ done }) => done === null),
+          isTorn:
+            waiting.some(({ done }) => done !== null) &&
+            waiting.every(({ done, isClaimed }) => done !== null || isClaimed),
         })
       );
     });

@@ -153,3 +153,39 @@ describe("two people moving one block, of whom one", () => {
     ).toEqual(["Text 0", "Text 1"]);
   });
 });
+
+describe("the block that an author's page made for lost text, and the server's of the same name", () => {
+  /** The server put back "abc". Ana's page did the same, and the server then withdraws "bc". */
+  function afterwards(server: number): string[] {
+    const [ana, room] = [new Person(200), new Person(server)];
+    const hers = ana.add("r200-0", "abc");
+    const [block] = [room.add("r200-0", "abc")];
+    ana.guard.applyUpdate(block, "remote");
+    // It has heard of her block, and not of what she did about its own.
+    Y.applyUpdate(room.doc, hers);
+    const own = bodyOf(room.doc)
+      .toArray()
+      .find((one) => one instanceof Y.XmlElement && one._item?.id.client === server);
+    const text = own instanceof Y.XmlElement ? own.get(0) : null;
+    if (!(text instanceof Y.XmlText)) throw new Error("The server has lost its block");
+    text.delete(1, 2);
+    ana.guard.applyUpdate(room.last(), "remote");
+    return bodyOf(ana.doc)
+      .toArray()
+      .flatMap((one) => (one instanceof Y.XmlElement ? [textOf(one)] : []));
+  }
+
+  it.each([5, 900])("hers stays, whatever the id of the server, such as %i", (server) => {
+    expect(afterwards(server)).toEqual(["abc"]);
+  });
+
+  it("neither goes when the server's has more text", () => {
+    const [ana, room] = [new Person(200), new Person(5)];
+    ana.add("r200-0", "ab");
+    ana.guard.applyUpdate(room.add("r200-0", "abc"), "remote");
+    const texts = bodyOf(ana.doc)
+      .toArray()
+      .flatMap((one) => (one instanceof Y.XmlElement ? [textOf(one)] : []));
+    expect(texts.toSorted()).toEqual(["ab", "abc"]);
+  });
+});

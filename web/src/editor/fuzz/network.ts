@@ -18,7 +18,7 @@ export interface Network {
  * change that is still on its way. No server does this. It is here for what the guard does then.
  */
 export class Shuffle implements Network {
-  readonly excused = { links: "", plain: "", hasHalfMoves: true };
+  readonly excused = { links: "", plain: "" };
   private readonly queue: { to: Client; update: Uint8Array }[] = [];
   private readonly clients: readonly Client[];
 

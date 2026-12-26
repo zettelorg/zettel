@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 
+import { elementIn } from "./blocks";
 import { type Context, contextAt } from "./context";
 import {
   inlineNodeIn,
@@ -66,8 +67,7 @@ export function liveBlockBefore(
   }
   let item = block._item;
   while (item?.deleted) item = item.left;
-  const type = item?.content instanceof Y.ContentType ? item.content.type : null;
-  return type instanceof Y.XmlElement ? type : null;
+  return item && elementIn(item);
 }
 
 /** What is known of it before its place is. */
