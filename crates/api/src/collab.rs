@@ -45,6 +45,14 @@ impl BodyPoint {
             Uuid::from_bytes(writer),
         )
     }
+
+    /// The same entry, for somebody who has not read all that is on the page there. It is equal to no version
+    /// that a page can have, so nothing is ever replaced because of it.
+    #[must_use]
+    pub fn unread(self) -> Self {
+        let (generation, seq, _) = self.parts();
+        Self::new(generation, seq, Uuid::nil())
+    }
 }
 
 /// What the server says about the page and about this socket's edits.

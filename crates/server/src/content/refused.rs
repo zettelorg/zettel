@@ -1,0 +1,169 @@
+//! Why the text of a page was not changed, in the words of the API.
+
+use zettel_api::ApiErrorCode;
+use zettel_collab::{CloseReason, EditRefused};
+use zettel_db::{DbError, Refusal};
+use zettel_doc::blocks::WriteError;
+use zettel_doc::engine::EditRefusal;
+
+use super::stored::PAGE_DAMAGED;
+use crate::app_error::AppError;
+
+pub(super) const BODY_CHANGED: Refusal = Refusal::new(
+    ApiErrorCode::BodyChanged,
+    "the page is not the version that was read any more: read it again",
+);
+
+pub(super) const TOO_LARGE: Refusal = Refusal::new(
+    ApiErrorCode::PayloadTooLarge,
+    "the page would get too large",
+);
+
+const CANNOT_WRITE: Refusal = Refusal::new(
+    ApiErrorCode::Unavailable,
+    "the text of pages cannot be changed on this server",
+);
+
+/// How far a change has come when the room said no.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reached {
+    /// The room never looked at it.
+    Nothing,
+    /// The room made it, and it was on its way to the database.
+    Save,
+}
+
+/// For a server that keeps no rooms.
+pub(super) fn cannot_write() -> AppError {
+    CANNOT_WRITE.into()
+}
+
+/// A block that can only be read. Which one it is, the message says.
+pub(super) fn unwritable(error: &WriteError) -> AppError {
+    AppError::BadRequest {
+        message: error.to_string(),
+        field: Some("blocks".to_owned()),
+    }
+}
+
+pub(super) fn refused(why: EditRefused, reached: Reached) -> AppError {
+    match (why, reached) {
+        (EditRefused::Changed, _) => BODY_CHANGED.into(),
+        (EditRefused::Busy, _) => AppError::PageBusy,
+        (EditRefused::Refused(refusal), _) => not_taken(&refusal),
+        // The room is gone, and whether the last save got through, it cannot say.
+        (EditRefused::Ended(_), Reached::Save) => {
+            let error = anyhow::anyhow!("the room of a page has gone while it saved a change");
+            DbError::OutcomeUnknown(error).into()
+        }
+        (EditRefused::Ended(why), Reached::Nothing) => ended(why),
+    }
+}
+
+fn not_taken(refusal: &EditRefusal) -> AppError {
+    match refusal {
+        EditRefusal::DocumentTooLarge { .. } | EditRefusal::NestedTooDeeply { .. } => {
+            TOO_LARGE.into()
+        }
+        // It starts over as soon as it can, or somebody was faster.
+        EditRefusal::TooManyClients { .. } | EditRefusal::Outdated => AppError::PageBusy,
+        EditRefusal::ForeignContent => {
+            let message =
+                "there is something on this page that no editor can show: replace all of it";
+            AppError::refused(ApiErrorCode::Conflict, message)
+        }
+        EditRefusal::NoSuchElement
+        | EditRefusal::IndexOutOfRange { .. }
+        | EditRefusal::NoSuchText
+        | EditRefusal::TextOutOfRange { .. }
+        | EditRefusal::InsideCharacter { .. }
+        | EditRefusal::EmptyName
+        | EditRefusal::NumberInMark(_)
+        | EditRefusal::RangeGone
+        | EditRefusal::EmptyRange => AppError::Internal(anyhow::anyhow!(
+            "a change of a page does not fit the page: {refusal}"
+        )),
+    }
+}
+
+fn ended(why: CloseReason) -> AppError {
+    match why {
+        CloseReason::Gone => Refusal::NO_PAGE.into(),
+        CloseReason::Unreadable => PAGE_DAMAGED.into(),
+        CloseReason::Stopping => {
+            AppError::refused(ApiErrorCode::Unavailable, "the server is stopping")
+        }
+        // Another room opens as soon as somebody asks for it. The rest is about sockets.
+        CloseReason::Restarting
+        | CloseReason::Busy
+        | CloseReason::StartedOver
+        | CloseReason::Invalid
+        | CloseReason::SignedOut
+        | CloseReason::Forbidden
+        | CloseReason::ClientIdTaken
+        | CloseReason::TooLarge
+        | CloseReason::OtherSchema => AppError::PageBusy,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ApiError;
+
+    fn code(why: EditRefused, reached: Reached) -> ApiErrorCode {
+        ApiError::from(refused(why, reached)).code()
+    }
+
+    /// Whoever is told that nothing happened sends it again, and then it must not be there twice.
+    #[test]
+    fn a_change_that_may_be_stored_is_never_called_refused() {
+        for why in CloseReason::ALL {
+            let ended = || EditRefused::Ended(why);
+            assert_eq!(code(ended(), Reached::Save), ApiErrorCode::OutcomeUnknown);
+            assert_ne!(
+                code(ended(), Reached::Nothing),
+                ApiErrorCode::OutcomeUnknown
+            );
+        }
+    }
+
+    #[test]
+    fn every_refusal_says_what_to_do_next() {
+        let too_large = EditRefusal::DocumentTooLarge { max: 1 };
+        for (why, expected) in [
+            (EditRefused::Busy, ApiErrorCode::PageBusy),
+            (EditRefused::Changed, ApiErrorCode::BodyChanged),
+            (
+                EditRefused::Refused(too_large),
+                ApiErrorCode::PayloadTooLarge,
+            ),
+            (
+                EditRefused::Refused(EditRefusal::Outdated),
+                ApiErrorCode::PageBusy,
+            ),
+            (
+                EditRefused::Refused(EditRefusal::EmptyName),
+                ApiErrorCode::Internal,
+            ),
+            (
+                EditRefused::Ended(CloseReason::Gone),
+                ApiErrorCode::NotFound,
+            ),
+            (
+                EditRefused::Ended(CloseReason::Unreadable),
+                ApiErrorCode::PageDamaged,
+            ),
+            (
+                EditRefused::Ended(CloseReason::Busy),
+                ApiErrorCode::PageBusy,
+            ),
+            (
+                EditRefused::Ended(CloseReason::Stopping),
+                ApiErrorCode::Unavailable,
+            ),
+        ] {
+            assert_eq!(code(why.clone(), Reached::Nothing), expected, "{why:?}");
+        }
+    }
+}

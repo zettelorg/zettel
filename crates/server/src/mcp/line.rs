@@ -10,6 +10,8 @@ use zettel_db::approval::{
     Approver, Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned,
     Shift, Thing, Who,
 };
+use zettel_db::body::Beginning;
+use zettel_doc::blocks::Extent;
 use zettel_mcp::{Approval, words};
 
 /// Asks for every change whether its line is the one that was approved.
@@ -40,6 +42,26 @@ fn line(deed: &Deed) -> String {
         Deed::Write { to, readers } => {
             words::writes_to(&place(to), (readers.people, readers.guests))
         }
+        Deed::Rewrite {
+            page,
+            extent,
+            readers,
+        } => format!(
+            "{}. Read by {}. Page: {}",
+            rewritten(*extent),
+            count(*readers),
+            place(page)
+        ),
+        Deed::Recover {
+            page,
+            with,
+            readers,
+        } => format!(
+            "{}. Read by {}. Page: {}",
+            recovered(*with),
+            count(*readers),
+            place(page)
+        ),
         Deed::CopyFiles {
             count: files,
             from,
@@ -198,6 +220,52 @@ fn line(deed: &Deed) -> String {
         Deed::UntagPage { tag, from, readers } => {
             tag_on_page("Take a tag off a page", tag, from, *readers)
         }
+    }
+}
+
+/// `Change the text of a page of 120 blocks: 1 changed, 10 removed, and 312 characters are gone`
+fn rewritten(extent: Extent) -> String {
+    let Extent {
+        blocks,
+        changed,
+        moved,
+        gone,
+        new,
+        letters_gone,
+    } = extent;
+    let page = match blocks {
+        1 => "a page of 1 block".to_owned(),
+        blocks => format!("a page of {blocks} blocks"),
+    };
+    let parts = [
+        (changed, "changed"),
+        (gone, "removed"),
+        (moved, "moved"),
+        (new, "added"),
+    ];
+    let parts: Vec<_> = parts
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+    let letters = match letters_gone {
+        0 => String::new(),
+        1 => ", and 1 character is gone".to_owned(),
+        letters => format!(", and {letters} characters are gone"),
+    };
+    if parts.is_empty() {
+        return format!("Change nothing in the text of {page}");
+    }
+    format!("Change the text of {page}: {}{letters}", parts.join(", "))
+}
+
+fn recovered(with: Beginning) -> String {
+    match with {
+        Beginning::Empty => "Begin a damaged page again without any text".to_owned(),
+        Beginning::AsItWas(at) => format!(
+            "Begin a damaged page again with its text of {}",
+            words::to_the_second(at)
+        ),
     }
 }
 

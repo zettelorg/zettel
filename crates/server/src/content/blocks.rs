@@ -1,15 +1,19 @@
 //! The content of a page as blocks.
 
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{PageBody, PageId, WorkspaceId, WriteBody, WrittenBody};
+use zettel_api::{AccessLevel, Block, PageBody, PageId, WorkspaceId, WriteBody, WrittenBody};
+use zettel_doc::blocks::held;
 
+use super::stored::{self, Content};
+use super::writing::{Change, Expected, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Gets the content of a page as blocks.
@@ -37,11 +41,14 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn get_page_blocks(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<PageBody>, AppError> {
-    Err(not_built())
+    let page = state.db().page_access(&scope, page_id, AccessLevel::View);
+    let Content { at, blocks } = stored::read(&state, &page.await?).await?;
+    let version = at;
+    Ok(Json(PageBody { version, blocks }))
 }
 
 /// Writes blocks at the end of a page, or in place of all that is there.
@@ -74,10 +81,32 @@ pub(crate) async fn get_page_blocks(
     )
 )]
 pub(crate) async fn write_page_blocks(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_write): Body<WriteBody>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(write): Body<WriteBody>,
 ) -> Result<Json<WrittenBody>, AppError> {
-    Err(not_built())
+    let page = Writing::begin(&state, &scope, page_id).await?;
+    let version = match write {
+        WriteBody::Append { blocks } => page.append(blocks).await?.unread(),
+        WriteBody::Replace { blocks, expected } => {
+            let expected = expected.map_or(Expected::Any, Expected::Version);
+            page.replace(expected, &WholePage(blocks)).await?.0
+        }
+    };
+    Ok(Json(WrittenBody { version }))
+}
+
+/// These blocks, whatever was there.
+#[derive(Debug)]
+struct WholePage(Vec<Block>);
+
+impl Change for WholePage {
+    type Note = ();
+
+    async fn make(&self, _: &Arc<Content>) -> Result<(Wanted, ()), AppError> {
+        let blocks = self.0.clone();
+        let new_bytes = held(&blocks);
+        Ok((Wanted { blocks, new_bytes }, ()))
+    }
 }

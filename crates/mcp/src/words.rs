@@ -43,7 +43,8 @@ pub fn marked(shown: String, mark: Option<Mark>) -> String {
 }
 
 /// `2026-12-25 15:04:05`, in UTC.
-fn to_the_second(at: Timestamp) -> String {
+#[must_use]
+pub fn to_the_second(at: Timestamp) -> String {
     let text = serde_json::to_value(at).unwrap_or_default();
     let text = text.as_str().unwrap_or_default();
     text.chars().take(19).collect::<String>().replace('T', " ")

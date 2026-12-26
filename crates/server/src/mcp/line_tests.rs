@@ -290,3 +290,76 @@ fn a_tag_is_named_with_who_sees_it() {
         assert_eq!(line(&deed), says);
     }
 }
+
+#[test]
+fn a_change_of_the_text_says_how_much_of_it_goes() {
+    let extent = |changed, moved, gone, new, letters_gone| Extent {
+        blocks: 120,
+        changed,
+        moved,
+        gone,
+        new,
+        letters_gone,
+    };
+    for (extent, says) in [
+        (
+            extent(1, 0, 0, 0, 7),
+            "Change the text of a page of 120 blocks: 1 changed, and 7 characters are gone",
+        ),
+        (
+            extent(2, 1, 10, 3, 1),
+            "Change the text of a page of 120 blocks: 2 changed, 10 removed, 1 moved, 3 added, \
+             and 1 character is gone",
+        ),
+        (
+            extent(0, 0, 0, 3, 0),
+            "Change the text of a page of 120 blocks: 3 added",
+        ),
+        (
+            extent(0, 0, 0, 0, 0),
+            "Change nothing in the text of a page of 120 blocks",
+        ),
+        (
+            Extent {
+                blocks: 1,
+                ..extent(0, 0, 1, 0, 5)
+            },
+            "Change the text of a page of 1 block: 1 removed, and 5 characters are gone",
+        ),
+    ] {
+        let page = at("Family", &["Recipes", "Soup"]);
+        let readers = people(5, 1);
+        let deed = Deed::Rewrite {
+            page,
+            extent,
+            readers,
+        };
+        let who = "Read by 5 people, 1 of them a guest. Page: Family / Recipes / Soup";
+        assert_eq!(line(&deed), format!("{says}. {who}"));
+    }
+}
+
+#[test]
+fn a_page_that_begins_again_says_with_what() {
+    let since: Timestamp = serde_json::from_value("2026-12-25T15:04:05.5Z".into()).unwrap();
+    for (with, says) in [
+        (
+            Beginning::Empty,
+            "Begin a damaged page again without any text",
+        ),
+        (
+            Beginning::AsItWas(since),
+            "Begin a damaged page again with its text of 2026-12-25 15:04:05",
+        ),
+    ] {
+        let page = at("Family", &["Soup"]);
+        let readers = people(1, 0);
+        let deed = Deed::Recover {
+            page,
+            with,
+            readers,
+        };
+        let expected = format!("{says}. Read by 1 person. Page: Family / Soup");
+        assert_eq!(line(&deed), expected);
+    }
+}

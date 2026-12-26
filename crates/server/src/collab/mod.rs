@@ -22,6 +22,7 @@ mod course;
 mod damage;
 mod ledger;
 mod outbox;
+mod page;
 mod registry;
 mod restart;
 mod room;
@@ -34,21 +35,22 @@ mod sweep;
 mod tests;
 mod watch;
 
+pub(crate) use damage::damage_of;
+pub(crate) use page::OpenPage;
+pub(crate) use settle::load;
 pub use store::{BodyStore, Stored, WriterDb};
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::oneshot;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use zettel_api::{BodyPoint, StorageState, UserId};
-use zettel_collab::{CloseReason, EditRefused, Plan, Policy, Settings, StoredBody};
+use zettel_api::StorageState;
+use zettel_collab::{CloseReason, Policy, Settings, StoredBody};
 use zettel_db::Db;
-use zettel_db::body::BodyRef;
 use zettel_doc::engine::MessageLimits;
 use zettel_doc::schema::engine_config;
 
@@ -56,7 +58,6 @@ use crate::{AppState, Cpu};
 use budgets::Budgets;
 use course::{Helm, Phase};
 use registry::Registry;
-use room::ToRoom;
 use saver::Saver;
 use settle::Settler;
 use watch::Watchers;
@@ -165,36 +166,6 @@ impl Collab {
         }
     }
 
-    /// Changes a page as the server, for a request of `author`, who was allowed to. The answer is the version
-    /// with that change, once it is stored. The plan says how large it is: while the page is read again, it
-    /// waits, and counts against what the author may have waiting.
-    ///
-    /// # Errors
-    ///
-    /// See [`EditRefused`]. The page is then as if nobody had asked. After
-    /// [`Busy`](EditRefused::Busy), asking again in a moment helps.
-    pub async fn edit(
-        &self,
-        body: BodyRef,
-        author: UserId,
-        plan: Plan,
-    ) -> Result<BodyPoint, EditRefused> {
-        let Some(rooms) = &self.rooms else {
-            return Err(EditRefused::Ended(CloseReason::Restarting));
-        };
-        let seat = rooms.seat(body, Some(author)).map_err(EditRefused::Ended)?;
-        seat.opened().await.map_err(EditRefused::Ended)?;
-        let (reply, answer) = oneshot::channel();
-        let edit = ToRoom::Edit {
-            plan,
-            author,
-            reply,
-        };
-        seat.send(edit).await.map_err(EditRefused::Ended)?;
-        let answer = answer.await;
-        answer.unwrap_or_else(|_gone| Err(EditRefused::Ended(seat.end())))
-    }
-
     /// Whether anything can be saved at the moment. While it cannot, rooms take edits and tell everybody that
     /// they are not saved.
     pub fn set_storage(&self, storage: StorageState) {
@@ -274,7 +245,7 @@ async fn sleep_until(at: Option<Instant>) {
 }
 
 /// What a page takes in the database.
-fn stored_bytes(content: &StoredBody) -> usize {
+pub(crate) fn stored_bytes(content: &StoredBody) -> usize {
     let log = content.log.iter().map(|entry| entry.as_bytes().len());
     let snapshot = content.snapshot.as_ref().map_or(0, |bytes| bytes.len());
     snapshot + log.sum::<usize>()
