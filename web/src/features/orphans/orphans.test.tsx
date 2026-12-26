@@ -66,7 +66,7 @@ describe("pages without an owner", () => {
     serve("admin");
     renderApp(path);
     expect(
-      await screen.findByText(/Their titles are not shown, because you cannot open them yet\./),
+      await screen.findByText(/Titles are not shown, because you cannot open these pages yet\./),
     ).toBeInTheDocument();
   });
 

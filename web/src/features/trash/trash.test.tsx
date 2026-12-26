@@ -66,7 +66,7 @@ describe("the trash", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(4);
     expect(await row("Plan")).toHaveTextContent(/Moved to the trash 3 days ago by Ben/);
     expect(await row("Untitled")).toHaveTextContent(
-      /Moved to the trash 3 days ago by somebody whose account was deleted/,
+      /Moved to the trash 3 days ago by an account that was deleted/,
     );
   });
 

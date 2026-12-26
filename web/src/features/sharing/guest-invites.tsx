@@ -117,7 +117,7 @@ interface LineProps {
 function InviteLine({ invite, onAsk, onRemove }: LineProps) {
   const pending = invite.status.status === "pending";
   return (
-    <li className="flex min-w-0 items-center gap-2.5 py-2">
+    <li className="flex min-w-0 items-center gap-2.5 py-1.5">
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink">
           <bdi className="truncate">
@@ -171,7 +171,7 @@ export function GuestInvites({ page, invites, onShow }: GuestInvitesProps) {
       <h3 id={headingId} className="text-xs font-semibold text-ink-muted">
         Guest invites nobody has used yet
       </h3>
-      <ul aria-labelledby={headingId} className="flex flex-col divide-y divide-line">
+      <ul aria-labelledby={headingId} className="flex flex-col">
         {open.map((invite) => (
           <InviteLine
             key={invite.id}

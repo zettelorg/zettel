@@ -25,7 +25,7 @@ import {
 
 /** How the page is shared, in one sentence above the list. */
 const modes: Record<SharingMode, string> = {
-  inherited: "This page is shared like the place it is in. Everyone below can open it.",
+  inherited: "This page is shared like the place it is in. Everyone in this list can open it.",
   extended:
     "This page is shared like the place it is in, and with the people added on this page as well.",
   restricted: "Only the people in this list can open this page. Nothing is inherited.",
@@ -94,9 +94,11 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
     <>
       {said(error, grantRefusals)}
       {errorCode(error) === "inherited_access_is_wider" && !restricted && (
-        <Button size="sm" className="mt-2 flex" onClick={() => setChoosing(true)}>
-          Restrict this page
-        </Button>
+        <span className="mt-2 block">
+          <Button size="sm" onClick={() => setChoosing(true)}>
+            Restrict this page
+          </Button>
+        </span>
       )}
     </>
   );

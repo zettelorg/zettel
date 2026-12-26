@@ -299,14 +299,18 @@ describe("adding somebody", () => {
   });
 
   it("does not add a guest with full access", async () => {
-    serveSharing({ mode: "restricted", entries: restricted.entries.slice(0, 2) });
+    const { api } = serveSharing({ mode: "restricted", entries: restricted.entries.slice(0, 2) });
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("combobox", { name: "Access for whoever you add" }));
     await user.click(await screen.findByRole("option", { name: "Full access" }));
     await user.type(within(dialog).getByRole("textbox", { name: "Add people or groups" }), "gus");
     const add = await within(dialog).findByRole("button", { name: "Add Gus" });
     expect(add).toHaveAttribute("aria-disabled", "true");
-    expect(add).toHaveTextContent("A guest cannot have full access. Choose another level.");
+    expect(add).toHaveAccessibleDescription(
+      "A guest cannot have full access. Choose another level.",
+    );
+    await user.click(add);
+    expect(api.calls(`PUT ${P}/access`)).toHaveLength(0);
   });
 
   it("says that the members could not be loaded instead of finding nobody", async () => {

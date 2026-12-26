@@ -96,7 +96,7 @@ function Orphans() {
   return (
     <SettingsPage
       title={title}
-      description="When the last person with full access to a page or a space leaves, nobody can share it or delete it for good any more. An admin can take it over here. Their titles are not shown, because you cannot open them yet."
+      description="When the last person with full access to a page or a space leaves, nobody can share it or delete it for good any more. An admin can take it over here. Titles are not shown, because you cannot open these pages yet."
     >
       <ListSection
         query={orphans}

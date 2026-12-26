@@ -100,7 +100,7 @@ function Row({ line, directory, me, editing }: RowProps) {
   const control = editing === null ? { kind: "text" as const } : controlOf(line, who, me);
   const isMe = line.grantee.kind === "user" && line.grantee.user_id === me;
   return (
-    <li className="py-2" aria-busy={attempt?.status === "pending"}>
+    <li className="py-1.5" aria-busy={attempt?.status === "pending"}>
       <div className="flex min-w-0 items-center gap-2.5">
         <Face who={who} name={name} />
         <div className="min-w-0 flex-1">
@@ -137,7 +137,7 @@ function Row({ line, directory, me, editing }: RowProps) {
 /** Everyone who has access, one line each: who, why, and how much. */
 export function AccessLines({ label, lines, ...row }: AccessLinesProps) {
   return (
-    <ul aria-label={label} className="flex flex-col divide-y divide-line">
+    <ul aria-label={label} className="flex flex-col">
       {lines.map((line) => (
         <Row key={granteeKey(line.grantee)} line={line} {...row} />
       ))}

@@ -1,5 +1,5 @@
 import { MailPlus, Plus, Search } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import type { AccessLevel } from "@/api/types";
 import { Button, FormError, Icon, Select, Spinner, TextField } from "@/ui";
@@ -50,6 +50,43 @@ function refusedFor({ who }: Candidate, level: AccessLevel): string | null {
     : null;
 }
 
+interface MatchProps {
+  candidate: Candidate;
+  /** Why this one cannot be added as things are, or `null`. */
+  refused: string | null;
+  onPick: (candidate: Candidate) => void;
+}
+
+/**
+ * One match. The button shows the name and is called "Add" and the name; the line under it
+ * describes it, and its click reaches over the whole row.
+ */
+function Match({ candidate, refused, onPick }: MatchProps) {
+  const detailId = useId();
+  return (
+    <li className="relative flex items-center gap-2.5 rounded-sm px-2 py-1 has-[button:not([aria-disabled])]:hover:bg-hover">
+      <Icon icon={Plus} className="text-ink-muted" />
+      <span className="min-w-0 flex-1">
+        <button
+          type="button"
+          aria-label={`Add ${candidate.name}`}
+          aria-describedby={detailId}
+          aria-disabled={refused !== null || undefined}
+          className="block max-w-full truncate text-left text-sm font-medium text-ink -outline-offset-2 after:absolute after:inset-0 after:rounded-sm aria-disabled:cursor-not-allowed aria-disabled:text-ink-muted"
+          onClick={() => {
+            if (refused === null) onPick(candidate);
+          }}
+        >
+          <bdi>{candidate.name}</bdi>
+        </button>
+        <span id={detailId} className="block truncate text-xs text-ink-muted">
+          {refused ?? candidate.detail}
+        </span>
+      </span>
+    </li>
+  );
+}
+
 interface MatchesProps extends Pick<AddPeopleProps, "people" | "onInviteGuest"> {
   typed: string;
   found: readonly Candidate[];
@@ -65,29 +102,14 @@ function Matches({ typed, found, level, people, onPick, onInviteGuest }: Matches
   return (
     <div className="flex flex-col gap-1">
       <ul aria-label="People and groups that match" className="flex flex-col">
-        {found.slice(0, mostShown).map((candidate) => {
-          const refused = refusedFor(candidate, level);
-          return (
-            <li key={granteeKey(candidate.grantee)}>
-              <Button
-                variant="ghost"
-                className="h-auto min-h-control w-full justify-start py-1 text-left"
-                iconStart={<Icon icon={Plus} />}
-                aria-label={`Add ${candidate.name}`}
-                disabled={refused !== null}
-                focusableWhenDisabled
-                onClick={() => onPick(candidate)}
-              >
-                <span className="min-w-0 flex-1">
-                  <bdi className="block truncate text-ink">{candidate.name}</bdi>
-                  <span className="block truncate text-xs font-normal text-ink-muted">
-                    {refused ?? candidate.detail}
-                  </span>
-                </span>
-              </Button>
-            </li>
-          );
-        })}
+        {found.slice(0, mostShown).map((candidate) => (
+          <Match
+            key={granteeKey(candidate.grantee)}
+            candidate={candidate}
+            refused={refusedFor(candidate, level)}
+            onPick={onPick}
+          />
+        ))}
       </ul>
       <p role="status" className="px-2.5 text-xs text-ink-muted">
         {loading && "Looking up people and groups…"}
@@ -168,7 +190,8 @@ export function AddPeople({
           spellCheck={false}
         />
         <Select
-          className="shrink-0"
+          // A text field is a little taller than a select: this puts their middles in one line.
+          className="mt-0.5 shrink-0"
           label="Access for whoever you add"
           hideLabel
           value={level}
@@ -184,7 +207,14 @@ export function AddPeople({
           level={level}
           people={people}
           onPick={pick}
-          onInviteGuest={onInviteGuest}
+          onInviteGuest={
+            onInviteGuest &&
+            ((email) => {
+              // The address goes on into the invite's form, so the search starts empty again.
+              setTyped("");
+              onInviteGuest(email);
+            })
+          }
         />
       )}
       <Asked

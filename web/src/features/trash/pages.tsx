@@ -63,9 +63,7 @@ function PageCell({ page }: { page: TrashedPage }) {
         detail={
           <>
             Moved to the trash <When at={page.at} form="relative" /> by{" "}
-            {page.by?.display_name ?? "somebody whose account was deleted"}
-            {page.restore === "not_allowed" &&
-              ". Only somebody who can edit this page can restore it."}
+            {page.by === null ? "an account that was deleted" : <bdi>{page.by.display_name}</bdi>}
           </>
         }
       />
@@ -113,6 +111,12 @@ export function TrashPage() {
             Restore
           </Button>
         )}
+        {page.restore === "not_allowed" && (
+          // In the place of the button, so that it is not cut off where a row is narrow.
+          <span className="w-36 text-right text-xs text-pretty whitespace-normal text-ink-muted">
+            Only somebody who can edit this page can restore it.
+          </span>
+        )}
         {page.restore === "choose" && (
           <Button
             aria-label={`Restore ${name}`}
@@ -122,12 +126,15 @@ export function TrashPage() {
             Restore…
           </Button>
         )}
-        {atLeastLevel(page.level, "full") && (
+        {atLeastLevel(page.level, "full") ? (
           <RowMenu subject={name}>
             <MenuItem tone="danger" onClick={() => setAsking({ kind: "delete", page: page.id })}>
               Delete for good…
             </MenuItem>
           </RowMenu>
+        ) : (
+          // The room of the menu, so that the buttons of all rows stand in one column.
+          <span aria-hidden="true" className="size-control" />
         )}
       </span>
     );
