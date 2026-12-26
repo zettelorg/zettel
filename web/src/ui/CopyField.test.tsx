@@ -44,6 +44,26 @@ describe("CopyField", () => {
     expect(selection(input)).toBe(link);
   });
 
+  // After the first press the button has the focus, and the hint still says which keys copy.
+  it("selects the value again each time, as long as there is no clipboard", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    render(<CopyField label="Invite link" value={link} />);
+    const button = screen.getByRole("button", { name: "Copy Invite link" });
+    const input = screen.getByRole("textbox", { name: "Invite link" });
+    await user.click(button);
+    await waitFor(() => expect(input).toHaveFocus());
+
+    // Somebody clicks elsewhere, or moves on with Tab, and then asks again.
+    button.focus();
+    if (input instanceof HTMLInputElement) input.setSelectionRange(0, 0);
+    expect(selection(input)).toBe("");
+    await user.click(button);
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(selection(input)).toBe(link);
+    expect(screen.getByRole("status")).toHaveTextContent(/press ctrl\+c/i);
+  });
+
   describe("with something else to show than what it copies", () => {
     const header = "Authorization: Bearer ztl_pat_0a1b";
     const masked = "Authorization: Bearer ztl_pat_…";

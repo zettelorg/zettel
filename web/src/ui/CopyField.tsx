@@ -56,16 +56,23 @@ export function CopyField({
 }: CopyFieldProps) {
   const input = useRef<HTMLInputElement>(null);
   const [outcome, setOutcome] = useState<Outcome>("none");
+  // Counts the presses that the browser refused: each of them selects the text anew.
+  const [refused, setRefused] = useState(0);
   // The value itself is in the field only after a copy that the browser refused.
   const text = outcome === "selected" ? value : (shown ?? value);
 
-  // The field holds the value by the time it has focus, whose handler selects what it holds.
+  // The field holds the value by the time it is selected. Its focus alone would not do: after the
+  // first press the button has the focus, and after the second the field may have it already.
   useEffect(() => {
-    if (outcome === "selected") input.current?.focus();
-  }, [outcome]);
+    if (refused === 0) return;
+    input.current?.focus();
+    input.current?.select();
+  }, [refused]);
 
   const onCopy = async () => {
-    setOutcome((await copy(value)) ? "copied" : "selected");
+    const copied = await copy(value);
+    setOutcome(copied ? "copied" : "selected");
+    if (!copied) setRefused((times) => times + 1);
   };
 
   return (
