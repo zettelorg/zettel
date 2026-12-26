@@ -7,7 +7,7 @@ import { Toaster } from "@/ui";
 import { moveUp } from "../../flat/moving";
 import { caret, caretAt, closePagesAfterEach, run, shown } from "../testing";
 import { dropped, pasted, type Transfer } from "./fileBlocks";
-import { insertFiles, pickFiles } from "./insert";
+import { insertFiles, pickFiles } from "./place";
 import {
   fakeFiles,
   fileNumber,

@@ -2,19 +2,15 @@ import { type Editor, Extension } from "@tiptap/core";
 import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView, NodeViewConstructor } from "@tiptap/pm/view";
 
-import { showToast } from "@/ui";
-
 import type { Portals } from "../blocks/portals";
 import { blockIndexOf } from "../handle/held";
 import { parsePasted } from "../paste/depth";
 import type { CopiedFrom } from "../paste/files";
-import { blockWithId, idAt } from "../steps";
 import type { FilesContext } from "./context";
 import { CONTROLS } from "./controls";
-import { type FileBlockKind, holdsFile } from "./kinds";
+import { holdsFile } from "./kinds";
 import { type FileParts, type LazyFiles, sharedFiles } from "./lazy";
-import { plainName } from "./names";
-import { UNLOADED } from "./room";
+import { insertFiles } from "./place";
 import { fileViews } from "./views";
 
 /** The mark ProseMirror puts on what it copies. Its own HTML is pasted as blocks, not as files. */
@@ -41,40 +37,10 @@ function filesIn(transfer: Transfer | null): File[] {
   return isPictureOnly ? files : [];
 }
 
-const CLOSED = "The page was closed before they could be added.";
-
-/** Files that somebody gave the page did not get onto it: said at the window's edge. */
-function sayLost(files: readonly File[], why: string): void {
-  const [first] = files;
-  const title =
-    first && files.length === 1
-      ? `${plainName(first.name)} was not added`
-      : `${files.length} files were not added`;
-  showToast({ title, description: why, tone: "danger" });
-}
-
 /**
- * Puts files on the page with what is fetched for that: at once when it is here, else when it has
- * come. A paste or a drop can be read only while it happens, so the files are held here meanwhile,
- * and whoever gave them is told when they did not get onto the page after all.
+ * Pasted files become blocks at the caret, at once, and the caret goes on below them as after any
+ * paste. Tells whether the paste was files.
  */
-function putLater(
-  lazy: LazyFiles,
-  editor: Editor,
-  files: readonly File[],
-  put: (parts: FileParts) => void,
-): void {
-  lazy.whenHere(
-    (parts) => {
-      if (editor.isDestroyed) sayLost(files, CLOSED);
-      else put(parts);
-    },
-    () => sayLost(files, `${UNLOADED}.`),
-  );
-  lazy.demand();
-}
-
-/** Pasted files become blocks at the caret, where it is when they do. Tells whether the paste was files. */
 export function pasted(
   editor: Editor,
   context: FilesContext,
@@ -83,13 +49,13 @@ export function pasted(
 ): boolean {
   const files = filesIn(transfer);
   if (files.length === 0) return false;
-  putLater(lazy, editor, files, (parts) => parts.insertFiles(editor, context, files));
+  insertFiles(editor, context, files, undefined, lazy);
   return true;
 }
 
 /**
- * Dropped files become blocks below the block under the pointer, or at the end of the page. The
- * block is remembered by its id: it is found where it is when the blocks are made.
+ * Dropped files become blocks below the block under the pointer, or at the end of the page, at
+ * once. The caret stays where it is.
  */
 export function dropped(
   editor: Editor,
@@ -101,29 +67,8 @@ export function dropped(
   const files = filesIn(transfer);
   if (files.length === 0) return false;
   const under = blockIndexOf(editor, document.elementFromPoint(clientX, clientY));
-  const block = under === null ? null : idAt(editor, under);
-  putLater(lazy, editor, files, (parts) => {
-    const below = blockWithId(editor, block)?.index ?? editor.state.doc.childCount - 1;
-    parts.insertFiles(editor, context, files, below);
-  });
+  insertFiles(editor, context, files, under ?? editor.state.doc.childCount - 1, lazy);
   return true;
-}
-
-/**
- * The picker for new blocks, as the menu of blocks opens it: within the key press that chose the
- * entry whenever what opens it is here, which the menu began to fetch when it opened.
- */
-export function pickLater(
-  lazy: LazyFiles,
-  editor: Editor,
-  context: FilesContext,
-  kind: FileBlockKind,
-): void {
-  lazy.whenHere(
-    (parts) => parts.pickFiles(editor, context, kind),
-    () => showToast({ title: UNLOADED, tone: "danger" }),
-  );
-  lazy.demand();
 }
 
 /** The first control of the chosen picture or file takes the keyboard. Escape gives it back. */
@@ -144,7 +89,8 @@ const key = new PluginKey("fileBlocks");
 /**
  * What makes pictures and files work in an editor: how they are drawn, dropped, pasted and entered,
  * and that a copy of a block whose file is on its way waits for the same file. No file is on its
- * way before what sends files has been fetched, and nothing is asked of it until then.
+ * way before what sends files has been fetched, and nothing is asked of it until then. The blocks
+ * of files that are pasted or dropped are made here, at once.
  */
 export function filePlugin(
   editor: Editor,
