@@ -1,24 +1,31 @@
 import { KeyRound, Plus } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import type { ApiToken, Timestamp } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { Badge, Button, Icon } from "@/ui";
+import { Badge, Button, Dialog, DialogClose, Icon, MenuItem } from "@/ui";
 
 import { Confirm } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
 import { SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
 import { atLeast } from "../shared/roles";
-import { RowTitle } from "../shared/row";
+import { RowMenu, RowTitle } from "../shared/row";
 import { SecretDialog, type Secret } from "../shared/secret";
 import { daysAfter, fromNow, useNow, When } from "../shared/time";
+import { ActivitySection } from "./activity";
+import { ConnectGuide } from "./connect-guide";
 import { NewTokenDialog } from "./new-token";
 import { ReachCell, writesByAi } from "./reach";
 import { scopes } from "./scopes";
+import { useSpaceChoices, useSpaces } from "./use-spaces";
 import { useRevokeToken, useTokens } from "./use-tokens";
 
-type Asking = { kind: "nothing" } | { kind: "create" } | { kind: "revoke"; token: ApiToken };
+type Asking =
+  | { kind: "nothing" }
+  | { kind: "create" }
+  | { kind: "connect"; token: ApiToken }
+  | { kind: "revoke"; token: ApiToken };
 
 const nothing: Asking = { kind: "nothing" };
 
@@ -56,10 +63,38 @@ function RevokeDialog({ token, onClose }: { token: ApiToken; onClose: () => void
   );
 }
 
-/** The viewer's API tokens for this workspace. Everyone has the page; guests cannot add to it. */
+/** The lines to copy once more, for a token that was made before. Its secret is not among them. */
+function ConnectDialog({ token, onClose }: { token: ApiToken; onClose: () => void }) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      size="lg"
+      title={`Connect a program with “${token.name}”`}
+      description="You need the token itself, which was shown once when you made it. If it is lost, revoke this token and make a new one."
+      footer={
+        <DialogClose>
+          <Button variant="primary">Done</Button>
+        </DialogClose>
+      }
+    >
+      <ConnectGuide token={null} />
+    </Dialog>
+  );
+}
+
+/**
+ * The viewer's API tokens for this workspace, how to connect a program with one, and what the
+ * programs did. Everyone has the page; guests cannot add to it.
+ */
 export function TokensPage() {
   const workspace = useWorkspace();
   const tokens = useTokens();
+  // Asked for with the tokens: where each may go is said by the name of its space.
+  const spaces = useSpaces();
+  const places = useSpaceChoices(false);
   const now = useNow();
   const [asking, setAsking] = useState<Asking>(nothing);
   // The one place a secret is kept, until its dialog is closed.
@@ -71,6 +106,7 @@ export function TokensPage() {
     close();
   };
   const mayCreate = atLeast(workspace.role, "member");
+  const connectId = useId();
 
   const newToken = mayCreate && (
     <Button
@@ -108,7 +144,9 @@ export function TokensPage() {
       id: "where",
       header: "Where",
       show: "wide",
-      cell: (token) => <ReachCell reach={token.reach} />,
+      cell: (token) => (
+        <ReachCell reach={token.reach} spaces={spaces.data === undefined ? undefined : places} />
+      ),
     },
     {
       id: "used",
@@ -144,12 +182,14 @@ export function TokensPage() {
         columns={columns}
         rowKey={(token) => token.id}
         actions={(token) => (
-          <Button
-            aria-label={`Revoke ${token.name}`}
-            onClick={() => setAsking({ kind: "revoke", token })}
-          >
-            Revoke…
-          </Button>
+          <RowMenu subject={token.name}>
+            <MenuItem onClick={() => setAsking({ kind: "connect", token })}>
+              Connect a program…
+            </MenuItem>
+            <MenuItem tone="danger" onClick={() => setAsking({ kind: "revoke", token })}>
+              Revoke…
+            </MenuItem>
+          </RowMenu>
         )}
         empty={{
           icon: KeyRound,
@@ -159,8 +199,21 @@ export function TokensPage() {
         }}
       />
       {asking.kind === "create" && <NewTokenDialog onCreated={showNew} onClose={close} />}
+      {asking.kind === "connect" && <ConnectDialog token={asking.token} onClose={close} />}
       {asking.kind === "revoke" && <RevokeDialog token={asking.token} onClose={close} />}
-      <SecretDialog secret={secret} onClose={() => setSecret(null)} />
+      <SecretDialog secret={secret} onClose={() => setSecret(null)}>
+        {secret !== null && (
+          <section aria-labelledby={connectId} className="border-t border-line pt-4">
+            <h3 id={connectId} className="mb-2 text-base font-semibold">
+              Connect a program
+            </h3>
+            <ConnectGuide token={secret.value} />
+          </section>
+        )}
+      </SecretDialog>
+      <div className="mt-10">
+        <ActivitySection />
+      </div>
     </SettingsPage>
   );
 }

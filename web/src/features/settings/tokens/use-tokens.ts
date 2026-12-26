@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { ApiToken, NewApiToken } from "@/api/types";
+import type { ApiToken, NewApiToken, TokenReach } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
 import { useChange } from "../shared/change";
@@ -21,12 +21,27 @@ export function useTokens() {
   });
 }
 
-/** About the workspace, by name. */
-export const scopeRefusals = refusalsAbout<string>([
-  "forbidden",
-  (workspace) =>
-    `Your role in ${workspace} does not allow a token that may do this. Choose a narrower one.`,
-]);
+/** What a new token was to be: in which workspace, by name, and for which place. */
+interface Wanted {
+  workspace: string;
+  reach: TokenReach["kind"];
+}
+
+/** What "not found" means for each place: only a space can have gone. */
+const placeGone: Record<TokenReach["kind"], string> = {
+  space: "This space is gone, or you can no longer open it. Choose another place for the token.",
+  workspace:
+    "The server did not find this workspace. Close this, and look whether you are still in it.",
+};
+
+export const scopeRefusals = refusalsAbout<Wanted>(
+  [
+    "forbidden",
+    ({ workspace }) =>
+      `Your role in ${workspace} does not allow a token that may do this. Choose a narrower one.`,
+  ],
+  ["not_found", ({ reach }) => placeGone[reach]],
+);
 
 /** Makes a token. Its secret is handed to `show`; the mutation itself keeps nothing of it. */
 export function useCreateToken(show: (secret: Secret) => void) {
@@ -42,7 +57,7 @@ export function useCreateToken(show: (secret: Secret) => void) {
       show({ kind: "api_token", value: created.secret, expiresAt: created.token.expires_at });
     },
     notDone: ({ name }) => `The token “${name}” was not made.`,
-    known: () => whileHere(scopeRefusals.about(workspace)),
+    known: ({ reach }) => whileHere(scopeRefusals.about({ workspace, reach: reach.kind })),
     settled: (_nothing, error) => settle(client, error, keys.tokens(id)),
   });
 }

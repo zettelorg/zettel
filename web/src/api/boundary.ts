@@ -6,6 +6,7 @@ import type {
   ApiTokenId,
   AuditEntryId,
   ConnectionId,
+  Day,
   GroupId,
   InviteId,
   InviteToken,
@@ -71,6 +72,7 @@ export function parseId<Brand extends keyof WireIds>(
  * nothing here can make a new one.
  */
 interface WireTexts {
+  Day: Day;
   InviteToken: InviteToken;
   Position: Position;
   ResetToken: ResetToken;
@@ -82,6 +84,8 @@ interface WireTexts {
 const token = /^[0-9a-f]{64}$/;
 
 const shapes = {
+  // A day in UTC, as a test holds one: the server sends them, and the app never makes one.
+  Day: /^\d{4}-\d{2}-\d{2}$/,
   InviteToken: token,
   Position: /^[0-9A-Za-z]{2,200}$/,
   ResetToken: token,

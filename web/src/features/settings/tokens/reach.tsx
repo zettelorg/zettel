@@ -1,9 +1,17 @@
-import type { ApiToken, McpWrites, TokenReach, TokenScope } from "@/api/types";
-import { Callout, Checkbox, FormError } from "@/ui";
+import type { ApiToken, McpWrites, SpaceId, TokenReach, TokenScope } from "@/api/types";
+import { Callout, Checkbox, FormError, Select, type SelectOption } from "@/ui";
 
-import { adds, scopes } from "./scopes";
+import { adds, fitsInSpace, scopeOrder, scopes } from "./scopes";
+import type { SpaceChoice } from "./use-spaces";
 
-const order = ["read", "write", "full", "admin"] as const satisfies TokenScope[];
+/** Where a new token is to go: nowhere yet, one space, or the whole workspace. */
+export type Where =
+  | { kind: "unset" }
+  | { kind: "space"; space_id: SpaceId }
+  | { kind: "workspace" };
+
+const WORKSPACE = "workspace";
+type Option = SpaceId | typeof WORKSPACE;
 
 /** "a, b and c" */
 function listed(parts: readonly string[]): string {
@@ -11,29 +19,99 @@ function listed(parts: readonly string[]): string {
   return parts.length < 2 ? last : `${parts.slice(0, -1).join(", ")} and ${last}`;
 }
 
+/** Whether a token with `scope` can change anything at all, and so be asked about AI assistants. */
+const canWrite = (scope: TokenScope) => scope !== "read";
+
 /**
- * Everything a token with `scope` lets whoever holds it do beyond reading, each scope including
- * the ones before it, or `null` when it only reads. It is what an AI assistant can be talked
- * into, once it may write.
+ * What a token with `scope` lets whoever holds it do beyond copying what it reads, each scope
+ * including the ones before it. It is what an AI assistant can be talked into, once it may write.
  */
-function harmOf(scope: TokenScope): string | null {
-  const parts = order.slice(0, order.indexOf(scope) + 1).flatMap((one) => adds[one]);
+function alsoOf(scope: TokenScope): string | null {
+  const parts = scopeOrder.slice(0, scopeOrder.indexOf(scope) + 1).flatMap((one) => adds[one]);
   return parts.length === 0 ? null : listed(parts);
 }
 
 /**
- * Where a new token may go, from what the form holds. Today that is always the whole workspace:
- * the choice of a single space belongs here, as another `kind`, once the spaces can be listed.
- * The server refuses the consent for a token that only reads, so it is never sent with one.
+ * Where the token goes with this scope, whatever was chosen before the scope: one that shares or
+ * administers is for the whole workspace only.
  */
-export function chosenReach(scope: TokenScope, mcp: McpWrites): TokenReach {
-  return { kind: "workspace", mcp: harmOf(scope) === null ? "refused" : mcp };
+export function placeOf(scope: TokenScope, where: Where): Where {
+  return fitsInSpace[scope] ? where : { kind: "workspace" };
+}
+
+/**
+ * What the form sends, or `null` while no place is chosen. The server refuses the consent for a
+ * token that only reads, so it is never sent with one.
+ */
+export function chosenReach(scope: TokenScope, where: Where, mcp: McpWrites): TokenReach | null {
+  const place = placeOf(scope, where);
+  switch (place.kind) {
+    case "unset":
+      return null;
+    case "space":
+      return { kind: "space", space_id: place.space_id };
+    case "workspace":
+      return { kind: "workspace", mcp: canWrite(scope) ? mcp : "refused" };
+  }
 }
 
 const consent: Record<McpWrites, boolean> = { refused: false, allowed: true };
 
+/** The word-for-word warning of `docs/mcp.md`, and how to do with less for each scope. */
+const instead: Record<TokenScope, string> = {
+  read: "",
+  write: "Choose one space unless you need this.",
+  full: `Choose “${scopes.write.label}” and one space unless you need this.`,
+  admin: `Choose “${scopes.write.label}” and one space unless you need this.`,
+};
+
+function Warning({ scope }: { scope: TokenScope }) {
+  const also = alsoOf(scope);
+  return (
+    <Callout tone="warn">
+      An AI client with this token can copy anything you can read into any page you can write, also
+      one that guests read.{also !== null && ` It can also ${also}.`} A page it reads can talk it
+      into that. {instead[scope]}
+    </Callout>
+  );
+}
+
+const optionOf = (where: Where): Option | null => {
+  switch (where.kind) {
+    case "unset":
+      return null;
+    case "space":
+      return where.space_id;
+    case "workspace":
+      return WORKSPACE;
+  }
+};
+
+/** What is said under the choice: who reads the space, or what the whole workspace means. */
+function about(place: Where, scope: TokenScope, spaces: readonly SpaceChoice[]): string {
+  if (!fitsInSpace[scope]) {
+    return "A token that shares, deletes for good or administers is for the whole workspace: sharing changes who reads the pages of a space.";
+  }
+  switch (place.kind) {
+    case "unset":
+      return "In one space a program sees and writes that space only, without its restricted pages. That is enough for most.";
+    case "space": {
+      const chosen = spaces.find(({ space }) => space.id === place.space_id);
+      const readers = chosen?.readers ?? null;
+      const whom = readers === null ? "" : ` What it writes there is ${readers}.`;
+      return `It sees and writes this space only, without its restricted pages.${whom}`;
+    }
+    case "workspace":
+      return "It reads whatever you can read. Whoever reads a page it writes may then read what it copied from elsewhere.";
+  }
+}
+
 export interface ReachFieldsProps {
   scope: TokenScope;
+  where: Where;
+  onWhereChange: (where: Where) => void;
+  /** The person's spaces, each with who reads it. */
+  spaces: readonly SpaceChoice[];
   mcp: McpWrites;
   onMcpChange: (mcp: McpWrites) => void;
   /** What the server said about where the token may go. */
@@ -41,17 +119,47 @@ export interface ReachFieldsProps {
 }
 
 /**
- * The part of the form about where a token may go, and through what. So far: whether Zettel's
- * built-in connection for AI assistants may write with a token for the whole workspace, asked
- * only of a token that can write. The choice of a space comes above it.
+ * The part of the form about where a token may go, and through what: one of the person's spaces
+ * or the whole workspace, and for the whole workspace whether Zettel's built-in connection for AI
+ * assistants may write with it. That is asked only of a token that can write.
  *
  * The box is not a lock, and the form says so: the API and the command line never ask about it.
  */
-export function ReachFields({ scope, mcp, onMcpChange, error }: ReachFieldsProps) {
-  const risk = harmOf(scope);
+export function ReachFields({
+  scope,
+  where,
+  onWhereChange,
+  spaces,
+  mcp,
+  onMcpChange,
+  error,
+}: ReachFieldsProps) {
+  const place = placeOf(scope, where);
+  const inSpaces = fitsInSpace[scope] ? spaces : [];
+  const options: SelectOption<Option>[] = [
+    ...inSpaces.map(({ space, name, readers }) => ({
+      value: space.id,
+      label: readers === null ? name : `${name} · ${readers}`,
+    })),
+    { value: WORKSPACE, label: "The whole workspace" },
+  ];
+  const asked = place.kind === "workspace" && canWrite(scope);
   return (
     <div className="flex flex-col gap-3">
-      {risk !== null && (
+      <Select<Option>
+        label="Where may it go?"
+        placeholder="Choose a space, or the whole workspace"
+        value={optionOf(place)}
+        onValueChange={(option) =>
+          onWhereChange(
+            option === WORKSPACE ? { kind: "workspace" } : { kind: "space", space_id: option },
+          )
+        }
+        options={options}
+        disabled={!fitsInSpace[scope]}
+        description={about(place, scope, spaces)}
+      />
+      {asked && (
         <>
           <Checkbox
             label="AI assistants may write through Zettel's built-in connection"
@@ -64,12 +172,7 @@ export function ReachFields({ scope, mcp, onMcpChange, error }: ReachFieldsProps
             the token always does everything chosen above, and an assistant that can run commands
             can use those. For an assistant that should only read, choose “{scopes.read.label}”.
           </Callout>
-          {consent[mcp] && (
-            <Callout tone="warn">
-              An AI assistant with this token can {risk}. A page it reads can talk it into that.
-              Leave this off unless you need it.
-            </Callout>
-          )}
+          {consent[mcp] && <Warning scope={scope} />}
         </>
       )}
       <FormError>{error}</FormError>
@@ -83,8 +186,20 @@ const aiNotes: Record<McpWrites, string> = {
   allowed: "Built-in AI connection: may write",
 };
 
-/** Where a token may go, in the list. Spaces have no names here until they can be listed. */
-export function ReachCell({ reach }: { reach: ApiToken["reach"] }) {
+export interface ReachCellProps {
+  reach: ApiToken["reach"];
+  /** The spaces the person can open, or `undefined` until they are known. */
+  spaces: readonly SpaceChoice[] | undefined;
+}
+
+/** How the space of a token is called: by its name, as long as the person can open it. */
+function spaceName(space_id: SpaceId, spaces: readonly SpaceChoice[] | undefined): string {
+  if (spaces === undefined) return "One space";
+  return spaces.find(({ space }) => space.id === space_id)?.name ?? "A space you cannot open";
+}
+
+/** Where a token may go, in the list. */
+export function ReachCell({ reach, spaces }: ReachCellProps) {
   switch (reach.kind) {
     case "workspace":
       return (
@@ -94,7 +209,12 @@ export function ReachCell({ reach }: { reach: ApiToken["reach"] }) {
         </span>
       );
     case "space":
-      return "One space";
+      return (
+        <span className="flex flex-col">
+          <span>{spaceName(reach.space_id, spaces)}</span>
+          <span className="text-xs text-ink-muted">This space only</span>
+        </span>
+      );
   }
 }
 
