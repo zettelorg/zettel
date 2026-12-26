@@ -2,6 +2,7 @@ import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { useControllable } from "../lib/useControllable";
+import { useOverdue } from "../lib/useOverdue";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { FormError } from "./FormError";
@@ -48,20 +49,6 @@ type ConfirmOptions = Pick<
   "open" | "defaultOpen" | "onOpenChange" | "onConfirm" | "failureMessage" | "confirming"
 >;
 
-/** True once `busy` has lasted longer than the dialog is willing to hold the user. */
-function useOverdue(busy: boolean): boolean {
-  const [overdue, setOverdue] = useState(false);
-  useEffect(() => {
-    if (!busy) return;
-    const timer = window.setTimeout(() => setOverdue(true), ALERT_DIALOG_PATIENCE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      setOverdue(false);
-    };
-  }, [busy]);
-  return busy && overdue;
-}
-
 /** The dialog's open state, the action in flight and how it ended. */
 function useConfirm(options: ConfirmOptions) {
   const { onConfirm, failureMessage = () => DEFAULT_FAILURE } = options;
@@ -76,7 +63,7 @@ function useConfirm(options: ConfirmOptions) {
   // handlers read it.
   const watching = useRef(false);
   const busy = pending || options.confirming === true;
-  const overdue = useOverdue(busy);
+  const overdue = useOverdue(busy, ALERT_DIALOG_PATIENCE_MS);
   // A dialog closed by its owner, or taken off the page, is no longer watched either: what the
   // action does next is reported by a toast, and an old failure is not there on reopening.
   if (!open && failure !== null) setFailure(null);
