@@ -20,15 +20,18 @@ const pendingConnectionQuery = queryOptions({
   meta: { handles: "all" },
 });
 
-/** Why a yes connected nothing, other than that the question had run out. */
+/** Why a yes connected nothing, although its question was still the open one. */
 export type Refusal = "taken" | "signed_out";
 
-/** What the server ends the question with, by its code. The page says each in its own words. */
+/**
+ * What the server ends a yes with, by its code. `closed`: the question it named is not the open
+ * one any more, because it waited too long or another tab was asked a newer one since.
+ */
 const endings = {
-  not_found: "late",
+  not_found: "closed",
   conflict: "taken",
   unauthenticated: "signed_out",
-} as const satisfies Partial<Record<ApiErrorCode, Refusal | "late">>;
+} as const satisfies Partial<Record<ApiErrorCode, Refusal | "closed">>;
 
 const ended = [
   "not_found",
@@ -36,20 +39,22 @@ const ended = [
   "unauthenticated",
 ] as const satisfies readonly (keyof typeof endings)[];
 
-function endingOf(error: unknown): Refusal | "late" | null {
+function endingOf(error: unknown): Refusal | "closed" | null {
   const code = errorCode(error);
   const known = ended.find((one) => one === code);
   return known === undefined ? null : endings[known];
 }
 
 /**
- * Where the page stands. `waiting` is the question. `late`: it is kept for ten minutes, and they
- * are over. `refused`: the server took the yes and connected nothing.
+ * Where the page stands. `waiting` is the question. `late`: somebody arrived and nothing waits,
+ * because it is kept for ten minutes. `closed`: a yes named a question that is no longer the open
+ * one. `refused`: the server took the yes and connected nothing.
  */
 export type Connection =
   | { state: "loading" }
   | { state: "waiting"; pending: PendingConnection }
   | { state: "late" }
+  | { state: "closed" }
   | { state: "refused"; why: Refusal; provider: ProviderName }
   | { state: "unknown"; error: unknown };
 
@@ -107,9 +112,11 @@ type Asked = Pick<ReturnType<typeof useQuery<PendingConnection>>, "data" | "erro
 function standing({ data, error, isPending }: Asked, refusal: unknown): Connection {
   if (isPending) return { state: "loading" };
   if (data === undefined) {
-    return endingOf(error) === "late" ? { state: "late" } : { state: "unknown", error };
+    return errorCode(error) === "not_found" ? { state: "late" } : { state: "unknown", error };
   }
   const why = endingOf(refusal);
   if (why === null) return { state: "waiting", pending: data };
-  return why === "late" ? { state: "late" } : { state: "refused", why, provider: data.provider };
+  return why === "closed"
+    ? { state: "closed" }
+    : { state: "refused", why, provider: data.provider };
 }

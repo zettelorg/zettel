@@ -155,9 +155,9 @@ describe("answering yes", () => {
       await screen.findByRole("heading", { level: 1, name: "Nothing was connected" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("main")).toHaveTextContent(
-      /already belongs to another account here, or a newer attempt took the place of this one/,
+      /this authentik account, or your account here, is connected already/,
     );
-    expect(screen.getByRole("main")).toHaveTextContent(/ask an admin of this server/);
+    expect(screen.getByRole("main")).toHaveTextContent(/Ask an admin of this server/);
     expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to your sign-in methods" })).toHaveAttribute(
       "href",
@@ -241,15 +241,27 @@ describe("with nothing waiting", () => {
     );
   });
 
-  it("says the same when the question ran out while it was on screen", async () => {
-    const { user } = open({ [`POST ${CONNECT}`]: () => apiFailure("not_found") });
+  it("says that the question is no longer open when another tab was asked a newer one", async () => {
+    // The server knows only the newest question of a browser. A yes that names an older one
+    // connects nothing, and is told so.
+    const { api, user } = open({ [`POST ${CONNECT}`]: () => apiFailure("not_found") });
 
     await question();
     await user.click(screen.getByRole("button", { name: "Connect" }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "This took too long" }),
-    ).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "This question is no longer open",
+    });
+    expect(heading).toHaveFocus();
+    expect(screen.getByRole("main")).toHaveTextContent(
+      /you were asked a newer one in another tab, or this one waited longer than ten minutes/,
+    );
+    expect(screen.getByRole("main")).toHaveTextContent(/Nothing was connected from this page/);
+    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+    expect(api.calls(`POST ${CONNECT}`)).toEqual([
+      { path: null, query: {}, body: { id: testId("ConnectionId", 1) } },
+    ]);
   });
 
   it("can ask again when the server could not be reached", async () => {
