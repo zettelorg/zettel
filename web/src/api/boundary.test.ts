@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { parseId, parseText, restored } from "./boundary";
+import { parseId, parseText, restored, timestamp } from "./boundary";
 import source from "./boundary.ts?raw";
 import type { WorkspaceId, WorkspaceSummary } from "./types";
 
@@ -70,6 +70,15 @@ describe("parseText", () => {
       expect(parseText("WorkspaceSlug", raw)).toBeNull();
     },
   );
+});
+
+describe("timestamp", () => {
+  it("writes a moment as the server does, so that the two compare as text", () => {
+    const at = timestamp(new Date("2026-12-25T15:00:00.500Z"));
+    expect(at).toBe("2026-12-25T15:00:00.500000Z");
+    expect(at < timestamp(new Date("2026-12-25T15:00:00.501Z"))).toBe(true);
+    expect(at > timestamp(new Date("2026-12-25T14:59:59.999Z"))).toBe(true);
+  });
 });
 
 describe("restored", () => {
