@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId, UserId};
-use zettel_find::{Stage, Typing};
+use zettel_find::{Errors, FirstLetter, Stage, Typing, Vocabulary, WordEnd};
 
 use super::*;
 use crate::testing::words_looked_at;
@@ -320,6 +320,69 @@ fn a_search_gives_up_only_because_of_what_the_person_can_read() {
         }
     }
     assert!((9..45).contains(&given_up), "{given_up}");
+}
+
+/// Whichever list comes first, and however the pages are spread over the files.
+#[test]
+fn the_first_words_of_a_beginning_are_those_of_all_lists() {
+    let index = Index::in_memory().unwrap();
+    let mut writer = index.writer().unwrap();
+    let words =
+        |start: &str| -> Vec<String> { (0..90).map(|n| format!("{start}{n:02}x")).collect() };
+    let starts = ["marb", "mara", "conb", "cona"].map(words);
+    for (number, list, words) in [
+        (1, 1, [&starts[0], &starts[3]]),
+        (2, 2, [&starts[1], &starts[2]]),
+        (3, 9, [&words("mar"), &words("con")]),
+    ] {
+        let of_page = words.map(|words| words.join(" ")).join(" ");
+        writer
+            .put(&page(number, list, "", &text(&of_page)))
+            .unwrap();
+        if number == 1 {
+            writer.commit().unwrap();
+        }
+    }
+    writer.commit().unwrap();
+    let view = index.view(&lists([1, 2]), People::default()).unwrap();
+    for (start, first) in [
+        ("mar", &starts[1]),
+        ("con", &starts[3]),
+        ("marb", &starts[0]),
+    ] {
+        assert_eq!(*view.beginning_with(start).unwrap(), first[..64], "{start}");
+    }
+}
+
+#[test]
+fn similar_words_are_remembered_with_the_errors_they_were_asked_for() {
+    let index = Index::in_memory().unwrap();
+    let mut writer = index.writer().unwrap();
+    writer
+        .put(&page(1, 1, "Marigold marigods morigel", &[]))
+        .unwrap();
+    writer.commit().unwrap();
+    let similar = |asked: &[(Errors, WordEnd)]| {
+        let view = index.view(&lists([1]), People::default()).unwrap();
+        let found = asked.iter().map(|(most, end)| {
+            let found = view.similar("marigol", *most, *end, FirstLetter::Same);
+            found.into_iter().map(|found| found.word).collect()
+        });
+        found.collect::<Vec<Vec<String>>>()
+    };
+    let asked = [Errors::One, Errors::Two]
+        .into_iter()
+        .flat_map(|most| [WordEnd::Whole, WordEnd::Open].map(|end| (most, end)));
+    let asked: Vec<_> = asked.collect();
+    // Whatever was asked before.
+    let alone: Vec<_> = asked.iter().flat_map(|one| similar(&[*one])).collect();
+    assert_eq!(similar(&asked), alone);
+    let backwards: Vec<_> = asked.iter().rev().copied().collect();
+    assert_eq!(
+        similar(&backwards).into_iter().rev().collect::<Vec<_>>(),
+        alone
+    );
+    assert!(alone[0].len() < alone[2].len(), "{alone:?}");
 }
 
 /// One page can have a word so often that reading its places is all the work there is.
