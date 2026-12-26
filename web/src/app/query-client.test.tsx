@@ -98,6 +98,16 @@ describe("a failed request", () => {
     },
   );
 
+  it("still opens the sign-in dialog for a form that shows every failure but that one", async () => {
+    freshQueryClient();
+    const meta = { handles: "form" } as const;
+    await failingWrite(apiFailure("unauthenticated"), meta);
+    expect(signInPrompt.isOpen()).toBe(true);
+
+    await failingWrite(apiFailure("forbidden", { message: "only an owner may do this" }), meta);
+    expect(toasts("Only an owner may do this")).toHaveLength(0);
+  });
+
   it("shows the same message once, however many requests fail with it", async () => {
     freshQueryClient();
     mockApi({

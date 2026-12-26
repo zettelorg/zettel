@@ -13,7 +13,15 @@ import { freshQueryClient } from "@/test/render-app";
 
 import { Providers } from "./providers";
 import { queryClient } from "./query-client";
-import { completeSignIn, sessionQuery, signOut, useMe, useSession, watchPerson } from "./session";
+import {
+  addWorkspace,
+  completeSignIn,
+  sessionQuery,
+  signOut,
+  useMe,
+  useSession,
+  watchPerson,
+} from "./session";
 import { signInPrompt } from "./sign-in-prompt";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
@@ -51,6 +59,42 @@ describe("useSession and useMe", () => {
 
     expect(result.current).toEqual(aPerson());
     expect(signInPrompt.isOpen()).toBe(true);
+  });
+});
+
+describe("a workspace the person just made or joined", () => {
+  const named = (name: string, n: number) => aWorkspace({ id: testId("WorkspaceId", n), name });
+
+  it("is theirs at once, in its place by name, without asking the server", async () => {
+    const api = mockApi({
+      "GET /api/session": () => signedIn({ workspaces: [named("Family", 1), named("Work", 2)] }),
+    });
+    const { result } = renderHook(() => useMe(), { wrapper });
+    await waitFor(() => expect(result.current.workspaces).toHaveLength(2));
+
+    addWorkspace(named("Garden", 3));
+    await waitFor(() =>
+      expect(result.current.workspaces.map(({ name }) => name)).toEqual([
+        "Family",
+        "Garden",
+        "Work",
+      ]),
+    );
+    expect(api.calls("GET /api/session")).toHaveLength(1);
+  });
+
+  it("replaces what was known of it, as after a change of role", async () => {
+    mockApi({ "GET /api/session": () => signedIn() });
+    const { result } = renderHook(() => useMe(), { wrapper });
+    await waitFor(() => expect(result.current.workspaces).toHaveLength(1));
+
+    addWorkspace(aWorkspace({ role: "owner" }));
+    await waitFor(() => expect(result.current.workspaces).toEqual([aWorkspace({ role: "owner" })]));
+  });
+
+  it("is nobody's while nobody is signed in", () => {
+    addWorkspace(aWorkspace());
+    expect(queryClient.getQueryData(keys.session)).toBeUndefined();
   });
 });
 

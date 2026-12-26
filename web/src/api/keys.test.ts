@@ -8,7 +8,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   const p = testId("PageId", 2);
   const s = testId("SpaceId", 3);
   const { workspace, spaceAccess, page, access, pageInvites, ...rest } = keys;
-  const { session, devices, adminUsers, adminAudit, ...ofWorkspace } = rest;
+  const { session, devices, adminUsers, adminAudit, invitePreview, ...ofWorkspace } = rest;
   const below = [
     ...Object.values(ofWorkspace).map((key) => key(w)),
     spaceAccess(w, s),
@@ -18,6 +18,6 @@ it("puts every key of a workspace below that workspace's own", () => {
   ];
   for (const key of below) expect(key.slice(0, 2)).toEqual(workspace(w));
 
-  const all = [session, devices, adminUsers, adminAudit, workspace(w), ...below];
+  const all = [session, devices, adminUsers, adminAudit, invitePreview, workspace(w), ...below];
   expect(new Set(all.map((key) => JSON.stringify(key))).size).toBe(all.length);
 });

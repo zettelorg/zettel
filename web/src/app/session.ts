@@ -176,6 +176,20 @@ export async function completeSignIn(me: Me): Promise<void> {
 }
 
 /**
+ * Call it with a workspace the person just made or joined, or whose answer says something new
+ * about it. It is then theirs at once, in every screen, and nobody has to ask the server who is
+ * signed in. The list stays in the server's order, by name.
+ */
+export function addWorkspace(workspace: WorkspaceSummary): void {
+  const me = currentPerson();
+  if (me === null) return;
+  const others = me.workspaces.filter(({ id }) => id !== workspace.id);
+  const workspaces = [...others, workspace].sort((a, b) => a.name.localeCompare(b.name));
+  const session: SessionState = { state: "authenticated", me: { ...me, workspaces } };
+  queryClient.setQueryData(sessionQuery.queryKey, session);
+}
+
+/**
  * Ends the session, erases this browser's copy of the data and loads the login page, in every tab.
  * When the server cannot be told, the person is still signed in: this throws and the page stays,
  * but nothing remains on disk. Call it through `useMutation`, which then shows the error.
