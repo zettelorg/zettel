@@ -1,0 +1,129 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { errorCode } from "@/api/errors";
+import { keys } from "@/api/keys";
+import { request } from "@/api/request";
+import type { PageId, RestorePage, TrashedPage, WorkspaceEvent } from "@/api/types";
+import { useWorkspace } from "@/app/session";
+import { refusals, settle, shownHere, useAttempts } from "@/features/settings";
+import { useWorkspaceEvents } from "@/features/sharing";
+import { showToast } from "@/ui";
+
+const W = "/api/workspaces/{workspace_id}";
+
+/**
+ * Which announcements can change the trash: a page going there or leaving it, and what the
+ * reader may see at all. `ready` too, because what happened before it was never announced.
+ */
+const changesTrash = {
+  ready: true,
+  resync: true,
+  pages_changed: true,
+  pages_removed: true,
+  tree_changed: true,
+  access_changed: true,
+  spaces_changed: false,
+  members_changed: false,
+  workspace_changed: false,
+  favorites_changed: false,
+} as const satisfies Record<WorkspaceEvent["type"], boolean>;
+
+/** The pages in the trash that the reader can see, newest first, kept up to date. */
+export function useTrash() {
+  const { id } = useWorkspace();
+  const client = useQueryClient();
+  useWorkspaceEvents(id, ({ type }) => {
+    if (changesTrash[type]) void client.invalidateQueries({ queryKey: keys.trash(id) });
+  });
+  return useQuery({
+    queryKey: keys.trash(id),
+    queryFn: ({ signal }) => request(`GET ${W}/trash`, { path: { workspace_id: id } }, signal),
+  });
+}
+
+const notInTrash = "It is no longer in the trash: somebody has restored it or deleted it for good.";
+
+export const restoreRefusals = refusals(
+  ["conflict", notInTrash],
+  ["not_found", notInTrash],
+  ["page_trashed", "That place is in the trash itself. Choose another one."],
+  ["forbidden", "You cannot add pages there. Choose another place."],
+);
+
+/** How a page is called in a sentence. */
+export function called({ title }: Pick<TrashedPage, "title">): string {
+  return title === "" ? "this untitled page" : `“${title}”`;
+}
+
+/** Answers that are a question to the person and not a failure. */
+export type RestoreQuestion = "parent_trashed" | "access_would_change";
+
+function questionIn(error: unknown): RestoreQuestion | null {
+  const code = errorCode(error);
+  return code === "parent_trashed" || code === "access_would_change" ? code : null;
+}
+
+export interface Restoring {
+  page: TrashedPage;
+  to: RestorePage;
+}
+
+export interface RestoreEvents {
+  /** The server wants to know more before it restores: another place, or a consent. */
+  onQuestion: (question: RestoreQuestion, asked: Restoring) => void;
+  /** The page is out of the trash, and the list was asked for again. */
+  onRestored: (page: TrashedPage) => void;
+}
+
+/**
+ * Takes a page out of the trash. It leaves the list when the server has restored it and the list
+ * was asked for again, not before. `attempts` says which rows are busy and which restore failed.
+ * Several pages can be on their way at once, so what comes of each is told through `events`.
+ */
+export function useRestore({ onQuestion, onRestored }: RestoreEvents) {
+  const { id } = useWorkspace();
+  const client = useQueryClient();
+  const rows = useAttempts<PageId>();
+  const mutation = useMutation({
+    mutationFn: ({ page, to }: Restoring) =>
+      request(`POST ${W}/pages/{page_id}/restore`, {
+        path: { workspace_id: id, page_id: page.id },
+        body: to,
+      }),
+    onMutate: ({ page }) => rows.began(page.id),
+    onSuccess: async (_page, { page }) => {
+      await settle(client, null, keys.trash(id));
+      rows.succeeded(page.id);
+      showToast({ title: `Restored ${called(page)}`, tone: "success" });
+      onRestored(page);
+    },
+    onError: async (error, asked) => {
+      await settle(client, error, keys.trash(id));
+      const question = questionIn(error);
+      if (question === null) {
+        rows.failed(asked.page.id, error);
+      } else {
+        rows.succeeded(asked.page.id);
+        onQuestion(question, asked);
+      }
+    },
+    meta: shownHere,
+  });
+  return { ...mutation, attempts: rows.attempts, forget: rows.succeeded };
+}
+
+export type Restore = ReturnType<typeof useRestore>;
+
+export const deleteRefusals = refusals(["conflict", notInTrash], ["not_found", notInTrash]);
+
+/** Deletes a page in the trash for good. The row goes when the server says so. */
+export function useDeleteForGood() {
+  const { id } = useWorkspace();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (page_id: PageId) =>
+      request(`DELETE ${W}/pages/{page_id}`, { path: { workspace_id: id, page_id } }),
+    onSettled: (_nothing, error) => settle(client, error, keys.trash(id)),
+    meta: shownHere,
+  });
+}
