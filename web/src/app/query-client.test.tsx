@@ -8,7 +8,7 @@ import { freshQueryClient } from "@/test/render-app";
 
 import { Providers } from "./providers";
 import { queryClient } from "./query-client";
-import { signInPrompt } from "./sign-in-prompt";
+import { signInPrompt, useSignInPrompt } from "./sign-in-prompt";
 
 type Failure = ReturnType<typeof apiFailure>;
 type Meta = NonNullable<Parameters<typeof useMutation>[0]["meta"]>;
@@ -56,6 +56,17 @@ describe("a failed request", () => {
       expect(screen.queryByText(/mocked/i)).not.toBeInTheDocument();
     },
   );
+
+  it("asks for fresh proof when an action wants the person to sign in once more", async () => {
+    freshQueryClient();
+    const { result } = renderHook(() => useSignInPrompt());
+    await failingWrite(apiFailure("reauthenticate"));
+    expect(result.current).toBe("fresh");
+    act(() => signInPrompt.close());
+
+    await failingWrite(apiFailure("unauthenticated"));
+    expect(result.current).toBe("any");
+  });
 
   it.each([failingRefetch, failingWrite])(
     "says so in a toast when nobody else will (%o)",

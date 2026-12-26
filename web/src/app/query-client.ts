@@ -50,7 +50,10 @@ function toastOnce(title: string): void {
 function report(error: unknown, kind: "query" | "mutation", meta: ErrorMeta | undefined): void {
   if (isHandled(error, meta?.handles)) return;
   const behaviour = behaviourOf(error);
-  if (behaviour === "sign_in") signInPrompt.open();
+  // The session is over, or the action wants the person to prove now who they are.
+  if (behaviour === "sign_in") {
+    signInPrompt.open(errorCode(error) === "reauthenticate" ? "fresh" : "any");
+  }
   // Whatever a mutation was about to change is gone. The page itself is still there, so there is
   // no screen that could say so.
   const unseen = behaviour === "page" && kind === "mutation";
