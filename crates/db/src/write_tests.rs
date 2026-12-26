@@ -9,12 +9,13 @@ use anyhow::{Context as _, Result, bail};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
+use uuid::Uuid;
 use zettel_api::{ApiErrorCode, UserId, WorkspaceId, WorkspaceRole};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
 
 use super::*;
-use crate::{ClientInfo, SecretHash};
+use crate::{ClientInfo, SecretHash, SessionSecret};
 
 /// Long enough for a statement to reach a lock and wait for it.
 const A_MOMENT: Duration = Duration::from_millis(150);
@@ -28,24 +29,32 @@ async fn world() -> Result<(TestDb, World, Db)> {
 }
 
 async fn scope(db: &Db, actor: &Actor, workspace: WorkspaceId) -> Result<Scope> {
-    let secret = SecretHash::of(&actor.session_token);
+    let secret = SessionSecret::parse(&actor.session_token).context("not a secret")?;
     let session = db
-        .principal_by_session(&secret, ClientInfo::default())
+        .principal_by_session(&SecretHash::of(&secret), ClientInfo::default())
         .await?
         .context("not signed in")?;
     Ok(db.enter(&session.into(), workspace).await?)
 }
 
 /// A signal that tells commits apart in these tests.
-fn mark(n: u128) -> Signal {
-    Signal::UserDisabled(UserId(Uuid::from_u128(n)))
+fn mark(n: u128) -> WorkspaceSignal {
+    WorkspaceSignal::FavoritesChanged(UserId(Uuid::from_u128(n)))
 }
 
-async fn next(signals: &mut broadcast::Receiver<Arc<Committed>>) -> Result<Vec<Signal>> {
+/// What a commit in workspace `id` with that signal announces.
+fn marked(id: WorkspaceId, n: u128) -> Committed {
+    Committed::Workspace {
+        id,
+        signals: vec![mark(n)],
+    }
+}
+
+async fn next(signals: &mut broadcast::Receiver<Arc<Committed>>) -> Result<Committed> {
     let committed = timeout(PATIENCE, signals.recv())
         .await
         .context("nothing was announced")??;
-    Ok(committed.signals.clone())
+    Ok((*committed).clone())
 }
 
 fn code(error: &DbError) -> Option<ApiErrorCode> {
@@ -94,7 +103,7 @@ async fn someone_who_was_removed_cannot_write() -> Result<()> {
     let refused = db.write_in(&member).await.err().context("it was let in")?;
     assert_eq!(code(&refused), Some(ApiErrorCode::NotFound));
 
-    let elsewhere = db.write_as_invitee(WorkspaceId::new()).await.err();
+    let elsewhere = db.write_as_invitee(WorkspaceId::generate()).await.err();
     let elsewhere = elsewhere.context("there is no such workspace")?;
     assert_eq!(elsewhere.to_string(), refused.to_string());
     test_db.close().await
@@ -166,13 +175,16 @@ async fn a_change_is_visible_once_it_is_announced_and_silent_when_undone() -> Re
 
     let mut tx = db.write_in(&owner).await?;
     rename(&mut tx, "Visible").await?;
-    tx.signal(Signal::WorkspaceChanged);
+    tx.signal(WorkspaceSignal::WorkspaceChanged);
     let mut commits = JoinSet::new();
     commits.spawn(tx.commit());
     let committed = timeout(PATIENCE, signals.recv()).await??;
     assert_eq!(workspace_name(&db, world.a.id).await?, "Visible");
-    assert_eq!(committed.workspace_id, Some(world.a.id));
-    assert_eq!(committed.signals, [Signal::WorkspaceChanged], "not mark(1)");
+    let changed = Committed::Workspace {
+        id: world.a.id,
+        signals: vec![WorkspaceSignal::WorkspaceChanged],
+    };
+    assert_eq!(*committed, changed, "not mark(1)");
     commits.join_next().await.context("no task")???;
 
     // Nothing to say: nothing is sent.
@@ -207,7 +219,7 @@ async fn a_commit_that_has_started_is_announced_even_if_the_caller_goes_away() -
     tx.signal(mark(1));
 
     // Holds the turn, so the commit has started and cannot finish.
-    let turn = db.hub.turn(Some(world.a.id)).await;
+    let turn = db.hub.turn(&marked(world.a.id, 0)).await;
     let (started, has_started) = oneshot::channel();
     let mut caller = JoinSet::new();
     caller.spawn(async move {
@@ -226,7 +238,7 @@ async fn a_commit_that_has_started_is_announced_even_if_the_caller_goes_away() -
     assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
     drop(turn);
 
-    assert_eq!(next(&mut signals).await?, [mark(1)]);
+    assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
     assert_eq!(workspace_name(&db, world.a.id).await?, "Kept");
     test_db.close().await
 }
@@ -268,7 +280,10 @@ async fn commits_of_one_workspace_are_announced_in_order() -> Result<()> {
         .await?;
     assert_eq!(order.len(), 50);
     for n in order {
-        assert_eq!(next(&mut signals).await?, [mark(u128::try_from(n)?)]);
+        assert_eq!(
+            next(&mut signals).await?,
+            marked(world.a.id, u128::try_from(n)?)
+        );
     }
     test_db.close().await
 }
@@ -319,19 +334,17 @@ async fn a_commit_without_an_answer_resyncs_now_and_again_when_it_lands() -> Res
 
     let answer = tx.commit().await;
     assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
-    let first = signals.try_recv()?;
-    assert_eq!(first.workspace_id, None, "it concerns everyone");
-    assert_eq!(first.signals, [Signal::Resync]);
+    assert_eq!(*signals.try_recv()?, Committed::Resync);
     assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
 
     // The turn is free again, and other workspaces go on.
-    timeout(A_MOMENT, db.hub.turn(Some(world.a.id))).await?;
+    timeout(A_MOMENT, db.hub.turn(&marked(world.a.id, 0))).await?;
     let mut elsewhere = db.write_in(&other).await?;
     elsewhere.signal(mark(2));
     elsewhere.commit().await?;
-    assert_eq!(next(&mut signals).await?, [mark(2)]);
+    assert_eq!(next(&mut signals).await?, marked(world.b.id, 2));
 
-    assert_eq!(next(&mut signals).await?, [Signal::Resync]);
+    assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert_eq!(workspace_name(&db, world.a.id).await?, "Stalled");
     test_db.close().await
 }
@@ -354,8 +367,8 @@ async fn a_commit_whose_connection_breaks_resyncs_twice() -> Result<()> {
         .await?;
     let answer = commits.join_next().await.context("no task")??;
     assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
-    assert_eq!(next(&mut signals).await?, [Signal::Resync]);
-    assert_eq!(next(&mut signals).await?, [Signal::Resync]);
+    assert_eq!(next(&mut signals).await?, Committed::Resync);
+    assert_eq!(next(&mut signals).await?, Committed::Resync);
     // The workspace can be written again by the time of the second one.
     timeout(PATIENCE, db.write_in(&owner)).await??;
     test_db.close().await
@@ -367,7 +380,7 @@ async fn closing_waits_for_a_running_commit() -> Result<()> {
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let mut tx = db.write_in(&owner).await?;
     tx.signal(mark(1));
-    let turn = db.hub.turn(Some(world.a.id)).await;
+    let turn = db.hub.turn(&marked(world.a.id, 0)).await;
     let mut signals = db.signals();
     let mut commits = JoinSet::new();
     commits.spawn(tx.commit());
@@ -380,7 +393,7 @@ async fn closing_waits_for_a_running_commit() -> Result<()> {
     assert!(!db.pool.is_closed(), "it did not wait");
     drop(turn);
     closing.join_next().await.context("no task")??;
-    assert_eq!(next(&mut signals).await?, [mark(1)]);
+    assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
     assert!(db.pool.is_closed());
     test_db.close().await
 }

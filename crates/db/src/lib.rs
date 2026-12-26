@@ -11,6 +11,7 @@ mod codec;
 mod connect;
 mod error;
 mod identity;
+mod password;
 mod principal;
 mod scope;
 mod secret;
@@ -18,13 +19,15 @@ mod signal;
 mod tenancy;
 mod write;
 
+pub use audit::{InstanceAudit, WorkspaceAudit};
 pub use connect::connect_and_migrate;
 pub use error::{Constraint, DbError, Refusal};
-pub use identity::{NewAccount, NewSession, ResetIssuer, SetupState};
+pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
+pub use password::{NotAHash, PasswordHash, VerifiedPassword};
 pub use principal::{ClientInfo, Credential, InstanceAdmin, Principal, SessionPrincipal};
-pub use scope::{Scope, Via};
-pub use secret::SecretHash;
-pub use signal::{Committed, PageSet, Signal};
+pub use scope::{Authority, Scope, Via};
+pub use secret::{Secret, SecretHash, SessionSecret};
+pub use signal::{AccountSignal, Committed, PageSet, WorkspaceSignal};
 pub use tenancy::Invitee;
 
 use std::sync::Arc;

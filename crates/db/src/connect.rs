@@ -106,7 +106,7 @@ mod tests {
             assert_eq!(set.replace("1min", "60s"), limit, "{name}");
         }
 
-        let id = WorkspaceId::new();
+        let id = WorkspaceId::generate();
         sqlx::query("INSERT INTO workspaces (id, name, slug) VALUES ($1, 'A', 'a')")
             .bind(id.0)
             .execute(&db.pool)
@@ -117,6 +117,14 @@ mod tests {
         drop(held);
         db.close().await;
         test_db.close().await
+    }
+
+    /// The tests would prove little on a newer version than the oldest one that is let in.
+    #[test]
+    fn the_tests_run_on_the_oldest_server_that_is_accepted() {
+        let tag = zettel_test_support::container::POSTGRES_TAG;
+        let major: i32 = tag.split(['-', '.']).next().unwrap().parse().unwrap();
+        assert_eq!(major * 10_000, OLDEST_SERVER);
     }
 
     #[test]

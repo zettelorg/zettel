@@ -2,6 +2,8 @@
 
 use anyhow::Result;
 use axum::http::StatusCode;
+use zettel_api::ApiErrorCode;
+use zettel_server::ApiError;
 use zettel_test_support::TestDb;
 
 use crate::support::App;
@@ -42,12 +44,11 @@ fn openapi_documents_the_error_body_and_response() -> Result<()> {
     let doc: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
     let components = &doc["components"];
     assert!(components["schemas"]["ApiErrorBody"].is_object());
-    assert_eq!(
-        components["schemas"]["ApiErrorCode"]["enum"]
-            .as_array()
-            .map(Vec::len),
-        Some(21)
-    );
+    let codes = &components["schemas"]["ApiErrorCode"];
+    for code in ApiErrorCode::ALL {
+        let status = ApiError::new(*code, "x").status().as_u16();
+        assert_eq!(codes["x-status"][code.as_str()], status, "{codes}");
+    }
     assert_eq!(
         components["responses"]["ApiError"]["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/ApiErrorBody"

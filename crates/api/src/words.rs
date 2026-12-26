@@ -1,4 +1,5 @@
-//! Enums that are also stored: each variant has one word, the same in JSON and in the database.
+//! Enums whose variants each have one word, the same in JSON and wherever else it is written: most
+//! are stored in the database.
 
 /// A word that names no variant.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -52,7 +53,7 @@ pub(crate) mod tests {
     use serde::Serialize;
 
     use super::*;
-    use crate::{AuditAction, InstanceRole, InviteRole, TokenScope, WorkspaceRole};
+    use crate::{ApiErrorCode, AuditAction, InstanceRole, InviteRole, TokenScope, WorkspaceRole};
 
     fn assert_words_match_json<T>(all: &[T])
     where
@@ -74,6 +75,7 @@ pub(crate) mod tests {
         assert_words_match_json(InviteRole::ALL);
         assert_words_match_json(TokenScope::ALL);
         assert_words_match_json(AuditAction::ALL);
+        assert_words_match_json(ApiErrorCode::ALL);
     }
 
     #[test]

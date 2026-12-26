@@ -6,18 +6,37 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::broadcast;
 use zettel_api::{AccessListId, ApiTokenId, PageId, SessionId, UserId, WorkspaceId};
 
-/// One thing that changed. Ids only: whoever acts on it reads the rest with the rights of the
+/// What one transaction changed. Ids only: whoever acts on it reads the rest with the rights of the
 /// person it is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Signal {
+pub enum Committed {
+    /// Sessions and accounts, whatever workspaces they are in.
+    Account(Vec<AccountSignal>),
+    /// Something in one workspace.
+    Workspace {
+        id: WorkspaceId,
+        signals: Vec<WorkspaceSignal>,
+    },
+    /// The outcome of a commit is unknown: everyone loads everything again.
+    Resync,
+}
+
+/// All of these end something.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccountSignal {
     SessionEnded(SessionId),
     /// Every session of the account ended, but for `except`.
     UserSessionsEnded {
         user_id: UserId,
         except: Option<SessionId>,
     },
+    /// With the account's password, in whichever workspace the token was.
     TokenEnded(ApiTokenId),
     UserDisabled(UserId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceSignal {
     WorkspaceChanged,
     WorkspaceDeleted,
     MembersChanged,
@@ -29,25 +48,45 @@ pub enum Signal {
     SpacesChanged(AccessListId),
     Pages(PageSet),
     FavoritesChanged(UserId),
-    /// The outcome of a commit is unknown: everyone loads everything again.
-    Resync,
+    /// Its owner revoked it.
+    TokenEnded(ApiTokenId),
 }
 
-/// Pages that shared one access list before a change, and one after it. `None`: the page did not
-/// exist, or no longer does.
+/// Pages that shared one access list before a change, and one after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PageSet {
-    pub before: Option<AccessListId>,
-    pub after: Option<AccessListId>,
-    pub page_ids: Vec<PageId>,
+pub enum PageSet {
+    /// New, or back from the trash.
+    Appeared {
+        after: AccessListId,
+        page_ids: Vec<PageId>,
+    },
+    /// In the trash, or gone for good.
+    Disappeared {
+        before: AccessListId,
+        page_ids: Vec<PageId>,
+    },
+    Changed {
+        before: AccessListId,
+        after: AccessListId,
+        page_ids: Vec<PageId>,
+    },
 }
 
-/// Everything one transaction changed. `workspace_id` is `None` when it concerns accounts, or
-/// everyone.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Committed {
-    pub workspace_id: Option<WorkspaceId>,
-    pub signals: Vec<Signal>,
+impl Committed {
+    fn workspace_id(&self) -> Option<WorkspaceId> {
+        match self {
+            Self::Account(_) | Self::Resync => None,
+            Self::Workspace { id, .. } => Some(*id),
+        }
+    }
+
+    fn is_silent(&self) -> bool {
+        match self {
+            Self::Account(signals) => signals.is_empty(),
+            Self::Workspace { signals, .. } => signals.is_empty(),
+            Self::Resync => false,
+        }
+    }
 }
 
 /// How many commits a subscriber may fall behind before it misses some, and is told so.
@@ -82,24 +121,18 @@ impl Hub {
     }
 
     pub(crate) fn announce(&self, committed: Committed) {
-        if !committed.signals.is_empty() {
+        if !committed.is_silent() {
             // An error only means that nobody listens.
             let _ = self.sender.send(Arc::new(committed));
         }
     }
 
-    /// Tells everyone to load everything again.
-    pub(crate) fn resync(&self) {
-        self.announce(Committed {
-            workspace_id: None,
-            signals: vec![Signal::Resync],
-        });
-    }
-
-    pub(crate) async fn turn(&self, workspace: Option<WorkspaceId>) -> Turn {
+    /// Waits until everything committed before `committed` in its workspace is announced.
+    pub(crate) async fn turn(&self, committed: &Committed) -> Turn {
+        let workspace = committed.workspace_id()?;
         let lock = {
             let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(turns.entry(workspace?).or_default())
+            Arc::clone(turns.entry(workspace).or_default())
         };
         Some(lock.lock_owned().await)
     }

@@ -1,5 +1,7 @@
 use std::fmt::Debug;
 
+use ts_rs::Config;
+
 use super::*;
 
 /// `accepted` as it is stored, or the message.
@@ -151,4 +153,31 @@ fn passwords_are_not_shown_by_debug() {
         "NewPassword(..) PasswordInput(..)"
     );
     assert_eq!((new.expose(), typed.expose()), (&*text, &*text));
+}
+
+#[test]
+fn text_the_server_makes_is_branded_and_text_people_type_is_not() {
+    let config = Config::new();
+    assert_eq!(
+        WorkspaceSlug::decl(&config),
+        r#"type WorkspaceSlug = { "__brand": "WorkspaceSlug" } & string;"#
+    );
+    assert_eq!(
+        Position::decl(&config),
+        r#"type Position = { "__brand": "Position" } & string;"#
+    );
+    assert_eq!(EmailAddress::decl(&config), "type EmailAddress = string;");
+}
+
+#[test]
+fn a_message_names_the_limits_that_are_checked() {
+    assert_eq!(
+        read::<WorkspaceSlug>("").unwrap_err(),
+        "workspace address must be 1 to 48 lower-case letters, digits and hyphens, with no hyphen \
+         at either end"
+    );
+    assert_eq!(
+        read::<PasswordInput>(&"x".repeat(1001)).unwrap_err(),
+        "password must be 0 to 1000 characters long"
+    );
 }

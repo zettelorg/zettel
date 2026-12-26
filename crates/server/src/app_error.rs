@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use zettel_api::ApiErrorCode;
@@ -20,8 +20,12 @@ use crate::auth::HashError;
 pub(crate) enum AppError {
     /// The client sent something unacceptable: a body that is not JSON, or
     /// JSON that fails validation (e.g. an empty name). Always 400.
-    #[error("{0}")]
-    BadRequest(String),
+    #[error("{message}")]
+    BadRequest {
+        message: String,
+        /// Which part of the request it is about, if it is about one.
+        field: Option<String>,
+    },
     /// A database operation failed. The status depends on how: see the
     /// conversion to [`ApiError`].
     #[error(transparent)]
@@ -38,9 +42,12 @@ pub(crate) enum AppError {
 }
 
 impl AppError {
-    /// 401: nobody is signed in, or the credentials are not valid.
-    pub(crate) fn unauthenticated() -> Self {
-        Self::refused(ApiErrorCode::Unauthenticated, "sign in first")
+    /// 400 for the request as a whole.
+    pub(crate) fn bad_request(message: impl Into<String>) -> Self {
+        Self::BadRequest {
+            message: message.into(),
+            field: None,
+        }
     }
 
     /// A refusal with fixed text.
@@ -75,27 +82,38 @@ impl From<Refusal> for AppError {
 
 impl From<PathRejection> for AppError {
     fn from(rejection: PathRejection) -> Self {
-        Self::BadRequest(rejection.body_text())
+        Self::bad_request(rejection.body_text())
     }
 }
 
 impl From<QueryRejection> for AppError {
     fn from(rejection: QueryRejection) -> Self {
-        Self::BadRequest(rejection.body_text())
+        Self::bad_request(rejection.body_text())
     }
 }
 
-impl From<JsonRejection> for AppError {
-    fn from(rejection: JsonRejection) -> Self {
+impl From<BytesRejection> for AppError {
+    fn from(rejection: BytesRejection) -> Self {
         if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
             return Self::refused(
                 ApiErrorCode::PayloadTooLarge,
                 "the request body is too large",
             );
         }
-        // `body_text` names the offending field and the validation message,
-        // e.g. "...: name: name must not be empty at line 1 column 12".
-        Self::BadRequest(rejection.body_text())
+        Self::bad_request(rejection.body_text())
+    }
+}
+
+/// A body that is not the expected JSON. The message is the validation error,
+/// e.g. "name must not be empty at line 1 column 19", and the field says where.
+impl From<serde_path_to_error::Error<serde_json::Error>> for AppError {
+    fn from(error: serde_path_to_error::Error<serde_json::Error>) -> Self {
+        let path = error.path().to_string();
+        Self::BadRequest {
+            message: error.into_inner().to_string(),
+            // How the crate writes the body itself.
+            field: (path != ".").then_some(path),
+        }
     }
 }
 
@@ -106,7 +124,7 @@ impl From<JsonRejection> for AppError {
 impl From<AppError> for ApiError {
     fn from(error: AppError) -> Self {
         match error {
-            AppError::BadRequest(message) => Self::bad_request(message),
+            AppError::BadRequest { message, field } => Self::bad_request(message).about(field),
             AppError::RateLimited { wait } => Self::rate_limited(wait),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
@@ -117,6 +135,7 @@ impl From<AppError> for ApiError {
             AppError::Database(DbError::Constraint { constraint, cause }) => {
                 tracing::info!(?constraint, error = %cause, "a constraint rejected the request");
                 Self::new(constraint.code(), constraint.message())
+                    .about(constraint.field().map(str::to_owned))
             }
             AppError::Database(DbError::Refused(refusal)) => {
                 Self::new(refusal.code, refusal.message)
@@ -179,7 +198,8 @@ mod tests {
                 constraint,
                 cause: cause.into(),
             };
-            let want = ApiError::new(ApiErrorCode::SlugTaken, constraint.message());
+            let want = ApiError::new(ApiErrorCode::SlugTaken, constraint.message())
+                .about("slug".to_owned());
             assert_eq!(sent(error), want);
         });
         assert!(log.contains("INFO"), "{log}");

@@ -32,7 +32,7 @@ async fn who_comes_before_where_before_whether_before_what() -> Result<()> {
     let good_path = own.replace("junk", &world.a.member.id.0.to_string());
     let bad_body = change(&good_path).cookie(&world.a.admin).send().await?;
     assert_eq!(bad_body.refused_as()?, (400, ApiErrorCode::BadRequest));
-    assert!(bad_body.error()?.message.contains("JSON"), "{bad_body:?}");
+    assert!(bad_body.error()?.message.contains("line 1"), "{bad_body:?}");
     db.close().await
 }
 
@@ -42,7 +42,7 @@ async fn a_malformed_workspace_id_is_like_an_unknown_one() -> Result<()> {
     let world = World::create(&db).await?;
     let app = App::new(&db);
     let mut bodies = Vec::new();
-    let unknown = WorkspaceId::new().0.to_string();
+    let unknown = WorkspaceId::generate().0.to_string();
     let braced = format!("%7B{}%7D", world.a.id.0);
     for id in [unknown.as_str(), "junk", "%00", "%ff", &braced] {
         let uri = format!("/api/workspaces/{id}");

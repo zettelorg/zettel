@@ -2059,6 +2059,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pastey"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a28d003a040eac4d70a6c40185593e79451f27a6e870dcdfb90b53fa7b2083b"
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3683,6 +3689,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "utoipa-axum"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "865319162dc3d0032e1e40ed11bd49d5b78e8ef576740589fd6823e2e9977423"
+dependencies = [
+ "axum",
+ "pastey",
+ "tower-layer",
+ "tower-service",
+ "utoipa",
+]
+
+[[package]]
 name = "utoipa-gen"
 version = "6.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4202,6 +4221,8 @@ name = "zettel-db"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "hex",
+ "password-auth",
  "sha2 0.11.3",
  "sqlx",
  "subtle",
@@ -4232,13 +4253,12 @@ dependencies = [
  "anyhow",
  "axum",
  "getrandom 0.4.4",
- "hex",
  "ipnet",
- "password-auth",
  "reqwest",
  "rust-embed",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "thiserror",
  "tokio",
  "tokio-util",
@@ -4248,6 +4268,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "utoipa",
+ "utoipa-axum",
  "utoipa-swagger-ui",
  "zettel-api",
  "zettel-db",

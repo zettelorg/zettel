@@ -82,10 +82,31 @@ pub(crate) fn hyphenated_uuid<'de, D: Deserializer<'de>>(json: D) -> Result<Uuid
     Uuid::try_parse(&id).map_err(D::Error::custom)
 }
 
-/// Ties an id declared with `wire_id!` to the type ts-rs renders for it. Implemented only by
-/// that macro.
-pub trait WireId {
+/// Ties a type to the branded string that ts-rs renders for it. Implemented only by `branded!`.
+pub trait Branded {
     type Brand: TS;
+}
+
+/// Makes a type a branded string in TypeScript, `{ "__brand": "PageId" } & string`, so that `tsc`
+/// refuses a plain string, or another brand, in its place. The type itself needs
+/// `#[ts(as = "<Self as crate::newtypes::Branded>::Brand")]`.
+///
+/// The brand exists only in the types: it is what ts-rs renders for an internally tagged enum, which
+/// is why this declares one, never constructed, with the type's own name as its variant.
+macro_rules! branded {
+    ($name:ident) => {
+        const _: () = {
+            #[derive(Debug, ts_rs::TS)]
+            #[ts(tag = "__brand")]
+            pub enum Brand {
+                $name(String),
+            }
+
+            impl crate::newtypes::Branded for $name {
+                type Brand = Brand;
+            }
+        };
+    };
 }
 
 /// Declares an id: a UUID in a string on the wire, checked when it is deserialized.
@@ -97,10 +118,8 @@ pub trait WireId {
 /// }
 /// ```
 ///
-/// In TypeScript the id is a branded string, `{ "__brand": "PageId" } & string`, so `tsc` refuses a
-/// `PageId` where a `UserId` is expected, and refuses a plain string for either. The brand exists
-/// only in the types: it is what ts-rs renders for an internally tagged enum, which is why the
-/// macro declares one, never constructed, with the id's own name as its variant.
+/// In TypeScript the id is a branded string, so `tsc` refuses a `PageId` where a `UserId` is
+/// expected.
 macro_rules! wire_id {
     ($(#[$meta:meta])* $name:ident) => {
         $(#[$meta])*
@@ -110,7 +129,7 @@ macro_rules! wire_id {
         )]
         #[serde(transparent)]
         #[schema(value_type = String, format = "uuid")]
-        #[ts(as = "<Self as crate::newtypes::WireId>::Brand")]
+        #[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
         pub struct $name(
             #[serde(deserialize_with = "crate::newtypes::hyphenated_uuid")] pub uuid::Uuid,
         );
@@ -118,29 +137,12 @@ macro_rules! wire_id {
         impl $name {
             /// A fresh id: a UUIDv7, so ids sort by the time they were made.
             #[must_use]
-            pub fn new() -> Self {
+            pub fn generate() -> Self {
                 Self(uuid::Uuid::now_v7())
             }
         }
 
-        impl Default for $name {
-            /// The same as [`Self::new`]: there is no neutral id.
-            fn default() -> Self {
-                Self::new()
-            }
-        }
-
-        const _: () = {
-            #[derive(Debug, ts_rs::TS)]
-            #[ts(tag = "__brand")]
-            pub enum Brand {
-                $name(String),
-            }
-
-            impl crate::newtypes::WireId for $name {
-                type Brand = Brand;
-            }
-        };
+        crate::newtypes::branded!($name);
     };
 }
 
@@ -220,7 +222,7 @@ pub struct SecretError;
 ///
 /// `Debug` hides the value, so a DTO that holds one can be logged. `expose` is the only way to
 /// read it, which makes each place that does easy to find. Declare one type per use: a reset token
-/// cannot be passed where an invite token is expected. Compare hashes of secrets, never two of
+/// cannot be passed where an invite token is expected, in TypeScript either. Compare hashes of secrets, never two of
 /// these: `==` stops at the first difference, so its duration depends on the value.
 macro_rules! wire_secret {
     ($(#[$meta:meta])* $name:ident) => {
@@ -231,7 +233,7 @@ macro_rules! wire_secret {
         )]
         #[serde(try_from = "String", into = "String")]
         #[schema(value_type = String, min_length = 64, max_length = 64, format = "secret")]
-        #[ts(type = "string")]
+        #[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
         pub struct $name(String);
 
         impl $name {
@@ -267,6 +269,7 @@ macro_rules! wire_secret {
         }
 
         crate::newtypes::redacted_debug!($name);
+        crate::newtypes::branded!($name);
     };
 }
 
@@ -281,12 +284,13 @@ macro_rules! redacted_debug {
     };
 }
 
-/// Whether `raw` is what `wire_secret!` types look like on the wire.
-pub(crate) fn is_hex_secret(raw: &str) -> bool {
+/// Whether `raw` is 32 bytes in lower-case hex, the way every secret of the server is written.
+#[must_use]
+pub fn is_hex_secret(raw: &str) -> bool {
     raw.len() == 64 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-pub(crate) use {redacted_debug, wire_id, wire_name, wire_secret};
+pub(crate) use {branded, redacted_debug, wire_id, wire_name, wire_secret};
 
 #[cfg(test)]
 mod tests {

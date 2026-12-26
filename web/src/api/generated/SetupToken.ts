@@ -3,4 +3,4 @@
 /**
  * Printed by a server that nobody has claimed yet; whoever holds it becomes its first admin.
  */
-export type SetupToken = string;
+export type SetupToken = { "__brand": "SetupToken" } & string;

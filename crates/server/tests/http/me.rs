@@ -14,13 +14,15 @@ async fn a_body_that_is_not_acceptable_is_400_and_says_why() -> Result<()> {
     let ana = Actor::create(db.pool(), "Ana", InstanceRole::User).await?;
     let app = App::new(&db);
     let too_long = format!(r#"{{"display_name":"{}"}}"#, "x".repeat(101));
-    for (body, why) in [
-        (r#"{"display_name":"   "}"#, "must not be empty"),
-        (r#"{"display_name":"a\u0000b"}"#, "control characters"),
-        (too_long.as_str(), "at most 100 characters"),
-        (r#"{"title":"x"}"#, "missing field `display_name`"),
-        ("not json", "expected"),
-        ("", "EOF"),
+    let name = Some("display_name");
+    for (body, why, field) in [
+        (r#"{"display_name":"   "}"#, "must not be empty", name),
+        (r#"{"display_name":"a\u0000b"}"#, "control characters", name),
+        (too_long.as_str(), "at most 100 characters", name),
+        (r#"{"title":"x"}"#, "missing field `display_name`", None),
+        (r#"{"display_name":"x"} y"#, "trailing characters", None),
+        ("not json", "expected", None),
+        ("", "EOF", None),
     ] {
         let call = app.call(Method::PATCH, "/api/me").cookie(&ana).json(body);
         let answer = call.send().await?;
@@ -29,8 +31,9 @@ async fn a_body_that_is_not_acceptable_is_400_and_says_why() -> Result<()> {
             (400, ApiErrorCode::BadRequest),
             "{body}"
         );
-        let message = answer.error()?.message;
-        assert!(message.contains(why), "{body}: {message}");
+        let error = answer.error()?;
+        assert!(error.message.contains(why), "{body}: {error:?}");
+        assert_eq!(error.field.as_deref(), field, "{body}");
     }
     let names = db.texts("SELECT display_name FROM users", &[]).await?;
     assert_eq!(names, [Some("Ana".to_owned())], "nothing was stored");

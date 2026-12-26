@@ -1,15 +1,13 @@
 //! The cookie that holds a session's secret.
 
 use std::fmt;
+use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponseParts, ResponseParts};
+use zettel_db::{SESSION_LIFETIME, SessionSecret};
 
-use super::secret::SessionSecret;
 use crate::{ApiError, PublicUrl};
-
-/// As long as a session can last: 180 days.
-const MAX_AGE_SECONDS: u32 = 180 * 24 * 60 * 60;
 
 /// How the session cookie is written and read. It depends on how browsers reach the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,36 +40,37 @@ impl SessionCookie {
     /// Signs the browser in: `(cookie.set(&secret), Json(me))`.
     #[must_use]
     pub fn set(self, secret: &SessionSecret) -> SetCookie {
-        self.write(secret.expose(), MAX_AGE_SECONDS)
+        self.write(secret.expose(), SESSION_LIFETIME)
     }
 
     /// Signs the browser out: `(cookie.clear(), StatusCode::NO_CONTENT)`.
     #[must_use]
     pub fn clear(self) -> SetCookie {
-        self.write("", 0)
+        self.write("", Duration::ZERO)
     }
 
-    fn write(self, value: &str, max_age: u32) -> SetCookie {
+    fn write(self, value: &str, lifetime: Duration) -> SetCookie {
         let secure = match self {
             Self::Secure => "; Secure",
             Self::Plain => "",
         };
         SetCookie(format!(
-            "{}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}",
-            self.name()
+            "{}={value}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{secure}",
+            self.name(),
+            lifetime.as_secs()
         ))
     }
 
     /// The secret a browser sent.
-    pub(super) fn read(self, headers: &HeaderMap) -> Option<&str> {
+    pub(super) fn read(self, headers: &HeaderMap) -> Option<SessionSecret> {
         headers
             .get_all(header::COOKIE)
             .iter()
             .filter_map(|line| line.to_str().ok())
             .flat_map(|line| line.split(';'))
             .filter_map(|pair| pair.trim().split_once('='))
-            .find(|(name, value)| *name == self.name() && SessionSecret::is_plausible(value))
-            .map(|(_, value)| value)
+            .filter(|(name, _)| *name == self.name())
+            .find_map(|(_, value)| SessionSecret::parse(value))
     }
 }
 
@@ -112,7 +111,9 @@ mod tests {
         for line in lines {
             headers.append(header::COOKIE, HeaderValue::from_str(line).unwrap());
         }
-        cookie.read(&headers).map(str::to_owned)
+        cookie
+            .read(&headers)
+            .map(|secret| secret.expose().to_owned())
     }
 
     fn sent(cookie: SetCookie) -> String {
@@ -126,7 +127,7 @@ mod tests {
     fn the_cookie_has_every_flag_the_connection_allows() {
         let https = PublicUrl::parse("https://notes.example.org").unwrap();
         let http = PublicUrl::parse("http://192.168.1.5:8080").unwrap();
-        let secret = SessionSecret::random().unwrap();
+        let secret = SessionSecret::from_bytes(&[0xab; 32]);
         let value = secret.expose();
         let secure = SessionCookie::for_url(&https).set(&secret);
         assert_eq!(format!("{secure:?}"), "SetCookie(..)");
@@ -154,7 +155,7 @@ mod tests {
     #[test]
     fn what_was_set_is_read_back() {
         for cookie in [SessionCookie::Secure, SessionCookie::Plain] {
-            let secret = SessionSecret::random().unwrap();
+            let secret = SessionSecret::from_bytes(&[0xab; 32]);
             let set = sent(cookie.set(&secret));
             let (pair, _) = set.split_once(';').unwrap();
             assert_eq!(read(&[pair], cookie).as_deref(), Some(secret.expose()));

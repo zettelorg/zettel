@@ -184,7 +184,7 @@ impl Sweep<'_> {
         let mut params = self.params();
         for (name, value) in &mut params {
             if *name == "workspace_id" {
-                *value = WorkspaceId::new().0.to_string();
+                *value = WorkspaceId::generate().0.to_string();
             }
         }
         let owner = Credential::cookie(&self.world.a.owner);

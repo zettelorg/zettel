@@ -83,11 +83,11 @@ pub use ids::{
     WorkspaceId,
 };
 pub use invite::{
-    AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteLifetime, InvitePage, InvitePreview,
+    AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
     InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
 };
 pub use member::{Group, GroupInput, Member, Person, UpdateMember};
-pub use newtypes::{NameError, SecretError, WireId};
+pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SetupToken};
 pub use sharing::AccessLevel;
 pub use text::{

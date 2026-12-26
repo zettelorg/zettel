@@ -1,8 +1,8 @@
 //! The server's error type. A failing handler returns [`ApiError`], which is
 //! sent as an [`ApiErrorBody`] with the status its code implies.
 //!
-//! To extend it: add an [`ApiErrorCode`] variant in `zettel-api` (then
-//! [`ApiError::status`] fails to compile until the variant has a status), add
+//! To extend it: add an [`ApiErrorCode`] variant in `zettel-api` (then the
+//! table of statuses here fails to compile until the variant has one), add
 //! a constructor here, or add `impl From<SourceError> for ApiError` next to the
 //! error's source so handlers can use `?`.
 
@@ -21,6 +21,8 @@ use zettel_api::{ApiErrorBody, ApiErrorCode};
 pub struct ApiError {
     code: ApiErrorCode,
     message: String,
+    /// The part of the request that has to change.
+    field: Option<String>,
     /// Seconds, for the `Retry-After` header.
     retry_after: Option<u64>,
 }
@@ -31,6 +33,7 @@ impl ApiError {
         Self {
             code,
             message: message.into(),
+            field: None,
             retry_after: None,
         }
     }
@@ -64,37 +67,51 @@ impl ApiError {
         Self::new(ApiErrorCode::Internal, "internal server error")
     }
 
+    /// Says which part of the request the error is about.
+    #[must_use]
+    pub fn about(self, field: impl Into<Option<String>>) -> Self {
+        Self {
+            field: field.into(),
+            ..self
+        }
+    }
+
     /// The machine-readable code.
     pub fn code(&self) -> ApiErrorCode {
         self.code
     }
 
-    /// The HTTP status this error is sent with. Exhaustive on purpose: a new
-    /// code must choose its status here.
+    /// The HTTP status this error is sent with.
     pub fn status(&self) -> StatusCode {
-        match self.code {
-            ApiErrorCode::BadRequest => StatusCode::BAD_REQUEST,
-            ApiErrorCode::Unauthenticated | ApiErrorCode::InvalidCredentials => {
-                StatusCode::UNAUTHORIZED
-            }
-            ApiErrorCode::Forbidden | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
-            ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
-            ApiErrorCode::Conflict
-            | ApiErrorCode::EmailTaken
-            | ApiErrorCode::SlugTaken
-            | ApiErrorCode::LastOwner
-            | ApiErrorCode::LastAdmin
-            | ApiErrorCode::LastFullAccess
-            | ApiErrorCode::InheritedAccessIsWider
-            | ApiErrorCode::AccessWouldChange
-            | ApiErrorCode::PageTrashed
-            | ApiErrorCode::ParentTrashed => StatusCode::CONFLICT,
-            ApiErrorCode::LinkInvalid => StatusCode::GONE,
-            ApiErrorCode::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-            ApiErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
-            ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        status(self.code)
+    }
+}
+
+/// The HTTP status of every code. Exhaustive on purpose: a new code must
+/// choose its status here. The OpenAPI document holds the same table.
+pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
+    match code {
+        ApiErrorCode::BadRequest => StatusCode::BAD_REQUEST,
+        ApiErrorCode::Unauthenticated | ApiErrorCode::InvalidCredentials => {
+            StatusCode::UNAUTHORIZED
         }
+        ApiErrorCode::Forbidden | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
+        ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ApiErrorCode::Conflict
+        | ApiErrorCode::EmailTaken
+        | ApiErrorCode::SlugTaken
+        | ApiErrorCode::LastOwner
+        | ApiErrorCode::LastAdmin
+        | ApiErrorCode::LastFullAccess
+        | ApiErrorCode::InheritedAccessIsWider
+        | ApiErrorCode::AccessWouldChange
+        | ApiErrorCode::PageTrashed
+        | ApiErrorCode::ParentTrashed => StatusCode::CONFLICT,
+        ApiErrorCode::LinkInvalid => StatusCode::GONE,
+        ApiErrorCode::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+        ApiErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
 
@@ -147,6 +164,7 @@ impl IntoResponse for ApiError {
         let body = ApiErrorBody {
             code: self.code,
             message: self.message,
+            field: self.field,
         };
         let retry_after = self
             .retry_after

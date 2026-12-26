@@ -16,7 +16,6 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
-use utoipa::OpenApi as _;
 
 /// What `zettel_api::export_typescript` writes, as type name (from the
 /// `<Name>.ts` file name) to file content.
@@ -231,7 +230,7 @@ fn wire_names(doc: &Value) -> BTreeSet<String> {
 }
 
 fn openapi_schema_names() -> BTreeSet<String> {
-    zettel_server::ApiDoc::openapi()
+    zettel_server::document()
         .components
         .map(|components| components.schemas.into_keys().collect())
         .unwrap_or_default()

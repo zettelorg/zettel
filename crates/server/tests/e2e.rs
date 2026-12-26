@@ -95,7 +95,7 @@ async fn a_session_is_recognized_over_http_and_its_address_kept() -> Result<()> 
     server.db.run(idle, &[]).await?;
     let session = server.client.get(server.url("/api/session"));
     let response = session
-        .header(COOKIE, format!("zettel_session={}", ana.session_token))
+        .header(COOKIE, ana.cookie())
         .header("x-forwarded-for", "203.0.113.7")
         .send()
         .await?;
@@ -114,7 +114,7 @@ async fn a_session_is_recognized_over_http_and_its_address_kept() -> Result<()> 
     let response = server
         .client
         .patch(server.url("/api/me"))
-        .header(COOKIE, format!("zettel_session={}", ana.session_token))
+        .header(COOKIE, ana.cookie())
         .body(r#"{"display_name":"x"}"#)
         .send()
         .await?;

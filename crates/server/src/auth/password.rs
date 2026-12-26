@@ -1,20 +1,15 @@
-//! Hashing passwords with argon2id, which is slow and takes 19 MiB on purpose. So only a few are
+//! A queue for hashing passwords, which is slow and takes 19 MiB on purpose. So only a few are
 //! hashed at a time, and only so many wait: a flood of sign-ins gets refused instead of using up
 //! the server's memory and threads.
 
 use std::sync::Arc;
 
-use password_auth::VerifyError;
 use tokio::sync::Semaphore;
 use zettel_api::{NewPassword, PasswordInput};
+use zettel_db::{PasswordHash, VerifiedPassword};
 
 const RUNNING: usize = 2;
 const WAITING: usize = 32;
-
-/// What is checked for an account that does not exist, so that the answer takes as long as for one
-/// that does. Nobody knows a password for it, and none would be accepted.
-const NOBODY: &str = "$argon2id$v=19$m=19456,t=2,p=1$CqAUGoKYSuwG5rdRNN2SVw$\
-                      W/rP5yJoPSpckMJttwa5ZoB+G0h36tAksHNtbk8iEMY";
 
 /// Hashes and checks passwords. Clones share one queue.
 #[derive(Debug, Clone)]
@@ -44,37 +39,35 @@ impl Default for PasswordHasher {
 }
 
 impl PasswordHasher {
-    /// A new hash of `password`, to store.
+    /// Hashes a new password.
     ///
     /// # Errors
     ///
     /// [`HashError::Busy`] if too many are waiting.
-    pub async fn hash(&self, password: NewPassword) -> Result<String, HashError> {
-        self.queue(move || password_auth::generate_hash(password.expose()))
-            .await
+    pub async fn hash(&self, password: NewPassword) -> Result<PasswordHash, HashError> {
+        self.queue(move || PasswordHash::of(&password)).await
     }
 
-    /// Checks `password` against the stored `hash`, and returns that hash if it matches. Pass
-    /// `None` for an account that does not exist, is disabled or has no password: the answer is
-    /// always `None` then, and takes as long as any other.
+    /// Checks `password` against the stored `hash`. Pass `None` for an account that does not exist,
+    /// is disabled or has no password: the answer is always `None` then, and takes as long as any
+    /// other.
     ///
     /// # Errors
     ///
-    /// [`HashError::Busy`] if too many are waiting, [`HashError::Failed`] if `hash` is not one.
+    /// [`HashError::Busy`] if too many are waiting.
     pub async fn verify(
         &self,
         password: PasswordInput,
-        hash: Option<String>,
-    ) -> Result<Option<String>, HashError> {
-        self.queue(move || {
-            let checked = hash.as_deref().unwrap_or(NOBODY);
-            match password_auth::verify_password(password.expose(), checked) {
-                Ok(()) => Ok(hash),
-                Err(VerifyError::PasswordInvalid) => Ok(None),
-                Err(error @ VerifyError::Parse(_)) => Err(HashError::Failed(error.into())),
+        hash: Option<PasswordHash>,
+    ) -> Result<Option<VerifiedPassword>, HashError> {
+        self.queue(move || match hash {
+            Some(hash) => hash.verify(&password),
+            None => {
+                let _ = PasswordHash::nobody().verify(&password);
+                None
             }
         })
-        .await?
+        .await
     }
 
     /// Runs `work` on a thread where it may block, once it is its turn. Someone who stops waiting
@@ -113,29 +106,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_right_password_gives_the_hash_back() {
+    async fn an_unknown_account_is_never_verified() {
         let hasher = PasswordHasher::default();
         let password = NewPassword::try_from("correct horse".to_owned()).unwrap();
         let hash = hasher.hash(password).await.unwrap();
-        assert!(hash.starts_with("$argon2id$"), "{hash}");
         let check = |password, hash| hasher.verify(typed(password), hash);
-        assert_eq!(
-            check("correct horse", Some(hash.clone())).await.unwrap(),
-            Some(hash.clone())
+        assert!(
+            check("correct horse", Some(hash.clone()))
+                .await
+                .unwrap()
+                .is_some()
         );
         assert_eq!(check("wrong horse", Some(hash)).await.unwrap(), None);
         assert_eq!(check("correct horse", None).await.unwrap(), None);
-        let broken = check("x", Some("not a hash".to_owned())).await;
-        assert!(matches!(broken, Err(HashError::Failed(_))), "{broken:?}");
-    }
-
-    /// If the defaults change, an unknown account would again answer faster or slower than a real
-    /// one: make a new constant then.
-    #[test]
-    fn checking_nobody_costs_as_much_as_checking_somebody() {
-        assert_eq!(password_auth::is_hash_obsolete(NOBODY).ok(), Some(false));
-        let checked = password_auth::verify_password("", NOBODY);
-        assert!(matches!(checked, Err(VerifyError::PasswordInvalid)));
     }
 
     #[tokio::test]

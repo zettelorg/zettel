@@ -25,13 +25,19 @@ pub struct Actor {
 }
 
 impl Actor {
+    /// The `Cookie` header that signs a request in, over plain HTTP.
+    #[must_use]
+    pub fn cookie(&self) -> String {
+        format!("zettel_session={}", self.session_token)
+    }
+
     /// Creates an account called `name`, and signs it in.
     ///
     /// # Errors
     ///
     /// Fails if the account cannot be stored, for example because `name` is in use.
     pub async fn create(pool: &PgPool, name: &str, role: InstanceRole) -> anyhow::Result<Self> {
-        let id = UserId::new();
+        let id = UserId::generate();
         let email = format!("{}@example.org", name.to_lowercase());
         sqlx::query(
             "INSERT INTO users (id, email, display_name, instance_role, password_hash)
@@ -45,11 +51,11 @@ impl Actor {
         .execute(pool)
         .await?;
 
-        let session = SessionId::new();
+        let session = SessionId::generate();
         let session_token = hex::encode(random_bytes(session.0));
         sqlx::query(
             "INSERT INTO sessions (id, user_id, token_sha256, expires_at)
-             VALUES ($1, $2, $3, now() + interval '180 days')",
+             VALUES ($1, $2, $3, now() + interval '1 day')",
         )
         .bind(session.0)
         .bind(id.0)

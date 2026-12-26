@@ -2,10 +2,10 @@
 
 use std::time::Duration;
 
+use axum::Json;
 use axum::extract::State;
-use axum::routing::get;
-use axum::{Json, Router};
-use utoipa::OpenApi;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 use zettel_api::{Health, HealthStatus, Info};
 use zettel_db::DbError;
 
@@ -16,15 +16,11 @@ use crate::{ApiError, AppState};
 /// answer instead of holding it back.
 const DB_TIMEOUT: Duration = Duration::from_secs(2);
 
-#[derive(Debug, OpenApi)]
-#[openapi(paths(health, ready, info))]
-pub(crate) struct Doc;
-
-pub(crate) fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/health", get(health))
-        .route("/ready", get(ready))
-        .route("/info", get(info))
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(health))
+        .routes(routes!(ready))
+        .routes(routes!(info))
 }
 
 /// Liveness probe.

@@ -129,6 +129,13 @@
           "code": {
             "$ref": "#/components/schemas/ApiErrorCode"
           },
+          "field": {
+            "description": "The part of the request the error is about, when it is about one: the name of a field, or a\npath such as `account.email`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "message": {
             "type": "string"
           }
@@ -164,7 +171,30 @@
           "internal",
           "unavailable"
         ],
-        "type": "string"
+        "type": "string",
+        "x-status": {
+          "access_would_change": 409,
+          "bad_request": 400,
+          "conflict": 409,
+          "cross_origin": 403,
+          "email_taken": 409,
+          "forbidden": 403,
+          "inherited_access_is_wider": 409,
+          "internal": 500,
+          "invalid_credentials": 401,
+          "last_admin": 409,
+          "last_full_access": 409,
+          "last_owner": 409,
+          "link_invalid": 410,
+          "not_found": 404,
+          "page_trashed": 409,
+          "parent_trashed": 409,
+          "payload_too_large": 413,
+          "rate_limited": 429,
+          "slug_taken": 409,
+          "unauthenticated": 401,
+          "unavailable": 503
+        }
       },
       "ApiToken": {
         "properties": {
@@ -548,24 +578,14 @@
           "expires_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "grant": {
+            "$ref": "#/components/schemas/InviteGrant"
+          },
           "id": {
             "$ref": "#/components/schemas/InviteId"
           },
           "label": {
             "$ref": "#/components/schemas/InviteLabel"
-          },
-          "page": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/InvitePage"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "role": {
-            "$ref": "#/components/schemas/InviteRole"
           },
           "status": {
             "$ref": "#/components/schemas/InviteStatus"
@@ -573,13 +593,60 @@
         },
         "required": [
           "id",
-          "role",
+          "grant",
           "label",
           "created_at",
           "expires_at",
           "status"
         ],
         "type": "object"
+      },
+      "InviteGrant": {
+        "description": "What an invite gives to whoever accepts it.",
+        "oneOf": [
+          {
+            "description": "Membership in the workspace.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One page, as a guest.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "$ref": "#/components/schemas/GuestLevel"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "InviteId": {
         "description": "An invite (not its secret).",
@@ -601,22 +668,6 @@
           "month"
         ],
         "type": "string"
-      },
-      "InvitePage": {
-        "description": "The page a guest invite opens.",
-        "properties": {
-          "level": {
-            "$ref": "#/components/schemas/GuestLevel"
-          },
-          "page_id": {
-            "$ref": "#/components/schemas/PageId"
-          }
-        },
-        "required": [
-          "page_id",
-          "level"
-        ],
-        "type": "object"
       },
       "InvitePreview": {
         "description": "What an invite link shows before it is accepted.",
@@ -1170,7 +1221,7 @@
         "type": "string"
       },
       "Timestamp": {
-        "description": "A point in time: RFC 3339 in UTC, such as `2026-12-25T15:00:00.5Z`.",
+        "description": "A point in time: RFC 3339 in UTC, always with six digits after the second, such as\n`2026-12-25T15:00:00.500000Z`. So two of them compare as text the way they do in time.",
         "format": "date-time",
         "type": "string"
       },

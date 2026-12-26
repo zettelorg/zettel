@@ -69,7 +69,7 @@ impl World {
 
 impl Fixture {
     async fn create(pool: &PgPool, slug: &str, second_owner: &Actor) -> anyhow::Result<Self> {
-        let id = WorkspaceId::new();
+        let id = WorkspaceId::generate();
         sqlx::query("INSERT INTO workspaces (id, name, slug) VALUES ($1, $2, $3)")
             .bind(id.0)
             .bind(format!("Workspace {slug}"))
@@ -150,7 +150,7 @@ async fn newcomer(
 }
 
 async fn group(pool: &PgPool, workspace: WorkspaceId, member: &Actor) -> anyhow::Result<GroupId> {
-    let id = GroupId::new();
+    let id = GroupId::generate();
     sqlx::query("INSERT INTO groups (workspace_id, id, name) VALUES ($1, $2, 'Friends')")
         .bind(workspace.0)
         .bind(id.0)
@@ -170,7 +170,7 @@ async fn invite(
     workspace: WorkspaceId,
     creator: &Actor,
 ) -> anyhow::Result<(InviteId, String)> {
-    let id = InviteId::new();
+    let id = InviteId::generate();
     let secret = InviteToken::from_bytes(&random_bytes(id.0));
     sqlx::query(
         "INSERT INTO invites (workspace_id, id, token_sha256, role, label, created_by, expires_at)
@@ -191,7 +191,7 @@ async fn token(
     actor: &Actor,
     scope: TokenScope,
 ) -> anyhow::Result<(ApiTokenId, String)> {
-    let id = ApiTokenId::new();
+    let id = ApiTokenId::generate();
     let secret = ApiTokenSecret::from_bytes(&random_bytes(id.0));
     sqlx::query(
         "INSERT INTO api_tokens

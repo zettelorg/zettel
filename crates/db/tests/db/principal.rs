@@ -1,51 +1,19 @@
 //! Which credentials let somebody in, and into what.
 
 use std::net::IpAddr;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use sqlx::PgPool;
-use tokio::task::JoinSet;
-use zettel_api::{AccessLevel, ApiErrorCode, SessionId, TokenScope, WorkspaceId, WorkspaceRole};
-use zettel_db::{
-    ClientInfo, Credential, Db, DbError, NewSession, Principal, SecretHash, SessionPrincipal, Via,
+use zettel_api::{
+    AccessLevel, ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId, WorkspaceName,
+    WorkspaceRole,
 };
-use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, World};
+use zettel_db::{Authority, ClientInfo, Credential, Db, Principal, Refusal, SecretHash, Via};
 
-async fn world() -> Result<(TestDb, World, Db)> {
-    let test_db = TestDb::new().await?;
-    let world = World::create(&test_db).await?;
-    let db = Db::from_pool(test_db.pool().clone());
-    Ok((test_db, world, db))
-}
+use crate::support::{principal, refused_as, run, scope, session, session_hash, world};
 
-async fn session(db: &Db, actor: &Actor) -> Result<Option<SessionPrincipal>, DbError> {
-    let secret = SecretHash::of(&actor.session_token);
-    db.principal_by_session(&secret, ClientInfo::default())
-        .await
-}
-
-async fn principal(db: &Db, actor: &Actor) -> Result<Principal> {
-    Ok(session(db, actor).await?.context("not signed in")?.into())
-}
-
-async fn token(db: &Db, secret: &str) -> Result<Option<Principal>, DbError> {
-    db.principal_by_token(&SecretHash::of(secret)).await
-}
-
-fn code<T>(result: Result<T, DbError>) -> Option<ApiErrorCode> {
-    match result {
-        Err(DbError::Refused(refusal)) => Some(refusal.code),
-        Ok(_)
-        | Err(DbError::Constraint { .. } | DbError::Unavailable(_) | DbError::Internal(_)) => None,
-    }
-}
-
-async fn run(pool: &PgPool, sql: &'static str, actor: &Actor) -> Result<()> {
-    let done = sqlx::query(sql).bind(actor.id.0).execute(pool).await?;
-    assert_eq!(done.rows_affected(), 1, "{sql}");
-    Ok(())
+async fn token(db: &Db, secret: &str) -> Result<Option<Principal>> {
+    let secret = ApiTokenSecret::try_from(secret.to_owned())?;
+    Ok(db.principal_by_token(&SecretHash::of(&secret)).await?)
 }
 
 #[tokio::test]
@@ -62,11 +30,13 @@ async fn a_session_is_found_by_its_secret() -> Result<()> {
         Some(world.instance_admin.id)
     );
 
-    let unknown = SecretHash::of("00");
-    let client = ClientInfo::default();
-    assert!(db.principal_by_session(&unknown, client).await?.is_none());
-    // The secret of one kind of credential is not looked up as the other.
-    assert!(token(&db, &world.a.owner.session_token).await?.is_none());
+    run(
+        test_db.pool(),
+        "UPDATE sessions SET token_sha256 = sha256('other') WHERE user_id = $1",
+        &world.a.owner,
+    )
+    .await?;
+    assert!(session(&db, &world.a.owner).await?.is_none());
     test_db.close().await
 }
 
@@ -101,7 +71,7 @@ async fn an_ended_session_is_not_valid() -> Result<()> {
 async fn the_last_use_of_a_session_is_written_once_in_five_minutes() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let owner = &world.a.owner;
-    let secret = SecretHash::of(&owner.session_token);
+    let secret = session_hash(owner)?;
     let seen = || async {
         let row: (bool, Option<String>, Option<String>, i64) = sqlx::query_as(
             "SELECT last_seen_at > now() - interval '1 minute', host(ip), user_agent,
@@ -172,8 +142,8 @@ async fn a_token_is_valid_until_it_expires_or_its_owner_cannot_use_it() -> Resul
     assert!(used);
     assert!(db.revalidate(&found).await?.is_some());
 
-    let wrong = format!("{secret}0");
-    assert!(token(&db, &wrong).await?.is_none());
+    let unknown = ApiTokenSecret::from_bytes(&[0; 32]);
+    assert!(token(&db, unknown.expose()).await?.is_none());
 
     for (actor, end) in [
         (
@@ -212,7 +182,10 @@ async fn only_members_enter_a_workspace() -> Result<()> {
         );
     }
     let nowhere = db
-        .enter(&principal(&db, &world.a.owner).await?, WorkspaceId::new())
+        .enter(
+            &principal(&db, &world.a.owner).await?,
+            WorkspaceId::generate(),
+        )
         .await;
     let nowhere = nowhere.err().context("no such workspace")?.to_string();
     for stranger in [&world.b.owner, &world.outsider, &world.instance_admin] {
@@ -224,7 +197,7 @@ async fn only_members_enter_a_workspace() -> Result<()> {
             Some(&nowhere),
             "the answers must not differ"
         );
-        assert_eq!(code(refused), Some(ApiErrorCode::NotFound));
+        assert_eq!(refused_as(refused), Some(ApiErrorCode::NotFound));
     }
     test_db.close().await
 }
@@ -243,140 +216,45 @@ async fn a_token_enters_only_its_own_workspace() -> Result<()> {
         let inside = db.enter(&program, world.a.id).await?;
         assert_eq!((inside.ceiling(), inside.via()), (ceiling, Via::Token));
         let elsewhere = db.enter(&program, world.b.id).await;
-        assert_eq!(code(elsewhere), Some(ApiErrorCode::NotFound));
+        assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
     }
     test_db.close().await
 }
 
-const HASH: &str = "$argon2id$checked";
-
-async fn with_password(pool: &PgPool, actor: &Actor) -> Result<()> {
-    run(
-        pool,
-        "UPDATE users SET password_hash = '$argon2id$checked' WHERE id = $1",
-        actor,
-    )
-    .await
-}
-
-fn new_session(token: &SecretHash) -> NewSession<'_> {
-    NewSession {
-        token,
-        ip: Some(IpAddr::from([192, 0, 2, 1])),
-        user_agent: None,
-    }
-}
-
-async fn sessions_of(pool: &PgPool, actor: &Actor) -> Result<Vec<SessionId>> {
-    let ids = sqlx::query_scalar("SELECT id FROM sessions WHERE user_id = $1 ORDER BY id")
-        .bind(actor.id.0)
-        .fetch_all(pool)
-        .await?;
-    Ok(ids.into_iter().map(SessionId).collect())
-}
-
+/// How far a token goes is part of the scope, so nothing further down has to remember to ask.
 #[tokio::test]
-async fn signing_in_makes_a_session_and_lists_the_workspaces() -> Result<()> {
+async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    with_password(test_db.pool(), &world.both).await?;
-    let secret = SecretHash::of("new secret");
-    let long = "é".repeat(500);
-    let session = NewSession {
-        user_agent: Some(&long),
-        ..new_session(&secret)
-    };
-    let me = db.start_session(world.both.id, HASH, session).await?;
-    assert_eq!(me.user_id, world.both.id);
-    let slugs: Vec<&str> = me.workspaces.iter().map(|w| w.slug.as_str()).collect();
-    assert_eq!(slugs, ["a", "b"]);
-
-    let found = db
-        .principal_by_session(&secret, ClientInfo::default())
-        .await?;
-    let found = found.context("signed in")?;
-    assert_eq!(db.me(&found).await?, me);
-    let stored: (String, i32, bool) = sqlx::query_as(
-        "SELECT host(ip), char_length(user_agent),
-                expires_at BETWEEN now() + interval '179 days' AND now() + interval '180 days'
-           FROM sessions WHERE id = $1",
-    )
-    .bind(found.session_id().0)
-    .fetch_one(test_db.pool())
-    .await?;
-    assert_eq!(stored, ("192.0.2.1".to_owned(), 400, true));
-    test_db.close().await
-}
-
-/// Between checking a password and storing the session, the account changes in another
-/// transaction. The sign-in has to wait for it, and then see it.
-#[tokio::test]
-async fn a_sign_in_does_not_outlive_a_reset_or_a_disabled_account() -> Result<()> {
-    let (test_db, world, db) = world().await?;
-    let changes = [
-        (
-            &world.a.owner,
-            "UPDATE users SET password_hash = 'other' WHERE id = $1",
-        ),
-        (
-            &world.a.admin,
-            "UPDATE users SET password_hash = NULL WHERE id = $1",
-        ),
-        (
-            &world.a.member,
-            "UPDATE users SET disabled_at = now() WHERE id = $1",
-        ),
-    ];
-    for (actor, change) in changes {
-        with_password(test_db.pool(), actor).await?;
-        let mut other = test_db.pool().begin().await?;
-        sqlx::query(change)
-            .bind(actor.id.0)
-            .execute(&mut *other)
-            .await?;
-
-        let mut signing_in = JoinSet::new();
-        signing_in.spawn({
-            let (db, user) = (db.clone(), actor.id);
-            async move {
-                let secret = SecretHash::of(change);
-                db.start_session(user, HASH, new_session(&secret)).await
-            }
-        });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(
-            signing_in.try_join_next().is_none(),
-            "it did not wait: {change}"
-        );
-        other.commit().await?;
-        let refused = signing_in.join_next().await.context("no task")??;
+    let name = WorkspaceName::try_from("New".to_owned())?;
+    for (scope, write, manage) in [
+        (TokenScope::Read, false, false),
+        (TokenScope::Write, true, false),
+        (TokenScope::Admin, true, true),
+    ] {
+        let secret = world.a.api_token(&test_db, &world.a.owner, scope).await?;
+        let program = token(&db, &secret).await?.context("valid")?;
+        let program = db.enter(&program, world.a.id).await?;
+        assert_eq!(program.authority(), Authority::Token(scope));
+        assert!(program.require(WorkspaceRole::Member).is_ok());
         assert_eq!(
-            code(refused),
-            Some(ApiErrorCode::InvalidCredentials),
-            "{change}"
+            program.require(WorkspaceRole::Admin).is_ok(),
+            manage,
+            "{scope:?}"
         );
-        assert_eq!(sessions_of(test_db.pool(), actor).await?, [actor.session]);
+        assert_eq!(
+            program.require(WorkspaceRole::Owner),
+            Err(Refusal::TOKEN_TOO_WEAK),
+            "what only owners do takes a person"
+        );
+        let renamed = db.rename_workspace(&program, &name).await;
+        assert_eq!(renamed.is_ok(), write && manage, "{scope:?}: {renamed:?}");
     }
-    test_db.close().await
-}
-
-#[tokio::test]
-async fn a_wrong_hash_or_an_account_without_a_password_cannot_sign_in() -> Result<()> {
-    let (test_db, world, db) = world().await?;
-    let secret = SecretHash::of("new secret");
-    let forget = "UPDATE users SET password_hash = NULL WHERE id = $1";
-    run(test_db.pool(), forget, &world.outsider).await?;
-    let no_password = db
-        .start_session(world.outsider.id, "", new_session(&secret))
-        .await;
-    assert_eq!(code(no_password), Some(ApiErrorCode::InvalidCredentials));
-    with_password(test_db.pool(), &world.outsider).await?;
-    let wrong = db
-        .start_session(world.outsider.id, "x", new_session(&secret))
-        .await;
-    assert_eq!(code(wrong), Some(ApiErrorCode::InvalidCredentials));
+    let person = self::scope(&db, &world.a.owner, world.a.id).await?;
+    assert!(person.require(WorkspaceRole::Owner).is_ok());
+    let guest = self::scope(&db, &world.a.guest, world.a.id).await?;
     assert_eq!(
-        sessions_of(test_db.pool(), &world.outsider).await?,
-        [world.outsider.session]
+        guest.require(WorkspaceRole::Member),
+        Err(Refusal::ROLE_TOO_LOW)
     );
     test_db.close().await
 }

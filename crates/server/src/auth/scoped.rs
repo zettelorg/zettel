@@ -6,8 +6,8 @@ use axum::extract::{FromRequestParts, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
-use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
-use zettel_db::{Credential, Principal, Refusal, Scope};
+use zettel_api::{TokenScope, WorkspaceId, WorkspaceRole};
+use zettel_db::{Authority, Refusal, Scope};
 
 use super::principal::principal;
 use crate::AppState;
@@ -81,7 +81,7 @@ impl<G: Gate> FromRequestParts<AppState> for Scoped<G> {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let caller = principal(parts, state)
             .await?
-            .ok_or_else(AppError::unauthenticated)?;
+            .ok_or(Refusal::SIGN_IN_FIRST)?;
         // Something that is no id names no workspace.
         let Ok(Path(InWorkspace { workspace_id })) = Path::from_request_parts(parts, state).await
         else {
@@ -91,21 +91,17 @@ impl<G: Gate> FromRequestParts<AppState> for Scoped<G> {
         if scope.role() < G::MIN_ROLE {
             return Err(Refusal::ROLE_TOO_LOW.into());
         }
-        if !token_may(G::TOKENS, &parts.method, &caller) {
-            return Err(AppError::refused(
-                ApiErrorCode::Forbidden,
-                "this API token does not allow this",
-            ));
+        if !goes_far_enough(scope.authority(), G::TOKENS, &parts.method) {
+            return Err(Refusal::TOKEN_TOO_WEAK.into());
         }
         Ok(Self(scope, PhantomData))
     }
 }
 
-/// Whether the credential of `caller` passes `rule`. A session always does.
-fn token_may(rule: TokenRule, method: &Method, caller: &Principal) -> bool {
-    let scope = match caller.credential() {
-        Credential::Session { .. } => return true,
-        Credential::Token { scope, .. } => *scope,
+/// Whether a credential passes `rule`. A session always does.
+fn goes_far_enough(authority: Authority, rule: TokenRule, method: &Method) -> bool {
+    let Authority::Token(scope) = authority else {
+        return true;
     };
     let needed = match rule {
         TokenRule::ByMethod if matches!(*method, Method::GET | Method::HEAD) => TokenScope::Read,

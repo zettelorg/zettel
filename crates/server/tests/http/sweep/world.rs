@@ -98,23 +98,21 @@ impl Audience {
 #[derive(Debug)]
 pub(super) enum Credential {
     None,
-    /// The secret of a session.
-    Session(String),
+    /// The `Cookie` header of a session.
+    Cookie(String),
     /// The secret of an API token.
     Token(String),
 }
 
 impl Credential {
     pub(super) fn cookie(actor: &Actor) -> Self {
-        Self::Session(actor.session_token.clone())
+        Self::Cookie(actor.cookie())
     }
 
     pub(super) fn add_to(&self, call: Call) -> Call {
         match self {
             Self::None => call,
-            Self::Session(secret) => {
-                call.header(header::COOKIE, format!("zettel_session={secret}"))
-            }
+            Self::Cookie(cookie) => call.header(header::COOKIE, cookie),
             Self::Token(secret) => call.header(header::AUTHORIZATION, format!("Bearer {secret}")),
         }
     }

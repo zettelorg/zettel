@@ -3,4 +3,4 @@
 /**
  * Lets its holder choose a new password for one account.
  */
-export type ResetToken = string;
+export type ResetToken = { "__brand": "ResetToken" } & string;

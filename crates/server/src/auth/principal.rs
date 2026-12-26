@@ -6,7 +6,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, header};
 use zettel_api::{ApiErrorCode, ApiTokenSecret};
-use zettel_db::{InstanceAdmin, Principal, SecretHash, SessionPrincipal};
+use zettel_db::{InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal, SessionSecret};
 
 use super::SessionCookie;
 use crate::AppState;
@@ -17,8 +17,8 @@ use crate::http::client_info;
 #[derive(Debug)]
 enum Presented {
     Nothing,
-    Session(SecretHash),
-    Token(SecretHash),
+    Session(SecretHash<SessionSecret>),
+    Token(SecretHash<ApiTokenSecret>),
 }
 
 /// Reads the credentials without asking the database.
@@ -30,10 +30,10 @@ fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
     let mut authorization = headers.get_all(header::AUTHORIZATION).iter();
     match (authorization.next(), authorization.next()) {
         (None, _) => cookie.read(headers).map_or(Presented::Nothing, |secret| {
-            Presented::Session(SecretHash::of(secret))
+            Presented::Session(SecretHash::of(&secret))
         }),
         (Some(value), None) => bearer(value).map_or(Presented::Nothing, |secret| {
-            Presented::Token(SecretHash::of(secret.expose()))
+            Presented::Token(SecretHash::of(&secret))
         }),
         // Two of them: nobody can say which one was meant.
         (Some(_), Some(_)) => Presented::Nothing,
@@ -50,7 +50,7 @@ fn bearer(value: &HeaderValue) -> Option<ApiTokenSecret> {
 }
 
 async fn session(
-    secret: &SecretHash,
+    secret: &SecretHash<SessionSecret>,
     parts: &Parts,
     state: &AppState,
 ) -> Result<Option<SessionPrincipal>, AppError> {
@@ -74,7 +74,7 @@ pub(super) async fn principal(
 
 /// The secret in the session cookie, for signing out. Whether it is valid does not matter then.
 #[derive(Debug)]
-pub(crate) struct PresentedSession(pub(crate) Option<SecretHash>);
+pub(crate) struct PresentedSession(pub(crate) Option<SecretHash<SessionSecret>>);
 
 impl FromRequestParts<AppState> for PresentedSession {
     type Rejection = Infallible;
@@ -127,7 +127,9 @@ impl FromRequestParts<AppState> for CurrentSession {
                 }
             },
         };
-        person.map(Self).ok_or_else(AppError::unauthenticated)
+        person
+            .map(Self)
+            .ok_or_else(|| Refusal::SIGN_IN_FIRST.into())
     }
 }
 

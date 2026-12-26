@@ -1,27 +1,22 @@
 //! The OpenAPI document.
 
-use serde_json::Value;
-use utoipa::openapi::OpenApi as Document;
-use utoipa::{Modify, OpenApi};
-use zettel_api::ApiErrorBody;
+use serde_json::{Map, Value};
+use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
+use utoipa::openapi::{OpenApi as Document, RefOr, Schema};
+use utoipa::{OpenApi, ToSchema as _};
+use zettel_api::{ApiErrorBody, ApiErrorCode};
 
-use crate::{ApiError, identity, meta, tenancy};
+use crate::ApiError;
+use crate::error::status;
+use crate::router::documented;
 
-/// The whole document. Each area of the API lists its own paths in a `Doc`,
-/// and `Merge` puts them together here; schemas are pulled in from the
-/// `body = ...` of each `#[utoipa::path]`. [`ApiErrorBody`] and
-/// the [`ApiError`] response are registered explicitly because any `/api`
-/// request can produce one (unknown paths do) whether or not a route lists
-/// it. Routes that can fail reference it as
-/// `(status = 404, response = ApiError)`.
-///
-/// Every schema here must have a ts-rs twin and vice versa:
-/// `tests/wire_types.rs` enforces it. Building it needs no database, which
-/// is what lets `gen` run anywhere.
+/// The parts of the document that no route brings with it. Schemas are pulled in
+/// from the `body = ...` of each `#[utoipa::path]`. [`ApiErrorBody`] and the
+/// [`ApiError`] response are registered here because any `/api` request can
+/// produce one (unknown paths do) whether or not a route lists it.
 #[derive(Debug, OpenApi)]
 #[openapi(
     info(title = "zettel", description = "The HTTP API of the Zettel server."),
-    modifiers(&Merge),
     components(
         schemas(
             ApiErrorBody,
@@ -38,20 +33,42 @@ use crate::{ApiError, identity, meta, tenancy};
         responses(ApiError)
     )
 )]
-pub struct ApiDoc;
+struct Base;
 
-struct Merge;
-
-impl Modify for Merge {
-    fn modify(&self, document: &mut Document) {
-        for area in [
-            meta::Doc::openapi(),
-            identity::Doc::openapi(),
-            tenancy::Doc::openapi(),
-        ] {
-            document.merge(area);
-        }
+/// The document before any route is added to it.
+pub(crate) fn describe() -> Document {
+    let mut document = Base::openapi();
+    let codes = document
+        .components
+        .as_mut()
+        .and_then(|components| components.schemas.get_mut(&*ApiErrorCode::name()));
+    if let Some(RefOr::T(Schema::Object(codes))) = codes {
+        codes.extensions = Some(statuses());
     }
+    document
+}
+
+/// `x-status` on `ApiErrorCode`: the HTTP status of every code, so that nobody
+/// who reads the document has to repeat the numbers.
+fn statuses() -> Extensions {
+    let table: Map<String, Value> = ApiErrorCode::ALL
+        .iter()
+        .map(|code| {
+            let status = status(*code).as_u16();
+            (code.as_str().to_owned(), status.into())
+        })
+        .collect();
+    ExtensionsBuilder::new().add("x-status", table).build()
+}
+
+/// The whole document: what `/api/openapi.json` serves. Building it needs no
+/// database, which is what lets `gen` run anywhere.
+///
+/// Every schema in it must have a ts-rs twin and vice versa:
+/// `tests/wire_types.rs` enforces it.
+#[must_use]
+pub fn document() -> Document {
+    documented().1
 }
 
 /// Renders the OpenAPI document exactly as it is committed to
@@ -62,8 +79,8 @@ impl Modify for Merge {
 ///
 /// Fails only if the document cannot be serialized, which is a build-time bug.
 pub fn openapi_json() -> Result<String, serde_json::Error> {
-    let document = sorted(serde_json::to_value(ApiDoc::openapi())?);
-    let mut json = serde_json::to_string_pretty(&document)?;
+    let json = sorted(serde_json::to_value(document())?);
+    let mut json = serde_json::to_string_pretty(&json)?;
     json.push('\n');
     Ok(json)
 }

@@ -1,19 +1,17 @@
 //! One's own account.
 
 use uuid::Uuid;
-use zettel_api::{
-    ApiErrorCode, DisplayName, EmailAddress, Me, UserId, WorkspaceId, WorkspaceSummary,
-};
+use zettel_api::{DisplayName, EmailAddress, Me, UserId, WorkspaceId, WorkspaceSummary};
 
 use crate::codec::decode;
-use crate::{Db, DbError, Refusal, SessionPrincipal};
+use crate::{Db, DbError, PasswordHash, Refusal, SessionPrincipal};
 
 /// An account about to be made.
 #[derive(Debug, Clone, Copy)]
 pub struct NewAccount<'a> {
     pub email: &'a EmailAddress,
     pub display_name: &'a DisplayName,
-    pub password_hash: &'a str,
+    pub password_hash: &'a PasswordHash,
 }
 
 impl Db {
@@ -32,8 +30,7 @@ impl Db {
                 .bind(user_id.0)
                 .fetch_optional(&self.pool)
                 .await?;
-        let (email, display_name, instance_role) =
-            row.ok_or(Refusal::new(ApiErrorCode::Unauthenticated, "sign in first"))?;
+        let (email, display_name, instance_role) = row.ok_or(Refusal::SIGN_IN_FIRST)?;
         Ok(Me {
             user_id,
             email: decode(email)?,

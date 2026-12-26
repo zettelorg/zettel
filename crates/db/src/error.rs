@@ -82,23 +82,74 @@ pub enum Constraint {
 }
 
 impl Constraint {
-    /// Looks a constraint up by its table and its name in the Postgres
-    /// catalog. The name alone is not enough: Postgres keeps the names of
-    /// check and foreign-key constraints unique per table only.
+    /// Every constraint that is listed: its table, its name in the Postgres catalog, and the
+    /// variant. The name alone is not enough: Postgres keeps the names of check and foreign-key
+    /// constraints unique per table only.
+    ///
+    /// `tests/catalog.rs` looks each of them up, so renaming one in a migration fails a test
+    /// instead of turning a clear refusal into a 500.
+    pub const KNOWN: [(&str, &str, Self); 11] = [
+        ("users", "users_email_key", Self::EmailTaken),
+        ("workspaces", "workspaces_slug_key", Self::SlugTaken),
+        ("groups", "groups_name_key", Self::GroupNameTaken),
+        (
+            "group_members",
+            "group_members_member_fkey",
+            Self::GroupMemberUnknown,
+        ),
+        (
+            "group_members",
+            "group_members_group_fkey",
+            Self::GroupUnknown,
+        ),
+        (
+            "access_grants",
+            "access_grants_member_fkey",
+            Self::GranteeUnknown,
+        ),
+        (
+            "access_grants",
+            "access_grants_group_fkey",
+            Self::GranteeGroupUnknown,
+        ),
+        (
+            "page_favorites",
+            "page_favorites_page_fkey",
+            Self::PageUnknown,
+        ),
+        (
+            "page_favorites",
+            "page_favorites_member_fkey",
+            Self::MemberUnknown,
+        ),
+        ("page_visits", "page_visits_page_fkey", Self::PageUnknown),
+        (
+            "page_visits",
+            "page_visits_member_fkey",
+            Self::MemberUnknown,
+        ),
+    ];
+
     fn from_catalog(table: &str, name: &str) -> Option<Self> {
-        match (table, name) {
-            ("users", "users_email_key") => Some(Self::EmailTaken),
-            ("workspaces", "workspaces_slug_key") => Some(Self::SlugTaken),
-            ("groups", "groups_name_key") => Some(Self::GroupNameTaken),
-            ("group_members", "group_members_member_fkey") => Some(Self::GroupMemberUnknown),
-            ("group_members", "group_members_group_fkey") => Some(Self::GroupUnknown),
-            ("access_grants", "access_grants_member_fkey") => Some(Self::GranteeUnknown),
-            ("access_grants", "access_grants_group_fkey") => Some(Self::GranteeGroupUnknown),
-            ("page_favorites", "page_favorites_page_fkey")
-            | ("page_visits", "page_visits_page_fkey") => Some(Self::PageUnknown),
-            ("page_favorites", "page_favorites_member_fkey")
-            | ("page_visits", "page_visits_member_fkey") => Some(Self::MemberUnknown),
-            _ => None,
+        Self::KNOWN
+            .into_iter()
+            .find(|(known_table, known_name, _)| (*known_table, *known_name) == (table, name))
+            .map(|(_, _, constraint)| constraint)
+    }
+
+    /// The field of the request that has to change, where there is one.
+    #[must_use]
+    pub fn field(self) -> Option<&'static str> {
+        match self {
+            Self::EmailTaken => Some("email"),
+            Self::SlugTaken => Some("slug"),
+            Self::GroupNameTaken => Some("name"),
+            Self::GroupMemberUnknown
+            | Self::GroupUnknown
+            | Self::GranteeUnknown
+            | Self::GranteeGroupUnknown
+            | Self::PageUnknown
+            | Self::MemberUnknown => None,
         }
     }
 
@@ -183,7 +234,12 @@ fn sql_state(error: &sqlx::Error) -> Option<Cow<'_, str>> {
 /// Failures of the connection or of the moment, as opposed to errors in a query.
 fn is_unavailable(error: &sqlx::Error) -> bool {
     match sql_state(error) {
-        Some(state) => TEMPORARY.contains(&state.as_ref()) || RETRYABLE.contains(&state.as_ref()),
+        Some(state) => {
+            // Class 08 is `connection_exception`.
+            state.starts_with("08")
+                || TEMPORARY.contains(&state.as_ref())
+                || RETRYABLE.contains(&state.as_ref())
+        }
         None => matches!(
             error,
             sqlx::Error::PoolTimedOut

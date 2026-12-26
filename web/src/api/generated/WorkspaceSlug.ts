@@ -3,4 +3,4 @@
 /**
  * A workspace's part of a URL: lower-case ASCII letters, digits and inner hyphens.
  */
-export type WorkspaceSlug = string;
+export type WorkspaceSlug = { "__brand": "WorkspaceSlug" } & string;

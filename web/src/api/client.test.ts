@@ -38,7 +38,11 @@ describe("getJson", () => {
 
 describe("getJson errors", () => {
   it("parses a typed ApiErrorBody", async () => {
-    const body: ApiErrorBody = { code: "not_found", message: "no such API route: /api/info" };
+    const body: ApiErrorBody = {
+      code: "not_found",
+      message: "no such API route: /api/info",
+      field: null,
+    };
     respondWith(Response.json(body, { status: 404 }));
 
     const error = await failure("/api/info");
@@ -61,7 +65,9 @@ describe("getJson errors", () => {
   });
 
   it("does not trust JSON that is not an ApiErrorBody", async () => {
-    respondWith(Response.json({ code: "teapot", message: "short and stout" }, { status: 418 }));
+    respondWith(
+      Response.json({ code: "teapot", message: "short and stout", field: null }, { status: 418 }),
+    );
 
     const error = await failure("/api/info");
     expect(error.body).toBeNull();

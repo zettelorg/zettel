@@ -72,11 +72,14 @@ impl From<GuestLevel> for AccessLevel {
     }
 }
 
-/// The page a guest invite opens.
+/// What an invite gives to whoever accepts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct InvitePage {
-    pub page_id: PageId,
-    pub level: GuestLevel,
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InviteGrant {
+    /// Membership in the workspace.
+    Workspace { role: InviteRole },
+    /// One page, as a guest.
+    Page { page_id: PageId, level: GuestLevel },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -95,9 +98,8 @@ pub enum InviteStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Invite {
     pub id: InviteId,
-    pub role: InviteRole,
+    pub grant: InviteGrant,
     pub label: InviteLabel,
-    pub page: Option<InvitePage>,
     pub created_at: Timestamp,
     pub expires_at: Timestamp,
     pub status: InviteStatus,
@@ -181,7 +183,8 @@ mod tests {
 
     #[test]
     fn an_accepted_invite_names_who_accepted_it() {
-        let status = json!({ "status": "accepted", "at": "2026-12-25T15:00:00Z", "by": null });
+        let status =
+            json!({ "status": "accepted", "at": "2026-12-25T15:00:00.000000Z", "by": null });
         let read: InviteStatus = serde_json::from_value(status.clone()).unwrap();
         assert!(matches!(read, InviteStatus::Accepted { by: None, .. }));
         assert_eq!(serde_json::to_value(read).unwrap(), status);

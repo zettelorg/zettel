@@ -75,7 +75,7 @@ mod tests {
 
     #[test]
     fn a_status_is_tagged_and_carries_its_data() {
-        let json = json!({ "status": "disabled", "at": "2026-12-25T15:00:00Z" });
+        let json = json!({ "status": "disabled", "at": "2026-12-25T15:00:00.000000Z" });
         let status: AccountStatus = serde_json::from_value(json.clone()).unwrap();
         assert!(matches!(status, AccountStatus::Disabled { .. }));
         assert_eq!(serde_json::to_value(status).unwrap(), json);
@@ -89,7 +89,7 @@ mod tests {
     fn a_link_is_not_shown_by_debug() {
         let link: CopyableLink = serde_json::from_value(json!({
             "url": "https://example.org/reset#secret",
-            "expires_at": "2026-12-25T15:00:00Z",
+            "expires_at": "2026-12-25T15:00:00.000000Z",
         }))
         .unwrap();
         let shown = format!("{link:?}");

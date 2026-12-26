@@ -74,8 +74,7 @@ impl Call {
 
     /// Signs the request in as `actor`, with the cookie for plain HTTP.
     pub(crate) fn cookie(self, actor: &Actor) -> Self {
-        let cookie = format!("zettel_session={}", actor.session_token);
-        self.header(header::COOKIE, cookie)
+        self.header(header::COOKIE, actor.cookie())
     }
 
     /// Sends `body` as JSON, whether it is or not.

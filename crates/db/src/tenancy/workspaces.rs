@@ -1,10 +1,10 @@
 //! Workspaces.
 
-use zettel_api::{AuditAction, WorkspaceName, WorkspaceRole, WorkspaceSummary};
+use zettel_api::{WorkspaceName, WorkspaceRole, WorkspaceSummary};
 
 use crate::codec::decode;
 use crate::write::retry;
-use crate::{Db, DbError, Scope, Signal};
+use crate::{Db, DbError, Scope, WorkspaceAudit, WorkspaceSignal};
 
 impl Db {
     /// Renames the workspace. Its address stays as it is, so links to it stay valid.
@@ -39,9 +39,9 @@ impl Db {
             slug: decode(slug)?,
             role: tx.scope().role(),
         };
-        tx.audit(AuditAction::WorkspaceRenamed, None, Some(name.as_str()))
+        tx.audit(&WorkspaceAudit::WorkspaceRenamed { to: name })
             .await?;
-        tx.signal(Signal::WorkspaceChanged);
+        tx.signal(WorkspaceSignal::WorkspaceChanged);
         tx.commit().await?;
         Ok(renamed)
     }

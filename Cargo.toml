@@ -83,6 +83,8 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 # --- data + errors ---
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Says which field of a request body was refused.
+serde_path_to_error = "0.1.20"
 anyhow = "1.0.105"
 thiserror = "2.0.21"
 
@@ -141,6 +143,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["brotli", 
 
 # --- API contract (OpenAPI + TypeScript codegen) ---
 utoipa = "6.0.0"
+# Adds a handler to the router and to the document at once.
+utoipa-axum = "0.3.0"
 # `vendored` bundles the Swagger UI assets at build time instead of downloading
 # them from GitHub in build.rs, so offline and sandboxed builds work.
 utoipa-swagger-ui = { version = "10.0.2", features = ["axum", "vendored"] }

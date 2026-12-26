@@ -19,7 +19,7 @@ mod tenancy;
 
 pub use config::{Config, PublicUrl};
 pub use error::ApiError;
-pub use openapi::{ApiDoc, openapi_json};
+pub use openapi::{document, openapi_json};
 pub use redacted::Redacted;
 pub use router::router;
 pub use state::AppState;

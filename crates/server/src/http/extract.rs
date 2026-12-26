@@ -6,9 +6,10 @@
 use std::convert::Infallible;
 use std::net::IpAddr;
 
-use axum::extract::{FromRequest, FromRequestParts, Path, Request};
+use axum::body::Bytes;
+use axum::extract::{self, FromRequest, FromRequestParts, Path, Request};
 use axum::http::request::Parts;
-use axum::{Json, extract};
+use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use zettel_api::AuditEntryId;
@@ -17,7 +18,7 @@ use super::client_info;
 use crate::AppState;
 use crate::app_error::AppError;
 
-/// The JSON body.
+/// The JSON body. It has to be sent as `application/json`, which a form on another site cannot do.
 #[derive(Debug)]
 pub(crate) struct Body<T>(pub(crate) T);
 
@@ -29,9 +30,30 @@ where
     type Rejection = AppError;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, AppError> {
-        let Json(body) = Json::from_request(request, state).await?;
-        Ok(Self(body))
+        if !is_json(request.headers()) {
+            return Err(AppError::bad_request(
+                "expected a JSON body with `Content-Type: application/json`",
+            ));
+        }
+        let bytes = Bytes::from_request(request, state).await?;
+        parse(&bytes).map(Self)
     }
+}
+
+fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, AppError> {
+    let mut json = serde_json::Deserializer::from_slice(bytes);
+    let body = serde_path_to_error::deserialize(&mut json)?;
+    json.end()
+        .map_err(|trailing| AppError::bad_request(trailing.to_string()))?;
+    Ok(body)
+}
+
+fn is_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/json"))
 }
 
 /// Parameters in the path, by name. `T` need not have all of them: the workspace is read by

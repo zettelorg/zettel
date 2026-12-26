@@ -3,7 +3,7 @@
 
 use ts_rs::TS as _;
 
-use crate::newtypes::{is_forbidden, is_invisible, redacted_debug, wire_name};
+use crate::newtypes::{branded, is_forbidden, is_invisible, redacted_debug, wire_name};
 
 wire_name! {
     /// What a person is called: a single line. White space around it is removed.
@@ -32,14 +32,18 @@ wire_name! {
 
 /// Why text was refused. It never repeats the text, which may be a password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("{what} must be {rule}")]
+#[error("{what} must be {min} to {max} {rule}")]
 pub struct TextError {
     what: &'static str,
+    min: usize,
+    max: usize,
     rule: &'static str,
 }
 
-/// Declares text with a rule of its own. The length limits, in characters, are the ones in the
-/// OpenAPI component. `format` stands for the rest of the rule there, `rule` in error messages.
+/// Declares text with a rule of its own. The length limits, in characters, are written once, here,
+/// for the check, the OpenAPI component, the error message and `MAX_CHARS`. `format` stands for the
+/// rest of the rule in the document, and `rule` follows "must be 1 to 48" in the message.
+/// `typescript` is `(type = "string")` for text people type, and a brand for text the server makes.
 /// `$read` shows the text to callers: `as_str`, or `expose` where it is a secret. `Debug` is up to
 /// the declaration.
 macro_rules! wire_text {
@@ -50,7 +54,8 @@ macro_rules! wire_text {
         chars: $min:tt..=$max:tt,
         normalize: $normalize:expr,
         accept: $accept:expr,
-        read: $read:ident $(,)?
+        read: $read:ident,
+        typescript: ($($ts:tt)*) $(,)?
     }) => {
         $(#[$meta])*
         #[derive(
@@ -59,10 +64,13 @@ macro_rules! wire_text {
         )]
         #[serde(try_from = "String", into = "String")]
         #[schema(value_type = String, min_length = $min, max_length = $max, format = $format)]
-        #[ts(type = "string")]
+        #[ts($($ts)*)]
         pub struct $name(String);
 
         impl $name {
+            /// Upper bound, in characters (Unicode scalar values).
+            pub const MAX_CHARS: usize = $max;
+
             /// The validated text.
             #[must_use]
             pub fn $read(&self) -> &str {
@@ -77,10 +85,15 @@ macro_rules! wire_text {
                 let normalize: fn(String) -> String = $normalize;
                 let accept: fn(&str) -> bool = $accept;
                 let text = normalize(raw);
-                if ($min..=$max).contains(&text.chars().count()) && accept(&text) {
+                if ($min..=Self::MAX_CHARS).contains(&text.chars().count()) && accept(&text) {
                     Ok(Self(text))
                 } else {
-                    Err(TextError { what: $what, rule: $rule })
+                    Err(TextError {
+                        what: $what,
+                        min: $min,
+                        max: Self::MAX_CHARS,
+                        rule: $rule,
+                    })
                 }
             }
         }
@@ -98,12 +111,13 @@ wire_text! {
     #[derive(Debug)]
     EmailAddress {
         what: "email address",
-        rule: "3 to 254 ASCII characters like name@example.org, without spaces",
+        rule: "ASCII characters like name@example.org, without spaces",
         format: "email",
         chars: 3..=254,
         normalize: |raw| raw.to_ascii_lowercase(),
         accept: is_email,
         read: as_str,
+        typescript: (type = "string"),
     }
 }
 
@@ -112,12 +126,13 @@ wire_text! {
     #[derive(Debug)]
     WorkspaceSlug {
         what: "workspace address",
-        rule: "1 to 48 lower-case letters, digits and hyphens, with no hyphen at either end",
+        rule: "lower-case letters, digits and hyphens, with no hyphen at either end",
         format: "slug",
         chars: 1..=48,
         normalize: |raw| raw,
         accept: is_slug,
         read: as_str,
+        typescript: (as = "<Self as crate::newtypes::Branded>::Brand"),
     }
 }
 
@@ -127,12 +142,13 @@ wire_text! {
     #[derive(Debug)]
     PageTitle {
         what: "page title",
-        rule: "one line of at most 500 characters",
+        rule: "characters on one line",
         format: "single-line",
         chars: 0..=500,
         normalize: trimmed,
         accept: is_single_line,
         read: as_str,
+        typescript: (type = "string"),
     }
 }
 
@@ -142,12 +158,13 @@ wire_text! {
     #[derive(Debug)]
     InviteLabel {
         what: "invite label",
-        rule: "one line of at most 100 characters",
+        rule: "characters on one line",
         format: "single-line",
         chars: 0..=100,
         normalize: trimmed,
         accept: is_single_line,
         read: as_str,
+        typescript: (type = "string"),
     }
 }
 
@@ -156,12 +173,13 @@ wire_text! {
     #[derive(Debug)]
     Icon {
         what: "icon",
-        rule: "an emoji of at most 16 characters",
+        rule: "characters that show an emoji",
         format: "emoji",
         chars: 1..=16,
         normalize: |raw| raw,
         accept: is_icon,
         read: as_str,
+        typescript: (type = "string"),
     }
 }
 
@@ -171,12 +189,13 @@ wire_text! {
     #[derive(Debug, PartialOrd, Ord)]
     Position {
         what: "position",
-        rule: "2 to 200 ASCII letters and digits",
+        rule: "ASCII letters and digits",
         format: "position",
         chars: 2..=200,
         normalize: |raw| raw,
         accept: |text| text.bytes().all(|b| b.is_ascii_alphanumeric()),
         read: as_str,
+        typescript: (as = "<Self as crate::newtypes::Branded>::Brand"),
     }
 }
 
@@ -184,12 +203,13 @@ wire_text! {
     /// A password somebody chose, taken exactly as typed.
     NewPassword {
         what: "password",
-        rule: "10 to 200 characters long",
+        rule: "characters long",
         format: "password",
         chars: 10..=200,
         normalize: |raw| raw,
         accept: |_| true,
         read: expose,
+        typescript: (type = "string"),
     }
 }
 redacted_debug!(NewPassword);
@@ -199,15 +219,19 @@ wire_text! {
     /// in does not explain the rules for passwords.
     PasswordInput {
         what: "password",
-        rule: "at most 1000 characters long",
+        rule: "characters long",
         format: "password",
         chars: 0..=1000,
         normalize: |raw| raw,
         accept: |_| true,
         read: expose,
+        typescript: (type = "string"),
     }
 }
 redacted_debug!(PasswordInput);
+
+branded!(WorkspaceSlug);
+branded!(Position);
 
 fn trimmed(raw: String) -> String {
     raw.trim().to_owned()
@@ -240,8 +264,6 @@ fn is_icon(text: &str) -> bool {
 }
 
 impl WorkspaceSlug {
-    const MAX_CHARS: usize = 48;
-
     /// An address made from a name: every run of other characters becomes one hyphen. A name
     /// without an ASCII letter or digit gives `workspace`.
     #[must_use]

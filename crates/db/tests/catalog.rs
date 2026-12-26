@@ -3,6 +3,7 @@
 
 use anyhow::Result;
 use sqlx::PgPool;
+use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
@@ -190,4 +191,33 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
         db.close().await?;
     }
     Ok(())
+}
+
+/// Tables that are planned but not made yet. Their constraints are listed in `Constraint` already.
+const PLANNED: [&str; 3] = ["access_grants", "page_favorites", "page_visits"];
+
+/// If a migration renames a constraint, a clear refusal would silently become a 500.
+#[tokio::test]
+async fn every_listed_constraint_exists() -> Result<()> {
+    let db = TestDb::new().await?;
+    for (table, name, _) in Constraint::KNOWN {
+        // A unique index without a constraint reports its own name in the same place.
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_constraint
+                             WHERE conrelid = to_regclass($1) AND conname = $2)
+                 OR EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                             WHERE i.indrelid = to_regclass($1) AND i.indisunique
+                               AND c.relname = $2)",
+        )
+        .bind(table)
+        .bind(name)
+        .fetch_one(db.pool())
+        .await?;
+        let planned = PLANNED.contains(&table);
+        assert_eq!(
+            exists, !planned,
+            "{table}.{name}: take it out of PLANNED once it exists"
+        );
+    }
+    db.close().await
 }

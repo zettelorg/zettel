@@ -3,13 +3,11 @@
 
 use anyhow::{Result, bail};
 use zettel_api::InstanceRole;
-use zettel_db::{ClientInfo, Constraint, Db, DbError, SecretHash};
+use zettel_db::{Constraint, Db, DbError};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
-fn handle(db: &TestDb) -> Db {
-    Db::from_pool(db.pool().clone())
-}
+use crate::support::{handle, session};
 
 /// Runs `sql` against `db` and classifies its failure.
 async fn failure_of(db: &TestDb, sql: &'static str) -> Result<DbError> {
@@ -57,6 +55,29 @@ async fn a_known_constraint_is_reported_with_its_fixed_message() -> Result<()> {
     db.close().await
 }
 
+/// What a query gets when Postgres restarts under it: an answer from the server, and still a reason
+/// to try again later.
+#[tokio::test]
+async fn a_server_that_goes_away_is_unavailable() -> Result<()> {
+    let db = TestDb::new().await?;
+    let gone = failure_of(&db, "SELECT pg_terminate_backend(pg_backend_pid())").await?;
+    assert!(matches!(gone, DbError::Unavailable(_)), "{gone:?}");
+    for raise in [
+        "DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = '57P02'; END $$",
+        "DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = '57P03'; END $$",
+        "DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = '08006'; END $$",
+    ] {
+        let error = failure_of(&db, raise).await?;
+        assert!(
+            matches!(error, DbError::Unavailable(_)),
+            "{raise}: {error:?}"
+        );
+    }
+    let bug = failure_of(&db, "SELECT nothing").await?;
+    assert!(matches!(bug, DbError::Internal(_)), "{bug:?}");
+    db.close().await
+}
+
 /// Postgres names check and foreign-key constraints per table, so another
 /// table may reuse a listed name.
 #[tokio::test]
@@ -95,10 +116,7 @@ async fn a_stored_name_that_breaks_the_rules_is_internal() -> Result<()> {
         sqlx::query(sql).execute(db.pool()).await?;
     }
     let handle = handle(&db);
-    let principal = handle
-        .principal_by_session(&SecretHash::of(&ana.session_token), ClientInfo::default())
-        .await?;
-    let Some(principal) = principal else {
+    let Some(principal) = session(&handle, &ana).await? else {
         bail!("Ana is not signed in");
     };
     let me = handle.me(&principal).await;
