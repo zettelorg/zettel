@@ -150,9 +150,16 @@ async fn a_page_of_which_nothing_is_left_can_begin_empty() -> Result<()> {
     let broken =
         "UPDATE page_doc SET snapshot = 'nonsense', damage = 'snapshot' WHERE page_id = $1::uuid";
     let kept = "UPDATE page_revision SET blocks = '1' WHERE page_id = $1::uuid";
-    for sql in [strange, broken, kept] {
+    let log = "DELETE FROM page_doc_update WHERE page_id = $1::uuid";
+    for sql in [strange, broken, kept, log] {
         stage.db.run(sql, &[&other.0.to_string()]).await?;
     }
+    // Whoever reads that knows what to do.
+    refused(
+        &offered(&stage, other).await?,
+        ApiErrorCode::NotFound,
+        "`null`",
+    )?;
     recover(&stage, other, Value::Null)
         .await?
         .json::<WrittenBody>()?;
@@ -218,5 +225,68 @@ async fn it_takes_the_right_to_edit_a_page_that_is_not_in_the_trash() -> Result<
         answer.await?.refused_as()?,
         (409, ApiErrorCode::PageTrashed)
     );
+    stage.close().await
+}
+
+/// It breaks while somebody types, so the tables say nothing of it yet, and the last words are only in the log.
+#[tokio::test]
+async fn what_was_typed_until_a_page_broke_is_offered_and_kept() -> Result<()> {
+    for is_asked_for in [true, false] {
+        let stage = Stage::new().await?;
+        let page = stage.pages.restricted;
+        let mut ana = stage.open(page, stage.member(), 7001).await?;
+        let typed = ["One", "Two", "Three", "Four"];
+        for line in typed {
+            ana.write(line).await?;
+        }
+        ana.saved().await?;
+        // Nothing was made of it, as in the seconds after somebody has typed.
+        for sql in [
+            "UPDATE page_doc SET snapshot = 'nonsense' WHERE page_id = $1::uuid",
+            "DELETE FROM page_projection WHERE page_id = $1::uuid",
+            "DELETE FROM page_revision WHERE page_id = $1::uuid",
+        ] {
+            stage.db.run(sql, &[&page.0.to_string()]).await?;
+        }
+        if is_asked_for {
+            let good: LastGoodBody = offered(&stage, page).await?.json()?;
+            assert_eq!(good.blocks.len(), typed.len());
+        }
+        recover(&stage, page, Value::Null)
+            .await?
+            .json::<WrittenBody>()?;
+        let kept = "SELECT jsonb_array_length(blocks)::text FROM page_revision
+                     WHERE page_id = $1::uuid AND cause = 'before_restart'";
+        let kept = stage.db.texts(kept, &[&page.0.to_string()]).await?;
+        assert_eq!(kept, [Some("4".to_owned())], "asked for: {is_asked_for}");
+        stage.close().await?;
+    }
+    Ok(())
+}
+
+/// Somebody has made a mistake at the database.
+#[tokio::test]
+async fn a_page_whose_document_is_gone_says_so_and_comes_back() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.extended;
+    let read = stage.blocks(page).await?;
+    let gone = "DELETE FROM page_doc WHERE page_id = $1::uuid";
+    stage.db.run(gone, &[&page.0.to_string()]).await?;
+    for rest in ["/body", "/markdown"] {
+        let read = stage.ask(stage.member(), Method::GET, (page, rest), Value::Null);
+        refused(&read.await?, ApiErrorCode::PageDamaged, "recovered")?;
+    }
+    let copy = json!({ "subpages": "none" });
+    let copy = stage.ask(stage.member(), Method::POST, (page, "/duplicate"), copy);
+    refused(&copy.await?, ApiErrorCode::PageDamaged, "recovered")?;
+    let joined = PageClient::join(stage.at(page), stage.member(), Browser::new(7001)?).await?;
+    let mut joined = joined;
+    assert_eq!(joined.end().await?, Gone::Closed(4410));
+    let good: LastGoodBody = offered(&stage, page).await?.json()?;
+    assert_eq!(good.blocks, read.blocks);
+    recover(&stage, page, json!(good.version))
+        .await?
+        .json::<WrittenBody>()?;
+    assert_eq!(stage.blocks(page).await?.blocks, read.blocks);
     stage.close().await
 }

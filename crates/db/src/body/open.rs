@@ -177,7 +177,7 @@ impl BodyRef {
             .fetch_optional(&mut *conn)
             .await?;
         let Some(mut doc) = doc else {
-            return Ok(Found::Nothing);
+            return self.without_document(conn).await;
         };
         let generation = generation(doc.generation)?;
         let damaged = |damage| DamagedBody { generation, damage };
@@ -217,6 +217,28 @@ impl BodyRef {
         }))
     }
 
+    /// Nobody has opened the page before. If something was made of it all the same, its document is lost, and it
+    /// must not begin anew as if nothing had ever been there.
+    async fn without_document(&self, conn: &mut PgConnection) -> Result<Found, DbError> {
+        let made: Option<i32> = sqlx::query_scalar(
+            "SELECT max(generation) FROM (
+               SELECT generation FROM page_projection WHERE workspace_id = $1 AND page_id = $2
+               UNION ALL
+               SELECT generation FROM page_revision WHERE workspace_id = $1 AND page_id = $2) AS made",
+        )
+        .bind(self.workspace.0)
+        .bind(self.page.0)
+        .fetch_one(conn)
+        .await?;
+        Ok(match made {
+            None => Found::Nothing,
+            Some(made) => Found::New(DamagedBody {
+                generation: generation(made)?,
+                damage: Damage::Gap,
+            }),
+        })
+    }
+
     async fn page_exists(&self, db: &Db) -> Result<bool, DbError> {
         let found = sqlx::query("SELECT 1 FROM pages WHERE workspace_id = $1 AND id = $2")
             .bind(self.workspace.0)
@@ -238,7 +260,8 @@ impl Db {
     ///
     /// The page's row is locked while all of it is read, so it is what was there at one moment. A snapshot
     /// with another hash, a hole in the log and an unknown schema version are found here and stored as
-    /// [`Damage`]. So are entries that are missing at the end, if something was made from them already.
+    /// [`Damage`]. So are entries that are missing at the end, if something was made from them already, and a row
+    /// that is missing altogether.
     /// Whether the engine can read the bytes, the caller finds out: see [`Db::mark_damaged`].
     ///
     /// # Errors
