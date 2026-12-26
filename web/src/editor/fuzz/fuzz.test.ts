@@ -1,5 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
+import { clearTimers } from "@/test/rest";
+
 import { describeWorld, shrink } from "./explain";
 import { Shuffle } from "./network";
 import { AfterCommit, type Trouble } from "./socket/afterCommit";
@@ -14,7 +16,7 @@ import { type Failure, type MakeNetwork, runTrace } from "./world";
  *   VITE_FUZZ_TRACES=5000 VITE_FUZZ_SEED=1 pnpm vitest run src/editor/fuzz --silent=false
  *
  * VITE_FUZZ_VARIANTS  names from `variants`, with commas; without it all of them
- * VITE_FUZZ_MIX       all, nesting, arranging, tables or undoing
+ * VITE_FUZZ_MIX       all, nesting, arranging, tables, undoing or bursts
  * VITE_FUZZ_LENGTH    operations per trace
  * VITE_FUZZ_SHRINK    set: prints the shortest trace with the same failure, step by step
  */
@@ -46,7 +48,7 @@ const TRACES = Number(setting("TRACES") ?? 60);
 const FIRST_SEED = Number(setting("SEED") ?? 1);
 const LENGTH = Number(setting("LENGTH") ?? 14);
 const NAMES = setting("VARIANTS")?.split(",") ?? [...variants.keys()];
-const MIXES: readonly MixName[] = ["all", "nesting", "arranging", "tables", "undoing"];
+const MIXES: readonly MixName[] = ["all", "nesting", "arranging", "tables", "undoing", "bursts"];
 
 /** Every mix in a long run. In a short one only for the variant with the most trouble. */
 function mixesFor(name: string): readonly MixName[] {
@@ -59,22 +61,28 @@ function mixesFor(name: string): readonly MixName[] {
 interface Finding {
   failure: Failure;
   traces: number;
+  seed: number;
   example: Trace;
+}
+
+/** Their timers hold them: until they have run, and until nobody has a note of them any more. */
+async function freeEditors(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  clearTimers();
 }
 
 async function findFailures(makeNetwork: MakeNetwork, mix: MixName): Promise<Finding[]> {
   const findings = new Map<string, Finding>();
   for (let seed = FIRST_SEED; seed < FIRST_SEED + TRACES; seed++) {
-    // Editors are freed only once their timers have run.
-    if (seed % 20 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    if (seed % 20 === 0) await freeEditors();
     const trace = generateTrace(seed, mix, LENGTH);
     const failures = runTrace(makeNetwork, trace);
     const kinds = new Map(
       failures.map((failure) => [`${failure.class} ${failure.cause}`, failure]),
     );
     for (const [kind, failure] of kinds) {
-      const { traces, example } = findings.get(kind) ?? { traces: 0, example: trace };
-      findings.set(kind, { failure, traces: traces + 1, example });
+      const known = findings.get(kind) ?? { traces: 0, seed, example: trace };
+      findings.set(kind, { ...known, failure, traces: known.traces + 1 });
     }
   }
   return [...findings.values()].toSorted((a, b) => b.traces - a.traces);
@@ -83,8 +91,8 @@ async function findFailures(makeNetwork: MakeNetwork, mix: MixName): Promise<Fin
 function report(name: string, makeNetwork: MakeNetwork, findings: readonly Finding[]): string[] {
   return [
     `## ${name}: ${TRACES} traces from seed ${FIRST_SEED}`,
-    ...findings.flatMap(({ failure, traces, example }) => [
-      `${traces}\t${failure.class}: ${failure.cause}\tseed ${example.seed}`,
+    ...findings.flatMap(({ failure, traces, seed, example }) => [
+      `${traces}\t${failure.class}: ${failure.cause}\tseed ${seed}`,
       ...(setting("SHRINK") === null
         ? []
         : describeWorld(makeNetwork, shrink(makeNetwork, example, failure)).map(
@@ -107,6 +115,9 @@ const KNOWN: readonly (readonly [why: string, variant: string, mix: MixName, see
   ["the last copy of a part of a text", "afterCommitCrash", "undoing", 100_468],
   ["a block that Yjs has cleared", "afterCommitCrash", "undoing", 5718],
   ["a redo of text that was put back", "afterCommitCrash", "undoing", 47_983],
+  ["a redo of what somebody else has moved on", "afterCommitOutage", "bursts", 7_102_997],
+  ["the same again", "afterCommitOutage", "bursts", 7_106_338],
+  ["italics of text that was put back", "allPutBack", "bursts", 7_205_227],
   ["two blocks of one name", "afterCommitCrash", "undoing", 125_428],
 ];
 
@@ -130,7 +141,8 @@ describe("people editing at the same time lose nothing", () => {
   it.each(KNOWN)("%s", (_why, name, mix, seed) => {
     const makeNetwork = variants.get(name);
     if (!makeNetwork) throw new Error(`There is no variant ${name}`);
-    const failures = runTrace(makeNetwork, generateTrace(seed, mix, 40));
+    const length = mix === "bursts" ? 45 : 40;
+    const failures = runTrace(makeNetwork, generateTrace(seed, mix, length));
     expect(failures.filter((failure) => failure.class !== "duplicated")).toEqual([]);
   });
 
