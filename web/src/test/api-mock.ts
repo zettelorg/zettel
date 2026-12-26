@@ -1,35 +1,17 @@
 import { vi } from "vitest";
 
-import type { errorBehaviour } from "../api/errors";
+import openapi from "../../../api/openapi.json?raw";
 import type { RouteKey } from "../api/request";
-import type { ApiErrorBody, ApiRoutes } from "../api/types";
+import type { ApiErrorBody, ApiErrorCode, ApiRoutes } from "../api/types";
 
-type ErrorCode = keyof typeof errorBehaviour;
-
-/** The status the server sends each code with. */
-const statuses = {
-  bad_request: 400,
-  unauthenticated: 401,
-  invalid_credentials: 401,
-  forbidden: 403,
-  cross_origin: 403,
-  not_found: 404,
-  conflict: 409,
-  email_taken: 409,
-  slug_taken: 409,
-  last_owner: 409,
-  last_admin: 409,
-  last_full_access: 409,
-  inherited_access_is_wider: 409,
-  access_would_change: 409,
-  page_trashed: 409,
-  parent_trashed: 409,
-  link_invalid: 410,
-  payload_too_large: 413,
-  rate_limited: 429,
-  internal: 500,
-  unavailable: 503,
-} as const satisfies Record<ErrorCode, number>;
+/** The status the server sends each code with, from `x-status` in the OpenAPI document. */
+export const errorStatuses = new Map<string, number>();
+JSON.parse(openapi, (key, value: unknown) => {
+  if (key === "x-status" && typeof value === "object" && value !== null) {
+    for (const [code, status] of Object.entries(value)) errorStatuses.set(code, Number(status));
+  }
+  return value;
+});
 
 interface FailureOptions {
   message?: string;
@@ -40,10 +22,10 @@ interface FailureOptions {
 }
 
 class MockFailure {
-  readonly code: ErrorCode;
+  readonly code: ApiErrorCode;
   readonly options: FailureOptions;
 
-  constructor(code: ErrorCode, options: FailureOptions) {
+  constructor(code: ApiErrorCode, options: FailureOptions) {
     this.code = code;
     this.options = options;
   }
@@ -53,12 +35,14 @@ class MockFailure {
     const headers = new Headers();
     if (retryAfter !== undefined) headers.set("Retry-After", String(retryAfter));
     const body: ApiErrorBody = { code: this.code, message, field };
-    return Response.json(body, { status: statuses[this.code], headers });
+    const status = errorStatuses.get(this.code);
+    if (status === undefined) throw new Error(`api/openapi.json has no status for ${this.code}`);
+    return Response.json(body, { status, headers });
   }
 }
 
 /** What a handler returns to fail: `() => apiFailure("slug_taken")`. */
-export function apiFailure(code: ErrorCode, options: FailureOptions = {}): MockFailure {
+export function apiFailure(code: ApiErrorCode, options: FailureOptions = {}): MockFailure {
   return new MockFailure(code, options);
 }
 

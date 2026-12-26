@@ -38,6 +38,8 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        // The mocked server answers with the statuses in the OpenAPI document.
+        server: { fs: { allow: [".", "../api"] } },
         test: {
           name: "ui",
           environment: "jsdom",
