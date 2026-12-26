@@ -78,6 +78,47 @@ describe("changing pages from the tree", () => {
     expect(api.calls(`PATCH ${P}/{page_id}`)).toHaveLength(0);
   });
 
+  it("keeps what is being typed while other pages change", async () => {
+    const { user, say } = await openTree({
+      pages: family,
+      more: { [`GET ${P}`]: () => [aNode(1, { title: "Plan B" })] },
+    });
+    act(() => row("Notes").focus());
+    await user.keyboard("{F2}Shop");
+    say({ type: "pages_changed", page_ids: [page(1)] });
+    expect(await screen.findByRole("treeitem", { name: "Plan B" })).toBeInTheDocument();
+    await user.keyboard("ping");
+    act(() => say({ type: "pages_removed", page_ids: [page(5)] }));
+    await user.keyboard(" list");
+    expect(screen.getByRole("textbox", { name: "Title of the page" })).toHaveValue("Shopping list");
+  });
+
+  it.each(["{Enter}", "{Tab}"])(
+    "leaves somebody else's new title alone when the field is left untouched with %s",
+    async (key) => {
+      const { user, say, api } = await openTree({
+        pages: family,
+        more: { [`GET ${P}`]: () => [aNode(4, { title: "Minutes" })] },
+      });
+      act(() => row("Notes").focus());
+      await user.keyboard("{F2}");
+      say({ type: "pages_changed", page_ids: [page(4)] });
+      expect(await screen.findByRole("treeitem", { name: "Minutes" })).toBeInTheDocument();
+      await user.keyboard(key);
+      await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+      expect(api.calls(`PATCH ${P}/{page_id}`)).toHaveLength(0);
+      expect(row("Minutes")).toBeInTheDocument();
+    },
+  );
+
+  it("sends nothing when the title that was typed is the one the field opened with", async () => {
+    const { user, api } = await openTree({ pages: family });
+    act(() => row("Notes").focus());
+    await user.keyboard("{F2}Notes{Enter}");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(api.calls(`PATCH ${P}/{page_id}`)).toHaveLength(0);
+  });
+
   it("makes a page in the private space from “New page”, and opens it", async () => {
     const made = aNode(9, { title: "", ...inPrivate });
     const { user, api, router } = await openTree({
