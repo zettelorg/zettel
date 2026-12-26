@@ -5,7 +5,7 @@ use zettel_text::{WordEnd, stem};
 use crate::spelling::Speller;
 use crate::terms::{Alternative, Form, Terms, Typing};
 use crate::understand::understand;
-use crate::vocabulary::{Errors, Similar, Vocabulary};
+use crate::vocabulary::{Errors, FirstLetter, Similar, Vocabulary};
 
 /// Words with the number of pages that have them. No page has two.
 pub(crate) struct Words {
@@ -43,8 +43,27 @@ impl Vocabulary for Words {
         self.sum(|word| stem(word).as_deref() == Some(wanted))
     }
 
-    fn similar(&self, word: &str, most: Errors, end: WordEnd) -> Vec<Similar> {
-        let mut speller = Speller::new(word, most, end);
+    fn similar(&self, word: &str, most: Errors, end: WordEnd, first: FirstLetter) -> Vec<Similar> {
+        let mut speller = Speller::new(word, most, end, first);
+        let similar = self.words.iter().filter_map(|(word, pages)| {
+            Some(Similar {
+                word: (*word).to_owned(),
+                errors: speller.errors(word)?,
+                pages: *pages,
+            })
+        });
+        similar.collect()
+    }
+
+    fn ending_with(&self, part: &str) -> Vec<(String, u32)> {
+        let longer = self.words.iter().filter(|(word, _)| word.ends_with(part));
+        longer
+            .map(|(word, pages)| ((*word).to_owned(), *pages))
+            .collect()
+    }
+
+    fn ending_like(&self, word: &str, most: Errors) -> Vec<Similar> {
+        let mut speller = Speller::of_ends(word, most);
         let similar = self.words.iter().filter_map(|(word, pages)| {
             Some(Similar {
                 word: (*word).to_owned(),
