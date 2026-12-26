@@ -162,9 +162,14 @@ export function setUp(first: Lists = lists(), texts: TextSource | null = null) {
     state = { ...state, ...change };
     for (const listener of listeners) listener();
   };
+  const hitsOf = (pages: readonly PageNode[], guessed: boolean): TitleHit<PageId>[] =>
+    pages.map(({ id }) => ({ id, name: null, marks: [0, 3], guessed }));
   const answer = (text: string, ...pages: PageNode[]) => {
-    const hits: TitleHit<PageId>[] = pages.map(({ id }) => ({ id, name: null, marks: [0, 3] }));
-    say({ answer: { text, hits } });
+    say({ answer: { text, hits: hitsOf(pages, false) } });
+  };
+  /** The index answers with titles that have all that was typed, and then ones that only resemble it. */
+  const guess = (text: string, sure: readonly PageNode[], guessed: readonly PageNode[]) => {
+    say({ answer: { text, hits: [...hitsOf(sure, false), ...hitsOf(guessed, true)] } });
   };
   const model = new SwitcherModel(titles, clock, texts);
   model.connect();
@@ -177,7 +182,7 @@ export function setUp(first: Lists = lists(), texts: TextSource | null = null) {
       .rows.map(
         (row) => `${row.kind === "text" && row.stale ? "~" : ""}${row.group}:${row.key.slice(-2)}`,
       );
-  return { model, titles, say, answer, pass, keys, drawn };
+  return { model, titles, say, answer, guess, pass, keys, drawn };
 }
 
 /** A place in the results, as the server gives one when more follow. */

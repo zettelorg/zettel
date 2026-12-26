@@ -14,6 +14,11 @@ export interface TitleHit<Id> {
   name: number | null;
   /** A start and an end, then the next pair. */
   marks: readonly number[];
+  /**
+   * Whether a word is missing in the title, or was taken for another one. If the server has pages
+   * with all that was typed, those are meant and not this.
+   */
+  guessed: boolean;
 }
 
 /** Titles, column by column: a list of strings is copied to the worker faster than a list of objects. */
