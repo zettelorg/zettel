@@ -88,9 +88,7 @@ impl<G: Gate> FromRequestParts<AppState> for Scoped<G> {
             return Err(Refusal::NO_WORKSPACE.into());
         };
         let scope = state.db().enter(&caller, workspace_id).await?;
-        if scope.role() < G::MIN_ROLE {
-            return Err(Refusal::ROLE_TOO_LOW.into());
-        }
+        scope.require(G::MIN_ROLE)?;
         if !goes_far_enough(scope.authority(), G::TOKENS, &parts.method) {
             return Err(Refusal::TOKEN_TOO_WEAK.into());
         }

@@ -11,7 +11,7 @@ use zettel_api::{
     WorkspaceRole,
 };
 
-use crate::{DbError, Scope};
+use crate::DbError;
 
 /// Something that happened in a workspace.
 #[derive(Debug, Clone, Copy)]
@@ -125,11 +125,28 @@ pub enum InstanceAudit<'a> {
     },
 }
 
+/// Who did it. Not to be mixed up with the account it was done to, which is in the entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Actor {
+    Account(UserId),
+    /// Someone with access to the machine.
+    CommandLine,
+}
+
+impl Actor {
+    fn id(self) -> Option<Uuid> {
+        match self {
+            Self::Account(user) => Some(user.0),
+            Self::CommandLine => None,
+        }
+    }
+}
+
 /// The columns both logs share.
-struct Line {
-    action: AuditAction,
-    subject: Uuid,
-    detail: Option<String>,
+pub(crate) struct Line {
+    pub(crate) action: AuditAction,
+    pub(crate) subject: Uuid,
+    pub(crate) detail: Option<String>,
 }
 
 fn line(action: AuditAction, subject: Uuid) -> Line {
@@ -148,30 +165,9 @@ fn detailed(action: AuditAction, subject: Uuid, detail: &str) -> Line {
 }
 
 impl WorkspaceAudit<'_> {
-    /// Writes the entry to the log of the workspace of `actor`. It takes a connection, which only
-    /// this crate has, so only a function here can write one, in the transaction it is about.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the insert fails.
-    pub async fn record(&self, conn: &mut PgConnection, actor: &Scope) -> Result<(), DbError> {
-        let line = self.line(actor.workspace_id());
-        sqlx::query(
-            "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(actor.workspace_id().0)
-        .bind(AuditEntryId::generate().0)
-        .bind(actor.user_id().0)
-        .bind(line.action.as_str())
-        .bind(line.subject)
-        .bind(line.detail)
-        .execute(conn)
-        .await?;
-        Ok(())
-    }
-
-    fn line(&self, workspace: WorkspaceId) -> Line {
+    /// What to write. `WorkspaceTx::audit` does the writing, because only a transaction knows who is
+    /// behind it.
+    pub(crate) fn line(&self, workspace: WorkspaceId) -> Line {
         use AuditAction as A;
         match *self {
             Self::WorkspaceRenamed { to } => {
@@ -214,16 +210,11 @@ impl WorkspaceAudit<'_> {
 }
 
 impl InstanceAudit<'_> {
-    /// Writes the entry to the server's log. `actor` is `None` for the command line. See
-    /// [`WorkspaceAudit::record`].
-    ///
-    /// # Errors
-    ///
-    /// Fails if the insert fails.
-    pub async fn record(
+    /// Writes the entry to the server's log, in the transaction it is about.
+    pub(crate) async fn record(
         &self,
         conn: &mut PgConnection,
-        actor: Option<UserId>,
+        actor: Actor,
     ) -> Result<(), DbError> {
         let line = self.line();
         sqlx::query(
@@ -231,7 +222,7 @@ impl InstanceAudit<'_> {
              VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(AuditEntryId::generate().0)
-        .bind(actor.map(|actor| actor.0))
+        .bind(actor.id())
         .bind(line.action.as_str())
         .bind(line.subject)
         .bind(line.detail)

@@ -7,11 +7,12 @@
 use std::time::Duration;
 
 use sqlx::{PgConnection, Postgres, Transaction};
-use zettel_api::{WorkspaceId, WorkspaceRole};
+use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug};
 
 use crate::scope::role_in;
 use crate::{
-    AccountSignal, Committed, Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal,
+    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
+    WorkspaceSignal,
 };
 
 /// How long a `COMMIT` may take before its outcome counts as unknown. Tests do not wait that long.
@@ -96,6 +97,38 @@ impl WriteTx {
     pub(crate) async fn commit(self) -> Result<(), DbError> {
         self.open.commit(Committed::Account(self.signals)).await
     }
+
+    /// Makes a workspace without members, and goes on inside it: call [`LockedTx::join`] next. Nobody
+    /// else sees the new row before the commit, so it is as good as locked.
+    ///
+    /// A transaction announces one kind of change, so this fails if it has signals already.
+    pub(crate) async fn new_workspace(
+        mut self,
+        name: &WorkspaceName,
+        slug: &WorkspaceSlug,
+        creator: UserId,
+    ) -> Result<LockedTx, DbError> {
+        if !self.signals.is_empty() {
+            return Err(DbError::Internal(anyhow::anyhow!(
+                "signals of accounts would be lost"
+            )));
+        }
+        let workspace = WorkspaceId::generate();
+        sqlx::query("INSERT INTO workspaces (id, name, slug, created_by) VALUES ($1, $2, $3, $4)")
+            .bind(workspace.0)
+            .bind(name.as_str())
+            .bind(slug.as_str())
+            .bind(creator.0)
+            .execute(self.conn())
+            .await?;
+        let entry = InstanceAudit::WorkspaceCreated { workspace, name };
+        entry.record(self.conn(), Actor::Account(creator)).await?;
+        Ok(LockedTx {
+            open: self.open,
+            workspace,
+            signals: Vec::new(),
+        })
+    }
 }
 
 /// Waits until a commit whose answer was lost is over, one way or the other, then tells everyone to
@@ -142,6 +175,39 @@ impl LockedTx {
         };
         self.open.commit(committed).await
     }
+
+    /// Makes `user` a member, logs and announces it, and goes on in their name. The only place that
+    /// adds a membership, so none can be added unseen.
+    ///
+    /// Refuses someone who is a member already as [`Refusal::ALREADY_A_MEMBER`]. The caller has
+    /// established that the person behind the request is `user`, or has just made that account.
+    pub(crate) async fn join(
+        mut self,
+        user: UserId,
+        role: WorkspaceRole,
+    ) -> Result<WorkspaceTx, DbError> {
+        let added = sqlx::query(
+            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
+             ON CONFLICT (workspace_id, user_id) DO NOTHING",
+        )
+        .bind(self.workspace.0)
+        .bind(user.0)
+        .bind(role.as_str())
+        .execute(self.conn())
+        .await?;
+        if added.rows_affected() == 0 {
+            return Err(Refusal::ALREADY_A_MEMBER.into());
+        }
+        let mut tx = WorkspaceTx {
+            scope: Scope::newcomer(self.workspace, user, role),
+            locked: self,
+        };
+        tx.audit(&WorkspaceAudit::MemberJoined { user, role })
+            .await?;
+        tx.signal(WorkspaceSignal::MembersChanged);
+        tx.signal(WorkspaceSignal::AccessChanged);
+        Ok(tx)
+    }
 }
 
 /// A write by a member of the workspace, whose role was read after its lock was taken.
@@ -170,16 +236,29 @@ impl WorkspaceTx {
         &self.scope
     }
 
-    /// `forbidden`, unless the caller still has `role` or more, and their credential goes that far:
-    /// managing the workspace takes a token with the `admin` scope, and what only owners do takes a
-    /// person at a browser.
+    /// `forbidden`, unless the caller still acts with `role` or more: see [`Scope::require`].
     pub(crate) fn require(&self, role: WorkspaceRole) -> Result<(), DbError> {
         self.scope.require(role).map_err(DbError::from)
     }
 
-    /// Writes a line to the workspace's audit log, as part of this transaction.
+    /// Writes a line to the workspace's audit log, as part of this transaction and in the name of
+    /// whoever it belongs to.
     pub(crate) async fn audit(&mut self, entry: &WorkspaceAudit<'_>) -> Result<(), DbError> {
-        entry.record(self.locked.conn(), &self.scope).await
+        let workspace = self.scope.workspace_id();
+        let line = entry.line(workspace);
+        sqlx::query(
+            "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(workspace.0)
+        .bind(AuditEntryId::generate().0)
+        .bind(self.scope.user_id().0)
+        .bind(line.action.as_str())
+        .bind(line.subject)
+        .bind(line.detail)
+        .execute(self.conn())
+        .await?;
+        Ok(())
     }
 }
 

@@ -19,13 +19,13 @@ mod signal;
 mod tenancy;
 mod write;
 
-pub use audit::{InstanceAudit, WorkspaceAudit};
+pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
 pub use connect::connect_and_migrate;
 pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
 pub use password::{NotAHash, PasswordHash, VerifiedPassword};
 pub use principal::{ClientInfo, Credential, InstanceAdmin, Principal, SessionPrincipal};
-pub use scope::{Authority, Scope, Via};
+pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, PageSet, WorkspaceSignal};
 pub use tenancy::Invitee;

@@ -64,5 +64,6 @@ pub(crate) async fn accept_invite(
     }: Client,
     Body(_body): Body<AcceptInvite>,
 ) -> Result<(Option<SetCookie>, Json<WorkspaceSummary>), AppError> {
-    Err(not_built())
+    // Whatever is refused about a new account was sent under this name.
+    Err(not_built().within("account.with"))
 }
