@@ -6,11 +6,4 @@ import type { Timestamp } from "./Timestamp";
 /**
  * A browser that is signed in to the account.
  */
-export type SessionInfo = {
-  id: SessionId;
-  device: SessionDevice;
-  created_at: Timestamp;
-  last_seen_at: Timestamp;
-  ip: string | null;
-  user_agent: string | null;
-};
+export type SessionInfo = { id: SessionId, device: SessionDevice, created_at: Timestamp, last_seen_at: Timestamp, ip: string | null, user_agent: string | null, };

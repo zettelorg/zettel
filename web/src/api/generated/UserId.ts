@@ -3,4 +3,4 @@
 /**
  * An account.
  */
-export type UserId = { __brand: "UserId" } & string;
+export type UserId = { "__brand": "UserId" } & string;

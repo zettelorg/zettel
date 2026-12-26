@@ -6,8 +6,4 @@ import type { SpaceOrder } from "./SpaceOrder";
 /**
  * One change to a space.
  */
-export type SpaceEdit =
-  | { edit: "rename"; name: SpaceName }
-  | { edit: "set_icon"; icon: Icon }
-  | { edit: "clear_icon" }
-  | { edit: "reorder"; order: SpaceOrder };
+export type SpaceEdit = { "edit": "rename", name: SpaceName, } | { "edit": "set_icon", icon: Icon, } | { "edit": "clear_icon" } | { "edit": "reorder", order: SpaceOrder, };

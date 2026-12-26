@@ -2,4 +2,4 @@
 import type { InviteToken } from "./InviteToken";
 import type { InviteeAccount } from "./InviteeAccount";
 
-export type AcceptInvite = { token: InviteToken; account: InviteeAccount };
+export type AcceptInvite = { token: InviteToken, account: InviteeAccount, };

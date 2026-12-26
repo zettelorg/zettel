@@ -4,8 +4,4 @@ import type { PageId } from "./PageId";
 /**
  * Where a page goes among its siblings.
  */
-export type PageOrder =
-  | { to: "first" }
-  | { to: "last" }
-  | { to: "before"; page_id: PageId }
-  | { to: "after"; page_id: PageId };
+export type PageOrder = { "to": "first" } | { "to": "last" } | { "to": "before", page_id: PageId, } | { "to": "after", page_id: PageId, };

@@ -260,6 +260,7 @@ describe("request errors", () => {
       ],
       [{ kind: "page", page_id: "../../admin" }, null],
       [{ kind: "page" }, null],
+      [{ kind: "copy", page_id }, null],
       [{ kind: "robot", robot_id: page_id }, null],
       ["page", null],
       [null, null],

@@ -5,4 +5,4 @@ import type { SpaceId } from "./SpaceId";
 /**
  * What an access list belongs to.
  */
-export type OrphanPlace = { kind: "page"; page_id: PageId } | { kind: "space"; space_id: SpaceId };
+export type OrphanPlace = { "kind": "page", page_id: PageId, } | { "kind": "space", space_id: SpaceId, };

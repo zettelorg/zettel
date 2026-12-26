@@ -5,12 +5,9 @@ import type { ProviderName } from "./ProviderName";
 /**
  * A provider people can sign in through.
  */
-export type SsoProvider = {
-  key: ProviderKey;
-  name: ProviderName;
-  /**
-   * Where people end their session at the provider. `null` until the provider was reached once,
-   * or if it has no such page.
-   */
-  sign_out_url: string | null;
-};
+export type SsoProvider = { key: ProviderKey, name: ProviderName, 
+/**
+ * Where people end their session at the provider. `null` until the provider was reached once,
+ * or if it has no such page.
+ */
+sign_out_url: string | null, };

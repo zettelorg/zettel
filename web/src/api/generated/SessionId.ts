@@ -3,4 +3,4 @@
 /**
  * A signed-in browser.
  */
-export type SessionId = { __brand: "SessionId" } & string;
+export type SessionId = { "__brand": "SessionId" } & string;

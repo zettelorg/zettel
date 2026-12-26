@@ -85,84 +85,19 @@ import type { WorkspaceSummary } from "./WorkspaceSummary";
 export type ApiRoutes = {
   "DELETE /api/auth/connect": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions": { path: null; query: null; body: null; response: null };
-  "DELETE /api/me/sessions/{session_id}": {
-    path: { session_id: SessionId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/me/sign-in/{provider}": {
-    path: { provider: ProviderKey };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}": {
-    path: { workspace_id: WorkspaceId };
-    query: { confirm: WorkspaceSlug };
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": {
-    path: { workspace_id: WorkspaceId; group_id: GroupId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": {
-    path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/invites/{invite_id}": {
-    path: { workspace_id: WorkspaceId; invite_id: InviteId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/members/{user_id}": {
-    path: { workspace_id: WorkspaceId; user_id: UserId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/favorite": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": {
-    path: { workspace_id: WorkspaceId; page_id: PageId; invite_id: InviteId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/spaces/{space_id}": {
-    path: { workspace_id: WorkspaceId; space_id: SpaceId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}": {
-    path: { workspace_id: WorkspaceId; token_id: ApiTokenId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "GET /api/admin/audit": {
-    path: null;
-    query: { before: AuditEntryId | null };
-    body: null;
-    response: AuditPage;
-  };
+  "DELETE /api/me/sessions/{session_id}": { path: { session_id: SessionId }; query: null; body: null; response: null };
+  "DELETE /api/me/sign-in/{provider}": { path: { provider: ProviderKey }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: { confirm: WorkspaceSlug }; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/invites/{invite_id}": { path: { workspace_id: WorkspaceId; invite_id: InviteId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; user_id: UserId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/favorite": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; invite_id: InviteId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/spaces/{space_id}": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}": { path: { workspace_id: WorkspaceId; token_id: ApiTokenId }; query: null; body: null; response: null };
+  "GET /api/admin/audit": { path: null; query: { before: AuditEntryId | null }; body: null; response: AuditPage };
   "GET /api/admin/sso": { path: null; query: null; body: null; response: SsoOverview };
   "GET /api/admin/users": { path: null; query: null; body: null; response: AdminUser[] };
   "GET /api/auth/connect": { path: null; query: null; body: null; response: PendingConnection };
@@ -174,328 +109,63 @@ export type ApiRoutes = {
   "GET /api/ready": { path: null; query: null; body: null; response: Health };
   "GET /api/session": { path: null; query: null; body: null; response: SessionState };
   "GET /api/token": { path: null; query: null; body: null; response: CurrentToken };
-  "GET /api/workspaces/{workspace_id}": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: WorkspaceSummary;
-  };
-  "GET /api/workspaces/{workspace_id}/audit": {
-    path: { workspace_id: WorkspaceId };
-    query: { before: AuditEntryId | null };
-    body: null;
-    response: AuditPage;
-  };
-  "GET /api/workspaces/{workspace_id}/favorites": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: Favorite[];
-  };
-  "GET /api/workspaces/{workspace_id}/groups": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: Group[];
-  };
-  "GET /api/workspaces/{workspace_id}/invites": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: Invite[];
-  };
-  "GET /api/workspaces/{workspace_id}/members": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: Member[];
-  };
-  "GET /api/workspaces/{workspace_id}/orphans": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: OrphanedAccess[];
-  };
-  "GET /api/workspaces/{workspace_id}/pages": {
-    path: { workspace_id: WorkspaceId };
-    query: { ids: PageId[] };
-    body: null;
-    response: PageNode[];
-  };
-  "GET /api/workspaces/{workspace_id}/pages/{page_id}": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: Page;
-  };
-  "GET /api/workspaces/{workspace_id}/pages/{page_id}/access": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: PageSharing;
-  };
-  "GET /api/workspaces/{workspace_id}/pages/{page_id}/audience": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: Audience;
-  };
-  "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: Invite[];
-  };
-  "GET /api/workspaces/{workspace_id}/recent": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: RecentPage[];
-  };
-  "GET /api/workspaces/{workspace_id}/spaces": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: Space[];
-  };
-  "GET /api/workspaces/{workspace_id}/spaces/{space_id}/access": {
-    path: { workspace_id: WorkspaceId; space_id: SpaceId };
-    query: null;
-    body: null;
-    response: SpaceSharing;
-  };
-  "GET /api/workspaces/{workspace_id}/spaces/{space_id}/audience": {
-    path: { workspace_id: WorkspaceId; space_id: SpaceId };
-    query: null;
-    body: null;
-    response: Audience;
-  };
-  "GET /api/workspaces/{workspace_id}/token-activity": {
-    path: { workspace_id: WorkspaceId };
-    query: { before: TokenActivityId | null };
-    body: null;
-    response: TokenActivityPage;
-  };
-  "GET /api/workspaces/{workspace_id}/token-reads": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: TokenReads[];
-  };
-  "GET /api/workspaces/{workspace_id}/tokens": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: null;
-    response: ApiToken[];
-  };
-  "GET /api/workspaces/{workspace_id}/trash": {
-    path: { workspace_id: WorkspaceId };
-    query: { after: TrashCursor | null };
-    body: null;
-    response: TrashPart;
-  };
-  "GET /api/workspaces/{workspace_id}/tree": {
-    path: { workspace_id: WorkspaceId };
-    query: { after: PageId | null };
-    body: null;
-    response: TreePage;
-  };
-  "PATCH /api/admin/users/{user_id}": {
-    path: { user_id: UserId };
-    query: null;
-    body: UpdateUser;
-    response: AdminUser;
-  };
+  "GET /api/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: WorkspaceSummary };
+  "GET /api/workspaces/{workspace_id}/audit": { path: { workspace_id: WorkspaceId }; query: { before: AuditEntryId | null }; body: null; response: AuditPage };
+  "GET /api/workspaces/{workspace_id}/favorites": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Favorite[] };
+  "GET /api/workspaces/{workspace_id}/groups": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Group[] };
+  "GET /api/workspaces/{workspace_id}/invites": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Invite[] };
+  "GET /api/workspaces/{workspace_id}/members": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Member[] };
+  "GET /api/workspaces/{workspace_id}/orphans": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: OrphanedAccess[] };
+  "GET /api/workspaces/{workspace_id}/pages": { path: { workspace_id: WorkspaceId }; query: { ids: PageId[] }; body: null; response: PageNode[] };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Page };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}/access": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PageSharing };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}/audience": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Audience };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Invite[] };
+  "GET /api/workspaces/{workspace_id}/recent": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: RecentPage[] };
+  "GET /api/workspaces/{workspace_id}/spaces": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Space[] };
+  "GET /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: SpaceSharing };
+  "GET /api/workspaces/{workspace_id}/spaces/{space_id}/audience": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: Audience };
+  "GET /api/workspaces/{workspace_id}/token-activity": { path: { workspace_id: WorkspaceId }; query: { before: TokenActivityId | null }; body: null; response: TokenActivityPage };
+  "GET /api/workspaces/{workspace_id}/token-reads": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: TokenReads[] };
+  "GET /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: ApiToken[] };
+  "GET /api/workspaces/{workspace_id}/trash": { path: { workspace_id: WorkspaceId }; query: { after: TrashCursor | null }; body: null; response: TrashPart };
+  "GET /api/workspaces/{workspace_id}/tree": { path: { workspace_id: WorkspaceId }; query: { after: PageId | null }; body: null; response: TreePage };
+  "PATCH /api/admin/users/{user_id}": { path: { user_id: UserId }; query: null; body: UpdateUser; response: AdminUser };
   "PATCH /api/me": { path: null; query: null; body: UpdateProfile; response: Me };
-  "PATCH /api/workspaces/{workspace_id}": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: UpdateWorkspace;
-    response: WorkspaceSummary;
-  };
-  "PATCH /api/workspaces/{workspace_id}/groups/{group_id}": {
-    path: { workspace_id: WorkspaceId; group_id: GroupId };
-    query: null;
-    body: GroupInput;
-    response: Group;
-  };
-  "PATCH /api/workspaces/{workspace_id}/members/{user_id}": {
-    path: { workspace_id: WorkspaceId; user_id: UserId };
-    query: null;
-    body: UpdateMember;
-    response: Member;
-  };
-  "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: PageEdit;
-    response: Page;
-  };
-  "PATCH /api/workspaces/{workspace_id}/spaces/{space_id}": {
-    path: { workspace_id: WorkspaceId; space_id: SpaceId };
-    query: null;
-    body: SpaceEdit;
-    response: Space;
-  };
-  "POST /api/admin/users/{user_id}/reset-link": {
-    path: { user_id: UserId };
-    query: null;
-    body: null;
-    response: CopyableLink;
-  };
+  "PATCH /api/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: null; body: UpdateWorkspace; response: WorkspaceSummary };
+  "PATCH /api/workspaces/{workspace_id}/groups/{group_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId }; query: null; body: GroupInput; response: Group };
+  "PATCH /api/workspaces/{workspace_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; user_id: UserId }; query: null; body: UpdateMember; response: Member };
+  "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: PageEdit; response: Page };
+  "PATCH /api/workspaces/{workspace_id}/spaces/{space_id}": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SpaceEdit; response: Space };
+  "POST /api/admin/users/{user_id}/reset-link": { path: { user_id: UserId }; query: null; body: null; response: CopyableLink };
   "POST /api/auth/connect": { path: null; query: null; body: ConfirmConnection; response: null };
-  "POST /api/auth/invites/accept": {
-    path: null;
-    query: null;
-    body: AcceptInvite;
-    response: WorkspaceSummary;
-  };
-  "POST /api/auth/invites/preview": {
-    path: null;
-    query: null;
-    body: InviteTokenInput;
-    response: InvitePreview;
-  };
+  "POST /api/auth/invites/accept": { path: null; query: null; body: AcceptInvite; response: WorkspaceSummary };
+  "POST /api/auth/invites/preview": { path: null; query: null; body: InviteTokenInput; response: InvitePreview };
   "POST /api/auth/login": { path: null; query: null; body: LoginRequest; response: Me };
   "POST /api/auth/logout": { path: null; query: null; body: null; response: null };
-  "POST /api/auth/password-reset": {
-    path: null;
-    query: null;
-    body: ResetPassword;
-    response: PasswordResetDone;
-  };
-  "POST /api/auth/sso/{provider}/start": {
-    path: { provider: ProviderKey };
-    query: null;
-    body: StartSso;
-    response: SsoRedirect;
-  };
+  "POST /api/auth/password-reset": { path: null; query: null; body: ResetPassword; response: PasswordResetDone };
+  "POST /api/auth/sso/{provider}/start": { path: { provider: ProviderKey }; query: null; body: StartSso; response: SsoRedirect };
   "POST /api/setup": { path: null; query: null; body: ClaimInstance; response: Me };
-  "POST /api/workspaces": {
-    path: null;
-    query: null;
-    body: NewWorkspace;
-    response: WorkspaceSummary;
-  };
-  "POST /api/workspaces/{workspace_id}/groups": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: GroupInput;
-    response: Group;
-  };
-  "POST /api/workspaces/{workspace_id}/invites": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: NewInvite;
-    response: CreatedInvite;
-  };
-  "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": {
-    path: { workspace_id: WorkspaceId; invite_id: InviteId };
-    query: null;
-    body: null;
-    response: CopyableLink;
-  };
-  "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": {
-    path: { workspace_id: WorkspaceId; access_list_id: AccessListId };
-    query: null;
-    body: Takeover;
-    response: null;
-  };
-  "POST /api/workspaces/{workspace_id}/pages": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: NewPage;
-    response: Page;
-  };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: RestrictPage;
-    response: null;
-  };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: DuplicatePage;
-    response: DuplicatedPage;
-  };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: NewGuestInvite;
-    response: CreatedInvite;
-  };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": {
-    path: { workspace_id: WorkspaceId; page_id: PageId; invite_id: InviteId };
-    query: null;
-    body: null;
-    response: CopyableLink;
-  };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: MovePage;
-    response: Page;
-  };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: RestorePage;
-    response: Page;
-  };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "POST /api/workspaces/{workspace_id}/spaces": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: NewSpace;
-    response: Space;
-  };
-  "POST /api/workspaces/{workspace_id}/tokens": {
-    path: { workspace_id: WorkspaceId };
-    query: null;
-    body: NewApiToken;
-    response: CreatedApiToken;
-  };
+  "POST /api/workspaces": { path: null; query: null; body: NewWorkspace; response: WorkspaceSummary };
+  "POST /api/workspaces/{workspace_id}/groups": { path: { workspace_id: WorkspaceId }; query: null; body: GroupInput; response: Group };
+  "POST /api/workspaces/{workspace_id}/invites": { path: { workspace_id: WorkspaceId }; query: null; body: NewInvite; response: CreatedInvite };
+  "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": { path: { workspace_id: WorkspaceId; invite_id: InviteId }; query: null; body: null; response: CopyableLink };
+  "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": { path: { workspace_id: WorkspaceId; access_list_id: AccessListId }; query: null; body: Takeover; response: null };
+  "POST /api/workspaces/{workspace_id}/pages": { path: { workspace_id: WorkspaceId }; query: null; body: NewPage; response: Page };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: RestrictPage; response: null };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: DuplicatePage; response: DuplicatedPage };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: NewGuestInvite; response: CreatedInvite };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": { path: { workspace_id: WorkspaceId; page_id: PageId; invite_id: InviteId }; query: null; body: null; response: CopyableLink };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: MovePage; response: Page };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: RestorePage; response: Page };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
+  "POST /api/workspaces/{workspace_id}/spaces": { path: { workspace_id: WorkspaceId }; query: null; body: NewSpace; response: Space };
+  "POST /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: NewApiToken; response: CreatedApiToken };
   "PUT /api/me/password": { path: null; query: null; body: ChangePassword; response: null };
-  "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": {
-    path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: SetGrant;
-    response: null;
-  };
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: SetFavorite;
-    response: null;
-  };
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": {
-    path: { workspace_id: WorkspaceId; page_id: PageId };
-    query: null;
-    body: null;
-    response: null;
-  };
-  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": {
-    path: { workspace_id: WorkspaceId; space_id: SpaceId };
-    query: null;
-    body: SetGrant;
-    response: null;
-  };
+  "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: null };
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetGrant; response: null };
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetFavorite; response: null };
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SetGrant; response: null };
 };

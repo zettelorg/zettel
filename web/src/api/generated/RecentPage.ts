@@ -2,12 +2,9 @@
 import type { PageId } from "./PageId";
 import type { Timestamp } from "./Timestamp";
 
-export type RecentPage = {
-  page_id: PageId;
-  visited_at: Timestamp;
-  /**
-   * How often the member opens the page, in thousandths of a visit. A visit counts half after 30
-   * days.
-   */
-  score_milli: number;
-};
+export type RecentPage = { page_id: PageId, visited_at: Timestamp, 
+/**
+ * How often the member opens the page, in thousandths of a visit. A visit counts half after 30
+ * days.
+ */
+score_milli: number, };

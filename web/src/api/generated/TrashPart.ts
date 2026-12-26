@@ -5,10 +5,8 @@ import type { TrashedPage } from "./TrashedPage";
 /**
  * Up to 500 lines of the trash, newest first.
  */
-export type TrashPart = {
-  pages: Array<TrashedPage>;
-  /**
-   * Where this part ends, to ask for the next one with; `null` on the last part.
-   */
-  next: TrashCursor | null;
-};
+export type TrashPart = { pages: Array<TrashedPage>, 
+/**
+ * Where this part ends, to ask for the next one with; `null` on the last part.
+ */
+next: TrashCursor | null, };

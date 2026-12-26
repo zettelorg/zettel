@@ -4,4 +4,4 @@
  * A place in the trash. Send back what `next` says. It holds the time as well as the page, so it still
  * works when that page has left the trash.
  */
-export type TrashCursor = { __brand: "TrashCursor" } & string;
+export type TrashCursor = { "__brand": "TrashCursor" } & string;

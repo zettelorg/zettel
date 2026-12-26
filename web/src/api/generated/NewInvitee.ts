@@ -6,4 +6,4 @@ import type { NewPassword } from "./NewPassword";
 /**
  * What a new account is made of.
  */
-export type NewInvitee = { email: EmailAddress; display_name: DisplayName; password: NewPassword };
+export type NewInvitee = { email: EmailAddress, display_name: DisplayName, password: NewPassword, };

@@ -7,9 +7,4 @@ import type { ReturnPath } from "./ReturnPath";
 /**
  * What somebody wants from the provider.
  */
-export type StartSso =
-  | { purpose: "sign_in"; return_to: ReturnPath }
-  | { purpose: "again"; return_to: ReturnPath }
-  | { purpose: "invite"; token: InviteToken }
-  | { purpose: "link" }
-  | { purpose: "password_link"; email: EmailAddress; password: PasswordInput };
+export type StartSso = { "purpose": "sign_in", return_to: ReturnPath, } | { "purpose": "again", return_to: ReturnPath, } | { "purpose": "invite", token: InviteToken, } | { "purpose": "link" } | { "purpose": "password_link", email: EmailAddress, password: PasswordInput, };

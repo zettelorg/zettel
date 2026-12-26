@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { apiFailure } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { daysFromNow, testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 
@@ -172,9 +173,13 @@ describe("a new token", () => {
   it("takes back a token whose secret got lost on the way, and makes another", async () => {
     const user = userEvent.setup();
     const token_id = testId("ApiTokenId", 8);
+    const answer = deferred();
     const answers = [
       // The browser has sent it twice, and only the second answer came.
-      () => apiFailure("already_done", { made: { kind: "token", token_id } }),
+      async () => {
+        await answer.promise;
+        return apiFailure("already_done", { made: { kind: "token", token_id } });
+      },
       () => ({ token: backup, secret }),
     ];
     const { api } = serve("member", {
@@ -184,7 +189,11 @@ describe("a new token", () => {
     renderApp(path);
     const form = await openForm(user);
     await user.type(within(form).getByLabelText("Name"), "Sync");
-    await user.click(within(form).getByRole("button", { name: "Create token" }));
+    await chooseWhere(user, form, EVERYWHERE);
+    const create = within(form).getByRole("button", { name: "Create token" });
+    await user.click(create);
+    await waitFor(() => expect(create).toHaveAttribute("aria-busy", "true"));
+    answer.resolve();
 
     const said = await within(form).findByText(/^The token was made, but it got lost/);
     // It would not be true, and somebody would be left with a token they do not know of.

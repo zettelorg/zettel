@@ -6,6 +6,4 @@ import type { PageId } from "./PageId";
 /**
  * What an invite gives to whoever accepts it.
  */
-export type InviteGrant =
-  | { kind: "workspace"; role: InviteRole }
-  | { kind: "page"; page_id: PageId; level: GuestLevel };
+export type InviteGrant = { "kind": "workspace", role: InviteRole, } | { "kind": "page", page_id: PageId, level: GuestLevel, };

@@ -36,6 +36,7 @@ const reasons: Record<ApiErrorCode, string> = {
   unknown_route: "this server does not know what the program asked for",
   method_not_allowed: refused,
   conflict: "it did not fit what was there by then",
+  already_done: "it was made before, by the same request",
   email_taken: refused,
   slug_taken: refused,
   last_owner: "the workspace would have been left without an owner",

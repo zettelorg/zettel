@@ -2,13 +2,8 @@
 import type { Person } from "./Person";
 import type { Timestamp } from "./Timestamp";
 
-export type PageState =
-  | { state: "live" }
-  | {
-      state: "trashed";
-      at: Timestamp;
-      /**
-       * `null` once that account is deleted.
-       */
-      by: Person | null;
-    };
+export type PageState = { "state": "live" } | { "state": "trashed", at: Timestamp, 
+/**
+ * `null` once that account is deleted.
+ */
+by: Person | null, };

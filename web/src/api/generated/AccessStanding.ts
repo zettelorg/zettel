@@ -5,4 +5,4 @@ import type { AccessSource } from "./AccessSource";
 /**
  * What somebody can do, and because of what.
  */
-export type AccessStanding = { level: AccessLevel; source: AccessSource };
+export type AccessStanding = { level: AccessLevel, source: AccessSource, };

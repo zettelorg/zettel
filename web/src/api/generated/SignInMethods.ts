@@ -7,12 +7,8 @@ import type { SsoProvider } from "./SsoProvider";
 /**
  * What the sign-in page offers.
  */
-export type SignInMethods = {
-  password: PasswordSignIn;
-  new_accounts: NewAccounts;
-  providers: Array<SsoProvider>;
-  /**
-   * The provider to go to without asking first.
-   */
-  redirect_to: ProviderKey | null;
-};
+export type SignInMethods = { password: PasswordSignIn, new_accounts: NewAccounts, providers: Array<SsoProvider>, 
+/**
+ * The provider to go to without asking first.
+ */
+redirect_to: ProviderKey | null, };

@@ -8,16 +8,13 @@ import type { Made } from "./Made";
  * Clients branch on `code`; `message` is for humans and logs and may change
  * without notice.
  */
-export type ApiErrorBody = {
-  code: ApiErrorCode;
-  message: string;
-  /**
-   * The part of the request the error is about, when it is about one: the name of a field, or a
-   * path such as `account.email`.
-   */
-  field: string | null;
-  /**
-   * With `already_done`: what the change made, if it made something and you can still see it.
-   */
-  made: Made | null;
-};
+export type ApiErrorBody = { code: ApiErrorCode, message: string, 
+/**
+ * The part of the request the error is about, when it is about one: the name of a field, or a
+ * path such as `account.email`.
+ */
+field: string | null, 
+/**
+ * With `already_done`: what the change made, if it made something and you can still see it.
+ */
+made: Made | null, };

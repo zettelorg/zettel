@@ -3,4 +3,4 @@
 /**
  * An access list.
  */
-export type AccessListId = { __brand: "AccessListId" } & string;
+export type AccessListId = { "__brand": "AccessListId" } & string;

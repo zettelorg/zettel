@@ -5,17 +5,16 @@ import type { SpaceName } from "./SpaceName";
  * Who reads a page, or a space, as numbers: enough to notice that a program is about to write where
  * others read.
  */
-export type Audience = {
-  /**
-   * The space it is in; `null` if the caller cannot open that.
-   */
-  space: SpaceName | null;
-  /**
-   * Everybody who can read it, the caller included. Also somebody whose account is disabled now.
-   */
-  readers: number;
-  /**
-   * How many of `readers` are guests.
-   */
-  guests: number;
-};
+export type Audience = { 
+/**
+ * The space it is in; `null` if the caller cannot open that.
+ */
+space: SpaceName | null, 
+/**
+ * Everybody who can read it, the caller included. Also somebody whose account is disabled now.
+ */
+readers: number, 
+/**
+ * How many of `readers` are guests.
+ */
+guests: number, };

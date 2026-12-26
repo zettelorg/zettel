@@ -6,11 +6,8 @@ import type { SharingMode } from "./SharingMode";
 /**
  * Who can open a page.
  */
-export type PageSharing = {
-  mode: SharingMode;
-  /**
-   * What the reader can do. They need not have a line of their own.
-   */
-  mine: AccessStanding;
-  entries: Array<AccessEntry>;
-};
+export type PageSharing = { mode: SharingMode, 
+/**
+ * What the reader can do. They need not have a line of their own.
+ */
+mine: AccessStanding, entries: Array<AccessEntry>, };

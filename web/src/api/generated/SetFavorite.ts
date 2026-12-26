@@ -4,4 +4,4 @@ import type { PageOrder } from "./PageOrder";
 /**
  * Where a favourite goes among the others. `before` and `after` name another favourite.
  */
-export type SetFavorite = { order: PageOrder };
+export type SetFavorite = { order: PageOrder, };

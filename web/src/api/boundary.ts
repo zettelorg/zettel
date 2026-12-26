@@ -162,6 +162,7 @@ const isId = (value: unknown) => typeof value === "string" && uuid.test(value);
 /** Everything a change can make, with the field that names it. */
 const idOfMade = {
   page: "page_id",
+  copy: "page_id",
   space: "space_id",
   group: "group_id",
   workspace: "workspace_id",
@@ -175,7 +176,8 @@ export function madeBy(value: unknown): Made | null {
   const { kind } = value;
   if (typeof kind !== "string" || !Object.hasOwn(idOfMade, kind)) return null;
   const ids = new Map<string, unknown>(Object.entries(value));
-  return isId(ids.get(idOfMade[kind as Made["kind"]])) ? (value as Made) : null;
+  const hasAll = kind !== "copy" || typeof ids.get("skipped_restricted") === "number";
+  return hasAll && isId(ids.get(idOfMade[kind as Made["kind"]])) ? (value as Made) : null;
 }
 
 /**

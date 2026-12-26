@@ -1,6 +1,6 @@
-import type { ApiError } from "./errors";
+import { ApiError, DoneBefore, type Lost } from "./errors";
 import type { RequestInput, RouteKey } from "./request";
-import type { ApiRoutes, GroupId, Made, PageId, SpaceId, WorkspaceId } from "./types";
+import type { ApiRoutes, GroupId, LoginRequest, Made, PageId, SpaceId, WorkspaceId } from "./types";
 
 /**
  * What to answer for a change that the server has made already. A browser sends a request again by
@@ -24,21 +24,30 @@ interface Done<Route extends RouteKey> {
   made: Made | null;
 }
 
-/** The answer of a route once more, or `undefined` when it cannot be had again. */
+/**
+ * The answer of a route once more, or what was in it when it cannot be had again. `undefined` is
+ * for a thing that is gone. What is read again is how things are now, which can be newer than the
+ * change: a screen that takes an answer for what it has just sent needs an entry that compares.
+ */
 type Again<Route extends RouteKey> = (
   done: Done<Route>,
-) => Promise<ApiRoutes[Route]["response"] | undefined>;
+) => Promise<ApiRoutes[Route]["response"] | ApiError | Lost | undefined>;
 
 /** The answer was empty. */
 const nothing = () => Promise.resolve(null);
-/** The answer had a secret in it that the server cannot show again. */
-const secret = () => Promise.resolve(undefined);
-/** The server never says it here: nobody was signed in yet, or nothing is changed. */
+/** The answer had the secret of something new in it. */
+const secret = () => Promise.resolve("secret" as const);
+/** The answer was a new link in the place of an older one. */
+const link = () => Promise.resolve("link" as const);
+/** The screen that asked says itself what to do now. */
+const asked = () => Promise.resolve("news" as const);
+/** The server never says it here: it takes no notice of the name, or nothing is changed. */
 const never = () => Promise.resolve(undefined);
 
 const idOf = {
   workspace: (made: Made | null) => (made?.kind === "workspace" ? made.workspace_id : undefined),
-  page: (made: Made | null) => (made?.kind === "page" ? made.page_id : undefined),
+  page: (made: Made | null) =>
+    made?.kind === "page" || made?.kind === "copy" ? made.page_id : undefined,
   space: (made: Made | null) => (made?.kind === "space" ? made.space_id : undefined),
   group: (made: Made | null) => (made?.kind === "group" ? made.group_id : undefined),
 };
@@ -73,6 +82,36 @@ const samePage = ({
   input: { path: { workspace_id: WorkspaceId; page_id: PageId } };
 }) => page(ask, path.workspace_id, path.page_id);
 
+/** How the server writes a title that was sent. */
+const asTitle = (text: string) => text.trim().normalize("NFC");
+
+/**
+ * The page after an edit. A title that was sent with the ones it may replace is an answer to be
+ * relied on: whoever sent it takes it for the title of the page. If the page has another one by
+ * now, somebody has renamed it since, and that is what the server says to a title that comes too
+ * late.
+ */
+const editedPage: Again<"PATCH /api/workspaces/{workspace_id}/pages/{page_id}"> = async (done) => {
+  const now = await samePage(done);
+  const { body } = done.input;
+  if (now === undefined || body.edit !== "set_title" || body.expected === undefined) return now;
+  if (asTitle(now.node.title) === asTitle(body.title)) return now;
+  const message = "the page has another title by now";
+  return new ApiError(409, message, { code: "title_changed", message, field: null, made: null });
+};
+
+/**
+ * The account that a link made, signed in with the password that was just chosen: the answer that
+ * got lost had the session. Where that does not work, the screen says how to get in.
+ */
+async function signIn(ask: Ask, { email, password }: Pick<LoginRequest, "email" | "password">) {
+  try {
+    return await ask("POST /api/auth/login", { body: { email, password, kind: "browser" } });
+  } catch {
+    return undefined;
+  }
+}
+
 /** `tsc` fails here on a route without an entry, so a new change says where its answer is. */
 const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/auth/connect": never,
@@ -106,23 +145,28 @@ const answers: { [Route in Change]: Again<Route> } = {
     const all = await ask("GET /api/workspaces/{workspace_id}/members", { path: { workspace_id } });
     return all.find((member) => member.user_id === user_id);
   },
-  "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": samePage,
+  "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": editedPage,
   "PATCH /api/workspaces/{workspace_id}/spaces/{space_id}": ({ ask, input: { path } }) =>
     space(ask, path.workspace_id, path.space_id),
-  "POST /api/admin/users/{user_id}/reset-link": secret,
+  "POST /api/admin/users/{user_id}/reset-link": link,
   "POST /api/auth/connect": nothing,
-  "POST /api/auth/invites/accept": ({ ask, made }) => workspace(ask, idOf.workspace(made)),
+  "POST /api/auth/invites/accept": async ({ ask, input, made }) => {
+    const { account } = input.body;
+    if (account.kind === "current") return workspace(ask, idOf.workspace(made));
+    // A new account is in the one workspace that it was made for.
+    return (await signIn(ask, account.with))?.workspaces[0];
+  },
   "POST /api/auth/invites/preview": never,
   "POST /api/auth/login": never,
   "POST /api/auth/logout": never,
-  "POST /api/auth/password-reset": never,
+  "POST /api/auth/password-reset": asked,
   "POST /api/auth/sso/{provider}/start": never,
-  "POST /api/setup": never,
+  "POST /api/setup": ({ ask, input }) => signIn(ask, input.body),
   "POST /api/workspaces": ({ ask, made }) => workspace(ask, idOf.workspace(made)),
   "POST /api/workspaces/{workspace_id}/groups": ({ ask, input, made }) =>
     group(ask, input.path.workspace_id, idOf.group(made)),
   "POST /api/workspaces/{workspace_id}/invites": secret,
-  "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": secret,
+  "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": nothing,
   "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
@@ -130,18 +174,18 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": nothing,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": async (done) => {
     const copy = await page(done.ask, done.input.path.workspace_id, idOf.page(done.made));
-    // How many pages were left out of the copy is not known any more, so nobody is told.
-    return copy && { page: copy, skipped_restricted: 0 };
+    const skipped_restricted = done.made?.kind === "copy" ? done.made.skipped_restricted : 0;
+    return copy && { page: copy, skipped_restricted };
   },
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": secret,
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": secret,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
   "POST /api/workspaces/{workspace_id}/spaces": ({ ask, input, made }) =>
     space(ask, input.path.workspace_id, idOf.space(made)),
   "POST /api/workspaces/{workspace_id}/tokens": secret,
-  "PUT /api/me/password": nothing,
+  "PUT /api/me/password": asked,
   "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
@@ -153,17 +197,19 @@ const answers: { [Route in Change]: Again<Route> } = {
 const all: { [Route in RouteKey]?: Again<Route> } = answers;
 
 /**
- * The answer to a change that was made before. Fails with `error`, which says so, when nobody can have
- * it again, and as an answer that never came when the server does not tell it now.
+ * The answer to a change that was made before, or the error to fail with: `DoneBefore`, when it
+ * cannot be had again. Fails by itself when the server does not tell it now.
  */
 export async function answerAgain<Route extends RouteKey>(
   ask: Ask,
   route: Route,
   input: RequestInput<Route>,
   error: ApiError,
-): Promise<ApiRoutes[Route]["response"]> {
+): Promise<ApiRoutes[Route]["response"] | ApiError> {
   const again = all[route];
   const answer = await again?.({ ask, input, made: error.body?.made ?? null });
-  if (answer === undefined) throw error;
-  return answer;
+  if (answer === undefined) return new DoneBefore(error, "news");
+  return answer === "link" || answer === "secret" || answer === "news"
+    ? new DoneBefore(error, answer)
+    : answer;
 }

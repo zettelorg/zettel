@@ -8,10 +8,4 @@ import type { WorkspaceName } from "./WorkspaceName";
 /**
  * What an invite link shows before it is accepted.
  */
-export type InvitePreview = {
-  workspace_name: WorkspaceName;
-  grant: InvitePreviewGrant;
-  invited_by: DisplayName | null;
-  expires_at: Timestamp;
-  viewer: InviteViewer;
-};
+export type InvitePreview = { workspace_name: WorkspaceName, grant: InvitePreviewGrant, invited_by: DisplayName | null, expires_at: Timestamp, viewer: InviteViewer, };

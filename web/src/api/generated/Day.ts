@@ -3,4 +3,4 @@
 /**
  * A day in UTC, such as `2026-12-25`.
  */
-export type Day = { __brand: "Day" } & string;
+export type Day = { "__brand": "Day" } & string;

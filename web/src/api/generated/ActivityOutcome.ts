@@ -4,7 +4,4 @@ import type { ApiErrorCode } from "./ApiErrorCode";
 /**
  * What became of a change that a program asked for.
  */
-export type ActivityOutcome =
-  | { kind: "done" }
-  | { kind: "refused"; code: ApiErrorCode }
-  | { kind: "unknown" };
+export type ActivityOutcome = { "kind": "done" } | { "kind": "refused", code: ApiErrorCode, } | { "kind": "unknown" };

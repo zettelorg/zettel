@@ -57,13 +57,12 @@ const sendOnce: typeof send = async (route, input, signal, options) => {
     return await send(route, input, signal, options);
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
-    try {
-      return await answerAgain(ask, route, input, error);
-    } catch (why) {
-      if (why === error) throw error;
+    const answer = await answerAgain(ask, route, input, error).catch(
       // The change is there, and nobody can say now what it looks like.
-      throw new AnswerLost(why);
-    }
+      (why: unknown) => new AnswerLost(why),
+    );
+    if (answer instanceof ApiError) throw answer;
+    return answer;
   }
 };
 

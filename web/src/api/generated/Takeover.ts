@@ -4,4 +4,4 @@ import type { TakeoverReason } from "./TakeoverReason";
 /**
  * Taking over orphaned content. The reason is written to the audit log.
  */
-export type Takeover = { reason: TakeoverReason };
+export type Takeover = { reason: TakeoverReason, };

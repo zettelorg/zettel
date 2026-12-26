@@ -6,15 +6,9 @@ import type { PageTitle } from "./PageTitle";
 /**
  * One change to a page.
  */
-export type PageEdit =
-  | {
-      edit: "set_title";
-      title: PageTitle;
-      /**
-       * The titles that this may replace. If the page has another one by now, nothing is changed, and the
-       * answer is `title_changed`. Left out, the last change wins.
-       */
-      expected?: KnownTitles;
-    }
-  | { edit: "set_icon"; icon: Icon }
-  | { edit: "clear_icon" };
+export type PageEdit = { "edit": "set_title", title: PageTitle, 
+/**
+ * The titles that this may replace. If the page has another one by now, nothing is changed, and the
+ * answer is `title_changed`. Left out, the last change wins.
+ */
+expected?: KnownTitles, } | { "edit": "set_icon", icon: Icon, } | { "edit": "clear_icon" };

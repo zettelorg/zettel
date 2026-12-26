@@ -3,4 +3,4 @@ import type { GroupId } from "./GroupId";
 import type { GroupName } from "./GroupName";
 import type { UserId } from "./UserId";
 
-export type Group = { id: GroupId; name: GroupName; member_ids: Array<UserId> };
+export type Group = { id: GroupId, name: GroupName, member_ids: Array<UserId>, };

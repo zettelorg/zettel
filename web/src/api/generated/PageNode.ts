@@ -11,26 +11,21 @@ import type { Timestamp } from "./Timestamp";
 /**
  * A page as the tree shows it.
  */
-export type PageNode = {
-  id: PageId;
-  /**
-   * `null` when the reader may not open the space.
-   */
-  space_id: SpaceId | null;
-  placement: Placement;
-  /**
-   * Among its siblings. `null` when the reader may not see what the page is in, a page above it or
-   * the space, because it hints at siblings they may not see either.
-   */
-  position: Position | null;
-  title: PageTitle;
-  icon: Icon | null;
-  /**
-   * What the reader may do with the page.
-   */
-  level: AccessLevel;
-  /**
-   * When the title or the text was last edited. Moving or sharing the page does not change it.
-   */
-  updated_at: Timestamp;
-};
+export type PageNode = { id: PageId, 
+/**
+ * `null` when the reader may not open the space.
+ */
+space_id: SpaceId | null, placement: Placement, 
+/**
+ * Among its siblings. `null` when the reader may not see what the page is in, a page above it or
+ * the space, because it hints at siblings they may not see either.
+ */
+position: Position | null, title: PageTitle, icon: Icon | null, 
+/**
+ * What the reader may do with the page.
+ */
+level: AccessLevel, 
+/**
+ * When the title or the text was last edited. Moving or sharing the page does not change it.
+ */
+updated_at: Timestamp, };

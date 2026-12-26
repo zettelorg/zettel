@@ -5,4 +5,4 @@ import type { ProviderLink } from "./ProviderLink";
 /**
  * The ways into one's own account.
  */
-export type AccountSignIn = { password: PasswordState; providers: Array<ProviderLink> };
+export type AccountSignIn = { password: PasswordState, providers: Array<ProviderLink>, };

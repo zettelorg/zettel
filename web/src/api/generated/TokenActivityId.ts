@@ -3,4 +3,4 @@
 /**
  * An entry in the list of what programs changed.
  */
-export type TokenActivityId = { __brand: "TokenActivityId" } & string;
+export type TokenActivityId = { "__brand": "TokenActivityId" } & string;
