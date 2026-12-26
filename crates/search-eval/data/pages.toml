@@ -1,0 +1,690 @@
+# Hand-written pages that the judged queries look for. All people and projects are invented.
+# `in` is the parent path, `age` the days since the last edit, `visits` what the searching person
+# (Ana) did: opens in the last 90 days and days since the last one. `list` is who may read it:
+# everyone (default), ana (only she), or hidden (Ana may not).
+
+# ---------------------------------------------------------------- engineering
+[[page]]
+id = "save-ack"
+title = "Save acknowledgements"
+in = "Engineering / Architecture"
+by = "tobin"
+age = 12
+body = """The editor shows Saved only after the server confirms that an update is durable. Until then the indicator reads Saving. This page records how the acknowledgement travels and what the client does when it goes missing. Counts never decrease within one connection."""
+[[page]]
+id = "close-codes"
+title = "Close codes"
+in = "Engineering / Architecture"
+by = "tobin"
+age = 30
+body = """Socket close codes and what a client does with each. 4401 means the session ended, 4403 that access was taken away. Everything from 4400 to 4499 is permanent, so do not reconnect. 1013 asks the client to try again later with backoff and jitter."""
+[[page]]
+id = "backup-restore"
+title = "Backup and restore"
+in = "Operations"
+by = "jonas"
+age = 44
+body = """Nightly dump at 02:30 to the storage box, kept for thirty days. Restore drill every quarter: create an empty database, load the latest dump, open ten random pages. The last drill took eleven minutes. Never restore over a running server."""
+[[page]]
+id = "release-checklist"
+title = "Release checklist"
+in = "Engineering"
+by = "ana"
+age = 5
+visits = [14, 2]
+favourite = true
+body = """Freeze the branch, write the changelog, tag the commit, build the image, run the smoke test, then announce it in the channel. If the smoke test fails, roll back first and investigate afterwards."""
+[[page]]
+id = "release-checklist-2024"
+title = "Release checklist (2024, old)"
+in = "Archive"
+by = "jonas"
+age = 700
+body = """Superseded. The former procedure with manual uploads to the web host and a paper sign-off."""
+[[page]]
+id = "session-pool"
+title = "Session pool"
+in = "Engineering / Architecture"
+by = "tobin"
+age = 25
+body = """Recently opened documents keep their connection warm. Never evict a session whose acknowledged count is behind what it sent. Idle sessions linger for ninety seconds so that going back is instant."""
+[[page]]
+id = "k8s-upgrade"
+title = "Kubernetes upgrade to 1.36"
+in = "Operations / Cluster"
+by = "jonas"
+age = 9
+body = """Drain one node at a time, control plane first. The ingress controller needs its new annotation before the second worker. Etcd snapshot before anything else. Talos rolls back by itself when the kubelet does not come up."""
+[[page]]
+id = "wifi-setup"
+title = "Wi-Fi setup for the guest network"
+in = "Home / Network"
+by = "ana"
+age = 200
+body = """SSID Fernhill-Guest on VLAN 40, isolated from the printers. The access point in the attic is a U6 Lite at 192.168.40.3. Password rotates every new year and is printed on the fridge."""
+[[page]]
+id = "ip-plan"
+title = "Address plan"
+in = "Home / Network"
+by = "ana"
+age = 160
+body = """Router 192.168.1.1, storage box 192.168.1.20, printer 192.168.1.31, doorbell 192.168.1.44. Dynamic range starts at 100. IPv6 prefix fd12:3456:789a::/48."""
+[[page]]
+id = "err-e4012"
+title = "Error E4012 on login"
+in = "Engineering / Incidents"
+by = "ines"
+age = 61
+body = """Users saw E4012 after the identity provider rotated its signing key. The key set was cached for a day. Fix: refresh the cache once when a signature does not verify, at most every five minutes."""
+[[page]]
+id = "oom-incident"
+title = "Postmortem: import worker ran out of memory"
+in = "Engineering / Incidents"
+by = "ines"
+age = 80
+body = """The archive held one note of 900 MB. The parser read it whole and the kernel killed the process with exit code 137. Uploads were retried forever. We now stream entries and cap each at 64 MB. Timeline, impact and follow-ups below."""
+[[page]]
+id = "dns-outage"
+title = "Incident 2026-03-14: DNS outage"
+in = "Engineering / Incidents"
+by = "jonas"
+age = 285
+body = """The resolver on the storage box filled its disk with query logs. Nothing resolved for forty minutes. Monitoring stayed silent because the alert itself needed name resolution. Moved logs off the root volume and added a second resolver."""
+[[page]]
+id = "search-ranking"
+title = "Search ranking"
+in = "Engineering / Architecture"
+by = "ines"
+age = 18
+body = """Title matches first, then rarity of the words, closeness, and how recently the page changed. Personal signals only ever reorder what a person can already open."""
+[[page]]
+id = "rate-limit"
+title = "Rate limiting"
+in = "Engineering / Architecture"
+by = "tobin"
+age = 90
+body = """Token bucket per address for signing in and per account for everything else. IPv6 clients are grouped by /64. A refused request answers 429 with Retry-After. The buckets live in memory and are lost on restart, which is fine."""
+[[page]]
+id = "get-user-name"
+title = "Naming rules for the API"
+in = "Engineering"
+by = "tobin"
+age = 120
+body = """Functions read like getUserName, tables like user_groups, routes like /api/workspaces. Avoid abbreviations except id and url. A boolean parameter is a smell, use an enumeration."""
+[[page]]
+id = "http2-notes"
+title = "Reverse proxy notes"
+in = "Operations"
+by = "jonas"
+age = 150
+body = """Set proxy_read_timeout to an hour for sockets, forward the original host, and trust X-Forwarded-For only from the proxy itself. Compression for JSON happens in the application, not here."""
+[[page]]
+id = "ticket-zt-1482"
+title = "ZT-1482 cursor jumps when pasting a table"
+in = "Engineering / Bugs"
+by = "ines"
+age = 15
+body = """Paste a table copied from a spreadsheet while someone else types above it. The caret lands in the first cell instead of behind the table. Happens in Firefox only."""
+[[page]]
+id = "ticket-zt-1428"
+title = "ZT-1428 checkbox loses its state on undo"
+in = "Engineering / Bugs"
+by = "ines"
+age = 33
+body = """Tick a to-do, type a character, undo twice. The box stays ticked although the document says otherwise. The view is not told about attribute changes."""
+[[page]]
+id = "postgres-tuning"
+title = "Postgres tuning"
+in = "Operations"
+by = "jonas"
+age = 70
+body = """shared_buffers a quarter of memory, random_page_cost 1.1 on solid state disks, work_mem 32 MB. Autovacuum scale factor lower for the update log table, otherwise it bloats overnight."""
+[[page]]
+id = "onboarding-priya"
+title = "Onboarding plan for Priya"
+in = "People"
+by = "ana"
+age = 21
+body = """First week: laptop, accounts, meet everyone. Second week: fix a small bug with Tobin. By the end of the month she runs one support day on her own. Buddy is Ines."""
+[[page]]
+id = "onboarding-general"
+title = "Onboarding"
+in = "People"
+by = "lena"
+age = 130
+body = """What every new colleague needs in the first days: contract, key card, laptop, calendar invitations, an introduction round and somebody to have lunch with."""
+[[page]]
+id = "one-on-one-tobin"
+title = "1:1 Tobin"
+in = "People"
+by = "ana"
+age = 6
+visits = [9, 6]
+list = "ana"
+body = """Wants fewer meetings on Thursdays. Happy with the socket work, less so with reviews that take three days. Parental leave from June, handover list needed in May. Asked about a raise again."""
+[[page]]
+id = "salary-bands"
+title = "Salary bands 2027"
+in = "People"
+by = "lena"
+age = 14
+list = "hidden"
+body = """Bands per level with midpoint and range, compared with the market survey. Draft, not yet approved by the board."""
+[[page]]
+id = "salary-review-process"
+title = "How salary reviews work"
+in = "Handbook"
+by = "lena"
+age = 210
+body = """Reviews happen every January. Your lead collects feedback in November, a calibration round follows in December, and you hear the result in person before it is written down."""
+[[page]]
+id = "layoffs-hidden"
+title = "Restructuring proposal"
+in = "Board"
+by = "hugo"
+age = 3
+list = "hidden"
+body = """Confidential. Three scenarios for closing the Lisbon office and moving support to Vienna, with cost, notice periods and a communication plan. Codename Marigold."""
+[[page]]
+id = "remote-policy"
+title = "Working from home"
+in = "Handbook"
+by = "lena"
+age = 300
+body = """You may work remotely up to four days a week. Core hours are ten to three. Tell your team in the calendar. The company pays for a chair, a desk lamp and half of your internet bill."""
+[[page]]
+id = "parental-leave"
+title = "Parental leave"
+in = "Handbook"
+by = "lena"
+age = 260
+body = """Mothers and fathers get sixteen weeks at full pay, to be taken within the first two years. Tell us three months ahead. A colleague takes over your duties, and you come back to the same position."""
+[[page]]
+id = "sick-days"
+title = "When you are ill"
+in = "Handbook"
+by = "lena"
+age = 310
+body = """Write to your lead before ten. A doctor's note is needed from the fourth day. Do not work from bed. If a child is ill, the same rules apply for up to ten days a year."""
+[[page]]
+id = "expenses"
+title = "Expenses and reimbursement"
+in = "Handbook"
+by = "lena"
+age = 190
+body = """Photograph the receipt and file it within thirty days. Trains in second class, flights only above six hours by rail, hotels up to 140 euros. Money arrives with the next payroll run."""
+[[page]]
+id = "holiday-policy"
+title = "Annual leave"
+in = "Handbook"
+by = "lena"
+age = 240
+body = """Twenty-eight days plus public holidays. Enter your dates in the team calendar six weeks ahead. Up to five unused days carry over until the end of March."""
+[[page]]
+id = "roadmap-q3"
+title = "Roadmap Q3 2026"
+in = "Product"
+by = "sam"
+age = 150
+body = """Offline reading, mobile layout, comments. Dropped: public templates. Each theme has an owner and a definition of finished."""
+[[page]]
+id = "roadmap-q1"
+title = "Roadmap Q1 2027"
+in = "Product"
+by = "sam"
+age = 4
+visits = [6, 3]
+body = """Search that forgives, history browsing, databases with board and calendar. The mobile layout moves here from last summer. Risks: two people on parental leave."""
+[[page]]
+id = "pricing-interviews"
+title = "Customer interviews about pricing"
+in = "Product / Research"
+by = "sam"
+age = 95
+body = """Eleven conversations in February. Small clubs think per-seat pricing punishes them for inviting guests. Two would pay yearly for a discount. Nobody understood the word workspace on the invoice."""
+[[page]]
+id = "competitor-notes"
+title = "What others do well"
+in = "Product / Research"
+by = "sam"
+age = 140
+body = """Things worth learning from rival products: instant switcher, calm empty states, keyboard hints in menus. Things to avoid: modal on top of modal, notifications nobody asked for."""
+[[page]]
+id = "meeting-kickoff-heron"
+title = "Kick-off Project Heron"
+in = "Projects / Heron"
+by = "sam"
+age = 75
+body = """Present: Sam, Mara, Yuki, Hugo. Heron replaces the booking form of the sailing club. Budget 18,000. First demo on 12 May. Yuki owns the data migration, Mara the visual design. Open question: who hosts it afterwards."""
+[[page]]
+id = "heron-migration"
+title = "Heron data migration"
+in = "Projects / Heron"
+by = "yuki"
+age = 40
+body = """Members export from the old system arrives as a semicolon-separated file in Windows-1252. Birthdays use two-digit years. 214 duplicates merged by email, 9 by hand. Rehearse twice before the switch."""
+[[page]]
+id = "heron-contract"
+title = "Heron contract"
+in = "Projects / Heron"
+by = "hugo"
+age = 70
+body = """Signed on 3 March. Half on signature, half on acceptance. Liability capped at the fee. Either side may leave with thirty days' notice. Hourly rate for changes afterwards: 95 euros."""
+[[page]]
+id = "style-guide"
+title = "Writing style"
+in = "Handbook"
+by = "mara"
+age = 170
+body = """Short sentences. Say what happens, then why. No exclamation marks in the interface. Buttons are verbs. Error messages name the next step. British spelling, sentence case everywhere."""
+[[page]]
+id = "colour-tokens"
+title = "Colour tokens"
+in = "Design"
+by = "mara"
+age = 55
+body = """Warm greys, one indigo accent, semantic names only. Contrast at least 4.5 to 1 for text. The dark theme is its own set of values, not an inversion. Hex #4F46E5 is the accent in light mode."""
+[[page]]
+id = "a11y-audit"
+title = "Accessibility audit"
+in = "Design"
+by = "mara"
+age = 28
+body = """Findings: focus ring missing in the date picker, tree not announced as a tree, colour alone marks required fields. Screen reader pass with NVDA and VoiceOver. Seven issues fixed, three open."""
+[[page]]
+id = "font-licence"
+title = "Font licence"
+in = "Design"
+by = "mara"
+age = 400
+body = """The typeface is under the SIL Open Font License 1.1, so we may bundle it with the app but not sell it on its own. Keep the copyright notice in the package."""
+[[page]]
+id = "weekly-ana"
+title = "Weekly notes"
+in = "Private"
+by = "ana"
+age = 1
+visits = [31, 1]
+favourite = true
+list = "ana"
+body = """Monday: agreed to ship the save acknowledgement before comments. Wednesday: dentist at four. Friday: call the plumber back, buy a present for Mia, water the tomatoes."""
+[[page]]
+id = "weekly-tobin"
+title = "Weekly notes"
+in = "Engineering / Tobin"
+by = "tobin"
+age = 2
+body = """Finished the reconnect logic, started on the pool. Blocked on a decision about close codes. Next week: fuzzing the decoder."""
+[[page]]
+id = "weekly-old"
+title = "Weekly notes"
+in = "Archive / Hugo"
+by = "hugo"
+age = 380
+body = """Board call, tax adviser, two interviews for the support position. Nothing urgent."""
+[[page]]
+id = "support-day"
+title = "Support day"
+in = "Operations"
+by = "ines"
+age = 65
+body = """One person answers customers each day. Reply within four working hours, even if only to say when a real answer comes. Macros for lost passwords, invoices and broken imports. Escalate data loss immediately."""
+[[page]]
+id = "password-reset-howto"
+title = "Reset someone's password"
+in = "Operations"
+by = "ines"
+age = 110
+body = """Open the admin area, find the account, create a link and send it over a second channel. The link works once and for one day. All their devices are signed out afterwards."""
+[[page]]
+id = "certificate-renewal"
+title = "Certificate renewal"
+in = "Operations"
+by = "jonas"
+age = 230
+body = """Certificates renew themselves thirty days before they expire. If the mail about expiry arrives anyway, the DNS challenge is broken: check the API token for the zone."""
+[[page]]
+id = "team-offsite"
+title = "Team offsite in Porto"
+in = "People"
+by = "lena"
+age = 48
+body = """Three days in September. Workshop on the first morning, surfing lesson on the second afternoon. The hostel near the river has eighteen beds. Vegetarian: Yuki, Ines. No nuts for Sam."""
+[[page]]
+id = "retro-spring"
+title = "Retrospective, spring release"
+in = "Engineering"
+by = "ana"
+age = 200
+body = """Went well: small pull requests, pairing on the importer. Went badly: flaky browser tests, late design changes. We try a code freeze two days before the date and delete a flaky test rather than rerun it."""
+[[page]]
+id = "warehouse-barcode"
+title = "Barcode scanner in the warehouse"
+in = "Projects / Stock"
+by = "yuki"
+age = 125
+body = """Zebra DS2208, part number DS2208-SR7U2100AZW. Sends a carriage return after each code. EAN 4006381333931 is the test pencil. The left dock has poor reception, so scans are queued."""
+[[page]]
+id = "invoice-0457"
+title = "Invoice INV-2026-0457"
+in = "Finance"
+by = "hugo"
+age = 100
+body = """Sailing club, first half of the Heron fee, 9,000 euros, due in fourteen days. Paid on 21 March."""
+[[page]]
+id = "vat-return"
+title = "VAT return"
+in = "Finance"
+by = "hugo"
+age = 85
+body = """Due on the tenth of the second following month. Reverse charge for customers in other EU countries needs their number. Keep the confirmation file for ten years."""
+[[page]]
+id = "insurance-claim"
+title = "Insurance claim: water damage"
+in = "Finance"
+by = "hugo"
+age = 330
+body = """The pipe above the server cupboard burst on 27 January. Claim number HX-77120-B. The assessor came on 2 February. They paid for two switches and the carpet, not for the lost day."""
+[[page]]
+id = "gdpr-export"
+title = "Data access requests"
+in = "Handbook"
+by = "hugo"
+age = 220
+body = """A person may ask for everything we store about them. Answer within one month. Export their account, comments and uploads, have a second person check it, send it encrypted."""
+
+# ---------------------------------------------------------------- home
+[[page]]
+id = "turnip-lasagne"
+title = "Winter lasagne"
+in = "Home / Recipes"
+by = "ana"
+age = 340
+body = """Slice turnips thinly and roast them until brown. Layer with ricotta, spinach and sage butter. Forty minutes at 190 degrees, then let it rest. Better on the second day."""
+[[page]]
+id = "sourdough"
+title = "Sourdough bread"
+in = "Home / Recipes"
+by = "ana"
+age = 250
+body = """Feed the starter the evening before. 500 g flour, 350 g water, 100 g starter, 10 g salt. Fold every half hour, prove overnight in the fridge, bake in the closed pot at 250 degrees."""
+[[page]]
+id = "pancakes"
+title = "Grandma's pancakes"
+in = "Home / Recipes"
+by = "ana"
+age = 500
+body = """Two eggs, a cup of buttermilk, a cup of flour, a pinch of salt. Let the batter stand for twenty minutes. The first one always goes to the dog."""
+[[page]]
+id = "birthday-mia"
+title = "Mia's birthday party"
+in = "Home / Family"
+by = "ana"
+age = 27
+body = """Nine children, treasure hunt in the park, chocolate cake with raspberries. Oskar is allergic to nuts. Rain plan: the climbing hall on Mill Street. Presents ideas: head torch, watercolours."""
+[[page]]
+id = "norway-trip"
+title = "Norway by train"
+in = "Home / Travel"
+by = "ana"
+age = 52
+body = """Oslo to Bergen, then the fjord boat to Flåm. Sleeper booked for 14 July. Cabin near Voss for five nights, key box code 4471. Pack rain gear, the small stove and mosquito net."""
+[[page]]
+id = "summer-ideas"
+title = "Ideas for the summer"
+in = "Home / Travel"
+by = "ana"
+age = 110
+body = """Two weeks somewhere warm with the kids. Sardinia has shallow beaches, Croatia is cheaper and we can drive. Ferry tickets get expensive after April. Ask whether grandma wants to come along."""
+[[page]]
+id = "packing-list"
+title = "Packing list"
+in = "Home / Travel"
+by = "ana"
+age = 300
+body = """Passports, chargers, first-aid kit, swimwear, sun cream, books, card games. For the car: warning triangle, water, snacks, sick bags."""
+[[page]]
+id = "car-service"
+title = "Car service history"
+in = "Home / Car"
+by = "ana"
+age = 180
+body = """Oil and filters at 84,000 km, brake pads at 91,200 km, new winter tyres in November. Next inspection due in October. The rattle at idle was a loose heat shield."""
+[[page]]
+id = "house-loan"
+title = "Mortgage comparison"
+in = "Home / Money"
+by = "ana"
+age = 420
+list = "ana"
+body = """Three offers, fixed for ten, fifteen and twenty years. Early repayment of five percent a year is free with two of them. The middle one wins if rates stay above three percent."""
+[[page]]
+id = "boiler"
+title = "Boiler manual and errors"
+in = "Home / House"
+by = "ana"
+age = 390
+body = """F28 means no gas or no ignition: check the valve, hold reset for five seconds. F75 is the pressure sensor. Pressure should sit between 1.2 and 1.8 bar. The plumber is Mr Brandt, 0171 555 0134."""
+[[page]]
+id = "garden-plan"
+title = "Vegetable patch"
+in = "Home / Garden"
+by = "ana"
+age = 260
+body = """Tomatoes against the south wall, beans up the hazel poles, courgettes only two plants this time. Sow carrots under fleece in March. Move the strawberries, their bed is tired."""
+[[page]]
+id = "vet-dog"
+title = "Vet appointments"
+in = "Home / Pets"
+by = "ana"
+age = 66
+body = """Vaccination in spring, tick collar from April, teeth cleaned in August. She weighs 23 kg. Limp on the left hind leg went away after ten days of rest."""
+[[page]]
+id = "book-list"
+title = "Books to read"
+in = "Private"
+by = "ana"
+age = 33
+list = "ana"
+body = """The Left Hand of Darkness, Middlemarch, a biography of Emmy Noether, something short about bees. Lent to Olga: the atlas of remote islands."""
+[[page]]
+id = "piano"
+title = "Piano practice"
+in = "Private"
+by = "ana"
+age = 20
+visits = [11, 4]
+list = "ana"
+body = """Scales slowly with the metronome at 60. The left hand in the nocturne, bars 17 to 24. Record it once a week and listen the next day, not at once."""
+[[page]]
+id = "running"
+title = "Training for the half marathon"
+in = "Private"
+by = "ana"
+age = 45
+list = "ana"
+body = """Three runs a week, one of them long and slow. Longest before the race is 18 km. Knee hurts after hills, so swap one session for cycling. Race on 4 October."""
+[[page]]
+id = "school-calendar"
+title = "School dates"
+in = "Home / Family"
+by = "ana"
+age = 90
+body = """Autumn break from 12 to 23 October, parents' evening on 5 November, Christmas concert on 17 December. Sports day needs two helpers with a car."""
+[[page]]
+id = "emergency-numbers"
+title = "Emergency numbers"
+in = "Home / Family"
+by = "ana"
+age = 600
+body = """Poison hotline, the neighbour with the spare key, our family doctor, the electricity company. The main water tap is behind the freezer in the cellar."""
+[[page]]
+id = "moving-house"
+title = "Moving house checklist"
+in = "Home / House"
+by = "ana"
+age = 800
+body = """Cancel electricity, forward the post, measure the stairs, book the van two months ahead, label boxes by room. Photograph the meter readings on both sides."""
+
+# ---------------------------------------------------------------- study and reference
+[[page]]
+id = "photosynthesis"
+title = "Photosynthesis"
+in = "School / Biology"
+by = "olga"
+age = 280
+body = """Light reactions in the thylakoid membrane split water and make ATP and NADPH. The Calvin cycle in the stroma fixes carbon dioxide with the enzyme RuBisCO. Shade plants have larger antennae."""
+[[page]]
+id = "roman-roads"
+title = "Roman roads"
+in = "School / History"
+by = "olga"
+age = 290
+body = """Layers of rubble and gravel, a cambered surface and ditches on both sides. Milestones named the emperor. Built by the legions for marching, used by traders ever after. The Via Appia began in 312 BC."""
+[[page]]
+id = "spaced-repetition"
+title = "Remembering what you learn"
+in = "School"
+by = "olga"
+age = 270
+body = """Reviewing at growing intervals beats cramming. Test yourself instead of rereading. Mix topics. Sleep afterwards. Make one card per fact and delete cards you never fail."""
+[[page]]
+id = "rust-errors"
+title = "Error handling in Rust"
+in = "Engineering / Notes"
+by = "ines"
+age = 105
+body = """Return Result, add context where it helps the reader, and panic only for bugs. Use thiserror in libraries. unwrap_or_else is lazy, unwrap_or is not. A question mark converts with From."""
+[[page]]
+id = "cpp-interop"
+title = "Calling C++ from Rust"
+in = "Engineering / Notes"
+by = "ines"
+age = 340
+body = """Wrap the C++ side in a small C interface or use the cxx crate. Exceptions must not cross the border. Ownership of buffers is written in the header, not guessed."""
+[[page]]
+id = "git-bisect"
+title = "Finding the commit that broke it"
+in = "Engineering / Notes"
+by = "ines"
+age = 330
+body = """git bisect start, mark one good and one bad commit, then let git bisect run ./check.sh do the walking. Skip commits that do not build. Ten steps cover a thousand commits."""
+[[page]]
+id = "espresso"
+title = "Dialling in the espresso machine"
+in = "Office"
+by = "jonas"
+age = 77
+body = """18 g in, 36 g out, 27 seconds. Sour means finer, bitter means coarser. Descale on the first Monday of the month. Beans from the roastery in Harbour Lane."""
+[[page]]
+id = "printer"
+title = "Printer jams"
+in = "Office"
+by = "jonas"
+age = 360
+body = """Open the rear flap, pull the paper in its direction of travel, close it again. If it says 13.20.00, the sensor flag behind the roller is stuck. Toner model CF259A."""
+[[page]]
+id = "plants-office"
+title = "Who waters the plants"
+in = "Office"
+by = "lena"
+age = 115
+body = """Monstera on Mondays, cactus monthly, the fern whenever it complains. Rota: Yuki, Hugo, Mara. During the summer break the neighbours from the second floor help out."""
+
+# ---------------------------------------------------------------- other languages
+[[page]]
+id = "de-umzug"
+title = "Umzug nach München"
+in = "Privat"
+by = "jonas"
+age = 210
+lang = "de"
+body = """Halteverbot zwei Wochen vorher beantragen, Kartons nach Zimmern beschriften, Zählerstände fotografieren. Der neue Mietvertrag beginnt am ersten Oktober. Die Schlüsselübergabe ist um neun Uhr."""
+[[page]]
+id = "de-haeuser"
+title = "Häuser aus Holz"
+in = "Privat"
+by = "jonas"
+age = 370
+lang = "de"
+body = """Holzrahmenbau dämmt gut und steht in wenigen Tagen. Wichtig sind trockenes Material, eine dichte Dampfbremse und ein großer Dachüberstand. Die Kosten liegen ähnlich wie bei Ziegeln."""
+[[page]]
+id = "de-krankenkasse"
+title = "Krankenversicherung wechseln"
+in = "Privat"
+by = "jonas"
+age = 190
+lang = "de"
+body = """Die Kündigungsfrist beträgt zwei Monate. Zusatzbeitrag vergleichen, Bonusprogramm ansehen. Die neue Kasse übernimmt die Kündigung bei der alten."""
+[[page]]
+id = "fr-chevaux"
+title = "Les chevaux de Camargue"
+in = "Voyages"
+by = "hugo"
+age = 235
+lang = "fr"
+body = """Petits chevaux gris qui vivent en liberté dans les marais. Balade à cheval au coucher du soleil, réserver une semaine à l'avance. Éviter le mois d'août à cause des moustiques."""
+[[page]]
+id = "fr-reunion"
+title = "Compte rendu de la réunion d'équipe"
+in = "Équipe"
+by = "hugo"
+age = 36
+lang = "fr"
+body = """Présents : Hugo, Mara, Yuki. Le budget du deuxième trimestre est validé. Le déménagement du bureau est repoussé à l'automne. Prochaine réunion le 9 janvier à quatorze heures."""
+[[page]]
+id = "fr-ete"
+title = "Été à la montagne"
+in = "Voyages"
+by = "hugo"
+age = 215
+lang = "fr"
+body = """Randonnée de cinq jours de refuge en refuge. Départ tôt le matin, orages fréquents l'après-midi. Emporter une carte au 25 000e et un coupe-vent."""
+[[page]]
+id = "es-receta"
+title = "Tortilla de patatas"
+in = "Home / Recipes"
+by = "ines"
+age = 320
+lang = "es"
+body = """Seis huevos, medio kilo de patatas, una cebolla. Freír despacio las patatas en aceite de oliva, escurrir, mezclar con el huevo batido y cuajar a fuego lento. Darle la vuelta con un plato."""
+[[page]]
+id = "ru-kniga"
+title = "Книги, которые стоит прочитать"
+in = "Личное"
+by = "olga"
+age = 145
+lang = "ru"
+body = """Мастер и Маргарита, Собачье сердце, рассказы Чехова. Взять в библиотеке на Садовой улице. Вернуть до пятнадцатого числа, иначе будет штраф."""
+[[page]]
+id = "ru-dacha"
+title = "Ремонт дачи"
+in = "Личное"
+by = "olga"
+age = 175
+lang = "ru"
+body = """Перекрыть крышу до осени, заменить два окна, покрасить забор. Доски заказаны, доставка в субботу утром. Печник обещал приехать в конце сентября."""
+[[page]]
+id = "ja-tokyo"
+title = "東京旅行の計画"
+in = "Travel"
+by = "yuki"
+age = 58
+lang = "ja"
+body = """四月の第一週に桜を見に行く。浅草寺と上野公園を回り、夜は新宿で食事をする。新幹線の切符は一か月前に予約する。雨の日は国立科学博物館へ。"""
+[[page]]
+id = "ja-kaigi"
+title = "会議メモ:採用計画"
+in = "People"
+by = "yuki"
+age = 31
+lang = "ja"
+body = """来年度は開発者を二名採用する。面接は十一月から始める。評価基準を統一し、候補者には一週間以内に返事をする。"""
+[[page]]
+id = "zh-chafang"
+title = "茶叶笔记"
+in = "Private"
+by = "yuki"
+age = 205
+lang = "zh"
+body = """龙井用八十度的水,普洱用沸水。第一泡倒掉。春茶比秋茶更鲜。放在密封的罐子里,避光保存。"""

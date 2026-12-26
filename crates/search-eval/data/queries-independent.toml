@@ -1,0 +1,671 @@
+# Written by an independent reviewer who did not know the rules, for the same pages. A set of its own with its own
+# thresholds. The filler pages are NOT kept from answering them, so some misses are honest competitors.
+# Read before changing a rule: these queries were seen after 2026-12-25, so they are no longer unseen.
+
+[[query]]
+kind = "person"
+text = "yuki heron"
+want = ["heron-migration", "meeting-kickoff-heron"]
+set = "independent"
+
+[[query]]
+kind = "person"
+text = "mr brandt"
+want = ["boiler"]
+set = "independent"
+
+[[query]]
+kind = "person"
+text = "noether"
+want = ["book-list"]
+set = "independent"
+
+[[query]]
+kind = "person"
+text = "priya"
+want = ["onboarding-priya"]
+set = "independent"
+
+[[query]]
+kind = "person"
+text = "chekhov чехов"
+want = ["ru-kniga"]
+set = "independent"
+
+[[query]]
+kind = "person"
+text = "middlemarch"
+want = ["book-list"]
+set = "independent"
+
+[[query]]
+kind = "person"
+text = "tobin raise"
+want = ["one-on-one-tobin"]
+set = "independent"
+
+[[query]]
+kind = "person"
+text = "oskar nuts"
+want = ["birthday-mia"]
+also = ["team-offsite"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "14 march 2026"
+want = ["dns-outage"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "14 july"
+want = ["norway-trip"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "12 may"
+want = ["meeting-kickoff-heron"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "5 november"
+want = ["school-calendar"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "january 27"
+want = ["insurance-claim"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "october race"
+want = ["running"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "18000 budget"
+want = ["meeting-kickoff-heron"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "18,000"
+want = ["meeting-kickoff-heron"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "91200"
+want = ["car-service"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "91,200 km"
+want = ["car-service"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "0171 5550134"
+want = ["boiler"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "0171 555 0134"
+want = ["boiler"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "exit code 137"
+want = ["oom-incident"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "190 degrees"
+want = ["turnip-lasagne"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "192.168.1.31"
+want = ["ip-plan"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "192.168.1"
+want = ["ip-plan"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "1482"
+want = ["ticket-zt-1482"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "inv 0457"
+want = ["invoice-0457"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "HX77120B"
+want = ["insurance-claim"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "hx-77120"
+want = ["insurance-claim"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "4006381333931"
+want = ["warehouse-barcode"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "4f46e5"
+want = ["colour-tokens"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "429"
+want = ["rate-limit"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "1.36"
+want = ["k8s-upgrade"]
+set = "independent"
+
+[[query]]
+kind = "code"
+text = "half marathon 18 km"
+want = ["running"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "q3"
+want = ["roadmap-q3"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "c++"
+want = ["cpp-interop"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "u6"
+want = ["wifi-setup"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "1:1"
+want = ["one-on-one-tobin"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "vat"
+want = ["vat-return"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "k8s upgrade"
+want = ["k8s-upgrade"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "ip"
+want = ["ip-plan"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "bc"
+want = ["roman-roads"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "vertrag oktober"
+want = ["de-umzug"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "haus aus holz"
+want = ["de-haeuser"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "holzhaus"
+want = ["de-haeuser"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "holzhäuser"
+want = ["de-haeuser"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "versicherung wechseln"
+want = ["de-krankenkasse"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "kuendigungsfrist"
+want = ["de-krankenkasse"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "kündigung krankenkasse"
+want = ["de-krankenkasse"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "schlüssel übergabe"
+want = ["de-umzug"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "zählerstand"
+want = ["de-umzug"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "umzug muenchen"
+want = ["de-umzug"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "dachüberstände"
+want = ["de-haeuser"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "moustique aout"
+want = ["fr-chevaux"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "reunion equipe"
+want = ["fr-reunion"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "randonnee refuges"
+want = ["fr-ete"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "orage montagne"
+want = ["fr-ete"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "l'automne déménagement"
+want = ["fr-reunion"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "huevo patata"
+want = ["es-receta"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "крыша дача"
+want = ["ru-dacha"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "книга библиотека"
+want = ["ru-kniga"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "桜"
+want = ["ja-tokyo"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "上野公園"
+want = ["ja-tokyo"]
+set = "independent"
+
+[[query]]
+kind = "language"
+text = "面接"
+want = ["ja-kaigi"]
+set = "independent"
+
+[[query]]
+kind = "forgiving"
+text = "plumber heizung brandt"
+want = ["boiler"]
+set = "independent"
+
+[[query]]
+kind = "forgiving"
+text = "yuki réunion budget"
+want = ["fr-reunion"]
+set = "independent"
+
+[[query]]
+kind = "forgiving"
+text = "umzug checklist"
+want = ["de-umzug", "moving-house"]
+set = "independent"
+
+[[query]]
+kind = "forgiving"
+text = "tokyo 旅行"
+want = ["ja-tokyo"]
+set = "independent"
+
+[[query]]
+kind = "forgiving"
+text = "release checklist 🚀"
+want = ["release-checklist"]
+also = ["release-checklist-2024"]
+set = "independent"
+
+[[query]]
+kind = "forgiving"
+text = "🥞 pancakes"
+want = ["pancakes"]
+set = "independent"
+
+[[query]]
+kind = "forgiving"
+text = "☕ espresso"
+want = ["espresso"]
+set = "independent"
+
+[[query]]
+kind = "common"
+text = "who waters the plants"
+want = ["plants-office"]
+set = "independent"
+
+[[query]]
+kind = "common"
+text = "the left hand"
+want = ["piano", "book-list"]
+set = "independent"
+
+[[query]]
+kind = "common"
+text = "how to restore the backup"
+want = ["backup-restore"]
+set = "independent"
+
+[[query]]
+kind = "common"
+text = "what to do when a child is ill"
+want = ["sick-days"]
+set = "independent"
+
+[[query]]
+kind = "common"
+text = "not at once"
+want = ["piano"]
+set = "independent"
+
+[[query]]
+kind = "phrase"
+text = "Never restore over a running server."
+want = ["backup-restore"]
+set = "independent"
+
+[[query]]
+kind = "phrase"
+text = "The first one always goes to the dog"
+want = ["pancakes"]
+set = "independent"
+
+[[query]]
+kind = "phrase"
+text = "\"key box code 4471\""
+want = ["norway-trip"]
+set = "independent"
+
+[[query]]
+kind = "phrase"
+text = "Uploads were retried forever. We now stream entries and cap each at 64 MB."
+want = ["oom-incident"]
+set = "independent"
+
+[[query]]
+kind = "phrase"
+text = "Nobody understood the word workspace on the invoice"
+want = ["pricing-interviews"]
+set = "independent"
+
+[[query]]
+kind = "phrase"
+text = "Contrast at least 4.5 to 1 for text. The dark theme is its own set of values, not an inversion."
+want = ["colour-tokens"]
+set = "independent"
+
+[[query]]
+kind = "layout"
+text = "кщфвьфз"
+want = ["roadmap-q1", "roadmap-q3"]
+set = "independent"
+
+[[query]]
+kind = "layout"
+text = "зкштеук офьы"
+want = ["printer"]
+set = "independent"
+
+[[query]]
+kind = "layout"
+text = "руктщт"
+want = ["heron-migration", "meeting-kickoff-heron", "heron-contract"]
+set = "independent"
+
+[[query]]
+kind = "layout"
+text = "rybub"
+want = ["ru-kniga"]
+set = "independent"
+
+[[query]]
+kind = "layout"
+text = "htvjyn lfxb"
+want = ["ru-dacha"]
+set = "independent"
+
+[[query]]
+kind = "forms"
+text = "tyre change"
+want = ["car-service"]
+set = "independent"
+
+[[query]]
+kind = "forms"
+text = "turnips"
+want = ["turnip-lasagne"]
+set = "independent"
+
+[[query]]
+kind = "forms"
+text = "strawberry bed"
+want = ["garden-plan"]
+set = "independent"
+
+[[query]]
+kind = "forms"
+text = "reimburse receipts"
+want = ["expenses"]
+set = "independent"
+
+[[query]]
+kind = "forms"
+text = "duplicate members"
+want = ["heron-migration"]
+set = "independent"
+
+[[query]]
+kind = "forms"
+text = "evict sessions"
+want = ["session-pool"]
+set = "independent"
+
+[[query]]
+kind = "forms"
+text = "rotating signing keys"
+want = ["err-e4012"]
+set = "independent"
+
+[[query]]
+kind = "forms"
+text = "interview pricing"
+want = ["pricing-interviews"]
+set = "independent"
+
+[[query]]
+kind = "title_typo"
+text = "acessibility"
+want = ["a11y-audit"]
+set = "independent"
+
+[[query]]
+kind = "title_typo"
+text = "kuberntes upgrde"
+want = ["k8s-upgrade"]
+set = "independent"
+
+[[query]]
+kind = "title_typo"
+text = "morgage"
+want = ["house-loan"]
+set = "independent"
+
+[[query]]
+kind = "title_typo"
+text = "lasanga"
+want = ["turnip-lasagne"]
+set = "independent"
+
+[[query]]
+kind = "title_typo"
+text = "expresso"
+want = ["espresso"]
+set = "independent"
+
+[[query]]
+kind = "title_typo"
+text = "photosythesis enzyme"
+want = ["photosynthesis"]
+set = "independent"
+
+[[query]]
+kind = "title_typo"
+text = "vaccintion dog"
+want = ["vet-dog"]
+set = "independent"
+
+[[query]]
+kind = "title_typo"
+text = "postgress tuning"
+want = ["postgres-tuning"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "passw res"
+want = ["password-reset-howto"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "boil"
+want = ["boiler"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "proxy_read"
+want = ["http2-notes"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "shared buf"
+want = ["postgres-tuning"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "retry-af"
+want = ["rate-limit"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "road q1"
+want = ["roadmap-q1"]
+set = "independent"
+
+[[query]]
+kind = "title"
+text = "barcode scan"
+want = ["warehouse-barcode"]
+set = "independent"
+
+[[query]]
+kind = "joined"
+text = "swim wear"
+want = ["packing-list"]
+set = "independent"
+
+[[query]]
+kind = "joined"
+text = "rate limits ipv6"
+want = ["rate-limit"]
+set = "independent"
