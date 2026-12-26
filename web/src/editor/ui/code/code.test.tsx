@@ -225,6 +225,8 @@ describe("the head of a code block", () => {
     await userEvent.click(within(code(page)).getByRole("combobox", { name: "Language" }));
     await choose();
     expect(page.editor.state.doc.firstChild?.attrs["language"]).toBe("go");
+    // The list has closed by the next frame, sooner than anybody types.
+    await waitFor(() => expect(page.editor.view.hasFocus()).toBe(true));
     await keys(page, "print(1)");
     // Written where the caret was, and no letter picked another language.
     expect(shown(page)).toEqual(["codeBlock:letprint(1) x"]);
@@ -242,7 +244,9 @@ describe("the head of a code block", () => {
     await keys(page, ";");
     expect(shown(page)).toEqual(["above", "codeBlock:let x;"]);
     expect(page.editor.state.doc.child(1).attrs["language"]).toBeNull();
-    // A letter on the button itself is a choice of its own, and stays there for the next one.
+    // A letter on the button itself is a choice of its own, and stays there for the next one. The
+    // button is reached a moment after the choice: until the next frame it hands the keyboard on.
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
     act(() => language().focus());
     await userEvent.keyboard("r");
     expect(page.editor.state.doc.child(1).attrs["language"]).toMatch(/^r/);
