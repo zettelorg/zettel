@@ -7,27 +7,29 @@ import type { Grantee } from "./Grantee";
 /**
  * One line of a share dialog: somebody who is on a list that counts for a page or a space.
  */
-export type AccessEntry = { grantee: Grantee, 
-/**
- * What to call them; for everyone, the name of the workspace.
- */
-name: string, 
-/**
- * What they can really do, whatever gives it to them: a list by their name, a group, or everyone. For
- * a group it is the most that somebody in it can do.
- */
-level: AccessLevel, 
-/**
- * What gives them `level`.
- */
-source: AccessSource, 
-/**
- * Whether they were given more than `level`, and do not have it because no guest has more than
- * `edit`. For a group: because there are only guests in it.
- */
-is_capped: boolean, 
-/**
- * What this page or space itself gives them, which may be less than `level`. `null` if all they have
- * comes from above.
- */
-direct: DirectGrant | null, };
+export type AccessEntry = {
+  grantee: Grantee;
+  /**
+   * What to call them; for everyone, the name of the workspace.
+   */
+  name: string;
+  /**
+   * What they can really do, whatever gives it to them: a list by their name, a group, or everyone. For
+   * a group it is the most that somebody in it can do.
+   */
+  level: AccessLevel;
+  /**
+   * What gives them `level`.
+   */
+  source: AccessSource;
+  /**
+   * Whether they were given more than `level`, and do not have it because no guest has more than
+   * `edit`. For a group: because there are only guests in it.
+   */
+  is_capped: boolean;
+  /**
+   * What this page or space itself gives them, which may be less than `level`. `null` if all they have
+   * comes from above.
+   */
+  direct: DirectGrant | null;
+};

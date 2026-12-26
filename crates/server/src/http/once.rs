@@ -3,8 +3,10 @@
 //! The key goes with whoever calls (`auth::principal`) to the transaction of the change, which stores it:
 //! see `zettel_db::NamedChange`. What the second request is told comes from here, whatever stopped it.
 
+use std::convert::Infallible;
+
 use axum::body::{Body, Bytes};
-use axum::extract::{FromRequest as _, Request, State};
+use axum::extract::{FromRequest as _, FromRequestParts, MatchedPath, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method};
 use axum::middleware::Next;
@@ -14,10 +16,12 @@ use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{CHANGE_KEY, ChangeKey};
 use zettel_db::NamedChange;
+use zettel_ops::Audience;
 
 use super::extract::is_json;
 use crate::app_error::AppError;
 use crate::auth::principal;
+use crate::openapi::operation;
 use crate::{ApiError, AppState};
 
 /// Names the change that a request asks for, and says so if it was made before.
@@ -54,12 +58,42 @@ pub(super) async fn name_change(
 }
 
 /// What to say to a request whose change was made before. A refusal can have any reason then: whoever left
-/// a workspace is not in it the second time.
+/// a workspace is not in it the second time, whoever changed their password has another session, and a link
+/// that made an account is used up.
+///
+/// If nobody can say so now, the refusal stands: nothing was changed either way.
 async fn done_already(asked: &Parts, state: &AppState) -> Option<Response> {
-    let caller = principal(asked, state).await.ok()??;
-    // If nobody can say so now, the refusal stands: nothing was changed either way.
-    let done = state.db().done_already(&caller).await.ok()??;
-    Some(ApiError::already_done(done.made).into_response())
+    let caller = principal(asked, state).await.ok()?;
+    let mut done = None;
+    if let Some(caller) = &caller {
+        done = state.db().done_already(caller).await.ok()?;
+    }
+    // Somebody else may be signed in at this browser, who opens a link that is for another account.
+    if done.is_none() && (caller.is_none() || is_for_anybody(asked)) {
+        let change = *asked.extensions.get::<NamedChange>()?;
+        done = state.db().done_already_by_somebody(change).await.ok()?;
+    }
+    Some(ApiError::already_done(done?.made).into_response())
+}
+
+fn is_for_anybody(asked: &Parts) -> bool {
+    let route = asked.extensions.get::<MatchedPath>();
+    let route = route.map_or("", MatchedPath::as_str);
+    let operation = operation(&asked.method, route).ok().flatten();
+    operation.is_some_and(|operation| operation.audience == Audience::Public)
+}
+
+/// How the request names its change, for a route whose caller holds a link and nothing else. Everybody who
+/// is signed in brings it along.
+#[derive(Debug)]
+pub(crate) struct Named(pub(crate) Option<NamedChange>);
+
+impl<S: Sync> FromRequestParts<S> for Named {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(Self(parts.extensions.get().copied()))
+    }
 }
 
 fn change_key(headers: &HeaderMap) -> Result<Option<ChangeKey>, AppError> {

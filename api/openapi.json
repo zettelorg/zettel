@@ -1708,6 +1708,31 @@
             "type": "object"
           },
           {
+            "description": "Of a page. How many restricted pages below it were left out.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "copy"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "skipped_restricted": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page_id",
+              "skipped_restricted",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "kind": {
                 "enum": [

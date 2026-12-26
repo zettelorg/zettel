@@ -4,4 +4,4 @@
  * A point in time: RFC 3339 in UTC, always with six digits after the second, such as
  * `2026-12-25T15:00:00.500000Z`. So two of them compare as text the way they do in time.
  */
-export type Timestamp = { "__brand": "Timestamp" } & string;
+export type Timestamp = { __brand: "Timestamp" } & string;

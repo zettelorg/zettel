@@ -4,4 +4,7 @@ import type { Me } from "./Me";
 /**
  * Who is using this browser. The UI asks for it first.
  */
-export type SessionState = { "state": "setup_required" } | { "state": "anonymous" } | { "state": "authenticated", me: Me, };
+export type SessionState =
+  | { state: "setup_required" }
+  | { state: "anonymous" }
+  | { state: "authenticated"; me: Me };

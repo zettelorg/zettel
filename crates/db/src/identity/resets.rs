@@ -11,8 +11,8 @@ use crate::sso::accounts::forget_identities;
 use crate::tenancy::end_all_invites_of;
 use crate::write::retry;
 use crate::{
-    AccountSignal, Actor, Db, DbError, InstanceAdmin, InstanceAudit, PasswordHash, Refusal,
-    SecretHash,
+    AccountSignal, Actor, Db, DbError, InstanceAdmin, InstanceAudit, NamedChange, PasswordHash,
+    Refusal, SecretHash,
 };
 
 /// Who makes a reset link, and for which account.
@@ -71,8 +71,9 @@ impl Db {
         &self,
         token: &SecretHash<ResetToken>,
         new: &PasswordHash,
+        change: Option<NamedChange>,
     ) -> Result<ResetAccount, DbError> {
-        retry(|| self.reset_password_once(token, new)).await
+        retry(|| self.reset_password_once(token, new, change)).await
     }
 
     /// Whether a reset link works now. Ask before the new password is hashed, so that a made-up link
@@ -94,9 +95,11 @@ impl Db {
         &self,
         token: &SecretHash<ResetToken>,
         new: &PasswordHash,
+        change: Option<NamedChange>,
     ) -> Result<ResetAccount, DbError> {
-        let mut tx = self.write(Unnamed::Link).await?;
+        let mut tx = self.write(By::Holder(change)).await?;
         let user = claim_link(tx.conn(), token).await?;
+        tx.is_by(user).await?;
         let account = account_state(tx.conn(), user).await?;
         // The sessions go before the API tokens, each in a statement of its own. Somebody who is making
         // a token holds a lock on their session: this waits for them, and then sees that token too.

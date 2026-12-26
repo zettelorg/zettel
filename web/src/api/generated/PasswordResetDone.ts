@@ -4,4 +4,4 @@ import type { ResetAccount } from "./ResetAccount";
 /**
  * The password is set. Nobody is signed in by that.
  */
-export type PasswordResetDone = { account: ResetAccount, };
+export type PasswordResetDone = { account: ResetAccount };

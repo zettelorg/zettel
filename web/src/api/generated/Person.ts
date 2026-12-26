@@ -5,4 +5,4 @@ import type { UserId } from "./UserId";
 /**
  * A name to show next to something. Never an email address.
  */
-export type Person = { user_id: UserId, display_name: DisplayName, };
+export type Person = { user_id: UserId; display_name: DisplayName };

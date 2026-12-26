@@ -6,7 +6,7 @@ use zettel_api::WorkspaceId;
 use super::attempts::began;
 use super::{LockedTx, Open, Row, TxId, WorkspaceTx, WriteTx};
 use crate::approval::Told;
-use crate::once::{By, Claim};
+use crate::once::{By, Naming};
 use crate::queue::Turn;
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -15,13 +15,13 @@ impl Db {
     /// It is the first thing that is stored, while this holds nothing that others wait for.
     async fn open(&self, by: By, turn: Option<Turn>, began: Instant) -> Result<Open, DbError> {
         let mut tx = self.pool.begin().await?;
-        let claim = Claim::take(&mut tx, by).await?;
+        let naming = Naming::begin(&mut tx, by).await?;
         Ok(Open {
             tx,
             db: self.clone(),
             turn,
             row: Row::Shared,
-            claim,
+            naming,
             made: None,
             began,
         })

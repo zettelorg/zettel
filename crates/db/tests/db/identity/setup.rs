@@ -58,7 +58,8 @@ impl Claim {
         };
         let workspace = WorkspaceName::try_from("Smith Family".to_owned());
         let workspace = workspace.map_err(|error| DbError::Internal(error.into()))?;
-        db.claim_instance(token, account, &workspace, session).await
+        db.claim_instance(token, account, &workspace, session, None)
+            .await
     }
 }
 

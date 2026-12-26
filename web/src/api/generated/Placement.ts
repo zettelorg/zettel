@@ -4,4 +4,4 @@ import type { PageId } from "./PageId";
 /**
  * Where a page is, as far as the reader may know.
  */
-export type Placement = { "at": "root" } | { "at": "child", parent_id: PageId, } | { "at": "detached" };
+export type Placement = { at: "root" } | { at: "child"; parent_id: PageId } | { at: "detached" };

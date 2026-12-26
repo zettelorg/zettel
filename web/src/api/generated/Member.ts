@@ -6,9 +6,15 @@ import type { Timestamp } from "./Timestamp";
 import type { UserId } from "./UserId";
 import type { WorkspaceRole } from "./WorkspaceRole";
 
-export type Member = { user_id: UserId, display_name: DisplayName, email: EmailAddress, role: WorkspaceRole, joined_at: Timestamp, 
-/**
- * For admins and owners. `null` for everybody else, who can do nothing about it and need not
- * know.
- */
-account: MemberAccount | null, };
+export type Member = {
+  user_id: UserId;
+  display_name: DisplayName;
+  email: EmailAddress;
+  role: WorkspaceRole;
+  joined_at: Timestamp;
+  /**
+   * For admins and owners. `null` for everybody else, who can do nothing about it and need not
+   * know.
+   */
+  account: MemberAccount | null;
+};

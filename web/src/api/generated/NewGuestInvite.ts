@@ -6,4 +6,4 @@ import type { InviteLifetime } from "./InviteLifetime";
 /**
  * An invite for a guest, to one page.
  */
-export type NewGuestInvite = { level: GuestLevel, label: InviteLabel, lifetime: InviteLifetime, };
+export type NewGuestInvite = { level: GuestLevel; label: InviteLabel; lifetime: InviteLifetime };

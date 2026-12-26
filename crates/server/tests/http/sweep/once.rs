@@ -21,8 +21,9 @@ enum Second {
     ATime,
 }
 
-/// Routes that take no notice of a key, or whose caller is unknown by the second time, with the status then.
-const NOT_TOLD: [(&str, StatusCode, Second); 8] = [
+/// Routes that take no notice of a key, with the status of the second answer. Setting the server up has its test
+/// in `http_rules/once.rs`.
+const NOT_TOLD: [(&str, StatusCode, Second); 4] = [
     // Whoever signs in is known only afterwards. The one before is a session that nobody holds.
     ("POST /api/auth/login", StatusCode::OK, Second::ASession),
     // Signed out is signed out.
@@ -31,35 +32,10 @@ const NOT_TOLD: [(&str, StatusCode, Second); 8] = [
         StatusCode::NO_CONTENT,
         Second::Nothing,
     ),
-    // The link works once.
-    (
-        "POST /api/auth/password-reset",
-        StatusCode::GONE,
-        Second::Nothing,
-    ),
-    // So does this one, and whoever makes an account with it is known only afterwards. Somebody who is signed
-    // in is told: see `http_rules/once.rs`.
-    (
-        "POST /api/auth/invites/accept",
-        StatusCode::GONE,
-        Second::Nothing,
-    ),
     // The question is dropped, and stays so. There is no transaction.
     (
         "DELETE /api/auth/connect",
         StatusCode::NO_CONTENT,
-        Second::Nothing,
-    ),
-    // The first answer brings the session a new secret, so with the old one nobody is signed in.
-    (
-        "PUT /api/me/password",
-        StatusCode::UNAUTHORIZED,
-        Second::Nothing,
-    ),
-    // The case ends the session that it comes from.
-    (
-        "DELETE /api/me/sessions/{session_id}",
-        StatusCode::UNAUTHORIZED,
         Second::Nothing,
     ),
     // Two visits within a minute are one. There is no transaction.

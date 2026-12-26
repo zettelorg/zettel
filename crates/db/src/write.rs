@@ -48,7 +48,7 @@ use crate::access::{open_general, welcome};
 use crate::approval::{self, Told};
 use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
-use crate::once::{Claim, Unnamed};
+use crate::once::{Naming, Unnamed};
 use crate::queue::Turn;
 use crate::{
     AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
@@ -80,7 +80,7 @@ struct Open {
     turn: Option<Turn>,
     row: Row,
     /// The name of the change, if whoever asked for it gave it one.
-    claim: Option<Claim>,
+    naming: Naming,
     /// What is new, and in which workspace.
     made: Option<(Made, WorkspaceId)>,
     /// When the caller began to wait for this transaction.
@@ -97,6 +97,11 @@ enum Row {
 }
 
 impl Open {
+    /// Says whose link it was that the transaction was opened for: see [`crate::once::By::Holder`].
+    async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
+        self.naming.is_by(&mut self.tx, user).await
+    }
+
     /// Commits, then announces. Both happen in a task of their own, so a client that disconnects
     /// now cannot separate them: a revocation that is stored is also announced.
     async fn commit(self, committed: Committed) -> Result<(), DbError> {
@@ -163,15 +168,21 @@ impl Open {
             let error = anyhow::anyhow!("a write took too long before its COMMIT, and is undone");
             return Err(DbError::Unavailable(error));
         }
+        if let Naming::Awaited(_) = self.naming {
+            let error = anyhow::anyhow!("a change by a link does not say whose it is");
+            return Err(DbError::Internal(error));
+        }
         let probe = async {
-            match (self.claim, self.made) {
-                (Some(claim), Some((made, workspace))) => {
+            match (self.naming, self.made) {
+                (Naming::Claimed(claim), Some((made, workspace))) => {
                     claim.note(&mut self.tx, made, workspace).await
                 }
-                (Some(_) | None, _) => sqlx::query("SELECT 1")
-                    .execute(&mut *self.tx)
-                    .await
-                    .map(drop),
+                (Naming::Claimed(_) | Naming::Awaited(_) | Naming::None, _) => {
+                    sqlx::query("SELECT 1")
+                        .execute(&mut *self.tx)
+                        .await
+                        .map(drop)
+                }
             }
         };
         match tokio::time::timeout(PROBE_LIMIT, probe).await {
@@ -243,6 +254,11 @@ impl WriteTx {
         &mut self.open.tx
     }
 
+    /// See [`Open::is_by`].
+    pub(crate) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
+        self.open.is_by(user).await
+    }
+
     /// Announces `signal` if, and only if, the transaction is committed.
     pub(crate) fn signal(&mut self, signal: AccountSignal) {
         self.signals.push(signal);
@@ -305,6 +321,11 @@ pub(crate) struct LockedTx {
 impl LockedTx {
     pub(crate) fn conn(&mut self) -> &mut PgConnection {
         &mut self.open.tx
+    }
+
+    /// See [`Open::is_by`].
+    pub(crate) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
+        self.open.is_by(user).await
     }
 
     /// Announces `signal` if, and only if, the transaction is committed.

@@ -2,4 +2,4 @@
 import type { NewPassword } from "./NewPassword";
 import type { PasswordInput } from "./PasswordInput";
 
-export type ChangePassword = { current: PasswordInput, new: NewPassword, };
+export type ChangePassword = { current: PasswordInput; new: NewPassword };

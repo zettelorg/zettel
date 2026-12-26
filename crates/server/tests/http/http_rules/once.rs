@@ -4,7 +4,8 @@
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, ChangeKey, Made};
+use zettel_api::{ApiErrorCode, ChangeKey, Made, SetupToken};
+use zettel_db::{Db, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
 
@@ -106,7 +107,8 @@ async fn a_key_for_something_else_is_a_mistake_and_changes_nothing() -> Result<(
     scene.db.close().await
 }
 
-/// Two people can have the same key, and none of them learns of the other.
+/// Two people can have the same key, and none of them learns of the other. Somebody who is not signed in and
+/// sends the very same request can only have sent the first one too: a session may have ended by it.
 #[tokio::test]
 async fn nobody_is_told_about_a_key_of_somebody_else() -> Result<()> {
     let scene = Scene::new().await?;
@@ -116,9 +118,19 @@ async fn nobody_is_told_about_a_key_of_somebody_else() -> Result<()> {
     let owner = &scene.world.a.owner;
     let theirs = scene.call(owner, Method::PATCH, NAME, &name).key(key);
     assert_eq!(theirs.send().await?.status, 200);
-    let nobody = scene.app.call(Method::PATCH, NAME).json(name.to_string());
-    let answer = nobody.key(key).send().await?;
-    assert_eq!(answer.refused_as()?, (401, ApiErrorCode::Unauthenticated));
+    for (sent, want) in [("One", DONE), ("Two", (401, ApiErrorCode::Unauthenticated))] {
+        let body = json!({ "display_name": sent }).to_string();
+        let nobody = scene.app.call(Method::PATCH, NAME).json(body);
+        let answer = nobody.key(key).send().await?;
+        assert_eq!(answer.refused_as()?, want, "{sent}");
+        assert_eq!(answer.error()?.made, None);
+    }
+    // Nor does somebody who is signed in and may not do it: they cannot be who sent it.
+    let (theirs, body) = (uri(&scene.world.a, "/groups"), json!({ "name": "Cooks" }));
+    let make = |by| scene.call(by, Method::POST, &theirs, &body).key(key).send();
+    assert_eq!(make(&scene.world.a.admin).await?.status, 201);
+    let answer = make(&scene.world.outsider).await?;
+    assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound));
     scene.db.close().await
 }
 
@@ -148,7 +160,7 @@ async fn whoever_is_refused_for_what_they_have_done_is_told_that_it_is_done() ->
     scene.db.close().await
 }
 
-/// Somebody who makes an account with the link is in the sweep: nobody knows them the second time.
+/// Somebody who makes an account with the link is in the sweep.
 #[tokio::test]
 async fn an_invite_that_was_accepted_by_somebody_who_is_signed_in_says_where_to() -> Result<()> {
     let scene = Scene::new().await?;
@@ -180,4 +192,43 @@ async fn a_request_with_a_key_has_the_limits_of_any_other() -> Result<()> {
         (413, ApiErrorCode::PayloadTooLarge)
     );
     scene.db.close().await
+}
+
+/// The account is only made by the first request, and nobody knows the second one's sender. Not even the
+/// session of somebody else at the same browser hides that it is done.
+#[tokio::test]
+async fn whoever_makes_an_account_with_a_link_is_told_that_it_is_made() -> Result<()> {
+    let db = TestDb::new().await?;
+    let token = SetupToken::from_bytes(&[7; 32]);
+    let hash = SecretHash::of(&token);
+    Db::from_pool(db.pool().clone())
+        .replace_setup_token(&hash)
+        .await?;
+    let app = App::new(&db);
+    let claim = |workspace: &str| {
+        let claim = json!({ "token": token.expose(), "email": "ana@example.org", "display_name": "Ana",
+                            "password": "correct horse", "workspace_name": workspace });
+        app.call(Method::POST, "/api/setup").json(claim.to_string())
+    };
+    let key = ChangeKey::generate();
+    assert_eq!(claim("Family").key(key).send().await?.status, 201);
+    assert_eq!(claim("Family").key(key).send().await?.refused_as()?, DONE);
+    let conflict = (409, ApiErrorCode::Conflict);
+    assert_eq!(
+        claim("Other").key(key).send().await?.refused_as()?,
+        conflict
+    );
+    assert_eq!(claim("Family").send().await?.refused_as()?, conflict);
+
+    let world = World::create(&db).await?;
+    let reset = json!({ "token": world.reset_token, "password": "battery staple" }).to_string();
+    let reset = |by: &Actor| {
+        let call = app
+            .call(Method::POST, "/api/auth/password-reset")
+            .cookie(by);
+        call.json(reset.clone()).key(key).send()
+    };
+    assert_eq!(reset(&world.a.guest).await?.status, 200);
+    assert_eq!(reset(&world.a.guest).await?.refused_as()?, DONE);
+    db.close().await
 }

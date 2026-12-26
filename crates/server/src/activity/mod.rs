@@ -141,6 +141,8 @@ pub(crate) async fn follow(
                 state.limits().was_a_rehearsal(token);
             }
         }
+        // The same request a second time, which changed nothing. The first one has its line.
+        (Some(line), Some(Err(ApiErrorCode::AlreadyDone))) => state.db().forget_activity(line),
         (Some(line), Some(outcome)) => state.db().end_activity(line, outcome),
         (Some(_), None) | (None, _) => {}
     }

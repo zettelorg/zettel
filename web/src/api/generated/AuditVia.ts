@@ -4,4 +4,7 @@ import type { TokenName } from "./TokenName";
 /**
  * Through what somebody did something. The name of an API token is the one it had then.
  */
-export type AuditVia = { "kind": "session" } | { "kind": "rest", token: TokenName, } | { "kind": "mcp", token: TokenName, };
+export type AuditVia =
+  | { kind: "session" }
+  | { kind: "rest"; token: TokenName }
+  | { kind: "mcp"; token: TokenName };

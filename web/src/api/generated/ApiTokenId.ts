@@ -3,4 +3,4 @@
 /**
  * An API token (not its secret).
  */
-export type ApiTokenId = { "__brand": "ApiTokenId" } & string;
+export type ApiTokenId = { __brand: "ApiTokenId" } & string;

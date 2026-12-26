@@ -4,4 +4,17 @@
  * Why a sign-in through a provider ended without one. It is in the address the browser comes back
  * to: `/login?sso=…`, or `/account/security?sso=…` when connecting an account.
  */
-export type SsoFailure = "setup_required" | "cancelled" | "expired" | "not_fresh" | "provider_unavailable" | "provider_refused" | "no_account" | "email_missing" | "email_taken" | "account_disabled" | "already_linked" | "invite_invalid" | "server_trouble";
+export type SsoFailure =
+  | "setup_required"
+  | "cancelled"
+  | "expired"
+  | "not_fresh"
+  | "provider_unavailable"
+  | "provider_refused"
+  | "no_account"
+  | "email_missing"
+  | "email_taken"
+  | "account_disabled"
+  | "already_linked"
+  | "invite_invalid"
+  | "server_trouble";

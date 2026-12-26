@@ -4,4 +4,4 @@ import type { PageOrder } from "./PageOrder";
 import type { PageTitle } from "./PageTitle";
 import type { ParentRef } from "./ParentRef";
 
-export type NewPage = { parent: ParentRef, order: PageOrder, title: PageTitle, icon: Icon | null, };
+export type NewPage = { parent: ParentRef; order: PageOrder; title: PageTitle; icon: Icon | null };

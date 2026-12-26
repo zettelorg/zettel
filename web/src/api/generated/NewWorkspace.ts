@@ -2,4 +2,4 @@
 import type { WorkspaceName } from "./WorkspaceName";
 import type { WorkspaceSlug } from "./WorkspaceSlug";
 
-export type NewWorkspace = { name: WorkspaceName, slug: WorkspaceSlug, };
+export type NewWorkspace = { name: WorkspaceName; slug: WorkspaceSlug };

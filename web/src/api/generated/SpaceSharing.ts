@@ -5,8 +5,10 @@ import type { AccessStanding } from "./AccessStanding";
 /**
  * Who can open a space.
  */
-export type SpaceSharing = { 
-/**
- * What the reader can do. They need not have a line of their own.
- */
-mine: AccessStanding, entries: Array<AccessEntry>, };
+export type SpaceSharing = {
+  /**
+   * What the reader can do. They need not have a line of their own.
+   */
+  mine: AccessStanding;
+  entries: Array<AccessEntry>;
+};

@@ -58,7 +58,8 @@ impl Race {
             match end {
                 End::Reset => {
                     let link = ResetToken::try_from("ab".repeat(32))?;
-                    db.reset_password(&SecretHash::of(&link), &new).await?;
+                    db.reset_password(&SecretHash::of(&link), &new, None)
+                        .await?;
                 }
                 End::Disable => {
                     let policy = PasswordSignIn::Everyone;

@@ -6,7 +6,7 @@ use zettel_api::{ApiErrorCode, ChangeKey, DisplayName};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
 
-use super::NamedChange;
+use super::{By, NamedChange};
 use crate::write::WorkspaceTx;
 use crate::write::tests::{A_MOMENT, Trigger, code, on_commit, rename, workspace_name, world};
 use crate::{ClientInfo, Db, DbError, Scope, SecretHash, SessionPrincipal, SessionSecret};
@@ -128,5 +128,19 @@ async fn another_attempt_of_the_same_request_is_not_told_that_it_is_done() -> Re
     let again = db.update_profile(&person, &name).await.err();
     let again = again.context("it was done twice")?;
     assert_eq!(code(&again), Some(ApiErrorCode::AlreadyDone));
+    test_db.close().await
+}
+
+/// So nobody forgets it who writes another way in by a link.
+#[tokio::test]
+async fn a_change_by_a_link_cannot_be_committed_before_it_says_whose_it_is() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    for change in [None, named(ChangeKey::generate())] {
+        let tx = db.write(By::Holder(change)).await?;
+        assert!(matches!(tx.commit().await, Err(DbError::Internal(_))));
+        let mut tx = db.write(By::Holder(change)).await?;
+        tx.is_by(world.outsider.id).await?;
+        tx.commit().await?;
+    }
     test_db.close().await
 }

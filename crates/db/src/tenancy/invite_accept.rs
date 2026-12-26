@@ -14,10 +14,12 @@ use crate::access::{can_be_accepted, share_at_least};
 use crate::codec::decode;
 use crate::identity::insert_account;
 use crate::identity::sessions::insert_session;
-use crate::once::{By, Unnamed};
+use crate::once::By;
 use crate::scope::hold_session;
 use crate::write::{LockedTx, WorkspaceTx, retry};
-use crate::{Db, DbError, NewAccount, NewSession, Refusal, SecretHash, SessionPrincipal};
+use crate::{
+    Db, DbError, NamedChange, NewAccount, NewSession, Refusal, SecretHash, SessionPrincipal,
+};
 
 /// Who accepts an invite.
 #[derive(Debug, Clone, Copy)]
@@ -28,6 +30,7 @@ pub enum Invitee<'a> {
     New {
         account: NewAccount<'a>,
         session: NewSession<'a>,
+        change: Option<NamedChange>,
     },
 }
 
@@ -306,7 +309,7 @@ impl Db {
     ) -> Result<WorkspaceSummary, DbError> {
         let by = match invitee {
             Invitee::Current(session) => By::from(session),
-            Invitee::New { .. } => Unnamed::Link.into(),
+            Invitee::New { change, .. } => By::Holder(change),
         };
         let (mut tx, invite) = self.open_invite(token, by).await?;
         let mut tx = match invitee {
@@ -314,8 +317,11 @@ impl Db {
                 hold_session(tx.conn(), invite.workspace, session.session_id()).await?;
                 invite.accept(tx, session.user_id()).await?
             }
-            Invitee::New { account, session } => {
+            Invitee::New {
+                account, session, ..
+            } => {
                 let user = insert_account(tx.conn(), account, InstanceRole::User).await?;
+                tx.is_by(user).await?;
                 let mut tx = invite.accept(tx, user).await?;
                 insert_session(tx.conn(), user, session).await?;
                 tx

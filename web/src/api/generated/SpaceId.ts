@@ -3,4 +3,4 @@
 /**
  * A space.
  */
-export type SpaceId = { "__brand": "SpaceId" } & string;
+export type SpaceId = { __brand: "SpaceId" } & string;

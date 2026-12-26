@@ -3,4 +3,4 @@
 /**
  * A group of members.
  */
-export type GroupId = { "__brand": "GroupId" } & string;
+export type GroupId = { __brand: "GroupId" } & string;

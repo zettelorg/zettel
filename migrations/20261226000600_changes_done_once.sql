@@ -12,13 +12,15 @@ CREATE TABLE done_changes (
     made_kind TEXT, -- what is new, if something is
     made_id UUID,   -- no foreign keys: a key outlives what it made
     made_in UUID,   -- the workspace
-    PRIMARY KEY (user_id, key_sha256),
+    made_count INTEGER, -- how many pages a copy leaves out
+    -- In this order, because a request whose sender is not signed in any more is looked up by the key alone.
+    PRIMARY KEY (key_sha256, user_id),
     CONSTRAINT done_changes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users ON DELETE CASCADE,
     CONSTRAINT done_changes_key_check CHECK (octet_length(key_sha256) = 32),
     CONSTRAINT done_changes_request_check CHECK (octet_length(request_sha256) = 32),
-    CONSTRAINT done_changes_made_check CHECK (num_nulls(made_kind, made_id, made_in) IN (0, 3)),
+    CONSTRAINT done_changes_made_check CHECK (num_nulls(made_kind, made_id, made_in, made_count) IN (0, 4)),
     CONSTRAINT done_changes_made_kind_check
-        CHECK (made_kind IN ('page', 'space', 'group', 'workspace', 'invite', 'token'))
+        CHECK (made_kind IN ('page', 'copy', 'space', 'group', 'workspace', 'invite', 'token'))
 );
 -- For how many an account has.
 CREATE INDEX done_changes_user_at ON done_changes (user_id, at);

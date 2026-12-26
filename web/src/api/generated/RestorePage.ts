@@ -5,4 +5,6 @@ import type { ParentRef } from "./ParentRef";
 /**
  * Where a page goes when it leaves the trash.
  */
-export type RestorePage = { "to": "original" } | { "to": "into", parent: ParentRef, access_change: AccessChangeConsent, };
+export type RestorePage =
+  | { to: "original" }
+  | { to: "into"; parent: ParentRef; access_change: AccessChangeConsent };

@@ -5,4 +5,7 @@ import type { WorkspaceSlug } from "./WorkspaceSlug";
 /**
  * Who opened an invite link.
  */
-export type InviteViewer = { "viewer": "anonymous" } | { "viewer": "signed_in", display_name: DisplayName, } | { "viewer": "member", slug: WorkspaceSlug, };
+export type InviteViewer =
+  | { viewer: "anonymous" }
+  | { viewer: "signed_in"; display_name: DisplayName }
+  | { viewer: "member"; slug: WorkspaceSlug };

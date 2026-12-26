@@ -45,11 +45,13 @@ struct DoneRow {
     made_kind: Option<String>,
     made_id: Option<Uuid>,
     made_in: Option<Uuid>,
+    made_count: Option<i32>,
 }
 
 impl DoneRow {
     fn made(self) -> Option<(Made, WorkspaceId)> {
-        let made = Made::read(&self.made_kind?, self.made_id?)?;
+        let count = u32::try_from(self.made_count?).ok()?;
+        let made = Made::read(&self.made_kind?, self.made_id?, count)?;
         Some((made, WorkspaceId(self.made_in?)))
     }
 }
@@ -66,7 +68,7 @@ impl Db {
             return Ok(None);
         };
         let row: Option<DoneRow> = sqlx::query_as(
-            "SELECT made_kind, made_id, made_in FROM done_changes
+            "SELECT made_kind, made_id, made_in, made_count FROM done_changes
               WHERE user_id = $1 AND key_sha256 = $2 AND request_sha256 = $3",
         )
         .bind(caller.user_id().0)
@@ -80,6 +82,28 @@ impl Db {
             Some(_) | None => None,
         };
         Ok(Some(DoneAlready { made }))
+    }
+
+    /// The same for a request whose sender is not known: they are not signed in, or not any more. Whoever has
+    /// the random key and the very same request, with the link or the password in it, is who sent the first
+    /// one. All the same they only hear that it was done.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn done_already_by_somebody(
+        &self,
+        NamedChange { key, request }: NamedChange,
+    ) -> Result<Option<DoneAlready>, DbError> {
+        let is_done: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM done_changes
+                             WHERE key_sha256 = $1 AND request_sha256 = $2)",
+        )
+        .bind(key.as_slice())
+        .bind(request.as_slice())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(is_done.then_some(DoneAlready { made: None }))
     }
 
     async fn can_see(

@@ -5,4 +5,4 @@ import type { ApiTokenSecret } from "./ApiTokenSecret";
 /**
  * The only answer that ever holds the secret.
  */
-export type CreatedApiToken = { token: ApiToken, secret: ApiTokenSecret, };
+export type CreatedApiToken = { token: ApiToken; secret: ApiTokenSecret };

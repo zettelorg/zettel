@@ -6,12 +6,16 @@ import type { TokenName } from "./TokenName";
 /**
  * How much one token read on one day.
  */
-export type TokenReads = { token_id: ApiTokenId, token_name: TokenName, day: Day, 
-/**
- * How often it got the text of a page or a file. The same page twice counts twice.
- */
-pages: number, 
-/**
- * How often it searched.
- */
-searches: number, };
+export type TokenReads = {
+  token_id: ApiTokenId;
+  token_name: TokenName;
+  day: Day;
+  /**
+   * How often it got the text of a page or a file. The same page twice counts twice.
+   */
+  pages: number;
+  /**
+   * How often it searched.
+   */
+  searches: number;
+};

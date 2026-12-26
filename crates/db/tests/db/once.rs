@@ -5,13 +5,14 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use zettel_api::{
     ApiErrorCode, ApiTokenSecret, ChangeKey, DisplayName, GroupName, InviteLabel, InviteLifetime,
-    InviteRole, InviteToken, Made, McpWrites, NewApiToken, NewInvite, NewPage, NewWorkspace,
-    PageOrder, PageTitle, TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName,
-    WorkspaceSlug,
+    InviteRole, InviteToken, Made, McpWrites, NewApiToken, NewInvite, NewPage, NewPassword,
+    NewWorkspace, PageOrder, PageTitle, ResetToken, SubpageCopy, TokenLifetime, TokenName,
+    TokenReach, TokenScope, WorkspaceName, WorkspaceSlug,
 };
 use zettel_db::approval::{Approver, Deed};
 use zettel_db::{
-    Channel, Db, DbError, DoneAlready, Invitee, NamedChange, Principal, Scope, SecretHash,
+    Channel, Db, DbError, DoneAlready, Invitee, NamedChange, PasswordHash, Principal, Scope,
+    SecretHash,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
@@ -389,5 +390,73 @@ async fn what_is_stored_of_a_request_says_nothing_without_the_key() -> Result<()
         let has_it = rows.contains(&key.to_string()) || rows.contains(&key.simple().to_string());
         assert!(!has_it, "{key} in {rows}");
     }
+    stage.test_db.close().await
+}
+
+/// It is among those that would go for a new one, and is there all the same.
+#[tokio::test]
+async fn the_oldest_key_there_is_room_for_is_still_known() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    let caller = asks(&stage.db, member, change(ChangeKey::generate(), "a page")).await?;
+    let scope = stage.enter(&caller).await?;
+    stage.page(&scope).await?;
+    let newer = "INSERT INTO done_changes (user_id, key_sha256, request_sha256, at)
+                 SELECT $1::uuid, sha256(n::text::bytea), sha256(''), now() + make_interval(secs => n)
+                   FROM generate_series(1, 4999) n";
+    let id = member.id.0.to_string();
+    assert_eq!(stage.test_db.run(newer, &[&id]).await?, 4999);
+    for _ in 0..2 {
+        assert_eq!(refused_as(stage.page(&scope).await), ONCE);
+    }
+    assert_eq!((stage.soups().await?, stage.keys().await?), (1, 5000));
+    stage.test_db.close().await
+}
+
+#[tokio::test]
+async fn a_copy_says_again_how_many_pages_it_leaves_out() -> Result<()> {
+    let stage = Stage::new().await?;
+    let caller = asks(
+        &stage.db,
+        &stage.world.a.member,
+        change(ChangeKey::generate(), "a copy"),
+    );
+    let caller = caller.await?;
+    let member = stage.enter(&caller).await?;
+    let copy = stage
+        .db
+        .duplicate_page(&member, stage.pages.root, SubpageCopy::All)
+        .await?;
+    assert!(copy.skipped_restricted > 0, "nothing was left out");
+    let made = Made::Copy {
+        page_id: copy.page.node.id,
+        skipped_restricted: copy.skipped_restricted,
+    };
+    let told = stage.db.done_already(&caller).await?;
+    assert_eq!(told, Some(DoneAlready { made: Some(made) }));
+    stage.test_db.close().await
+}
+
+/// Whoever holds a link has no session. What they sent, with the key and the link in it, says who they are.
+#[tokio::test]
+async fn a_change_by_a_link_belongs_to_the_account_it_is_for() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, key) = (&stage.db, ChangeKey::generate());
+    let named = change(key, "a new password");
+    let link = SecretHash::of(&ResetToken::try_from(stage.world.reset_token.clone())?);
+    let password = PasswordHash::of(&NewPassword::try_from("correct horse".to_owned())?);
+    assert_eq!(db.done_already_by_somebody(named).await?, None);
+    db.reset_password(&link, &password, Some(named)).await?;
+    let done = Some(DoneAlready { made: None });
+    assert_eq!(db.done_already_by_somebody(named).await?, done);
+    for other in [
+        change(key, "another"),
+        change(ChangeKey::generate(), "a new password"),
+    ] {
+        assert_eq!(db.done_already_by_somebody(other).await?, None);
+    }
+    let owner = "SELECT user_id::text FROM done_changes";
+    let outsider = stage.world.outsider.id.0.to_string();
+    assert_eq!(stage.test_db.texts(owner, &[]).await?, [Some(outsider)]);
     stage.test_db.close().await
 }

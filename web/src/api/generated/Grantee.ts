@@ -5,4 +5,7 @@ import type { UserId } from "./UserId";
 /**
  * Who a page or a space is shared with.
  */
-export type Grantee = { "kind": "everyone" } | { "kind": "user", user_id: UserId, } | { "kind": "group", group_id: GroupId, };
+export type Grantee =
+  | { kind: "everyone" }
+  | { kind: "user"; user_id: UserId }
+  | { kind: "group"; group_id: GroupId };

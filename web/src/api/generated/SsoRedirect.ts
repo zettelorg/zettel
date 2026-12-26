@@ -3,4 +3,4 @@
 /**
  * Where to send the browser. The address belongs to this browser and this attempt.
  */
-export type SsoRedirect = { url: string, };
+export type SsoRedirect = { url: string };

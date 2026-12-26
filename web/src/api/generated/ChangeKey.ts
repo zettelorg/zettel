@@ -4,4 +4,4 @@
  * Tells one change from all others of its account: a new random UUID for each, and the same one when the
  * same request is sent again.
  */
-export type ChangeKey = { "__brand": "ChangeKey" } & string;
+export type ChangeKey = { __brand: "ChangeKey" } & string;

@@ -23,12 +23,12 @@ wire_id! {
 }
 
 macro_rules! made {
-    ($($(#[$meta:meta])* $what:ident { $field:ident: $id:ident } = $word:literal),+ $(,)?) => {
+    ($($(#[$meta:meta])* $what:ident { $field:ident: $id:ident $(, $more:ident: u32)? } = $word:literal),+ $(,)?) => {
         /// What a change made.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
         #[serde(tag = "kind", rename_all = "snake_case")]
         pub enum Made {
-            $($(#[$meta])* $what { $field: $id },)+
+            $($(#[$meta])* $what { $field: $id $(, $more: u32)? },)+
         }
 
         impl Made {
@@ -46,27 +46,29 @@ macro_rules! made {
             #[must_use]
             pub const fn id(self) -> Uuid {
                 match self {
-                    $(Self::$what { $field } => $field.0,)+
+                    $(Self::$what { $field, .. } => $field.0,)+
                 }
             }
 
-            /// The other way round. `None` for a word that is none of these.
+            /// The other way round. `None` for a word that is none of these. `count` is for what has one.
             #[must_use]
-            pub fn read(kind: &str, id: Uuid) -> Option<Self> {
+            pub fn read(kind: &str, id: Uuid, count: u32) -> Option<Self> {
                 match kind {
-                    $($word => Some(Self::$what { $field: $id(id) }),)+
+                    $($word => Some(Self::$what { $field: $id(id) $(, $more: count)? }),)+
                     _ => None,
                 }
             }
         }
 
         #[cfg(test)]
-        const ALL: &[Made] = &[$(Made::$what { $field: $id(Uuid::nil()) }),+];
+        const ALL: &[Made] = &[$(Made::$what { $field: $id(Uuid::nil()) $(, $more: 7)? }),+];
     };
 }
 
 made! {
     Page { page_id: PageId } = "page",
+    /// Of a page. How many restricted pages below it were left out.
+    Copy { page_id: PageId, skipped_restricted: u32 } = "copy",
     Space { space_id: SpaceId } = "space",
     Group { group_id: GroupId } = "group",
     /// Also one that somebody has joined.
@@ -75,6 +77,24 @@ made! {
     Invite { invite_id: InviteId } = "invite",
     /// Its secret was in the answer, and nobody can see it again.
     Token { token_id: ApiTokenId } = "token",
+}
+
+impl Made {
+    /// The number that belongs to it, or 0.
+    #[must_use]
+    pub const fn count(self) -> u32 {
+        match self {
+            Self::Copy {
+                skipped_restricted, ..
+            } => skipped_restricted,
+            Self::Page { .. }
+            | Self::Space { .. }
+            | Self::Group { .. }
+            | Self::Workspace { .. }
+            | Self::Invite { .. }
+            | Self::Token { .. } => 0,
+        }
+    }
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
@@ -90,8 +110,11 @@ mod tests {
         for made in ALL {
             let json = serde_json::to_value(made).unwrap();
             assert_eq!(json["kind"], made.kind());
-            assert_eq!(Made::read(made.kind(), made.id()), Some(*made));
+            assert_eq!(
+                Made::read(made.kind(), made.id(), made.count()),
+                Some(*made)
+            );
         }
-        assert_eq!(Made::read("teapot", Uuid::nil()), None);
+        assert_eq!(Made::read("teapot", Uuid::nil(), 0), None);
     }
 }

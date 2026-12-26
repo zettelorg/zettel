@@ -5,8 +5,10 @@ import type { TokenActivityId } from "./TokenActivityId";
 /**
  * Up to 100 entries, newest first. They are kept for 90 days.
  */
-export type TokenActivityPage = { entries: Array<TokenActivity>, 
-/**
- * Where the next page starts; `null` on the last one.
- */
-next: TokenActivityId | null, };
+export type TokenActivityPage = {
+  entries: Array<TokenActivity>;
+  /**
+   * Where the next page starts; `null` on the last one.
+   */
+  next: TokenActivityId | null;
+};

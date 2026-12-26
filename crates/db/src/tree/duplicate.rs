@@ -227,7 +227,10 @@ impl Db {
             page: read_page(tx.conn(), scope, copy).await?,
             skipped_restricted: skipped.map_err(|error| DbError::Internal(error.into()))?,
         };
-        tx.tell_made(Made::Page { page_id: copy });
+        tx.tell_made(Made::Copy {
+            page_id: copy,
+            skipped_restricted: duplicated.skipped_restricted,
+        });
         let counts = (below.copied.len(), below.skipped_restricted);
         tx.tell_copy(copy, before, counts).await?;
         tx.commit().await?;

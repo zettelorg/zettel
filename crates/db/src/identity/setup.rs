@@ -7,9 +7,9 @@ use zettel_api::{
 
 use super::sessions::insert_session;
 use super::{NewAccount, NewSession, insert_account};
-use crate::once::Unnamed;
+use crate::once::By;
 use crate::write::retry;
-use crate::{Actor, Db, DbError, InstanceAudit, Refusal, SecretHash};
+use crate::{Actor, Db, DbError, InstanceAudit, NamedChange, Refusal, SecretHash};
 
 const CLAIMED: Refusal = Refusal::new(ApiErrorCode::Conflict, "this server is set up already");
 
@@ -99,8 +99,9 @@ impl Db {
         account: NewAccount<'_>,
         workspace: &WorkspaceName,
         session: NewSession<'_>,
+        change: Option<NamedChange>,
     ) -> Result<Me, DbError> {
-        retry(|| self.claim_instance_once(token, account, workspace, session)).await
+        retry(|| self.claim_instance_once(token, account, workspace, session, change)).await
     }
 
     async fn claim_instance_once(
@@ -109,10 +110,12 @@ impl Db {
         account: NewAccount<'_>,
         workspace: &WorkspaceName,
         session: NewSession<'_>,
+        change: Option<NamedChange>,
     ) -> Result<Me, DbError> {
-        let mut tx = self.write(Unnamed::Link).await?;
+        let mut tx = self.write(By::Holder(change)).await?;
         claim(tx.conn(), token).await?;
         let user = insert_account(tx.conn(), account, InstanceRole::Admin).await?;
+        tx.is_by(user).await?;
         InstanceAudit::InstanceClaimed { by: user }
             .record(tx.conn(), Actor::Account(user))
             .await?;
