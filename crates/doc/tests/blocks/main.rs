@@ -1,4 +1,4 @@
-//! Blocks and Markdown, seen from outside.
+//! Blocks, Markdown and file types, seen from outside.
 
 // `cfg(test)` tells clippy that all of it is test code.
 #[cfg(test)]
@@ -13,6 +13,8 @@ mod markdown_loss;
 mod markdown_properties;
 #[cfg(test)]
 mod markdown_support;
+#[cfg(test)]
+mod media;
 #[cfg(test)]
 mod properties;
 #[cfg(test)]
