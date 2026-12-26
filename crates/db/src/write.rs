@@ -31,8 +31,11 @@ use std::time::Duration;
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use tokio::sync::oneshot;
-use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug};
+use zettel_api::{
+    AccessListId, AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+};
 
+use crate::access::{open_general, welcome};
 use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
@@ -196,7 +199,7 @@ impl WriteTx {
         self.open.commit(Committed::Account(self.signals)).await
     }
 
-    /// Makes a workspace without members, and goes on inside it: call [`LockedTx::join`] next. Nobody
+    /// Makes a workspace with a space and without members, and goes on inside it: call [`LockedTx::join`] next. Nobody
     /// else sees the new row before the commit, so it is as good as locked.
     ///
     /// A transaction announces one kind of change, so this fails if it has signals already.
@@ -222,12 +225,14 @@ impl WriteTx {
         // Nobody else knows the id yet, so this does not wait.
         self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
         self.open.row = Row::New;
+        let general = open_general(self.conn(), workspace, creator).await?;
         let entry = InstanceAudit::WorkspaceCreated { workspace, name };
         entry.record(self.conn(), Actor::Account(creator)).await?;
         Ok(LockedTx {
             open: self.open,
             workspace,
             signals: Vec::new(),
+            general: Some(general),
         })
     }
 }
@@ -238,6 +243,9 @@ pub(crate) struct LockedTx {
     open: Open,
     workspace: WorkspaceId,
     signals: Vec<WorkspaceSignal>,
+    /// The list of the first space, in a workspace that this transaction makes. The first one to join
+    /// gets full access to it.
+    general: Option<AccessListId>,
 }
 
 impl LockedTx {
@@ -270,7 +278,7 @@ impl LockedTx {
         role.as_deref().map(decode).transpose()
     }
 
-    /// Makes `user` a member, logs and announces it, and goes on in their name. The only place that
+    /// Makes `user` a member with what comes with that, logs and announces it, and goes on in their name. The only place that
     /// adds a membership, so none can be added unseen.
     ///
     /// Refuses someone who is a member already as [`Refusal::ALREADY_A_MEMBER`]. The caller has
@@ -292,11 +300,13 @@ impl LockedTx {
         if added.rows_affected() == 0 {
             return Err(Refusal::ALREADY_A_MEMBER.into());
         }
+        let general = self.general.take();
         let mut tx = WorkspaceTx {
             id: TxId::next(),
             scope: Scope::newcomer(self.workspace, user, role),
             locked: self,
         };
+        welcome(&mut tx, general).await?;
         tx.audit(&WorkspaceAudit::MemberJoined { user, role })
             .await?;
         tx.signal(WorkspaceSignal::MembersChanged);
@@ -435,6 +445,7 @@ impl Db {
             open,
             workspace,
             signals: Vec::new(),
+            general: None,
         })
     }
 

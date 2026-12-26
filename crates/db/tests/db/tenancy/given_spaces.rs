@@ -1,0 +1,225 @@
+//! The spaces that come with a workspace and with a membership.
+
+use anyhow::{Context as _, Result};
+use zettel_api::{
+    AccessLevel, InstanceRole, InviteRole, NewWorkspace, SpaceKind, TokenScope, WorkspaceName,
+    WorkspaceRole, WorkspaceSlug,
+};
+use zettel_db::{Committed, Db, Invitee, WorkspaceSignal};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
+
+use super::invites::{invite, link};
+use super::{announced, people_changed};
+use crate::access::sees;
+use crate::support::{scope, session, world};
+
+const PRIVATE: &str = "space Private full";
+
+/// `Kind owner pages` for every space of workspace A, whoever can open it.
+async fn private_spaces(test_db: &TestDb, world: &World) -> Result<Vec<String>> {
+    let sql = "SELECT concat_ws(' ', coalesce(u.display_name, 'nobody'),
+                      (SELECT count(*) FROM pages p WHERE p.space_id = s.id))
+                 FROM spaces s LEFT JOIN users u ON u.id = s.owner_id
+                WHERE s.workspace_id = $1::uuid AND s.kind = 'private' ORDER BY 1";
+    let spaces = test_db.texts(sql, &[&world.a.id.0.to_string()]).await?;
+    Ok(spaces.into_iter().flatten().collect())
+}
+
+/// Lets `actor` into workspace A with an invite for `role`.
+async fn let_in(db: &Db, world: &World, actor: &Actor, role: InviteRole, n: u8) -> Result<()> {
+    let owner = scope(db, &world.a.owner, world.a.id).await?;
+    invite(db, &owner, role, n).await?;
+    let current = session(db, actor).await?.context("signed in")?;
+    db.accept_invite(&link(n), Invitee::Current(&current))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_new_workspace_has_a_space_for_everyone_and_one_for_its_owner() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let admin = session(&db, &world.instance_admin)
+        .await?
+        .context("signed in")?;
+    let new = NewWorkspace {
+        name: WorkspaceName::try_from("Family".to_owned())?,
+        slug: WorkspaceSlug::try_from("family".to_owned())?,
+    };
+    let made = db
+        .create_workspace(&admin.instance_admin().context("an admin")?, &new)
+        .await?;
+    let owner = scope(&db, &world.instance_admin, made.id).await?;
+    let spaces = db.spaces(&owner).await?;
+    let [general, private] = &spaces[..] else {
+        anyhow::bail!("not two: {spaces:?}");
+    };
+    assert_eq!(
+        (general.name.as_str(), general.kind),
+        ("General", SpaceKind::Team)
+    );
+    let mine = Some(world.instance_admin.id);
+    assert_eq!(
+        (private.name.as_str(), private.kind),
+        ("Private", SpaceKind::Private { owner: mine })
+    );
+    assert_eq!(
+        (general.level, private.level),
+        (AccessLevel::Full, AccessLevel::Full)
+    );
+
+    // Whoever comes later may edit in the first one, and has a private one that is not this one.
+    invite(&db, &owner, InviteRole::Admin, 1).await?;
+    let ana = session(&db, &world.outsider).await?.context("signed in")?;
+    db.accept_invite(&link(1), Invitee::Current(&ana)).await?;
+    let ana = scope(&db, &world.outsider, made.id).await?;
+    assert_eq!(
+        sees(&test_db, &db, &ana).await?,
+        ["space General edit", PRIVATE]
+    );
+    assert_eq!(
+        db.spaces(&ana).await?[1].kind,
+        SpaceKind::Private {
+            owner: Some(world.outsider.id)
+        }
+    );
+    assert_eq!(db.spaces(&owner).await?, spaces, "nobody else sees it");
+    test_db.close().await
+}
+
+/// The one place that adds a membership does it, so the group of a provider is like an invite.
+#[tokio::test]
+async fn everybody_who_joins_gets_a_private_space_but_guests() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let slug = WorkspaceSlug::try_from("a".to_owned())?;
+    let newcomer = async |name: &str| Actor::create(test_db.pool(), name, InstanceRole::User).await;
+    let mut signals = db.signals();
+    for (n, (role, seen)) in [
+        (InviteRole::Member, vec![PRIVATE]),
+        (InviteRole::Admin, vec![PRIVATE]),
+        (InviteRole::Guest, vec![]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let by_group = newcomer(&format!("Cy{n}")).await?;
+        db.join_by_group(by_group.id, &[(slug.clone(), role)])
+            .await?;
+        let by_invite = newcomer(&format!("Di{n}")).await?;
+        let_in(&db, &world, &by_invite, role, u8::try_from(n)? + 1).await?;
+        for actor in [&by_group, &by_invite] {
+            let joined = scope(&db, actor, world.a.id).await?;
+            assert_eq!(sees(&test_db, &db, &joined).await?, seen, "{role:?}");
+        }
+        let told = people_changed(world.a.id);
+        assert_eq!(announced(&mut signals), [told.clone(), told]);
+    }
+    assert_eq!(
+        private_spaces(&test_db, &world).await?,
+        ["Cy0 0", "Cy1 0", "Di0 0", "Di1 0"]
+    );
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_guest_gets_a_private_space_with_the_role_and_keeps_it_without() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let guest = scope(&db, &world.a.guest, world.a.id).await?;
+    let mut signals = db.signals();
+    db.change_role(&owner, world.a.guest.id, WorkspaceRole::Member)
+        .await?;
+    assert_eq!(sees(&test_db, &db, &guest).await?, [PRIVATE]);
+    // They may have a window open, which has to show the new space.
+    let list =
+        "SELECT l.id FROM access_lists l JOIN spaces s ON s.id = l.space_id WHERE s.owner_id = $1";
+    let list = sqlx::query_scalar(list)
+        .bind(world.a.guest.id.0)
+        .fetch_one(test_db.pool())
+        .await?;
+    let told = Committed::Workspace {
+        id: world.a.id,
+        signals: vec![
+            WorkspaceSignal::SpacesChanged(zettel_api::AccessListId(list)),
+            WorkspaceSignal::MembersChanged,
+            WorkspaceSignal::AccessChanged,
+        ],
+    };
+    assert_eq!(announced(&mut signals), [told]);
+
+    for (role, seen) in [
+        (WorkspaceRole::Admin, PRIVATE),
+        // They may still write in it.
+        (WorkspaceRole::Guest, "space Private edit"),
+        (WorkspaceRole::Member, PRIVATE),
+    ] {
+        db.change_role(&owner, world.a.guest.id, role).await?;
+        assert_eq!(sees(&test_db, &db, &guest).await?, [seen], "{role:?}");
+        assert_eq!(
+            private_spaces(&test_db, &world).await?,
+            ["guest-a 0"],
+            "{role:?}"
+        );
+    }
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_private_space_goes_with_its_owner_unless_there_is_something_in_it() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let tree = Tree::new(&test_db, &world.a);
+    let empty = tree.private_space(&world.a.admin).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    // An admin who has taken it over may have made one. It must not outlive the space unseen.
+    world
+        .a
+        .space_token(&test_db, &world.a.owner, TokenScope::Read, empty.id)
+        .await?;
+    let token = "SELECT id FROM api_tokens WHERE space_id IS NOT NULL";
+    let token: uuid::Uuid = sqlx::query_scalar(token).fetch_one(test_db.pool()).await?;
+    let mut signals = db.signals();
+    db.remove_member(&owner, world.a.admin.id).await?;
+    assert_eq!(private_spaces(&test_db, &world).await?, ["member-a 1"]);
+    let told = Committed::Workspace {
+        id: world.a.id,
+        signals: vec![
+            WorkspaceSignal::TokenEnded(zettel_api::ApiTokenId(token)),
+            WorkspaceSignal::SpacesChanged(empty.list),
+            WorkspaceSignal::MembersChanged,
+            WorkspaceSignal::AccessChanged,
+        ],
+    };
+    assert_eq!(announced(&mut signals), [told]);
+
+    // What is in the trash is not lost either.
+    tree.trash(pages.diary).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    db.remove_member(&member, world.a.member.id).await?;
+    assert_eq!(private_spaces(&test_db, &world).await?, ["nobody 1"]);
+    assert!(
+        !sees(&test_db, &db, &owner)
+            .await?
+            .iter()
+            .any(|line| line.contains("Private"))
+    );
+
+    // Coming back does not give them the old one.
+    let_in(&db, &world, &world.a.member, InviteRole::Member, 1).await?;
+    assert_eq!(
+        private_spaces(&test_db, &world).await?,
+        ["member-a 0", "nobody 1"]
+    );
+    let back = sees(
+        &test_db,
+        &db,
+        &scope(&db, &world.a.member, world.a.id).await?,
+    )
+    .await?;
+    assert!(back.contains(&PRIVATE.to_owned()), "{back:?}");
+    assert!(
+        !back.iter().any(|line| line.starts_with("Diary")),
+        "{back:?}"
+    );
+    test_db.close().await
+}

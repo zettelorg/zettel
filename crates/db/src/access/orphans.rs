@@ -5,7 +5,7 @@
 //! undone.
 
 use uuid::Uuid;
-use zettel_api::{AccessListId, ApiErrorCode};
+use zettel_api::{AccessListId, ApiErrorCode, UserId};
 
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
@@ -34,6 +34,42 @@ macro_rules! held_cte {
              JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = h.id
          ) "
     };
+}
+
+/// The lists that somebody had full access to before a change.
+#[derive(Debug)]
+#[must_use = "`stamp` needs it after the change"]
+pub(crate) struct Held(Vec<Uuid>);
+
+/// Which lists somebody has full access to. Whatever takes a person or a group away, or makes somebody a
+/// guest, asks this first and ends with [`stamp`].
+pub(crate) async fn held(tx: &mut WorkspaceTx) -> Result<Held, DbError> {
+    let ids = sqlx::query_scalar(concat!(held_cte!(), "SELECT id FROM held"))
+        .bind(tx.scope().workspace_id().0)
+        .fetch_all(tx.conn())
+        .await?;
+    Ok(Held(ids))
+}
+
+/// Remembers who had full access last to the lists that this change took the last one from. Those that had
+/// nobody before keep the name they have. `departing` is `None` if it was more than one person.
+pub(crate) async fn stamp(
+    tx: &mut WorkspaceTx,
+    before: Held,
+    departing: Option<UserId>,
+) -> Result<(), DbError> {
+    sqlx::query(concat!(
+        held_cte!(),
+        "UPDATE access_lists l SET last_owner_id = $2
+          WHERE l.workspace_id = $1 AND l.id = ANY($3)
+            AND NOT EXISTS (SELECT 1 FROM held h WHERE h.id = l.id)"
+    ))
+    .bind(tx.scope().workspace_id().0)
+    .bind(departing.map(|departing| departing.0))
+    .bind(before.0)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 /// Refuses as [`LAST_FULL_ACCESS`] if nobody has full access to `list` now. For the end of a change to who

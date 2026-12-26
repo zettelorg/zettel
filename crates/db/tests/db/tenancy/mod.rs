@@ -2,6 +2,7 @@
 
 mod audit;
 mod credentials;
+mod given_spaces;
 mod groups;
 mod invite_accept;
 mod invites;

@@ -1,4 +1,4 @@
-//! Making, changing and deleting spaces, and the ones that come with a workspace and with a membership.
+//! Making, changing and deleting spaces. Those that nobody asks for are in `given_spaces.rs`.
 
 use anyhow::anyhow;
 use sqlx::PgConnection;
@@ -82,16 +82,16 @@ async fn space_of(tx: &mut WorkspaceTx, space: SpaceId) -> Result<Space, DbError
 }
 
 /// What is stored of a new space.
-struct SpaceSeed<'a> {
+pub(super) struct SpaceSeed<'a> {
     /// `None` for a team space.
-    owner: Option<UserId>,
-    name: &'a str,
-    icon: Option<&'a Icon>,
-    position: Position,
+    pub(super) owner: Option<UserId>,
+    pub(super) name: &'a str,
+    pub(super) icon: Option<&'a Icon>,
+    pub(super) position: Position,
 }
 
 /// Stores a space with a default list, on which there is nobody yet.
-async fn insert_space(
+pub(super) async fn insert_space(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
     seed: SpaceSeed<'_>,
@@ -115,12 +115,23 @@ async fn insert_space(
     Ok((space, list))
 }
 
-/// Deletes an empty space, with its access and the API tokens that may only go into it.
-async fn delete_space_row(
+/// Whether there is any page in a space, in the trash or not.
+pub(super) async fn has_pages(tx: &mut WorkspaceTx, space: SpaceId) -> Result<bool, DbError> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM pages WHERE workspace_id = $1 AND space_id = $2)";
+    Ok(sqlx::query_scalar(sql)
+        .bind(tx.scope().workspace_id().0)
+        .bind(space.0)
+        .fetch_one(tx.conn())
+        .await?)
+}
+
+/// Deletes an empty space, with its access and the API tokens that may only go into it, and returns its
+/// name.
+pub(super) async fn delete_space_row(
     tx: &mut WorkspaceTx,
     space: SpaceId,
     list: AccessListId,
-) -> Result<(), DbError> {
+) -> Result<SpaceName, DbError> {
     let workspace = tx.scope().workspace_id();
     // The foreign key would delete them too, and nobody would tell what was opened with them.
     let tokens: Vec<Uuid> = sqlx::query_scalar(
@@ -130,16 +141,17 @@ async fn delete_space_row(
     .bind(space.0)
     .fetch_all(tx.conn())
     .await?;
-    sqlx::query("DELETE FROM spaces WHERE workspace_id = $1 AND id = $2")
+    let deleted = "DELETE FROM spaces WHERE workspace_id = $1 AND id = $2 RETURNING name";
+    let name: String = sqlx::query_scalar(deleted)
         .bind(workspace.0)
         .bind(space.0)
-        .execute(tx.conn())
+        .fetch_one(tx.conn())
         .await?;
     for token in tokens {
         tx.signal(WorkspaceSignal::TokenEnded(ApiTokenId(token)));
     }
     tx.signal(WorkspaceSignal::SpacesChanged(list));
-    Ok(())
+    decode(name)
 }
 
 /// Refuses what cannot be done with a private space. The caller can open it, so this tells them nothing.
@@ -253,20 +265,10 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         let space = tx.space(space, AccessLevel::Full).await?;
         team_only(&space)?;
-        let (name, has_pages): (String, bool) = sqlx::query_as(
-            "SELECT s.name, EXISTS (
-                 SELECT 1 FROM pages p WHERE p.workspace_id = $1 AND p.space_id = s.id)
-               FROM spaces s WHERE s.workspace_id = $1 AND s.id = $2",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(space.space_id().0)
-        .fetch_one(tx.conn())
-        .await?;
-        if has_pages {
+        if has_pages(&mut tx, space.space_id()).await? {
             return Err(HAS_PAGES.into());
         }
-        let name: SpaceName = decode(name)?;
-        delete_space_row(&mut tx, space.space_id(), space.access_list_id()).await?;
+        let name = delete_space_row(&mut tx, space.space_id(), space.access_list_id()).await?;
         let entry = WorkspaceAudit::SpaceDeleted {
             space: space.space_id(),
             name: &name,

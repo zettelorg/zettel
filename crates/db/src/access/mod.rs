@@ -6,6 +6,7 @@
 
 mod chain;
 mod entries;
+mod given_spaces;
 mod grants;
 mod invite_rights;
 mod level;
@@ -16,9 +17,13 @@ mod space_order;
 mod spaces;
 
 pub(crate) use chain::chain_cte;
+pub(crate) use given_spaces::{
+    drop_empty_private_space, give_private_space, open_general, welcome,
+};
 pub use invite_rights::can_be_accepted;
 pub(crate) use invite_rights::prune_page_invites;
 pub use level::ReadableLists;
 pub(crate) use level::{as_person, as_reader, readable_cte};
 pub(crate) use lists::stored_list;
 pub use lists::{PageList, list_in};
+pub(crate) use orphans::{held, stamp};

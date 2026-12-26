@@ -5,6 +5,7 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, Group, GroupId, GroupName, UserId, WorkspaceId, WorkspaceRole};
 
 use super::{commit_people, read_all};
+use crate::access::{held, stamp};
 use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
@@ -178,11 +179,13 @@ impl Db {
 
     async fn delete_group_once(&self, scope: &Scope, id: GroupId) -> Result<(), DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
+        let before = held(&mut tx).await?;
         sqlx::query("DELETE FROM groups WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
             .execute(tx.conn())
             .await?;
+        stamp(&mut tx, before, None).await?;
         let entry = WorkspaceAudit::GroupDeleted {
             group: id,
             name: &group.name,
@@ -252,6 +255,7 @@ impl Db {
         user: UserId,
     ) -> Result<(), DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
+        let before = held(&mut tx).await?;
         let removed = sqlx::query(
             "DELETE FROM group_members WHERE workspace_id = $1 AND group_id = $2 AND user_id = $3",
         )
@@ -263,6 +267,7 @@ impl Db {
         if removed.rows_affected() == 0 {
             return Ok(());
         }
+        stamp(&mut tx, before, Some(user)).await?;
         let entry = WorkspaceAudit::GroupMemberRemoved {
             user,
             group: &group.name,
