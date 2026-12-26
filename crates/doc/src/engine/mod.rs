@@ -1,0 +1,191 @@
+//! The document engine: holds, merges, inspects and changes the Yjs documents that browsers edit.
+//!
+//! [`DocEngine`] is what the rest of the server sees, and [`OctoEngine`] is the engine behind it,
+//! built on `y-octo`. Only the `octo` module names that crate, so it can be exchanged.
+//!
+//! # A page, from load to snapshot
+//!
+//! ```
+//! use zettel_doc::engine::{
+//!     Applied, ClientId, Config, DocEngine, Edit, Element, NodePath, OctoEngine, Stored, TextRun,
+//! };
+//!
+//! // A new page gets its first content on the server.
+//! let config = Config::new(["line"]);
+//! let mut page = OctoEngine::create(ClientId::random(), config.clone())?;
+//! let line = Element::new("line").with_child(TextRun::new("Hello"));
+//! let update = page.edit(&Edit::Insert {
+//!     parent: NodePath::ROOT,
+//!     index: 0,
+//!     nodes: vec![line.into()],
+//! })?;
+//! let snapshot = page.encode_snapshot()?;
+//!
+//! // Later it is loaded from what the database has.
+//! let stored = Stored { snapshot: Some(snapshot.as_bytes()), log: Vec::new() };
+//! let mut room = OctoEngine::load(ClientId::random(), &stored, config)?;
+//! assert_eq!(room.tree()?.plain_text(), "Hello");
+//!
+//! // Bytes that bring nothing new are neither stored nor sent on.
+//! assert_eq!(room.apply_update(&update.expect("a line was added"))?, Applied::Unchanged);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # Rules for the caller
+//!
+//! - After a [`Fault`] of any method, drop the engine and load the page again from what is stored.
+//!   Do not store the update that caused it. If others were waiting ([`DocEngine::held`]), the
+//!   fault may be theirs: see [`DocEngine::held_log_entries`].
+//! - **Store and relay a peer's update as the bytes that arrived**, never as something this engine
+//!   encoded. An update names what its author deleted. In a difference between two states, those
+//!   deletions are mixed with what died along with them unseen, and the editors can no longer
+//!   rescue text that was typed into a block somebody else removed. [`DocEngine::diff`] is such a
+//!   difference: it brings a new client up to date, and is not for one that reconnects with edits
+//!   of its own.
+//! - Store and relay the `cleanup` that comes with an update as well, after the update.
+//! - Every method may take long on a large page, so none belongs on an async worker thread for
+//!   documents of several megabytes. `encode_snapshot` does the most: it loads the whole page.
+//!
+//! # What the engine does not do
+//!
+//! `y-octo` 0.5.0 leaves some format markers behind that Yjs removes, when one update deletes both
+//! text and a marker. Text is never affected. Of the clients, only one that has sent nothing since
+//! it joined can show different formatting, until it does or reloads.
+
+mod anchor;
+mod awareness;
+mod client;
+mod config;
+mod edit;
+mod error;
+mod held;
+mod limits;
+mod mark;
+mod octo;
+mod protocol;
+mod size;
+mod snapshot;
+mod tree;
+mod update;
+mod value;
+mod wire;
+
+pub use anchor::{Anchor, TextRange};
+pub use awareness::{Awareness, AwarenessEntry, AwarenessUpdate};
+pub use client::ClientId;
+pub use config::{Config, TextHolders};
+pub use edit::{Edit, NodePath};
+pub use error::{
+    ApplyError, DiffError, EditError, EditRefusal, Fault, LoadError, Refusal, SnapshotError,
+};
+pub use held::Held;
+pub use limits::{Limits, MessageLimits};
+pub use mark::{Mark, MarkName, MarkValue, Marks};
+pub use octo::OctoEngine;
+pub use protocol::{Message, MessageError};
+pub use snapshot::{Snapshot, Stored};
+pub use tree::{Element, Node, TextRun, Tree};
+pub use value::{AttrValue, Attributes, Number, OpaqueValue};
+pub use wire::{MAX_SAFE_INTEGER, WireError};
+
+/// What an update did to the document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+pub enum Applied {
+    /// Nothing: the document had all of it. There is nothing to store or send on.
+    Unchanged,
+    /// All of it has taken effect. Store and relay the bytes that were applied, as they came.
+    Changed { cleanup: Option<Vec<u8>> },
+    /// Some of it waits for updates that have not arrived. Store and relay the bytes that were
+    /// applied all the same: they take effect once the others do. Until then there is no snapshot.
+    Held { cleanup: Option<Vec<u8>> },
+}
+
+/// One document, held in memory.
+///
+/// All bytes are Yjs' V1 encoding, the one y-websocket sends.
+pub trait DocEngine: Sized + Send {
+    /// An empty document.
+    ///
+    /// # Errors
+    ///
+    /// Only for a fault in the engine.
+    fn create(client: ClientId, config: Config) -> Result<Self, Fault> {
+        match Self::load(client, &Stored::default(), config) {
+            Ok(engine) => Ok(engine),
+            Err(LoadError::Fault(fault)) => Err(fault),
+            Err(error) => Err(Fault::Failed(error.to_string())),
+        }
+    }
+
+    /// The document that is stored. `client` writes the server's own changes and has to be new
+    /// each time.
+    ///
+    /// # Errors
+    ///
+    /// When a part of it cannot be read. Keep all of it: the page needs looking after.
+    fn load(client: ClientId, stored: &Stored<'_>, config: Config) -> Result<Self, LoadError>;
+
+    /// Applies an update from a peer. Keep `update`: these bytes, and nothing the engine returns,
+    /// are what to store and relay.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`] is the peer's fault and leaves the document as it was. After a [`Fault`] the
+    /// document may hold half of the update. Only a crafted update causes one, but not always this
+    /// one: see [`DocEngine::held_log_entries`].
+    fn apply_update(&mut self, update: &[u8]) -> Result<Applied, ApplyError>;
+
+    /// The updates that wait for others which have not arrived. If some are left for more than a
+    /// few seconds, ask the clients for everything with a sync step 1.
+    fn held(&self) -> Held;
+
+    /// Those of them that were in the log this document was loaded from, by their index there.
+    ///
+    /// A crafted update can wait for text that somebody else has yet to write, and break the
+    /// document when that arrives. The fault then comes with an innocent update, again after each
+    /// reload. The way out is to delete these entries, load once more, and ask the clients for
+    /// everything: whatever was honest comes back.
+    fn held_log_entries(&self) -> Vec<usize>;
+
+    /// How far this document has come, for a peer to answer with what is missing.
+    ///
+    /// # Errors
+    ///
+    /// Only for a fault in the engine.
+    fn state_vector(&self) -> Result<Vec<u8>, Fault>;
+
+    /// Everything a peer with this state vector lacks, held updates included, for a client that has
+    /// just opened the page.
+    ///
+    /// Do not relay it in place of the updates it covers, nor send it to a client that reconnects
+    /// with edits of its own: it no longer tells what each author deleted. See the rules in the
+    /// [module's documentation](self).
+    ///
+    /// # Errors
+    ///
+    /// When the state vector cannot be read.
+    fn diff(&self, state_vector: &[u8]) -> Result<Vec<u8>, DiffError>;
+
+    /// The whole document, proven to load again as it is now.
+    ///
+    /// # Errors
+    ///
+    /// The document can still be used, but the log must be kept.
+    fn encode_snapshot(&self) -> Result<Snapshot, SnapshotError>;
+
+    /// The content. [`Tree::plain_text`] is the text alone.
+    ///
+    /// # Errors
+    ///
+    /// Only for a fault in the engine.
+    fn tree(&self) -> Result<Tree, Fault>;
+
+    /// Makes one change and returns the update to store and broadcast, or `None` when the document
+    /// already was as asked.
+    ///
+    /// # Errors
+    ///
+    /// An [`EditRefusal`] leaves the document as it was.
+    fn edit(&mut self, edit: &Edit) -> Result<Option<Vec<u8>>, EditError>;
+}

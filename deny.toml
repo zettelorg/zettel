@@ -31,6 +31,10 @@ confidence-threshold = 0.8
 # The allowlist is policy, not an inventory: entries no current dependency uses
 # are fine to keep.
 unused-allowed-license = "allow"
+# CC0-1.0 for this one crate, approved by the owner; any other CC0 crate still fails. `y-octo`
+# reaches it through `ahash`'s `compile-time-rng`. It runs only inside a proc macro at build time
+# and is not linked into the binary. Remove this when `y-octo` drops that feature.
+exceptions = [{ crate = "tiny-keccak", allow = ["CC0-1.0"] }]
 
 [bans]
 # Duplicate transitive versions are a maintenance signal, not a correctness
