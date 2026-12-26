@@ -340,6 +340,109 @@ fn a_text_that_was_lost_twice_has_to_come_back_twice() {
     assert_eq!(rig.db.notes.len(), 1);
 }
 
+/// Sends several updates of one editor as one.
+fn send_merged(rig: &mut Rig, tab: &Tab, updates: Vec<Vec<u8>>) {
+    let merged = y_octo::merge_updates_v1(updates).unwrap();
+    rig.send(tab, merged.encode_v1().unwrap());
+}
+
+/// Lets the ten seconds pass, and gives what is on the page then.
+fn in_the_end(rig: &mut Rig) -> Vec<String> {
+    rig.save_all();
+    rig.wait(11 * SECOND);
+    rig.save_all();
+    assert!(rig.db.notes.is_empty());
+    texts(rig)
+}
+
+#[test]
+fn text_that_is_put_back_and_deleted_at_once_does_not_return() {
+    let (mut rig, ana, _) = with_note();
+    let clocks = unseen(&rig);
+    let back = ana.editor.type_in(1, true, " UNSEEN");
+    let gone = ana.editor.erase_in(1, 5, 7);
+    rig.rescue(&ana, clocks);
+    send_merged(&mut rig, &ana, vec![back, gone]);
+    assert_eq!(in_the_end(&mut rig), ["second", "first"]);
+}
+
+#[test]
+fn text_that_is_put_back_into_a_block_that_has_just_gone_comes_back_once() {
+    let (mut rig, ana, mut bob) = with_note();
+    rig.read(&mut bob);
+    let update = bob.editor.delete_block(1);
+    rig.send(&bob, update);
+    let clocks = unseen(&rig);
+    rig.rescue(&ana, clocks);
+    let update = ana.editor.type_in(1, true, " UNSEEN");
+    rig.send(&ana, update);
+    rig.save_all();
+    assert_eq!(rig.db.notes.len(), 1, "the newer one");
+    assert_eq!(in_the_end(&mut rig), ["second", " UNSEEN"]);
+}
+
+#[test]
+fn a_text_and_its_copy_that_both_come_too_late_come_back_once() {
+    let mut rig = Rig::new();
+    let (mut ana, mut bob) = apart(&mut rig);
+    rig.read(&mut bob);
+    let update = bob.editor.move_block(1, 0);
+    rig.send(&bob, update);
+    rig.save();
+    let start = ana.editor.clocks()[&1];
+    let typed = ana.editor.type_in(1, true, " LATE");
+    rig.read(&mut ana);
+    let copied = ana.editor.type_in(0, true, " LATE");
+    let update = bob.editor.delete_block(0);
+    rig.send(&bob, update);
+    rig.rescue(&ana, one(start..start + 5));
+    send_merged(&mut rig, &ana, vec![typed, copied]);
+    assert_eq!(in_the_end(&mut rig), [" LATE", "first UNSEEN"]);
+}
+
+#[test]
+fn text_that_its_author_has_typed_in_the_middle_of_is_a_rescue() {
+    let (mut rig, ana, _) = with_note();
+    let clocks = unseen(&rig);
+    rig.rescue(&ana, clocks);
+    let update = ana.editor.type_in(1, true, " UNbigSEEN");
+    rig.send(&ana, update);
+    assert_eq!(in_the_end(&mut rig), ["second", "first UNbigSEEN"]);
+}
+
+#[test]
+fn other_text_with_the_same_letters_does_not_hide_a_rescue() {
+    let (mut rig, ana, mut bob) = with_note();
+    rig.read(&mut bob);
+    let update = bob.editor.delete_block(0);
+    rig.send(&bob, update);
+    let clocks = unseen(&rig);
+    let back = ana.editor.type_in(1, true, " UNSEEN");
+    // Into the block that has gone, without knowing.
+    let late = ana.editor.type_in(0, true, " UN");
+    rig.rescue(&ana, clocks);
+    send_merged(&mut rig, &ana, vec![back, late]);
+    assert_eq!(in_the_end(&mut rig), [" UN", "first UNSEEN"]);
+}
+
+#[test]
+fn what_of_a_claim_did_not_arrive_stays_open() {
+    let (mut rig, ana, _) = with_note();
+    let at = unseen(&rig)[0].start;
+    rig.rescue(&ana, vec![at..at + 3, at + 3..at + 7]);
+    let update = ana.editor.type_in(1, true, " UN");
+    rig.send(&ana, update);
+    rig.save();
+    let left: Vec<_> = rig
+        .db
+        .notes
+        .iter()
+        .map(|(key, note)| (key.clock, &*note.text.text))
+        .collect();
+    assert_eq!(left, [(at, "SEEN")]);
+    assert_eq!(in_the_end(&mut rig), ["second", "first UN", "SEEN"]);
+}
+
 #[test]
 fn what_its_author_has_deleted_meanwhile_does_not_come_back() {
     // Ana deletes her word before she hears of the move: all of it, or a part.
