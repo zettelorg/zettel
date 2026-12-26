@@ -3,18 +3,26 @@ use base64::Engine as _;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{
-    ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair as _,
+    ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair as _, RSA_PKCS1_SHA256,
 };
-use ring::{error, hmac};
+use ring::{error, hmac, rsa};
 use serde_json::{Map, Value, json};
 
 use crate::Misbehaviour;
+use crate::rsa::{E, N, published_key};
 
-/// The kind of key that signs tokens. There is no RSA, because ring cannot make such keys.
+/// The kind of key that signs tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignWith {
     Ed25519,
     P256,
+    /// RS256, as authentik does unless told otherwise. ring cannot make such a key, so it is always
+    /// the published one of RFC 7515, and [`KeyName::Same`] changes nothing about it.
+    Rsa,
+}
+
+impl SignWith {
+    pub const ALL: [Self; 3] = [Self::Ed25519, Self::P256, Self::Rsa];
 }
 
 /// What the new keys are called.
@@ -29,6 +37,7 @@ pub enum KeyName {
 struct Keys {
     ed: Ed25519KeyPair,
     ec: EcdsaKeyPair,
+    rsa: rsa::KeyPair,
 }
 
 pub(crate) struct Signer {
@@ -64,6 +73,7 @@ impl Keys {
         Ok(Self {
             ed: Ed25519KeyPair::from_pkcs8(ed.as_ref()).map_err(rejected)?,
             ec: EcdsaKeyPair::from_pkcs8(kind, ec.as_ref(), &rng).map_err(rejected)?,
+            rsa: published_key()?,
         })
     }
 
@@ -74,6 +84,18 @@ impl Keys {
                 let signature = self.ec.sign(&SystemRandom::new(), message);
                 Ok(signature.map_err(broken("signing"))?.as_ref().to_vec())
             }
+            SignWith::Rsa => {
+                let mut signature = vec![0; self.rsa.public().modulus_len()];
+                self.rsa
+                    .sign(
+                        &RSA_PKCS1_SHA256,
+                        &SystemRandom::new(),
+                        message,
+                        &mut signature,
+                    )
+                    .map_err(broken("signing"))?;
+                Ok(signature)
+            }
         }
     }
 
@@ -81,6 +103,7 @@ impl Keys {
         match kind {
             SignWith::Ed25519 => self.ed.public_key().as_ref(),
             SignWith::P256 => self.ec.public_key().as_ref(),
+            SignWith::Rsa => self.rsa.public_key().as_ref(),
         }
     }
 }
@@ -106,10 +129,11 @@ impl Signer {
         match self.kind {
             SignWith::Ed25519 => format!("ed-{}", self.name),
             SignWith::P256 => format!("ec-{}", self.name),
+            SignWith::Rsa => format!("rsa-{}", self.name),
         }
     }
 
-    /// Both signing keys, between two that a client must skip.
+    /// All signing keys, between two that a client must skip.
     pub(crate) fn key_set(&self) -> Value {
         let encode = |bytes: &[u8]| BASE64_URL_SAFE_NO_PAD.encode(bytes);
         let (ed, ec) = (
@@ -123,6 +147,8 @@ impl Signer {
              "use": "sig", "x": encode(ed)},
             {"kid": format!("ec-{}", self.name), "kty": "EC", "crv": "P-256", "alg": "ES256",
              "use": "sig", "x": encode(x), "y": encode(y)},
+            {"kid": format!("rsa-{}", self.name), "kty": "RSA", "alg": "RS256", "use": "sig",
+             "n": N, "e": E},
             {"kid": "encryption", "kty": "EC", "crv": "P-256", "use": "enc",
              "x": encode(x), "y": encode(y)},
         ]})
@@ -163,6 +189,7 @@ impl Signer {
         match self.kind {
             SignWith::Ed25519 => "EdDSA",
             SignWith::P256 => "ES256",
+            SignWith::Rsa => "RS256",
         }
     }
 
@@ -186,6 +213,12 @@ impl Signer {
             return Ok(Some(hmac(self.keys.public(self.kind))));
         }
         if *rule == Misbehaviour::ForeignKey {
+            // There is no second RSA key. A signature of something else is as wrong.
+            let message = if self.kind == SignWith::Rsa {
+                b""
+            } else {
+                message
+            };
             return Keys::new()?.sign(self.kind, message).map(Some);
         }
         Ok(None)

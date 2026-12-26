@@ -9,7 +9,9 @@ use tokio::time::Instant;
 
 use crate::Error;
 
-/// How long something that was read is used before it is read again.
+/// How long something is used, from the moment the reading began. It is also the longest time that a
+/// key the provider has withdrawn can still count, so there is no exception while the provider
+/// cannot be read.
 const FRESH: Duration = Duration::from_secs(3600);
 /// How long to wait after reading before a failure or an unknown key is a reason to read again.
 const PAUSE: Duration = Duration::from_secs(10);
@@ -68,7 +70,7 @@ impl<T> Known<T> {
     fn answer(&self, need: Need) -> Option<Result<Seen<T>, Error>> {
         let good = self.good.as_ref();
         let satisfies = |seen: &&Seen<T>| match need {
-            Need::Fresh => seen.ended.elapsed() < FRESH,
+            Need::Fresh => seen.began.elapsed() < FRESH,
             Need::Renewed => self.failure.is_none() && seen.ended.elapsed() < PAUSE,
             Need::Since(moment) => self.failure.is_none() && seen.began >= moment,
         };
@@ -79,9 +81,8 @@ impl<T> Known<T> {
         (failure.ended.elapsed() < PAUSE).then(|| Err(failure.error.clone()))
     }
 
-    /// A provider that cannot be reached leaves what is known as it is, so a short interruption
-    /// harms nobody. One that answers something unusable has changed, and what is known is no
-    /// longer true.
+    /// Only a good answer replaces a good one. A failure says nothing about what is known, whatever
+    /// it is: it may be the page of a proxy while the provider restarts.
     fn record(&mut self, outcome: Outcome<T>) {
         match outcome {
             Ok(seen) => {
@@ -90,12 +91,7 @@ impl<T> Known<T> {
                     failure: None,
                 };
             }
-            Err(failure) => {
-                if !matches!(failure.error, Error::Unavailable(_)) {
-                    self.good = None;
-                }
-                self.failure = Some(failure);
-            }
+            Err(failure) => self.failure = Some(failure),
         }
     }
 }
@@ -126,11 +122,13 @@ impl<T: Send + Sync + 'static> Cache<T> {
     where
         F: Future<Output = Result<T, Error>> + Send + 'static,
     {
-        if let Some(answer) = self.with_known(|known| known.answer(need)) {
-            return answer;
-        }
-        let mut reading = self.reading.lock().await;
         loop {
+            if let Some(answer) = self.with_known(|known| known.answer(need)) {
+                return answer;
+            }
+            // Given back after each reading, so that nobody waits for a second one that only
+            // somebody else needs.
+            let mut reading = self.reading.lock().await;
             if let Some(answer) = self.with_known(|known| known.answer(need)) {
                 return answer;
             }
@@ -213,7 +211,8 @@ mod tests {
         let (cache, source) = (Cache::new(), Source::new());
         assert_eq!(cache.last(), None);
         assert_eq!(source.get(&cache, Need::Fresh).await, Ok(1));
-        advance(FRESH - Duration::from_secs(1)).await;
+        // The reading took one second already.
+        advance(FRESH - Duration::from_secs(2)).await;
         assert_eq!(source.get(&cache, Need::Fresh).await, Ok(1));
         advance(Duration::from_secs(1)).await;
         assert_eq!(source.get(&cache, Need::Fresh).await, Ok(2));
@@ -277,6 +276,26 @@ mod tests {
         assert_eq!(source.count(), 2);
     }
 
+    /// Whoever needs two readings must not keep those waiting for whom the first is enough.
+    #[tokio::test(start_paused = true)]
+    async fn nobody_waits_longer_than_for_the_answer_they_need() {
+        let (cache, source) = (Arc::new(Cache::new()), Source::new());
+        let half = Duration::from_millis(500);
+        let _ = timeout(half, source.get(&cache, Need::Fresh)).await;
+        let began = Instant::now();
+        let mut demanding = JoinSet::new();
+        let (shared, other) = (Arc::clone(&cache), source.clone());
+        demanding.spawn(async move { other.get(&shared, Need::Since(began)).await });
+        tokio::task::yield_now().await;
+        assert_eq!(source.get(&cache, Need::Fresh).await, Ok(1));
+        assert!(
+            began.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(demanding.join_all().await, [Ok(2)]);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn an_interruption_leaves_the_last_good_answer() {
         let (cache, source) = (Cache::new(), Source::new());
@@ -292,19 +311,17 @@ mod tests {
         assert_eq!(source.get(&cache, Need::Fresh).await, Err(down));
     }
 
+    /// The limit counts from the beginning of the reading: the answer may be as old as that.
     #[tokio::test(start_paused = true)]
-    async fn an_unusable_answer_replaces_the_last_good_one() {
+    async fn nothing_is_used_for_more_than_an_hour_after_it_was_asked_for() {
         let (cache, source) = (Cache::new(), Source::new());
+        let asked = Instant::now();
         assert_eq!(source.get(&cache, Need::Fresh).await, Ok(1));
-        advance(PAUSE).await;
-        let changed = Error::invalid("no keys");
-        source.fails_with(Some(changed.clone()));
-        assert_eq!(
-            source.get(&cache, Need::Renewed).await,
-            Err(changed.clone())
-        );
-        assert_eq!(source.get(&cache, Need::Fresh).await, Err(changed));
-        assert_eq!(cache.last(), None);
+        source.fails_with(Some(Error::unavailable("down")));
+        advance(FRESH - asked.elapsed() - Duration::from_millis(1)).await;
+        assert_eq!(source.get(&cache, Need::Fresh).await, Ok(1));
+        advance(Duration::from_millis(1)).await;
+        assert!(source.get(&cache, Need::Fresh).await.is_err());
     }
 
     #[tokio::test(start_paused = true)]

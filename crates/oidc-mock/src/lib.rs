@@ -4,12 +4,14 @@
 //! client secret, and that a code is used once. Its tokens look like authentik's. Told to
 //! [misbehave](MockProvider::misbehave), it breaks one rule at a time.
 //!
-//! All keys and the client secret are made at start, so nothing secret is in the repository.
+//! The client secret and the keys are made at start, except the RSA key, which is a published example.
+//! So nothing secret is in the repository.
 
 mod endpoints;
 mod grants;
 mod misbehaviour;
 mod persona;
+mod rsa;
 mod signer;
 mod tokens;
 
@@ -79,7 +81,7 @@ impl Shared {
             "backchannel_logout_supported": true,
             "backchannel_logout_session_supported": true,
             "response_types_supported": ["code"],
-            "id_token_signing_alg_values_supported": ["EdDSA", "ES256"],
+            "id_token_signing_alg_values_supported": ["RS256", "EdDSA", "ES256"],
             "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
             "code_challenge_methods_supported": ["plain", "S256"],
         });

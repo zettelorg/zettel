@@ -23,7 +23,7 @@ async fn outcome(rig: &Rig, ended: Ended<'_>, rule: Misbehaviour) -> Result<Resu
 async fn a_logout_token_says_who_which_session_and_when() -> Result<()> {
     let rig = Rig::new().await?;
     let before = SystemTime::now() - Duration::from_secs(1);
-    for kind in [SignWith::Ed25519, SignWith::P256] {
+    for kind in SignWith::ALL {
         rig.provider.sign_with(kind);
         let token = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
         let logout = rig.client.logout(&token).await?;

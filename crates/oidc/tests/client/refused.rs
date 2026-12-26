@@ -66,7 +66,7 @@ async fn an_id_token_with_a_missing_or_malformed_claim() -> Result<()> {
 #[tokio::test]
 async fn a_token_the_provider_did_not_sign_as_it_should() -> Result<()> {
     let rig = Rig::new().await?;
-    for kind in [SignWith::Ed25519, SignWith::P256] {
+    for kind in SignWith::ALL {
         rig.provider.sign_with(kind);
         check_all(
             &rig,
@@ -193,7 +193,7 @@ async fn a_discovery_document_that_breaks_a_rule() -> Result<()> {
             .refusal(&[Misbehaviour::Discovery(name, value.clone())])
             .await?;
         assert!(
-            matches!(error, Error::Invalid(_)),
+            matches!(error, Error::Unavailable(_)),
             "{name}={value}: {error}"
         );
         assert_eq!(rig.provider.requests().token, 0);

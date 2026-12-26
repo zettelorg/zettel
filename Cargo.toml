@@ -149,6 +149,9 @@ testcontainers-modules = { version = "0.16.0", default-features = false, feature
   "ring",
   "watchdog",
 ] }
+# Certificates made at run time, for the TLS tests of crates/oidc. `ring` like everything else.
+rcgen = { version = "0.14.12", default-features = false, features = ["pem", "ring"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # The e2e tests talk plain HTTP to 127.0.0.1. `brotli` and `gzip` let them decode what the server
 # compressed. crates/oidc adds TLS for itself, without a crypto provider: whatever is built together

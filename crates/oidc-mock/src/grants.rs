@@ -148,7 +148,7 @@ pub(crate) fn authenticate(
     Err(Refusal::InvalidClient)
 }
 
-/// RFC 6749, 2.3.1: id and secret are form-encoded before they are joined.
+/// RFC 6749, 2.3.1: id and secret are encoded before they are joined.
 fn basic(header: &str) -> Option<(String, String)> {
     let joined = BASE64_STANDARD
         .decode(header.strip_prefix("Basic ")?)
@@ -158,8 +158,9 @@ fn basic(header: &str) -> Option<(String, String)> {
     Some((decode(id)?, decode(secret)?))
 }
 
+/// Undoes `%20`, but leaves `+` as it is, like authentik.
 fn decode(text: &str) -> Option<String> {
-    let pair = format!("it={text}");
+    let pair = format!("it={}", text.replace('+', "%2B"));
     let mut pairs = form_urlencoded::parse(pair.as_bytes());
     let (_, value) = pairs.next()?;
     pairs.next().is_none().then(|| value.into_owned())
@@ -279,8 +280,10 @@ mod tests {
     #[test]
     fn the_client_secret_is_checked_wherever_it_is() {
         let both = &["client_secret_basic", "client_secret_post"][..];
-        let encode =
-            |text: &str| form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>();
+        let encode = |text: &str| {
+            let encoded: String = form_urlencoded::byte_serialize(text.as_bytes()).collect();
+            encoded.replace('+', "%20")
+        };
         let header = |id: &str, secret: &str| {
             let joined = format!("{}:{}", encode(id), encode(secret));
             format!("Basic {}", BASE64_STANDARD.encode(joined))
@@ -300,6 +303,10 @@ mod tests {
         assert_eq!(check(None, &posted("wrong")), invalid);
         assert_eq!(check(Some(&header("other", SECRET)), &none), invalid);
         assert_eq!(check(Some(&header(CLIENT_ID, "wrong")), &none), invalid);
+        // A space as `+` is not undone.
+        let plus = form_urlencoded::byte_serialize(SECRET.as_bytes()).collect::<String>();
+        let plus = BASE64_STANDARD.encode(format!("{CLIENT_ID}:{plus}"));
+        assert_eq!(check(Some(&format!("Basic {plus}")), &none), invalid);
         let raw = BASE64_STANDARD.encode(format!("{CLIENT_ID}:{SECRET}"));
         assert_eq!(check(Some(&format!("Basic {raw}")), &none), invalid);
         assert_eq!(

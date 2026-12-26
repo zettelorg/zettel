@@ -8,7 +8,7 @@ use serde_json::json;
 use tokio::task::JoinSet;
 use tokio::time::{advance, timeout};
 use zettel_oidc::Error;
-use zettel_oidc_mock::{Ended, Endpoint, KeyName, Misbehaviour, Trouble};
+use zettel_oidc_mock::{Ended, Endpoint, KeyName, Misbehaviour, SignWith, Trouble};
 
 use crate::rig::Rig;
 
@@ -37,13 +37,19 @@ async fn new_keys_are_found_whatever_they_are_called() -> Result<()> {
         rig.sign_in().await??;
         assert_eq!(rig.provider.requests().keys, reads, "{name:?}");
     }
+    advance(PAUSE).await;
+    rig.provider.sign_with(SignWith::Rsa);
+    rig.provider.replace_keys(KeyName::New)?;
+    rig.sign_in().await??;
+    assert_eq!(rig.provider.requests().keys, 4, "RS256");
+    rig.provider.sign_with(SignWith::Ed25519);
     // Without any name, the one key of that type has to do.
     advance(PAUSE).await;
     rig.provider.replace_keys(KeyName::New)?;
     rig.provider
         .misbehave(Misbehaviour::Header("kid", json!(null)));
     rig.sign_in().await??;
-    assert_eq!(rig.provider.requests().keys, 4);
+    assert_eq!(rig.provider.requests().keys, 5);
     Ok(())
 }
 
@@ -121,6 +127,115 @@ async fn forged_tokens_during_an_interruption_do_not_keep_people_out() -> Result
         rig.sign_in().await??;
         rig.provider.behave();
         advance(PAUSE).await;
+    }
+    Ok(())
+}
+
+/// A proxy answers for a provider that restarts, and it knows no such page.
+#[tokio::test(start_paused = true)]
+async fn a_proxy_in_place_of_the_provider_loses_neither_keys_nor_logouts() -> Result<()> {
+    let rig = Rig::new().await?;
+    rig.sign_in().await??;
+    for name in [KeyName::New, KeyName::Same] {
+        for endpoint in [Endpoint::Discovery, Endpoint::Keys] {
+            for trouble in [
+                Trouble::Status(404, "404 page not found".to_owned()),
+                Trouble::Status(403, String::new()),
+                Trouble::Status(204, String::new()),
+                Trouble::Status(404, "x".repeat(300_000)),
+                Trouble::Redirect,
+            ] {
+                let known = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+                advance(PAUSE).await;
+                rig.provider.replace_keys(name)?;
+                let new = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+                rig.provider.misbehave(Misbehaviour::At(endpoint, trouble));
+                let error = rig.client.logout(&new).await.err();
+                assert!(matches!(error, Some(Error::Unavailable(_))), "{error:?}");
+                rig.client.logout(&known).await?;
+                rig.provider.behave();
+                advance(PAUSE).await;
+                rig.client.logout(&new).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// With status 200, in place of a document: a page for people, or something else that is no use.
+#[tokio::test(start_paused = true)]
+async fn an_unusable_document_leaves_the_last_good_keys_in_use() -> Result<()> {
+    let rig = Rig::new().await?;
+    rig.sign_in().await??;
+    let page = || Trouble::Status(200, "<h1>Back soon</h1>".to_owned());
+    for rule in [
+        Misbehaviour::At(Endpoint::Discovery, page()),
+        Misbehaviour::At(Endpoint::Keys, page()),
+        Misbehaviour::At(Endpoint::Discovery, Trouble::TooLarge),
+        Misbehaviour::At(Endpoint::Keys, Trouble::TooLarge),
+        Misbehaviour::Discovery("issuer", json!("https://evil.test/")),
+        Misbehaviour::Discovery("jwks_uri", json!("http://192.0.2.1/")),
+        Misbehaviour::KeySet(json!({})),
+        Misbehaviour::KeySet(json!({"keys": []})),
+        Misbehaviour::KeySet(json!({"keys": [{"kid": "x", "kty": "AKP"}]})),
+    ] {
+        advance(PAUSE).await;
+        rig.provider.misbehave(rule.clone());
+        let error = rig.client.check().await.err();
+        assert!(
+            matches!(error, Some(Error::Unavailable(_))),
+            "{rule:?}: {error:?}"
+        );
+        rig.sign_in().await??;
+        let token = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+        rig.client.logout(&token).await?;
+        rig.provider.behave();
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_withdrawn_key_is_refused_after_an_hour_at_the_latest() -> Result<()> {
+    let rig = Rig::new().await?;
+    let old = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+    rig.client.logout(&old).await?;
+    rig.provider.replace_keys(KeyName::New)?;
+    advance(Duration::from_secs(3590)).await;
+    rig.client.logout(&old).await?;
+    advance(Duration::from_secs(10)).await;
+    let error = rig.client.logout(&old).await.err();
+    assert!(matches!(error, Some(Error::Invalid(_))), "{error:?}");
+
+    // Not even a provider that cannot be read makes it longer.
+    let last = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+    rig.client.logout(&last).await?;
+    rig.provider.misbehave(Misbehaviour::KeySet(json!({})));
+    advance(Duration::from_secs(3600)).await;
+    let error = rig.client.logout(&last).await.err();
+    assert!(matches!(error, Some(Error::Unavailable(_))), "{error:?}");
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_logout_is_only_refused_for_what_its_token_says() -> Result<()> {
+    let mut rig = Rig::new().await?;
+    let good = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+    for rule in [
+        Misbehaviour::KeySet(json!({})),
+        Misbehaviour::Discovery("issuer", json!("https://evil.test/")),
+        Misbehaviour::At(Endpoint::Keys, Trouble::Status(200, "<html>".to_owned())),
+        Misbehaviour::At(Endpoint::Discovery, Trouble::TooLarge),
+    ] {
+        rig.forget()?;
+        rig.provider.misbehave(rule.clone());
+        let error = rig.client.logout(&good).await.err();
+        assert!(
+            matches!(error, Some(Error::Unavailable(_))),
+            "{rule:?}: {error:?}"
+        );
+        let error = rig.client.logout("not a token").await.err();
+        assert!(matches!(error, Some(Error::Invalid(_))), "{error:?}");
+        rig.provider.behave();
     }
     Ok(())
 }

@@ -3,8 +3,7 @@
 use url::Url;
 
 use crate::Error;
-use crate::address::Reach;
-use crate::error::quote;
+use crate::address::{Reach, shown};
 use crate::object::Object;
 
 /// How the client secret travels.
@@ -63,7 +62,7 @@ fn check_issuer(document: &Object, issuer: &str) -> Result<(), Error> {
     }
     Err(Error::Invalid(format!(
         "it calls itself {}, but the configured issuer is {issuer}",
-        quote(found)
+        shown(found)
     )))
 }
 
@@ -159,6 +158,16 @@ mod tests {
         ] {
             assert!(read("issuer", wrong.clone()).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_password_in_the_issuer_is_not_repeated() {
+        for issuer in ["https://ana:hunter2@evil.test/", "hunter2"] {
+            let error = read("issuer", json!(issuer)).err().unwrap().to_string();
+            assert!(!error.contains("hunter2"), "{error}");
+        }
+        let error = read("issuer", json!("https://evil.test/")).err().unwrap();
+        assert!(error.to_string().contains("https://evil.test/"), "{error}");
     }
 
     #[test]
