@@ -77,7 +77,25 @@ function keepAlive(bytes: number): { keepalive: boolean; over: () => void } {
 }
 
 /**
- * A typed `request` over a table of routes. The route decides what goes in and what comes out;
+ * The text of an answer, read piece by piece. `alive` is told of each piece, for a caller that
+ * gives a request up only when nothing has come for a while, however long the whole takes.
+ */
+async function heard(res: Response, alive: () => void): Promise<string> {
+  if (res.body === null) return res.text();
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    alive();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/**
+ * A typed `request` over a table of routes. Pass `alive` to be told whenever something of the
+ * answer arrives. The route decides what goes in and what comes out;
  * `request.ts` holds the one for this app's own API.
  */
 export function createRequest<Routes extends RouteTable<Routes>>() {
@@ -85,6 +103,7 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
     route: Route,
     input: RouteInput<Routes[Route]>,
     signal?: AbortSignal,
+    alive?: () => void,
   ): Promise<Routes[Route]["response"]> {
     const parts: AnyInput = input;
     const { method, path, url } = routeUrl(route, parts);
@@ -101,8 +120,12 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
     if (kept !== null) init.keepalive = kept.keepalive;
     try {
       const res = await fetch(url, init);
+      alive?.();
       if (!res.ok) throw await toApiError(`${method} ${path}`, res);
-      return responseBody<Routes, Route>(route, res.status === 204 ? null : await res.json());
+      if (res.status === 204) return responseBody<Routes, Route>(route, null);
+      const json: unknown =
+        alive === undefined ? await res.json() : JSON.parse(await heard(res, alive));
+      return responseBody<Routes, Route>(route, json);
     } finally {
       kept?.over();
     }

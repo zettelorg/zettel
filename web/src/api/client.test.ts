@@ -87,6 +87,27 @@ describe("request", () => {
     expectTypeOf(got).toEqualTypeOf<null>();
   });
 
+  it("says when it hears from the server, for whoever measures how long that is ago", async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('{"version":'));
+        controller.enqueue(encoder.encode('"1.2.3",'));
+        controller.enqueue(encoder.encode('"name":"zettel"}'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response(body))),
+    );
+    const alive = vi.fn();
+    const info = await request("GET /api/info", {}, undefined, alive);
+    expect(info).toMatchObject({ version: "1.2.3" });
+    // Once for the answer's head, and once for each piece of its body.
+    expect(alive.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+
   it("can be cancelled", async () => {
     const fetchMock = answer(Response.json({}));
     const { signal } = new AbortController();
