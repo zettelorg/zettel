@@ -11,6 +11,7 @@ use zettel_collab::{
 };
 use zettel_doc::engine::{DocEngine, Edit, Element, MessageLimits, NodePath, TextRun};
 
+use super::attacks;
 use super::browser::{Browser, Down, Link};
 use super::steps::Commit;
 use super::world::{Checked, MALLORY, World};
@@ -28,7 +29,7 @@ impl World {
         let ticket = EditTicket(self.next_peer * 1_000 + self.api.len() as u64);
         self.next_peer += 1;
         self.api.insert(ticket, word.clone());
-        let plan = Plan::new(move |tree, _| {
+        let plan = Plan::new(0, move |tree, _| {
             let insert = |index, text: &str| Edit::Insert {
                 parent: NodePath::ROOT,
                 index,
@@ -55,6 +56,9 @@ impl World {
         ticket: EditTicket,
         result: Result<BodyPoint, EditRefused>,
     ) -> Checked {
+        if ticket.0 > attacks::FIRST_TICKET {
+            return Ok(());
+        }
         let Some(word) = self.api.remove(&ticket) else {
             return Err("an edit was answered twice".to_owned());
         };

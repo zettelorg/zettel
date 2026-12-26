@@ -17,7 +17,7 @@ fn insert(index: usize, text: &str) -> Edit {
 
 fn edit(rig: &mut Rig, ticket: u64, edits: Vec<Edit>) {
     rig.input(Input::Edit {
-        plan: Plan::new(move |_, _| Ok(edits)),
+        plan: Plan::new(0, move |_, _| Ok(edits)),
         author: account(7),
         ticket: EditTicket(ticket),
     });
@@ -26,7 +26,9 @@ fn edit(rig: &mut Rig, ticket: u64, edits: Vec<Edit>) {
 /// Adds a block at the end of the page.
 pub(crate) fn append<E: DocEngine>(rig: &mut Rig<E>, ticket: u64, text: &'static str) {
     rig.input(Input::Edit {
-        plan: Plan::new(move |tree, _| Ok(vec![insert(tree.children.len(), text)])),
+        plan: Plan::new(0, move |tree, _| {
+            Ok(vec![insert(tree.children.len(), text)])
+        }),
         author: account(7),
         ticket: EditTicket(ticket),
     });
@@ -105,7 +107,7 @@ fn a_plan_sees_which_version_it_changes_and_may_refuse() {
     let expected = rig.db.point(1);
     let replace = move |rig: &mut Rig, ticket| {
         rig.input(Input::Edit {
-            plan: Plan::new(move |_, at| match at == Some(expected) {
+            plan: Plan::new(0, move |_, at| match at == Some(expected) {
                 true => Ok(vec![insert(0, "new")]),
                 false => Err(EditRefused::Changed),
             }),
