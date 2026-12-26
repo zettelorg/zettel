@@ -30,7 +30,7 @@ impl PutBacks {
 
     /// The memory that they take.
     pub(crate) fn held(&self) -> usize {
-        self.bytes
+        self.bytes + self.placed.capacity() * size_of::<Placed>()
     }
 
     /// The letters on the page that have to go. These are the very ones that the server wrote, whatever

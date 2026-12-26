@@ -10,7 +10,7 @@ use zettel_doc::engine::{
 use crate::note::Note;
 use crate::put_back::{self, Placed, Withdrawal};
 use crate::room::EditRefused;
-use crate::update::{Difference, OriginalUpdate, StateVector, StoredUpdate};
+use crate::update::{Difference, OriginalUpdate, StateVector, StoredUpdate, trimmed};
 
 /// The body of a page as the database has it.
 #[derive(Debug, Clone, Default)]
@@ -86,13 +86,13 @@ impl<E: DocEngine> Document<E> {
 
     pub(crate) fn state_vector(&self) -> Result<StateVector, Fault> {
         let state_vector = self.engine.state_vector()?;
-        Ok(StateVector::new(state_vector.into()))
+        Ok(StateVector::new(trimmed(state_vector)))
     }
 
     /// What somebody with this state vector lacks.
     pub(crate) fn difference(&self, to: &StateVector) -> Result<Difference, DiffError> {
         let difference = self.engine.diff(to.as_bytes())?;
-        Ok(Difference::new(difference.into()))
+        Ok(Difference::new(trimmed(difference)))
     }
 
     /// Whether anything was ever written under this id.
@@ -135,7 +135,7 @@ impl<E: DocEngine> Document<E> {
                 },
                 EditError::Fault(fault) => EditFailure::Fault(fault),
             })?;
-            updates.push(made.map(|update| OriginalUpdate::new(update.into())));
+            updates.push(made.map(|update| OriginalUpdate::new(trimmed(update))));
             revision = self.engine.revision();
         }
         Ok(updates)
@@ -178,7 +178,7 @@ impl<E: DocEngine> Document<E> {
         let mut updates = Vec::new();
         for Withdrawal { written, letters } in withdrawals {
             let update = self.engine.withdraw(written, letters)?;
-            updates.extend(update.map(|update| OriginalUpdate::new(update.into())));
+            updates.extend(update.map(|update| OriginalUpdate::new(trimmed(update))));
         }
         Ok(updates)
     }

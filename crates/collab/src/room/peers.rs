@@ -1,7 +1,6 @@
 //! The sockets that are on the page.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 use std::time::Instant;
 
 use zettel_api::{AccessLevel, BodyPoint, PresentPerson, UserId};
@@ -77,8 +76,8 @@ impl Peer {
                 waiting.update.as_bytes().len() + waiting.state_vector.as_bytes().len()
             }
             Stage::Live(live) => {
-                let clocks = live.rescue.as_ref().map(|rescue| rescue.clocks().len());
-                clocks.unwrap_or(0) * size_of::<Range<u64>>() + live.receipts.held()
+                let rescue = live.rescue.as_ref().map(Rescue::bytes);
+                rescue.unwrap_or(0) + live.receipts.held()
             }
             Stage::Reserved { .. } => 0,
         }
@@ -132,7 +131,7 @@ impl Peers {
     pub(crate) fn held(&self) -> usize {
         let peers = self.0.values();
         let bytes = |peer: &Peer| {
-            2 * size_of::<(PeerId, Peer)>() + peer.person.name.as_str().len() + peer.waiting_bytes()
+            3 * size_of::<(PeerId, Peer)>() + peer.person.name.as_str().len() + peer.waiting_bytes()
         };
         peers.map(bytes).sum()
     }

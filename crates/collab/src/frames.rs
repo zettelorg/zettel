@@ -68,8 +68,9 @@ impl Rescue {
         Ok(Self(clocks))
     }
 
-    pub(crate) fn clocks(&self) -> &[Range<u64>] {
-        &self.0
+    /// The memory that it takes.
+    pub(crate) fn bytes(&self) -> usize {
+        self.0.capacity() * size_of::<Range<u64>>()
     }
 
     /// By where they begin. Each is still a range of its own, whether it touches others or not.

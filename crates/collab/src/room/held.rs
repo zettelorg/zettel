@@ -10,7 +10,12 @@ use zettel_doc::engine::DocEngine;
 use super::Room;
 use crate::batch::Unsaved;
 
-/// A note is there once, and a second time while a batch writes it out.
+/// What even a room with nobody in it has: the settings, and maps, which take room for eleven things when
+/// they get the first one.
+const SMALL_THINGS: usize = 8 << 10;
+
+/// A note is here once, however many parts are taken out of it, and a second time while a batch writes it
+/// out.
 const COPIES_OF_A_NOTE: usize = 2;
 
 impl<E: DocEngine> Room<E> {
@@ -18,9 +23,10 @@ impl<E: DocEngine> Room<E> {
     /// little. The server adds this up over all rooms for its own limit.
     #[must_use]
     pub fn held(&self) -> usize {
-        size_of::<Self>()
+        SMALL_THINGS
+            + size_of::<Self>()
             + self.log.held()
-            + self.notes.held() * COPIES_OF_A_NOTE
+            + self.notes.held()
             + self.put_backs.held()
             + self.peers.held()
             + self.claims.held()

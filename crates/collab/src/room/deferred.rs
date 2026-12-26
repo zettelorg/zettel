@@ -53,6 +53,10 @@ impl Deferred {
 
     fn take(&mut self, index: usize) -> Option<Input> {
         let (input, account, size) = self.inputs.remove(index)?;
+        if self.inputs.is_empty() {
+            // It would keep the room for all that were in it.
+            self.inputs = VecDeque::new();
+        }
         self.held.take(size);
         if let Some(account) = account
             && let Some(share) = self.shares.get_mut(&account)
@@ -71,7 +75,7 @@ impl Deferred {
 
     /// The memory that all of it takes.
     pub(crate) fn held(&self) -> usize {
-        self.held.bytes
+        self.held.bytes + self.inputs.capacity() * size_of::<(Input, Option<UserId>, Unsaved)>()
     }
 }
 

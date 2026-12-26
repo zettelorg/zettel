@@ -13,7 +13,7 @@ use crate::batch::PeerId;
 use crate::close::CloseReason;
 use crate::frames::{FrameError, Rescue};
 use crate::position::LogSeq;
-use crate::update::OriginalUpdate;
+use crate::update::{OriginalUpdate, trimmed};
 
 /// What becomes of a socket after its update was refused. `None`: it stays open for reading.
 fn close_after(reason: EditRefusal) -> Option<CloseReason> {
@@ -134,7 +134,7 @@ impl<E: DocEngine> Room<E> {
             client,
             account,
             update: update.on_its_own(),
-            cleanup: cleanup.map(|update| OriginalUpdate::new(update.into())),
+            cleanup: cleanup.map(|update| OriginalUpdate::new(trimmed(update))),
             added: added.unwrap_or_default(),
             rescue,
         };

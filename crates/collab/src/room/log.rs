@@ -119,7 +119,7 @@ impl Log {
 
     /// The memory that it takes, with what waits to be saved.
     pub(crate) fn held(&self) -> usize {
-        let rows = self.tail.rows.len();
+        let rows = self.tail.rows.capacity();
         self.slot.held() + self.tail.bytes + rows * Unsaved::PER_ROW
     }
 

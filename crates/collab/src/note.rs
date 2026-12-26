@@ -105,6 +105,12 @@ impl NoteBook {
         NotesAfter(after.map(|key| (key, self.0.get(&key).cloned())).collect())
     }
 
+    /// The memory that they take. Most have their text in common with the notes of the room.
+    pub(crate) fn bytes(&self) -> usize {
+        let note = |text: &Remains| 2 * size_of::<(NoteKey, Remains)>() + text.bytes();
+        self.0.values().map(note).sum()
+    }
+
     pub(crate) fn into_notes(self) -> impl Iterator<Item = (NoteKey, Remains)> {
         self.0.into_iter()
     }

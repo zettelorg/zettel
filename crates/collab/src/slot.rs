@@ -126,6 +126,10 @@ impl SaveSlot {
             }
             groups.extend(content.pending.pop_front());
         }
+        if content.pending.is_empty() {
+            // It would keep the room for all that were in it.
+            content.pending = VecDeque::new();
+        }
         let after = content
             .notes
             .follow(groups.iter().flat_map(|group| &group.notes));
@@ -225,11 +229,12 @@ impl SaveSlot {
         last
     }
 
-    /// The memory that all of this takes.
+    /// The memory that all of this takes. A note that is open for longer is here as the database has it.
     pub(crate) fn held(&self) -> usize {
         let content = self.content();
         let out = content.out.as_ref().map(|out| out.batch().after.bytes());
-        content.unsaved.bytes + out.unwrap_or(0)
+        let room = content.pending.capacity() * size_of::<Group>();
+        content.unsaved.bytes + room + content.notes.bytes() + out.unwrap_or(0)
     }
 
     /// Stops or allows handing out new batches.

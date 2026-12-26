@@ -2,6 +2,12 @@
 
 use bytes::Bytes;
 
+/// The bytes that the engine wrote, without the room that it left for more. That can be as much again,
+/// and would be kept with them.
+pub(crate) fn trimmed(bytes: Vec<u8>) -> Bytes {
+    bytes.into_boxed_slice().into()
+}
+
 /// An update exactly as its author's editor made it. It names what the author deleted, which is
 /// how text that dies with it unseen can be told apart, so it is stored and sent on as it is.
 ///
