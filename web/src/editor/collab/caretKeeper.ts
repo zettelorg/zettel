@@ -79,27 +79,38 @@ const ENOUGH = 3;
 /** More than can agree around a place: whoever types stays with their last words. */
 const OWN = 100;
 
+interface Candidate {
+  pos: number;
+  agreement: number;
+  score: number;
+}
+
+/** How much speaks for a block being the one that the end belongs in. `null` when nothing does. */
+function candidateIn(end: End, { element, start }: Holder, isCopy: boolean): Candidate | null {
+  const content = units(element);
+  // Only in its own block can a page link have become the text that stands for it in code.
+  const { at, agreement } = isCopy
+    ? placeIn(element, end.context)
+    : findPlace(content, end.context);
+  const pos = start + at;
+  if (isCopy) return { pos, agreement, score: agreement + (agreement > 0 ? ENOUGH : 0) };
+  if (agreement === 0) return null;
+  // A new block with nothing else in it was split off, or was made for what was typed last.
+  return { pos, agreement, score: agreement + (agreement === content.length ? OWN : 0) };
+}
+
 /**
  * Where the end belongs after a change: in its block or the live copy of it, or in another block that
  * has the text around it now, as after a split or a join. Else at the end of the block above.
  */
 function follow(end: End, before: readonly Holder[], after: readonly Holder[]): number | null {
   const known = new Set(before.map(({ node }) => node));
-  const matches = after.flatMap(({ element, node, start }) => {
-    const isCopy = end.original !== null && originalOf(element) === end.original;
-    if (!isCopy && known.has(node)) return [];
-    const content = units(element);
-    // Only in its own block can a page link have become the text that stands for it in code.
-    const { at, agreement } = isCopy
-      ? placeIn(element, end.context)
-      : findPlace(content, end.context);
-    if (!isCopy && agreement === 0) return [];
-    // A new block with nothing else in it was split off, or was made for what was typed last.
-    const isWhole = !isCopy && agreement === content.length;
-    const lead = isWhole ? OWN : isCopy && agreement > 0 ? ENOUGH : 0;
-    return [{ pos: start + at, agreement, score: agreement + lead }];
+  const candidates = after.flatMap((holder) => {
+    const isCopy = end.original !== null && originalOf(holder.element) === end.original;
+    const candidate = isCopy || !known.has(holder.node) ? candidateIn(end, holder, isCopy) : null;
+    return candidate ? [candidate] : [];
   });
-  const [best] = matches.toSorted((a, b) => b.score - a.score || b.agreement - a.agreement);
+  const [best] = candidates.toSorted((a, b) => b.score - a.score || b.agreement - a.agreement);
   if (best) return best.pos;
   const above = after[Math.min(end.index, after.length) - 1] ?? after[0];
   return above ? above.start + above.node.content.size : null;

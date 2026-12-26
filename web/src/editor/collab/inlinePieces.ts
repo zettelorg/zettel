@@ -44,6 +44,11 @@ export interface TextItem {
   marks: Marks;
 }
 
+function changed(marks: Marks, { key, value }: { key: string; value: unknown }): Marks {
+  const { [key]: _replaced, ...others } = marks;
+  return value === null ? others : { ...others, [key]: value };
+}
+
 /** The strings in a text, dead ones too, each with the marks set by the formats that `count`. */
 export function* textItems(
   text: Y.XmlText,
@@ -54,11 +59,7 @@ export function* textItems(
     const { content } = item;
     if (content instanceof Y.ContentString) yield { item, text: content.str, marks };
     else if (content instanceof Y.ContentDeleted) yield { item, text: null, marks };
-    else if (content instanceof Y.ContentFormat && count(item)) {
-      const { [content.key]: _replaced, ...others } = marks;
-      const value: unknown = content.value;
-      marks = value === null ? others : { ...others, [content.key]: value };
-    }
+    else if (content instanceof Y.ContentFormat && count(item)) marks = changed(marks, content);
   }
 }
 
