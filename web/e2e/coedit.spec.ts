@@ -111,13 +111,22 @@ async function shown(page: Page): Promise<string[]> {
 const words = (lines: readonly string[]): string[] =>
   lines.map((line) => line.replace(/^\d+\|/, "")).sort();
 
-/** Waits until both pages are saved and read the same, and answers with what they read. */
+/**
+ * Waits until both pages are saved and read the same, and answers with what they read. Both are
+ * read anew each time: a page that is saved may still get what the other one has just stored.
+ */
 async function settled(): Promise<string[]> {
   const { anas, bobs } = pages();
   await expectSaved(anas);
   await expectSaved(bobs);
-  await expect.poll(async () => shown(bobs)).toEqual(await shown(anas));
-  await expect.poll(async () => shown(anas)).toEqual(await shown(bobs));
+  const compared = async () => {
+    const [hers, his] = await Promise.all([shown(anas), shown(bobs)]);
+    const same = hers.length === his.length && hers.every((line, at) => line === his[at]);
+    return same ? "the same" : `Ana: ${hers.join(" / ")}\nBob: ${his.join(" / ")}`;
+  };
+  await expect.poll(compared).toBe("the same");
+  await expectSaved(anas);
+  await expectSaved(bobs);
   return shown(anas);
 }
 
