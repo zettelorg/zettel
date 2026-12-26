@@ -15,5 +15,6 @@ mod read;
 mod search_version;
 mod steps;
 mod support;
+mod titles;
 mod trash;
 mod worlds;

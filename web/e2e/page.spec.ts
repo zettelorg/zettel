@@ -230,20 +230,90 @@ test("somebody else's title arrives while the page is open, and a page that is t
   await expect(crumbs(bobs)).toContainText("Holiday plans 2027");
   await expect(bobs).toHaveURL(/\/p\/holiday-plans-2027-[0-9a-f]{32}$/);
 
-  // Ana deletes it for good. Bob's page closes, and nothing of it stays with him.
+  // Ana deletes it for good while Bob is in the title. His page closes, and nothing of it stays
+  // with him.
+  await titleField(bobs).focus();
   const trash = await call(page, `POST ${W}/pages/{page_id}/trash`, {
     path: { workspace_id, page_id },
   });
   expect(trash.status).toBe(204);
   await expect(bobs.getByRole("note", { name: "This page is in the trash" })).toBeVisible();
+  // The field he was in is gone: the focus is on the page, not nowhere.
+  await expect(heading(bobs, "Holiday plans 2027")).toBeFocused();
   const purge = await call(page, `DELETE ${W}/pages/{page_id}`, {
     path: { workspace_id, page_id },
   });
   expect(purge.status).toBe(204);
   await expect(heading(bobs, "Not found")).toBeVisible();
+  await expect(heading(bobs, "Not found")).toBeFocused();
   await expect(bobs).toHaveTitle("Not found · Zettel");
   await expect(bobs).toHaveURL(new RegExp(`${pageAddress(page_id)}$`));
   await expect(bobs.locator("body")).not.toContainText("Holiday");
+});
+
+test("a title that somebody else changed unseen is not replaced: the server refuses, and the person chooses", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ana);
+  const workspace_id = await workspaceId(page, "family");
+  const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
+  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const team = all.find((space) => read(space, "name") === "General");
+  const made = await call(page, `POST ${W}/pages`, {
+    path: { workspace_id },
+    body: {
+      parent: { in: "space", space_id: read(team, "id") },
+      order: { to: "last" },
+      title: "Minutes",
+      icon: null,
+    },
+  });
+  const page_id = read(made.body, "node", "id");
+  const rename = (to: string) =>
+    call(page, `PATCH ${W}/pages/{page_id}`, {
+      path: { workspace_id, page_id },
+      body: { edit: "set_title", title: to },
+    });
+
+  // Bob's browser hears nothing of the workspace: its connection never comes about.
+  const bobs = await newPerson(browser);
+  await signIn(bobs, bob);
+  await bobs.routeWebSocket(/\/events$/, () => undefined);
+  await bobs.goto(pageAddress(page_id));
+  await expect(titleField(bobs)).toHaveValue("Minutes");
+
+  // Ana renames the page. Bob types over the title he still sees.
+  expect((await rename("Minutes of May")).status).toBe(200);
+  await titleField(bobs).press("Control+End");
+  await bobs.keyboard.type(" (draft)");
+  await bobs.keyboard.press("Enter");
+  const notice = bobs.getByRole("alert").filter({ hasText: "Somebody else gave this page" });
+  await expect(notice).toContainText("“Minutes of May”");
+  await expect(titleField(bobs)).toHaveValue("Minutes (draft)");
+  const stands = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
+  expect(read(stands.body, "node", "title")).toBe("Minutes of May");
+  await expectAccessible(bobs);
+
+  // He lets hers stand, and goes on from it.
+  await bobs.getByRole("button", { name: "Use theirs" }).click();
+  await expect(titleField(bobs)).toHaveValue("Minutes of May");
+  await expect(notice).toHaveCount(0);
+
+  // The same again, and this time his is to replace hers: it does, because he has seen hers.
+  expect((await rename("Minutes of June")).status).toBe(200);
+  await titleField(bobs).press("Control+End");
+  await bobs.keyboard.type(" (Bob)");
+  await bobs.keyboard.press("Enter");
+  await expect(notice).toContainText("“Minutes of June”");
+  await bobs.getByRole("button", { name: "Use mine" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const now = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
+      return read(now.body, "node", "title");
+    })
+    .toBe("Minutes of May (Bob)");
 });
 
 for (const width of [320, 390, 768]) {

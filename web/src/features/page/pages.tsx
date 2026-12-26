@@ -59,34 +59,46 @@ function useAddressOf(node: PageNode, address: string): void {
   }, [router, slug, wanted, address]);
 }
 
-const becameWords = {
-  live: "This page was restored from the trash.",
-  trashed: "This page was moved to the trash.",
-} as const satisfies Record<PageState["state"], string>;
+/** How an open page stands to its reader: in the trash, to read only, or to change. */
+type Standing = "trashed" | "readable" | "editable";
+
+function standingOf(view: PageView): Standing | null {
+  if (view.status !== "open") return null;
+  if (view.state.state === "trashed") return "trashed";
+  return atLeastLevel(view.node.level, "edit") ? "editable" : "readable";
+}
+
+/** What happened to a page that stood one way and now stands another, in a sentence. */
+function becameWords(was: Standing, now: Standing): string {
+  if (now === "trashed") return "This page was moved to the trash.";
+  if (was === "trashed") return "This page was restored from the trash.";
+  return now === "editable" ? "You can change this page now." : "You can only read this page now.";
+}
 
 /**
- * What follows when an open page goes to the trash or comes back from it, whoever did it. The
- * head of the page is drawn anew then, and the button that was pressed is gone with the old one.
- * So the focus, if it was on something that went, is put on the heading, and a line that only a
- * screen reader gets says what happened: somebody who cannot see the banner would not know.
- * `state` is `null` while nothing is known of the page, which is how every such change begins.
- * The result is that line, or `null` while nothing has happened.
+ * What follows when an open page changes how it stands to its reader, whoever did it: it goes to
+ * the trash or comes back, or the reader may no longer change it, or may again. The head of the
+ * page is drawn anew then, and what had the focus, a button that was pressed or the title that
+ * was being typed, is gone with the old one. So the focus, if it was on something that went, is
+ * put on the heading, and a line that only a screen reader gets says what happened: somebody who
+ * cannot see the banner or the missing caret would not know. `standing` is `null` while nothing
+ * is known of the page, which is how many such changes begin. The result is that line, or `null`
+ * while nothing has happened.
  */
-function useBecame(
-  state: PageState["state"] | null,
-  frame: RefObject<HTMLElement | null>,
-): string | null {
-  const [was, setWas] = useState(state);
-  const [became, setBecame] = useState<string | null>(null);
-  if (state !== null && was !== state) {
-    setWas(state);
-    if (was !== null) setBecame(becameWords[state]);
+function useBecame(standing: Standing | null, frame: RefObject<HTMLElement | null>): string | null {
+  const [was, setWas] = useState(standing);
+  const [became, setBecame] = useState<{ words: string; count: number } | null>(null);
+  if (standing !== null && was !== standing) {
+    setWas(standing);
+    if (was !== null) {
+      setBecame({ words: becameWords(was, standing), count: (became?.count ?? 0) + 1 });
+    }
   }
   useEffect(() => {
     if (became === null || document.activeElement !== document.body) return;
     frame.current?.querySelector<HTMLElement>("h1")?.focus();
   }, [became, frame]);
-  return became;
+  return became?.words ?? null;
 }
 
 /** In place of a page nothing is known of yet. It is drawn only when the answer takes a while. */
@@ -171,7 +183,7 @@ function PageOf({ id, address }: { id: PageId; address: string }) {
   const node = tree.status === "ready" ? tree.tree.byId.get(id) : undefined;
   const view = pageView({ id, node, asked });
   const frame = useRef<HTMLDivElement>(null);
-  const became = useBecame(view.status === "open" ? view.state.state : null, frame);
+  const became = useBecame(standingOf(view), frame);
   return (
     <div ref={frame} className="contents">
       {/* There from the start, so that what is put into it later is read out. */}

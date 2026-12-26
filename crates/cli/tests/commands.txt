@@ -33,7 +33,7 @@ members list
 members remove <USER>
 pages audience <PAGE>
 pages blocks <PAGE>
-pages change <PAGE> --edit <set_title|set_icon|clear_icon> [--icon <ICON>] [--title <TITLE>]
+pages change <PAGE> --edit <set_title|set_icon|clear_icon> [--expected <EXPECTED>...] [--icon <ICON>] [--title <TITLE>]
 pages create (--icon <ICON> | --no-icon) --order.to <first|last|before|after> [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>] --title <TITLE>
 pages delete <PAGE>
 pages duplicate <PAGE> --subpages <none|all>

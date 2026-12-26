@@ -98,7 +98,8 @@ tower-http = { version = "0.7.1", features = [
 
 # --- AI clients (crates/mcp) ---
 # The official SDK of the Model Context Protocol. It follows every revision, and changes often, so only one
-# crate knows it. Without its macros and without a client.
+# crate knows it. Without its macros and without a client: that is for crates/e2e, which talks to the server
+# as others do.
 rmcp = { version = "3.17.0", default-features = false, features = [
   "server",
   "transport-streamable-http-server",
