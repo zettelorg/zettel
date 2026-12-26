@@ -1,15 +1,17 @@
 //! Markdown that others wrote, and what one side has no place for.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Mark, MarkdownLoss,
-    TableRow, ThreadId, TodoState,
+    Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
+    MarkdownLoss, TableRow, ThreadId, TodoState,
 };
-use zettel_doc::markdown::{parse, render};
+use zettel_doc::markdown::render;
 
 use crate::markdown_support::{
-    callout, cell, code, heading, line, names, numbered, one, page, read, table, todo,
+    callout, cell, code, heading, line, names, numbered, one, page, parse, read, table, todo,
 };
-use crate::support::{FILE, file_id, link, marked, paragraph, text, without_ids};
+use crate::support::{
+    FILE, PAGE, USER, file_id, link, marked, page_id, paragraph, text, user_id, without_ids,
+};
 
 #[test]
 fn html_is_text() {
@@ -144,6 +146,66 @@ fn links_can_be_written_in_every_way() {
         marked("b", &[link(web)]),
     ]);
     assert_eq!(read(defined), without_ids(&wanted));
+}
+
+/// Whoever writes a link to a page or a person may write what they like in it.
+#[test]
+fn the_words_in_a_link_are_kept() {
+    let own = |words: &str, marks: &[Mark]| {
+        let mut marks = marks.to_vec();
+        marks.push(link(&format!("zettel:page/{PAGE}")));
+        marked(words, &marks)
+    };
+    let page_link = Inline::PageLink { page_id: page_id() };
+    let mention = Inline::Mention {
+        id: None,
+        user_id: user_id(),
+    };
+    let bold = &[Mark::Bold];
+    let page = format!("(zettel:page/{PAGE})");
+    let user = format!("(zettel:user/{USER})");
+    let cases = [
+        (
+            format!("x [see the notes]{page}"),
+            vec![text("x "), own("see the notes", &[])],
+        ),
+        (
+            format!("[see **the** notes]{page}"),
+            vec![own("see ", &[]), own("the", bold), own(" notes", &[])],
+        ),
+        (
+            format!("x [Trip \\[2026\\]]{page}"),
+            vec![text("x "), page_link.clone()],
+        ),
+        (format!("x []{page}"), vec![text("x "), page_link]),
+        (
+            format!("x [Page]{page}"),
+            vec![text("x "), own("Page", &[])],
+        ),
+        (format!("[@Ana_B]{user}"), vec![mention.clone()]),
+        (format!("[Ana_B]{user}"), vec![mention.clone()]),
+        (format!("[]{user}"), vec![mention.clone()]),
+        (
+            format!("[Ana_B, **who** asked]{user} b"),
+            vec![
+                mention.clone(),
+                text(", "),
+                marked("who", bold),
+                text(" asked b"),
+            ],
+        ),
+        (
+            format!("[Ana_Bee]{user}"),
+            vec![mention.clone(), text(" Ana_Bee")],
+        ),
+        (
+            format!("[a colleague]{user}"),
+            vec![mention, text(" a colleague")],
+        ),
+    ];
+    for (markdown, inlines) in cases {
+        assert_eq!(read(&markdown), without_ids(&line(inlines)), "{markdown}");
+    }
 }
 
 /// There is no picture inside a line of ours, but there is a place for it right below.

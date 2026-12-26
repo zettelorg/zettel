@@ -7,7 +7,11 @@ use zettel_api::{CellKind, CellSpan, MarkdownLoss, TableCell, TableRow};
 use super::spans::{Place, line};
 use super::{Losses, Names};
 
-/// The lines of a table, or `None` when they would have more than `max_bytes`.
+/// The most cells on a page that are only there to fill the place of a merged or missing one. A few
+/// kilobytes of merged cells and empty rows can ask for millions.
+pub(super) const MAX_FILLERS: usize = 100_000;
+
+/// The lines of a table, or `None` when it needs more than `fillers`, which are used up.
 ///
 /// Markdown has one row of headers at the top and nothing merged. The content of a merged cell goes
 /// into the first of the cells it covers, so that all others keep their columns.
@@ -15,9 +19,11 @@ pub(super) fn table(
     rows: &[TableRow],
     names: &Names,
     lost: &mut Losses,
-    max_bytes: usize,
+    fillers: &mut usize,
 ) -> Option<Vec<String>> {
-    let layout = Layout::of(rows, max_bytes / SIDES)?;
+    let layout = Layout::of(rows, *fillers)?;
+    let cells = layout.rows.iter().flatten();
+    *fillers -= cells.filter(|cell| cell.is_none()).count();
     if !layout.is_plain || !has_header_row(rows) {
         lost.insert(MarkdownLoss::TableLayout);
     }
@@ -38,9 +44,6 @@ pub(super) fn table(
     lines.insert(1, written(rule));
     Some(lines)
 }
-
-/// The bytes around each cell.
-const SIDES: usize = 3;
 
 fn written(cells: impl Iterator<Item = String>) -> String {
     let mut line = String::from("|");
@@ -78,18 +81,18 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    /// `None` if there would be more than `max_cells`.
-    pub(super) fn of(rows: &[TableRow], max_cells: usize) -> Option<Self> {
+    /// `None` if more than `max_fillers` places have no cell of their own.
+    pub(super) fn of(rows: &[TableRow], max_fillers: usize) -> Option<Self> {
         let mut grid = Grid::default();
         let mut width = 1;
-        let mut cells = 0;
         let mut placed = Vec::with_capacity(rows.len());
+        let cells: usize = rows.iter().map(|row| row.cells.len()).sum();
         for row in rows {
-            let row = grid.row(&row.cells);
+            let row = grid.row(&row.cells, max_fillers)?;
             width = width.max(row.len());
-            cells += row.len();
             // Every row is filled up to the longest, so that none is cut to the length of the first.
-            if cells.max(rows.len().saturating_mul(width)) > max_cells {
+            let places = rows.len().saturating_mul(width);
+            if places.saturating_sub(cells) > max_fillers {
                 return None;
             }
             placed.push(row);
@@ -119,7 +122,7 @@ struct Grid {
 }
 
 impl Grid {
-    fn row(&mut self, cells: &[TableCell]) -> Vec<Option<usize>> {
+    fn row(&mut self, cells: &[TableCell], max_fillers: usize) -> Option<Vec<Option<usize>>> {
         let mut covered = std::mem::take(&mut self.covered);
         let mut row = Vec::new();
         let mut skip = |row: &mut Vec<Option<usize>>, below: &mut BTreeMap<usize, u8>| {
@@ -136,6 +139,9 @@ impl Grid {
             for column in first..row.len() {
                 cover(&mut self.covered, column, cell.rows.get());
             }
+            if row.len() - index - 1 > max_fillers {
+                return None;
+            }
         }
         skip(&mut row, &mut self.covered);
         // Those further to the right, with nothing between.
@@ -145,7 +151,7 @@ impl Grid {
                 cover(&mut self.covered, column, rows);
             }
         }
-        row
+        Some(row)
     }
 }
 

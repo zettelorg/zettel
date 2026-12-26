@@ -7,7 +7,7 @@ use zettel_api::{
 
 use super::escape::{Position, longest_run, push_text};
 use super::spans::{Place, line, page_link};
-use super::table::table;
+use super::table::{MAX_FILLERS, table};
 use super::{ICON, Losses, Names, SEPARATOR};
 use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, canonical};
 
@@ -28,10 +28,12 @@ pub struct Rendered {
 /// Why there is no Markdown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum RenderError {
-    /// Short lines of code inside many quotes, or tables with many merged cells, take far more room
-    /// than in a page.
+    /// Short lines of code inside many quotes take far more room than in a page.
     #[error("the Markdown would have more than {max} bytes")]
     TooLong { max: usize },
+    /// Markdown has a cell for every place in a table.
+    #[error("the tables have more than {max} places that are merged into a cell or have none")]
+    TooManyFillers { max: usize },
 }
 
 /// Writes blocks as Markdown that [`parse`](super::parse()) reads as the same blocks, but for their
@@ -40,7 +42,7 @@ pub enum RenderError {
 ///
 /// # Errors
 ///
-/// When the Markdown would be longer than 64 MiB.
+/// When the Markdown would be longer than 64 MiB, or a table has too many merged cells.
 pub fn render(blocks: &[Block], names: &Names) -> Result<Rendered, RenderError> {
     let blocks = canonical(blocks);
     let mut writer = Writer {
@@ -54,6 +56,7 @@ pub fn render(blocks: &[Block], names: &Names) -> Result<Rendered, RenderError> 
         names,
         lost: Losses::new(),
         max: 64 << 20,
+        fillers: MAX_FILLERS,
     };
     for block in &blocks {
         writer.block(block)?;
@@ -124,6 +127,8 @@ struct Writer<'a> {
     names: &'a Names,
     lost: Losses,
     max: usize,
+    /// How many places of tables without a cell can still be written.
+    fillers: usize,
 }
 
 impl Writer<'_> {
@@ -159,7 +164,7 @@ impl Writer<'_> {
             BlockContent::Callout { icon, color, text } => {
                 let mut first_line = format!("[!{}]\n", self.alert(*color));
                 if let Some(icon) = icon {
-                    push_text(&mut first_line, icon.as_str(), Position::INSIDE);
+                    push_text(&mut first_line, icon.as_str(), Position::ALONE);
                     first_line.push_str(ICON);
                     first_line.push(' ');
                 }
@@ -372,9 +377,8 @@ impl Writer<'_> {
     }
 
     fn table(&mut self, rows: &[TableRow]) -> Result<(), RenderError> {
-        let room = self.max.saturating_sub(self.out.len());
-        let lines = table(rows, self.names, &mut self.lost, room);
-        let lines = lines.ok_or(RenderError::TooLong { max: self.max })?;
+        let lines = table(rows, self.names, &mut self.lost, &mut self.fillers);
+        let lines = lines.ok_or(RenderError::TooManyFillers { max: MAX_FILLERS })?;
         let Some((first, rest)) = lines.split_first() else {
             return Ok(());
         };

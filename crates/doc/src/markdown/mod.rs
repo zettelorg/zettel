@@ -6,9 +6,10 @@
 //! use zettel_doc::markdown::{Names, parse, render};
 //!
 //! let markdown = "# Trip\n\n- [x] book _trains_\n  1. there\n  2. back\n";
-//! let trip = parse(markdown)?;
+//! let nobody = Names::default();
+//! let trip = parse(markdown, &nobody)?;
 //! assert_eq!(trip.blocks.len(), 4);
-//! assert_eq!(render(&trip.blocks, &Names::default())?.markdown, markdown);
+//! assert_eq!(render(&trip.blocks, &nobody)?.markdown, markdown);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -29,8 +30,7 @@
 //!
 //! `<!-- -->` stands where two things touch that Markdown would read as something else: between a
 //! word and `**`, and behind a link that would otherwise be a block. Inside a link to a page it
-//! says that the text is the author's own. Without it the text is the title of the page, which is
-//! never read from Markdown.
+//! says that the text is the author's own, even if it is the title of the page.
 //!
 //! No other HTML means anything. It becomes text, and as text it is written.
 //!
@@ -60,12 +60,29 @@ pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
 /// Everything that was lost, each once.
 pub type Losses = BTreeSet<MarkdownLoss>;
 
-/// What pages and people are called for the one who reads the Markdown. Leave out what they may not
-/// see.
+/// What pages and people are called for the one who reads or writes the Markdown. Leave out what they
+/// may not see.
+///
+/// Reading needs them too. The text of a link to a page or a person is not kept if it is what we would
+/// write there, since that changes with the title. Any other text is the author's, and stays. To find
+/// out which names Markdown needs, read it without any and ask [`links()`](crate::blocks::links()).
 #[derive(Debug, Clone, Default)]
 pub struct Names {
     pub pages: BTreeMap<PageId, PageTitle>,
     pub people: BTreeMap<UserId, DisplayName>,
+}
+
+impl Names {
+    /// The text of a link to a page.
+    fn page(&self, id: PageId) -> &str {
+        let title = self.pages.get(&id).map(|title| title.as_str());
+        title.filter(|title| !title.is_empty()).unwrap_or("Page")
+    }
+
+    /// The text of a mention, without the `@`.
+    fn person(&self, id: UserId) -> &str {
+        self.people.get(&id).map_or("Someone", |name| name.as_str())
+    }
 }
 
 /// Separates what would be read as one thing.

@@ -6,8 +6,8 @@ use zettel_api::{BlockContent, Inline, Mark, MarkdownLoss, TableCell, TableRow};
 
 use super::Losses;
 use super::spans::expressible;
-use super::table::{Layout, has_header_row};
-use crate::blocks::{Line, Pair, between, canonical_marks, common_sequence, lines, lines_mut};
+use super::table::{Layout, MAX_FILLERS, has_header_row};
+use crate::blocks::{Line, Pair, between, canonical_marks, common_sequence, lines_mut};
 
 /// `new` with what `old` has besides: the marks around the part of a line that is different, the
 /// width of an image, the merged cells of a table. `plain` is `old` as Markdown shows it.
@@ -198,16 +198,9 @@ pub(super) fn plain_line(line: &[Inline]) -> Vec<Inline> {
     line
 }
 
-/// Everything that Markdown cannot say about the text in a block.
-pub(super) fn add_losses_of_text(content: &BlockContent, lost: &mut Losses) {
-    for line in lines(content) {
-        expressible(line, lost);
-    }
-}
-
 fn merge_tables(old: &[TableRow], new: &[TableRow], lost: &mut Losses) -> Vec<TableRow> {
     // It has been written already, so it is not too large.
-    let Some(layout) = Layout::of(old, usize::MAX) else {
+    let Some(layout) = Layout::of(old, MAX_FILLERS) else {
         return new.to_vec();
     };
     if !layout.is_plain && keeps_layout(&layout, new) {

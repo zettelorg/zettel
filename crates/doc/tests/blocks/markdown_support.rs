@@ -4,7 +4,7 @@ use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, DisplayName, HeadingLevel, Inline,
     PageTitle, TableCell, TableRow, TodoState,
 };
-use zettel_doc::markdown::{Losses, Names, Parsed, parse, render};
+use zettel_doc::markdown::{self, Losses, Names, ParseError, Parsed, render};
 
 use crate::support::{block, page_id, text, user_id, without_ids};
 
@@ -15,6 +15,11 @@ pub(crate) fn names() -> Names {
         pages: [(page_id(), title)].into(),
         people: [(user_id(), name)].into(),
     }
+}
+
+/// Markdown by somebody who sees the title and the name.
+pub(crate) fn parse(markdown: &str) -> Result<Parsed, ParseError> {
+    markdown::parse(markdown, &names())
 }
 
 /// The blocks and the Markdown are the same thing in both directions.

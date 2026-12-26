@@ -6,12 +6,12 @@ use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
     MarkdownLoss, TableCell, TableRow, TextExchange, ThreadId, TodoState,
 };
-use zettel_doc::markdown::{Losses, Names, Rewrite, RewriteError, Rewritten, render, rewrite};
+use zettel_doc::markdown::{Losses, Rewrite, RewriteError, Rewritten, render, rewrite};
 
 use crate::markdown_support::{
     bulleted, callout, cell, heading, line, names, numbered, one, page, todo,
 };
-use crate::support::{block, file_id, marked, page_id, paragraph, text};
+use crate::support::{PAGE, block, file_id, link, marked, page_id, paragraph, text};
 
 pub(crate) fn colored() -> Mark {
     Mark::Color {
@@ -30,7 +30,7 @@ pub(crate) fn sentence(inlines: Vec<Inline>) -> BlockContent {
 }
 
 pub(crate) fn whole(current: &[Block], markdown: &str) -> Rewritten {
-    rewrite(current, &Names::default(), Rewrite::Whole(markdown)).unwrap()
+    rewrite(current, &names(), Rewrite::Whole(markdown)).unwrap()
 }
 
 fn pieces(pieces: &[(&str, &str)]) -> Vec<TextExchange> {
@@ -426,24 +426,124 @@ fn a_piece_occurs_exactly_once() {
     assert_eq!(contents, [paragraph("ababa one two"), paragraph("4")]);
 }
 
-/// Another reader sees other titles, and what a reader sees is never written into a page.
+/// A link whose text is the title shows the title that the page will have.
 #[test]
-fn titles_do_not_matter() {
-    let current = line(vec![
-        marked("a ", &[colored()]),
-        Inline::PageLink { page_id: page_id() },
-        text(" b"),
-    ]);
+fn the_text_of_a_link_to_a_page_is_the_title_or_kept() {
+    let with = |inline: Inline| line(vec![marked("a ", &[colored()]), inline, text(" b")]);
+    let link_to = Inline::PageLink { page_id: page_id() };
+    let own = |words: &str| marked(words, &[link(&format!("zettel:page/{PAGE}"))]);
+    let current = with(link_to.clone());
     let seen = render(&current, &names()).unwrap().markdown;
-    assert!(seen.contains("Trip"));
     assert_rewritten(whole(&current, &seen), &current, &[]);
-    let renamed = seen.replace("Trip", "Journey").replace(" b", " c");
-    let wanted = line(vec![
-        marked("a ", &[colored()]),
-        Inline::PageLink { page_id: page_id() },
-        text(" c"),
+    // Words of one's own are words of one's own, with or without our sign that they are.
+    let renamed = seen.replace("Trip \\[2026\\]", "our journey");
+    assert_rewritten(whole(&current, &renamed), &with(own("our journey")), &[]);
+    let current = with(own("the notes from Monday"));
+    let seen = render(&current, &names()).unwrap().markdown;
+    let without_sign = seen.replace("<!-- -->", "");
+    assert_ne!(seen, without_sign);
+    assert_rewritten(whole(&current, &without_sign), &current, &[]);
+    // Even the title, if we said that it is.
+    let current = with(own("Trip [2026]"));
+    let seen = render(&current, &names()).unwrap().markdown;
+    assert_rewritten(whole(&current, &seen), &current, &[]);
+}
+
+/// Programs like to put a fence around what they send.
+#[test]
+fn a_fence_around_the_whole_text_is_taken_off() {
+    let current = page(vec![
+        (0, sentence(vec![marked("a", &[colored()])])),
+        (0, bulleted("b")),
     ]);
-    assert_rewritten(whole(&current, &renamed), &wanted, &[]);
+    let mut wanted = current.clone();
+    wanted[1].content = bulleted("c");
+    for fence in ["```markdown", "```", "~~~md"] {
+        let markdown = format!("\n{fence}\na\n\n- c\n{}\n", &fence[..3]);
+        assert_rewritten(whole(&current, &markdown), &wanted, &[]);
+    }
+    // Not if it is code, or not all of the text, or if the page is a block like that.
+    let code = |blocks: &[Block]| {
+        let is_code = |block: &Block| matches!(block.content, BlockContent::Code { .. });
+        blocks.iter().any(is_code)
+    };
+    assert!(code(&whole(&current, "```rust\na\n```").blocks));
+    assert!(code(&whole(&current, "    a").blocks));
+    assert!(code(&whole(&current, "```no code\na\n```").blocks));
+    assert!(code(&whole(&current, "```\n```").blocks));
+    assert!(code(&whole(&current, "```\na\n```\n\nb").blocks));
+    let block = |text: &str| {
+        one(BlockContent::Code {
+            language: None,
+            text: text.to_owned(),
+        })
+    };
+    let rewritten = whole(&block("# a"), "```\n# b\n```\n");
+    assert_rewritten(rewritten, &block("# b"), &[]);
+}
+
+/// The limits are for what is new. What is there already can be more.
+#[test]
+fn a_large_page_can_be_changed() {
+    let max = 100_000;
+    let row = |line: &str| TableRow {
+        cells: vec![cell(CellKind::Header, 1, 1, vec![text(line)]); 1_001],
+    };
+    let rows = vec![row("a"); 101];
+    let current = page(vec![
+        (0, BlockContent::Table { rows }),
+        (0, paragraph("unique")),
+    ]);
+    let rewritten = exchange(&current, &[("unique", "new")]).unwrap();
+    assert_eq!(rewritten.blocks[0], current[0]);
+    assert_eq!(rewritten.blocks[1].content, paragraph("new"));
+
+    let many = "- a\n".repeat(max + 2);
+    for wanted in [
+        Rewrite::Whole(&many),
+        Rewrite::Pieces(&pieces(&[("unique", &many)])),
+    ] {
+        let error = rewrite(&one(paragraph("unique")), &names(), wanted).unwrap_err();
+        assert!(matches!(error, RewriteError::Parse(_)), "{error}");
+    }
+}
+
+/// Each is looked for in the whole page.
+#[test]
+fn only_so_many_pieces_are_exchanged_at_once() {
+    let many = vec![("a", "b"); 51];
+    let error = exchange(&one(paragraph("a")), &many).unwrap_err();
+    assert_eq!(error, RewriteError::TooManyPieces { found: 51, max: 50 });
+}
+
+/// It could begin a block, and then the page would read as other blocks.
+#[test]
+fn an_icon_is_only_an_icon() {
+    for icon in [">é", "-é", "1.é", "#é", "é*"] {
+        let current = page(vec![
+            (0, callout(BlockColor::Blue, Some(icon), "a")),
+            (0, paragraph("b")),
+        ]);
+        let mut wanted = current.clone();
+        wanted[1].content = paragraph("c");
+        assert_rewritten(
+            exchange(&current, &[("\n\nb", "\n\nc")]).unwrap(),
+            &wanted,
+            &[],
+        );
+    }
+}
+
+/// What a block was that is gone is said like it is when the page is written.
+#[test]
+fn the_losses_of_a_removed_block_are_those_of_the_renderer() {
+    let current = page(vec![
+        (0, callout(BlockColor::Grey, None, "a")),
+        (0, paragraph("b")),
+    ]);
+    let lost = render(&current, &names()).unwrap().lost;
+    assert_eq!(whole(&current, "b\n").lost, lost);
+    assert_eq!(lost, [MarkdownLoss::Color].into());
 }
 
 /// What the new Markdown says and no page can hold is told, as when it is read.

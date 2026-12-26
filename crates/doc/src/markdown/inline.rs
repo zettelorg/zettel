@@ -6,7 +6,7 @@ use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{FileId, Icon, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId};
 
-use super::{ICON, Losses, SEPARATOR, USER};
+use super::{ICON, Losses, Names, SEPARATOR, USER};
 use crate::blocks::{Line, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
@@ -90,10 +90,21 @@ impl<'a> Piece<'a> {
 }
 
 /// What is kept from line to line.
-#[derive(Debug, Default)]
-pub(super) struct State {
+#[derive(Debug)]
+pub(super) struct State<'n> {
+    names: &'n Names,
     pub(super) lost: Losses,
     address_bytes: usize,
+}
+
+impl<'n> State<'n> {
+    pub(super) fn new(names: &'n Names) -> Self {
+        Self {
+            names,
+            lost: Losses::new(),
+            address_bytes: 0,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -117,7 +128,7 @@ pub(super) enum Alone {
     PageLink(PageId),
 }
 
-pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State) -> ReadLine {
+pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLine {
     let mut reader = Reader {
         line: Line::default(),
         open: Open::default(),
@@ -235,7 +246,7 @@ struct Link {
     is_first: bool,
     target: Target,
     text: Line,
-    /// Whether the text of a link to a page is the author's own.
+    /// Whether the text of a link to a page is the author's own, whatever it says.
     has_own_text: bool,
     /// How many links and images are open inside.
     inside: usize,
@@ -276,6 +287,13 @@ impl Target {
         }
     }
 
+    fn page(&self) -> Option<PageId> {
+        match self.href()?.target() {
+            LinkTarget::Page(id) => Some(id),
+            LinkTarget::File(_) | LinkTarget::Web(_) => None,
+        }
+    }
+
     /// The address to show for a link without text.
     fn address(&self) -> &str {
         match self {
@@ -286,15 +304,15 @@ impl Target {
     }
 }
 
-struct Reader<'s> {
+struct Reader<'s, 'n> {
     line: Line,
     open: Open,
     link: Option<Link>,
     alone: Option<Alone>,
-    state: &'s mut State,
+    state: &'s mut State<'n>,
 }
 
-impl Reader<'_> {
+impl Reader<'_, '_> {
     fn piece(&mut self, piece: Piece<'_>, is_first: bool, is_last: bool) {
         match piece {
             Piece::Text(text) => self.text(&text, false),
@@ -382,14 +400,21 @@ impl Reader<'_> {
             return;
         };
         let text = std::mem::take(&mut link.text).finish();
+        link.has_own_text |= !is_title(&link, &text, self.state.names);
         if link.is_first && is_last {
             self.alone = alone(&link, &text);
         }
         if link.is_image && self.alone.is_none() {
             self.state.lost.insert(MarkdownLoss::Image);
         }
-        if let Some(inline) = instead_of_text(&link) {
-            self.line.push(inline);
+        if let Some(page_link) = page_link(&link) {
+            self.line.push(page_link);
+            return;
+        }
+        if let Target::Person(user_id) = link.target {
+            let name = self.state.names.person(user_id);
+            self.line.push(Inline::Mention { id: None, user_id });
+            push_further_words(&mut self.line, text, name);
             return;
         }
         if matches!(link.target, Target::Refused(_)) {
@@ -408,19 +433,43 @@ impl Reader<'_> {
     }
 }
 
-/// What a link stands for whose text is not read, because it depends on the reader.
-fn instead_of_text(link: &Link) -> Option<Inline> {
-    match &link.target {
-        _ if link.is_image => None,
-        Target::Person(user_id) => Some(Inline::Mention {
-            id: None,
-            user_id: *user_id,
-        }),
-        Target::Href(href) => match href.target() {
-            LinkTarget::Page(page_id) if !link.has_own_text => Some(Inline::PageLink { page_id }),
-            LinkTarget::Page(_) | LinkTarget::File(_) | LinkTarget::Web(_) => None,
-        },
-        Target::Nowhere | Target::Refused(_) => None,
+/// Whether the text of a link to a page is what we would write there, or nothing.
+fn is_title(link: &Link, text: &[Inline], names: &Names) -> bool {
+    let text = plain(text);
+    let title = link.target.page().map(|id| names.page(id));
+    text.is_empty() || title == Some(&text)
+}
+
+/// The link that shows the title of the page, whatever that will be.
+fn page_link(link: &Link) -> Option<Inline> {
+    let page_id = link.target.page()?;
+    (!link.is_image && !link.has_own_text).then_some(Inline::PageLink { page_id })
+}
+
+/// Adds what a mention says besides the name. A mention itself has no text.
+fn push_further_words(line: &mut Line, text: Vec<Inline>, name: &str) {
+    let all = plain(&text);
+    let named = all.strip_prefix('@').unwrap_or(&all).strip_prefix(name);
+    let rest = named.filter(|rest| !rest.starts_with(char::is_alphanumeric));
+    let mut known = match rest {
+        Some(rest) => all.chars().count() - rest.chars().count(),
+        None => 0,
+    };
+    if known == 0 && !all.is_empty() {
+        line.push_text(" ", &[]);
+    }
+    for inline in text {
+        let Inline::Text { text, marks } = inline else {
+            // Counted as a space.
+            if known == 0 {
+                line.push(inline);
+            }
+            known = known.saturating_sub(1);
+            continue;
+        };
+        let rest = text.char_indices().nth(known).map(|(start, _)| start);
+        line.push_text(rest.map_or("", |start| &text[start..]), &marks);
+        known = known.saturating_sub(text.chars().count());
     }
 }
 

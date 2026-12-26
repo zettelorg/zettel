@@ -18,6 +18,12 @@ impl Position {
         guard_end: true,
     };
 
+    /// On a line of its own.
+    pub(super) const ALONE: Self = Self {
+        starts_line: true,
+        ..Self::INSIDE
+    };
+
     /// Whether the character between these two is at an end that needs it.
     fn is_guarded(self, before: Option<char>, after: Option<char>) -> bool {
         before.is_none() && self.guard_start || after.is_none() && self.guard_end

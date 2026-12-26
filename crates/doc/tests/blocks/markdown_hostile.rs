@@ -4,9 +4,10 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use zettel_api::{BlockContent, CellKind, CellSpan, MarkdownLoss, TableCell, TableRow};
-use zettel_doc::markdown::{Names, ParseError, RenderError, parse, render};
+use zettel_api::{Block, BlockContent, CellKind, CellSpan, MarkdownLoss, TableCell, TableRow};
+use zettel_doc::markdown::{Names, ParseError, RenderError, render};
 
+use crate::markdown_support::parse;
 use crate::support::{block, text};
 
 const MIB: usize = 1 << 20;
@@ -135,7 +136,7 @@ fn the_limits_are_told() {
     assert_eq!(parse(&cells(max - 1)).unwrap_err(), error);
 }
 
-/// A page of 16 MiB can hold these, and each would become gigabytes of Markdown.
+/// A page of 16 MiB can hold this, and it would become gigabytes of Markdown.
 #[test]
 fn markdown_that_would_be_huge_is_refused() {
     let mut code: Vec<_> = (0..32)
@@ -147,32 +148,66 @@ fn markdown_that_would_be_huge_is_refused() {
             )
         })
         .collect();
-    let text = "\n".repeat(8 * MIB);
-    let language = None;
-    code.push(block("code", 32, BlockContent::Code { language, text }));
+    let lines = BlockContent::Code {
+        language: None,
+        text: "\n".repeat(8 * MIB),
+    };
+    code.push(block("code", 32, lines));
 
+    let error = RenderError::TooLong { max: 64 * MIB };
+    assert_eq!(render(&code, &Names::default()), Err(error));
+}
+
+/// A few kilobytes of merged cells and empty rows would become millions of cells.
+#[test]
+fn a_table_with_too_many_merged_cells_is_refused() {
     let cell = |columns: u8, rows: u8| TableCell {
         kind: CellKind::Data,
         columns: CellSpan::try_from(columns).unwrap(),
         rows: CellSpan::try_from(rows).unwrap(),
-        text: vec![self::text("a")],
+        text: vec![text("a")],
     };
-    let table = |rows| vec![block("t", 0, BlockContent::Table { rows })];
+    let table = |rows| BlockContent::Table { rows };
+    let empty = |rows| vec![TableRow { cells: Vec::new() }; rows];
+    let mut wide = empty(1_001);
+    wide[0].cells = vec![cell(100, 1); 200];
     let merged = vec![
         TableRow {
             cells: vec![cell(100, 100); 3_000]
         };
         100
     ];
-    let mut uneven = vec![TableRow {
-        cells: vec![cell(1, 1); 30_000],
-    }];
-    uneven.resize(30_000, TableRow { cells: Vec::new() });
+    let mut uneven = empty(30_000);
+    uneven[0].cells = vec![cell(1, 1); 30_000];
+    let mut small = empty(100);
+    small[0].cells = vec![cell(100, 1); 9];
 
-    let error = RenderError::TooLong { max: 64 * MIB };
-    for blocks in [code, table(merged), table(uneven)] {
-        assert_eq!(render(&blocks, &Names::default()), Err(error));
+    let max = 100_000;
+    let error = RenderError::TooManyFillers { max };
+    let page = |contents: Vec<BlockContent>| -> Vec<Block> {
+        contents.into_iter().map(Block::new).collect()
+    };
+    for rows in [wide, merged, uneven] {
+        assert_eq!(
+            render(&page(vec![table(rows)]), &Names::default()),
+            Err(error)
+        );
     }
+    // All tables of a page count.
+    let small = || table(small.clone());
+    assert!(render(&page(vec![small()]), &Names::default()).is_ok());
+    assert_eq!(
+        render(&page(vec![small(), small()]), &Names::default()),
+        Err(error)
+    );
+    // A large one with a cell in every place is fine.
+    let full = vec![
+        TableRow {
+            cells: vec![cell(1, 1); 150]
+        };
+        1_000
+    ];
+    assert!(render(&page(vec![table(full)]), &Names::default()).is_ok());
 }
 
 /// `cargo nextest run --release -p zettel-doc --run-ignored only --no-capture`

@@ -222,10 +222,8 @@ impl Writer<'_> {
             }
             Inline::LineBreak => body.push_str("<br>"),
             Inline::Mention { user_id, .. } => {
-                let name = self.names.people.get(user_id);
                 body.push_str("[@");
-                let name = name.map_or("Someone", |name| name.as_str());
-                push_text(&mut body, name, Position::INSIDE);
+                push_text(&mut body, self.names.person(*user_id), Position::INSIDE);
                 body.push_str(&format!("]({USER}{})", user_id.0));
             }
             Inline::PageLink { page_id } => {
@@ -258,10 +256,8 @@ fn is_word(c: char) -> bool {
 
 /// A link to a page with its title.
 pub(super) fn page_link(page_id: PageId, names: &Names) -> String {
-    let title = names.pages.get(&page_id).map(|title| title.as_str());
-    let title = title.filter(|title| !title.is_empty()).unwrap_or("Page");
     let mut link = String::from("[");
-    push_text(&mut link, title, Position::INSIDE);
+    push_text(&mut link, names.page(page_id), Position::INSIDE);
     link.push_str("](");
     link.push_str(LinkHref::page(page_id).as_str());
     link.push(')');

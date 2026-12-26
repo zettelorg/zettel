@@ -3,11 +3,11 @@
 use zettel_api::{
     BlockColor, BlockContent, CellKind, HeadingLevel, Inline, Mark, TableRow, TodoState,
 };
-use zettel_doc::markdown::{Names, parse, render};
+use zettel_doc::markdown::{self, Names, render};
 
 use crate::markdown_support::{
-    assert_both_ways, bulleted, callout, cell, code, heading, line, numbered, one, page, quote,
-    read, table, todo, toggle,
+    assert_both_ways, bulleted, callout, cell, code, heading, line, numbered, one, page, parse,
+    quote, read, table, todo, toggle,
 };
 use crate::support::{
     FILE, PAGE, USER, file_id, link, marked, page_id, paragraph, text, user_id, without_ids,
@@ -242,7 +242,8 @@ fn names_that_the_reader_may_not_see_are_not_written() {
     let hidden = render(&blocks, &Names::default()).unwrap().markdown;
     let wanted = format!("[@Someone](zettel:user/{USER}) [Page](zettel:page/{PAGE})\n");
     assert_eq!(hidden, wanted);
-    assert_eq!(read(&hidden), without_ids(&blocks));
+    let read = markdown::parse(&hidden, &Names::default()).unwrap();
+    assert_eq!(read.blocks, without_ids(&blocks));
 }
 
 #[test]

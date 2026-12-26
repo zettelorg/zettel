@@ -7,11 +7,11 @@ use proptest::prelude::*;
 use zettel_api::{Block, BlockContent, Inline, Mark, MarkdownLoss};
 use zettel_doc::blocks::{read, replace, write};
 use zettel_doc::engine::{DocEngine, Edit, NodePath};
-use zettel_doc::markdown::{Losses, parse, render};
+use zettel_doc::markdown::{Losses, render};
 
 use crate::generate::{any_markdown, any_page};
 use crate::markdown_rewrite::{colored, exchange, sentence, whole};
-use crate::markdown_support::names;
+use crate::markdown_support::{names, parse};
 use crate::support::{self, make, marked, text, without_ids};
 
 /// How much of each thing that Markdown cannot say there is.
@@ -131,6 +131,9 @@ proptest! {
             parse(&markdown).unwrap().blocks
         };
         let sent = parse(&markdown).unwrap().blocks;
+        // A fence around everything is taken off.
+        let is_code = |block: &Block| matches!(block.content, BlockContent::Code { .. });
+        prop_assume!(sent.len() != 1 || !sent.iter().all(is_code));
         prop_assert_eq!(normal(&rewritten.blocks), normal(&sent), "\n{}", markdown);
 
         // Whatever is gone is told.

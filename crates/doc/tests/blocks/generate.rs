@@ -406,7 +406,11 @@ fn tidy_marks(marks: &[Mark]) -> Vec<Mark> {
 
 /// Markdown and pieces of it in any order, with words that no other place has: `w0w`, `w1w` and so on.
 pub(crate) fn any_markdown() -> impl Strategy<Value = (String, usize)> {
-    const PIECES: [&str; 82] = [
+    const PIECES: [&str; 86] = [
+        "(zettel:page/0190b2f0-7c3a-7e4b-9a51-0242ac120001)",
+        "(zettel:user/0190b2f0-7c3a-7e4b-9a51-0242ac120003)",
+        "[Trip \\[2026\\]",
+        "[@Ana_B",
         "\r\n",
         "\0",
         "| x |\n| --- |\n| ",

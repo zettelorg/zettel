@@ -13,7 +13,7 @@ use zettel_api::{
 };
 
 use super::inline::{Alone, Piece, ReadLine, State, is_break, read_line, take_icon};
-use super::{Losses, SEPARATOR, toggle};
+use super::{Losses, Names, SEPARATOR, toggle};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
 /// The most blocks in one text. Table cells count too.
@@ -38,29 +38,50 @@ pub enum ParseError {
 
 /// Reads Markdown.
 ///
-/// No text in it is left out. HTML that is not one of the few pieces described in the
+/// No text in it is left out. The text of a link to a page or a person is left to them if it is what
+/// `names` has for it, and is the author's otherwise. HTML that is not one of the few pieces described in the
 /// [module's documentation](super) stays as text.
 ///
 /// # Errors
 ///
 /// When it is longer than 8 MiB or has more than 100,000 blocks.
-pub fn parse(markdown: &str) -> Result<Parsed, ParseError> {
+pub fn parse(markdown: &str, names: &Names) -> Result<Parsed, ParseError> {
+    check_length(markdown)?;
+    parse_within(markdown, names, MAX_BLOCKS)
+}
+
+pub(super) fn check_length(markdown: &str) -> Result<(), ParseError> {
     let (bytes, max) = (markdown.len(), WIRE_LIMITS.body_request_bytes);
-    if bytes > max {
-        return Err(ParseError::TooLong { bytes, max });
+    match bytes > max {
+        true => Err(ParseError::TooLong { bytes, max }),
+        false => Ok(()),
     }
-    parse_within(markdown, MAX_BLOCKS)
 }
 
 /// Reads Markdown that was made here. It can be longer than what others may send.
-pub(super) fn parse_within(markdown: &str, max_blocks: usize) -> Result<Parsed, ParseError> {
+pub(super) fn parse_within<'a>(
+    markdown: &'a str,
+    names: &'a Names,
+    max_blocks: usize,
+) -> Result<Parsed, ParseError> {
     let parser = parser(markdown);
     let definitions = parser.reference_definitions().iter();
     let mut builder = Builder {
         markdown,
         max_blocks,
         definitions: definitions.map(|(name, _)| name.to_lowercase()).collect(),
-        ..Builder::default()
+        blocks: Vec::new(),
+        cells: 0,
+        state: State::new(names),
+        numbers: ListNumbers::default(),
+        containers: Vec::new(),
+        level: 0,
+        waiting: None,
+        line: None,
+        code: None,
+        html: String::new(),
+        rows: Vec::new(),
+        cell_end: 0,
     };
     for (event, source) in parser.into_offset_iter() {
         builder.event(event, source)?;
@@ -102,13 +123,12 @@ enum Destination {
     Cell,
 }
 
-#[derive(Default)]
 struct Builder<'a> {
     markdown: &'a str,
     max_blocks: usize,
     blocks: Vec<Block>,
     cells: usize,
-    state: State,
+    state: State<'a>,
     /// The names of addresses that no link has used yet.
     definitions: HashSet<String>,
     numbers: ListNumbers,

@@ -2,9 +2,10 @@
 
 use proptest::prelude::*;
 use zettel_api::{Block, BlockContent};
-use zettel_doc::markdown::{Names, parse, render};
+use zettel_doc::markdown::render;
 
 use crate::generate::{any_blocks, any_markdown, plain_blocks, tidy};
+use crate::markdown_support::{names, parse};
 use crate::support::without_ids;
 
 /// Leaves out the numbers that an item has without them.
@@ -30,7 +31,7 @@ proptest! {
 
     #[test]
     fn blocks_come_back_from_markdown(blocks in plain_blocks()) {
-        let rendered = render(&blocks, &Names::default()).unwrap();
+        let rendered = render(&blocks, &names()).unwrap();
         prop_assert!(rendered.lost.is_empty(), "{:?}", rendered.lost);
         let parsed = parse(&rendered.markdown).unwrap();
         let wanted = without_needless_numbers(&without_ids(&tidy(&blocks)));
@@ -40,8 +41,8 @@ proptest! {
 
     #[test]
     fn a_second_time_changes_nothing(blocks in any_blocks()) {
-        let first = parse(&render(&blocks, &Names::default()).unwrap().markdown).unwrap();
-        let again = render(&first.blocks, &Names::default()).unwrap();
+        let first = parse(&render(&blocks, &names()).unwrap().markdown).unwrap();
+        let again = render(&first.blocks, &names()).unwrap();
         let second = parse(&again.markdown).unwrap();
         prop_assert_eq!(&second.blocks, &first.blocks, "\n{}", again.markdown);
     }
@@ -57,7 +58,7 @@ proptest! {
             }
         }
         // And the blocks come back from the Markdown that they give.
-        let rendered = render(&parsed.blocks, &Names::default()).unwrap();
+        let rendered = render(&parsed.blocks, &names()).unwrap();
         if rendered.lost.is_empty() {
             let again = parse(&rendered.markdown).unwrap();
             let again = without_needless_numbers(&again.blocks);

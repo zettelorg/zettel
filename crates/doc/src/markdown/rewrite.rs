@@ -2,15 +2,17 @@
 
 use std::ops::Range;
 
-use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TextExchange};
+use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TableRow, TextExchange};
 
-use super::merge::{add_losses_of_text, merge};
+use super::merge::merge;
 use super::pairs::{Origin, origins};
-use super::parse::{MAX_BLOCKS, ParseError, Parsed, parse, parse_within};
+use super::parse::{MAX_BLOCKS, ParseError, Parsed, check_length, parse_within};
 use super::render::{RenderError, can_have_children, render};
-use super::table::{Layout, has_header_row};
 use super::{Losses, Names};
 use crate::blocks::{ListNumbers, canonical};
+
+/// The most pieces that are exchanged at once. Each is looked for in the whole page.
+const MAX_PIECES: usize = 50;
 
 /// What to do with the Markdown of a page.
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +39,8 @@ pub struct Rewritten {
 pub enum RewriteError {
     #[error("piece {piece} occurs {found} times in the page, it has to occur exactly once")]
     NotOnce { piece: usize, found: usize },
+    #[error("{found} pieces are too many, {max} are allowed")]
+    TooManyPieces { found: usize, max: usize },
     #[error("pieces {piece} and {other} overlap")]
     Overlap { piece: usize, other: usize },
     /// Without knowing which block is which, a change could destroy others. It does not happen: every
@@ -52,8 +56,8 @@ pub enum RewriteError {
 
 /// The page `current`, as [`read`](crate::blocks::read()) gives it, after its Markdown was changed.
 ///
-/// `names` have to be the ones that the Markdown was written with if pieces of it are exchanged.
-/// Otherwise they do not matter: the title in a link to a page is not read.
+/// `names` have to be those of the one who changes it, with which the Markdown was written: another text
+/// in a link to a page or a person is taken for the author's own, and stays.
 ///
 /// Markdown says less than a page has. So the new text is compared with that of the page, and
 ///
@@ -65,6 +69,9 @@ pub enum RewriteError {
 ///
 /// Written back without a change, the Markdown of a page changes nothing in it.
 ///
+/// A fence around the whole of a new text, with the language `markdown` or none, is taken off if the
+/// page did not begin with a block of code like that.
+///
 /// # Errors
 ///
 /// When a piece does not occur exactly once, or when the Markdown is too long.
@@ -74,16 +81,21 @@ pub fn rewrite(
     wanted: Rewrite<'_>,
 ) -> Result<Rewritten, RewriteError> {
     let page = render(current, names)?.markdown;
-    let plain = parse_within(&page, usize::MAX)?.blocks;
+    let plain = parse_within(&page, names, usize::MAX)?.blocks;
+    let read = |markdown: &str| read_new(markdown, names, &plain);
     let Parsed {
         blocks: new,
         mut lost,
     } = match wanted {
-        Rewrite::Whole(markdown) => parse(markdown)?,
-        Rewrite::Pieces(pieces) => {
-            let max_blocks = plain.len() + MAX_BLOCKS;
-            parse_within(&exchange(&page, pieces)?, max_blocks)?
+        Rewrite::Whole(markdown) => {
+            check_length(markdown)?;
+            let parsed = read(markdown)?;
+            match unwrapped(&parsed, markdown, &plain) {
+                Some(inside) => read(&inside)?,
+                None => parsed,
+            }
         }
+        Rewrite::Pieces(pieces) => read(&exchange(&page, pieces)?)?,
     };
     if new == plain {
         let blocks = current.to_vec();
@@ -121,44 +133,60 @@ pub fn rewrite(
         blocks.push(block);
     }
     let gone = old.iter().zip(is_gone).filter(|(_, is_gone)| *is_gone);
-    gone.for_each(|(block, _)| add_losses(&block.content, &mut lost));
+    let gone: Vec<_> = gone
+        .map(|(block, _)| Block::new(block.content.clone()))
+        .collect();
+    lost.extend(render(&gone, names)?.lost);
     Ok(Rewritten { blocks, lost })
 }
 
-/// What Markdown cannot say about a block.
-fn add_losses(content: &BlockContent, lost: &mut Losses) {
-    add_losses_of_text(content, lost);
-    match content {
-        BlockContent::Unsupported { .. } => {
-            lost.insert(MarkdownLoss::UnknownBlock);
-        }
-        BlockContent::Image { width: Some(_), .. } => {
-            lost.insert(MarkdownLoss::ImageWidth);
-        }
-        BlockContent::Table { rows } => {
-            let is_plain = Layout::of(rows, usize::MAX).is_some_and(|layout| layout.is_plain);
-            if !is_plain || !has_header_row(rows) {
-                lost.insert(MarkdownLoss::TableLayout);
-            }
-        }
-        BlockContent::Image { width: None, .. }
-        | BlockContent::Paragraph { .. }
-        | BlockContent::Heading { .. }
-        | BlockContent::Bulleted { .. }
-        | BlockContent::Numbered { .. }
-        | BlockContent::Todo { .. }
-        | BlockContent::Toggle { .. }
-        | BlockContent::Quote { .. }
-        | BlockContent::Callout { .. }
-        | BlockContent::Code { .. }
-        | BlockContent::Divider
-        | BlockContent::File { .. }
-        | BlockContent::PageLink { .. } => {}
-    }
+/// The new Markdown as blocks. `plain` are those of the page.
+///
+/// The page may be larger than what is read from others, so what is new is counted on top of it.
+fn read_new(markdown: &str, names: &Names, plain: &[Block]) -> Result<Parsed, ParseError> {
+    let rows = plain.iter().filter_map(|block| rows_of(&block.content));
+    let cells: usize = rows.flatten().map(|row| row.cells.len()).sum();
+    let max_blocks = plain.len() + cells + MAX_BLOCKS;
+    parse_within(markdown, names, max_blocks)
+}
+
+fn rows_of(content: &BlockContent) -> Option<&[TableRow]> {
+    let BlockContent::Table { rows } = content else {
+        return None;
+    };
+    Some(rows)
+}
+
+/// What is inside of a fence around all of the Markdown, which programs like to put there. `None` if
+/// there is no such fence, or if it could be meant: the page began with a block like it before.
+fn unwrapped(new: &Parsed, markdown: &str, plain: &[Block]) -> Option<String> {
+    let text_in_wrapper = |block: &Block| {
+        let BlockContent::Code { language, text } = &block.content else {
+            return None;
+        };
+        let language = language.as_ref().map_or("", |language| language.as_str());
+        matches!(language, "" | "markdown" | "md").then(|| text.clone())
+    };
+    let [wrapper] = new.blocks.as_slice() else {
+        return None;
+    };
+    let is_fenced = markdown.trim_start().starts_with(['`', '~']);
+    let has_other_info = new.lost.contains(&MarkdownLoss::CodeInfo);
+    let is_known = plain
+        .first()
+        .is_some_and(|first| text_in_wrapper(first).is_some());
+    text_in_wrapper(wrapper)
+        .filter(|text| is_fenced && !has_other_info && !is_known && !text.trim().is_empty())
 }
 
 /// The page with other pieces in it.
 fn exchange(page: &str, pieces: &[TextExchange]) -> Result<String, RewriteError> {
+    if pieces.len() > MAX_PIECES {
+        return Err(RewriteError::TooManyPieces {
+            found: pieces.len(),
+            max: MAX_PIECES,
+        });
+    }
     let mut places: Vec<(Range<usize>, usize)> = Vec::with_capacity(pieces.len());
     for (index, piece) in pieces.iter().enumerate() {
         let start = only_place(page, &piece.old).map_err(|found| RewriteError::NotOnce {
