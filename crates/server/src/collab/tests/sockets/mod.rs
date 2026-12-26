@@ -98,7 +98,8 @@ impl Rig {
         self.state.collab().stop().await;
         self.state.db().close().await;
         let store = self.store.next_server();
-        Self::start(self.test_db, self.world, self.pages, store, setup).await
+        let start = Self::start(self.test_db, self.world, self.pages, store, setup);
+        Box::pin(start).await
     }
 
     async fn start(
