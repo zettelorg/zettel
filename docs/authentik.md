@@ -12,50 +12,71 @@ Checked against authentik 2026.11.1. Replace `notes.example.org` with Zettel's a
 2. **Choose a Provider:** _OAuth2/OpenID Provider_.
 3. **Configure Provider:**
 
-   | Field                                | Value                                                                                                                        |
-   | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-   | Authorization Flow                   | `default-provider-authorization-implicit-consent`                                                                            |
-   | Client Type                          | _Confidential_                                                                                                               |
-   | Client ID, Client Secret             | copy both                                                                                                                    |
-   | Grant Types                          | only _Authorization Code_ is needed                                                                                          |
-   | Redirect URIs                        | _Strict_, _Authorization_, `https://notes.example.org/api/auth/sso/oidc/callback`                                            |
-   | Logout URI                           | `https://notes.example.org/api/auth/sso/oidc/logout`                                                                         |
-   | Logout Method (appears with the URI) | _Back-channel_                                                                                                               |
-   | **Signing Key**                      | **choose one, for example `authentik Self-signed Certificate`. It is empty at first, and Zettel refuses to work without it** |
+   | Field                                | Value                                                                                                   |
+   | ------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+   | Authorization Flow                   | `default-provider-authorization-implicit-consent`                                                       |
+   | Client Type                          | _Confidential_                                                                                          |
+   | Client ID, Client Secret             | leave them, and **do not copy them yet**: authentik makes new ones when you fill in the Logout URI      |
+   | Grant Types                          | only _Authorization Code_ is needed, you can clear the others                                           |
+   | Redirect URIs/Origins                | _Add entry_, then _Strict_, _Authorization_, `https://notes.example.org/api/auth/sso/oidc/callback`     |
+   | Logout URI                           | `https://notes.example.org/api/auth/sso/oidc/logout`                                                    |
+   | Logout Method (appears with the URI) | _Back-channel_                                                                                          |
+   | **Signing Key**                      | `authentik Self-signed Certificate`, or another one. **Never empty:** Zettel refuses to work without it |
 
    Under _Advanced protocol settings_ leave everything as it is: scopes `openid`, `email` and `profile`, no _Encryption
    Key_, _Subject Mode_ "hashed ID", and a different issuer for each provider. Changing the subject mode later
    breaks every link.
 
-4. **Configure Bindings:** bind the group that may use Zettel. Without a binding, everyone in authentik may.
+4. **Configure Bindings:** _Bind existing policy/group/user → Group_, and choose the group that may use Zettel. Without a binding,
+   everyone in authentik may. Anybody else gets authentik's own page, "Permission denied", and never comes back to Zettel. That is also
+   true for a group of admins (section 4): its members need access too.
+5. **Review and Submit Application:** _Create Application_, then _View Provider_. This page has what section 2 asks for: the
+   _Client ID_ and the _OpenID Configuration Issuer_. The secret is under _Edit_: press _Modify_ next to _Client Secret_, copy it and
+   leave with _Cancel_.
 
 ## 2. In Zettel
 
 ```sh
 ZETTEL_PUBLIC_URL=https://notes.example.org
-ZETTEL_OIDC_ISSUER=https://auth.example.org/application/o/zettel/   # the final / matters
+# The "OpenID Configuration Issuer". The final / matters.
+ZETTEL_OIDC_ISSUER=https://auth.example.org/application/o/zettel/
 ZETTEL_OIDC_CLIENT_ID=…
-ZETTEL_OIDC_CLIENT_SECRET_FILE=/run/secrets/zettel-oidc             # or ZETTEL_OIDC_CLIENT_SECRET
+# Or the secret itself in ZETTEL_OIDC_CLIENT_SECRET.
+ZETTEL_OIDC_CLIENT_SECRET_FILE=/run/secrets/zettel-oidc
 ZETTEL_OIDC_NAME=authentik
 ```
 
+The secret file must be readable for the user that Zettel runs as, which is 65532 in the container image. Otherwise Zettel does not start
+and says "Permission denied".
+
 **Zettel must be served over HTTPS.** With an issuer set and a plain `http://` public URL it does not start, except on `localhost`.
+Name the proxy that does it in `ZETTEL_TRUSTED_PROXIES`, for example `172.18.0.0/16`. Otherwise all visitors count as one,
+and one who tries too often keeps the rest from signing in.
 
 **A server on the open internet belongs behind a proxy or a firewall** that limits connections: a few addresses that keep reconnecting
 can otherwise use up all that Zettel accepts.
 
 Zettel must reach `auth.example.org` from inside its container, and authentik must reach
-`notes.example.org`. For a private certificate authority, point `SSL_CERT_FILE` at a file with its certificate.
+`notes.example.org`. With a private certificate authority **both** must trust it:
+
+- Zettel: point `SSL_CERT_FILE` at a file with its certificate.
+- authentik, server and worker: point `REQUESTS_CA_BUNDLE` at such a file. It replaces the public authorities, so add them to the file if
+  authentik also needs those. `SSL_CERT_FILE` has no effect there.
+
+If authentik cannot reach Zettel, **everything seems to work, but nobody is signed out of Zettel** when they sign out of authentik or are
+deactivated there. Only the log of authentik's worker says so. So try it once you are connected (section 3): sign in to Zettel through
+authentik, sign out of authentik, and reload Zettel. It must ask you to sign in.
 
 ## 3. Connect your own account
 
 Set Zettel up with its setup link first, with a password. Keep it: it is the way in when authentik is down.
-Then **Account → Security → Sign-in methods → Connect**. authentik asks for your password again, and Zettel shows which address
-it is about to connect. Signing in with authentik before that does not work: Zettel says that the email is taken, or, if the two
-addresses differ, that you need an invite. This is on purpose: Zettel never trusts an email address to find an account, and there is
-no setting for it.
+Then open the menu of your account, at the top right, choose **Security**, and press **Connect** under _Sign-in methods_. authentik
+asks for your password again, and Zettel shows which address it is about to connect. Signing in with authentik before that does not
+work: Zettel says that the email is taken, or, if the two addresses differ, that you need an invite. This is on purpose: Zettel never
+trusts an email address to find an account, and there is no setting for it.
 
-**Instance admin → Single sign-on** shows whether authentik answers and, if not, why.
+**Server admin → Single sign-on**, in the same menu, shows whether authentik answers and, if not, why. It cannot check the client secret:
+only a sign-in does.
 
 ## 4. Optional
 
@@ -63,14 +84,14 @@ no setting for it.
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | let everyone who may open the app have an account, without an invite | `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`                                                              |
 | put them into a workspace                                            | `ZETTEL_OIDC_WORKSPACES=family=smith-family:member` (authentik group, workspace address, role) |
-| make a group instance admins                                         | `ZETTEL_OIDC_ADMIN_GROUP=zettel-admins`                                                        |
+| make a group server admins                                           | `ZETTEL_OIDC_ADMIN_GROUP=zettel-admins`                                                        |
 | skip Zettel's sign-in page                                           | `ZETTEL_OIDC_AUTO_REDIRECT=true`                                                               |
-| allow passwords for instance admins only                             | `ZETTEL_PASSWORD_SIGN_IN=admins`                                                               |
+| allow passwords for server admins only                               | `ZETTEL_PASSWORD_SIGN_IN=admins`                                                               |
 
 The admin group counts only while someone is signed in **through authentik**. Signed in with a password, they are an ordinary user, unless
 somebody also made them an admin in Zettel.
 
-Before you switch to `admins`, look at **Instance admin → Single sign-on**: it lists everyone who has not connected authentik yet. They are not
+Before you switch to `admins`, look at **Server admin → Single sign-on**: it lists everyone who has not connected authentik yet. They are not
 locked out: they type their password once more and are led to connect. Password sessions of everyone else end at the restart.
 
 ## 5. What authentik does not do for you
@@ -85,21 +106,23 @@ locked out: they type their password once more and are led to connect. Password 
 - **Deactivating someone ends only the sessions that began at authentik**, within seconds. It does **not** end sessions that
   began with a password, it does **not** stop them signing in with a password (unless passwords are for admins only), and it does
   **not** stop their API tokens. **If someone leaves, disable the account in Zettel too.** That ends all of it.
+  authentik tells a deactivated person "Invalid password", even if it is right.
 - **Signing out of Zettel does not sign out of authentik.** On a shared computer, the next person who chooses authentik is signed in as
   the one before. Use the link to sign out there as well, which Zettel shows after signing out.
-- **While authentik is down,** open sessions and passwords go on working. The button may lead to an error page of the browser.
+- **While authentik is down,** open sessions and passwords go on working. The sign-in page says that authentik does not answer. For
+  the first ten seconds the button may still lead to an error page: go back to `https://notes.example.org/login?password`.
 
 ## 6. When an account was broken into
 
 An intruder who was signed in may have connected **their own** authentik account. That connection survives a new password, the end of the
 admin role and disabling the account: once the account is enabled, they sign in with it again. Only a **password reset** removes
-it, or _Disconnect_ under Account → Security. So:
+it, or _Disconnect_ under Security in the menu of the account. So:
 
 1. **Disable** the account. That ends every session and stops its API tokens at once.
-2. Make a **reset link** (Instance admin → Users) and give it to the person. They choose a new password. This removes every
+2. Make a **reset link** (Server admin → Users) and give it to the person. They choose a new password. This removes every
    connection, API token, open invite and reset link that was made with the account. It stays disabled.
 3. **Enable** it. In this order there is no moment in which the old password works.
-4. If it was an instance admin, read **Instance admin → Log** from that time on: admins, accounts and members that the intruder let in
+4. If it was a server admin, read **Server admin → Audit log** from that time on: admins, accounts and members that the intruder let in
    stay until you remove them.
 
 A reset link that an admin made for somebody else stops working when the admin's role is taken away or their account is disabled in Zettel.
@@ -109,9 +132,12 @@ stop it at once: it ends with their next sign-in, or after 24 hours.
 ## 7. When something changes or goes wrong
 
 - **After a password reset** the account has to be connected to authentik again.
-- **You are locked out:** open `https://notes.example.org/login?password` as an instance admin, or run
-  `zettel reset-link <email>` on the server.
+- **You are locked out:** open `https://notes.example.org/login?password` as a server admin, or run
+  `zettel reset-link <email>` on the server, with a container `docker exec <container> zettel reset-link <email>`.
 - **authentik's address or the slug changed:** stop Zettel, set `ZETTEL_OIDC_ISSUER` to the new address, run
   `zettel sso-move-issuer <old issuer> <new issuer>`, and start it again. Write both exactly as they are in the settings, with the
   final `/`. Without this, nobody is recognised any more.
-- **Signing in fails:** **Instance admin → Single sign-on** and Zettel's log say why.
+- **Signing in fails:** **Server admin → Single sign-on** and Zettel's log say why. `invalid_client` in the log means that the client ID
+  or the secret is wrong. Copy both again from the provider's page, as in step 5 of section 1.
+- **Signing out of authentik does not sign you out of Zettel:** the _Logout URI_ is missing, or authentik cannot reach it or does not trust
+  its certificate. The log of authentik's worker has the reason, next to `send_backchannel_logout_request`.
