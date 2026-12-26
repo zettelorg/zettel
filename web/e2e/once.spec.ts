@@ -80,3 +80,20 @@ test("a token whose secret got lost is taken back before there is another", asyn
   expect(await listed(tab, "tokens")).toEqual(["Backup"]);
   await tab.context().close();
 });
+
+test("a password is changed, and the browser stays signed in, when the new session got lost", async ({
+  browser,
+}) => {
+  const tab = await newPerson(browser, { baseURL: line.origin });
+  await signIn(tab, ana);
+  await tab.goto("/account/security");
+  await tab.getByLabel("Current password").fill(ana.password);
+  await tab.getByLabel("New password").fill("tidy otter marmalade");
+  line.cut("/api/me/password");
+  await tab.getByRole("button", { name: "Change password" }).click();
+  await expect(tab.getByText(/^Password changed\./)).toBeVisible();
+  expect(line.times("/api/me/password")).toBe(2);
+  await tab.reload();
+  await expect(tab.getByLabel("Current password")).toBeVisible();
+  await tab.context().close();
+});

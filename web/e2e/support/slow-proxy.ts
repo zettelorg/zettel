@@ -28,9 +28,9 @@ export interface SlowProxy {
    * for the same path replaces the rule; answers that are held already stay held.
    */
   hold: (path: string, ms: number, count?: number) => void;
-  /** Breaks the connection of the next `POST` to an address that ends with `path`. */
+  /** Breaks the connection of the next request that changes something, to an address that ends with `path`. */
   cut: (path: string) => void;
-  /** How often a `POST` to such an address has come so far. */
+  /** How often such a request has come so far. */
   times: (path: string) => number;
   /** How many answers are being held right now. */
   holding: () => number;
@@ -101,7 +101,7 @@ class Rules {
   }
 }
 
-/** Which connection breaks, and every address that a `POST` has come to. */
+/** Which connection breaks, and every address that a change was sent to. */
 class Breaks {
   readonly #came: string[] = [];
   #next: string | null = null;
@@ -114,7 +114,7 @@ class Breaks {
 
   /** Notes a request, and says whether its connection is the one to break. */
   note({ method, url = "" }: IncomingMessage): boolean {
-    if (method !== "POST") return false;
+    if (method === "GET") return false;
     this.#came.push(url);
     if (this.#next === null || !url.endsWith(this.#next)) return false;
     this.#next = null;
