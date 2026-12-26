@@ -106,13 +106,14 @@ async fn whoever_reads_too_slowly_is_cut_off_when_others_need_the_memory() -> Re
     }
     let mut tabs = Vec::new();
     for (number, person) in people.iter().enumerate() {
-        for tab in 0..2 {
-            let client = u32::try_from(number * 2 + tab)? + 1;
+        for tab in 0..4 {
+            let client = u32::try_from(number * 4 + tab)? + 1;
             tabs.push(slow(&rig, person, client).await?);
         }
     }
     tokio::time::sleep(ms(500)).await;
     let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    // The rest of them wait, or this would be 48 MiB.
     let waits = rooms.pools.moving.taken(Owner::All);
     assert!(waits > 12 * MIB && waits < 26 * MIB, "{waits}");
     // The first ones have had five seconds before the rest of these has waited for long.
@@ -128,6 +129,67 @@ async fn whoever_reads_too_slowly_is_cut_off_when_others_need_the_memory() -> Re
         .iter_mut()
         .map(|tab| tab.until(|tab| tab.level().is_some()));
     try_join_all(reading).await?;
+    rig.stop().await
+}
+
+/// On a slow line, all of his tabs are slow. They come one after the other, and none of them is given up for another.
+#[tokio::test]
+async fn nobody_loses_a_tab_to_another_one_of_their_own() -> Result<()> {
+    let rig = Rig::with(Setup::new(Memory::from_mib(427))).await?;
+    let a = &rig.world.a;
+    let _ana = large_page(&rig).await?;
+    let coming = (1..=8).map(|client| slow(&rig, &a.member, client));
+    let mut tabs = try_join_all(coming).await?;
+    // Longer than others would wait for them.
+    tokio::time::sleep(ms(7_000)).await;
+    let reading = tabs
+        .iter_mut()
+        .map(|tab| tab.until(|tab| tab.level().is_some()));
+    try_join_all(reading).await?;
+    rig.stop().await
+}
+
+/// Many people open a page that takes long to make for each of them. Whoever types there waits for one of them, and
+/// not for all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn whoever_types_waits_for_one_document_and_not_for_all() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ana = rig.open(page, &a.owner, 100).await?;
+    let line = "forty letters of what somebody has pasted";
+    for _ in 0..3 {
+        ana.browser.paste(&[line; 5_000])?;
+        ana.send_all().await?;
+        ana.saved().await?;
+    }
+    let cleo = a.person(&rig.test_db, "Cleo", WorkspaceRole::Member);
+    let cleo = cleo.await?;
+    // So that they all ask for it at the same moment.
+    rig.store.hold_reads(true);
+    let mut tabs = Vec::new();
+    for client in 0..24 {
+        let person = [&a.member, &a.admin, &cleo][client as usize / 8];
+        tabs.push(PageClient::join(rig.at(page), person, Browser::new(client + 1)?).await?);
+    }
+    tokio::time::sleep(ms(500)).await;
+    rig.store.hold_reads(false);
+    tokio::time::sleep(ms(300)).await;
+    let before = Instant::now();
+    let typing = async {
+        ana.browser.type_line("in between")?;
+        ana.send_all().await?;
+        ana.saved().await?;
+        anyhow::Ok(before.elapsed())
+    };
+    // They do not look at it, or this program would be busy with that all the time.
+    let coming = tabs.iter_mut().map(PageClient::skip_to_ready);
+    let coming = async {
+        try_join_all(coming).await?;
+        anyhow::Ok(before.elapsed())
+    };
+    let (typed, all) = tokio::try_join!(typing, coming)?;
+    println!("typed after {typed:?}, everybody was there after {all:?}");
+    assert!(typed * 2 < all, "{typed:?} of {all:?}");
     rig.stop().await
 }
 
