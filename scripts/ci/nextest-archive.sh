@@ -19,7 +19,9 @@ if ! cache_ready; then
   echo "not building the tests here: the test job compiles them itself"
   exit 0
 fi
-object=$(cache_object "artifacts/nextest/$(bash scripts/ci/nextest-key.sh).tar.zst")
+# On a line of its own, so that a failure stops here: a wrong key would mean the wrong binaries.
+key=$(bash scripts/ci/nextest-key.sh)
+object=$(cache_object "artifacts/nextest/${key}.tar.zst")
 if s3 head "$object" >/dev/null 2>&1; then
   annotate notice "the tests for this content are already built"
   exit 0
