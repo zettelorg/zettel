@@ -9,6 +9,7 @@ import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { emptySettings } from "@/test/settings";
 import { passwordOnly } from "@/test/sign-in";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
@@ -32,6 +33,8 @@ function waiting(changes: Partial<PendingConnection> = {}): PendingConnection {
 /** Ana is signed in and came back from authentik, unless `handlers` say otherwise. */
 function open(handlers: MockHandlers = {}) {
   const api = mockApi({
+    // A yes or a no leads back to the security page.
+    ...emptySettings,
     "GET /api/session": () => signedIn({ email: "ana@home.example" }),
     [`GET ${CONNECT}`]: () => waiting(),
     ...handlers,
