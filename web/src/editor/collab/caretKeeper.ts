@@ -7,7 +7,7 @@ import type * as Y from "yjs";
 import { type Context, contextAt } from "./context";
 import { placeIn, units } from "./inlineContent";
 import type { MergeGuard } from "./mergeGuard";
-import { blockId, originalId } from "./rescue";
+import { blockId, originalId } from "./blocks";
 import { holdersOf } from "./textSlots";
 
 /** A block or a cell with text: its element, and the position where its content begins. */

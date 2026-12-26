@@ -1,13 +1,11 @@
 import type { ClockRange } from "../../collab/rescue";
-import type { Unseen } from "./unseen";
+import type { Typed, Unseen } from "./unseen";
 
 /** Updates the page of the author has to put the text back itself. */
 const PATIENCE = 40;
 
 /** One unit of the text, and the entry of the log with which it was dealt with. */
-interface Waiting {
-  clock: number;
-  unit: string;
+interface Waiting extends Typed {
   done: number | null;
 }
 
@@ -24,18 +22,28 @@ interface Note {
 export interface Due {
   client: number;
   patience: number;
+  units: readonly Typed[];
 }
 
 const isOpen = ({ waiting }: Note): boolean => waiting.some(({ done }) => done === null);
 
-/** Whether all of it is there. In any order: a page puts several parts back from the end. */
-function holds(text: string, wanted: readonly string[]): boolean {
-  const left = text.split("");
-  return wanted.every((unit) => {
-    const at = left.indexOf(unit);
-    if (at !== -1) left.splice(at, 1);
-    return at !== -1;
-  });
+/** Stands where text was taken out of another one. No page writes it. */
+const GAP = "\0";
+
+/**
+ * What of `added` is the wanted text, up to where it ends. Its author can have typed in the middle of
+ * it before they heard that it was gone, so something else may be in between.
+ */
+function findIn(added: readonly Typed[], wanted: readonly Typed[]): Typed[] {
+  const found: Typed[] = [];
+  for (const [at, one] of added.entries()) {
+    const [next, second] = wanted.slice(found.length);
+    // Many emoji have the same first half.
+    const isHalf = /^[\ud800-\udbff]$/.test(one.unit);
+    if (one.unit !== next?.unit || (isHalf && added[at + 1]?.unit !== second?.unit)) continue;
+    found.push(one);
+  }
+  return found;
 }
 
 /** Text the server left to the page of its author, which puts it back in a better way. */
@@ -48,22 +56,23 @@ export class Notes {
   }
 
   /**
-   * The page says that it put back what it typed at these clocks, with the entry `at`, which added
-   * `text`. Nobody can take back more than there is.
+   * The page says that it put back what it typed at these clocks, with the entry `at`, which `added`
+   * something. Every character that is named leaves its note, if all those of the note are there in
+   * their order under later clocks. What was added once counts once.
    */
-  settle(client: number, clocks: readonly ClockRange[], text: string, at: number): void {
-    const isNamed = (clock: number) =>
+  settle(client: number, clocks: readonly ClockRange[], added: readonly Typed[], at: number): void {
+    const isNamed = ({ clock }: Typed) =>
       clocks.some(([start, length]) => clock >= start && clock < start + length);
     for (const { unseen, waiting } of this.notes) {
       if (unseen.client !== client) continue;
-      const named = waiting.filter(({ clock, done }) => done === null && isNamed(clock));
-      if (
-        !holds(
-          text,
-          named.map(({ unit }) => unit),
-        )
-      )
-        continue;
+      const named = waiting.filter((one) => one.done === null && isNamed(one));
+      const last = Math.max(...named.map(({ clock }) => clock));
+      const used = findIn(
+        added.filter(({ clock }) => clock > last),
+        named,
+      );
+      if (used.length < named.length) continue;
+      for (const one of used) one.unit = GAP;
       for (const one of named) one.done = at;
     }
   }
@@ -83,8 +92,15 @@ export class Notes {
   /** What the server has to put back itself, with the entry `at`. */
   takeOver(at: number, when: (note: Readonly<Due>) => boolean): Unseen[] {
     const due = this.notes.filter((note) => {
-      const { unseen, patience } = note;
-      return isOpen(note) && when({ client: unseen.client, patience });
+      const { unseen, patience, waiting } = note;
+      return (
+        isOpen(note) &&
+        when({
+          client: unseen.client,
+          patience,
+          units: waiting.filter(({ done }) => done === null),
+        })
+      );
     });
     return due.map(({ unseen, waiting }) => {
       const units = waiting.filter(({ done }) => done === null);

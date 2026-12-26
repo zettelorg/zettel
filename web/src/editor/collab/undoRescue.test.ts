@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 
 import { deleteBlocks, moveDown, moveUp } from "../flat/moving";
 import { indent } from "../flat/nesting";
-import { splitBlock } from "../flat/text";
+import { joinBackward, splitBlock } from "../flat/text";
+import { turnInto } from "../flat/turnInto";
 import { select, stopCapturing, type } from "../fuzz/client";
 import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
@@ -57,6 +58,23 @@ it("undoing a new block keeps what somebody else wrote in it, and gives it an id
     const ids = editor.getJSON().content.map(({ attrs }): unknown => attrs?.["id"]);
     expect(ids).toEqual(["x", expect.any(String)]);
   }
+});
+
+it("an undo and its redo leave alone what somebody else typed into restored text", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two")]);
+  runAt(pair.a, 1, 0, joinBackward);
+  stopCapturing(pair.a);
+  pair.sync();
+  type(pair.b, 0, 5, "!!");
+  pair.sync();
+  expect(outline(pair.a)).toBe("onetw!!o");
+  runAt(pair.a, 0, 0, turnInto({ kind: "code" }));
+  pair.a.editor.commands.undo();
+  pair.a.editor.commands.undo();
+  expect(pair.merged()).toBe("one!! | two");
+  pair.a.editor.commands.redo();
+  expect(pair.merged().split("!!")).toHaveLength(2);
+  expect(outline(pair.a).replace("!!", "")).toBe("onetwo");
 });
 
 it("puts text back in the order it was in, with its marks", () => {

@@ -5,11 +5,17 @@ import * as Y from "yjs";
 
 import type { DeleteSet } from "./lostContent";
 import type { MergeGuard } from "./mergeGuard";
+import { without } from "./overreach";
 import type { PutBack } from "./rescue";
 import type { Undone } from "./unrestored";
 
 /** The edits that an undo can still revert, the oldest first. */
 type Stack = { insertions: DeleteSet }[];
+
+interface Popped {
+  stackItem: Undone;
+  type: "undo" | "redo";
+}
 
 /**
  * Makes text that was put back part of the edit it first came from. Reverting that edit then takes the
@@ -39,7 +45,18 @@ export const UndoRescue = Extension.create<{ guard: MergeGuard | null }>({
         view: (view) => {
           const manager = yUndoPluginKey.getState(view.state)?.undoManager;
           if (!manager || !guard) throw new Error("UndoRescue needs an undo manager and a guard");
-          const rescue = ({ stackItem }: { stackItem: Undone }) => guard.afterUndo(stackItem);
+          let last: Y.Transaction | null = null;
+          const remember = (transaction: Y.Transaction) => {
+            if (transaction.origin === manager) last = transaction;
+          };
+          const rescue = ({ stackItem, type }: Popped) => {
+            if (!last) return;
+            const rescued = guard.afterUndo(stackItem, last);
+            // What the next one restores, which is not what is back already.
+            const [reverse] = (type === "undo" ? manager.redoStack : manager.undoStack).slice(-1);
+            if (reverse) reverse.deletions = without(reverse.deletions, rescued);
+          };
+          manager.doc.on("afterTransaction", remember);
           manager.on("stack-item-popped", rescue);
           const stop = guard.onPutBack((putBack) => {
             for (const one of putBack) adopt(manager.undoStack, manager.doc.clientID, one);
@@ -47,6 +64,7 @@ export const UndoRescue = Extension.create<{ guard: MergeGuard | null }>({
           return {
             destroy: () => {
               manager.off("stack-item-popped", rescue);
+              manager.doc.off("afterTransaction", remember);
               stop();
             },
           };

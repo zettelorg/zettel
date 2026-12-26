@@ -233,6 +233,25 @@ describe("what the guard tells about the text it puts back", () => {
     return { clocks: putBack.flatMap(({ clocks }) => clocks), text: outline(typist) };
   }
 
+  it("adds them in the order in which they read, however often it has to insert", () => {
+    const { typist, moves } = typistAndMover(moveUp);
+    type(typist, 0, 4, " saved text");
+    select(typist, 0, 4);
+    // What the server had is in between.
+    const server = blockBy(500, "r200-0", "! saved text");
+    type(typist, 0, 5, "un");
+    type(typist, 0, 12, "ed");
+    const from = Y.getState(typist.doc.store, 200);
+    typist.receive([...moves, ...server]);
+    const { structs } = Y.decodeUpdate(Y.encodeStateAsUpdate(typist.doc));
+    const added = structs.filter(({ id }) => id.client === 200 && id.clock >= from);
+    const texts = added.flatMap((item) =>
+      item instanceof Y.Item && item.content instanceof Y.ContentString ? [item.content.str] : [],
+    );
+    expect(outline(typist)).toBe("two | one | ! unsaveded text | three");
+    expect(texts).toEqual(["un", "ed"]);
+  });
+
   it("names its characters by the clocks they were typed under", () => {
     expect(told((ana) => type(ana, 0, 4, " and 👍"))).toEqual({
       clocks: [[0, 8]],
@@ -261,6 +280,17 @@ describe("what the guard tells about the text it puts back", () => {
       type(ana, 0, 8, "!!");
     });
     expect(outcome).toEqual({ clocks: [[7, 2]], text: "two | one | ! saved!! | three" });
+  });
+
+  it("finds both parts of a line with a page link, which the server put back one by one", () => {
+    const { typist, moves } = typistAndMover(moveUp);
+    typist.editor.commands.insertContent({ type: "pageLink", attrs: { pageId: "p1" } });
+    typist.editor.commands.insertContent("2");
+    const clock = Y.getState(typist.doc.store, 200) - 1;
+    const both = [...blockBy(501, `r200-${clock}`, "2"), ...blockBy(500, "r200-0", "!")];
+    typist.receive([...moves, ...both]);
+    expect(outline(typist)).toBe("two | one | ! | 2 | three");
+    expect(JSON.stringify(typist.editor.getJSON()).split('"p1"')).toHaveLength(2);
   });
 
   it("puts a page link beside the text that the server put back", () => {

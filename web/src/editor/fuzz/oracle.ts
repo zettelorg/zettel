@@ -1,7 +1,7 @@
 import type * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
-import { blocksOf } from "../collab/rescue";
+import { blocksOf } from "../collab/blocks";
 import type { Client } from "./client";
 import type { OperationName } from "./operations";
 import { Order } from "./order";

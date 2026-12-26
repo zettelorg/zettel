@@ -1,37 +1,11 @@
 import * as Y from "yjs";
 
 import type { CreateId } from "../schema/ids";
+import { blockId, blocksOf, insertBelow, originalId } from "./blocks";
 import { holdsInlineContent, insertInline, placeIn, units } from "./inlineContent";
-import { type InlinePiece, setAttributes, sizeOfAll } from "./inlinePieces";
+import { type InlinePiece, setAttributes } from "./inlinePieces";
 import type { LostPiece, LostRun, LostText } from "./lostContent";
-import { type Insertion, missingFrom } from "./serverPart";
-
-/** Never part of a generated block id. */
-const COPY_SEPARATOR = ".";
-
-/** The id of a copy that could not be merged into the block it was copied from. */
-export const copyId = (id: string, { client, clock }: Y.ID): string =>
-  `${id}${COPY_SEPARATOR}${client}-${clock}`;
-
-/** The id of the block that a copy was copied from, or of the block itself. */
-export const originalId = (id: string): string => id.split(COPY_SEPARATOR)[0] ?? id;
-
-/** `null` is the start of the page. */
-export function insertBelow(
-  body: Y.XmlFragment,
-  above: Y.XmlElement | null,
-  block: Y.XmlElement,
-): void {
-  body.insert(above ? body.toArray().indexOf(above) + 1 : 0, [block]);
-}
-
-export const blocksOf = (fragment: Y.XmlFragment): Y.XmlElement[] =>
-  fragment.toArray().filter((child) => child instanceof Y.XmlElement);
-
-export const blockId = (block: Y.XmlElement): string | null => {
-  const id: unknown = block.getAttribute("id");
-  return typeof id === "string" ? id : null;
-};
+import { type Insertion, placesBesideServer } from "./serverPart";
 
 /** Text that waits for its place, as plain data: it can be stored, and put into another document. */
 export interface HeldText extends LostText {
@@ -95,33 +69,19 @@ function inOnePiece(pieces: readonly LostPiece[]): InlinePiece[] {
   return joined;
 }
 
-/** The block that the server made for the run, or for the part of it that it had. */
-function madeByServer(blocks: readonly Y.XmlElement[], run: LostText): Y.XmlElement | undefined {
-  const isIn = (clock: number) =>
-    run.erased.some(([start, length]) => clock >= start && clock < start + length) ||
-    run.pieces.some(
-      ({ clock: start, piece }) => clock >= start && clock < start + sizeOfAll([piece]),
-    );
-  return blocks.find((block) => {
-    const [, client, clock] = /^r(\d+)-(\d+)/.exec(blockId(block) ?? "") ?? [];
-    return Number(client) === run.client && isIn(Number(clock));
-  });
+interface Place {
+  home: Y.XmlElement;
+  insertions: Insertion[];
 }
 
-/** Where the text goes: into its block, the live copy of it, or beside what the server put back. */
-function placesFor(
-  body: Y.XmlFragment,
-  run: LostRun,
-): { home: Y.XmlElement; insertions: Insertion[] } | null {
-  const server = madeByServer(blocksOf(body), run);
-  if (server) return { home: server, insertions: missingFrom(units(server), run) };
+/** Where the text goes: beside what the server put back, or into its block or the live copy of it. */
+function placesFor(body: Y.XmlFragment, run: LostRun): Place[] {
+  const beside = placesBesideServer(blocksOf(body), run);
+  if (beside.length > 0) return beside;
   const isAlive = run.container?._item?.deleted === false;
   const home = isAlive ? run.container : findCopy(body, run.blockId);
-  if (!home) return null;
-  return {
-    home,
-    insertions: [{ at: placeIn(home, run.context).at, pieces: run.pieces }],
-  };
+  if (!home) return [];
+  return [{ home, insertions: [{ at: placeIn(home, run.context).at, pieces: run.pieces }] }];
 }
 
 /** Characters by the Yjs clocks they were typed under: the first one, and how many UTF-16 units. */
@@ -160,35 +120,45 @@ function recordClocks(doc: Y.Doc | null, act: () => void): ClockRange {
   return [before, clock() - before];
 }
 
+type Planned = Insertion & { made: ClockRange[] };
+
+/**
+ * Inserts in the order the text reads, each part at once: the server looks for it like that in what
+ * the update adds.
+ */
+function insertAll(home: Y.XmlElement, planned: readonly Planned[]): PutBack[] {
+  const size = () => units(home).length;
+  const before = size();
+  return planned
+    .toSorted((a, b) => a.at - b.at)
+    .map(({ at, pieces, made }) => {
+      const shifted = at + size() - before;
+      const inserted = recordClocks(home.doc, () =>
+        insertInline(home, shifted, inOnePiece(pieces)),
+      );
+      const origin = pieces[0]?.clock ?? 0;
+      return { clocks: clocksOf(pieces), origin, inserted: [...made, inserted] };
+    });
+}
+
 /** Puts back all of the text, in new blocks where nothing is left of the old ones. */
 export function placeRuns(
   body: Y.XmlFragment,
   runs: readonly LostRun[],
   createId: CreateId,
 ): PutBack[] {
-  const planned = new Map<Y.XmlElement, (Insertion & { made: ClockRange[] })[]>();
-  const plan = (home: Y.XmlElement, insertions: Insertion[], made: ClockRange[]) => {
+  const planned = new Map<Y.XmlElement, Planned[]>();
+  const plan = ({ home, insertions }: Place, made: ClockRange[]) => {
     const all = insertions.map((insertion) => ({ ...insertion, made }));
     planned.set(home, [...(planned.get(home) ?? []), ...all]);
   };
   for (const run of runs) {
     const places = placesFor(body, run);
-    if (places) plan(places.home, places.insertions, []);
-    else {
-      const block = new Y.XmlElement("textBlock");
-      const made = recordClocks(body.doc, () => insertBlock(body, run, block, createId));
-      plan(block, [{ at: 0, pieces: run.pieces }], [made]);
-    }
+    for (const place of places) plan(place, []);
+    if (places.length > 0) continue;
+    const home = new Y.XmlElement("textBlock");
+    const made = recordClocks(body.doc, () => insertBlock(body, run, home, createId));
+    plan({ home, insertions: [{ at: 0, pieces: run.pieces }] }, [made]);
   }
-  return Array.from(planned).flatMap(([home, insertions]) =>
-    // From the end, so that every place is where it was found.
-    insertions
-      .toReversed()
-      .toSorted((a, b) => b.at - a.at)
-      .map(({ at, pieces, made }) => {
-        const inserted = recordClocks(body.doc, () => insertInline(home, at, inOnePiece(pieces)));
-        const origin = pieces[0]?.clock ?? 0;
-        return { clocks: clocksOf(pieces), origin, inserted: [...made, inserted] };
-      }),
-  );
+  return Array.from(planned).flatMap(([home, insertions]) => insertAll(home, insertions));
 }

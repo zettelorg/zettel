@@ -3,7 +3,7 @@ import * as Y from "yjs";
 
 import { idOf } from "../flat/model";
 import { aroundWrites } from "./binding";
-import { blockId } from "./rescue";
+import { blockId } from "./blocks";
 
 /** What makes a block the same: a paragraph that became code is another element. */
 const keyOf = (type: string, id: string | null) => (id === null ? null : `${type} ${id}`);

@@ -6,7 +6,7 @@ import type { Excused } from "../oracle";
 import { TRACKED } from "../trace";
 import type { Join, Point, ToBrowser } from "./messages";
 import { Notes } from "./notes";
-import { applyWatching, putBack, textOf, type Unseen } from "./unseen";
+import { applyWatching, correct, putBack, textOf, type Typed, type Unseen } from "./unseen";
 
 interface Entry {
   update: Uint8Array;
@@ -34,21 +34,25 @@ const FIRST_SERVER_CLIENT = 900_000;
 
 /**
  * The text that an update adds and the server did not have, and the page links in it that are on the
- * page afterwards.
+ * page afterwards. Text that the same update deletes again counts: its author got it back, and did not
+ * want it.
  */
 function newContent(update: Uint8Array, stateVector: Uint8Array, deleted: DeleteSet) {
   const known = Y.decodeStateVector(stateVector);
-  let text = "";
+  const added: Typed[] = [];
   const values: unknown[] = [];
   for (const struct of Y.decodeUpdate(update).structs) {
     if (!(struct instanceof Y.Item)) continue;
     const { id, content } = struct;
     const from = Math.max((known.get(id.client) ?? 0) - id.clock, 0);
-    if (content instanceof Y.ContentString) text += content.str.slice(from);
+    if (content instanceof Y.ContentString) {
+      const units = content.str.split("").map((unit, at) => ({ clock: id.clock + at, unit }));
+      added.push(...units.slice(from));
+    }
     const isOnPage = from === 0 && !Y.isDeleted(deleted, id);
     if (content instanceof Y.ContentAny && isOnPage) values.push(content.arr);
   }
-  return { text, links: JSON.stringify(values) };
+  return { added, links: JSON.stringify(values) };
 }
 
 /** The server's side of one page: nobody hears of an edit before it is stored. */
@@ -69,7 +73,9 @@ export class Room {
    * dead, their own text too, so they cannot tell what somebody deleted without having seen it.
    */
   private readonly uninformed = new Set<number>();
-  /** Text that was put back here, without its marks. */
+  /** What was put back since the page was opened here. */
+  private placed: Unseen[] = [];
+  /** All text that was ever put back here, without its marks. */
   private plain = "";
 
   constructor(page: Uint8Array) {
@@ -143,13 +149,14 @@ export class Room {
     const { pendingStructs, pendingDs } = this.doc.store;
     if (pendingStructs || pendingDs) throw new Error("An honest update waits for another one");
     this.notes.passTime();
+    const { added, links } = newContent(update, before, deleted);
     for (const one of unseen) this.handle(one);
-    const { text, links } = newContent(update, before, deleted);
-    this.notes.erase(
-      (client, clock) => Y.isDeleted(ds, Y.createID(client, clock)),
-      this.log.length,
+    const isErased = (client: number, clock: number) => Y.isDeleted(ds, Y.createID(client, clock));
+    this.notes.erase(isErased, this.log.length);
+    this.placed = this.placed.map((one) =>
+      this.recording(null, () => this.doc.transact(() => correct(this.doc, one, isErased))),
     );
-    this.notes.settle(peer.clientId, putBack, text, this.log.length);
+    this.notes.settle(peer.clientId, putBack, added, this.log.length);
     this.links = this.links.filter(
       ({ client, char }) => client !== peer.clientId || !links.includes(char),
     );
@@ -211,15 +218,24 @@ export class Room {
     this.takeOver(() => true);
   }
 
-  /** Puts back what waits for pages that are not there, or cannot know of it. */
+  /**
+   * Puts back what waits for pages that are not there, or cannot know of it, or saw the same text put
+   * back already. That can go again when the server hears that its author had written it anew.
+   */
   helpTheAbsent(): void {
     const open = new Set([...this.peers].map(({ clientId }) => clientId));
-    this.takeOver(({ client }) => !open.has(client) || this.uninformed.has(client));
+    this.takeOver(
+      ({ client, units }) =>
+        !open.has(client) ||
+        this.uninformed.has(client) ||
+        units.every(({ unit }) => this.plain.includes(unit)),
+    );
   }
 
   private putBack(texts: readonly Unseen[]): void {
     for (const text of texts) {
       this.plain += textOf(text);
+      this.placed.push(text);
       this.recording(null, () => this.doc.transact(() => putBack(this.doc, text)));
     }
   }
@@ -267,6 +283,7 @@ export class Room {
     this.epoch += 1;
     this.peers.clear();
     this.notes.crash(this.stored);
+    this.placed = [];
     this.load();
   }
 

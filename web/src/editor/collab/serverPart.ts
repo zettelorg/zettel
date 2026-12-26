@@ -1,4 +1,8 @@
-import { type InlinePiece } from "./inlinePieces";
+import type * as Y from "yjs";
+
+import { blockId } from "./blocks";
+import { units } from "./inlineContent";
+import { type InlinePiece, sizeOfAll } from "./inlinePieces";
 import type { LostPiece, LostText } from "./lostContent";
 
 /** A character of a run, or an inline node. An emoji is one character of two units. */
@@ -9,7 +13,7 @@ interface Part {
   piece: InlinePiece;
 }
 
-function* partsOf({ pieces }: LostText): Generator<Part> {
+function* partsOf(pieces: readonly LostPiece[]): Generator<Part> {
   for (const { clock, piece } of pieces) {
     if (piece.type === "node") {
       yield { clock, char: null, piece };
@@ -71,12 +75,12 @@ export interface Insertion {
 }
 
 /**
- * What the server left out of the block it made for a run, because it could not have it or did not
- * have it yet, each part at its place in that block.
+ * What the server left out of a block it made for these pieces, because it could not have it or did
+ * not have it yet, each part at its place in that block.
  */
-export function missingFrom(units: readonly string[], run: LostText): Insertion[] {
-  const parts = [...partsOf(run)];
-  const block = charactersOf(units);
+function missingFrom(home: Y.XmlElement, pieces: readonly LostPiece[]): Insertion[] {
+  const parts = [...partsOf(pieces)];
+  const block = charactersOf(units(home));
   const limit = storedUpTo(parts, block);
   const missing: Insertion[] = [];
   let next = 0;
@@ -90,4 +94,56 @@ export function missingFrom(units: readonly string[], run: LostText): Insertion[
     missing.at(-1)?.pieces.push({ clock, piece });
   }
   return missing;
+}
+
+/** The text of a run up to each inline node: the server puts every such part into its own block. */
+function splitAtNodes(pieces: readonly LostPiece[]): LostPiece[][] {
+  const parts: LostPiece[][] = [[]];
+  for (const [index, lost] of pieces.entries()) {
+    const isNext = lost.piece.type === "text" && pieces[index - 1]?.piece.type === "node";
+    if (isNext && index > 1) parts.push([]);
+    parts.at(-1)?.push(lost);
+  }
+  return parts;
+}
+
+const isAmong = (clock: number, ranges: readonly (readonly [number, number])[]): boolean =>
+  ranges.some(([start, length]) => clock >= start && clock < start + length);
+
+/** The blocks that the server made for text of that client, by the clock each is named after. */
+function madeByServer(blocks: readonly Y.XmlElement[], client: number | null) {
+  return blocks.flatMap((home) => {
+    const [, author, clock] = /^r(\d+)-(\d+)/.exec(blockId(home) ?? "") ?? [];
+    return author !== undefined && Number(author) === client
+      ? [{ home, clock: Number(clock) }]
+      : [];
+  });
+}
+
+/**
+ * What is still missing of a run that the server has put back, or a part of it, beside that. Nothing
+ * when the server has not.
+ */
+export function placesBesideServer(
+  blocks: readonly Y.XmlElement[],
+  { client, pieces, erased }: LostText,
+): { home: Y.XmlElement; insertions: Insertion[] }[] {
+  const made = madeByServer(blocks, client);
+  const places: { home: Y.XmlElement | null; pieces: LostPiece[] }[] = [];
+  for (const part of splitAtNodes(pieces)) {
+    const clocks = part.map(({ clock, piece }) => [clock, sizeOfAll([piece])] as const);
+    const isTaken = (block: Y.XmlElement) => places.some(({ home }) => home === block);
+    const own =
+      made.find(({ clock }) => isAmong(clock, clocks)) ??
+      made.find(({ home, clock }) => isAmong(clock, erased) && !isTaken(home));
+    const last = places.at(-1);
+    // A part without a block belongs to its neighbour's.
+    if (last && (!own || !last.home)) {
+      last.pieces.push(...part);
+      last.home ??= own?.home ?? null;
+    } else places.push({ home: own?.home ?? null, pieces: part });
+  }
+  return places.flatMap(({ home, pieces: own }) =>
+    home ? [{ home, insertions: missingFrom(home, own) }] : [],
+  );
 }

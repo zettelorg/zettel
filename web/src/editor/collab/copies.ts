@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { hasAllOf } from "./inlineContent";
 import { type Attributes, lastAttributes, setAttributes } from "./inlinePieces";
 import { liveBlockBefore } from "./lostContent";
-import { blockId, blocksOf, copyId, insertBelow } from "./rescue";
+import { blockId, blocksOf, copyId, insertBelow } from "./blocks";
 
 /** A copy this client deleted because another one had everything it held. */
 interface Yielded {

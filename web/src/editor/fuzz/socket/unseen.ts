@@ -1,9 +1,17 @@
 import * as Y from "yjs";
 
 import { bodyOf } from "../../collab/body";
+import { units as unitsOf } from "../../collab/inlineContent";
 import { setAttributes } from "../../collab/inlinePieces";
 import { collectLostContent, type DeleteSet, type LostRun } from "../../collab/lostContent";
-import { blockId, blocksOf, insertBelow, rescueId, toHeldText } from "../../collab/rescue";
+import { blockId, blocksOf, insertBelow } from "../../collab/blocks";
+import { toHeldText } from "../../collab/rescue";
+
+/** A UTF-16 unit, and the clock under which its author typed it. */
+export interface Typed {
+  clock: number;
+  unit: string;
+}
 
 /** Text somebody deleted without having seen it, as the server knows it. */
 export interface Unseen {
@@ -11,8 +19,8 @@ export interface Unseen {
   id: string;
   /** Who wrote it. */
   client: number;
-  /** In reading order, one UTF-16 unit each. */
-  units: { clock: number; unit: string }[];
+  /** In reading order. */
+  units: Typed[];
   /** Page links among it. The server cannot put them back. */
   links: string;
   blockId: string | null;
@@ -20,23 +28,30 @@ export interface Unseen {
   indent: number;
 }
 
-export const textOf = ({ units }: Unseen): string => units.map(({ unit }) => unit).join("");
+export const textOf = ({ units }: Pick<Unseen, "units">): string =>
+  units.map(({ unit }) => unit).join("");
 
-function toUnseen(run: LostRun): Unseen {
+/** Page links and the like end a text, so what is behind one is a text of its own. */
+function toUnseen(run: LostRun): Unseen[] {
   const { client, pieces, blockId: from, after, indent } = toHeldText(run);
-  return {
-    id: rescueId(run) ?? "",
-    client: client ?? 0,
-    units: pieces.flatMap(({ clock, piece }) =>
-      piece.type === "text"
-        ? piece.text.split("").map((unit, at) => ({ clock: clock + at, unit }))
-        : [],
-    ),
-    links: JSON.stringify(pieces.filter(({ piece }) => piece.type === "node")),
-    blockId: from,
-    after,
-    indent,
-  };
+  const links = JSON.stringify(pieces.filter(({ piece }) => piece.type === "node"));
+  const texts: Unseen["units"][] = [[]];
+  for (const { clock, piece } of pieces) {
+    if (piece.type === "node") texts.push([]);
+    else
+      texts.at(-1)?.push(...piece.text.split("").map((unit, at) => ({ clock: clock + at, unit })));
+  }
+  return texts
+    .filter((units, index) => index === 0 || units.length > 0)
+    .map((units, index) => ({
+      id: `r${client ?? 0}-${units[0]?.clock ?? 0}`,
+      client: client ?? 0,
+      units,
+      links: index === 0 ? links : "[]",
+      blockId: from,
+      after,
+      indent,
+    }));
 }
 
 export interface Outcome {
@@ -53,7 +68,7 @@ export function applyWatching(doc: Y.Doc, update: Uint8Array): Outcome {
     if (transaction.local) return;
     const loss = { transaction, explicit, fragment: bodyOf(doc), isOurs: () => true };
     deleted = transaction.deleteSet;
-    unseen.push(...collectLostContent(loss).map(toUnseen));
+    unseen.push(...collectLostContent(loss).flatMap(toUnseen));
   };
   doc.on("afterTransaction", look);
   Y.applyUpdate(doc, update);
@@ -79,4 +94,29 @@ export function putBack(doc: Y.Doc, unseen: Unseen): void {
   const content = new Y.XmlText();
   block.insert(0, [content]);
   content.insert(0, textOf(unseen));
+}
+
+/**
+ * Takes out of a block that was put back what its author had deleted after all, unless somebody has
+ * worked on it since. Returns what is left to correct.
+ */
+export function correct(
+  doc: Y.Doc,
+  placed: Unseen,
+  isErased: (client: number, clock: number) => boolean,
+): Unseen {
+  const units = placed.units.filter(({ clock }) => !isErased(placed.client, clock));
+  const corrected = { ...placed, units };
+  if (units.length === placed.units.length) return placed;
+  const body = bodyOf(doc);
+  const block = blocksOf(body).find((one) => blockId(one) === placed.id);
+  const content = block?.get(0);
+  if (!block || !(content instanceof Y.XmlText)) return corrected;
+  if (unitsOf(block).join("") !== textOf(placed)) return corrected;
+  if (units.length === 0) body.delete(body.toArray().indexOf(block));
+  else {
+    content.delete(0, content.length);
+    content.insert(0, textOf(corrected));
+  }
+  return corrected;
 }

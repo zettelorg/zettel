@@ -3,15 +3,9 @@ import * as Y from "yjs";
 import { createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
-import {
-  blockId,
-  blocksOf,
-  fromHeldText,
-  type HeldText,
-  placeRuns,
-  type PutBack,
-  toHeldText,
-} from "./rescue";
+import { blockId, blocksOf } from "./blocks";
+import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from "./rescue";
+import { collectOverreach } from "./overreach";
 import { collectUnrestored, type Undone } from "./unrestored";
 
 /** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
@@ -114,21 +108,21 @@ export class MergeGuard {
   }
 
   /**
-   * After an undo or a redo. It can remove text whose original is gone meanwhile, restore a block
-   * that somebody else has moved, and leave a block without an id for what others put into it.
+   * After an undo or a redo, with the transaction of it. It can remove text of others, or text whose
+   * original is gone meanwhile, restore a block that somebody else has moved, and leave a block
+   * without an id for what others put into it. Returns the text of others that is back.
    */
-  afterUndo(undone: Undone): void {
+  afterUndo(undone: Undone, undoing: Y.Transaction): LostRun[] {
+    const overreach = collectOverreach(undoing, this.fragment, undone);
     this.doc.transact((transaction) => {
-      placeRuns(
-        this.fragment,
-        collectUnrestored(transaction, this.fragment, undone),
-        this.createId,
-      );
+      const unrestored = collectUnrestored(transaction, this.fragment, undone);
+      placeRuns(this.fragment, [...overreach, ...unrestored], this.createId);
       for (const block of blocksOf(this.fragment)) {
         if (blockId(block) === null) block.setAttribute("id", this.createId());
       }
       this.copies.resolve();
     }, mergeGuardOrigin);
+    return overreach;
   }
 
   /** To be called when everything this client changed so far is stored, its repairs included. */

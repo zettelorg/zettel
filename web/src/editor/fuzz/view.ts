@@ -1,6 +1,6 @@
 import type { Node } from "@tiptap/pm/model";
 
-import { originalId } from "../collab/rescue";
+import { originalId } from "../collab/blocks";
 import { idOf } from "../flat/model";
 import { TRACKED } from "./trace";
 
