@@ -86,7 +86,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `.github/workflows/` fails `ci:parity`. `docs/ci.md` describes the jobs, the cache and its trust.
 - A new gate is a mise task, a step in `ci.yaml` and an entry in `[tasks.ci].depends`. A step that only
   prepares a job is a `ci:*` task listed in `SETUP_TASKS` (`crates/xtask/src/ci_parity.rs`).
-- The CI cache may make a job faster and never make one fail. Scripts reach it through
+- The CI cache may make a job faster and must not make one fail. Scripts reach it through
   `scripts/ci/lib.sh`. A new prefix in the bucket needs a line in its clean-up policy (docs/ci.md).
 - The runners' docker daemon is remote: no bind mounts and no host networking.
 
