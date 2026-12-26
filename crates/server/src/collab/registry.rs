@@ -28,6 +28,15 @@ pub(super) enum Stage {
     Over(CloseReason),
 }
 
+/// The accounts that have a seat in a room.
+#[derive(Debug, Default)]
+struct People {
+    /// How many seats each of them has.
+    seats: BTreeMap<UserId, usize>,
+    /// Who was the last one to leave.
+    last: Option<UserId>,
+}
+
 /// A room, for those who talk to it.
 #[derive(Debug)]
 pub(super) struct Handle {
@@ -37,8 +46,7 @@ pub(super) struct Handle {
     stage: watch::Sender<Stage>,
     /// Of the document, as it is stored.
     bytes: AtomicUsize,
-    /// How many seats each account has.
-    people: Mutex<BTreeMap<UserId, usize>>,
+    people: Mutex<People>,
     /// The memory that the room takes, and because of whom.
     shares: Mutex<Shares>,
     /// Others need its memory, so it goes as soon as it can, unless somebody comes.
@@ -79,31 +87,39 @@ impl Handle {
         self.closed_for.get().copied()
     }
 
-    /// Everybody who has a seat, each of them once.
+    /// Everybody because of whom the room is there, each of them once: those who have a seat, or whoever left last.
+    /// Nobody could be anything but the server itself, which has no limit, and somebody who leaves before the page is
+    /// loaded would have that for nothing.
     pub(super) fn people(&self) -> Vec<UserId> {
-        self.seats().keys().copied().collect()
+        let people = self.seated();
+        if people.seats.is_empty() {
+            people.last.into_iter().collect()
+        } else {
+            people.seats.keys().copied().collect()
+        }
     }
 
     /// The same as for the shares.
-    fn seats(&self) -> MutexGuard<'_, BTreeMap<UserId, usize>> {
+    fn seated(&self) -> MutexGuard<'_, People> {
         self.people.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn sit_down(&self, account: Option<UserId>) {
         if let Some(account) = account {
-            *self.seats().entry(account).or_default() += 1;
+            *self.seated().seats.entry(account).or_default() += 1;
             self.news.notify_one();
         }
     }
 
     fn stand_up(&self, account: Option<UserId>) {
-        let mut people = self.seats();
+        let mut people = self.seated();
         if let Some(account) = account
-            && let Some(seats) = people.get_mut(&account)
+            && let Some(seats) = people.seats.get_mut(&account)
         {
             *seats -= 1;
             if *seats == 0 {
-                people.remove(&account);
+                people.seats.remove(&account);
+                people.last = Some(account);
             }
             drop(people);
             self.news.notify_one();
@@ -182,7 +198,7 @@ impl Registry {
     fn has_another(&self, account: UserId, body: BodyRef) -> bool {
         let rooms = self.lock();
         let mut others = rooms.values().filter(|entry| entry.handle.body != body);
-        others.any(|entry| entry.handle.seats().contains_key(&account))
+        others.any(|entry| entry.handle.seated().seats.contains_key(&account))
     }
 
     pub(super) fn has(&self, body: BodyRef) -> bool {

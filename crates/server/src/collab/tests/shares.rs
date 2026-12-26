@@ -187,6 +187,29 @@ async fn nobody_gets_small_on_pages_of_others_or_makes_others_large() -> Result<
     Ok(())
 }
 
+/// Mallory opens one page after the other and does not wait for any of them. What counted for nobody would have no
+/// limit, and the others would seem to be those who have most.
+#[tokio::test]
+async fn whoever_leaves_before_the_page_is_there_has_it_all_the_same() -> Result<()> {
+    let rig = Rig::with_memory(2, SMALL).await?;
+    store(&rig, 0..2, 1).await?;
+    let mallory = UserId::generate();
+    let come_and_go = async |page: usize| {
+        let seat = rig.rooms().seat(rig.bodies[page], Some(mallory));
+        drop(seat.unwrap());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        rig.rooms().registry.has(rig.bodies[page])
+    };
+    assert!(come_and_go(0).await);
+    let his = open(&rig).taken(Owner::Account(mallory));
+    assert!(his > 3 * MIB, "{his}");
+    assert_eq!(his, open(&rig).taken(Owner::All));
+    // As much as he may have.
+    let _more = open(&rig).weigh(payer(&rig, mallory).owners(Purpose::Have), 48 * MIB);
+    assert!(!come_and_go(1).await);
+    Ok(())
+}
+
 /// Ana has more than anybody. She gets no more by asking for little at a time, neither to have it nor to write.
 #[tokio::test]
 async fn whoever_has_most_takes_no_page_from_others() -> Result<()> {
