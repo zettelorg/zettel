@@ -93,6 +93,9 @@ Single sign-on with an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER`
 | `ZETTEL_OIDC_AUTO_REDIRECT` | `false`                | whether the sign-in page goes to the provider by itself                      |
 | `ZETTEL_PASSWORD_SIGN_IN`   | `everyone`             | `admins`: only admins still sign in with a password                          |
 
+If the provider's address changes, set `ZETTEL_OIDC_ISSUER` to the new one and run
+`zettel sso-move-issuer <old> <new>` before the next start: it keeps everybody connected.
+
 ## Database & tests
 
 The server connects a pool to `DATABASE_URL` and applies the migrations

@@ -10,7 +10,6 @@ use crate::app_error::AppError;
 use crate::auth::{AnyMemberSession, FullMember, Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
@@ -33,10 +32,10 @@ pub(crate) struct MemberPath {
     )
 )]
 pub(crate) async fn members(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMember>,
 ) -> Result<Json<Vec<Member>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().members(&scope).await?))
 }
 
 /// Changes a member's role.
@@ -61,12 +60,13 @@ pub(crate) async fn members(
     )
 )]
 pub(crate) async fn change_role(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    PathParams(MemberPath { user_id: _user_id }): PathParams<MemberPath>,
-    Body(_body): Body<UpdateMember>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    PathParams(MemberPath { user_id }): PathParams<MemberPath>,
+    Body(UpdateMember { role }): Body<UpdateMember>,
 ) -> Result<Json<Member>, AppError> {
-    Err(not_built())
+    let changed = state.db().change_role(&scope, user_id, role).await?;
+    Ok(Json(changed))
 }
 
 /// Removes a member, or leaves the workspace.
@@ -90,9 +90,10 @@ pub(crate) async fn change_role(
     )
 )]
 pub(crate) async fn remove_member(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
-    PathParams(MemberPath { user_id: _user_id }): PathParams<MemberPath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberSession>,
+    PathParams(MemberPath { user_id }): PathParams<MemberPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().remove_member(&scope, user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

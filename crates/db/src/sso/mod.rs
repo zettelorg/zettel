@@ -7,6 +7,28 @@
 //! What makes somebody an admin of the server through a group of the provider is kept with that
 //! connection (`identities.admin_group`), and never copied to the account. `principal.rs` counts it
 //! only in sessions that began at that provider. `users.instance_role` holds what other admins gave.
+//!
+//! Between a request and what it leads to lie a trip to the provider, a question, or a body that is
+//! slow to arrive. So every change here locks the account first and looks again: is it enabled, is the
+//! session still there, is the password still the one that was checked?
 
 pub(crate) mod accounts;
+mod attempts;
+mod connection;
+mod groups;
+mod invites;
+mod issuer;
+mod links;
+mod logout;
+mod person;
+mod proof;
 mod settle;
+mod sign_in;
+
+pub use attempts::{AttemptState, NewPurpose, SsoAttempt, SsoPurpose};
+pub use links::{ConfirmedBy, HeldConnection, PendingSecret};
+pub use logout::ProviderLogout;
+pub use person::ProviderPerson;
+pub use proof::Connecting;
+pub use settle::Provider;
+pub use sign_in::{Admit, SsoOutcome, SsoRules, SsoSession};

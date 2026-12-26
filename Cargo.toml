@@ -76,7 +76,12 @@ axum = "0.8.9"
 ipnet = "2.12.3"
 url = "2.5.9"
 tower = "0.5.3"
-tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "trace"] }
+tower-http = { version = "0.7.1", features = [
+  "catch-panic",
+  "compression-br",
+  "compression-gzip",
+  "trace",
+] }
 
 # --- observability ---
 tracing = "0.1.45"

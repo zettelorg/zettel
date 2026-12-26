@@ -85,7 +85,7 @@ impl Fixture {
             slug: slug.to_owned(),
             owner: newcomer(pool, id, slug, WorkspaceRole::Owner).await?,
             guest: newcomer(pool, id, slug, WorkspaceRole::Guest).await?,
-            group: group(pool, id, &member).await?,
+            group: group(pool, id, "Friends", &[&member]).await?,
             invite,
             invite_token,
             token: token(pool, id, &member, TokenScope::Read).await?.0,
@@ -106,6 +106,36 @@ impl Fixture {
         scope: TokenScope,
     ) -> anyhow::Result<String> {
         Ok(token(db.pool(), self.id, actor, scope).await?.1)
+    }
+
+    /// Creates an account called `name`, signs it in and makes it a member.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the account cannot be stored, for example because `name` is in use.
+    pub async fn person(
+        &self,
+        db: &TestDb,
+        name: &str,
+        role: WorkspaceRole,
+    ) -> anyhow::Result<Actor> {
+        let actor = Actor::create(db.pool(), name, InstanceRole::User).await?;
+        join(db.pool(), self.id, &actor, role).await?;
+        Ok(actor)
+    }
+
+    /// Makes a group with these members of the workspace in it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is a group called `name`, or somebody is not a member.
+    pub async fn group_of(
+        &self,
+        db: &TestDb,
+        name: &str,
+        members: &[&Actor],
+    ) -> anyhow::Result<GroupId> {
+        group(db.pool(), self.id, name, members).await
     }
 }
 
@@ -149,19 +179,29 @@ async fn newcomer(
     Ok(actor)
 }
 
-async fn group(pool: &PgPool, workspace: WorkspaceId, member: &Actor) -> anyhow::Result<GroupId> {
+async fn group(
+    pool: &PgPool,
+    workspace: WorkspaceId,
+    name: &str,
+    members: &[&Actor],
+) -> anyhow::Result<GroupId> {
     let id = GroupId::generate();
-    sqlx::query("INSERT INTO groups (workspace_id, id, name) VALUES ($1, $2, 'Friends')")
+    sqlx::query("INSERT INTO groups (workspace_id, id, name) VALUES ($1, $2, $3)")
         .bind(workspace.0)
         .bind(id.0)
+        .bind(name)
         .execute(pool)
         .await?;
-    sqlx::query("INSERT INTO group_members (workspace_id, group_id, user_id) VALUES ($1, $2, $3)")
+    for member in members {
+        sqlx::query(
+            "INSERT INTO group_members (workspace_id, group_id, user_id) VALUES ($1, $2, $3)",
+        )
         .bind(workspace.0)
         .bind(id.0)
         .bind(member.id.0)
         .execute(pool)
         .await?;
+    }
     Ok(id)
 }
 

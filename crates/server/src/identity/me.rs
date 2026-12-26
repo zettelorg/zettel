@@ -5,13 +5,13 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{ChangePassword, Me, SessionId, SessionInfo, UpdateProfile};
+use zettel_db::Refusal;
 
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::CurrentSession;
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct SessionPath {
@@ -31,11 +31,12 @@ pub(crate) struct SessionPath {
     )
 )]
 pub(crate) async fn update_profile(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
-    Body(_body): Body<UpdateProfile>,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
+    Body(profile): Body<UpdateProfile>,
 ) -> Result<Json<Me>, AppError> {
-    Err(not_built())
+    let name = &profile.display_name;
+    Ok(Json(state.db().update_profile(&session, name).await?))
 }
 
 /// Changes the password.
@@ -54,11 +55,21 @@ pub(crate) async fn update_profile(
     )
 )]
 pub(crate) async fn change_password(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
-    Body(_body): Body<ChangePassword>,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
+    Body(ChangePassword { current, new }): Body<ChangePassword>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    let attempt = state.limits().own_password(session.user_id())?;
+    let hash = state.db().own_password_hash(&session).await?;
+    let verified = state.hasher().verify(current, hash).await?;
+    let verified = verified.ok_or(Refusal::WRONG_CURRENT_PASSWORD)?;
+    attempt.succeeded();
+    let new = state.hasher().hash(new).await?;
+    state
+        .db()
+        .change_password(&session, &verified, &new)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Where the account is signed in, the most recently used first.
@@ -73,10 +84,10 @@ pub(crate) async fn change_password(
     )
 )]
 pub(crate) async fn sessions(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
 ) -> Result<Json<Vec<SessionInfo>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().sessions(&session).await?))
 }
 
 /// Signs out every session but this one.
@@ -91,10 +102,11 @@ pub(crate) async fn sessions(
     )
 )]
 pub(crate) async fn end_other_sessions(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().end_other_sessions(&session).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Signs out one session, which may be this one.
@@ -112,11 +124,10 @@ pub(crate) async fn end_other_sessions(
     )
 )]
 pub(crate) async fn end_session(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
-    PathParams(SessionPath {
-        session_id: _session_id,
-    }): PathParams<SessionPath>,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
+    PathParams(SessionPath { session_id }): PathParams<SessionPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().end_own_session(&session, session_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

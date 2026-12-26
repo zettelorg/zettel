@@ -6,8 +6,9 @@ use std::time::Duration;
 use sqlx::PgConnection;
 use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, Me, SessionId, UserId};
+use zettel_api::{ApiErrorCode, Me, PasswordSignIn, SessionId, UserId};
 
+use crate::sso::accounts::password_counts;
 use crate::{
     AccountSignal, ClientInfo, Db, DbError, PasswordHash, Refusal, SecretHash, SessionSecret,
     VerifiedPassword,
@@ -25,8 +26,12 @@ pub struct NewSession<'a> {
     pub user_agent: Option<&'a str>,
 }
 
-const WRONG_CREDENTIALS: Refusal =
-    Refusal::new(ApiErrorCode::InvalidCredentials, "wrong email or password");
+impl Refusal {
+    /// For whoever fails to sign in with a password. The same for an account that does not exist or
+    /// is disabled, so that nobody learns which addresses have one.
+    pub const WRONG_CREDENTIALS: Self =
+        Self::new(ApiErrorCode::InvalidCredentials, "wrong email or password");
+}
 
 impl Db {
     /// Signs `user` in, after they typed their password.
@@ -35,19 +40,27 @@ impl Db {
     /// reset meanwhile, and a session made then would outlive that. So the account's row is locked
     /// here, which waits for such a change, and the hash compared once more.
     ///
+    /// Whether `policy` lets a password sign this person in is decided under the same lock, for the
+    /// same reason: somebody may take their admin role away meanwhile.
+    ///
     /// # Errors
     ///
     /// `invalid_credentials` if the account is gone or disabled, or has another password by now.
-    /// Otherwise fails if a query fails.
+    /// [`Refusal::PASSWORD_SIGN_IN_OFF`] if the account has to use the provider. Otherwise fails if a
+    /// query fails.
     pub async fn start_session(
         &self,
         user: UserId,
         password: &VerifiedPassword,
         session: NewSession<'_>,
+        policy: PasswordSignIn,
     ) -> Result<Me, DbError> {
         let mut tx = self.write().await?;
         if !lock_if_unchanged(tx.conn(), user, &password.hash().fingerprint()).await? {
-            return Err(WRONG_CREDENTIALS.into());
+            return Err(Refusal::WRONG_CREDENTIALS.into());
+        }
+        if !password_counts(tx.conn(), user, policy).await? {
+            return Err(Refusal::PASSWORD_SIGN_IN_OFF.into());
         }
         insert_session(tx.conn(), user, session).await?;
         tx.commit().await?;

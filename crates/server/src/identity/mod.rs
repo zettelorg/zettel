@@ -7,6 +7,8 @@ mod reset;
 mod session;
 mod setup;
 
+pub(crate) use login::check_password;
+
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 

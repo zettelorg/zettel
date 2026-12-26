@@ -49,7 +49,8 @@ impl Actor {
     }
 
     /// Leaves the account in the middle of being connected, twice: once with the browser at `issuer`,
-    /// and once at the last question.
+    /// and once at the last question. Both
+    /// rest on the password, so they do not end by themselves when a session does.
     ///
     /// # Errors
     ///
@@ -66,13 +67,12 @@ impl Actor {
         .execute(pool)
         .await?;
         sqlx::query(
-            "INSERT INTO sso_pending_links (secret_sha256, user_id, session_id, issuer, subject,
+            "INSERT INTO sso_pending_links (secret_sha256, user_id, password_sha256, issuer, subject,
                                             auth_time, expires_at)
-             VALUES (sha256($1::uuid::text::bytea), $1, $2, $3, $4, now(),
+             VALUES (sha256($1::uuid::text::bytea), $1, sha256('password'), $2, $3, now(),
                      now() + interval '10 minutes')",
         )
         .bind(self.id.0)
-        .bind(self.session.0)
         .bind(issuer)
         .bind(self.subject())
         .execute(pool)

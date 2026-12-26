@@ -422,5 +422,7 @@ depends = [
   "test:rust",
   "test:ui",
   "build:ui",
+  "check:bundle",
   "build:image",
+  "test:e2e",
 ]

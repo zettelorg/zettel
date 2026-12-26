@@ -17,7 +17,10 @@ cd "$(dirname "$0")/../.."
 source scripts/ci/lib.sh
 
 image=${ZETTEL_IMAGE:-zettel:dev}
-args=(--load --tag "$image")
+args=()
+# Set by use_layer_cache: where BuildKit reads the layer cache, and where it writes it.
+cache_from=()
+cache_to=()
 
 # The name of a ref's layer cache. No other branch can produce main's.
 cache_name() {
@@ -28,7 +31,7 @@ cache_name() {
   fi
 }
 
-# Adds the layer cache to `args`. The docker driver, buildx's default, has no s3 backend.
+# Fills cache_from and cache_to. The docker driver, buildx's default, has no s3 backend.
 use_layer_cache() {
   local driver name s3
   driver=$(docker buildx inspect | awk '/^Driver:/ { print $2 }')
@@ -38,12 +41,11 @@ use_layer_cache() {
   fi
   name=$(cache_name)
   s3="type=s3,region=us-east-1,bucket=${ZETTEL_CACHE_BUCKET},endpoint_url=${ZETTEL_CACHE_S3_URL},use_path_style=true,prefix=buildx/"
-  args+=(--cache-from "${s3},name=${name}")
+  cache_from=(--cache-from "${s3},name=${name}")
   if [[ "$name" != main ]]; then
-    args+=(--cache-from "${s3},name=main")
+    cache_from+=(--cache-from "${s3},name=main")
   fi
-  # ignore-error: a failed export costs the next build its head start, not this job.
-  args+=(--cache-to "${s3},name=${name},mode=max,ignore-error=true")
+  cache_to=(--cache-to "${s3},name=${name},mode=max")
   echo "layer cache: ${ZETTEL_CACHE_BUCKET}/buildx/ as ${name}"
 }
 
@@ -61,5 +63,32 @@ if [[ -n "$mirror" ]]; then
   )
 fi
 
-docker buildx build "${args[@]}" .
+args+=(--tag "$image")
+
+# BuildKit has no time limit of its own for a cache that stalls. With one to read from, the build gets
+# 15 minutes. After that it starts again without, from the steps the builder has already done. The
+# builder is stopped in between (the next build starts it): it would still wait for the stalled cache,
+# and the new build with it.
+status=0
+if [[ ${#cache_from[@]} -gt 0 ]]; then
+  timeout --kill-after=30 "${ZETTEL_CACHE_BUILD_LIMIT:-900}" \
+    docker buildx build "${args[@]}" --load "${cache_from[@]}" . || status=$?
+  if s3_timed_out "$status"; then
+    cache_off "the image build took too long with the layer cache"
+    docker buildx stop
+  elif [[ $status -ne 0 ]]; then
+    exit "$status"
+  fi
+fi
+if [[ ${#cache_from[@]} -eq 0 || -n "${ZETTEL_CACHE_OFF:-}" ]]; then
+  docker buildx build "${args[@]}" --load .
+fi
 echo "built ${image}"
+
+# The export is a run of its own, so that it can fail or be cut off without the build. Everything is
+# built by now. It names cache_from again because the steps that came from there are not all here.
+if [[ ${#cache_to[@]} -gt 0 && -z "${ZETTEL_CACHE_OFF:-}" ]] &&
+  ! timeout --kill-after=30 "${ZETTEL_CACHE_EXPORT_LIMIT:-300}" \
+  docker buildx build "${args[@]}" --output type=cacheonly "${cache_from[@]}" "${cache_to[@]}" .; then
+  annotate warning "could not write the layer cache: the next image build starts from an older one"
+fi
