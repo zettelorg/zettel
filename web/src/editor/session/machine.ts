@@ -15,6 +15,7 @@ export type StopReason =
   | "update_too_large"
   | "document_full"
   | "too_large"
+  | "too_large_here"
   | "forbidden"
   | "gone"
   | "unreadable"
@@ -143,6 +144,7 @@ export const CLOSES: Readonly<Partial<Record<number, AfterClose>>> = {
   4412: { then: "fresh", offer: "started_over" },
   4413: stop("too_large"),
   4426: stop("other_schema"),
+  4507: stop("too_large_here"),
   // The account has so much open that the server has no room for more.
   [NO_ROOM]: { then: "again", atOnce: false, atLeast: BUDGET_WAIT },
 };

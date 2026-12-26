@@ -281,6 +281,7 @@ describe("a page view that has to stop", () => {
     [4400, "invalid"],
     [4410, "unreadable"],
     [4413, "too_large"],
+    [4507, "too_large_here"],
     [4426, "other_schema"],
   ] as const)("%i: keeps the text to read, takes no typing, and offers", async (code, why) => {
     const { server, ana } = await opened({ autosave: false });

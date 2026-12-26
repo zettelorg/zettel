@@ -26,6 +26,9 @@ pub enum CloseReason {
     StartedOver,
     /// The update or the document is too large.
     TooLarge,
+    /// The page takes more memory than this server has for one page, even if nobody has anything else open. It is as
+    /// it was, and a larger server can open it.
+    TooLargeHere,
     /// The client has another version of the document schema.
     OtherSchema,
 }
@@ -43,7 +46,7 @@ pub enum AfterClose {
 }
 
 impl CloseReason {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Stopping,
         Self::Restarting,
         Self::Busy,
@@ -56,6 +59,7 @@ impl CloseReason {
         Self::Unreadable,
         Self::StartedOver,
         Self::TooLarge,
+        Self::TooLargeHere,
         Self::OtherSchema,
     ];
 
@@ -75,6 +79,7 @@ impl CloseReason {
             Self::Unreadable => 4410,
             Self::StartedOver => 4412,
             Self::TooLarge => 4413,
+            Self::TooLargeHere => 4507,
             Self::OtherSchema => 4426,
         }
     }
@@ -92,6 +97,7 @@ impl CloseReason {
             | Self::Gone
             | Self::Unreadable
             | Self::TooLarge
+            | Self::TooLargeHere
             | Self::OtherSchema => AfterClose::Stop,
         }
     }

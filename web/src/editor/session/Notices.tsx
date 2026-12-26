@@ -47,6 +47,10 @@ const words = {
     title: NOT_SAVED,
     text: "The page has no room for more. Copy them before you reload it.",
   },
+  too_large_here: {
+    title: NOT_SAVED,
+    text: "The page is larger than this server can open. Copy them before you close it.",
+  },
   forbidden: {
     title: NOT_SAVED,
     text: "You can no longer open the page they were typed on. This is what the server did not get.",

@@ -86,6 +86,11 @@ const stops = {
     text: `It has no room for more. ${READ_ON} Reload, and move some of it to another page.`,
     again: "Reload page",
   },
+  too_large_here: {
+    title: "This page is too large for this server",
+    text: "It takes more memory than the server has for one page. Nothing is lost: it opens again when the server has more. Whoever runs the server can change that.",
+    again: null,
+  },
   unreadable: {
     title: "The text of this page cannot be read",
     text: "It is damaged on the server. Nothing you did here caused that.",

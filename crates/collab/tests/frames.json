@@ -514,6 +514,11 @@
       "after": "stop"
     },
     {
+      "name": "too_large_here",
+      "code": 4507,
+      "after": "stop"
+    },
+    {
       "name": "other_schema",
       "code": 4426,
       "after": "stop"
