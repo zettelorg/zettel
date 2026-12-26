@@ -9,8 +9,8 @@ import { markWork, tabsWithWork } from "./work-mark";
 
 /** How long a tab has to say what it has. One that does not answer counts as having nothing. */
 export const ANSWER_WITHIN_MS = 1000;
-/** How long something has to be unsaved before the tab says so to the others by its mark. */
-export const MARK_AFTER_MS = 500;
+/** How long nothing has to be unsaved before the tab takes its mark away. */
+export const UNMARK_AFTER_MS = 500;
 
 const NOTHING: Elsewhere = { pages: 0, uploads: 0, silent: 0 };
 
@@ -123,10 +123,11 @@ function hear(message: Message, on: TabHandlers): void {
 }
 
 /**
- * Keeps the mark of this tab at what it has, for the tabs that ask while it cannot answer. Work
- * that is saved within half a second, as nearly every letter is, leaves no mark: each one is told
- * to all other tabs. A page that goes takes its mark with it, however it goes, and one that comes
- * back out of the browser's memory puts it back.
+ * Keeps the mark of this tab at what it has, for the tabs that ask while it cannot answer. The mark
+ * is set with the first unsaved letter, and taken away only when nothing has been unsaved for half
+ * a second: somebody who types has one mark for all of it, and not one for each letter, each of
+ * which is told to all other tabs. A page that goes takes its mark with it, however it goes, and one
+ * that comes back out of the browser's memory puts it back.
  */
 function keepMarked(on: TabHandlers, signal: AbortSignal): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -134,24 +135,24 @@ function keepMarked(on: TabHandlers, signal: AbortSignal): () => void {
     const { pages, uploads } = on.work();
     return pages + uploads > 0;
   };
-  const markNow = () => {
+  const rest = () => {
     clearTimeout(timer);
     timer = undefined;
-    markWork(me, has());
-  };
-  const mark = () => {
-    if (!has()) markNow();
-    else timer ??= setTimeout(markNow, MARK_AFTER_MS);
   };
   const unmark = () => {
-    clearTimeout(timer);
-    timer = undefined;
+    rest();
     markWork(me, false);
   };
+  const mark = () => {
+    if (has()) {
+      rest();
+      markWork(me, true);
+    } else timer ??= setTimeout(unmark, UNMARK_AFTER_MS);
+  };
   window.addEventListener("pagehide", unmark, { signal });
-  window.addEventListener("pageshow", markNow, { signal });
+  window.addEventListener("pageshow", mark, { signal });
   const stop = on.onWork(mark);
-  markNow();
+  mark();
   return () => {
     stop();
     unmark();
