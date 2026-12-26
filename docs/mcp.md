@@ -90,16 +90,21 @@ Most assistants ask before they call a tool. What to look at:
 - Every call that changes something has **one line that says what it does**, in the argument `destination`, or
   `consequence` if it shares or deletes for good. What happens comes first, then people and numbers, and titles last:
 
-  | Tool              | The line                                                                                                                               |
-  | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-  | `create_page`     | `Read by 5 people, 1 of them a guest: Family / Recipes`                                                                                |
-  | `move_page`       | `Move, and 3 below (1 hidden from you). Read by 4 people: Family / Recipes → Family / Archive`                                         |
-  | `set_page_access` | `Gus (guest, gus@example.org) will be able to view; now has no access. Readers: 4 → 5, 1 a guest. Page, and 2 below: Family / Recipes` |
-  | `delete_page`     | `For good, and 12 below; 2 you cannot fully access are kept. Read by 3 people: Family / Old recipes`                                   |
+  | Tool                  | The line                                                                                                                                                          |
+  | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `create_page`         | `Read by 5 people, 1 of them a guest: Family / Recipes`                                                                                                           |
+  | `move_page`           | `Move, and 3 below, and some below that you cannot see. Read by 4 people. 1 person can do less: 1 view. Page: Family / Recipes → Family / Archive`                |
+  | `set_page_access`     | `Gus (guest, gus@example.org) will be able to view; now has no access. Readers: 4 → 5, 1 a guest. Page, and 2 below: Family / Recipes`                            |
+  | `inherit_page_access` | `Share with whoever reads what it is in, and nobody else. Read by 4 people. 3 people can do more: 2 edit, 1 full access. Page: Family / Recipes`                  |
+  | `delete_page`         | `For good, and 12 below; some that you cannot fully access are kept. Read by 3 people. Page: Family / Taxes ‹1 of 2 with this name, made on 2026-12-25 15:04:05›` |
 
   The assistant cannot make this up. It gets the line by asking for it (`?`), and the server compares it at the moment of
   the change: if it is wrong, or not true any more, nothing is changed. Nor can the assistant write anything beside it: a
   call with an argument that the tool does not know is refused.
+
+  **A program that uses the API itself never sees the line.** The same token does everything its scope allows over
+  `https://<your server>/api`, and with `ztl`, and nobody is asked. An assistant that can run commands is such a program.
+  So give a `full` or `admin` token only to an assistant that cannot.
 
 - The line does not repeat the **text** that is written, such as a new title or the name of a space. That is in the other
   arguments. Read it, if other people read it afterwards.
