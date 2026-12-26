@@ -336,6 +336,11 @@ description = "Browser tests (web/e2e) against the container image, each spec fi
 depends = ["build:image"]
 run = "bash scripts/ci/e2e.sh"
 
+[tasks."bench:ui"]
+description = "How long a person waits in a workspace of 10,000 pages, against the budget itself: ZETTEL_E2E_PAGES=100000 mise run bench:ui"
+# The same times as in test:e2e, where three times the budget is allowed. It uses the image as it was last built.
+run = 'ZETTEL_E2E_FACTOR="${ZETTEL_E2E_FACTOR:-1}" bash scripts/ci/e2e.sh perf'
+
 [tasks."dev:db"]
 description = "Run a throwaway Postgres for dev:server on 127.0.0.1:5432 (Docker; Ctrl-C removes it)"
 run = "docker run --rm --name zettel-dev-postgres -e POSTGRES_USER=zettel -e POSTGRES_PASSWORD=zettel -e POSTGRES_DB=zettel -p 127.0.0.1:5432:5432 postgres:18-alpine"
