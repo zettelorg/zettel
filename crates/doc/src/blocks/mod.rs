@@ -46,12 +46,18 @@ mod align;
 mod line;
 mod lines;
 mod links;
+mod numbers;
 mod outline;
 mod read;
 mod replace;
 mod seed;
 mod text;
 mod write;
+
+pub(crate) use line::{Line, clean, single_line};
+pub(crate) use lines::lines_mut;
+pub(crate) use numbers::{ListNumber, ListNumbers, ListPlace};
+pub(crate) use outline::canonical;
 
 pub use links::{Links, links};
 pub use read::read;

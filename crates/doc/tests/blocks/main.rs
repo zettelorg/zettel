@@ -1,8 +1,18 @@
-//! Blocks, seen from outside.
+//! Blocks and Markdown, seen from outside.
 
 // `cfg(test)` tells clippy that all of it is test code.
 #[cfg(test)]
 mod generate;
+#[cfg(test)]
+mod markdown;
+#[cfg(test)]
+mod markdown_hostile;
+#[cfg(test)]
+mod markdown_loss;
+#[cfg(test)]
+mod markdown_properties;
+#[cfg(test)]
+mod markdown_support;
 #[cfg(test)]
 mod properties;
 #[cfg(test)]

@@ -238,6 +238,25 @@ pub(crate) fn any_blocks() -> impl Strategy<Value = Vec<Block>> {
     vec((0..5_u8, content(true)), 0..8).prop_map(numbered)
 }
 
+/// Blocks that Markdown can express: only what can have children has any.
+pub(crate) fn plain_blocks() -> impl Strategy<Value = Vec<Block>> {
+    vec((0..5_u8, content(false)), 0..8).prop_map(|blocks| {
+        let mut deepest = 0;
+        let mut place = |(indent, content): (u8, BlockContent)| {
+            let indent = indent.min(deepest);
+            deepest = indent + u8::from(can_have_children(&content));
+            (indent, content)
+        };
+        numbered(blocks.into_iter().map(&mut place).collect())
+    })
+}
+
+fn can_have_children(content: &BlockContent) -> bool {
+    content
+        .as_line()
+        .is_some_and(|(kind, _)| !matches!(kind, TextKind::Paragraph | TextKind::Heading))
+}
+
 /// Blocks with the ids `b0`, `b1` and so on.
 fn numbered(blocks: Vec<(u8, BlockContent)>) -> Vec<Block> {
     let block = |(index, (indent, content))| Block {
@@ -321,4 +340,105 @@ fn tidy_marks(marks: &[Mark]) -> Vec<Mark> {
         }
     }
     tidy
+}
+
+/// Markdown and pieces of it in any order, with words that no other place has: `w0w`, `w1w` and so on.
+pub(crate) fn any_markdown() -> impl Strategy<Value = (String, usize)> {
+    const PIECES: [&str; 82] = [
+        "\r\n",
+        "\0",
+        "| x |\n| --- |\n| ",
+        "| x | y |\n|---|---|\n| ",
+        "|\n| ",
+        "|\n| ",
+        " | ",
+        " | ",
+        "\n",
+        "\n",
+        "\n",
+        "\n\n",
+        "\n\n",
+        " ",
+        " ",
+        "    ",
+        "\t",
+        "> ",
+        "> ",
+        "- ",
+        "- ",
+        "* ",
+        "1. ",
+        "7) ",
+        "# ",
+        "##### ",
+        "---",
+        "===",
+        "```",
+        "~~~",
+        "`",
+        "``",
+        "**",
+        "*",
+        "_",
+        "__",
+        "~~",
+        "~",
+        "|",
+        "|",
+        "| --- |",
+        "|---|---|",
+        "--- | ---",
+        "[",
+        "]",
+        "](",
+        ")",
+        "![",
+        "[ ] ",
+        "[x] ",
+        "]: ",
+        "<",
+        ">",
+        "\\",
+        "&",
+        "&amp;",
+        "&#32;",
+        "\"",
+        "https://example.org",
+        "javascript:",
+        "zettel:file/0190b2f0-7c3a-7e4b-9a51-0242ac120002",
+        "<details>",
+        "<details><summary>",
+        "<summary>",
+        "</summary>",
+        "</details>",
+        "\n</details>\n",
+        "<u>",
+        "</u>",
+        "<br>",
+        "<!-- -->",
+        "<!-- icon -->",
+        "<!--",
+        "-->",
+        "<div>",
+        "</div>",
+        "<script>",
+        "> [!NOTE]\n",
+        "[!TIP]",
+        "💡",
+        "é",
+        ":",
+    ];
+    vec(option::weighted(0.6, select(&PIECES[..])), 0..60).prop_map(|parts| {
+        let mut markdown = String::new();
+        let mut words = 0;
+        for part in parts {
+            if let Some(piece) = part {
+                markdown.push_str(piece);
+            } else {
+                markdown.push_str(&format!("w{words}w"));
+                words += 1;
+            }
+        }
+        (markdown, words)
+    })
 }

@@ -2,5 +2,6 @@
 
 pub mod blocks;
 pub mod engine;
+pub mod markdown;
 pub mod schema;
 pub mod search;
