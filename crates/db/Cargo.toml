@@ -31,5 +31,6 @@ zettel-api = { workspace = true }
 proptest = { workspace = true }
 # `io-util`, `net`: a proxy that goes silent. `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+zettel-doc = { workspace = true }
 # Postgres for the query tests; see crates/test-support and .config/nextest.toml.
 zettel-test-support = { workspace = true }

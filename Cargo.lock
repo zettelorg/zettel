@@ -4932,6 +4932,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zettel-api",
+ "zettel-doc",
  "zettel-test-support",
 ]
 
