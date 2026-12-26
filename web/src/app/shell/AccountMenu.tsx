@@ -10,6 +10,7 @@ import {
   MenuItem,
   MenuSeparator,
   themePreferences,
+  VisuallyHidden,
   useTheme,
   type ThemePreference,
 } from "@/ui";
@@ -51,10 +52,10 @@ export function AccountMenu() {
       trigger={
         <button
           type="button"
-          aria-label={`Account: ${name}`}
           className="ml-auto grid size-control shrink-0 place-items-center rounded-full hover:bg-hover data-popup-open:bg-hover"
         >
           <Avatar name={name} size="md" tone="ink" decorative />
+          <VisuallyHidden>Account: {name}</VisuallyHidden>
         </button>
       }
     >

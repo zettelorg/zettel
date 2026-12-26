@@ -3,7 +3,7 @@ import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
 import type { WorkspaceSummary } from "@/api/types";
-import { Icon, Menu, MenuGroup, MenuItem, MenuSeparator } from "@/ui";
+import { Icon, Menu, MenuGroup, MenuItem, MenuSeparator, VisuallyHidden } from "@/ui";
 
 import { useMe } from "../session";
 import { WorkspaceTile } from "./nav";
@@ -26,11 +26,13 @@ export function WorkspaceSwitcher({ current }: { current: WorkspaceSummary }) {
         trigger={
           <button
             type="button"
-            aria-label={`${current.name}, switch workspace`}
             className="flex h-9 w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-base font-semibold hover:bg-hover data-popup-open:bg-hover"
           >
             <WorkspaceTile name={current.name} />
-            <span className="min-w-0 flex-1 truncate">{current.name}</span>
+            <span className="min-w-0 flex-1 truncate">
+              {current.name}
+              <VisuallyHidden>, switch workspace</VisuallyHidden>
+            </span>
             <Icon icon={ChevronsUpDown} size="sm" className="text-ink-muted" />
           </button>
         }
