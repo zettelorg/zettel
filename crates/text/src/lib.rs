@@ -115,6 +115,7 @@ mod title;
 mod token;
 mod tsvector;
 mod window;
+mod words;
 
 #[cfg(test)]
 mod testing;
@@ -129,6 +130,7 @@ pub use render::{SearchIn, TsQueryLiteral};
 pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};
 pub use title::{TitleKey, title_key};
 pub use tsvector::{Coverage, IndexedPage, TsVectorLiteral, index_page};
+pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_tokens, title_words};
 
 /// The version of the analyzer's output.
 ///
