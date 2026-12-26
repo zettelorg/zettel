@@ -8,8 +8,8 @@ use sqlx::types::Uuid;
 use zettel_api::{
     Block, BlockContent, BodyPoint, FileId, Inline, PageId, ParentRef, UserId, WorkspaceId,
 };
-use zettel_doc::blocks::{SearchText, seed, write};
-use zettel_doc::engine::{ClientId, DocEngine as _, Edit, NodePath, OctoEngine};
+use zettel_doc::blocks::{SearchText, read, seed, write};
+use zettel_doc::engine::{ClientId, DocEngine as _, Edit, Node, NodePath, OctoEngine, Stored};
 use zettel_doc::schema::{DOC_SCHEMA_VERSION, engine_config};
 
 use super::pages::{PageWorld, Tree};
@@ -69,6 +69,20 @@ impl<'a> Bodies<'a> {
         let snapshot = seed(blocks)?.into_bytes();
         self.store_snapshot(page, &snapshot).await?;
         self.project(page, blocks).await
+    }
+
+    /// The same with any nodes, also such as cannot be written as blocks: comments, and what this version does
+    /// not know.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the page has content already, or the engine does not take the nodes.
+    pub async fn draw(&self, page: PageId, nodes: Vec<Node>) -> anyhow::Result<BodyPoint> {
+        let mut document = OctoEngine::create(ClientId::random(), engine_config())?;
+        document.edit(document.revision(), &Edit::ReplaceAll { nodes })?;
+        let snapshot = document.encode_snapshot()?.into_bytes();
+        self.store_snapshot(page, &snapshot).await?;
+        self.project(page, &read(&document.tree()?)).await
     }
 
     /// The document of a page after its first entry.
@@ -193,6 +207,97 @@ impl<'a> Bodies<'a> {
         .execute(self.pool)
         .await?;
         Ok(BodyPoint::new(2, 1, self.epoch))
+    }
+
+    /// Puts a line at the end of a page, in whatever state that is: into its document if there is a whole one,
+    /// and into all that was made from it, a note included. For a test that has to know the text of every
+    /// page again.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a statement does.
+    pub async fn mark(&self, page: PageId, line: &str) -> anyhow::Result<()> {
+        let doc: Option<(i32, Vec<u8>, i64, bool)> = sqlx::query_as(
+            "SELECT generation, snapshot, snapshot_seq, damage IS NOT NULL FROM page_doc
+              WHERE workspace_id = $1 AND page_id = $2",
+        )
+        .bind(self.workspace.0)
+        .bind(page.0)
+        .fetch_optional(self.pool)
+        .await?;
+        let is_edited = match doc {
+            None => {
+                self.draw(page, write(&[paragraph(line)])?).await?;
+                return Ok(());
+            }
+            Some((_, _, _, true)) => false,
+            Some((generation, snapshot, seq, false)) => {
+                self.type_at_the_end(page, (generation, &snapshot, seq), line)
+                    .await?;
+                true
+            }
+        };
+        sqlx::query(
+            "WITH projected AS (
+               UPDATE page_projection SET blocks = blocks || $3::jsonb, seq = seq + $5,
+                      search_text = search_text || E'\\n' || $4
+                WHERE workspace_id = $1 AND page_id = $2
+             ), noted AS (
+               UPDATE page_doc_unseen SET text = convert_to(rpad($4, octet_length(text)), 'UTF8')
+                WHERE workspace_id = $1 AND page_id = $2
+             ) UPDATE page_revision SET blocks = blocks || $3::jsonb
+                WHERE workspace_id = $1 AND page_id = $2",
+        )
+        .bind(self.workspace.0)
+        .bind(page.0)
+        .bind(serde_json::to_string(&[paragraph(line)])?)
+        .bind(line)
+        .bind(i64::from(is_edited))
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn type_at_the_end(
+        &self,
+        page: PageId,
+        (generation, snapshot, seq): (i32, &[u8], i64),
+        line: &str,
+    ) -> anyhow::Result<()> {
+        let log: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT data FROM page_doc_update
+              WHERE workspace_id = $1 AND page_id = $2 AND generation = $3 AND seq > $4 ORDER BY seq",
+        )
+        .bind(self.workspace.0)
+        .bind(page.0)
+        .bind(generation)
+        .bind(seq)
+        .fetch_all(self.pool)
+        .await?;
+        let stored = Stored {
+            snapshot: Some(snapshot),
+            log: log.iter().map(Vec::as_slice).collect(),
+        };
+        let mut document = OctoEngine::load(ClientId::random(), &stored, engine_config())?;
+        let edit = Edit::Insert {
+            parent: NodePath::ROOT,
+            index: document.tree()?.children.len(),
+            nodes: write(&[paragraph(line)])?,
+        };
+        let update = document.edit(document.revision(), &edit)?;
+        sqlx::query(
+            "INSERT INTO page_doc_update (workspace_id, page_id, generation, seq, data, writer)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(self.workspace.0)
+        .bind(page.0)
+        .bind(generation)
+        .bind(seq + i64::try_from(log.len())? + 1)
+        .bind(update.context("it changes nothing")?)
+        .bind(self.epoch)
+        .execute(self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Notes on a page from [`Bodies::log`] that `text` was deleted there unseen, and has to go back.
