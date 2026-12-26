@@ -1,0 +1,188 @@
+import { describe, expect, it } from "vitest";
+
+import { testId } from "@/test/ids";
+
+import { buildTree, parentOf, patchTree, type Tree, type TreeParent } from "./model";
+import {
+  aChild,
+  aDetached,
+  aNode,
+  inPage,
+  inSpace,
+  manyNodes,
+  shared,
+  testPosition,
+} from "./testing";
+
+const titles = (tree: Tree, parent: TreeParent) => tree.childrenOf(parent).map((n) => n.title);
+
+describe("buildTree", () => {
+  it("puts each page below what it is in", () => {
+    const tree = buildTree([
+      aNode(1),
+      aChild(2, 1),
+      aChild(3, 2),
+      aNode(4, { space_id: testId("SpaceId", 2) }),
+    ]);
+    expect(titles(tree, inSpace(1))).toEqual(["Page 1"]);
+    expect(titles(tree, inPage(1))).toEqual(["Page 2"]);
+    expect(titles(tree, inPage(2))).toEqual(["Page 3"]);
+    expect(titles(tree, inSpace(2))).toEqual(["Page 4"]);
+    expect(tree.byId.size).toBe(4);
+  });
+
+  it.each([
+    { name: "plain", positions: ["b0", "a0", "c0"], order: ["a0", "b0", "c0"] },
+    // By code unit, as the server compares: upper case comes before lower case, and "a0" before "a00".
+    { name: "mixed case", positions: ["a0", "Z0", "B0"], order: ["B0", "Z0", "a0"] },
+    { name: "prefixes", positions: ["a0a", "a0", "a00"], order: ["a0", "a00", "a0a"] },
+    { name: "digits", positions: ["100", "90", "10"], order: ["10", "100", "90"] },
+  ])("sorts siblings by position, by code unit: $name", ({ positions, order }) => {
+    const nodes = positions.map((position, n) =>
+      aNode(n + 1, { position: testPosition(position), title: position }),
+    );
+    expect(titles(buildTree(nodes), inSpace(1))).toEqual(order);
+  });
+
+  it("sorts pages with one position by id, so the order never depends on the order of arrival", () => {
+    const position = testPosition("a0");
+    const nodes = [aNode(3, { position }), aNode(1, { position }), aNode(2, { position })];
+    expect(titles(buildTree(nodes), inSpace(1))).toEqual(["Page 1", "Page 2", "Page 3"]);
+    expect(titles(buildTree(nodes.toReversed()), inSpace(1))).toEqual([
+      "Page 1",
+      "Page 2",
+      "Page 3",
+    ]);
+  });
+
+  it.each([
+    { name: "a detached page", node: aDetached(1) },
+    {
+      name: "a detached page of a space the reader can open",
+      node: aDetached(1, { space_id: testId("SpaceId", 1) }),
+    },
+    {
+      name: "a page at the top of a hidden space",
+      node: aNode(1, { space_id: null, position: null }),
+    },
+    { name: "a detached page of a hidden space", node: aDetached(1, { space_id: null }) },
+  ])("lists $name under what was shared", ({ node }) => {
+    const tree = buildTree([node]);
+    expect(tree.childrenOf(shared)).toEqual([node]);
+    expect(parentOf(node)).toEqual(shared);
+  });
+
+  it("orders what was shared by title, since those pages have no position", () => {
+    const tree = buildTree([
+      aDetached(1, { title: "pears" }),
+      aDetached(2, { title: "Apples" }),
+      aDetached(3, { title: "apples 10" }),
+      aDetached(4, { title: "apples 9" }),
+      aNode(5, { space_id: null, position: null, title: "Bread" }),
+    ]);
+    expect(titles(tree, shared)).toEqual(["Apples", "apples 9", "apples 10", "Bread", "pears"]);
+  });
+
+  it("keeps a page of a hidden space below its parent when the parent can be read", () => {
+    const tree = buildTree([aDetached(1, { space_id: null }), aChild(2, 1, { space_id: null })]);
+    expect(titles(tree, inPage(1))).toEqual(["Page 2"]);
+    expect(titles(tree, shared)).toEqual(["Page 1"]);
+  });
+
+  it("lists nothing for a parent without pages", () => {
+    expect(buildTree([]).childrenOf(inSpace(9))).toEqual([]);
+  });
+});
+
+describe("ancestors", () => {
+  const tree = buildTree([
+    aNode(1),
+    aChild(2, 1),
+    aChild(3, 2),
+    aDetached(4),
+    aChild(5, 4),
+    aChild(6, 99),
+  ]);
+  const above = (n: number) => tree.ancestors(testId("PageId", n)).map((node) => node.title);
+
+  it.each([
+    { name: "a page at the top has none", page: 1, expected: [] },
+    { name: "outermost first", page: 3, expected: ["Page 1", "Page 2"] },
+    { name: "a detached page starts at itself", page: 4, expected: [] },
+    { name: "below a detached page", page: 5, expected: ["Page 4"] },
+    { name: "a parent that is not loaded ends the path", page: 6, expected: [] },
+    { name: "an unknown page has none", page: 77, expected: [] },
+  ])("$name", ({ page, expected }) => {
+    expect(above(page)).toEqual(expected);
+  });
+
+  it("ends on pages that name each other as parent", () => {
+    const loop = buildTree([aChild(1, 2), aChild(2, 1)]);
+    expect(loop.ancestors(testId("PageId", 1)).length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("patchTree", () => {
+  const start = buildTree([aNode(1), aNode(2), aChild(3, 1), aChild(4, 1)]);
+
+  it("replaces a page where it is", () => {
+    const next = patchTree(start, [aNode(2, { title: "Renamed" })], []);
+    expect(titles(next, inSpace(1))).toEqual(["Page 1", "Renamed"]);
+    expect(titles(start, inSpace(1))).toEqual(["Page 1", "Page 2"]);
+  });
+
+  it("moves a page to its new parent and position", () => {
+    const next = patchTree(start, [aChild(2, 1, { position: testPosition("000003a") })], []);
+    expect(titles(next, inSpace(1))).toEqual(["Page 1"]);
+    expect(titles(next, inPage(1))).toEqual(["Page 3", "Page 2", "Page 4"]);
+  });
+
+  it("adds a page it did not have", () => {
+    const next = patchTree(start, [aNode(0)], []);
+    expect(titles(next, inSpace(1))).toEqual(["Page 0", "Page 1", "Page 2"]);
+  });
+
+  it("removes pages, and leaves no empty list behind", () => {
+    const next = patchTree(
+      start,
+      [],
+      [testId("PageId", 3), testId("PageId", 4), testId("PageId", 9)],
+    );
+    expect(next.childrenOf(inPage(1))).toEqual([]);
+    expect(next.byId.size).toBe(2);
+  });
+
+  it("gives the same tree as building it anew", () => {
+    const changed = [aChild(2, 4), aNode(5), aDetached(3, { title: "Loose" })];
+    const removed = [testId("PageId", 1)];
+    const patched = patchTree(start, changed, removed);
+    const built = buildTree([aChild(4, 1), ...changed]);
+    for (const parent of [inSpace(1), inPage(1), inPage(4), shared]) {
+      expect(patched.childrenOf(parent)).toEqual(built.childrenOf(parent));
+    }
+    expect([...patched.byId.keys()].sort()).toEqual([...built.byId.keys()].sort());
+  });
+
+  it("keeps the lists it did not touch", () => {
+    const next = patchTree(start, [aNode(2, { title: "Renamed" })], []);
+    expect(next.childrenOf(inPage(1))).toBe(start.childrenOf(inPage(1)));
+  });
+
+  it("returns the tree itself when nothing changes", () => {
+    expect(patchTree(start, [], [testId("PageId", 9)])).toBe(start);
+  });
+});
+
+describe("speed", () => {
+  it("builds 10,000 pages, and patches one of them, quickly", () => {
+    const nodes = manyNodes(10_000);
+    const tree = buildTree(nodes);
+    const one = nodes[5000];
+    if (one === undefined) throw new Error("no page");
+    const started = performance.now();
+    for (let round = 0; round < 20; round += 1)
+      patchTree(tree, [{ ...one, title: `Round ${round}` }], []);
+    // One patch copies the index of all pages and sorts nothing: well under a frame.
+    expect((performance.now() - started) / 20).toBeLessThan(8);
+  });
+});
