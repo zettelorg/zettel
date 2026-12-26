@@ -83,6 +83,74 @@ describe("a change that is more than it looks like", () => {
     ).toBeInTheDocument();
   });
 
+  it("drops what it said about somebody who was removed as soon as the list changes again", async () => {
+    const afterBen = {
+      mode: "restricted",
+      entries: restricted.entries.filter(({ name }) => name !== "Ben"),
+    } as const;
+    let puts = 0;
+    const { change } = serveSharing(benStays, {
+      [`PUT ${P}/access`]: () => {
+        puts += 1;
+        // First Ben goes. Then the group he was said to stay in through gets another level.
+        change(
+          puts === 1
+            ? afterBen
+            : {
+                ...afterBen,
+                entries: afterBen.entries.map((entry) =>
+                  entry.name === "Design" && entry.direct !== null
+                    ? { ...entry, level: "full", direct: { ...entry.direct, level: "full" } }
+                    : entry,
+                ),
+              },
+        );
+        return null;
+      },
+    });
+    const { user, dialog } = await open();
+    await choose(user, "Ben", "Remove from this page");
+    await user.click(await screen.findByRole("button", { name: "Remove what was given here" }));
+    const note = /Ben is no longer on the list by name\./;
+    expect(await within(dialog).findByText(note)).toBeInTheDocument();
+
+    await choose(user, "Design", "Full access");
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Access for Design" })).toHaveTextContent(
+        "Full access",
+      ),
+    );
+    // "…with Can view" is no longer what the list says, so it is no longer said.
+    expect(within(dialog).queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it("asks before everyone gets more, and not before everyone gets less", async () => {
+    const withEveryone = (level: "view" | "edit"): PageSharing => ({
+      mode: "restricted",
+      mine: { level: "full", source: { from: "here" } },
+      entries: [
+        anEntry({ kind: "user", user_id: gus }, "Gus", { level: "view", direct: "view" }),
+        anEntry({ kind: "everyone" }, "Family", { level, direct: level }),
+      ],
+    });
+    const { api } = serveSharing(withEveryone("edit"), { [`PUT ${P}/access`]: () => null });
+    const { user } = await open();
+    await choose(user, "Everyone in Family", "Full access");
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Give everyone in Family “Full access”?",
+    });
+    expect(confirm).toHaveTextContent(
+      "Every member, now and later, will be able to share, restrict and delete this page and the pages under it.",
+    );
+    expect(api.calls(`PUT ${P}/access`)).toHaveLength(0);
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    await choose(user, "Everyone in Family", "Can view");
+    await waitFor(() => expect(api.calls(`PUT ${P}/access`)).toHaveLength(1));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("removes at once somebody the server says is out without their line", async () => {
     // Ben is in Design, which is on the list. The browser draws no conclusion from that.
     const { api } = serveSharing(restricted, { [`PUT ${P}/access`]: () => null });

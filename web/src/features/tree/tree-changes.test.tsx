@@ -276,7 +276,7 @@ describe("changing pages from the tree", () => {
       name: "Move “Diary” to Engineering?",
     });
     expect(question).toHaveTextContent(
-      "Everyone who can open Engineering will be able to open this page.",
+      "Everyone who can open Engineering will be able to open this page, and so will the people this page is shared with separately.",
     );
     // Refused: the page is where it was.
     const diary = screen.getByRole("treeitem", { name: "Diary", hidden: true });

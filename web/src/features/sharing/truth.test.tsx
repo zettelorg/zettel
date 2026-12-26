@@ -122,6 +122,28 @@ describe("what a line says somebody can do", () => {
     );
   });
 
+  it("says of a group that has its level through everyone that its guests may have less", async () => {
+    serveSharing({
+      mode: "restricted",
+      entries: [
+        anEntry({ kind: "user", user_id: ana }, "Ana", { level: "full", direct: "full" }),
+        {
+          ...anEntry({ kind: "group", group_id: design }, "Design", { direct: "view" }),
+          level: "edit",
+          source: { from: "everyone" },
+        },
+        anEntry({ kind: "everyone" }, "Family"),
+      ],
+    });
+    const { dialog } = await open();
+    const group = line(dialog, "Design");
+    expect(group).toHaveTextContent("Through everyone in Family");
+    expect(group).toHaveTextContent("Guests in this group may have less");
+    // What a group itself is given is not "by name".
+    expect(group).toHaveTextContent("Given here:");
+    expect(group).not.toHaveTextContent("by name");
+  });
+
   it("works nothing out from the groups: a line says what the server says", async () => {
     // Ben is in Design, which edits. The server says "view", so that is what the line says.
     serveSharing({
@@ -206,6 +228,8 @@ describe("an answer that never came", () => {
 
     expect(await within(confirm).findByRole("alert")).toHaveTextContent(unknown);
     expect(confirm).not.toHaveTextContent("still restricted");
+    // Trying again is the one thing not to do before looking.
+    expect(within(confirm).getByRole("alert")).not.toHaveTextContent(/try again/i);
     // The list was asked again, and shows what the server did.
     await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
     await waitFor(() =>
@@ -218,8 +242,11 @@ describe("an answer that never came", () => {
     const { user, dialog } = await open();
     await choose(user, "Gus", "Can edit");
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent(unknown);
+    expect(alert).toHaveTextContent(
+      "We don't know if this went through. The server did not say. What is shown here was asked for again: check it before you do anything else.",
+    );
     expect(alert).not.toHaveTextContent("was not changed");
+    expect(alert).not.toHaveTextContent(/try again|connection/i);
   });
 
   it("is not said as a refusal when the server failed inside", async () => {

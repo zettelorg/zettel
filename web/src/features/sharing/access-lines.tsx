@@ -169,7 +169,7 @@ function Row({ line, directory, here, me, editing }: RowProps) {
       </div>
       {apart && line.direct !== null && (
         <div className="mt-1 flex items-center justify-end gap-2 text-xs text-ink-muted">
-          Given here by name:
+          {line.grantee.kind === "user" ? "Given here by name:" : "Given here:"}
           {choice.element}
         </div>
       )}

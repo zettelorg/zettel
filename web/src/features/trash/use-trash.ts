@@ -1,10 +1,10 @@
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { RestorePage, TrashCursor, TrashedPage, WorkspaceEvent } from "@/api/types";
+import type { RestorePage, TrashCursor, TrashedPage, TrashPart, WorkspaceEvent } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals } from "@/features/settings";
 import { useSureChange } from "@/features/sharing";
@@ -13,23 +13,33 @@ import { showToast } from "@/ui";
 
 const W = "/api/workspaces/{workspace_id}";
 
+type Parts = InfiniteData<TrashPart, TrashCursor | null>;
+
 /**
- * Which announcements can change the trash: a page going there or leaving it, and what the
- * reader may see at all. Not `ready` and `resync`: whoever keeps the connection asks for
- * everything of the workspace again then, the trash included.
+ * Whether an announcement can change the trash. A page that goes there disappears for its
+ * readers, so `pages_removed` always can. A page that changed matters only if it is in the
+ * trash: a rename elsewhere is none of its business. Not `ready` and `resync`: whoever keeps
+ * the connection asks for everything of the workspace again then, the trash included.
  */
-const changesTrash = {
-  ready: false,
-  resync: false,
-  pages_changed: true,
-  pages_removed: true,
-  tree_changed: true,
-  access_changed: true,
-  spaces_changed: false,
-  members_changed: false,
-  workspace_changed: false,
-  favorites_changed: false,
-} as const satisfies Record<WorkspaceEvent["type"], boolean>;
+function changesTrash(event: WorkspaceEvent, loaded: Parts | undefined): boolean {
+  switch (event.type) {
+    case "pages_removed":
+    case "tree_changed":
+    case "access_changed":
+      return true;
+    case "pages_changed": {
+      const inTrash = new Set(loaded?.pages.flatMap((part) => part.pages.map(({ id }) => id)));
+      return event.page_ids.some((id) => inTrash.has(id));
+    }
+    case "ready":
+    case "resync":
+    case "spaces_changed":
+    case "members_changed":
+    case "workspace_changed":
+    case "favorites_changed":
+      return false;
+  }
+}
 
 /** Nothing comes before the first part of the trash. */
 const fromTheTop: TrashCursor | null = null;
@@ -42,8 +52,11 @@ const fromTheTop: TrashCursor | null = null;
 export function useTrash() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  useWorkspaceEvents(({ type }) => {
-    if (changesTrash[type]) void client.invalidateQueries({ queryKey: keys.trash(id) });
+  useWorkspaceEvents((event) => {
+    const queryKey = keys.trash(id);
+    if (changesTrash(event, client.getQueryData<Parts>(queryKey))) {
+      void client.invalidateQueries({ queryKey });
+    }
   });
   return useInfiniteQuery({
     queryKey: keys.trash(id),
@@ -57,6 +70,8 @@ export function useTrash() {
     // The place where a part ends is sent back as it came.
     getNextPageParam: ({ next }) => next,
     select: ({ pages }) => pages.flatMap((part) => part.pages),
+    // The screen says each failure itself: a first one, a reload and a next part differ.
+    meta: { handles: "all" },
   });
 }
 

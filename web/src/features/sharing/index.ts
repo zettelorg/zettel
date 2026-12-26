@@ -9,6 +9,7 @@ export {
 export { GrantEditor } from "./grant-editor";
 export { atLeastLevel, levelNames } from "./levels";
 export { isOutOfDate, OutOfDate, type Asked } from "./out-of-date";
-export { spaceAccessQuery, useDirectory } from "./queries";
+export { shownName } from "./lines";
+export { pageAccessQuery, spaceAccessQuery, useDirectory } from "./queries";
 export { useSureChange } from "./sure-change";
 export { useGrants } from "./use-grants";

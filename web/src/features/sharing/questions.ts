@@ -89,39 +89,60 @@ function stillWords(granting: Granting, without: AccessStanding, place: Place): 
   return `${granting.name} can still open ${place.name} with “${levelNames[without.level]}”, ${why}`;
 }
 
-/** Asks before everybody in the workspace gets access, or loses it, with one click. */
-function everyone(granting: Granting, situation: Situation): Asking | null {
-  const { place } = situation;
-  if (granting.grant.grantee.kind !== "everyone") return null;
-  const level = levelAfter(granting);
-  if (level === null) {
-    const without = lineOf(granting, situation)?.direct?.without ?? null;
-    const then =
-      without === null
-        ? `Members can then open ${place.name} only if they are on the list by name or through a group.`
-        : `${stillWords(granting, without, place)}.`;
-    return {
-      question: {
-        tone: "danger",
-        title: `Remove ${granting.name} from ${place.name}?`,
-        description: then,
-        confirmLabel: "Remove everyone",
-      },
-      granting,
-      afterwards: null,
-    };
-  }
-  if (granting.as !== "add") return null;
+/** "everyone in Family": the name as it reads inside a sentence, with the workspace's capital. */
+function inSentence(name: string): string {
+  return name.charAt(0).toLocaleLowerCase() + name.slice(1);
+}
+
+/** Asks before everybody in the workspace loses what the list gives them. */
+function everyoneRemoved(granting: Granting, line: Line | undefined, place: Place): Asking {
+  const without = line?.direct?.without ?? null;
+  const then =
+    without === null
+      ? `Members can then open ${place.name} only if they are on the list by name or through a group.`
+      : `${stillWords(granting, without, place)}.`;
   return {
     question: {
-      tone: "default",
-      title: `Share ${place.name} with ${granting.name.toLocaleLowerCase()}?`,
-      description: `Every member, now and later, will be able to ${verbs[level]} ${place.name}${place.reach}. Guests are not included.`,
-      confirmLabel: "Share with everyone",
+      tone: "danger",
+      title: `Remove ${inSentence(granting.name)} from ${place.name}?`,
+      description: then,
+      confirmLabel: "Remove everyone",
     },
     granting,
     afterwards: null,
   };
+}
+
+/**
+ * Asks before everybody in the workspace gets access, gets more, or loses it, with one click.
+ * Lowering what everybody has is what it looks like, and is not asked about.
+ */
+function everyone(granting: Granting, situation: Situation): Asking | null {
+  const { place } = situation;
+  if (granting.grant.grantee.kind !== "everyone") return null;
+  const line = lineOf(granting, situation);
+  const level = levelAfter(granting);
+  if (level === null) return everyoneRemoved(granting, line, place);
+  const now = line?.direct?.level ?? line?.level ?? null;
+  if (now !== null && (level === now || !atLeastLevel(level, now))) return null;
+  const adds = granting.as === "add";
+  return {
+    question: {
+      tone: "default",
+      title: adds
+        ? `Share ${place.name} with ${inSentence(granting.name)}?`
+        : `Give ${inSentence(granting.name)} “${levelNames[level]}”?`,
+      description: `Every member, now and later, will be able to ${verbs[level]} ${place.name}${place.reach}. Guests are not included.`,
+      confirmLabel: adds ? "Share with everyone" : "Give it to everyone",
+    },
+    granting,
+    afterwards: null,
+  };
+}
+
+/** Whether what somebody keeps comes through a group or everyone, so that no line of their own says it. */
+function comesFromAnotherLine({ source }: AccessStanding): boolean {
+  return source.from === "group" || source.from === "everyone";
 }
 
 /** Asks before a removal that removes less than it seems to: they can still get in. */
@@ -139,7 +160,10 @@ function stillIn(granting: Granting, situation: Situation): Asking | null {
       confirmLabel: "Remove what was given here",
     },
     granting,
-    afterwards: `${granting.name} is no longer on the list by name. ${still}.`,
+    // Somebody who stays on a list above keeps their line, which says so itself.
+    afterwards: comesFromAnotherLine(without)
+      ? `${granting.name} is no longer on the list by name. ${still}.`
+      : null,
   };
 }
 

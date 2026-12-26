@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
+import { spacesQuery } from "@/api/spaces";
 import type {
   Invite,
   NewGuestInvite,
@@ -12,7 +13,6 @@ import type {
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals, type Secret } from "@/features/settings";
-import { spacesQuery } from "@/features/tree";
 
 import { atLeastLevel } from "./levels";
 import { guestInvitesQuery, pageAccessQuery, pageQuery } from "./queries";

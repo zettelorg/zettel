@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useRef } from "react";
 
-import { LOOK_FIRST, UNKNOWN, wasRefused } from "@/api/outcome";
+import { LOOK_FIRST, UNKNOWN, wasRefused, withCode } from "@/api/outcome";
 import { refusals, settle, useChange, type Refusals } from "@/features/settings";
 
 type ChangeOptions<Input, Answer> = Parameters<typeof useChange<Input, Answer>>[0];
@@ -39,8 +39,10 @@ export function useSureChange<Input, Answer>({
       try {
         answer = await options.send(input);
       } catch (error) {
-        if (!wasRefused(error)) lost.current.add(input);
-        throw error;
+        if (wasRefused(error)) throw error;
+        lost.current.add(input);
+        // With a code, so that the sentence about it is the one for an unknown outcome.
+        throw withCode(error);
       }
       // Still on its way: the row is busy until the screen shows what the server says.
       await settle(client, null, ...lists);

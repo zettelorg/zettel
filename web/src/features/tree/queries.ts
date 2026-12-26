@@ -6,17 +6,7 @@ import type { WorkspaceId } from "@/api/types";
 
 import type { TreeSnapshot } from "./store";
 
-/** The spaces the reader can open. `spaces_changed` on the socket marks it as out of date. */
-export const spacesQuery = (workspace: WorkspaceId) =>
-  queryOptions({
-    queryKey: keys.spaces(workspace),
-    queryFn: ({ signal }) =>
-      request(
-        "GET /api/workspaces/{workspace_id}/spaces",
-        { path: { workspace_id: workspace } },
-        signal,
-      ),
-  });
+export { spacesQuery } from "@/api/spaces";
 
 /** The reader's favourites, in their order. */
 export const favoritesQuery = (workspace: WorkspaceId) =>

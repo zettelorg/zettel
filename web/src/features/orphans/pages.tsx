@@ -72,7 +72,11 @@ function TakeoverDialog({ orphan, onClose }: TakeoverProps) {
       : `Its last owner was ${orphan.last_owner.display_name}.`;
   return (
     <FormDialog
-      title={`Take over ${pageCount(orphan.page_count)}?`}
+      title={
+        orphan.place.kind === "space"
+          ? "Take over this space?"
+          : `Take over ${pageCount(orphan.page_count)}?`
+      }
       description={`${what}, ${id}. ${owner} You get full access: you can then open, share and delete what is in it. The audit log of ${workspace.name} records that you did, with your reason.`}
       submitLabel="Take over"
       pending={takeover.isPending}
@@ -103,7 +107,7 @@ function Orphans() {
   return (
     <SettingsPage
       title={title}
-      description="When the last person with full access to a page or a space leaves, nobody can share it or delete it for good any more. An admin can take it over here. Titles are not shown, because you cannot open these pages yet."
+      description="When the last person with full access to a page or a space leaves, nobody can share it or delete it for good any more. An admin can take it over here. Titles are not shown."
     >
       <OutOfDate query={orphans} what="This list" />
       <ListSection
