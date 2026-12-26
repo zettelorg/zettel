@@ -15,6 +15,7 @@ name = "ztl"
 path = "src/main.rs"
 
 [dependencies]
+base64 = { workspace = true }
 # `string`: names that are known only when the document has been read.
 clap = { workspace = true, features = ["string"] }
 clap_complete = { workspace = true }

@@ -1,6 +1,7 @@
 //! Commands that are more than one request, or none.
 
 mod completions;
+mod mcp;
 mod raw;
 
 use clap::{ArgMatches, Command};
@@ -21,8 +22,8 @@ pub(crate) enum Instead {
     Nothing,
 }
 
-pub(crate) fn commands() -> [Command; 2] {
-    [raw::command(), completions::command()]
+pub(crate) fn commands() -> [Command; 3] {
+    [raw::command(), mcp::command(), completions::command()]
 }
 
 pub(crate) async fn run(
@@ -32,6 +33,7 @@ pub(crate) async fn run(
     form: Form,
 ) -> Result<(), Problem> {
     match name {
+        "mcp" => mcp::run(catalog, matches).await,
         "raw" => raw::run(catalog, matches, form).await,
         "completions" => completions::run(catalog, matches),
         other => Err(Problem::usage(format!("there is no command {other}"))),

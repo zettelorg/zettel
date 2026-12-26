@@ -4715,6 +4715,7 @@ name = "zettel-cli"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "clap",
  "clap_complete",
  "reqwest",

@@ -30,7 +30,8 @@ pub(crate) fn failure(
     problem.exit()
 }
 
-fn line(problem: &Problem, route: Option<(&Schemas, &Operation)>) -> String {
+/// What went wrong, and what somebody can do about it.
+pub(crate) fn line(problem: &Problem, route: Option<(&Schemas, &Operation)>) -> String {
     let Problem::Client(ClientError::Refused(refusal)) = problem else {
         return format!("ztl: {problem}");
     };

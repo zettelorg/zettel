@@ -16,9 +16,9 @@ use axum::extract::Request;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-use tokio::io::AsyncWriteExt as _;
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::net::TcpListener;
-use tokio::process::Command;
+use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::task::JoinSet;
 
 pub(crate) const ID: &str = "0192f3a4-5b6c-7d8e-9f00-112233445566";
@@ -57,6 +57,13 @@ impl Fake {
     pub(crate) async fn start(
         answer: impl Fn(&Seen, usize) -> Response + Clone + Send + Sync + 'static,
     ) -> Self {
+        Self::start_slow(move |request, before| std::future::ready(answer(&request, before))).await
+    }
+
+    /// The same for answers that take their time.
+    pub(crate) async fn start_slow<F: Future<Output = Response> + Send>(
+        answer: impl Fn(Seen, usize) -> F + Clone + Send + Sync + 'static,
+    ) -> Self {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
         let router = Router::new().fallback(move |request: Request| {
@@ -69,11 +76,12 @@ impl Fake {
                     headers: parts.headers,
                     body: String::from_utf8(body.to_vec()).unwrap(),
                 };
-                let mut log = log.lock().unwrap();
-                let before = log.len();
-                log.push(request.clone());
-                drop(log);
-                answer(&request, before)
+                let before = {
+                    let mut log = log.lock().unwrap();
+                    log.push(request.clone());
+                    log.len() - 1
+                };
+                answer(request, before).await
             }
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -252,6 +260,25 @@ impl Home {
         self.finish(Command::new("sh").args(["-c", line]), "").await
     }
 
+    /// Starts `ztl` and goes on talking to it.
+    pub(crate) fn talk(&self, line: &str) -> Talk {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ztl"))
+            .args(line.split_whitespace())
+            .env_clear()
+            .envs(self.environment())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        Talk {
+            input: child.stdin.take(),
+            output: BufReader::new(child.stdout.take().unwrap()).lines(),
+            child,
+        }
+    }
+
     async fn finish(&self, command: &mut Command, input: &str) -> Ran {
         let mut child = command
             .env_clear()
@@ -316,6 +343,44 @@ impl Home {
 impl Drop for Home {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// `ztl` with a program at both ends.
+pub(crate) struct Talk {
+    child: tokio::process::Child,
+    input: Option<ChildStdin>,
+    output: Lines<BufReader<ChildStdout>>,
+}
+
+impl Talk {
+    pub(crate) async fn say(&mut self, line: &str) {
+        let line = format!("{line}\n");
+        let input = self.input.as_mut().unwrap();
+        input.write_all(line.as_bytes()).await.unwrap();
+    }
+
+    /// The next line. `None` at the end.
+    pub(crate) async fn hear(&mut self) -> Option<String> {
+        let line = tokio::time::timeout(Duration::from_secs(10), self.output.next_line());
+        line.await.unwrap().unwrap()
+    }
+
+    /// Closes its standard input. Whatever it still wrote, and how it ended.
+    pub(crate) async fn leave(mut self) -> Ran {
+        self.input = None;
+        let mut out = String::new();
+        while let Some(line) = self.hear().await {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        let ended = tokio::time::timeout(Duration::from_secs(10), self.child.wait_with_output());
+        let output = ended.await.unwrap().unwrap();
+        Ran {
+            code: output.status.code().unwrap(),
+            out,
+            err: String::from_utf8(output.stderr).unwrap(),
+        }
     }
 }
 

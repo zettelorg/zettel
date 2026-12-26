@@ -2,6 +2,8 @@
 
 mod asking;
 mod credentials;
+#[cfg(test)]
+mod mcp;
 mod output;
 mod requests;
 #[cfg(test)]

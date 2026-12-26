@@ -7,7 +7,7 @@ mod patience;
 use std::time::Duration;
 
 use reqwest::header::{self, HeaderMap, HeaderValue};
-use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
+use reqwest::{Method, RequestBuilder, StatusCode, Url, redirect};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use zettel_api::ApiErrorCode;
@@ -157,17 +157,14 @@ impl<'a> Client<'a> {
                 .body(body.clone()),
             None => request,
         };
-        let response = request.send().await.map_err(|error| self.failed(error))?;
-        self.read(response).await
+        let request = request.header(header::ACCEPT, "application/json");
+        deliver(request, &self.address_of_server()).await
     }
 
     /// A request with the credential. Without a token it says where it comes from, as a browser does:
     /// the server refuses a change by a cookie that does not.
     pub(crate) fn request(&self, method: Method, url: Url) -> RequestBuilder {
-        let request = self
-            .http
-            .request(method, url)
-            .header(header::ACCEPT, "application/json");
+        let request = self.http.request(method, url);
         match &self.credential {
             Some(Credential::Token(token)) => request.header(
                 header::AUTHORIZATION,
@@ -180,40 +177,13 @@ impl<'a> Client<'a> {
         }
     }
 
-    pub(crate) async fn read(&self, mut response: Response) -> Result<Reply, Failed> {
-        let status = response.status();
-        let headers = std::mem::take(response.headers_mut());
-        let mut body = Vec::new();
-        while let Some(piece) = response.chunk().await.map_err(|error| self.failed(error))? {
-            if body.len() + piece.len() > MAX_ANSWER {
-                let address = self.server.to_string();
-                let limit = MAX_ANSWER;
-                let error = ClientError::TooLarge { address, limit };
-                return Err(Failed { error, lost: false });
-            }
-            body.extend_from_slice(&piece);
-        }
-        Ok(Reply {
-            status,
-            headers,
-            body,
-        })
-    }
-
-    pub(crate) fn failed(&self, error: reqwest::Error) -> Failed {
-        let lost = !error.is_connect() && !error.is_timeout() && !error.is_builder();
-        let why = if error.is_timeout() {
-            "it took too long".to_owned()
-        } else {
-            chain(error)
-        };
-        let address = self.server.to_string();
-        let error = ClientError::Unreachable { address, why };
-        Failed { error, lost }
+    /// For messages.
+    pub(crate) fn address_of_server(&self) -> String {
+        self.server.to_string()
     }
 
     /// What an answer without success means.
-    fn refused(&self, reply: &Reply) -> ClientError {
+    pub(crate) fn refused(&self, reply: &Reply) -> ClientError {
         let address = self.server.to_string();
         let status = reply.status;
         if status.is_redirection() {
@@ -322,6 +292,50 @@ pub(crate) struct Failed {
     pub(crate) error: ClientError,
     /// Whether the connection was there and broke, so that trying again can help.
     lost: bool,
+}
+
+impl From<Failed> for ClientError {
+    fn from(failed: Failed) -> Self {
+        failed.error
+    }
+}
+
+impl Failed {
+    fn new(error: reqwest::Error, address: &str) -> Self {
+        let lost = !error.is_connect() && !error.is_timeout() && !error.is_builder();
+        let why = if error.is_timeout() {
+            "it took too long".to_owned()
+        } else {
+            chain(error)
+        };
+        let address = address.to_owned();
+        let error = ClientError::Unreachable { address, why };
+        Self { error, lost }
+    }
+}
+
+/// Sends a request once and reads the whole answer, whatever its status is.
+pub(crate) async fn deliver(request: RequestBuilder, address: &str) -> Result<Reply, Failed> {
+    let failed = |error| Failed::new(error, address);
+    let mut response = request.send().await.map_err(failed)?;
+    let status = response.status();
+    let headers = std::mem::take(response.headers_mut());
+    let mut body = Vec::new();
+    while let Some(piece) = response.chunk().await.map_err(failed)? {
+        if body.len() + piece.len() > MAX_ANSWER {
+            let error = ClientError::TooLarge {
+                address: address.to_owned(),
+                limit: MAX_ANSWER,
+            };
+            return Err(Failed { error, lost: false });
+        }
+        body.extend_from_slice(&piece);
+    }
+    Ok(Reply {
+        status,
+        headers,
+        body,
+    })
 }
 
 fn method(operation: &Operation) -> Method {
