@@ -18,7 +18,7 @@ use zettel_test_support::fixtures::Tree;
 use super::model::{Model, Node, Own};
 use super::steps::{Step, steps};
 use super::support::new;
-use crate::support::{scope, world};
+use crate::support::{copy_pages, scope, world};
 
 fn consent(agrees: bool) -> AccessChangeConsent {
     if agrees {
@@ -203,7 +203,7 @@ impl Run<'_> {
         } else {
             SubpageCopy::None
         };
-        let copied = answer(self.db.duplicate_page(scope, page, subpages).await)?;
+        let copied = answer(copy_pages(self.db, scope, page, subpages).await)?;
         let expected = self.model.duplicate(who, page, all);
         let next = self.model.clone();
         let Some(((sources, left_out), copied)) =
