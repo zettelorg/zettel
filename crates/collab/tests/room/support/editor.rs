@@ -111,6 +111,11 @@ impl Editor {
         update
     }
 
+    pub(crate) fn type_at(&self, index: usize, offset: u64, typed: &str) -> Vec<u8> {
+        let text = texts(&self.elements()[index]).remove(0);
+        self.change(|tx| tx.xml_text(&text)?.insert(offset, typed))
+    }
+
     /// Types at the start or the end of a block.
     pub(crate) fn type_in(&self, index: usize, at_end: bool, typed: &str) -> Vec<u8> {
         let text = texts(&self.elements()[index]).remove(0);

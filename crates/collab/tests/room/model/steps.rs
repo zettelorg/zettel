@@ -4,6 +4,15 @@ use proptest::prelude::*;
 
 use super::browser::Guard;
 
+/// Where in a block something is typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Spot {
+    Start,
+    /// Between two words.
+    Middle,
+    End,
+}
+
 /// How a commit ends, and what the server hears of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Commit {
@@ -38,7 +47,13 @@ pub(crate) enum Step {
     Type {
         who: usize,
         at: usize,
-        end: bool,
+        spot: Spot,
+    },
+    /// Deletes one word, if there is one: what the guard has just put back, or any.
+    Erase {
+        who: usize,
+        at: usize,
+        rescued: bool,
     },
     Add {
         who: usize,
@@ -132,6 +147,20 @@ pub(crate) enum Step {
     },
 }
 
+/// What people do with a page.
+fn an_edit() -> impl Strategy<Value = Step> {
+    let spot = prop_oneof![Just(Spot::Start), Just(Spot::Middle), Just(Spot::End)];
+    prop_oneof![
+        8 => (who(), at(), spot).prop_map(|(who, at, spot)| Step::Type { who, at, spot }),
+        3 => (who(), at(), any::<bool>())
+            .prop_map(|(who, at, rescued)| Step::Erase { who, at, rescued }),
+        3 => (who(), at()).prop_map(|(who, at)| Step::Add { who, at }),
+        2 => (who(), at()).prop_map(|(who, at)| Step::Delete { who, at }),
+        3 => (who(), at(), at()).prop_map(|(who, from, to)| Step::Move { who, from, to }),
+        3 => who().prop_map(|who| Step::Flush { who }),
+    ]
+}
+
 fn who() -> impl Strategy<Value = usize> {
     0..4_usize
 }
@@ -157,11 +186,7 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         1 => Just(Attack::StolenId),
     ];
     let editing = prop_oneof![
-        8 => (who(), at(), any::<bool>()).prop_map(|(who, at, end)| Step::Type { who, at, end }),
-        3 => (who(), at()).prop_map(|(who, at)| Step::Add { who, at }),
-        2 => (who(), at()).prop_map(|(who, at)| Step::Delete { who, at }),
-        3 => (who(), at(), at()).prop_map(|(who, from, to)| Step::Move { who, from, to }),
-        3 => who().prop_map(|who| Step::Flush { who }),
+        22 => an_edit(),
         2 => (at(), prop::bool::weighted(0.7))
             .prop_map(|(at, is_possible)| Step::Api { at, is_possible }),
         3 => (attack, at()).prop_map(|(attack, at)| Step::Attack { attack, at }),
@@ -203,4 +228,16 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         1 => Just(Step::Restore),
     ];
     prop_oneof![5 => editing, 5 => network, 4 => storing]
+}
+
+/// What happens on a good day: everybody is there, and only their edits cross on the way.
+pub(crate) fn a_step_of_honest_people() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        10 => an_edit(),
+        2 => who().prop_map(|who| Step::Sync { who }),
+        5 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Up { who, frames }),
+        5 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Down { who, frames }),
+        5 => Just(Step::Save),
+        1 => at().prop_map(|at| Step::Attack { attack: Attack::Kill, at }),
+    ]
 }

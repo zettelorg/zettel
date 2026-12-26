@@ -1,16 +1,20 @@
 //! The browser's half of the socket, as honest browsers do it.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 
 use bytes::Bytes;
 use y_octo::merge_updates_v1;
 use zettel_api::{AccessLevel, BodyPoint, EditRefusal, PageServerMessage};
 use zettel_collab::frames::{ClientFrame, DocumentFrame, LogFrame, Rescue, ServerFrame};
-use zettel_collab::{AfterClose, CloseReason, History, OriginalUpdate, PeerId};
+use zettel_collab::{
+    AfterClose, CloseReason, History, OriginalUpdate, PeerId, StoredBody, StoredUpdate,
+};
 use zettel_doc::engine::lib0::Reader;
+use zettel_doc::engine::{Applied, ClientId, DocEngine, UnseenText};
 
 use crate::support::editor::{Editor, Shown};
+use crate::support::{client, load};
 
 /// What is on its way to a browser.
 #[derive(Debug, Clone)]
@@ -55,13 +59,6 @@ pub(crate) enum Guard {
     Lies,
 }
 
-/// A word that it has typed, and the clock that its first character got.
-#[derive(Debug, Clone)]
-struct Typed {
-    word: String,
-    clock: u64,
-}
-
 /// What an event means for the words that somebody has typed.
 #[derive(Debug, Default)]
 pub(crate) struct Effects {
@@ -87,8 +84,8 @@ pub(crate) struct Browser {
     sent: u32,
     pub(crate) up: VecDeque<Bytes>,
     pub(crate) down: VecDeque<Down>,
-    /// Everything that was typed under this client id and not deleted here.
-    typed: Vec<Typed>,
+    /// What its guard has put back last.
+    pub(crate) rescued: Option<String>,
     pub(crate) guard: Guard,
     /// Its page is gone, and what it was about to send with it.
     pub(crate) is_dead: bool,
@@ -108,7 +105,7 @@ impl Browser {
             sent: 0,
             up: VecDeque::new(),
             down: VecDeque::new(),
-            typed: Vec::new(),
+            rescued: None,
             guard: Guard::Works,
             is_dead: false,
         }
@@ -129,8 +126,6 @@ impl Browser {
     pub(crate) fn change(&mut self, words: Vec<String>, make: impl FnOnce(&Editor) -> Vec<u8>) {
         let clock = self.own_clock();
         let bytes = make(&self.editor);
-        // The characters are the last thing in the update that a clock counts, but for the id of a new
-        // block.
         self.buffer.push(Own {
             bytes,
             words,
@@ -138,27 +133,6 @@ impl Browser {
             clock,
             number: None,
         });
-    }
-
-    /// Types a word into a block that is there.
-    pub(crate) fn type_in(&mut self, index: usize, at_end: bool, word: &str) {
-        let clock = self.own_clock();
-        self.remember(word, clock);
-        let words = vec![word.to_owned()];
-        self.change(words, |editor| editor.type_in(index, at_end, word));
-    }
-
-    pub(crate) fn add_block(&mut self, index: usize, id: &str, word: &str) {
-        // The element and its text come first.
-        let clock = self.own_clock() + 2;
-        self.remember(word, clock);
-        let words = vec![word.to_owned()];
-        self.change(words, |editor| editor.add_block(index, id, word));
-    }
-
-    fn remember(&mut self, word: &str, clock: u64) {
-        let word = word.to_owned();
-        self.typed.push(Typed { word, clock });
     }
 
     /// Whether it has edits that are not known to be stored, sent or not. Not all have words in them.
@@ -225,28 +199,21 @@ impl Browser {
         self.unsettled.iter_mut().for_each(|own| own.number = None);
     }
 
-    /// `deleted` are the words that somebody has deleted on purpose. A real guard reads that from the
-    /// update.
-    pub(crate) fn receive(
-        &mut self,
-        down: Down,
-        fresh_client: u64,
-        deleted: &BTreeSet<String>,
-    ) -> Result<Effects, String> {
+    pub(crate) fn receive(&mut self, down: Down, fresh_client: u64) -> Result<Effects, String> {
         let frame = match down {
             Down::Close(why) => return self.closed(why, fresh_client),
             Down::Frame(frame) => ServerFrame::decode(&frame).map_err(|e| e.to_string())?,
         };
         match frame {
-            ServerFrame::Log(log) => Ok(self.log(&log, deleted)),
+            ServerFrame::Log(log) => Ok(self.log(&log)),
             ServerFrame::Document(document) => Ok(self.document(&document, fresh_client)),
             ServerFrame::Message(message) => self.message(message, fresh_client),
             ServerFrame::Awareness(_) => Ok(Effects::default()),
         }
     }
 
-    fn log(&mut self, log: &LogFrame, deleted: &BTreeSet<String>) -> Effects {
-        let before = self.editor.blocks();
+    fn log(&mut self, log: &LogFrame) -> Effects {
+        let lost = self.lost_in(log);
         for entry in &log.entries {
             self.editor.receive(entry.as_bytes());
         }
@@ -257,64 +224,63 @@ impl Browser {
             effects.confirmed.extend(own.words);
         }
         if self.guard != Guard::Sleeps && self.level >= AccessLevel::Edit {
-            self.rescue(before, deleted);
+            lost.iter().for_each(|text| self.put_back(text));
         }
         effects
     }
 
-    /// The guard: its own text that somebody has just deleted unseen goes into the copy of the block that
-    /// it was in, or into a new block that is named after it. What the server has put back already is
-    /// left alone.
-    fn rescue(&mut self, before: Vec<Shown>, deleted: &BTreeSet<String>) {
-        let now = self.editor.text();
-        for block in before {
-            let is_lost = |typed: &&Typed| {
-                let word = &typed.word;
-                block.text.contains(word) && !now.contains(word) && !deleted.contains(word)
+    /// Its own text that dies unseen in these entries, as the guard of a browser reads it from Yjs.
+    fn lost_in(&self, log: &LogFrame) -> Vec<UnseenText> {
+        let everything = StoredUpdate::from_log(self.editor.everything().into());
+        let mut page = load(&StoredBody {
+            snapshot: None,
+            log: vec![everything],
+        });
+        let mut lost: Vec<UnseenText> = Vec::new();
+        for entry in &log.entries {
+            let update = entry.as_bytes();
+            let (found, erased) = match page.apply_update(update, writer(update)).unwrap() {
+                Applied::Unchanged { erased } => (Vec::new(), erased),
+                Applied::Changed { unseen, erased, .. } => (unseen, erased),
             };
-            let mut lost: Vec<_> = self.typed.iter().filter(is_lost).cloned().collect();
-            lost.sort_by_key(|typed| block.text.find(&typed.word));
-            if !lost.is_empty() {
-                self.put_back(&block.id, &lost);
-            }
+            lost.iter_mut().for_each(|text| {
+                text.erase(&erased);
+            });
+            let own = found.into_iter();
+            lost.extend(own.filter(|text| text.client == client(self.client)));
         }
+        lost.retain(|text| !text.text.is_empty());
+        lost
     }
 
-    fn put_back(&mut self, block: &str, lost: &[Typed]) {
-        let mut text: String = lost.iter().map(|typed| typed.word.as_str()).collect();
+    /// Its text goes into the copy of the block that it was in, or into a new block that is named after
+    /// it. What the server has put back already is left alone.
+    fn put_back(&mut self, lost: &UnseenText) {
+        let blocks = self.editor.blocks();
+        let name = format!("r{}-{}", self.client, lost.clock());
+        let is_back =
+            |shown: &Shown| shown.id.starts_with(&name) && shown.text.contains(&lost.text);
+        if blocks.iter().any(is_back) {
+            return;
+        }
+        let mut text = lost.text.clone();
         match self.guard {
             Guard::SendsPart => text.truncate(text.len() / 2),
             Guard::Lies => text = "nothing of the kind".to_owned(),
             Guard::Works | Guard::Sleeps | Guard::DiesAfterClaim => {}
         }
-        let clock = self.own_clock();
-        let copy = self
-            .editor
-            .blocks()
+        let copy = blocks
             .iter()
-            .position(|shown| shown.id == block);
+            .position(|shown| Some(&shown.id) == lost.block.as_ref());
         // These words were saved long ago. If they do not arrive, that is no excuse.
-        let words = Vec::new();
-        let start = if let Some(index) = copy {
-            self.change(words, |editor| editor.type_in(index, true, &text));
-            clock
-        } else {
-            let id = format!("r{}-{}", self.client, lost[0].clock);
-            self.change(words, |editor| editor.add_block(0, &id, &text));
-            clock + 2
-        };
-        let clocks = |typed: &Typed| typed.clock..typed.clock + typed.word.len() as u64;
+        self.change(Vec::new(), |editor| match copy {
+            Some(index) => editor.type_in(index, true, &text),
+            None => editor.add_block(0, &name, &text),
+        });
         if let Some(own) = self.buffer.last_mut() {
-            own.rescues = lost.iter().map(clocks).collect();
+            own.rescues.clone_from(&lost.clocks);
         }
-        // From now on, this is the text that it guards.
-        if matches!(self.guard, Guard::Works | Guard::DiesAfterClaim) {
-            let mut clock = start;
-            for moved in lost {
-                self.remember(&moved.word, clock);
-                clock += moved.word.len() as u64;
-            }
-        }
+        self.rescued = Some(text);
     }
 
     fn document(&mut self, document: &DocumentFrame, fresh_client: u64) -> Effects {
@@ -402,4 +368,17 @@ fn clocks_in(state_vector: &[u8]) -> BTreeMap<u64, u64> {
     let clients = reader.uint().unwrap();
     let entry = |_| (reader.uint().unwrap(), reader.uint().unwrap());
     (0..clients).map(entry).collect()
+}
+
+/// The client that an update writes under: how many clients, how many structs, and then the first
+/// client. Anybody, if it only deletes.
+fn writer(update: &[u8]) -> ClientId {
+    let mut reader = Reader::new(update);
+    let clients = reader.uint().unwrap();
+    let _structs = reader.uint().unwrap();
+    client(if clients == 0 {
+        0
+    } else {
+        reader.uint().unwrap()
+    })
 }

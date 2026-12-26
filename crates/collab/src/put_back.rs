@@ -139,29 +139,40 @@ pub(crate) struct Correction {
     pub(crate) new: String,
 }
 
-/// The edits for these corrections. A block that somebody has worked on since stays as it is: a word
-/// too many is better than one too few.
+/// The edits for these corrections. What others have added to the block since stays, and so does
+/// everything if they have changed the text itself: a word too many is better than one too few.
 pub(crate) fn corrected(tree: &Tree, corrections: &[Correction]) -> Vec<Edit> {
     let mut page = read(tree);
     let mut edits = Vec::new();
     for Correction { block, old, new } in corrections {
-        let Some(index) = find(&page, block).filter(|at| page[*at].text.as_ref() == Some(old))
-        else {
+        let Some(index) = find(&page, block) else {
             continue;
         };
-        if new.is_empty() {
+        let text = page.get(index).and_then(|block| block.text.clone());
+        let Some(text) = text.filter(|text| text.matches(old.as_str()).count() == 1) else {
+            continue;
+        };
+        if new.is_empty() && text == *old {
             page.remove(index);
             edits.push(Edit::Replace {
                 parent: NodePath::ROOT,
                 range: index..index + 1,
                 nodes: Vec::new(),
             });
-        } else {
-            edits.push(Edit::Replace {
-                parent: NodePath::from([index]),
-                range: 0..1,
-                nodes: vec![TextRun::new(new).into()],
-            });
+            continue;
+        }
+        let before = text.split(old.as_str()).next().unwrap_or_default();
+        let start = before.encode_utf16().count();
+        edits.push(Edit::ReplaceText {
+            text: NodePath::from([index, 0]),
+            range: start..start + old.encode_utf16().count(),
+            runs: (!new.is_empty())
+                .then(|| TextRun::new(new))
+                .into_iter()
+                .collect(),
+        });
+        if let Some(block) = page.get_mut(index) {
+            block.text = Some(text.replacen(old.as_str(), new, 1));
         }
     }
     edits

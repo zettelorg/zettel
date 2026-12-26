@@ -109,7 +109,7 @@ impl<E: DocEngine> Room<E> {
         let Body::Open(document) = &mut self.body else {
             return;
         };
-        let new_text = has_note.then(|| document.new_text(&update));
+        let added = has_note.then(|| document.added_text(&update, client));
         let bytes = update.as_bytes().len();
         let applied = document.apply(&update, client);
         let taken = |cleanup: Option<Vec<u8>>| Taken {
@@ -118,7 +118,7 @@ impl<E: DocEngine> Room<E> {
             account,
             update,
             cleanup: cleanup.map(|update| OriginalUpdate::new(update.into())),
-            new_text: new_text.unwrap_or_default(),
+            added: added.unwrap_or_default(),
             rescue,
         };
         match applied {

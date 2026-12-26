@@ -3,8 +3,8 @@
 use bytes::Bytes;
 use zettel_doc::engine::lib0::Reader;
 use zettel_doc::engine::{
-    Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault, LoadError,
-    Stored, Tree, WireError,
+    AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
+    LoadError, Stored, Tree, WireError,
 };
 
 use crate::put_back::{self, Correction, Placed};
@@ -79,9 +79,9 @@ impl<E: DocEngine> Document<E> {
         self.engine.apply_update(update.as_bytes(), writer)
     }
 
-    /// The characters in the update that the document does not have.
-    pub(crate) fn new_text(&self, update: &OriginalUpdate) -> String {
-        self.engine.new_text(update.as_bytes())
+    /// The letters that an update of this client adds. Asked before it is applied.
+    pub(crate) fn added_text(&self, update: &OriginalUpdate, client: ClientId) -> Vec<AddedText> {
+        self.engine.added_text(update.as_bytes(), client)
     }
 
     pub(crate) fn state_vector(&self) -> Result<StateVector, Fault> {

@@ -74,6 +74,8 @@ pub(crate) struct World {
     pub(crate) oracle: Oracle,
     pub(super) next_peer: u64,
     pub(super) next_client: u64,
+    /// From how many on the page starts over.
+    pub(crate) many_clients: usize,
     /// How often what happened. A test that never gets anywhere finds nothing.
     pub(crate) counts: BTreeMap<&'static str, u32>,
     /// What went in and out of the room, to read after a failure.
@@ -102,6 +104,7 @@ impl World {
             oracle: Oracle::default(),
             next_peer: 0,
             next_client: 1_000,
+            many_clients: 3,
             counts: BTreeMap::new(),
             trace: Vec::new(),
         }
@@ -153,8 +156,8 @@ impl World {
     pub(crate) fn open(&mut self) -> bool {
         if self.room.is_none() && !self.is_down {
             let policy = Policy {
-                many_clients: 3,
-                too_many_clients: 5,
+                many_clients: self.many_clients,
+                too_many_clients: self.many_clients + 2,
                 tail_rows: 4,
                 snapshot_log_rows: 6,
                 batch_rows: 5,

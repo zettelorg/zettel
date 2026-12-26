@@ -3,17 +3,13 @@
 //! While the page of whoever wrote it is open, the editor there puts it back, at the right place and
 //! with its formatting. If it does not do so in time, the server does.
 
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use zettel_api::UserId;
-use zettel_doc::engine::{ClientId, Erased};
+use zettel_doc::engine::{ClientId, Erased, UnseenText};
 
-use crate::frames::Rescue;
 use crate::slot::{Note, NoteChange, NoteKey};
-
-/// Stands where text was taken out of a string, so that what is left does not run together. No editor
-/// writes it.
-pub(crate) const GAP: &str = "\0";
 
 #[derive(Debug, Clone)]
 pub(crate) struct OpenNote {
@@ -65,31 +61,50 @@ impl Notes {
         self.0.iter_mut().for_each(|open| open.due = now);
     }
 
-    /// Which notes of this client an update answers. `added` is the text that it brings and that has a
-    /// place on the page. Text alone proves nothing: whoever has lost an "a" may be typing "banana".
-    /// So either the browser has named the characters that it puts back, or the text is in the block
-    /// that is named after the note, which `is_in_place` tells.
-    pub(crate) fn answered(
-        &self,
+    /// Takes out of the notes of this client what is on the page again: the characters with these
+    /// clocks, and the texts that `is_in_place` finds in the block that is named after them. Nobody
+    /// else's notes are looked at.
+    pub(crate) fn settle(
+        &mut self,
         client: ClientId,
-        mut added: String,
-        rescue: Option<&Rescue>,
+        arrived: &[Range<u64>],
         is_in_place: impl Fn(&Note) -> bool,
-    ) -> Vec<NoteKey> {
-        let mut answered = Vec::new();
-        let theirs = self.0.iter().map(|open| &open.note);
-        for note in theirs.filter(|note| note.key.client == client) {
-            // What was added once can answer one note.
-            let Some(start) = added.find(&note.text.text) else {
-                continue;
-            };
-            let is_named = rescue.is_some_and(|rescue| rescue.covers(&note.text.clocks));
-            if is_named || is_in_place(note) {
-                added.replace_range(start..start + note.text.text.len(), GAP);
-                answered.push(note.key);
+    ) -> Vec<NoteChange> {
+        self.change(|note| {
+            let is_theirs = note.key.client == client;
+            let has_arrived = is_theirs && note.text.take_out(arrived);
+            if is_theirs && !note.text.text.is_empty() && is_in_place(note) {
+                note.text.text.clear();
+                return true;
             }
-        }
-        answered
+            has_arrived
+        })
+    }
+
+    /// What this client has lost.
+    pub(crate) fn texts_of(&self, client: ClientId) -> impl Iterator<Item = &UnseenText> {
+        let notes = self.0.iter().map(|open| &open.note);
+        let theirs = notes.filter(move |note| note.key.client == client);
+        theirs.map(|note| &note.text)
+    }
+
+    /// Changes notes, and gives up those without any text left. `change` says whether it did
+    /// something.
+    fn change(&mut self, change: impl Fn(&mut Note) -> bool) -> Vec<NoteChange> {
+        let mut changes = Vec::new();
+        self.0.retain_mut(|open| {
+            if !change(&mut open.note) {
+                return true;
+            }
+            let is_left = !open.note.text.text.is_empty();
+            changes.push(if is_left {
+                NoteChange::Keep(open.note.clone())
+            } else {
+                NoteChange::Forget(open.note.key)
+            });
+            is_left
+        });
+        changes
     }
 
     pub(crate) fn forget(&mut self, keys: &[NoteKey]) {
@@ -103,22 +118,10 @@ impl Notes {
 
     /// Takes out what somebody has deleted by name although it was gone already.
     pub(crate) fn erase(&mut self, erased: &Erased) -> Vec<NoteChange> {
-        let mut changes = Vec::new();
         if erased.is_empty() {
-            return changes;
+            return Vec::new();
         }
-        self.0.retain_mut(|open| {
-            if open.note.text.erase(erased) {
-                let is_left = !open.note.text.text.is_empty();
-                changes.push(match is_left {
-                    true => NoteChange::Keep(open.note.clone()),
-                    false => NoteChange::Forget(open.note.key),
-                });
-                return is_left;
-            }
-            true
-        });
-        changes
+        self.change(|note| note.text.erase(erased))
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {

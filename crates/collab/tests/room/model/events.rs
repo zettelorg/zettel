@@ -107,7 +107,7 @@ impl World {
         let fresh = self.fresh_client();
         let was_joining = matches!(self.browsers[who].link, Link::Joining(_));
         let before = self.browsers[who].peer();
-        let effects = self.browsers[who].receive(down, fresh, &self.oracle.deleted)?;
+        let effects = self.browsers[who].receive(down, fresh)?;
         self.oracle.note(&effects);
         if effects.was_restored {
             self.count("told of a restored page");

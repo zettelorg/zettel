@@ -2,16 +2,17 @@
 //! puts it back, or the room does.
 
 use zettel_api::{EditRefusal, UserId};
-use zettel_doc::engine::{ClientId, DocEngine, Erased, UnseenText};
+use zettel_doc::engine::{AddedText, ClientId, DocEngine, Erased, UnseenText};
 
 use super::io::{Output, ReloadReason};
 use super::log::{Along, NewRow};
-use super::notes::{GAP, OpenNote};
+use super::notes::OpenNote;
 use super::{Body, Room};
 use crate::document::EditFailure;
 use crate::frames::Rescue;
 use crate::put_back::Placed;
-use crate::slot::{Note, NoteChange, NoteKey, Origin, PeerId};
+use crate::rescued::arrived;
+use crate::slot::{Note, NoteChange, Origin, PeerId};
 use crate::update::OriginalUpdate;
 
 /// An update that is in the document and not in the save slot yet.
@@ -22,8 +23,8 @@ pub(super) struct Taken {
     pub(super) account: UserId,
     pub(super) update: OriginalUpdate,
     pub(super) cleanup: Option<OriginalUpdate>,
-    /// What it brings that was not there. Asked for only when a note could need it.
-    pub(super) new_text: String,
+    /// The letters that it brings and that were not there. Asked for only when a note could need them.
+    pub(super) added: Vec<AddedText>,
     /// What the browser says that it puts back.
     pub(super) rescue: Option<Rescue>,
 }
@@ -55,12 +56,6 @@ impl<E: DocEngine> Room<E> {
     /// Finishes an update that was applied: nothing that nobody decided to delete stays deleted, and
     /// nothing that somebody did comes back.
     pub(super) fn follow_up(&mut self, taken: Taken, unseen: Vec<UnseenText>, erased: &Erased) {
-        // Text of its own that came for a block that is gone. It is on nobody's page, so it answers no
-        // note.
-        let mut taken = taken;
-        for dead in unseen.iter().filter(|text| text.client == taken.client) {
-            taken.new_text = taken.new_text.replacen(&dead.text, GAP, 1);
-        }
         let (theirs, ours): (Vec<_>, Vec<_>) = unseen
             .into_iter()
             .map(Note::from)
@@ -121,10 +116,8 @@ impl<E: DocEngine> Room<E> {
             changes.push(NoteChange::Keep(note.clone()));
             self.notes.add(note, Some(taken.account), due);
         }
-        // Also the new ones: after a reconnect, one update can bring a text and put it back.
-        let answered = self.answered_by(&taken);
-        self.notes.forget(&answered);
-        changes.extend(answered.into_iter().map(NoteChange::Forget));
+        // Also of the new ones: one update can bring a text for a block that is gone, and its copy.
+        changes.extend(self.settle_notes(&taken));
         let by_engine = |update, writer| NewRow {
             update,
             author: None,
@@ -164,15 +157,24 @@ impl<E: DocEngine> Room<E> {
         }
     }
 
-    /// Which open notes the text of this update answers.
-    fn answered_by(&self, taken: &Taken) -> Vec<NoteKey> {
+    /// Settles what this update has put back, see [`rescued`](crate::rescued).
+    fn settle_notes(&mut self, taken: &Taken) -> Vec<NoteChange> {
         let Body::Open(document) = &self.body else {
             return Vec::new();
         };
-        let (added, rescue) = (taken.new_text.clone(), taken.rescue.as_ref());
-        let is_in_place = |note: &Note| document.has_in_place(note);
-        self.notes
-            .answered(taken.client, added, rescue, is_in_place)
+        // An update that only repeats what is known adds no letters, whatever its browser claims.
+        if taken.added.is_empty() {
+            return Vec::new();
+        }
+        let texts = self.notes.texts_of(taken.client);
+        let claimed = taken.rescue.as_ref();
+        let clocks = claimed.map(|rescue| arrived(rescue, &taken.added, texts));
+        // Reading the page takes a while, so only when the text can be there since this update.
+        let added: String = taken.added.iter().map(|part| part.text.as_str()).collect();
+        let is_in_place =
+            |note: &Note| added.contains(&note.text.text) && document.has_in_place(note);
+        let clocks = clocks.unwrap_or_default();
+        self.notes.settle(taken.client, &clocks, is_in_place)
     }
 
     /// Puts back what no editor has put back in time.

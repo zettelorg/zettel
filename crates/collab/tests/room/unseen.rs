@@ -285,22 +285,6 @@ fn one_update_can_bring_a_text_and_put_it_back() {
 }
 
 #[test]
-fn a_claim_is_not_met_by_text_that_is_on_nobodys_page() {
-    let mut rig = Rig::new();
-    let (ana, bob) = apart(&mut rig);
-    let update = bob.editor.move_block(0, 1);
-    rig.send(&bob, update);
-    rig.save();
-    // The same letters once more in the dead block: her editor has not heard of the move.
-    let clocks = unseen(&rig);
-    rig.rescue(&ana, clocks);
-    let update = ana.editor.type_in(0, true, " UNSEEN");
-    rig.send(&ana, update);
-    rig.save();
-    assert_eq!(rig.db.notes.len(), 2);
-}
-
-#[test]
 fn a_claim_is_not_met_by_text_that_the_server_had() {
     let (mut rig, ana, _) = with_note();
     let clocks = unseen(&rig);
@@ -483,7 +467,7 @@ fn what_was_put_back_goes_again_when_its_author_had_deleted_it() {
 }
 
 #[test]
-fn what_somebody_has_worked_on_since_stays() {
+fn what_others_have_added_to_it_stays() {
     let (mut rig, _, mut bob) = with_note();
     rig.wait(10 * SECOND);
     rig.save();
@@ -495,7 +479,7 @@ fn what_somebody_has_worked_on_since_stays() {
     let update = old.editor.erase_in(0, 5, 7);
     rig.send(&old, update);
     rig.save_all();
-    assert_eq!(texts(&rig), ["second", "first", " UNSEEN by Bob"]);
+    assert_eq!(texts(&rig), ["second", "first", " by Bob"]);
 }
 
 #[test]

@@ -68,19 +68,8 @@ impl Rescue {
         Ok(Self(clocks))
     }
 
-    /// Whether every one of these clocks is named.
-    pub(crate) fn covers(&self, clocks: &[Range<u64>]) -> bool {
-        let mut named = self.0.clone();
-        named.sort_unstable_by_key(|range| range.start);
-        clocks.iter().all(|wanted| {
-            let mut next = wanted.start;
-            for range in &named {
-                if range.start <= next {
-                    next = next.max(range.end);
-                }
-            }
-            next >= wanted.end
-        })
+    pub(crate) fn clocks(&self) -> &[Range<u64>] {
+        &self.0
     }
 }
 

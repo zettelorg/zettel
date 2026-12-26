@@ -49,6 +49,7 @@ pub mod frames;
 mod policy;
 mod position;
 mod put_back;
+mod rescued;
 mod room;
 mod slot;
 mod update;

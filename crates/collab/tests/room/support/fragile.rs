@@ -1,8 +1,8 @@
 //! An engine that breaks when it is asked to.
 
 use zettel_doc::engine::{
-    Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault, LoadError,
-    OctoEngine, Revision, Snapshot, SnapshotError, Stored, Tree,
+    AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
+    LoadError, OctoEngine, Revision, Snapshot, SnapshotError, Stored, Tree,
 };
 
 /// Whoever types this breaks the document, as some crafted updates do.
@@ -28,8 +28,8 @@ impl DocEngine for Fragile {
         Ok(applied)
     }
 
-    fn new_text(&self, update: &[u8]) -> String {
-        self.0.new_text(update)
+    fn added_text(&self, update: &[u8], client: ClientId) -> Vec<AddedText> {
+        self.0.added_text(update, client)
     }
 
     fn clients(&self) -> usize {
