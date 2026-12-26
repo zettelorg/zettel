@@ -52,11 +52,16 @@ const LOOK: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "");
 
 /// The invite, for use. The lock of the workspace is held, and the account of whoever made the invite is
 /// locked here: it cannot be disabled before the transaction ends, however long that waits for something
-/// else. Nothing else that this reads can change without the lock of the workspace.
+/// else. Nothing else that this reads can change without the lock of the workspace, except that a
+/// password reset of the maker deletes the invite.
+///
+/// This waits for such a reset, but may still find the invite: after the wait Postgres reads the locked
+/// row again, and no other. [`OpenInvite::accept`] is what notices.
 const CLAIM: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "FOR SHARE OF c");
 
 /// An invite that was found to work while the lock of its workspace was held. Whoever has it also has
-/// that [`LockedTx`], and it is good for as long as that is open.
+/// that [`LockedTx`]. Only [`OpenInvite::accept`] makes sure that it is still there (see [`CLAIM`]), so
+/// commit nothing that rests on it before that.
 #[derive(Debug)]
 pub(crate) struct OpenInvite {
     workspace: WorkspaceId,
@@ -87,8 +92,7 @@ impl OpenInvite {
     ///
     /// Refuses a member as [`Refusal::ALREADY_A_MEMBER`]. The transaction is gone then, so the invite
     /// stays open. Refuses as [`Refusal::LINK_INVALID`] an invite that is gone: a password reset of
-    /// whoever made it deletes it without the lock of the workspace, and [`CLAIM`] waits for that reset,
-    /// but still sees the invite as it was before.
+    /// whoever made it deletes it without the lock of the workspace (see [`CLAIM`]).
     pub(crate) async fn accept(
         self,
         mut tx: LockedTx,
@@ -172,7 +176,7 @@ impl Db {
     }
 
     /// Finds an invite by its link and takes the lock of its workspace, under which nobody else can
-    /// use, renew or withdraw it. Call [`OpenInvite::accept`] with the transaction next.
+    /// use, renew or revoke it. Only a password reset of its maker still can end it. Call [`OpenInvite::accept`] with the transaction next.
     ///
     /// Refuses a link that does not work as [`Refusal::LINK_INVALID`], whatever the reason.
     pub(crate) async fn open_invite(
