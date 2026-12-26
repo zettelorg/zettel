@@ -6,6 +6,7 @@ mod database_gone;
 mod dying;
 mod files;
 mod harness;
+mod mcp;
 mod new_server;
 mod operator;
 mod pages;

@@ -66,8 +66,9 @@ except that an admin may appoint one when no owner's account is enabled.
 }
 
 === change_page
-Changes the title or the icon of a page.
+Changes the title, the icon or the other names of a page.
 
+`title_changed`: the page has a title that is not among the `expected` ones.
 `page_trashed`: the page is in the trash.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
@@ -84,6 +85,18 @@ Changes the title or the icon of a page.
                 "set_title"
               ],
               "type": "string"
+            },
+            "expected": {
+              "description": "The titles that this may replace. If the page has another one by now, nothing is changed, and the\nanswer is `title_changed`. Left out, the last change wins.\nAt most 20 titles.",
+              "items": {
+                "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
+                "format": "single-line",
+                "maxLength": 500,
+                "minLength": 0,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": "array"
             },
             "title": {
               "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
@@ -131,6 +144,31 @@ Changes the title or the icon of a page.
             }
           },
           "required": [
+            "edit"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Makes these, at most 10, all there are. The date of the last edit stays.",
+          "properties": {
+            "edit": {
+              "enum": [
+                "set_other_names"
+              ],
+              "type": "string"
+            },
+            "names": {
+              "items": {
+                "description": "Something else that people call a page, such as \"Vacation\" for \"Annual leave\". Search treats it like the\ntitle.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "names",
             "edit"
           ],
           "type": "object"
@@ -290,6 +328,84 @@ Renames a space, changes its icon, or moves it among the others.
   },
   "required": [
     "space_id",
+    "destination",
+    "body"
+  ],
+  "type": "object"
+}
+
+=== change_tag
+Gives a tag another name or colour, on every page that has it.
+
+`conflict`: there is another one with this name, whatever its case (`field` is `name`).
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "One change to a tag, on every page that has it.",
+      "oneOf": [
+        {
+          "properties": {
+            "edit": {
+              "enum": [
+                "rename"
+              ],
+              "type": "string"
+            },
+            "name": {
+              "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "edit"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "color": {
+              "description": "The colours of callouts, text and tags.",
+              "enum": [
+                "grey",
+                "blue",
+                "green",
+                "amber",
+                "rose",
+                "violet"
+              ],
+              "type": "string"
+            },
+            "edit": {
+              "enum": [
+                "set_color"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "color",
+            "edit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id",
     "destination",
     "body"
   ],
@@ -527,6 +643,47 @@ Makes a team space, to which the caller has full access.
   "type": "object"
 }
 
+=== create_tag
+Makes a tag that is on no page yet.
+
+Everybody in the workspace but guests can see its name. `conflict`: there is one with this name, whatever
+its case (`field` is `name`).
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "color": {
+      "description": "The colours of callouts, text and tags.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination",
+    "color",
+    "name"
+  ],
+  "type": "object"
+}
+
 === delete_group
 Deletes a group, and with it the access it gave.
 
@@ -597,6 +754,29 @@ the trash count, also the ones the caller cannot see.
   },
   "required": [
     "space_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== delete_tag
+Deletes a tag and takes it off every page, also off those that the caller cannot see.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id",
     "consequence"
   ],
   "type": "object"
@@ -750,6 +930,17 @@ only start empty.
   "required": [
     "page_id"
   ],
+  "type": "object"
+}
+
+=== get_search_state
+Shows the state of the search index of the workspace.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
   "type": "object"
 }
 
@@ -1081,6 +1272,77 @@ Lists the spaces the caller can open, team spaces first, in their order.
   "type": "object"
 }
 
+=== list_tagged_pages
+Lists the pages that have a tag, by id and 100 at a time.
+
+Only those that the caller can see, and none that is in the trash. A tag that `list_tags` does not show the
+caller is `not_found`.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id"
+  ],
+  "type": "object"
+}
+
+=== list_tags
+Lists the tags of the workspace, by name.
+
+A guest, and a token for one space, get only those that are on a page they can read.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_tags_on_page
+Lists the ids of the tags on a page, by the names of the tags.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === list_trashed_pages
 Lists what the caller can see of the trash, newest first and 500 pages at a time.
 
@@ -1338,6 +1600,27 @@ read; the last version that can is at `recovery`.
   },
   "required": [
     "page_id"
+  ],
+  "type": "object"
+}
+
+=== rebuild_search
+Makes the search index of the workspace anew, in the background.
+
+The old one answers until then, unless it is damaged. `conflict`: that is being done already.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination"
   ],
   "type": "object"
 }
@@ -1722,6 +2005,243 @@ Runs a tool from `find_tools` that adds or changes something.
   "type": "object"
 }
 
+=== search_pages
+Searches the titles and the text of the pages that the caller can see, 20 at a time.
+
+Without any text, it lists the newest pages that the filters leave. A filter that names something the
+caller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the
+same search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "$defs": {
+    "DateRange": {
+      "description": "Some days, in UTC.",
+      "oneOf": [
+        {
+          "properties": {
+            "range": {
+              "enum": [
+                "today"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "range"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "days": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "range": {
+              "enum": [
+                "last_days"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "days",
+            "range"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Both days are part of it.",
+          "properties": {
+            "from": {
+              "description": "A day in UTC, such as `2026-12-25`.",
+              "format": "date",
+              "type": "string"
+            },
+            "range": {
+              "enum": [
+                "between"
+              ],
+              "type": "string"
+            },
+            "to": {
+              "description": "A day in UTC, such as `2026-12-25`.",
+              "format": "date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "to",
+            "range"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; `null` for the first part.\nA place in the results of a search. Send back what `next` says, with the same search.",
+      "maxLength": 48,
+      "minLength": 48,
+      "type": "string"
+    },
+    "filters": {
+      "description": "At most 20. Filters of one kind widen each other, and different kinds narrow.",
+      "items": {
+        "description": "Which pages to look at. One that names something the reader cannot see leaves nothing.",
+        "oneOf": [
+          {
+            "description": "Pages below this one, at any depth.",
+            "properties": {
+              "filter": {
+                "enum": [
+                  "below"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "space_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "space_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "tag"
+                ],
+                "type": "string"
+              },
+              "tag_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tag_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "created_by"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "edited",
+                  "created"
+                ],
+                "type": "string"
+              },
+              "within": {
+                "$ref": "#/$defs/DateRange"
+              }
+            },
+            "required": [
+              "within",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Looks for the words in titles and other names only.",
+            "properties": {
+              "filter": {
+                "enum": [
+                  "title_only"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "filter"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "sort": {
+      "description": "What comes first. `best` goes by how well a page fits; the others by when it was edited or made.",
+      "enum": [
+        "best",
+        "edited_newest",
+        "edited_oldest",
+        "created_newest",
+        "created_oldest"
+      ],
+      "type": "string"
+    },
+    "text": {
+      "description": "What somebody typed into the search, as they typed it: white space at the end says that the last word\nis whole. May be empty.",
+      "format": "single-line",
+      "maxLength": 500,
+      "minLength": 0,
+      "type": "string"
+    },
+    "typing": {
+      "description": "Whether somebody is still typing. With `in_progress` the last word may be only the beginning of one.",
+      "enum": [
+        "in_progress",
+        "complete"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "filters",
+    "sort",
+    "text",
+    "typing"
+  ],
+  "type": "object"
+}
+
 === set_page_access
 Shares a page with someone, changes their level, or stops sharing it with them.
 
@@ -1979,6 +2499,34 @@ shared. `not_found` also for a person or a group that is not in the workspace.
   "type": "object"
 }
 
+=== tag_page
+Puts a tag on a page.
+
+A page that has it already stays as it is. `page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "tag_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
 === trash_page
 Puts a page and everything below it in the trash.
 
@@ -1998,6 +2546,34 @@ Puts a page and everything below it in the trash.
   },
   "required": [
     "page_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
+=== untag_page
+Takes a tag off a page.
+
+A page that does not have it stays as it is. `page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "tag_id",
     "destination"
   ],
   "type": "object"

@@ -5,6 +5,7 @@ import { parseId } from "@/api/boundary";
 import type { PageId } from "@/api/types";
 
 import {
+  caret,
   caretAt,
   closePagesAfterEach,
   openPage,
@@ -15,6 +16,7 @@ import {
   type OpenPage,
 } from "../testing";
 import type { PageDirectory, PageEntry } from "./directory";
+import { addSubpage, askForPage } from "./source";
 
 closePagesAfterEach();
 
@@ -164,6 +166,87 @@ describe("a sub-page", () => {
       expect(page.editor.state.doc.child(2).attrs["pageId"]).toBe(id("c"));
     }
     expect(a.editor.view.dom.querySelector("a.blk-page")).toHaveTextContent("Untitled");
+  });
+
+  /** A workspace whose new page is there when the test says so. */
+  function slowWorkspace() {
+    const { pages } = workspace();
+    const made: (() => void)[] = [];
+    vi.mocked(pages.createSubpage).mockImplementation(
+      () => new Promise((resolve) => made.push(() => resolve(id("c")))),
+    );
+    const makePage = () =>
+      act(async () => {
+        made.shift()?.();
+        await Promise.resolve();
+      });
+    return { pages, makePage };
+  }
+
+  it("gets its block where it was asked for, while the person writes on elsewhere", async () => {
+    const { pages, makePage } = slowWorkspace();
+    const { a, b, sync } = openPair(["one", "", "last"], [{ pages }]);
+    caretAt(a, [1, 0]);
+    typeText(a, "/sub");
+    press(a, "Enter");
+    caretAt(a, [2, 4]);
+    typeText(a, " else");
+    const marked = a.editor.state.selection.from;
+    await makePage();
+    expect(a.editor.state.selection.from).toBe(marked + 1);
+    typeText(a, "where");
+    sync();
+    for (const page of [a, b]) {
+      expect(shown(page)).toEqual(["one", "pageBlock:", "", "last elsewhere"]);
+      expect(page.editor.state.doc.child(1).attrs["pageId"]).toBe(id("c"));
+    }
+    // Making the block was one step, and it is the one before the words that came after it.
+    act(() => {
+      a.editor.commands.undo();
+      a.editor.commands.undo();
+    });
+    expect(shown(a)).toEqual(["one", "", "last else"]);
+  });
+
+  it("stands below a block with text and its children, and at the end when that block is gone", async () => {
+    const { pages, makePage } = slowWorkspace();
+    const { a, b, sync } = openPair(["parent", ">child", "last"], [{ pages }]);
+    caretAt(a, [0, 6]);
+    act(() => void addSubpage(a.editor, pages));
+    caretAt(a, [2, 0]);
+    await makePage();
+    expect(shown(a)).toEqual(["parent", ">child", "pageBlock:", "", "last"]);
+    expect(caret(a)).toEqual([4, 0]);
+    // Somebody deletes the block it is asked in before the page is there.
+    caretAt(a, [4, 4]);
+    act(() => void addSubpage(a.editor, pages));
+    sync();
+    act(() => {
+      const { state, view } = b.editor;
+      const last = state.doc.lastChild;
+      const end = state.doc.content.size;
+      view.dispatch(state.tr.delete(end - (last?.nodeSize ?? 0), end));
+    });
+    sync();
+    await makePage();
+    sync();
+    for (const page of [a, b]) {
+      expect(shown(page)).toEqual(["parent", ">child", "pageBlock:", "", "pageBlock:"]);
+    }
+  });
+
+  it("is not made on a page that may only be read", async () => {
+    const { pages } = workspace();
+    const page = openPage(["a"], { ui: [{ pages }] });
+    caretAt(page, [0, 1]);
+    act(() => {
+      page.editor.setEditable(false);
+    });
+    await act(() => addSubpage(page.editor, pages));
+    expect(pages.createSubpage).not.toHaveBeenCalled();
+    act(() => askForPage(page.editor));
+    expect(shown(page)).toEqual(["a"]);
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("leaves the page as it was, and says so, when the page cannot be made", async () => {

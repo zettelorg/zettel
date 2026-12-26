@@ -28,7 +28,7 @@ const GLOBAL: [&str; 14] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 26] = [
+const TENANT: [&str; 31] = [
     "access_grants",
     "access_lists",
     "api_tokens",
@@ -38,6 +38,8 @@ const TENANT: [&str; 26] = [
     "files",
     "group_members",
     "groups",
+    "import_items",
+    "imports",
     "invites",
     "memberships",
     "page_doc",
@@ -51,6 +53,9 @@ const TENANT: [&str; 26] = [
     "page_revision",
     "page_visits",
     "pages",
+    "properties",
+    "property_options",
+    "property_values",
     "spaces",
     "token_activity",
     "token_reads",
@@ -226,7 +231,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`), the tree of pages and
 /// their access lists and files, which only change under the workspace's lock, or what is on a page,
 /// which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 72] = [
+const ONLY_A_BUG: [&str; 81] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -254,6 +259,10 @@ const ONLY_A_BUG: [&str; 72] = [
     "groups.groups_workspace_id_fkey",
     "identities.identities_user_id_fkey",
     "identities.identities_user_issuer_key",
+    "import_items.import_items_import_fkey",
+    "imports.imports_archive_fkey",
+    "imports.imports_created_by_fkey",
+    "imports.imports_workspace_id_fkey",
     "instance_audit_log.instance_audit_log_actor_id_fkey",
     "invites.invites_accepted_by_fkey",
     "invites.invites_created_by_fkey",
@@ -283,6 +292,11 @@ const ONLY_A_BUG: [&str; 72] = [
     "password_resets.password_resets_created_by_fkey",
     "password_resets.password_resets_user_id_fkey",
     "password_resets.password_resets_user_key",
+    "properties.properties_name_key",
+    "properties.properties_role_key",
+    "properties.properties_workspace_id_fkey",
+    "property_options.property_options_property_fkey",
+    "property_values.property_values_page_fkey",
     "sessions.sessions_token_key",
     "sessions.sessions_user_id_fkey",
     "spaces.spaces_one_private_per_member",
@@ -473,7 +487,7 @@ const DEFINITIONS: &[(&str, &str)] = &[
     ),
     (
         "pages.pages_new_search_version",
-        "CREATE TRIGGER pages_new_search_version BEFORE UPDATE OF title, icon, space_id, access_list_id, trashed_at, updated_at ON public.pages FOR EACH ROW WHEN (((((((old.title IS DISTINCT FROM new.title) OR (old.icon IS DISTINCT FROM new.icon)) OR (old.space_id IS DISTINCT FROM new.space_id)) OR (old.access_list_id IS DISTINCT FROM new.access_list_id)) OR (old.trashed_at IS DISTINCT FROM new.trashed_at)) OR (old.updated_at IS DISTINCT FROM new.updated_at))) EXECUTE FUNCTION pages_new_search_version()",
+        "CREATE TRIGGER pages_new_search_version BEFORE UPDATE OF title, other_names, icon, space_id, access_list_id, trashed_at, created_by, updated_at ON public.pages FOR EACH ROW WHEN (((((((((old.title IS DISTINCT FROM new.title) OR (old.other_names IS DISTINCT FROM new.other_names)) OR (old.icon IS DISTINCT FROM new.icon)) OR (old.space_id IS DISTINCT FROM new.space_id)) OR (old.access_list_id IS DISTINCT FROM new.access_list_id)) OR (old.trashed_at IS DISTINCT FROM new.trashed_at)) OR (old.created_by IS DISTINCT FROM new.created_by)) OR (old.updated_at IS DISTINCT FROM new.updated_at))) EXECUTE FUNCTION pages_new_search_version()",
     ),
     (
         "pages.pages_parent_fkey",

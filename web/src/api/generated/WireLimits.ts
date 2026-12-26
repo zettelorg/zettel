@@ -7,6 +7,10 @@ export type WireLimits = {
   file_name_chars: 255;
   link_chars: 2048;
   max_indent: 32;
+  other_name_chars: 200;
+  other_names: 10;
+  search_filters: 20;
+  search_text_chars: 500;
   tag_name_chars: 100;
   update_bytes: 8388608;
 };

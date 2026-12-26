@@ -136,7 +136,8 @@ impl Listener {
                 | WorkspaceSignal::SpacesChanged(_)
                 | WorkspaceSignal::Pages(_)
                 | WorkspaceSignal::BodyProjected(_)
-                | WorkspaceSignal::FavoritesChanged(_) => {}
+                | WorkspaceSignal::FavoritesChanged(_)
+                | WorkspaceSignal::TagsChanged => {}
             }
         }
         backlog.access_changes += usize::from(changes_access);
@@ -217,6 +218,7 @@ pub(super) fn tell(
             WorkspaceSignal::FavoritesChanged(user) => {
                 others.favorites |= *user == before.scope.user_id() && !is_confined;
             }
+            WorkspaceSignal::TagsChanged => others.tags |= !is_confined,
             // `hear` has seen to these.
             WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}
             // Not for browsers: they hear of the page itself.
@@ -248,6 +250,7 @@ struct Others {
     members: bool,
     workspace: bool,
     favorites: bool,
+    tags: bool,
 }
 
 impl Others {
@@ -258,6 +261,7 @@ impl Others {
             (self.members, WorkspaceEvent::MembersChanged),
             (self.workspace, WorkspaceEvent::WorkspaceChanged),
             (self.favorites, WorkspaceEvent::FavoritesChanged),
+            (self.tags, WorkspaceEvent::TagsChanged),
         ]
         .into_iter()
         .filter_map(|(has_changed, event)| has_changed.then_some(event))

@@ -5,10 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::Value;
 use uuid::Uuid;
+use zettel_api::ImportItemFilter;
 use zettel_ops::{Answer as Documented, Method, Operation, Place};
+use zettel_test_support::TestDb;
 
 use super::people::{Caller, Stage};
-use super::truth::{Known, Truth, VIEW, marks};
+use super::truth::{File, Known, Truth, VIEW, marks};
 use crate::described;
 use crate::support::{Answer, App};
 
@@ -54,9 +56,16 @@ pub(super) fn names_only(known: &Known, answer: &Answer) -> Result<()> {
     Ok(())
 }
 
+/// How much one server is asked before another takes its place. It counts what a program asks for, and lets it
+/// wait after some hundred requests.
+const ONE_SERVER: usize = 300;
+
 /// One reading of everything by one caller.
 struct Reading<'a> {
-    app: &'a App,
+    db: &'a TestDb,
+    app: App,
+    /// How often this server was asked.
+    asked: usize,
     truth: &'a Truth,
     caller: &'a Caller,
     known: Known,
@@ -66,12 +75,14 @@ struct Reading<'a> {
 
 impl Reading<'_> {
     async fn ask(&mut self, operation: &Operation, uri: &str) -> Result<Answer> {
-        let answer = self.caller.get(self.app, uri).await?;
-        if answer.is_stub {
-            return Ok(answer);
+        if self.asked == ONE_SERVER {
+            (self.app, self.asked) = (App::new(self.db), 0);
         }
+        self.asked += 1;
+        let answer = self.caller.get(&self.app, uri).await?;
         let refused = answer.status.is_client_error();
-        ensure!(!answer.status.is_server_error(), "{answer:?}");
+        let is_fine = answer.is_stub || !answer.status.is_server_error();
+        ensure!(is_fine, "{answer:?}");
         // What a refusal says is the same for everybody.
         let nothing = Known::default();
         names_only(if refused { &nothing } else { &self.known }, &answer)?;
@@ -84,51 +95,65 @@ impl Reading<'_> {
         Ok(answer)
     }
 
-    /// The addresses of an operation: one for each id that its path can have, with the id. `None` for a path
-    /// without one.
+    /// The addresses of an operation: one for all that its path can name, with the id that decides who may
+    /// know of it. `None` for a path without one.
     fn addresses(&self, operation: &Operation) -> Result<Vec<(Option<Uuid>, String)>> {
         let path = operation.path.as_str();
         let path = path.replace("{workspace_id}", &self.workspace.to_string());
-        let ids: Vec<Uuid> = if path.contains("{page_id}") {
-            self.truth.pages.iter().map(|page| page.id).collect()
-        } else if path.contains("{space_id}") {
-            self.truth.spaces.iter().map(|space| space.id).collect()
-        } else {
+        let Some(things) = self.things(&path) else {
+            ensure!(!path.contains('{'), "teach this test what {path} takes");
             return Ok(vec![(None, path)]);
         };
-        if path.contains("{file_id}") {
-            return Ok(self.files(&path, &ids));
-        }
-        let fill = |id: Uuid| {
-            let id = id.to_string();
-            path.replace("{page_id}", &id).replace("{space_id}", &id)
-        };
+        // All its names are about something that is not there.
         let nowhere = Uuid::now_v7();
-        let addresses: Vec<_> = (ids.into_iter().chain([nowhere]))
-            .map(|id| (Some(id), fill(id)))
-            .collect();
-        ensure!(
-            !fill(nowhere).contains('{'),
-            "teach this test what {path} takes"
-        );
+        let mut nothing = path.clone();
+        for name in operation.path.placeholders() {
+            nothing = nothing.replace(&format!("{{{name}}}"), &nowhere.to_string());
+        }
+        let mut addresses = Vec::new();
+        for ids in things {
+            let mut address = path.clone();
+            for (name, id) in &ids {
+                address = address.replace(name, &id.to_string());
+            }
+            ensure!(!address.contains('{'), "teach this test what {path} takes");
+            addresses.push((ids.first().map(|(_, id)| *id), address));
+        }
+        addresses.push((Some(nowhere), nothing));
         Ok(addresses)
     }
 
-    /// Every file by the address of its page, and by that of another one: whoever can open both has to ask the
-    /// right one. The last is a file of nothing on no page.
-    fn files(&self, path: &str, pages: &[Uuid]) -> Vec<(Option<Uuid>, String)> {
-        let nowhere = Uuid::now_v7();
-        let fill = |page: Uuid, file: Uuid| {
-            let address = path.replace("{page_id}", &page.to_string());
-            (Some(page), address.replace("{file_id}", &file.to_string()))
-        };
-        let others = pages.iter().cycle().skip(1);
-        let files = self.truth.files.iter().zip(others);
-        let mut all: Vec<_> = files
-            .flat_map(|((page, file), other)| [fill(*page, *file), fill(*other, *file)])
-            .collect();
-        all.push(fill(nowhere, nowhere));
-        all
+    /// Everything that a path can be about, each with the ids that go into it: the first of them decides who
+    /// may know of it. `None` for a path that names nothing.
+    fn things(&self, path: &str) -> Option<Vec<Vec<(&'static str, Uuid)>>> {
+        let truth = self.truth;
+        let page = |id: Uuid| ("{page_id}", id);
+        Some(if path.contains("{file_id}") {
+            let files = truth.files.iter();
+            // Also by the address of another page: whoever can open both has to ask the right one.
+            let others = truth.pages.iter().cycle().skip(1);
+            let named = |at, file: &File| vec![page(at), ("{file_id}", file.id)];
+            files
+                .zip(others)
+                .flat_map(|(file, other)| [named(file.page, file), named(other.id, file)])
+                .collect()
+        } else if path.contains("{tag_id}") {
+            truth
+                .tags
+                .iter()
+                .map(|it| vec![("{tag_id}", it.id)])
+                .collect()
+        } else if path.contains("{import_id}") {
+            let imports = truth.imports.iter();
+            imports.map(|it| vec![("{import_id}", it.id)]).collect()
+        } else if path.contains("{page_id}") {
+            truth.pages.iter().map(|it| vec![page(it.id)]).collect()
+        } else if path.contains("{space_id}") {
+            let spaces = truth.spaces.iter();
+            spaces.map(|it| vec![("{space_id}", it.id)]).collect()
+        } else {
+            return None;
+        })
     }
 
     /// With everything that can be asked for in the query: all pages at once, and the start of a list.
@@ -146,7 +171,14 @@ impl Reading<'_> {
                         .map(|part| format!("?ids={}", part.join(",")));
                     queries.extend(parts);
                 }
-                (Place::Query, "before" | "after" | "disposition") => queries.push(String::new()),
+                (Place::Query, "before" | "after") => queries.push(String::new()),
+                (Place::Query, "state") => {
+                    let states = ImportItemFilter::ALL.iter();
+                    queries.extend(states.map(|state| format!("?state={}", state.as_str())));
+                }
+                (Place::Query, "disposition") => {
+                    queries.extend(["", "?disposition=inline"].map(str::to_owned));
+                }
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
         }
@@ -163,6 +195,10 @@ impl Reading<'_> {
                 let uri = format!("{address}{query}");
                 let answer = self.ask(operation, &uri).await;
                 let answer = answer.with_context(|| format!("{} read {uri}", self.caller.name))?;
+                if answer.is_stub {
+                    // It is not written yet, and says the same to everybody who gets that far.
+                    return Ok(());
+                }
                 let Some(id) = id else {
                     continue;
                 };
@@ -191,7 +227,9 @@ pub(super) async fn everything(
     let mut problems = Vec::new();
     for caller in &stage.callers {
         let mut reading = Reading {
-            app: &stage.app,
+            db: &stage.db,
+            app: App::new(&stage.db),
+            asked: 0,
             truth,
             caller,
             known: truth.known(caller),
@@ -298,8 +336,6 @@ pub(super) fn routes_with_titles() -> Vec<String> {
         "/pages/{page_id}",
         "/pages/{page_id}/access",
         "/pages/{page_id}/audience",
-        "/pages/{page_id}/files",
-        "/pages/{page_id}/files/{file_id}",
         "/spaces",
         "/spaces/{space_id}/audience",
         "/trash",

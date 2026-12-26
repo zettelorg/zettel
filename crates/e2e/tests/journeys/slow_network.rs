@@ -98,7 +98,10 @@ async fn whoever_is_cut_off_finds_the_server_as_it_was() -> Result<()> {
     let mut socket = owner.listen().await?;
     wire.cut().await;
     let written = owner.write_page(top, "Never sent").await;
-    assert!(matches!(written, Err(CallError::Lost(_))), "{written:?}");
+    assert!(
+        matches!(written, Err(CallError::Unreachable(_))),
+        "{written:?}"
+    );
     assert_eq!(socket.next().await?, Heard::Lost);
     wire.mend().await?;
     assert_eq!(count(&stage, "Never sent").await?, 0);

@@ -129,7 +129,8 @@ impl Scene {
         everything.collect()
     }
 
-    /// Values that a schema allows: every variant and every word, each together with all the others.
+    /// Values that a schema allows: every variant and every word, each together with all the others, and with
+    /// and without what may be left out.
     fn values(&self, schema: &Value) -> Vec<Value> {
         if let Some(variants) = schema["oneOf"].as_array() {
             return variants
@@ -142,7 +143,14 @@ impl Scene {
         }
         if let Some(properties) = schema["properties"].as_object() {
             let mut objects = vec![json!({})];
+            let required = schema["required"].as_array();
             for (name, schema) in properties {
+                let is_required = required.is_some_and(|names| names.contains(&json!(name)));
+                let without = if is_required {
+                    Vec::new()
+                } else {
+                    objects.clone()
+                };
                 let values = self.named(name, schema);
                 let with_each = objects.iter().flat_map(|object| {
                     values.iter().map(move |value| {
@@ -151,7 +159,7 @@ impl Scene {
                         object
                     })
                 });
-                objects = with_each.collect();
+                objects = with_each.chain(without).collect();
             }
             return objects;
         }

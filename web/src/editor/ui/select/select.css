@@ -1,0 +1,8 @@
+/* Chosen blocks are drawn as such (`editor.css`), so the browser's own marks on their text are
+   hidden: on those blocks only, as a rule for the whole page costs a long page its style. */
+@layer components {
+  .ProseMirror > .is-selected::selection,
+  .ProseMirror > .is-selected ::selection {
+    background: transparent;
+  }
+}

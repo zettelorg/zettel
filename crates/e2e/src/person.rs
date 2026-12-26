@@ -4,7 +4,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use reqwest::header::{COOKIE, SET_COOKIE};
-use reqwest::{Method, Response, StatusCode, Url};
+use reqwest::{Method, Response, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use zettel_api::{ApiErrorBody, ApiErrorCode, SessionId, WorkspaceId};
@@ -29,17 +29,26 @@ fn operation(id: &str) -> Result<&'static Operation> {
 /// Why there is no result.
 #[derive(Debug, thiserror::Error)]
 pub enum CallError {
-    #[error("refused with {status}: {body:?}")]
-    Refused {
-        status: StatusCode,
-        body: ApiErrorBody,
-    },
+    #[error("refused: {0:?}")]
+    Refused(ApiErrorBody),
+    /// Nobody was there, so nothing was done.
+    #[error("nobody is there")]
+    Unreachable(#[source] reqwest::Error),
     /// There was no answer, or only half of one. Nobody knows whether anything was done.
     #[error("no answer")]
-    Lost(#[source] reqwest::Error),
+    Lost(#[source] anyhow::Error),
     /// An answer that this server never gives, or a call that cannot be made.
     #[error(transparent)]
     Wrong(#[from] anyhow::Error),
+}
+
+impl From<reqwest::Error> for CallError {
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_connect() {
+            return Self::Unreachable(error);
+        }
+        Self::Lost(error.into())
+    }
 }
 
 /// Who they are to the server.
@@ -257,7 +266,7 @@ impl Call<'_> {
     /// Fails if it is refused, or not answered.
     pub async fn get<T: DeserializeOwned>(self) -> Result<T, CallError> {
         let answer = self.send().await?;
-        let body = answer.bytes().await.map_err(CallError::Lost)?;
+        let body = answer.bytes().await.map_err(CallError::from)?;
         let read = serde_json::from_slice(&body);
         Ok(read.with_context(|| format!("{}", String::from_utf8_lossy(&body)))?)
     }
@@ -269,7 +278,7 @@ impl Call<'_> {
     /// Fails if it is refused, or not answered to the end.
     pub async fn bytes(self) -> Result<Vec<u8>, CallError> {
         let answer = self.send().await?;
-        let body = answer.bytes().await.map_err(CallError::Lost)?;
+        let body = answer.bytes().await.map_err(CallError::from)?;
         Ok(body.to_vec())
     }
 
@@ -280,7 +289,7 @@ impl Call<'_> {
     /// Fails if it is refused, or not answered.
     pub async fn done(self) -> Result<(), CallError> {
         let answer = self.send().await?;
-        let body = answer.bytes().await.map_err(CallError::Lost)?;
+        let body = answer.bytes().await.map_err(CallError::from)?;
         if body.is_empty() {
             return Ok(());
         }
@@ -324,17 +333,17 @@ impl Call<'_> {
                 .header("content-type", "application/octet-stream")
                 .body(bytes),
         };
-        let answer = request.send().await.map_err(CallError::Lost)?;
+        let answer = request.send().await.map_err(CallError::from)?;
         self.person.remember(&answer)?;
         let status = answer.status();
         if status.as_u16() == operation.status {
             return Ok(answer);
         }
-        let body = answer.bytes().await.map_err(CallError::Lost)?;
+        let body = answer.bytes().await.map_err(CallError::from)?;
         let read = serde_json::from_slice(&body);
         let what = || format!("{status}: {}", String::from_utf8_lossy(&body));
         let body = read.with_context(what)?;
-        Err(CallError::Refused { status, body })
+        Err(CallError::Refused(body))
     }
 }
 
@@ -346,7 +355,9 @@ impl Call<'_> {
 pub fn refused<T: std::fmt::Debug>(answer: Result<T, CallError>) -> Result<ApiErrorCode> {
     match answer {
         Ok(done) => bail!("it was not refused: {done:?}"),
-        Err(CallError::Refused { body, .. }) => Ok(body.code),
-        Err(other @ (CallError::Lost(_) | CallError::Wrong(_))) => Err(other.into()),
+        Err(CallError::Refused(body)) => Ok(body.code),
+        Err(other @ (CallError::Unreachable(_) | CallError::Lost(_) | CallError::Wrong(_))) => {
+            Err(other.into())
+        }
     }
 }

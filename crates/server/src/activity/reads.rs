@@ -149,17 +149,13 @@ mod tests {
         assert_eq!(Count::of("read_page"), count(1, 0));
         assert_eq!(Count::of("download_file"), count(1, 0));
         assert_eq!(Count::of("search_pages"), count(0, 1));
+        // The names in the lists are those of routes.
         let operations = catalog().unwrap().operations().iter();
         let ids = operations.map(|operation| operation.id.as_str());
-        let mut counted: Vec<&str> = ids.filter(|id| Count::of(id).is_some()).collect();
+        let mut counted: Vec<_> = ids.filter(|id| Count::of(id).is_some()).collect();
         counted.sort_unstable();
-        // All others of today give out no more than titles and names.
-        let expected = [
-            "download_file",
-            "get_page_blocks",
-            "get_page_recovery",
-            "read_page",
-        ];
+        let mut expected = [PAGES.as_slice(), &SEARCHES].concat();
+        expected.sort_unstable();
         assert_eq!(counted, expected);
     }
 

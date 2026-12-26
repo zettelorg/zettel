@@ -9,7 +9,7 @@ use utoipa::openapi::{Content, RefOr, Required, Response, Schema};
 use crate::operation::{Answer, Body, Extent, Named, Parameter, PathTemplate, Place, Shape};
 use crate::problem::Broken;
 use crate::rules;
-use crate::schema::{Kind, Schemas};
+use crate::schema::{Field, Kind, Schemas};
 
 /// What is sent, in one of the two ways there are.
 enum Sent {
@@ -89,10 +89,11 @@ fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Resul
 }
 
 /// An object with a `next` is a part of a longer list: it has one list, and the route has a parameter to
-/// go on with.
+/// go on with. A search is asked with a body, and that body goes on with it. No program reads such an answer to
+/// its end by itself, so it is no list in parts.
 pub(super) fn in_parts(
     answer: Answer,
-    parameters: &[Parameter],
+    (parameters, body): (&[Parameter], &Body),
     schemas: &Schemas,
 ) -> Result<Answer, Broken> {
     let Answer::Json(Shape::One(whole)) = answer else {
@@ -103,6 +104,9 @@ pub(super) fn in_parts(
     let Some(next) = fields.iter().find(|field| field.name == "next") else {
         return Ok(Answer::Json(Shape::One(whole)));
     };
+    if goes_on_in(body, next, schemas) {
+        return Ok(Answer::Json(Shape::One(whole)));
+    }
     let mut lists = (fields.iter()).filter(|field| matches!(field.kind, Kind::List(_)));
     let (Some(list), None) = (lists.next(), lists.next()) else {
         return Err(Broken::Next);
@@ -119,6 +123,18 @@ pub(super) fn in_parts(
         next: next.name.clone(),
         parameter: parameter.name.clone(),
     }))
+}
+
+/// Whether a `next` can be sent back in the body.
+fn goes_on_in(body: &Body, next: &Field, schemas: &Schemas) -> bool {
+    let Body::Json(body) = body else {
+        return false;
+    };
+    let fields = schemas.fields(body).map(|fields| fields.all);
+    fields.into_iter().flatten().any(|field| {
+        matches!(field.name.as_str(), "before" | "after")
+            && (&field.of, &field.kind) == (&next.of, &next.kind)
+    })
 }
 
 pub(super) fn body(operation: &path::Operation, schemas: &Schemas) -> Result<Body, Broken> {

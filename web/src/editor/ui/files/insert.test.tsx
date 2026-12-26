@@ -14,6 +14,7 @@ import {
   type FilesPage,
   openFilesPair,
   openLines,
+  pasteFiles,
   pdf,
   png,
   settle,
@@ -30,16 +31,6 @@ const transfer = (files: File[], html = ""): Transfer => ({
   files,
   getData: (type) => (type === "text/html" ? html : ""),
 });
-
-/** A paste as the browser sends it. Tells whether the page took it. */
-function paste({ editor }: FilesPage, files: File[], html = ""): boolean {
-  const event = new Event("paste", { cancelable: true });
-  Object.assign(event, { clipboardData: transfer(files, html) });
-  act(() => {
-    editor.view.dom.dispatchEvent(event);
-  });
-  return event.defaultPrevented;
-}
 
 function drop(page: FilesPage, files: File[], onto: number): boolean {
   const { editor, context } = page;
@@ -59,7 +50,7 @@ describe("files that are pasted", () => {
     const files = fakeFiles();
     const page = openLines(["one", "two"], files.store);
     caretAt(page, [0, 3]);
-    expect(paste(page, [png(), pdf()])).toBe(true);
+    expect(pasteFiles(page, [png(), pdf()])).toBe(true);
     expect(shown(page)).toEqual(["one", "image:", "file:", "", "two"]);
     expect(files.pending.map(({ file }) => file.name)).toEqual(["cat.png", "plan.pdf"]);
     expect(screen.getByRole("progressbar", { name: "Uploading cat.png" })).toBeInTheDocument();
@@ -73,7 +64,7 @@ describe("files that are pasted", () => {
     const files = fakeFiles();
     const page = openLines(["a", ""], files.store);
     caretAt(page, [1, 0]);
-    paste(page, [png()]);
+    pasteFiles(page, [png()]);
     expect(shown(page)).toEqual(["a", "image:", ""]);
     expect(caret(page)).toEqual([2, 0]);
     act(() => {
@@ -92,7 +83,7 @@ describe("files that are pasted", () => {
     const files = fakeFiles();
     const page = openLines([""], files.store);
     caretAt(page, [0, 0]);
-    paste(page, [png("first.png"), png("second.png")]);
+    pasteFiles(page, [png("first.png"), png("second.png")]);
     act(() => {
       files.pending[1]?.finish();
     });
@@ -118,12 +109,12 @@ describe("files that are pasted", () => {
     expect(pasted(editor, context, null)).toBe(false);
     expect(shown(page)).toEqual(["a"]);
     // The paste itself goes on to the text, which reads the words.
-    paste(page, [png()], "<p>, and words</p>");
+    pasteFiles(page, [png()], "<p>, and words</p>");
     expect(shown(page)).toEqual(["a, and words"]);
     expect(files.pending).toHaveLength(0);
     // A copied picture comes as a file and as HTML that is nothing but that picture.
     expect(
-      paste(page, [png()], '<meta charset="utf-8"><img src="https://example.org/x.png">'),
+      pasteFiles(page, [png()], '<meta charset="utf-8"><img src="https://example.org/x.png">'),
     ).toBe(true);
     expect(shown(page)).toEqual(["a, and words", "image:", ""]);
     expect(files.pending).toHaveLength(1);

@@ -23,7 +23,7 @@ const andAlso = (before: TokenScope, more: string) =>
 const means: Record<TokenScope, (workspace: string) => string> = {
   read: (workspace) => `Reads what you can read in ${workspace}. Changes nothing.`,
   write: (workspace) =>
-    `Reads what you can read in ${workspace}. Also makes and changes pages with their files, moves them and puts them in the trash.`,
+    `Reads what you can read in ${workspace}. Also makes and changes pages with their files and tags, moves them and puts them in the trash.`,
   full: () =>
     andAlso(
       "write",
@@ -32,7 +32,7 @@ const means: Record<TokenScope, (workspace: string) => string> = {
   admin: () =>
     andAlso(
       "full",
-      "Also changes people's roles and who is in which group, makes spaces, renames the workspace, and reads the invites and the audit log.",
+      "Also changes people's roles and who is in which group, makes spaces, renames the workspace, deletes tags, makes the search index anew, and reads the invites and the audit log.",
     ),
 };
 

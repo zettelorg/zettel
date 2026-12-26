@@ -5,6 +5,7 @@ import type { FileId, FileList, PageId, StoredFile, WorkspaceId } from "@/api/ty
 import { uploadFile } from "@/api/upload";
 import { showToast } from "@/ui";
 
+import { plainName } from "./names";
 import type { FileStore } from "./store";
 
 /** Failures that are about the workspace, not about this one file: they are said at the window's edge. */
@@ -27,7 +28,7 @@ export function pageFiles(workspace: WorkspaceId, page: PageId): FileStore {
         const code = errorCode(error);
         if (code !== null && LOUD.has(code)) {
           showToast({
-            title: `${file.name} was not uploaded`,
+            title: `${plainName(file.name)} was not uploaded`,
             description: errorMessage(error),
             tone: "danger",
           });

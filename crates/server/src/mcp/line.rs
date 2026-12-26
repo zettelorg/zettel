@@ -4,7 +4,7 @@
 //! What happens comes first, then people, then numbers, and what somebody else has written comes last. Two
 //! places are separated by an arrow, which no title keeps (`zettel_mcp::words`).
 
-use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, WorkspaceRole};
+use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, TagName, WorkspaceRole};
 use zettel_db::Scope;
 use zettel_db::approval::{
     Approver, Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned,
@@ -179,7 +179,27 @@ fn line(deed: &Deed) -> String {
             pages(*opens),
             returned.map(no_longer_in).unwrap_or_default()
         ),
+        Deed::ColorTag { tag, seen_by } => format!(
+            "Change the color of a tag. It is seen by {}: {}",
+            count(*seen_by),
+            tag_name(tag)
+        ),
+        Deed::DeleteTag { tag, pages, hidden } => format!(
+            "For good: a tag, which goes off {pages} of the pages that you can see{}: {}",
+            and_hidden(*hidden, ""),
+            tag_name(tag)
+        ),
+        Deed::TagPage { tag, to, readers } => tag_on_page("Put a tag on a page", tag, to, *readers),
+        Deed::UntagPage { tag, from, readers } => {
+            tag_on_page("Take a tag off a page", tag, from, *readers)
+        }
     }
+}
+
+/// `Put a tag on a page. Read by 4 people: Soup → Family / Recipes`
+fn tag_on_page(what: &str, tag: &Label<TagName>, page: &Place, readers: Readers) -> String {
+    let (tag, page) = (tag_name(tag), place(page));
+    format!("{what}. Read by {}: {tag} → {page}", count(readers))
 }
 
 fn place(place: &Place) -> String {
@@ -205,6 +225,10 @@ fn group_name(name: &Label<GroupName>) -> String {
     words::marked(words::name(name.name.as_str()), name.mark.map(mark))
 }
 
+fn tag_name(name: &Label<TagName>) -> String {
+    words::marked(words::name(name.name.as_str()), name.mark.map(mark))
+}
+
 fn count(readers: Readers) -> String {
     words::readers(readers.people, readers.guests)
 }
@@ -215,12 +239,17 @@ fn along(thing: &Thing) -> String {
         0 => String::new(),
         below => format!(", and {below} below"),
     };
-    let hidden = match thing.hidden {
-        Hidden::Nothing => "",
-        Hidden::FromThePerson => ", and some below that you cannot see",
-        Hidden::FromTheProgram => ", and some below that this token cannot see",
+    below + &and_hidden(thing.hidden, " below")
+}
+
+/// `, and some below that you cannot see`
+fn and_hidden(hidden: Hidden, place: &str) -> String {
+    let who = match hidden {
+        Hidden::Nothing => return String::new(),
+        Hidden::FromThePerson => "you",
+        Hidden::FromTheProgram => "this token",
     };
-    below + hidden
+    format!(", and some{place} that {who} cannot see")
 }
 
 /// `; 2 <many>`, or nothing for none.
@@ -421,6 +450,8 @@ fn named(of: &Named) -> (&'static str, String) {
         Named::Workspace(name) => ("Rename the workspace", now(words::title(name.as_str()))),
         Named::Group(name) => ("Rename a group", now(group_name(name))),
         Named::NewGroup => ("New group", String::new()),
+        Named::Tag(name) => ("Rename a tag", now(tag_name(name))),
+        Named::NewTag => ("New tag", String::new()),
     }
 }
 

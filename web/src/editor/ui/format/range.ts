@@ -3,13 +3,9 @@ import type { ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 
 import { parseHref } from "../../schema/href";
+import { keep, type Kept, type Range, rangeOf } from "../kept";
+import { canEdit } from "../steps";
 import { createStore, type Store } from "../store";
-
-/** A stretch of text, by its two ends. */
-export interface Range {
-  from: number;
-  to: number;
-}
 
 /** A link in the text: where it is and where it leads. `null` for an address that is refused. */
 export interface LinkAt extends Range {
@@ -54,10 +50,20 @@ function read(state: EditorState): Formatting {
   return link ? { marked: null, link } : NOTHING;
 }
 
+/**
+ * A link that is being written. Its text is held by the letters themselves and looked up when it
+ * is needed: the field stays open while others write, and positions would be those of an older page.
+ */
+export interface LinkEdit {
+  kept: Kept;
+  /** Where the link leads so far. Empty for a new one, `null` for an address that is refused. */
+  href: string | null;
+}
+
 /** What the bar and the link editor of one editor show. Nothing of it is in the document. */
 export interface FormatState {
-  /** The link that is being written, or `null`. An empty `href` is a new one. */
-  editing: Store<LinkAt | null>;
+  /** The link that is being written, or `null`. */
+  editing: Store<LinkEdit | null>;
   /** True while the mouse marks text: the bar waits until the button is let go. */
   isMarking: Store<boolean>;
   /** Counts the requests to put the focus in the bar. */
@@ -65,20 +71,31 @@ export interface FormatState {
 }
 
 export const createFormatState = (): FormatState => ({
-  editing: createStore<LinkAt | null>(null),
+  editing: createStore<LinkEdit | null>(null),
   isMarking: createStore(false),
   focusBar: createStore(0),
 });
 
-/** Opens the link editor for the marked text, or for the link with the caret. */
+/**
+ * Opens the link editor for the marked text, or for the link with the caret. Not on a page that
+ * may only be read. Tells whether it opened.
+ */
 export function editLink(editor: Editor, { editing }: FormatState): boolean {
-  const { marked, link } = formattingOf(editor.state);
-  if (link) editing.set(link);
-  else if (marked) {
-    const inside = linkAround(editor.state, editor.state.doc.resolve(marked.from + 1));
-    editing.set({ ...marked, href: inside?.href ?? "" });
-  }
-  return marked !== null || link !== null;
+  const { state } = editor;
+  const { marked, link } = formattingOf(state);
+  const range = link ?? marked;
+  const kept = range && canEdit(editor) ? keep(state, range) : null;
+  if (!range || !kept) return false;
+  const inside = linkAround(state, state.doc.resolve(range.from + 1));
+  editing.set({ kept, href: link ? link.href : (inside?.href ?? "") });
+  return true;
+}
+
+/** Closes the field of a link whose text is gone, or whose page may no longer be changed. */
+function closeWhenGone(editor: Editor, { editing }: FormatState): void {
+  const open = editing.get();
+  if (!open) return;
+  if (!canEdit(editor) || rangeOf(editor.state, open.kept) === null) editing.set(null);
 }
 
 function watchMouse(editor: Editor, { isMarking }: FormatState) {
@@ -108,6 +125,17 @@ export function follow(href: string | null): void {
 export const Formatting = Extension.create<{ state: FormatState | null }>({
   name: "formatting",
   addOptions: () => ({ state: null }),
+  onTransaction() {
+    if (this.options.state) closeWhenGone(this.editor, this.options.state);
+  },
+  // A page that may no longer be changed says so without a transaction.
+  onUpdate() {
+    if (this.options.state) closeWhenGone(this.editor, this.options.state);
+  },
+  // Whoever goes back into the text has left the field, and would not see what Apply did there.
+  onFocus() {
+    this.options.state?.editing.set(null);
+  },
   addKeyboardShortcuts() {
     const { editor } = this;
     const { state } = this.options;
@@ -116,7 +144,7 @@ export const Formatting = Extension.create<{ state: FormatState | null }>({
       "Mod-k": () => editLink(editor, state),
       // The bar is beside the text, not in it: this is the way to it without a mouse.
       "Alt-F10": () => {
-        const isShown = formattingOf(editor.state).marked !== null;
+        const isShown = formattingOf(editor.state).marked !== null && canEdit(editor);
         if (isShown) state.focusBar.set(state.focusBar.get() + 1);
         return isShown;
       },

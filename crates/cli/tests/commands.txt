@@ -15,6 +15,11 @@ groups delete <GROUP>
 groups list
 groups remove-member <GROUP> <USER>
 groups rename <GROUP> --name <NAME>
+imports cancel <IMPORT>
+imports get <IMPORT>
+imports list
+imports list-items <IMPORT> [--state <pending|imported|existing|skipped|failed|clone>] [--after <AFTER>]
+imports start <IMPORT> --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>] --tags <TAGS>... --unlinked-attachments <append|leave>
 invites accept --account.kind <current|new> [--account.with.display-name <DISPLAY_NAME>] [--account.with.email <EMAIL>] [--account.with.password-file <FILE>] --token-file <FILE>
 invites create --label <LABEL> --lifetime <day|week|month> --role <admin|member|guest>
 invites list
@@ -33,7 +38,7 @@ members list
 members remove <USER>
 pages audience <PAGE>
 pages blocks <PAGE>
-pages change <PAGE> --edit <set_title|set_icon|clear_icon> [--icon <ICON>] [--title <TITLE>]
+pages change <PAGE> --edit <set_title|set_icon|clear_icon|set_other_names> [--expected <EXPECTED>...] [--icon <ICON>] [--names <NAMES>...] [--title <TITLE>]
 pages create (--icon <ICON> | --no-icon) --order.to <first|last|before|after> [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>] --title <TITLE>
 pages delete <PAGE>
 pages duplicate <PAGE> --subpages <none|all>
@@ -49,9 +54,12 @@ pages record-visit <PAGE>
 pages recover <PAGE> (--from <FROM> | --no-from)
 pages recovery <PAGE>
 pages restore <PAGE> --to <original|into> [--access-change <ask|accept>] [--parent.in <space|page>] [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
+pages search (--after <AFTER> | --no-after) --filters <JSON>... --sort <best|edited_newest|edited_oldest|created_newest|created_oldest> --text <TEXT> --typing <in_progress|complete>
 pages trash <PAGE>
 pages write <PAGE> --mode <append|replace|exchange> [--expected <EXPECTED> | --no-expected] [--markdown <MARKDOWN>] [--pieces <JSON>...]
 pages write-blocks <PAGE> --mode <append|replace> --blocks <JSON>... [--expected <EXPECTED> | --no-expected]
+search rebuild
+search state
 server health
 server info
 server readiness
@@ -80,6 +88,14 @@ spaces create (--everyone <view|comment|edit|full> | --no-everyone) (--icon <ICO
 spaces delete <SPACE>
 spaces list
 spaces set-access <SPACE> --change.change <set|remove> [--change.level <view|comment|edit|full>] --grantee.kind <everyone|user|group> [--grantee.group-id <GROUP>] [--grantee.user-id <USER>]
+tags change <TAG> --edit <rename|set_color> [--color <grey|blue|green|amber|rose|violet>] [--name <NAME>]
+tags create --color <grey|blue|green|amber|rose|violet> --name <NAME>
+tags delete <TAG>
+tags list
+tags list-on-page <PAGE>
+tags list-tagged-pages <TAG> [--after <ID>]
+tags tag-page <PAGE> <TAG>
+tags untag-page <PAGE> <TAG>
 tokens create --lifetime <week|month|quarter|year> --name <NAME> --reach.kind <space|workspace> [--reach.mcp <refused|allowed>] [--reach.space-id <SPACE>] --scope <read|write|full|admin>
 tokens get
 tokens list

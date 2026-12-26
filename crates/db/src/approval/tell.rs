@@ -383,13 +383,14 @@ impl WorkspaceTx {
         Ok(())
     }
 
-    /// The names of groups are seen by everybody but guests, and that of the workspace by all.
+    /// The names of groups are seen by everybody but guests, and that of the workspace by all. Guests see a
+    /// tag as well once it is on a page that they can read.
     pub(crate) async fn tell_name(&mut self, of: Named) -> Result<(), DbError> {
         if self.needs_approval() {
             let all = members(self, None).await?;
             let seen_by = match of {
-                Named::Workspace(_) => all,
-                Named::Group(_) | Named::NewGroup => Readers {
+                Named::Workspace(_) | Named::Tag(_) => all,
+                Named::Group(_) | Named::NewGroup | Named::NewTag => Readers {
                     people: all.people.saturating_sub(all.guests),
                     guests: 0,
                 },

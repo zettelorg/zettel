@@ -1,7 +1,6 @@
 import type { KeyboardEvent, PointerEvent, RefObject } from "react";
 import { useState } from "react";
 
-import { asOneStep } from "../steps";
 import type { FilePartProps } from "./pieces";
 
 export const WIDTH = { min: 10, max: 100, step: 5 };
@@ -42,7 +41,8 @@ function shownWidth(room: Element | null): number {
 
 /**
  * The handle at the side of a picture. While it is dragged the picture follows it; the width is
- * written when it is let go, as one change. The arrow keys change it by a step each.
+ * written when it is let go, as one change and one step of undo. The arrow keys change it by a
+ * step each. `setAttribute` writes nothing on a page that may only be read.
  */
 export function useWidth(part: FilePartProps, room: RefObject<HTMLElement | null>) {
   const isStored = typeof part.node.attrs["width"] === "number";
@@ -51,7 +51,7 @@ export function useWidth(part: FilePartProps, room: RefObject<HTMLElement | null
   // A picture without a width is as large as it is, and no wider than the line: it begins there.
   const now = () => (isStored ? stored : shownWidth(room.current));
   const write = (width: number) => {
-    if (width !== stored) asOneStep(part.editor, () => part.setAttribute("width", width));
+    if (width !== stored) part.setAttribute("width", width);
   };
   const set = (width: number) => write(clamp(width));
   return {

@@ -55,25 +55,36 @@ async function toApiError(what: string, res: Response): Promise<ApiError> {
  */
 export const KEPT_ALIVE_BYTES = 60_000;
 
-/** The bytes of the bodies that are kept alive and not answered yet. */
-let keptAlive = 0;
+/**
+ * How many requests are kept alive at a time. Chrome refuses the one beyond 256, whatever its
+ * size. This stays under it, with room for a request that some other code keeps alive.
+ */
+export const KEPT_ALIVE_REQUESTS = 200;
+
+/** The writes that are kept alive and not answered yet: how many, and the bytes of their bodies. */
+const keptAlive = { requests: 0, bytes: 0 };
 
 /**
  * Whether a write of `bytes` is kept alive, and what to call when it is over. A write changes
  * something the person did, and the moment after is when a tab is closed, reloaded or left with
  * Back: kept alive, the browser sends it and waits for the answer although the page is gone.
  *
- * What does not fit next to the writes that are already on their way goes out as an ordinary
- * request: it is sent and answered as ever, and only a page that goes in that very moment takes
- * it along. Whoever writes more than fits, as a text of many pages would, has to send it in parts.
+ * What does not fit next to the writes that are already on their way, by their number or by
+ * their size, goes out as an ordinary request: it is sent and answered as ever, and only a page
+ * that goes in that very moment takes it along. Whoever writes more than fits, as a text of many
+ * pages would, has to send it in parts.
  */
 function keepAlive(bytes: number): { keepalive: boolean; over: () => void } {
-  if (keptAlive + bytes > KEPT_ALIVE_BYTES) return { keepalive: false, over: () => undefined };
-  keptAlive += bytes;
+  const fits =
+    keptAlive.requests < KEPT_ALIVE_REQUESTS && keptAlive.bytes + bytes <= KEPT_ALIVE_BYTES;
+  if (!fits) return { keepalive: false, over: () => undefined };
+  keptAlive.requests += 1;
+  keptAlive.bytes += bytes;
   return {
     keepalive: true,
     over: () => {
-      keptAlive -= bytes;
+      keptAlive.requests -= 1;
+      keptAlive.bytes -= bytes;
     },
   };
 }

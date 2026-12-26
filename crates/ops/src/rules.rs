@@ -8,9 +8,10 @@ use crate::problem::{Broken, Problem};
 use crate::schema::{SchemaRef, Schemas};
 
 /// What the name of an operation begins with.
-const VERBS: [&str; 37] = [
+const VERBS: [&str; 42] = [
     "accept",
     "add",
+    "cancel",
     "change",
     "claim",
     "confirm",
@@ -30,6 +31,7 @@ const VERBS: [&str; 37] = [
     "open",
     "preview",
     "read",
+    "rebuild",
     "record",
     "recover",
     "remove",
@@ -39,10 +41,13 @@ const VERBS: [&str; 37] = [
     "restore",
     "restrict",
     "revoke",
+    "search",
     "set",
     "start",
+    "tag",
     "take",
     "trash",
+    "untag",
     "upload",
     "watch",
     "write",

@@ -20,7 +20,8 @@ use super::turns::{Room, Turn, Turns};
 use super::{Client, is_api};
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{Presented, presented};
+use crate::auth::{NotAnswered, Presented, presented};
+use crate::meta::is_probe;
 
 /// For one account, with all its browsers and programs. 6 is what a browser opens to one server without
 /// HTTP/2, so there nobody ever waits. With HTTP/2 a proxy passes on up to 128 at a time, however many tabs
@@ -199,14 +200,29 @@ pub(crate) async fn admit(
     next: Next,
 ) -> Result<Response, AppError> {
     let is_from_inside = request.extensions().get() == Some(&Channel::Mcp);
-    if is_from_inside || !is_api(request.uri().path()) {
+    let path = request.uri().path();
+    let is_probe = is_probe(path);
+    if is_from_inside || !is_api(path) {
         return Ok(next.run(request).await);
     }
     let shown = presented(request.headers(), state.session_cookie());
     let Some(hash) = shown.hash() else {
         return Ok(next.run(request).await);
     };
-    let place = Place::new(turn(&state, &client, &shown, hash).await?);
+    let known = &state.limits().callers.known;
+    if is_probe && known.find(&hash, Instant::now()).is_none() {
+        // To ask who it is would take longer than the answer when the database is gone.
+        return Ok(next.run(request).await);
+    }
+    let turn = match turn(&state, &client, &shown, hash).await? {
+        Admitted::Holding(turn) => Some(turn),
+        Admitted::Unknown => None,
+        Admitted::NotAnswered => {
+            request.extensions_mut().insert(NotAnswered);
+            None
+        }
+    };
+    let place = Place::new(turn);
     request.extensions_mut().insert(place.clone());
     let response = next.run(request).await;
     place.give_back();
@@ -216,15 +232,23 @@ pub(crate) async fn admit(
     Ok(response)
 }
 
-/// `None` for a secret that nobody has, and while the database does not answer. The handler finds out which.
-/// Such a request must not keep the place it was asked about on: it may take half a minute to send its body,
+/// How a request goes on.
+enum Admitted {
+    Holding(Turn<Lane>),
+    /// Nobody has this secret. The handler finds that out for itself.
+    Unknown,
+    /// The database did not say whose the secret is. The handler may not need to know.
+    NotAnswered,
+}
+
+/// A request without a known caller must not keep the place it was asked about on: it may take half a minute to send its body,
 /// and everybody new at that address would wait for it.
 async fn turn(
     state: &AppState,
     client: &Client,
     shown: &Presented,
     hash: Hash,
-) -> Result<Option<Turn<Lane>>, AppError> {
+) -> Result<Admitted, AppError> {
     let callers = &state.limits().callers;
     let caller = if let Some(caller) = callers.known.find(&hash, Instant::now()) {
         caller
@@ -232,25 +256,41 @@ async fn turn(
         let asking = callers.stranger(client).await?;
         let met = meet(state, client, shown, hash).await;
         drop(asking);
-        let Some(caller) = met else { return Ok(None) };
-        caller
+        match met {
+            Ok(Some(caller)) => caller,
+            Ok(None) => return Ok(Admitted::Unknown),
+            Err(DbError::Unavailable(_)) => return Ok(Admitted::NotAnswered),
+            Err(
+                DbError::OutcomeUnknown(_)
+                | DbError::Constraint { .. }
+                | DbError::Refused(_)
+                | DbError::Internal(_),
+            ) => return Ok(Admitted::Unknown),
+        }
     };
     if let Some(token) = caller.token {
         state.limits().token(token)?;
     }
-    callers.turn_of(caller).await.map(Some)
+    callers.turn_of(caller).await.map(Admitted::Holding)
 }
 
 /// Finds out whose a new secret is, and remembers it. Others may have asked while this one waited.
-async fn meet(state: &AppState, client: &Client, shown: &Presented, hash: Hash) -> Option<Known> {
+async fn meet(
+    state: &AppState,
+    client: &Client,
+    shown: &Presented,
+    hash: Hash,
+) -> Result<Option<Known>, DbError> {
     let known = &state.limits().callers.known;
     if let Some(caller) = known.find(&hash, Instant::now()) {
-        return Some(caller);
+        return Ok(Some(caller));
     }
-    let found = look_up(state, client, shown).await.ok()??;
+    let Some(found) = look_up(state, client, shown).await? else {
+        return Ok(None);
+    };
     let caller = Known::from(&found);
     known.remember(hash, caller, Instant::now());
-    Some(caller)
+    Ok(Some(caller))
 }
 
 async fn look_up(

@@ -7,7 +7,7 @@ list_recent_pages
 list_spaces
 run_read_tool
 
-=== read, a space, tools=all: 15 tools, 7705 characters
+=== read, a space, tools=all: 19 tools, 12738 characters
 get_page
 get_page_audience
 get_page_blocks
@@ -21,10 +21,14 @@ list_page_tree
 list_pages
 list_recent_pages
 list_spaces
+list_tagged_pages
+list_tags
+list_tags_on_page
 list_trashed_pages
 read_page
+search_pages
 
-=== write, a space, tools=core: 12 tools, 8644 characters
+=== write, a space, tools=core: 12 tools, 9601 characters
 change_page
 create_page
 find_tools
@@ -38,7 +42,7 @@ run_read_tool
 run_tool
 trash_page
 
-=== write, a space, tools=all: 24 tools, 27816 characters
+=== write, a space, tools=all: 30 tools, 34886 characters
 change_page
 copy_files
 create_page
@@ -56,11 +60,17 @@ list_page_tree
 list_pages
 list_recent_pages
 list_spaces
+list_tagged_pages
+list_tags
+list_tags_on_page
 list_trashed_pages
 move_page
 read_page
 restore_page
+search_pages
+tag_page
 trash_page
+untag_page
 write_page
 write_page_blocks
 
@@ -73,7 +83,7 @@ list_recent_pages
 list_spaces
 run_read_tool
 
-=== read, the workspace, tools=all: 20 tools, 9497 characters
+=== read, the workspace, tools=all: 24 tools, 14530 characters
 get_page
 get_page_access
 get_page_audience
@@ -92,10 +102,14 @@ list_page_tree
 list_pages
 list_recent_pages
 list_spaces
+list_tagged_pages
+list_tags
+list_tags_on_page
 list_trashed_pages
 read_page
+search_pages
 
-=== write, the workspace, tools=core: 12 tools, 8644 characters
+=== write, the workspace, tools=core: 12 tools, 9601 characters
 change_page
 create_page
 find_tools
@@ -109,10 +123,12 @@ run_read_tool
 run_tool
 trash_page
 
-=== write, the workspace, tools=all: 29 tools, 29608 characters
+=== write, the workspace, tools=all: 37 tools, 38692 characters
 change_page
+change_tag
 copy_files
 create_page
+create_tag
 duplicate_page
 get_page
 get_page_access
@@ -132,15 +148,21 @@ list_page_tree
 list_pages
 list_recent_pages
 list_spaces
+list_tagged_pages
+list_tags
+list_tags_on_page
 list_trashed_pages
 move_page
 read_page
 restore_page
+search_pages
+tag_page
 trash_page
+untag_page
 write_page
 write_page_blocks
 
-=== full, the workspace, tools=core: 21 tools, 19289 characters
+=== full, the workspace, tools=core: 21 tools, 20246 characters
 change_page
 change_space
 create_page
@@ -163,11 +185,13 @@ set_page_access
 set_space_access
 trash_page
 
-=== full, the workspace, tools=all: 38 tools, 40253 characters
+=== full, the workspace, tools=all: 46 tools, 49337 characters
 change_page
 change_space
+change_tag
 copy_files
 create_page
+create_tag
 delete_page
 delete_space
 duplicate_page
@@ -190,6 +214,9 @@ list_page_tree
 list_pages
 list_recent_pages
 list_spaces
+list_tagged_pages
+list_tags
+list_tags_on_page
 list_trashed_pages
 move_page
 move_page_changing_access
@@ -197,13 +224,16 @@ read_page
 restore_page
 restore_page_changing_access
 restrict_page
+search_pages
 set_page_access
 set_space_access
+tag_page
 trash_page
+untag_page
 write_page
 write_page_blocks
 
-=== admin, the workspace, tools=core: 29 tools, 24972 characters
+=== admin, the workspace, tools=core: 31 tools, 27007 characters
 add_group_member
 change_member_role
 change_page
@@ -214,6 +244,7 @@ create_space
 delete_group
 delete_page
 delete_space
+delete_tag
 find_tools
 get_page
 get_token
@@ -223,6 +254,7 @@ list_recent_pages
 list_spaces
 move_page
 move_page_changing_access
+rebuild_search
 remove_group_member
 rename_group
 rename_workspace
@@ -234,24 +266,28 @@ set_page_access
 set_space_access
 trash_page
 
-=== admin, the workspace, tools=all: 48 tools, 47039 characters
+=== admin, the workspace, tools=all: 59 tools, 57472 characters
 add_group_member
 change_member_role
 change_page
 change_space
+change_tag
 copy_files
 create_group
 create_page
 create_space
+create_tag
 delete_group
 delete_page
 delete_space
+delete_tag
 duplicate_page
 get_page
 get_page_access
 get_page_audience
 get_page_blocks
 get_page_recovery
+get_search_state
 get_space_access
 get_space_audience
 get_token
@@ -268,19 +304,26 @@ list_page_tree
 list_pages
 list_recent_pages
 list_spaces
+list_tagged_pages
+list_tags
+list_tags_on_page
 list_trashed_pages
 move_page
 move_page_changing_access
 read_page
+rebuild_search
 remove_group_member
 rename_group
 rename_workspace
 restore_page
 restore_page_changing_access
 restrict_page
+search_pages
 set_page_access
 set_space_access
+tag_page
 trash_page
+untag_page
 write_page
 write_page_blocks
 

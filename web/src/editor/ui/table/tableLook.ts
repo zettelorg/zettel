@@ -7,7 +7,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import { readIndent } from "../../schema/attributes";
 import { causedByYjs } from "../../schema/origin";
-import { hasSameShape } from "../blocks/frames";
+import { sameOutline } from "../../flat/outlinePlugin";
 
 /**
  * The element of a table is the table library's own, which knows nothing of blocks. What a block is
@@ -29,7 +29,7 @@ function build(doc: Node): DecorationSet {
 
 function apply(tr: Transaction, value: DecorationSet): DecorationSet {
   if (!tr.docChanged) return value;
-  const isKept = !causedByYjs([tr]) && hasSameShape(tr.before, tr.doc);
+  const isKept = !causedByYjs([tr]) && sameOutline(tr.before, tr.doc);
   return isKept ? value.map(tr.mapping, tr.doc) : build(tr.doc);
 }
 

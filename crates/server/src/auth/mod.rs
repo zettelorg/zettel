@@ -11,11 +11,11 @@ pub use password::{HashError, HashingRoom, PasswordHasher};
 pub use secret::random_bytes;
 
 pub(crate) use principal::{
-    AsInstanceAdmin, Caller, CurrentProgram, CurrentSession, MaybeSession, Presented,
+    AsInstanceAdmin, Caller, CurrentProgram, CurrentSession, MaybeSession, NotAnswered, Presented,
     PresentedSession, ai_client, presented,
 };
 pub(crate) use scoped::{
-    AnyMember, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,
+    AnyMember, AnyMemberAsking, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,
     FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin, WorkspaceAdminSession,
     WorkspaceOwnerSession,
 };

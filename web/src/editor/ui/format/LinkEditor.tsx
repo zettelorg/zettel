@@ -1,38 +1,49 @@
 import type { Editor } from "@tiptap/core";
 import { ExternalLink, Pencil, Unlink } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from "react";
 
 import { Button, IconButton, TextField, Tooltip } from "@/ui";
 
-import { boxOf, floatAt, floating } from "../floating";
+import { floating, useFloating, type Where } from "../floating";
+import { rangeOf } from "../kept";
 import { asAddress } from "../paste/address";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
-import { applyLink } from "./marks";
-import { follow, type FormatState, formattingOf, type LinkAt } from "./range";
+import { applyLink, linkKept, withMod } from "./marks";
+import { useCanEdit } from "../useCanEdit";
+import {
+  editLink,
+  follow,
+  type FormatState,
+  formattingOf,
+  type LinkAt,
+  type LinkEdit,
+} from "./range";
 
 const surface = `${floating} rounded-md border border-line bg-surface text-sm text-ink shadow-md`;
 
-/** Puts the element under the text of the range, before the browser paints it. */
-function usePlace(editor: Editor, range: LinkAt | null) {
-  const element = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (range && element.current) floatAt(element.current, boxOf(editor, range.from, range.to));
-  }, [editor, range]);
-  return element;
-}
-
 interface FieldProps {
   editor: Editor;
-  link: LinkAt;
+  link: LinkEdit;
   onClose: () => void;
 }
 
-/** The address of a link, typed. Only an address a link may lead to is taken. */
+/**
+ * The address of a link, typed. Only an address a link may lead to is taken, and it is put on the
+ * text where that is when Apply is pressed: others may have written around it meanwhile.
+ */
 function LinkField({ editor, link, onClose }: FieldProps) {
   const [typed, setTyped] = useState(link.href ?? "");
   const [isRefused, setRefused] = useState(false);
-  const place = usePlace(editor, link);
+  const where = useCallback<Where>((state) => rangeOf(state, link.kept), [link]);
+  const place = useFloating(editor, where);
   const close = () => {
     onClose();
     editor.view.focus();
@@ -40,6 +51,13 @@ function LinkField({ editor, link, onClose }: FieldProps) {
   const field = useRef<HTMLInputElement>(null);
   // The field is why the editor opened: typing goes on in it at once.
   useEffect(() => field.current?.focus(), []);
+  // Whatever closes the field, the focus that was in it goes back to the text, and is not lost.
+  useLayoutEffect(() => {
+    const form = field.current?.form;
+    return () => {
+      if (form?.contains(document.activeElement)) editor.view.focus();
+    };
+  }, [editor]);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     const address = asAddress(typed, "typed");
@@ -48,7 +66,7 @@ function LinkField({ editor, link, onClose }: FieldProps) {
       return;
     }
     onClose();
-    applyLink(editor, link, address);
+    linkKept(editor, link.kept, address);
   };
   return (
     <div
@@ -91,12 +109,21 @@ const shortened = (href: string): string => href.replace(/^https?:\/\//, "").rep
 interface BubbleProps {
   editor: Editor;
   link: LinkAt;
-  onEdit: () => void;
+  /** `null` on a page that may only be read: its links are opened, and nothing else. */
+  onEdit: (() => void) | null;
+}
+
+const linkWithCaret: Where = (state) => formattingOf(state).link;
+
+/** Takes the link with the caret away, wherever its text is by now. */
+function unlink(editor: Editor): void {
+  const link = formattingOf(editor.state).link;
+  if (link) applyLink(editor, link, null);
 }
 
 /** What stands under a link while the caret is in it: where it leads, and what to do with it. */
 function LinkBubble({ editor, link, onEdit }: BubbleProps) {
-  const place = usePlace(editor, link);
+  const place = useFloating(editor, linkWithCaret);
   return (
     <div
       ref={place}
@@ -110,7 +137,7 @@ function LinkBubble({ editor, link, onEdit }: BubbleProps) {
         {link.href === null ? "This address is not allowed" : shortened(link.href)}
       </span>
       {link.href !== null && (
-        <Tooltip content="Open in a new tab" shortcut="Ctrl click" side="bottom">
+        <Tooltip content="Open in a new tab" shortcut={withMod("click")} side="bottom">
           <IconButton
             icon={ExternalLink}
             label="Open link"
@@ -119,39 +146,39 @@ function LinkBubble({ editor, link, onEdit }: BubbleProps) {
           />
         </Tooltip>
       )}
-      <Tooltip content="Edit" shortcut="Ctrl K" side="bottom">
-        <IconButton icon={Pencil} label="Edit link" size="sm" onClick={onEdit} />
-      </Tooltip>
-      <Tooltip content="Remove link" side="bottom">
-        <IconButton
-          icon={Unlink}
-          label="Remove link"
-          size="sm"
-          onClick={() => applyLink(editor, link, null)}
-        />
-      </Tooltip>
+      {onEdit && (
+        <>
+          <Tooltip content="Edit" shortcut={withMod("K")} side="bottom">
+            <IconButton icon={Pencil} label="Edit link" size="sm" onClick={onEdit} />
+          </Tooltip>
+          <Tooltip content="Remove link" side="bottom">
+            <IconButton
+              icon={Unlink}
+              label="Remove link"
+              size="sm"
+              onClick={() => unlink(editor)}
+            />
+          </Tooltip>
+        </>
+      )}
     </div>
   );
 }
 
 /**
  * Links: a small bar under the link with the caret, and a field for its address. Both belong to
- * this editor; no browser dialog and no library's popup is used.
+ * this editor; no browser dialog and no library's popup is used. A page that may only be read has
+ * no field, and its bar only opens the link.
  */
 export function LinkEditor({ editor, state }: { editor: Editor; state: FormatState }) {
   const editing = useStore(state.editing);
   const { link } = useEditorValue(editor, formattingOf);
   const isFocused = useEditorValue(editor, () => editor.isFocused);
-  if (editing) {
-    return (
-      <LinkField
-        key={`${editing.from}-${editing.to}`}
-        editor={editor}
-        link={editing}
-        onClose={() => state.editing.set(null)}
-      />
-    );
+  const mayEdit = useCanEdit(editor);
+  if (editing && mayEdit) {
+    return <LinkField editor={editor} link={editing} onClose={() => state.editing.set(null)} />;
   }
   if (!link || !isFocused) return null;
-  return <LinkBubble editor={editor} link={link} onEdit={() => state.editing.set(link)} />;
+  const onEdit = mayEdit ? () => void editLink(editor, state) : null;
+  return <LinkBubble editor={editor} link={link} onEdit={onEdit} />;
 }

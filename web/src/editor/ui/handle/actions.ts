@@ -4,23 +4,33 @@ import { type Command, TextSelection } from "@tiptap/pm/state";
 import type { BlockColor } from "@/api/types";
 
 import { readBlocks, subtreeEnd, touchedRun } from "../../flat/model";
-import { BlockSelection, blockSelection } from "../select/blockSelection";
-import { asOneStep, runAsStep } from "../steps";
+import { blockSelection, isAmongChosen } from "../select/blockSelection";
+import { asOneStep, blockWithId, canEdit, runAsStep } from "../steps";
 
-/** Chooses the block at `index`, unless it is among the blocks that are chosen already. */
-function choose(editor: Editor, index: number): void {
+/**
+ * How far a command of the menu reaches. Moving, copying and deleting take the blocks below along;
+ * what a block is, and its colour, is its own.
+ */
+export type Reach = "family" | "alone";
+
+/**
+ * Does something to the block with that id, or to all chosen blocks when it is one of them. The
+ * menu that asks for it may have been open for a while: the block is looked up now, and when
+ * somebody has deleted it meanwhile nothing is done.
+ */
+export function onBlock(editor: Editor, id: string, command: Command, reach: Reach = "family") {
+  const block = blockWithId(editor, id);
+  if (!block || !canEdit(editor)) return;
   const { state, view } = editor;
-  const { selection } = state;
-  const { from, to } = touchedRun(state);
-  if (selection instanceof BlockSelection && index >= from && index < to) return;
-  view.dispatch(state.tr.setSelection(blockSelection(state.doc, index)));
-}
-
-/** Does something to the block at `index`, or to all chosen blocks when it is one of them. */
-export function onBlock(editor: Editor, index: number, command: Command): void {
-  choose(editor, index);
+  if (!isAmongChosen(state, block.index)) {
+    const isAlone = reach === "alone" && block.node.isTextblock;
+    const meant = isAlone
+      ? TextSelection.create(state.doc, block.pos + 1)
+      : blockSelection(state.doc, block.index);
+    view.dispatch(state.tr.setSelection(meant));
+  }
   runAsStep(editor, command);
-  editor.view.focus();
+  view.focus();
 }
 
 /** Gives every chosen callout the colour. An attribute, so nobody's text is touched. */
@@ -55,14 +65,14 @@ const lineBelow =
  * The "+" of the handle: an empty line below the block, with the menu of blocks open in it. An empty
  * line is used as it is.
  */
-export function addBelow(editor: Editor, index: number): void {
-  const block = readBlocks(editor.state.doc)[index];
+export function addBelow(editor: Editor, id: string): void {
+  const block = blockWithId(editor, id);
   if (!block) return;
   const isEmptyLine = block.node.type.name === "textBlock" && block.node.content.size === 0;
   asOneStep(editor, () => {
     const chain = editor.chain().focus();
     if (isEmptyLine) chain.setTextSelection(block.pos + 1);
-    else chain.command(({ state, dispatch }) => lineBelow(index)(state, dispatch));
+    else chain.command(({ state, dispatch }) => lineBelow(block.index)(state, dispatch));
     // Typed, so that the menu opens as if the person had typed it.
     chain.insertContent("/").run();
   });

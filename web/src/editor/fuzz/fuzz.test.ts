@@ -16,7 +16,7 @@ import { type Failure, type MakeNetwork, runTrace } from "./world";
  *   VITE_FUZZ_TRACES=5000 VITE_FUZZ_SEED=1 pnpm vitest run src/editor/fuzz --silent=false
  *
  * VITE_FUZZ_VARIANTS  names from `variants`, with commas; without it all of them
- * VITE_FUZZ_MIX       all, nesting, arranging, tables, undoing or bursts
+ * VITE_FUZZ_MIX       all, nesting, arranging, tables, undoing, bursts or holding
  * VITE_FUZZ_LENGTH    operations per trace
  * VITE_FUZZ_SHRINK    set: prints the shortest trace with the same failure, step by step
  */
@@ -48,7 +48,15 @@ const TRACES = Number(setting("TRACES") ?? 60);
 const FIRST_SEED = Number(setting("SEED") ?? 1);
 const LENGTH = Number(setting("LENGTH") ?? 14);
 const NAMES = setting("VARIANTS")?.split(",") ?? [...variants.keys()];
-const MIXES: readonly MixName[] = ["all", "nesting", "arranging", "tables", "undoing", "bursts"];
+const MIXES: readonly MixName[] = [
+  "all",
+  "nesting",
+  "arranging",
+  "tables",
+  "undoing",
+  "bursts",
+  "holding",
+];
 
 /** Every mix in a long run. In a short one only for the variant with the most trouble. */
 function mixesFor(name: string): readonly MixName[] {
