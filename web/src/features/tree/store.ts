@@ -124,7 +124,7 @@ export class TreeStore {
     this.#halted = true;
     this.#tickets.touchAll(null);
     this.#spacesAsked += 1;
-    this.#held.forget();
+    this.#held.clear();
     this.#loading?.stop.abort();
     this.#loading = null;
   }
@@ -349,8 +349,9 @@ export class TreeStore {
     }
     const gone = [...this.#base.byId.keys()].filter((id) => !byId.has(id));
     const come = this.#loaded ? [...byId.keys()].filter((id) => !this.#base.byId.has(id)) : [];
-    // The whole tree was read: nothing that was held back is newer than it.
-    this.#held.forget();
+    // A page that was held back and heard of again while the parts were read is not in `byId`
+    // (the tree does not have it yet), and must not be lost: it stays held.
+    this.#held.keepOnly(loading.ticket.stale);
     this.#base = buildTree(byId.values());
     this.#loaded = true;
     this.#complete = complete;

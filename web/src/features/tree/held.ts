@@ -27,9 +27,22 @@ export class Held {
     return pages.filter(({ id }) => has(id));
   }
 
-  /** These pages are gone, or everything is read anew: nothing is kept of them. */
-  forget(ids: Iterable<PageId> = [...this.#pages.keys()]): void {
+  /** These pages are gone: nothing is kept of them. */
+  forget(ids: Iterable<PageId>): void {
     for (const id of ids) this.#pages.delete(id);
+  }
+
+  /**
+   * The whole tree was read again, so it has every page that was held back, but for those in
+   * `newer`: of them more was heard after the reading began, and they stay held.
+   */
+  keepOnly(newer: ReadonlySet<PageId>): void {
+    for (const id of [...this.#pages.keys()]) if (!newer.has(id)) this.#pages.delete(id);
+  }
+
+  /** Nothing is kept: the connection is gone, and everything will be read anew. */
+  clear(): void {
+    this.#pages.clear();
   }
 
   /**
