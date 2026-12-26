@@ -226,7 +226,7 @@ impl Ledger {
         self.check(&taken, need, Amounts::default()).is_ok()
     }
 
-    /// The most that there is for one page if nobody has anything else, however many have it open.
+    /// The most that there is at once if nobody has anything else, however many share it.
     pub(in crate::collab) fn most(&self) -> usize {
         3 * (self.size - self.for_writers) / 4
     }

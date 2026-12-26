@@ -91,10 +91,14 @@ impl Rig {
 
     /// The next server on the same database, after this one has stopped.
     pub(super) async fn restart(self) -> Result<Self> {
+        self.restart_with(patient()).await
+    }
+
+    pub(super) async fn restart_with(self, setup: Setup) -> Result<Self> {
         self.state.collab().stop().await;
         self.state.db().close().await;
         let store = self.store.next_server();
-        Self::start(self.test_db, self.world, self.pages, store, patient()).await
+        Self::start(self.test_db, self.world, self.pages, store, setup).await
     }
 
     async fn start(

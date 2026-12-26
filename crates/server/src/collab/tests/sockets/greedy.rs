@@ -34,9 +34,10 @@ async fn slow(rig: &Rig, actor: &Actor, client: u32) -> Result<PageClient> {
     Ok(tab)
 }
 
-async fn large_page(rig: &Rig) -> Result<PageClient> {
+/// A page with so many MiB of text.
+async fn large_page(rig: &Rig, mib: usize) -> Result<PageClient> {
     let mut ana = rig.open(rig.pages.root, &rig.world.a.owner, 100).await?;
-    for _ in 0..3 {
+    for _ in 0..mib {
         ana.write(&"x".repeat(MIB)).await?;
         ana.saved().await?;
     }
@@ -49,7 +50,7 @@ async fn large_page(rig: &Rig) -> Result<PageClient> {
 async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
     let rig = Rig::new().await?;
     let a = &rig.world.a;
-    let _ana = large_page(&rig).await?;
+    let _ana = large_page(&rig, 3).await?;
     let coming = (1..=8).map(|client| slow(&rig, &a.member, client));
     let mut his = try_join_all(coming).await?;
     // They all are at the point at which they wait for something, and the server would wait an hour for them.
@@ -105,7 +106,7 @@ async fn whoever_reads_too_slowly_is_cut_off_when_others_need_the_memory() -> Re
     })
     .await?;
     let a = &rig.world.a;
-    let ana = large_page(&rig).await?;
+    let ana = large_page(&rig, 3).await?;
     let mut people = Vec::new();
     for number in 0..4 {
         let name = format!("Slow {number}");
@@ -144,7 +145,7 @@ async fn nobody_loses_a_tab_to_another_one_of_their_own() -> Result<()> {
     })
     .await?;
     let a = &rig.world.a;
-    let _ana = large_page(&rig).await?;
+    let _ana = large_page(&rig, 3).await?;
     let coming = (1..=8).map(|client| slow(&rig, &a.member, client));
     let mut tabs = try_join_all(coming).await?;
     // Longer than others would wait for them.
@@ -203,6 +204,24 @@ async fn until_ready(tab: &mut PageClient) -> Result<()> {
         anyhow::ensure!(tab.gone.is_none(), "it is gone: {:?}", tab.gone);
     }
     Ok(())
+}
+
+/// A server that has moved to a much smaller machine. It could keep the page open, and has no room to send it to
+/// anybody, however long they wait.
+#[tokio::test]
+async fn a_page_that_can_be_sent_to_nobody_says_so_at_once() -> Result<()> {
+    let rig = Rig::new().await?;
+    drop(large_page(&rig, 13).await?);
+    let small = Setup {
+        memory: Memory::from_mib(256),
+        ..patient()
+    };
+    let rig = rig.restart_with(small).await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = PageClient::join(rig.at(page), &a.member, Browser::new(1)?).await?;
+    assert_eq!(ben.end().await?, Gone::Closed(4507));
+    rig.open(rig.pages.child, &a.member, 1).await?;
+    rig.stop().await
 }
 
 /// The log is read in parts, and there is memory for a part before it is read.
