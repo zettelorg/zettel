@@ -1,7 +1,7 @@
-import type { AccessLevel, Icon, PageNode, Space, UserId } from "@/api/types";
+import type { AccessLevel, Icon, PageNode, ParentRef, Space, UserId } from "@/api/types";
 
 import { parentKey, type Tree, type TreeParent } from "./model";
-import { isOwnSpace, SHARED_WITH_ME, spaceLabel } from "./names";
+import { canEdit, isOwnSpace, SHARED_WITH_ME, spaceLabel } from "./names";
 
 /**
  * The tree as the sidebar lists it: one row per space and per page that is not inside something
@@ -54,6 +54,18 @@ export interface PageRow extends Listed {
 export type Row = LabelRow | GroupRow | PageRow;
 /** A row of the tree itself, which focus can be on. */
 export type ItemRow = GroupRow | PageRow;
+
+/**
+ * What `row` is as a place to put pages into, or `null` when the reader may not: a page they can
+ * change, or a space that lets them. What was shared is a heading and no place. The server has
+ * the last word; this keeps what it would refuse from being offered.
+ */
+export function placeIn(row: ItemRow): ParentRef | null {
+  if (row.kind === "page") {
+    return canEdit[row.node.level] ? { in: "page", page_id: row.node.id } : null;
+  }
+  return row.self.in === "space" && row.access !== null && canEdit[row.access] ? row.self : null;
+}
 
 export interface Sections {
   /** The spaces the reader can open. */

@@ -211,7 +211,7 @@ describe("actions in the switcher", () => {
   });
 
   it("shows only actions after a >, and runs the chosen one", async () => {
-    const { user, router } = await openSwitcher();
+    const { user, router } = await openSwitcher({ more: { [`GET ${W}/trash`]: () => [] } });
     await user.keyboard(">");
     await screen.findByRole("group", { name: "Actions" });
     expect(options()).toEqual(["New page", "Settings", "Trash", "Dark theme"]);

@@ -36,6 +36,13 @@ export function useTreeUi(workspace: WorkspaceId) {
   const [focused, focus] = useState<string | null>(null);
   const [renaming, rename] = useState<string | null>(null);
   const [moving, move] = useState<PageId | null>(null);
+  const [sharing, share] = useState<PageId | null>(null);
+  const [taking, setTaking] = useState(0);
+  /** Gives focus to the row `key`, wherever focus is now: after a dialog or a menu has closed. */
+  const take = useCallback((key: string) => {
+    focus(key);
+    setTaking((count) => count + 1);
+  }, []);
 
   const change = useCallback(
     (next: (now: ReadonlySet<string>) => ReadonlySet<string>) => {
@@ -74,8 +81,22 @@ export function useTreeUi(workspace: WorkspaceId) {
   );
 
   return useMemo(
-    () => ({ toggled, toggle, unfold, focused, focus, renaming, rename, moving, move }),
-    [toggled, toggle, unfold, focused, renaming, moving],
+    () => ({
+      toggled,
+      toggle,
+      unfold,
+      focused,
+      focus,
+      renaming,
+      rename,
+      moving,
+      move,
+      sharing,
+      share,
+      taking,
+      take,
+    }),
+    [toggled, toggle, unfold, focused, renaming, moving, sharing, taking, take],
   );
 }
 

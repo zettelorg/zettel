@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
     ApiErrorCode, DisplayName, EmailAddress, InvitePreviewGrant, InviteRole, InviteViewer,
-    NewPassword, WorkspaceRole,
+    NewPassword, SessionKind, WorkspaceRole,
 };
 use zettel_db::{
     ClientInfo, Db, DbError, Invitee, NewAccount, NewSession, PasswordHash, SecretHash,
@@ -52,6 +52,7 @@ impl Newcomer {
                 token: &self.session,
                 ip: None,
                 user_agent: Some("test"),
+                kind: SessionKind::Browser,
             },
         }
     }

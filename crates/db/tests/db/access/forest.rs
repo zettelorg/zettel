@@ -45,24 +45,28 @@ fn sketches(count: usize) -> Result<Vec<Sketch>> {
 }
 
 #[derive(Debug, Default)]
-struct List {
-    above: Option<AccessListId>,
-    grants: HashMap<Grantee, AccessLevel>,
+pub(super) struct List {
+    pub(super) above: Option<AccessListId>,
+    pub(super) grants: HashMap<Grantee, AccessLevel>,
 }
 
 /// What the test knows about one workspace.
-struct Forest {
-    lists: HashMap<AccessListId, List>,
+pub(super) struct Forest {
+    pub(super) lists: HashMap<AccessListId, List>,
     /// The default list of each space.
     spaces: Vec<TestSpace>,
-    people: Vec<UserId>,
-    pages: Vec<(PageId, AccessListId)>,
-    members: HashMap<GroupId, Vec<UserId>>,
-    guest: UserId,
+    pub(super) people: Vec<UserId>,
+    pub(super) pages: Vec<(PageId, AccessListId)>,
+    pub(super) members: HashMap<GroupId, Vec<UserId>>,
+    pub(super) guest: UserId,
 }
 
 impl Forest {
-    async fn grow(db: &TestDb, workspace: &Fixture, second_owner: &Actor) -> Result<Self> {
+    pub(super) async fn grow(
+        db: &TestDb,
+        workspace: &Fixture,
+        second_owner: &Actor,
+    ) -> Result<Self> {
         let Fixture {
             owner,
             admin,

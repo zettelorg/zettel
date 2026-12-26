@@ -6,21 +6,18 @@ import {
   redirect,
 } from "@tanstack/react-router";
 
-import { parseText } from "@/api/boundary";
-import { invitePreviewQuery } from "@/api/invite-preview";
-import { signInMethodsQuery } from "@/api/sign-in-methods";
 import type { SessionState } from "@/api/types";
-import { heldLinkFragment, linkPaths, takeLinkFragment } from "@/lib/link-fragment";
+import { takeLinkFragment } from "@/lib/link-fragment";
 import { safeNext } from "@/lib/local-path";
 import { signedOutHere } from "@/lib/signed-out";
 
-import { diskOwner } from "./erase";
+import { askEarly } from "./ask-early";
 import { landing } from "./landing";
-import { loginSearch, ssoSearch } from "./route-search";
+import { loginSearch, ssoSearch } from "./login-search";
 import { restoreCache } from "./persist";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
-import { sessionQuery } from "./session";
+import { latestSession } from "./session";
 import { WorkspaceLayout } from "./workspace";
 
 // Each of these is a chunk of its own, loaded when one of its screens is first shown.
@@ -38,44 +35,8 @@ const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
 
-const entrance = ["/login", ...linkPaths];
-const withoutSignIn = ["/setup", "/reset"];
-
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
 const unseen = () => undefined;
-
-/**
- * What the first screen needs is asked for next to the question of who is signed in, so that
- * nobody waits for one thing after another. Nothing here is waited for, and what fails is
- * reported by whoever needs it.
- *
- * - The code: the entrance for its own addresses and for a browser that belongs to nobody, which
- *   is about to be sent there; else the shell, and with it the tree of pages for an address in a
- *   workspace. The sign-in page loads neither.
- * - The ways to sign in, for a browser that belongs to nobody: whatever address it opens, the
- *   start page first of all, it nearly always ends at the sign-in page. Setting the server up and
- *   choosing a new password offer no sign-in.
- * - What an invite offers, as soon as its token is taken from the address. It is asked as whom
- *   the browser belongs to, which is who the session will most likely name.
- */
-function askEarly(pathname: string): void {
-  const owner = diskOwner();
-  const code = owner === null || entrance.includes(pathname) ? auth : shell;
-  void code().catch(unseen);
-  if (code === shell && pathname.startsWith("/w/")) {
-    void tree().catch(unseen);
-    void finder().catch(unseen);
-  }
-  if (owner === null && !withoutSignIn.includes(pathname)) {
-    void queryClient.query(signInMethodsQuery).catch(unseen);
-  }
-  if (pathname !== "/invite") return;
-  const link = heldLinkFragment("/invite");
-  const token = parseText("InviteToken", link?.text);
-  if (link !== null && token !== null) {
-    void queryClient.query(invitePreviewQuery(token, link.serial, owner)).catch(unseen);
-  }
-}
 
 /** The person who is signed in, or a redirect to the page that comes first. */
 function requireMe(session: SessionState, href: string) {
@@ -99,11 +60,10 @@ const root = createRootRoute({
     // Before anything is asked or loaded, so that the secret of a link is gone from the address
     // even when the server does not answer.
     takeLinkFragment(location);
-    askEarly(location.pathname);
+    askEarly(location.pathname, { auth, shell, tree, page, finder });
     // Who is signed in may be on this browser's disk, with the pages they were looking at.
     await restoreCache();
-    // From the cache, or from the server once it was invalidated.
-    return { session: await queryClient.query(sessionQuery) };
+    return { session: await latestSession() };
   },
   component: RootLayout,
 });
@@ -203,10 +163,13 @@ const pages = createRoute({
   component: lazyRouteComponent(tree, "PagesLayout"),
 });
 
-/** Below the pages: the quick switcher, on every screen of the workspace. */
+/**
+ * Below the pages, which it reads: the quick switcher, over every screen of the workspace, and
+ * the person's favourites in the sidebar. It has no path of its own.
+ */
 const found = createRoute({
   getParentRoute: () => pages,
-  id: "found",
+  id: "finding",
   component: lazyRouteComponent(finder, "FinderLayout"),
 });
 
@@ -219,6 +182,14 @@ const home = createRoute({
 const pageScreen = createRoute({
   getParentRoute: () => found,
   path: "/p/$pageRef",
+  // The page's own answer is asked for as soon as the code that knows how is there, which was
+  // asked for with the first request of the app: next to the screen, and waited for by neither.
+  // Pointing at a link to a page runs this too, so the answer is there before the click.
+  loader: ({ context: { me }, params: { slug, pageRef } }) => {
+    void page()
+      .then(({ askForPage }) => askForPage(queryClient, me, slug, pageRef))
+      .catch(unseen);
+  },
   component: lazyRouteComponent(page, "PageScreen"),
 });
 

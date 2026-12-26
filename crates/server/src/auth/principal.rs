@@ -7,7 +7,8 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, header};
 use zettel_api::{ApiErrorCode, ApiTokenSecret};
 use zettel_db::{
-    Channel, InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal, SessionSecret,
+    Channel, Credential, InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal,
+    SessionSecret,
 };
 
 use super::SessionCookie;
@@ -17,10 +18,23 @@ use crate::http::client_info;
 
 /// What a request shows to prove who sent it.
 #[derive(Debug)]
-enum Presented {
+pub(crate) enum Presented {
     Nothing,
     Session(SecretHash<SessionSecret>),
     Token(SecretHash<ApiTokenSecret>),
+}
+
+impl Presented {
+    /// The SHA-256 of the secret, if there is one.
+    pub(crate) fn hash(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Nothing => None,
+            Self::Session(secret) => Some(secret.as_bytes()),
+            Self::Token(secret) => Some(secret.as_bytes()),
+        }?
+        .try_into()
+        .ok()
+    }
 }
 
 /// Reads the credentials without asking the database.
@@ -28,7 +42,7 @@ enum Presented {
 /// The cookie counts only without an `Authorization` header, even a useless one. The cross-site
 /// rule lets a request with that header pass, so if its cookie counted too, any junk in the header
 /// would switch that rule off.
-fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
+pub(crate) fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
     let mut authorization = headers.get_all(header::AUTHORIZATION).iter();
     match (authorization.next(), authorization.next()) {
         (None, _) => cookie.read(headers).map_or(Presented::Nothing, |secret| {
@@ -162,6 +176,28 @@ impl FromRequestParts<AppState> for CurrentSession {
         person
             .map(Self)
             .ok_or_else(|| Refusal::SIGN_IN_FIRST.into())
+    }
+}
+
+/// The program that sent the request, with its API token. 403 for a person at a browser, who is known but
+/// no program.
+#[derive(Debug)]
+pub(crate) struct CurrentProgram(pub(crate) Principal);
+
+impl FromRequestParts<AppState> for CurrentProgram {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let caller = principal(parts, state)
+            .await?
+            .ok_or(Refusal::SIGN_IN_FIRST)?;
+        match caller.credential() {
+            Credential::Token { .. } => Ok(Self(caller)),
+            Credential::Session { .. } => Err(AppError::refused(
+                ApiErrorCode::Forbidden,
+                "only an API token can ask about itself",
+            )),
+        }
     }
 }
 

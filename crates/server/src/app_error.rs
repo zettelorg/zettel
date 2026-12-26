@@ -148,6 +148,12 @@ impl From<AppError> for ApiError {
                 tracing::error!(error = ?cause, "database unavailable");
                 Self::new(ApiErrorCode::Unavailable, "database unavailable")
             }
+            AppError::Database(DbError::OutcomeUnknown(cause)) => {
+                tracing::error!(error = ?cause, "a change may or may not be stored");
+                let message =
+                    "this took too long, and may be saved or not: look before you try again";
+                Self::new(ApiErrorCode::OutcomeUnknown, message)
+            }
             // `%cause`, not `?cause`: only `Display` is sure to leave the
             // rejected row out.
             AppError::Database(DbError::Constraint { constraint, cause }) => {

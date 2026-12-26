@@ -29,8 +29,9 @@ describe("the names of the levels", () => {
 });
 
 describe("why somebody has access", () => {
+  const here = { added: "Added on this page", workspace: "Family" };
   const cases: [AccessSource, string][] = [
-    [{ from: "this_page" }, "Added on this page"],
+    [{ from: "here" }, "Added on this page"],
     [
       { from: "page", page_id: testId("PageId", 2), title: "Roadmap" },
       "Inherited from the page “Roadmap”",
@@ -45,10 +46,18 @@ describe("why somebody has access", () => {
       "Inherited from the space “General”",
     ],
     [{ from: "hidden_space" }, "Inherited from a space you cannot open"],
+    [{ from: "group", group_id: testId("GroupId", 1), name: "Design" }, "Through the group Design"],
+    [{ from: "everyone" }, "Through everyone in Family"],
   ];
 
   it.each(cases)("says where %j comes from", (source, words) => {
-    expect(reasonOf(source)).toBe(words);
+    expect(reasonOf(source, here)).toBe(words);
+  });
+
+  it("says in a space that somebody was added to it", () => {
+    expect(reasonOf({ from: "here" }, { ...here, added: "Added to this space" })).toBe(
+      "Added to this space",
+    );
   });
 });
 

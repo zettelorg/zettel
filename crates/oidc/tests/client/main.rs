@@ -7,4 +7,3 @@ mod network;
 mod refused;
 mod rig;
 mod secrets;
-mod tls;

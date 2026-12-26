@@ -51,6 +51,7 @@
 
 mod account;
 mod admin;
+mod audience;
 mod audit;
 mod error;
 mod event;
@@ -79,10 +80,11 @@ use utoipa::ToSchema;
 
 pub use account::{
     ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, PasswordResetDone, ResetAccount,
-    ResetPassword, SessionDevice, SessionInfo, SessionState, UpdateProfile,
+    ResetPassword, SessionDevice, SessionInfo, SessionKind, SessionState, UpdateProfile,
 };
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
-pub use audit::{AuditAction, AuditEntry, AuditPage};
+pub use audience::Audience;
+pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use ids::{
@@ -98,14 +100,15 @@ pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember}
 pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
 pub use page::{
     AccessChangeConsent, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit,
-    PageState, RestorePage, RestorePlace, SubpageCopy, TrashedPage,
+    PageState, RestorePage, RestorePlace, SubpageCopy, TrashCursor, TrashCursorError, TrashPart,
+    TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};
 pub use sharing::{
-    AccessEntry, AccessLevel, AccessSource, GrantChange, Grantee, NewGuestInvite, OrphanPlace,
-    OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant, SharingMode,
-    SpaceAccessEntry, SpaceSharing, Takeover,
+    AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
+    NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
+    SharingMode, SpaceSharing, Takeover,
 };
 pub use space::{NewSpace, Space, SpaceEdit, SpaceKind, SpaceOrder};
 pub use sso::{
@@ -121,7 +124,8 @@ pub use text::{
 };
 pub use time::Timestamp;
 pub use token::{
-    ApiToken, CreatedApiToken, McpWrites, NewApiToken, TokenLifetime, TokenReach, TokenScope,
+    ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
+    TokenScope,
 };
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use words::UnknownWord;
@@ -181,6 +185,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     member::export(&config)?;
     invite::export(&config)?;
     token::export(&config)?;
+    audience::export(&config)?;
     audit::export(&config)?;
     sharing::export(&config)?;
     space::export(&config)?;

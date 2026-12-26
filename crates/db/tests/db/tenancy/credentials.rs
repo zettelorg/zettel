@@ -132,7 +132,11 @@ impl Write {
             }
         };
         match done {
-            Err(broken @ (DbError::Unavailable(_) | DbError::Internal(_))) => Err(broken.into()),
+            Err(
+                broken @ (DbError::Unavailable(_)
+                | DbError::OutcomeUnknown(_)
+                | DbError::Internal(_)),
+            ) => Err(broken.into()),
             done => Ok(code(done)),
         }
     }

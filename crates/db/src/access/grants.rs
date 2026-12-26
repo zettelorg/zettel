@@ -4,8 +4,8 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, GrantChange, Grantee, PageId, SetGrant, SharingMode,
-    UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, GrantChange, Grantee, GroupId, PageId, SetGrant,
+    SharingMode, UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::orphans::require_held;
@@ -31,6 +31,34 @@ fn columns(to: Grantee) -> (Option<Uuid>, Option<Uuid>) {
         Grantee::User { user_id } => (Some(user_id.0), None),
         Grantee::Group { group_id } => (None, Some(group_id.0)),
     }
+}
+
+/// The other way round.
+pub(super) fn grantee((user, group): (Option<Uuid>, Option<Uuid>)) -> Grantee {
+    match (user, group) {
+        (Some(user), _) => Grantee::User {
+            user_id: UserId(user),
+        },
+        (None, Some(group)) => Grantee::Group {
+            group_id: GroupId(group),
+        },
+        (None, None) => Grantee::Everyone,
+    }
+}
+
+/// Everybody who is on a list.
+pub(super) async fn grantees_on(
+    tx: &mut WorkspaceTx,
+    list: AccessListId,
+) -> Result<Vec<Grantee>, DbError> {
+    let sql = "SELECT user_id, group_id FROM access_grants
+                WHERE workspace_id = $1 AND access_list_id = $2";
+    let rows = sqlx::query_as(sql)
+        .bind(tx.scope().workspace_id().0)
+        .bind(list.0)
+        .fetch_all(tx.conn())
+        .await?;
+    Ok(rows.into_iter().map(grantee).collect())
 }
 
 /// Puts somebody on a list, or changes the level they have there. `by` is who did it.
@@ -130,14 +158,6 @@ pub(super) async fn check_grantee(tx: &mut WorkspaceTx, wish: SetGrant) -> Resul
     }
 }
 
-/// The list that a page adds to, or that it has without one of its own. `None` for one that stands alone.
-pub(super) fn list_above(list: PageList) -> Option<AccessListId> {
-    match list {
-        PageList::Inherited(above) | PageList::Extended { parent: above, .. } => Some(above),
-        PageList::Restricted(_) => None,
-    }
-}
-
 /// Gives a page another kind of list, and announces the pages that get another list with it.
 pub(super) async fn change_mode(
     tx: &mut WorkspaceTx,
@@ -198,23 +218,13 @@ async fn unshare(tx: &mut WorkspaceTx, page: &mut LivePage, from: Grantee) -> Re
         PageList::Restricted(own) => ungrant(tx, own, from).await,
         PageList::Extended { own, .. } => {
             ungrant(tx, own, from).await?;
-            if has_grants(tx, own).await? {
-                Ok(())
-            } else {
+            if grantees_on(tx, own).await?.is_empty() {
                 change_mode(tx, page, SharingMode::Inherited).await
+            } else {
+                Ok(())
             }
         }
     }
-}
-
-async fn has_grants(tx: &mut WorkspaceTx, list: AccessListId) -> Result<bool, DbError> {
-    let sql = "SELECT EXISTS (
-                 SELECT 1 FROM access_grants WHERE workspace_id = $1 AND access_list_id = $2)";
-    Ok(sqlx::query_scalar(sql)
-        .bind(tx.scope().workspace_id().0)
-        .bind(list.0)
-        .fetch_one(tx.conn())
-        .await?)
 }
 
 /// What somebody may do where `list` decides, whatever a page below adds: a person in every way there is,
@@ -290,7 +300,7 @@ impl Db {
         check_grantee(&mut tx, wish).await?;
         match wish.change {
             GrantChange::Set { level } => {
-                if let Some(above) = list_above(page.list())
+                if let Some(above) = page.list().above()
                     && level_on(&mut tx, above, wish.grantee).await? > Some(level)
                 {
                     return Err(WIDER_ABOVE.into());

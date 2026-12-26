@@ -1,46 +1,81 @@
 import { Plus } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { lazy, useSyncExternalStore } from "react";
 
 import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { Icon, sidebarRow } from "@/ui";
 
 import { AccessChangeConfirm } from "./AccessChangeConfirm";
+import { parentKey } from "./model";
 import { MoveDialog } from "./MoveDialog";
 import { PageTree } from "./PageTree";
 import { useLive, useTree } from "./tree";
 import { useNewPage } from "./use-new-page";
 import { useTreeActions } from "./use-tree-actions";
-import { useTreeUi } from "./use-tree-ui";
+import { unfolding } from "./use-tree-commands";
+import { useTreeUi, type TreeUi } from "./use-tree-ui";
+
+// The dialog is another feature's, and that feature reads the spaces from this one: it is fetched
+// when somebody first asks who a page is shared with.
+const SharingDialog = lazy(async () => ({
+  default: (await import("@/features/sharing")).SharingDialog,
+}));
 
 /** "New page", above the tree. It is not there for a reader who may write nowhere. */
 function NewPage() {
   const newPage = useNewPage();
   if (newPage === null) return null;
   return (
-    <button type="button" className={sidebarRow} onClick={newPage}>
+    <button
+      type="button"
+      className={sidebarRow}
+      // The second click of a double click was meant for the same page, not for another one.
+      onClick={(event) => {
+        if (event.detail <= 1) newPage();
+      }}
+    >
       <Icon icon={Plus} />
       <span className="min-w-0 flex-1 truncate">New page</span>
     </button>
   );
 }
 
-/** Asks before a move that changes who can open the page, and sends it when the person agrees. */
+/**
+ * Asks before a move that changes who can open the page, and sends it when the person agrees.
+ * One question at a time, the oldest first: each names its own page, and its answer moves that
+ * page and no other.
+ */
 function MoveConsent() {
   const { asking } = useLive();
-  const asked = useSyncExternalStore(asking.subscribe, asking.get);
+  const [asked] = useSyncExternalStore(asking.subscribe, asking.get);
   const state = useTree();
   const { accept } = useTreeActions();
-  if (asked === null) return null;
+  if (asked === undefined) return null;
   const title = state.status === "ready" ? (state.tree.byId.get(asked.page)?.title ?? "") : "";
   return (
     <AccessChangeConfirm
+      // A new dialog for the next question, with nothing left of the last one.
+      key={`${asked.page} ${parentKey(asked.parent)}`}
       action="move"
       title={title}
       destination={asked.parent}
       onConfirm={() => accept(asked)}
-      onClose={() => asking.set(null)}
+      onClose={() => asking.set(asking.get().filter((one) => one !== asked))}
     />
+  );
+}
+
+/** "Move to…" for the page that was asked about. Focus goes back to its row, wherever it is then. */
+function Moving({ ui }: { ui: TreeUi }) {
+  const page = ui.moving;
+  if (page === null) return null;
+  const close = () => {
+    ui.move(null);
+    // Once the dialog has let go of focus.
+    requestAnimationFrame(() => ui.take(parentKey({ in: "page", page_id: page })));
+  };
+  return (
+    <MoveDialog page={page} onMoved={(parent) => ui.unfold(unfolding(parent))} onClose={close} />
   );
 }
 
@@ -59,7 +94,8 @@ function SidebarOf() {
       <SidebarSlot place="tree">
         <PageTree ui={ui} />
       </SidebarSlot>
-      {ui.moving !== null && <MoveDialog page={ui.moving} onClose={() => ui.move(null)} />}
+      <Moving ui={ui} />
+      {ui.sharing !== null && <SharingDialog page={ui.sharing} onClose={() => ui.share(null)} />}
       <MoveConsent />
     </>
   );

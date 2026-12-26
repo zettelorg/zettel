@@ -1,7 +1,5 @@
 import { safeNext } from "@/lib/local-path";
 
-/** What the routes read from the part of an address after the question mark. */
-
 /**
  * Why the last attempt at a provider failed, as the server wrote it into the address. The word is
  * from outside: whoever shows it checks it, and never prints it. Present without a word it is

@@ -194,7 +194,7 @@ async fn guessing_a_password_this_way_has_the_same_limit() -> Result<()> {
         last = Some(answer.refused_as()?);
     }
     assert_eq!(last, Some((429, ApiErrorCode::RateLimited)));
-    let body = json!({ "email": "ana@example.org", "password": PASSWORD });
+    let body = json!({ "email": "ana@example.org", "password": PASSWORD, "kind": "browser" });
     let answer = browser.post(&rig.app, "/api/auth/login", body).await?;
     assert_eq!(answer.refused_as()?, (429, ApiErrorCode::RateLimited));
     rig.db.close().await

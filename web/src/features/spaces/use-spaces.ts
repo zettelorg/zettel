@@ -6,7 +6,7 @@ import type { NewSpace, Space, SpaceEdit, SpaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals, showAtOnce } from "@/features/settings";
 import { useSureChange } from "@/features/sharing";
-import { spacesQuery } from "@/features/tree";
+import { spacesQuery } from "@/api/spaces";
 
 const W = "/api/workspaces/{workspace_id}";
 

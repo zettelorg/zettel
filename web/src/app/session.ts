@@ -1,4 +1,4 @@
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { CancelledError, queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { notFound, useParams } from "@tanstack/react-router";
 
 import { resumeWorkspaceEvents } from "@/api/events";
@@ -127,6 +127,25 @@ export const sessionQuery = queryOptions({
   // Without a session there is no screen, only the error screen, which says it already.
   meta: { handles: "all" },
 });
+
+/**
+ * Who is using this browser, for code that waits for the answer, as the router does before every
+ * screen. From the cache, or from the server once the session was invalidated.
+ *
+ * Anything may invalidate the session at any time, also while it is being asked for: the request
+ * on its way is then dropped for a new one, and whoever waited for it gets the new one's answer.
+ * So the newest answer wins, and a dropped request is never a failure. Only on a page that is
+ * about to leave is nothing asked again: its cache was emptied for good.
+ */
+export async function latestSession(): Promise<SessionState> {
+  for (;;) {
+    try {
+      return await queryClient.query(sessionQuery);
+    } catch (error) {
+      if (leaving || !(error instanceof CancelledError)) throw error;
+    }
+  }
+}
 
 export function useSession(): SessionState {
   return useSuspenseQuery(sessionQuery).data;

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 import { aPage, general, workspace_id } from "@/test/sharing";
 
@@ -27,7 +28,7 @@ describe("the trash", () => {
     serve();
     renderApp(path);
     const table = await screen.findByRole("table", { name: "Pages in the trash of Family" });
-    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(await row("Plan")).toHaveTextContent(/Moved to the trash 3 days ago by Ben/);
     expect(await row("Untitled")).toHaveTextContent(
       /Moved to the trash 3 days ago by an account that was deleted/,
@@ -39,7 +40,7 @@ describe("the trash", () => {
     renderApp(path);
     const line = await row("Untitled");
     expect(within(line).queryByRole("button", { name: /Restore/ })).not.toBeInTheDocument();
-    expect(line).toHaveTextContent("Only somebody who can edit this page can restore it.");
+    expect(line).toHaveTextContent("Only an editor of this page can restore it.");
   });
 
   it("offers to delete for good only with full access", async () => {
@@ -56,7 +57,9 @@ describe("the trash", () => {
   it("says that the trash could not be loaded instead of calling it empty", async () => {
     const user = userEvent.setup();
     let fail = true;
-    serve([plan], { [`GET ${W}/trash`]: () => (fail ? apiFailure("unavailable") : [plan]) });
+    serve([plan], {
+      [`GET ${W}/trash`]: () => (fail ? apiFailure("unavailable") : { pages: [plan], next: null }),
+    });
     renderApp(path);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load the trash\./);
     expect(screen.queryByText("The trash is empty")).not.toBeInTheDocument();
@@ -79,11 +82,21 @@ describe("the trash", () => {
       await row("Budget");
       const before = api.calls(`GET ${W}/trash`).length;
       change([plan]);
+      // Restored or gone for good by somebody else: a page that is in the trash.
       say({ type, page_ids: [budget.id] });
       await waitFor(() => expect(screen.queryByRole("row", { name: /^Budget/ })).toBeNull());
       expect(api.calls(`GET ${W}/trash`).length).toBeGreaterThan(before);
     },
   );
+
+  it("listens to the connection the sidebar keeps, and opens none of its own", async () => {
+    const { sockets, say } = serve([plan]);
+    renderApp(path);
+    await row("Plan");
+    say({ type: "ready" });
+    await screen.findByRole("tree", { name: "Pages" });
+    expect(sockets).toHaveLength(1);
+  });
 
   it("does not ask again for what changes nothing in the trash", async () => {
     const { api, say } = serve([plan]);
@@ -92,6 +105,9 @@ describe("the trash", () => {
     const before = api.calls(`GET ${W}/trash`).length;
     say({ type: "favorites_changed" });
     say({ type: "members_changed" });
+    // A page somewhere else was renamed: not in the trash, so none of its business.
+    for (const n of [31, 32, 33, 34, 35])
+      say({ type: "pages_changed", page_ids: [testId("PageId", n)] });
     await screen.findByRole("table");
     expect(api.calls(`GET ${W}/trash`)).toHaveLength(before);
   });

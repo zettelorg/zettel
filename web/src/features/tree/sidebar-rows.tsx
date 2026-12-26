@@ -4,7 +4,7 @@ import { memo, useEffect, useRef, type MouseEvent, type ReactNode } from "react"
 import type { PageNode, PageTitle, ParentRef } from "@/api/types";
 import { cx, Icon } from "@/ui";
 
-import { canEdit, UNTITLED } from "./names";
+import { UNTITLED } from "./names";
 import { pagePath } from "./page-ref";
 import type { PendingKind } from "./pending";
 import { RenameField } from "./RenameField";
@@ -18,7 +18,7 @@ import {
   treeRow,
   Twisty,
 } from "./row-parts";
-import type { GroupRow, LabelRow, PageRow } from "./rows";
+import { placeIn, type GroupRow, type LabelRow, type PageRow } from "./rows";
 import { itemProps } from "./TreeList";
 
 /** What the rows of the sidebar tell their owner. One object for all rows, the same on every draw. */
@@ -90,9 +90,9 @@ export const GroupRowView = memo(function GroupRowView({ row, drop, ...placed }:
   const { on } = placed;
   const ref = useAttached(on, row.key);
   const heading = row.group !== "team";
-  const addable = row.self.in === "space" && row.access !== null && canEdit[row.access];
+  const place = placeIn(row);
   const add = () => {
-    if (row.self.in === "space") on.add(row.key, row.self);
+    if (place !== null) on.add(row.key, place);
   };
   return (
     <div
@@ -108,7 +108,7 @@ export const GroupRowView = memo(function GroupRowView({ row, drop, ...placed }:
         {row.name}
       </span>
       {heading && <SectionTwist open={row.twist !== "closed"} />}
-      {addable && placed.buttons && (
+      {place !== null && placed.buttons && (
         <RowActions>
           <RowButton icon={Plus} label={`New page in ${row.name}`} onClick={add} />
         </RowActions>
@@ -167,15 +167,16 @@ function PageLink({ node, slug, made }: { node: PageNode; slug: string; made: bo
 
 function PageButtons({ row, on }: { row: PageRow; on: RowEvents }): ReactNode {
   const name = row.node.title || UNTITLED;
+  const place = placeIn(row);
   const menu = (event: MouseEvent<HTMLElement>) => on.menu(row.key, event.currentTarget);
   return (
     <RowActions>
       <RowButton icon={Ellipsis} label={`More for ${name}`} onClick={menu} />
-      {canEdit[row.node.level] && (
+      {place !== null && (
         <RowButton
           icon={Plus}
           label={`New page in ${name}`}
-          onClick={() => on.add(row.key, { in: "page", page_id: row.node.id })}
+          onClick={() => on.add(row.key, place)}
         />
       )}
     </RowActions>

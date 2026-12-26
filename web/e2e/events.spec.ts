@@ -42,8 +42,9 @@ test("a second browser shows a new page without a reload", async ({ page, browse
 
   known.plan = await make(page, "Plan", { in: "space", space_id: known.general });
   known.budget = await make(page, "Budget", { in: "page", page_id: known.plan });
-  await expect(row(second, "Plan")).toBeVisible();
-  // The page below it is there as soon as its parent is opened: nothing is asked for again.
+  // The page below it is there once its parent says that it can be opened, and nothing is asked
+  // for again when it is.
+  await expect(row(second, "Plan")).toHaveAttribute("aria-expanded", "false");
   await row(second, "Plan").focus();
   await second.keyboard.press("ArrowRight");
   await expect(row(second, "Budget")).toHaveAttribute("aria-level", "3");
@@ -54,7 +55,7 @@ test("it shows a new title, a move and a move to the trash as they happen", asyn
   page,
   browser,
 }) => {
-  await page.goto("/w/family");
+  await signIn(page, ana);
   const second = await newPerson(browser);
   await signIn(second, ana);
   await expect(row(second, "Plan")).toBeVisible();
@@ -88,7 +89,7 @@ test("it shows a new title, a move and a move to the trash as they happen", asyn
 });
 
 test("a change made in the tree of one browser shows in the other", async ({ page, browser }) => {
-  await page.goto("/w/family");
+  await signIn(page, ana);
   const second = await newPerson(browser);
   await signIn(second, ana);
   await row(second, "Budget").focus();
@@ -104,7 +105,7 @@ test("the tree is read again after the connection was lost, and shows what it mi
   page,
   context,
 }) => {
-  await page.goto("/w/family");
+  await signIn(page, ana);
   await expect(row(page, "Costs")).toBeVisible();
   await context.setOffline(true);
   // Made while this browser heard nothing, by a request that does not pass through it.

@@ -18,3 +18,4 @@ export { PageGlyph, RowTitle } from "./row-parts";
 export { SHARED_WITH_ME, spaceLabel, UNTITLED } from "./names";
 export { useSpaces } from "./places";
 export { useNewPage } from "./use-new-page";
+export { useWorkspaceEvents } from "./workspace-events";

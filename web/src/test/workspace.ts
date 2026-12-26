@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { Me, Page, PageNode, Space } from "@/api/types";
 import { pageRef } from "@/features/tree";
 
-import { mockApi, type MockHandlers } from "./api-mock";
+import { apiFailure, mockApi, type MockHandlers } from "./api-mock";
 import { testId, testTime } from "./ids";
 import { aPart, aSpace } from "./pages";
 import { signedIn } from "./people";
@@ -56,6 +56,12 @@ export async function openApp({ pages, spaces = [engineering, mine], at, me, mor
     [`GET ${W}/spaces`]: () => [...spaces],
     [`GET ${W}/favorites`]: () => [],
     [`GET ${W}/recent`]: () => [],
+    // The screen of a page asks for the page and tells of the visit, whatever a test is about.
+    [`GET ${P}/{page_id}`]: ({ path }) => {
+      const node = pages.find(({ id }) => id === path.page_id);
+      return node === undefined ? apiFailure("not_found") : aPage(node);
+    },
+    [`PUT ${P}/{page_id}/visit`]: () => null,
     ...more,
   });
   const app = renderApp(at ?? "/w/family");

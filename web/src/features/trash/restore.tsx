@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type SyntheticEvent } from "react";
 
-import type { ParentRef, TrashedPage } from "@/api/types";
-import { useWorkspace } from "@/app/session";
-import { PagePicker, spacesQuery, useTree } from "@/features/tree";
+import { spacesQuery } from "@/api/spaces";
+import type { ParentRef, Space, TrashedPage, UserId } from "@/api/types";
+import { useMe, useWorkspace } from "@/app/session";
+import { PagePicker, useTree } from "@/features/tree";
 import { Button, Dialog, FormError } from "@/ui";
 
 import { called, type Restore } from "./use-trash";
@@ -17,15 +18,28 @@ const reasons: Record<NoWayBack, string> = {
     "The page it was under is in the trash too. Choose a new place for this one, or restore that page first.",
 };
 
+/**
+ * A space as the place a page goes to. Two private spaces can have one name, as after a takeover,
+ * so a private one is said by whose it is.
+ */
+function spaceInWords({ name, kind }: Space, me: UserId): string {
+  if (kind.kind === "team") return `the top of ${name}`;
+  if (kind.owner === me) return "the top of your private space";
+  return kind.owner === null
+    ? `the top of “${name}”, a private space that nobody owns any more`
+    : `the top of “${name}”, the private space of somebody who is a guest now`;
+}
+
 /** The place that was picked, by name, so that the button says where "here" is. */
 function usePickedName(parent: ParentRef | null): string | null {
   const { id } = useWorkspace();
   const spaces = useQuery({ ...spacesQuery(id), enabled: false }).data;
   const tree = useTree();
+  const me = useMe().user_id;
   if (parent === null) return null;
   if (parent.in === "space") {
     const space = spaces?.find((one) => one.id === parent.space_id);
-    return space === undefined ? "the space you picked" : `the top of ${space.name}`;
+    return space === undefined ? "the space you picked" : spaceInWords(space, me);
   }
   const title = tree.status === "ready" ? tree.tree.byId.get(parent.page_id)?.title : undefined;
   return title === undefined || title === "" ? "the page you picked" : `“${title}”`;

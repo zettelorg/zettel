@@ -2,28 +2,41 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { SpaceAccessEntry } from "@/api/types";
+import type { AccessEntry, AccessLevel, Grantee } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { renderApp } from "@/test/render-app";
 import { ana, ben, cy, workspace_id } from "@/test/sharing";
 
 import { choose, general, ops, path, S, serveSpaces } from "./testing";
 
-const entries: SpaceAccessEntry[] = [
-  { grantee: { kind: "everyone" }, name: "Family", level: "edit" },
-  { grantee: { kind: "user", user_id: ana }, name: "Ana", level: "full" },
-  { grantee: { kind: "user", user_id: ben }, name: "Ben", level: "full" },
+const line = (grantee: Grantee, name: string, level: AccessLevel): AccessEntry => ({
+  grantee,
+  name,
+  level,
+  source: { from: "here" },
+  is_capped: false,
+  direct: { level, without: null, mine_without: "full" },
+});
+
+const entries: AccessEntry[] = [
+  line({ kind: "everyone" }, "Family", "edit"),
+  line({ kind: "user", user_id: ana }, "Ana", "full"),
+  line({ kind: "user", user_id: ben }, "Ben", "full"),
 ];
 
 function serve(more: MockHandlers = {}) {
   let now = entries;
   const served = serveSpaces("owner", [general, ops], {
-    [`GET ${S}/access`]: () => ({ entries: now }),
+    // Ops is the space where Ana can only look.
+    [`GET ${S}/access`]: ({ path: { space_id } }) => ({
+      mine: { level: space_id === ops.id ? "view" : "full", source: { from: "everyone" } },
+      entries: now,
+    }),
     ...more,
   });
   return {
     ...served,
-    setEntries: (next: SpaceAccessEntry[]) => {
+    setEntries: (next: AccessEntry[]) => {
       now = next;
     },
   };
@@ -57,7 +70,9 @@ describe("who can open a space", () => {
     const { api, setEntries } = serve({
       [`PUT ${S}/access`]: () => {
         setEntries(
-          entries.map((entry) => (entry.name === "Ben" ? { ...entry, level: "view" } : entry)),
+          entries.map((entry) =>
+            entry.name === "Ben" ? line(entry.grantee, "Ben", "view") : entry,
+          ),
         );
         return null;
       },
@@ -87,7 +102,7 @@ describe("who can open a space", () => {
     // Everybody at once is asked about first.
     expect(api.calls(`PUT ${S}/access`)).toHaveLength(0);
     const confirm = await screen.findByRole("alertdialog", {
-      name: "Remove Everyone in Family from this space?",
+      name: "Remove everyone in Family from this space?",
     });
     expect(confirm).toHaveTextContent(
       "Members can then open this space only if they are on the list by name or through a group.",

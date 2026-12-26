@@ -21,14 +21,6 @@ export const popupMotion =
 export const menuRow =
   "flex min-h-control cursor-default items-center gap-2 rounded-sm px-2 py-1 outline-none select-none data-highlighted:bg-hover data-disabled:text-ink-faint data-disabled:opacity-60";
 
-/** One row of the sidebar: a link, a button, or a page somebody keeps there. */
-export const sidebarRow =
-  "flex h-row w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-ink-muted hover:bg-hover hover:text-ink";
-
-/** Added to `sidebarRow` for a link: the router marks the one whose screen is open. */
-export const sidebarRowCurrent =
-  "data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-selected-ink";
-
 export const menuLabel = "px-2 pt-2 pb-1 text-xs font-semibold text-ink-faint";
 
 export const menuSeparator = "mx-1 my-1 h-px bg-line";
@@ -63,3 +55,10 @@ export const overlayTitle = "text-lg leading-tight font-semibold text-balance";
 /** The bar of actions at the bottom of a dialog. */
 export const overlayFooter =
   "flex flex-wrap items-center justify-end gap-2 bg-sunken px-4.5 py-2.5";
+
+/**
+ * One row of the sidebar: a link of the shell, "New page", and whatever else stands there as a
+ * row of its own. The router marks the link of the open screen as `data-status="active"`.
+ */
+export const sidebarRow =
+  "flex h-row w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-ink-muted hover:bg-hover hover:text-ink data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-selected-ink";

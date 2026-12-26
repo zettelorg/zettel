@@ -234,7 +234,7 @@ export async function claim(page: Page, person: Person, workspace: string): Prom
 
 /** Signs in without the form and opens the app. A spec about the sign-in screen fills it in itself. */
 export async function signIn(page: Page, { email, password }: Person): Promise<void> {
-  await post(page, "/api/auth/login", { email, password });
+  await post(page, "/api/auth/login", { email, password, kind: "browser" });
   await page.goto("/");
 }
 

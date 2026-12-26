@@ -37,13 +37,13 @@
         "type": "string"
       },
       "AccessEntry": {
-        "description": "One line of the share dialog of a page: someone who has access.",
+        "description": "One line of a share dialog: somebody who is on a list that counts for a page or a space.",
         "properties": {
           "direct": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/AccessLevel",
-                "description": "What this page itself grants them."
+                "$ref": "#/components/schemas/DirectGrant",
+                "description": "What this page or space itself gives them, which may be less than `level`. `null` if all they have\ncomes from above."
               },
               {
                 "type": "null"
@@ -53,9 +53,13 @@
           "grantee": {
             "$ref": "#/components/schemas/Grantee"
           },
+          "is_capped": {
+            "description": "Whether they were given more than `level`, and do not have it because no guest has more than\n`edit`. For a group: because there are only guests in it.",
+            "type": "boolean"
+          },
           "level": {
             "$ref": "#/components/schemas/AccessLevel",
-            "description": "What applies to them here."
+            "description": "What they can really do, whatever gives it to them: a list by their name, a group, or everyone. For\na group it is the most that somebody in it can do."
           },
           "name": {
             "description": "What to call them; for everyone, the name of the workspace.",
@@ -63,14 +67,15 @@
           },
           "source": {
             "$ref": "#/components/schemas/AccessSource",
-            "description": "Where `level` comes from."
+            "description": "What gives them `level`."
           }
         },
         "required": [
           "grantee",
           "name",
           "level",
-          "source"
+          "source",
+          "is_capped"
         ],
         "type": "object"
       },
@@ -90,13 +95,14 @@
         "type": "string"
       },
       "AccessSource": {
-        "description": "Where a line of the share dialog comes from.",
+        "description": "What gives somebody their level on a page or a space. For somebody whom a list names, it is where that\nlist is: `here`, or above. `group` and `everyone` are for a level that they have through another line,\nwhich says in turn where it comes from. In a space there is only `here`, `group` and `everyone`,\nbecause nothing is above it.",
         "oneOf": [
           {
+            "description": "Given to them by name, on this page or this space itself.",
             "properties": {
               "from": {
                 "enum": [
-                  "this_page"
+                  "here"
                 ],
                 "type": "string"
               }
@@ -107,7 +113,7 @@
             "type": "object"
           },
           {
-            "description": "A page above.",
+            "description": "Given to them by name on a page above.",
             "properties": {
               "from": {
                 "enum": [
@@ -130,7 +136,7 @@
             "type": "object"
           },
           {
-            "description": "A page above that the reader may not see. Neither its id nor its title is sent.",
+            "description": "Given to them by name on a page above that the reader may not see. Neither its id nor its title is\nsent.",
             "properties": {
               "from": {
                 "enum": [
@@ -145,6 +151,7 @@
             "type": "object"
           },
           {
+            "description": "Given to them by name on the space that the page is in.",
             "properties": {
               "from": {
                 "enum": [
@@ -167,7 +174,7 @@
             "type": "object"
           },
           {
-            "description": "The space, which the reader may not open. Neither its id nor its name is sent.",
+            "description": "The same for a space that the reader may not open. Neither its id nor its name is sent.",
             "properties": {
               "from": {
                 "enum": [
@@ -180,8 +187,62 @@
               "from"
             ],
             "type": "object"
+          },
+          {
+            "description": "Through a group they are in.",
+            "properties": {
+              "from": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              },
+              "group_id": {
+                "$ref": "#/components/schemas/GroupId"
+              },
+              "name": {
+                "$ref": "#/components/schemas/GroupName"
+              }
+            },
+            "required": [
+              "group_id",
+              "name",
+              "from"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Because everyone in the workspace but guests has it.",
+            "properties": {
+              "from": {
+                "enum": [
+                  "everyone"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "type": "object"
           }
         ]
+      },
+      "AccessStanding": {
+        "description": "What somebody can do, and because of what.",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AccessSource"
+          }
+        },
+        "required": [
+          "level",
+          "source"
+        ],
+        "type": "object"
       },
       "AccountRole": {
         "description": "What an account may do on the whole server, and who says so.",
@@ -341,6 +402,7 @@
           "payload_too_large",
           "rate_limited",
           "internal",
+          "outcome_unknown",
           "unavailable"
         ],
         "type": "string",
@@ -360,6 +422,7 @@
           "link_invalid": 410,
           "method_not_allowed": 405,
           "not_found": 404,
+          "outcome_unknown": 504,
           "page_trashed": 409,
           "parent_trashed": 409,
           "password_sign_in_off": 403,
@@ -430,6 +493,39 @@
         "minLength": 80,
         "type": "string"
       },
+      "Audience": {
+        "description": "Who reads a page, or a space, as numbers: enough to notice that a program is about to write where\nothers read.",
+        "properties": {
+          "guests": {
+            "description": "How many of `readers` are guests.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "readers": {
+            "description": "Everybody who can read it, the caller included. Also somebody whose account is disabled now.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "space": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceName",
+                "description": "The space it is in; `null` if the caller cannot open that."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "readers",
+          "guests"
+        ],
+        "type": "object"
+      },
       "AuditAction": {
         "description": "Everything that is logged. Sharing of single pages is not: the line itself would tell an admin\nthat a private page exists.",
         "enum": [
@@ -462,11 +558,16 @@
           "invite_created",
           "invite_link_renewed",
           "invite_revoked",
+          "page_invite_created",
+          "page_invite_link_renewed",
+          "page_invite_revoked",
           "token_created",
           "token_revoked",
           "space_created",
+          "space_renamed",
           "space_deleted",
           "space_access_changed",
+          "private_space_returned",
           "access_taken_over"
         ],
         "type": "string"
@@ -491,7 +592,7 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "detail": {
-            "description": "Never holds a page title.",
+            "description": "Never holds a page title. `null` also for the name of a space whose `subject` is `null`.",
             "type": [
               "string",
               "null"
@@ -501,23 +602,27 @@
             "$ref": "#/components/schemas/AuditEntryId"
           },
           "subject": {
-            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own.",
+            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own. `null` for an invite to a page, and for a space that the reader can neither\nopen nor has changed themselves in this entry.",
             "type": [
               "string",
               "null"
             ]
           },
           "subject_name": {
-            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, or a\ngroup. `null` for everything else, and once it is deleted.",
+            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, a group,\nor a space that the reader can open. `null` for everything else, and once it is deleted.",
             "type": [
               "string",
               "null"
             ]
+          },
+          "via": {
+            "$ref": "#/components/schemas/AuditVia"
           }
         },
         "required": [
           "id",
           "at",
+          "via",
           "action"
         ],
         "type": "object"
@@ -552,6 +657,64 @@
           "entries"
         ],
         "type": "object"
+      },
+      "AuditVia": {
+        "description": "Through what somebody did something. The name of an API token is the one it had then.",
+        "oneOf": [
+          {
+            "description": "Without an API token: at a browser, or on the server itself.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "session"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "By a program.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rest"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "$ref": "#/components/schemas/TokenName"
+              }
+            },
+            "required": [
+              "token",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "By an AI client.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mcp"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "$ref": "#/components/schemas/TokenName"
+              }
+            },
+            "required": [
+              "token",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ChangePassword": {
         "properties": {
@@ -665,6 +828,61 @@
         "required": [
           "invite",
           "link"
+        ],
+        "type": "object"
+      },
+      "CurrentToken": {
+        "description": "The API token that a request came with, for a program that wants to know what it may do.",
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/ApiToken"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Person",
+            "description": "In whose name the program acts."
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceSummary"
+          }
+        },
+        "required": [
+          "token",
+          "workspace",
+          "user"
+        ],
+        "type": "object"
+      },
+      "DirectGrant": {
+        "description": "What a page or a space itself gives to somebody, and what happens when that is taken away.",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "mine_without": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessLevel",
+                "description": "What the reader keeps without it; `null` if they could not open it any more. For most lines that\nis what they have now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "without": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessStanding",
+                "description": "What they keep without it; `null` if they could not open it any more."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "level"
         ],
         "type": "object"
       },
@@ -1368,13 +1586,17 @@
           "email": {
             "$ref": "#/components/schemas/EmailAddress"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SessionKind"
+          },
           "password": {
             "$ref": "#/components/schemas/PasswordInput"
           }
         },
         "required": [
           "email",
-          "password"
+          "password",
+          "kind"
         ],
         "type": "object"
       },
@@ -1963,12 +2185,17 @@
             },
             "type": "array"
           },
+          "mine": {
+            "$ref": "#/components/schemas/AccessStanding",
+            "description": "What the reader can do. They need not have a line of their own."
+          },
           "mode": {
             "$ref": "#/components/schemas/SharingMode"
           }
         },
         "required": [
           "mode",
+          "mine",
           "entries"
         ],
         "type": "object"
@@ -2463,6 +2690,14 @@
         ],
         "type": "object"
       },
+      "SessionKind": {
+        "description": "What somebody signs in with, which decides how long the session lasts: `browser` up to 180 days, and\n`command_line` 12 hours, because its secret is in a file.",
+        "enum": [
+          "browser",
+          "command_line"
+        ],
+        "type": "string"
+      },
       "SessionState": {
         "description": "Who is using this browser. The UI asks for it first.",
         "oneOf": [
@@ -2630,27 +2865,6 @@
           "kind",
           "name",
           "position",
-          "level"
-        ],
-        "type": "object"
-      },
-      "SpaceAccessEntry": {
-        "description": "One line of the share dialog of a space: someone who has access. Nothing is above a space, so\nall of it is granted here.",
-        "properties": {
-          "grantee": {
-            "$ref": "#/components/schemas/Grantee"
-          },
-          "level": {
-            "$ref": "#/components/schemas/AccessLevel"
-          },
-          "name": {
-            "description": "What to call them; for everyone, the name of the workspace.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "grantee",
-          "name",
           "level"
         ],
         "type": "object"
@@ -2860,12 +3074,17 @@
         "properties": {
           "entries": {
             "items": {
-              "$ref": "#/components/schemas/SpaceAccessEntry"
+              "$ref": "#/components/schemas/AccessEntry"
             },
             "type": "array"
+          },
+          "mine": {
+            "$ref": "#/components/schemas/AccessStanding",
+            "description": "What the reader can do. They need not have a line of their own."
           }
         },
         "required": [
+          "mine",
           "entries"
         ],
         "type": "object"
@@ -3215,6 +3434,37 @@
           "admin"
         ],
         "type": "string"
+      },
+      "TrashCursor": {
+        "description": "A place in the trash. Send back what `next` says. It holds the time as well as the page, so it still\nworks when that page has left the trash.",
+        "format": "trash-cursor",
+        "type": "string"
+      },
+      "TrashPart": {
+        "description": "Up to 500 lines of the trash, newest first.",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrashCursor",
+                "description": "Where this part ends, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/TrashedPage"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
       },
       "TrashedPage": {
         "description": "A line of the trash. Pages that went there together with one above them are not listed, unless\nthe reader cannot see that one.",
@@ -3646,6 +3896,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "What happened to accounts and workspaces on this server, newest first, 100\nat a time.",
@@ -3690,6 +3943,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -3737,6 +3993,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -3809,6 +4068,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Disables or enables an account, or changes whether it is an admin.",
@@ -3865,6 +4127,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a link with which its holder sets a new password for the account.",
@@ -3897,6 +4162,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -3934,6 +4202,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -3985,6 +4256,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4047,6 +4321,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Joins a workspace, as the signed-in account or as a new one, which is then\nsigned in.",
@@ -4101,6 +4378,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4157,6 +4437,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Signs in with a password.",
@@ -4188,6 +4471,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4224,6 +4510,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4278,6 +4567,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4409,6 +4701,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Ends the sessions that the provider's token names.",
@@ -4482,6 +4777,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4585,6 +4883,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Changes the name other people see.",
@@ -4637,6 +4938,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Changes the password.",
@@ -4674,6 +4978,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4720,6 +5027,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4768,6 +5078,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Signs out one session, which may be this one.",
@@ -4812,6 +5125,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4863,6 +5179,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -4978,6 +5297,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes the first account, an admin, and its first workspace, and signs in.",
@@ -4986,6 +5308,55 @@
         ],
         "x-audience": "public",
         "x-effect": "add"
+      }
+    },
+    "/api/token": {
+      "get": {
+        "description": "For a program that wants to know what it may do. `forbidden`: a person at a browser has none.",
+        "operationId": "get_token",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentToken"
+                }
+              }
+            },
+            "description": "The token, without its secret"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The API token of this request, with its workspace and whose it is.",
+        "tags": [
+          "tokens"
+        ],
+        "x-audience": "token",
+        "x-in-space": true,
+        "x-token": "read"
       }
     },
     "/api/workspaces": {
@@ -5038,6 +5409,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5097,6 +5471,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Deletes the workspace and everything in it, for good.",
@@ -5149,6 +5526,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5216,6 +5596,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Renames the workspace.",
@@ -5280,6 +5663,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "What was changed in the workspace, and by whom, newest first, 100 at a time.",
@@ -5330,6 +5716,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5390,6 +5779,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Lists the caller's favourites in their order.",
@@ -5448,6 +5840,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5518,6 +5913,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Creates an empty group.",
@@ -5573,6 +5971,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5652,6 +6053,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Renames a group.",
@@ -5717,6 +6121,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Takes someone out of a group, so that they lose everything that is shared only with the group.",
@@ -5780,6 +6187,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Puts a member of the workspace in a group, which gives them everything that is shared with it.",
@@ -5838,6 +6248,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -5904,6 +6317,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes an invite: a link that lets one person join.",
@@ -5963,6 +6379,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6031,6 +6450,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a new link for an invite, because the old one cannot be shown again.",
@@ -6088,6 +6510,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6147,6 +6572,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6226,6 +6654,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Changes a member's role; an `admin` manages people, groups, spaces and settings.",
@@ -6284,6 +6715,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6353,6 +6787,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6427,6 +6864,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Gets up to 100 pages by their ids, without their content.",
@@ -6498,6 +6938,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a page in a space or below another page.",
@@ -6560,6 +7003,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Deletes a page in the trash for good, with the pages below it.",
@@ -6621,6 +7067,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6701,6 +7150,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Changes the title or the icon of a page.",
@@ -6766,6 +7218,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6838,6 +7293,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Shares a page with someone, changes their level, or stops sharing it with them.",
@@ -6898,6 +7356,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -6973,6 +7434,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Gives a page an access list that stands alone, so that access to what is above it no longer\ncounts.",
@@ -6983,6 +7447,74 @@
         "x-effect": "share",
         "x-level": "full",
         "x-token": "full"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/audience": {
+      "get": {
+        "description": "Whoever writes on it writes for all of them. It names nobody.",
+        "operationId": "get_page_audience",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Audience"
+                }
+              }
+            },
+            "description": "The numbers"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "How many people can read a page, and how many of them are guests.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "full_member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
@@ -7054,6 +7586,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Copies a page next to the original, with or without the pages below it.",
@@ -7112,6 +7647,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7182,6 +7720,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a page a favourite, or moves it among the caller's favourites.",
@@ -7249,6 +7790,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7328,6 +7872,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes an invite: a link that lets one person open a page, as a guest of the workspace.",
@@ -7396,6 +7943,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7472,6 +8022,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7553,6 +8106,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7636,6 +8192,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Takes a page out of the trash, with the pages that went there together with it.",
@@ -7698,6 +8257,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Puts a page and everything below it in the trash.",
@@ -7755,6 +8317,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7816,6 +8381,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Lists the pages the caller opened last, newest first, at most 200.",
@@ -7874,6 +8442,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -7942,6 +8513,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes a team space, to which the caller has full access.",
@@ -8001,6 +8575,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8081,6 +8658,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Renames a space, changes its icon, or moves it among the others.",
@@ -8144,6 +8724,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8216,6 +8799,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Gives someone access to a space, changes their level, or takes it away.",
@@ -8226,6 +8812,74 @@
         "x-effect": "share",
         "x-level": "full",
         "x-token": "full"
+      }
+    },
+    "/api/workspaces/{workspace_id}/spaces/{space_id}/audience": {
+      "get": {
+        "description": "It names nobody. A page in the space may have more readers, or fewer.",
+        "operationId": "get_space_audience",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Audience"
+                }
+              }
+            },
+            "description": "The numbers"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "How many people can read a new page at the top of a space, and how many of them are guests.",
+        "tags": [
+          "spaces"
+        ],
+        "x-audience": "full_member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
       }
     },
     "/api/workspaces/{workspace_id}/tokens": {
@@ -8274,6 +8928,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },
@@ -8341,6 +8998,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Makes an API token: access to this workspace for a program, in the caller's\nname.",
@@ -8397,6 +9057,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Revokes one of the caller's own API tokens.",
@@ -8419,6 +9082,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TrashCursor"
+            }
           }
         ],
         "responses": {
@@ -8426,14 +9098,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TrashedPage"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TrashPart"
                 }
               }
             },
-            "description": "The pages in the trash"
+            "description": "One part of the trash"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -8455,9 +9124,12 @@
           },
           "503": {
             "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists what the caller can see of the trash, newest first, at most 500 pages.",
+        "summary": "Lists what the caller can see of the trash, newest first and 500 pages at a time.",
         "tags": [
           "pages"
         ],
@@ -8520,6 +9192,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
             "$ref": "#/components/responses/ApiError"
           }
         },

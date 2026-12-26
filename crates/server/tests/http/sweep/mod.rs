@@ -159,8 +159,9 @@ impl Sweep<'_> {
         if self.method()? == Method::GET {
             self.the_whole_audience_gets_in().await?;
         }
+        let caller = self.caller().await?;
         let before = effects::Rows::read(&self.db).await?;
-        self.the_caller_succeeds().await?;
+        self.it_succeeds(&caller).await?;
         let after = effects::Rows::read(&self.db).await?;
         effects::check(self.promise.effect(), &before, &after)
     }
@@ -315,7 +316,7 @@ impl Sweep<'_> {
         }
         let changes_something =
             !world::is_open(self.promise.audience()) && self.method()? != Method::GET;
-        if changes_something && cases_identity::CROSS_SITE_RULE_IN_FORCE {
+        if changes_something {
             self.other_sites_are_refused().await?;
         }
         Ok(())
@@ -377,17 +378,21 @@ impl Sweep<'_> {
         Ok(())
     }
 
-    /// Last, so that the refusals before cannot come from a wrong id or body.
-    async fn the_caller_succeeds(&self) -> Result<()> {
+    /// Whoever the case names, with what the route wants to see of them.
+    async fn caller(&self) -> Result<Credential> {
         let actor = self.case.caller.actor(&self.world);
-        let caller = match (actor, self.promise.audience(), self.promise.token) {
+        Ok(match (actor, self.promise.audience(), self.promise.token) {
             (None, _, _) => Credential::None,
             (Some(actor), Some(Audience::Token), Some(scope)) => {
                 Credential::Token(self.world.a.api_token(&self.db, actor, scope).await?)
             }
             (Some(actor), _, _) => Credential::cookie(actor),
-        };
-        let answer = self.send_as(&caller).await?;
+        })
+    }
+
+    /// Last, so that the refusals before cannot come from a wrong id or body.
+    async fn it_succeeds(&self, caller: &Credential) -> Result<()> {
+        let answer = self.send_as(caller).await?;
         ensure!(answer.status == self.case.success, "it failed: {answer:?}");
         let operation = self.promise.operation;
         if let Some(operation) = operation.filter(|_| answer.status.is_success()) {

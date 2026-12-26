@@ -4,10 +4,10 @@ use std::time::Duration;
 
 use reqwest::{RequestBuilder, StatusCode, redirect};
 use url::Url;
+use zettel_tls::use_ring;
 
 use crate::Error;
 use crate::address::Reach;
-use crate::tls::use_ring;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// For one whole request, its answer included.

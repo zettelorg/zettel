@@ -32,6 +32,7 @@ describe("errorBehaviour", () => {
       payload_too_large: "toast",
       rate_limited: "inline",
       internal: "toast",
+      outcome_unknown: "toast",
       unavailable: "toast",
     });
   });
@@ -53,6 +54,13 @@ describe("errorMessage", () => {
   it("is the server's own sentence", () => {
     expect(errorMessage(refused("bad_request", "the name is too long"))).toBe(
       "The name is too long",
+    );
+  });
+
+  it("does not say to try again when the change may be saved", () => {
+    const body = { code: "outcome_unknown", message: "no", field: null } as const;
+    expect(errorMessage(new ApiError(504, "POST /api/x failed", body))).toBe(
+      "This took too long, and may be saved or not. Look before you try again.",
     );
   });
 

@@ -5,7 +5,7 @@ import type { Favorite, PageId, PageNode, PageOrder } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { PageGlyph, pageRef, RowTitle, UNTITLED, useTree } from "@/features/tree";
-import { cx, IconButton, Menu, MenuItem, sidebarRow, sidebarRowCurrent } from "@/ui";
+import { cx, IconButton, Menu, MenuItem, sidebarRow } from "@/ui";
 
 import { orderAt, useFavouriteChange } from "./favourites";
 import { PageLink } from "./page-link";
@@ -54,7 +54,7 @@ function Row({ listed: { page }, at, count, mark, rowRef, onMove, onRemove }: Ro
         draggable={false}
         onKeyDown={keyDown}
         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-        className={cx(sidebarRow, sidebarRowCurrent, "pr-7")}
+        className={cx(sidebarRow, "pr-7")}
       >
         <PageGlyph icon={page.icon} />
         <RowTitle title={page.title} />

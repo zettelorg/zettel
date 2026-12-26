@@ -3,20 +3,18 @@
 //! [`relocate`] is the only code that changes what a page is in. Moving calls it, and so does restoring to
 //! another place, so nobody gets around its rules by a trip through the trash.
 
-use std::collections::HashSet;
-
-use uuid::Uuid;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovePage, Page, PageId, Position,
 };
 
-use super::announce::{announce_changed, with_lists};
+use super::announce::announce_relisted;
 use super::order::position_in;
 use super::read::read_page;
-use super::{Container, LivePage, relabel};
-use crate::access::{PageList, list_in, prune_page_invites};
+use super::relabel::{Goes, Relisted, relist};
+use super::{Container, LivePage};
+use crate::access::{PageList, list_in, prune_invites_below};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, PageSet, Readers, Refusal, Scope, WorkspaceSignal};
+use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
 
 impl Refusal {
     /// For a page that would be somewhere below itself.
@@ -30,7 +28,17 @@ impl Refusal {
         ApiErrorCode::AccessWouldChange,
         "this changes who can see the page",
     );
+
+    /// For a page with more than [`MOST`] below it.
+    pub(crate) const TOO_MANY_TO_MOVE: Self = Self::new(
+        ApiErrorCode::Conflict,
+        "this is more than 50,000 pages: move the pages below it first, one by one",
+    );
 }
+
+/// How many pages may go to another space, or be read by others, by one move. Nobody else can write in the
+/// workspace meanwhile, and gives up after five seconds. Tests do not make that many.
+const MOST: i64 = if cfg!(test) { 7 } else { 50_000 };
 
 /// What going to another place does to who can read a page, and what is below it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,19 +97,35 @@ pub(super) async fn relocate(
             return Err(Refusal::LEVEL_TOO_LOW.into());
         }
     }
+    let goes = if page.space_id() == place.space_id() {
+        Goes::Nowhere
+    } else {
+        Goes::ToAnotherSpace
+    };
+    if (effect, goes) != (AccessEffect::None, Goes::Nowhere) {
+        refuse_too_many(tx, &page).await?;
+    }
     let position = position_in(tx, &place, to.order, Some(&page)).await?;
 
-    let before = page.list().effective();
-    let moved = store(tx, &mut page, &place, &position).await?;
+    store(tx, &mut page, &place, &position).await?;
     let mode = page.list().mode();
-    let relabelled: HashSet<PageId> = relabel(tx, &mut page, mode).await?.into_iter().collect();
-    announce_moved(tx, moved, &relabelled, before, page.list().effective());
+    let mut moved = relist(tx, &mut page, mode, goes).await?;
+    if moved.iter().all(|other| other.id != page.page_id()) {
+        // It keeps its list, and is somewhere else all the same.
+        let list = page.list().effective();
+        moved.push(Relisted {
+            id: page.page_id(),
+            before: list,
+            after: list,
+        });
+    }
+    announce_relisted(tx, moved);
     if let AccessEffect::Changes { from, to } = effect {
         // Also lists further down may have other readers now, though no page there has another list.
         // They are among the readers of these two: who is on such a list itself still is.
         let readers = Readers::Of(vec![from, to]);
         tx.signal(WorkspaceSignal::AccessChanged(readers));
-        prune_page_invites(tx).await?;
+        prune_invites_below(tx, page.page_id()).await?;
     }
     Ok(())
 }
@@ -131,22 +155,40 @@ async fn refuse_a_circle(
     Ok(())
 }
 
-/// Stores the new place, and returns the pages to read again with the lists they have: `page`, or
-/// everything that goes to another space. The lists are for [`relabel()`] to change.
+/// Refuses to take more pages along than can be done in the time that others are made to wait.
+async fn refuse_too_many(tx: &mut WorkspaceTx, page: &LivePage) -> Result<(), DbError> {
+    let is_too_many: bool = sqlx::query_scalar(
+        "WITH RECURSIVE sub AS (
+           SELECT $2::uuid AS id
+           UNION ALL
+           SELECT c.id FROM sub s JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
+         ) SELECT count(*) > $3 FROM (SELECT 1 FROM sub LIMIT $3 + 1) AS counted",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.page_id().0)
+    .bind(MOST)
+    .fetch_one(tx.conn())
+    .await?;
+    if is_too_many {
+        return Err(Refusal::TOO_MANY_TO_MOVE.into());
+    }
+    Ok(())
+}
+
+/// Stores the new place of `page` itself. [`relist()`] does the rest.
 async fn store(
     tx: &mut WorkspaceTx,
     page: &mut LivePage,
     place: &Container,
     position: &Position,
-) -> Result<Vec<(PageId, AccessListId)>, DbError> {
+) -> Result<(), DbError> {
     page.belongs_to(tx)?;
     place.belongs_to(tx)?;
-    let workspace = tx.scope().workspace_id();
     sqlx::query(
         "UPDATE pages SET parent_id = $3, space_id = $4, position = $5
           WHERE workspace_id = $1 AND id = $2",
     )
-    .bind(workspace.0)
+    .bind(tx.scope().workspace_id().0)
     .bind(page.page_id().0)
     .bind(place.parent_id().map(|parent| parent.0))
     .bind(place.space_id().0)
@@ -154,49 +196,8 @@ async fn store(
     .execute(tx.conn())
     .await?;
     page.parent_id = place.parent_id();
-    if page.space_id() == place.space_id() {
-        return Ok(vec![(page.page_id(), page.list().effective())]);
-    }
     page.space_id = place.space_id();
-    let moved: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "WITH RECURSIVE sub AS (
-           SELECT $2::uuid AS id
-           UNION ALL
-           SELECT c.id FROM sub s JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
-         ), lists AS (
-           UPDATE access_lists l SET space_id = $3 FROM sub
-            WHERE l.workspace_id = $1 AND l.page_id = sub.id
-         )
-         UPDATE pages p SET space_id = $3 FROM sub WHERE p.workspace_id = $1 AND p.id = sub.id
-         RETURNING p.id, p.access_list_id",
-    )
-    .bind(workspace.0)
-    .bind(page.page_id().0)
-    .bind(place.space_id().0)
-    .fetch_all(tx.conn())
-    .await?;
-    Ok(with_lists(moved).collect())
-}
-
-/// `relabelled` went from the list `before` to `after`. The rest of `moved` kept the list they have.
-fn announce_moved(
-    tx: &mut WorkspaceTx,
-    moved: Vec<(PageId, AccessListId)>,
-    relabelled: &HashSet<PageId>,
-    before: AccessListId,
-    after: AccessListId,
-) {
-    if !relabelled.is_empty() {
-        tx.signal(WorkspaceSignal::Pages(PageSet::Changed {
-            before,
-            after,
-            page_ids: relabelled.iter().copied().collect(),
-        }));
-    }
-    let same = moved
-        .into_iter()
-        .filter(|(page, _)| !relabelled.contains(page));
-    announce_changed(tx, same);
+    Ok(())
 }
 
 impl Db {
@@ -234,7 +235,67 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Result;
+    use zettel_api::{PageOrder, ParentRef, RestorePage, SpaceId};
+    use zettel_test_support::fixtures::{PageWorld, Tree};
+
     use super::*;
+    use crate::write::tests::{code, scope, world};
+
+    /// `Plan` has three pages below it, and gets three more here, one of them in the trash.
+    #[tokio::test]
+    async fn a_page_with_too_many_below_goes_nowhere_else() -> Result<()> {
+        let (test_db, world, db) = world().await?;
+        let pages = PageWorld::create(&test_db, &world.a).await?;
+        let owner = scope(&db, &world.a.owner, world.a.id).await?;
+        let tree = Tree::new(&test_db, &world.a);
+        let below = |page_id| ParentRef::Page { page_id };
+        let mut last = pages.root;
+        for _ in 0..3 {
+            last = tree.page(below(pages.root), "More").await?;
+        }
+        tree.trash(last).await?;
+        let to = |space_id: SpaceId, access_change| MovePage {
+            parent: ParentRef::Space { space_id },
+            order: PageOrder::First,
+            access_change,
+        };
+        let there = to(pages.empty.id, AccessChangeConsent::Accept);
+        db.move_page(&owner, pages.root, &there).await?;
+        let back = to(pages.team.id, AccessChangeConsent::Accept);
+        db.move_page(&owner, pages.root, &back).await?;
+
+        tree.page(below(pages.root), "One too many").await?;
+        let refused = db.move_page(&owner, pages.root, &there).await;
+        let refused = refused.err().unwrap();
+        assert_eq!(code(&refused), Some(ApiErrorCode::Conflict));
+        assert!(refused.to_string().contains("one by one"), "{refused}");
+        // Somebody who has not agreed is told what it would do, and can be told the other thing then.
+        let ask = to(pages.empty.id, AccessChangeConsent::Ask);
+        let asked = db.move_page(&owner, pages.root, &ask).await.err();
+        let asked = asked.as_ref().and_then(code);
+        assert_eq!(asked, Some(ApiErrorCode::AccessWouldChange));
+        // Within the space it changes one page, however many there are.
+        let within = to(pages.team.id, AccessChangeConsent::Ask);
+        db.move_page(&owner, pages.root, &within).await?;
+
+        // Nor by way of the trash, where it stays.
+        db.trash_page(&owner, pages.root).await?;
+        let parent = ParentRef::Space {
+            space_id: pages.empty.id,
+        };
+        let access_change = AccessChangeConsent::Accept;
+        let into = RestorePage::Into {
+            parent,
+            access_change,
+        };
+        let refused = db.restore_page(&owner, pages.root, &into).await.err();
+        let refused = refused.as_ref().and_then(code);
+        assert_eq!(refused, Some(ApiErrorCode::Conflict));
+        db.restore_page(&owner, pages.root, &RestorePage::Original)
+            .await?;
+        test_db.close().await
+    }
 
     #[test]
     fn what_a_page_takes_from_above_decides_whether_a_move_changes_its_readers() {

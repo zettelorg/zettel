@@ -5,9 +5,10 @@ import { NARROW_QUERY } from "@/lib/useMediaQuery";
 import { apiFailure } from "@/test/api-mock";
 import { setMediaQuery } from "@/test/dom";
 import { testId } from "@/test/ids";
+import { aWorkspace } from "@/test/people";
 
-import { aChild, aNode } from "./testing";
-import { aPage, engineering, mine, openApp, openTree, P, row, rowNames } from "./view-testing";
+import { aChild, aDetached, aNode } from "./testing";
+import { aPage, engineering, mine, openApp, openTree, P, row, rowNames, W } from "./view-testing";
 
 const page = (n: number) => testId("PageId", n);
 
@@ -47,6 +48,21 @@ describe("the buttons of a row", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     fireEvent.contextMenu(row("Notes"));
     const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Open in new tab",
+      "Copy link",
+      "Share…",
+    ]);
+  });
+
+  it("offers a guest no way to see who a page is shared with", async () => {
+    await openTree({
+      pages: [aDetached(7, { title: "From Ana", level: "view" })],
+      spaces: [],
+      me: { workspaces: [aWorkspace({ role: "guest" })] },
+    });
+    fireEvent.contextMenu(row("From Ana"));
+    const items = await screen.findAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual(["Open in new tab", "Copy link"]);
   });
 });
@@ -70,6 +86,28 @@ describe("the menu of a page", () => {
     expect(
       await screen.findByText("2 restricted pages below it were left out of the copy."),
     ).toBeInTheDocument();
+  });
+
+  it("opens the dialog that says who the page is shared with", async () => {
+    const plan = family[0] ?? aNode(1);
+    const { user, api } = await openTree({
+      pages: family,
+      more: {
+        [`GET ${P}/{page_id}`]: () => aPage(plan),
+        [`GET ${P}/{page_id}/access`]: () => ({
+          mode: "inherited",
+          mine: { level: "full", source: { from: "here" } },
+          entries: [],
+        }),
+        [`GET ${P}/{page_id}/guest-invites`]: () => [],
+        [`GET ${W}/members`]: () => [],
+        [`GET ${W}/groups`]: () => [],
+      },
+    });
+    fireEvent.contextMenu(row("Plan"));
+    await user.click(await screen.findByRole("menuitem", { name: "Share…" }));
+    expect(await screen.findByRole("dialog", { name: "Share “Plan”" })).toBeInTheDocument();
+    expect(api.calls(`GET ${P}/{page_id}/access`)[0]?.path).toMatchObject({ page_id: page(1) });
   });
 
   it("is there for a space the reader may put pages in", async () => {
@@ -120,7 +158,10 @@ describe("“Move to…”", () => {
     const question = await screen.findByRole("alertdialog", {
       name: "Move “Plan” to your private space?",
     });
-    expect(question).toHaveTextContent("Only you will be able to open this page.");
+    // Whoever the page itself is shared with comes along: the tree does not know who that is.
+    expect(question).toHaveTextContent(
+      "Only you and the people this page is shared with separately will be able to open it.",
+    );
     await user.click(within(question).getByRole("button", { name: "Move" }));
     await waitFor(() =>
       expect(rowNames()).toEqual(["Engineering", "Notes", "Private", "Plan", "Diary"]),

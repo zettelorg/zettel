@@ -1,11 +1,11 @@
-//! Where a page goes among its siblings, or among other pages in an order of their own.
+//! Where a page goes among its siblings, or among other things in an order of their own.
 //!
 //! Hidden pages and those in the trash are siblings too. A new position is therefore never one that a
 //! page has which the caller cannot see, and a page that comes back from the trash is where it was.
 
 use sqlx::FromRow;
 use uuid::Uuid;
-use zettel_api::{AccessListId, ApiErrorCode, PageId, PageOrder, Position};
+use zettel_api::{AccessListId, ApiErrorCode, PageId, PageOrder, Position, SpaceId, SpaceOrder};
 
 use super::announce::announce_changed;
 use super::position::{PositionError, between, sequence};
@@ -28,43 +28,75 @@ impl Refusal {
 /// gap again and again.
 const LONGEST: usize = 64;
 
-/// One of the pages in an ordered list where another one goes: its siblings, or somebody's favourites.
+/// Where somebody wants a thing in an ordered list, whatever it is a list of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Order<Id> {
+    First,
+    Last,
+    Before(Id),
+    After(Id),
+}
+
+impl From<PageOrder> for Order<PageId> {
+    fn from(order: PageOrder) -> Self {
+        match order {
+            PageOrder::First => Self::First,
+            PageOrder::Last => Self::Last,
+            PageOrder::Before { page_id } => Self::Before(page_id),
+            PageOrder::After { page_id } => Self::After(page_id),
+        }
+    }
+}
+
+impl From<SpaceOrder> for Order<SpaceId> {
+    fn from(order: SpaceOrder) -> Self {
+        match order {
+            SpaceOrder::First => Self::First,
+            SpaceOrder::Last => Self::Last,
+            SpaceOrder::Before { space_id } => Self::Before(space_id),
+            SpaceOrder::After { space_id } => Self::After(space_id),
+        }
+    }
+}
+
+/// One of the things in an ordered list where another one goes: the siblings of a page, somebody's
+/// favourites, or team spaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Other {
-    pub(crate) id: PageId,
+pub(crate) struct Other<Id = PageId> {
+    pub(crate) id: Id,
     pub(crate) position: Position,
     /// Whether the caller sees it there. It keeps its place in any case, but if they do not, they cannot
     /// name it, nor find out that it exists.
     pub(crate) is_shown: bool,
 }
 
-/// Where a page goes in an ordered list.
+/// Where something goes in an ordered list.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Place {
+pub(crate) struct Place<Id = PageId> {
     pub(crate) position: Position,
     /// New positions for all the others, in the order they had, if there was no room left. Else empty.
-    pub(crate) renumbered: Vec<(PageId, Position)>,
+    pub(crate) renumbered: Vec<(Id, Position)>,
 }
 
-/// Finds the place that `order` means for a page among `others`, which are in order and do not include it.
+/// Finds the place that `order` means among `others`, which are in order and do not include it.
 /// `unknown` is for an order that names none of those the caller sees.
-pub(crate) fn place(
-    others: &[Other],
-    order: PageOrder,
+pub(crate) fn place<Id: Copy + PartialEq>(
+    others: &[Other<Id>],
+    order: impl Into<Order<Id>>,
     unknown: Refusal,
-) -> Result<Place, DbError> {
-    let find = |page: PageId| {
+) -> Result<Place<Id>, DbError> {
+    let find = |id: Id| {
         let found = others
             .iter()
-            .position(|other| other.is_shown && other.id == page);
+            .position(|other| other.is_shown && other.id == id);
         found.ok_or(unknown)
     };
     // How many come before it.
-    let index = match order {
-        PageOrder::First => 0,
-        PageOrder::Last => others.len(),
-        PageOrder::Before { page_id } => find(page_id)?,
-        PageOrder::After { page_id } => find(page_id)? + 1,
+    let index = match order.into() {
+        Order::First => 0,
+        Order::Last => others.len(),
+        Order::Before(other) => find(other)?,
+        Order::After(other) => find(other)? + 1,
     };
     let position = |index: usize| others.get(index).map(|other| &other.position);
     match between(index.checked_sub(1).and_then(position), position(index)) {

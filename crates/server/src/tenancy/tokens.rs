@@ -4,12 +4,14 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{ApiToken, ApiTokenId, ApiTokenSecret, CreatedApiToken, NewApiToken, WorkspaceId};
+use zettel_api::{
+    ApiToken, ApiTokenId, ApiTokenSecret, CreatedApiToken, CurrentToken, NewApiToken, WorkspaceId,
+};
 use zettel_db::Refusal;
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{AnyMemberSession, FullMemberSession, Scoped, random_bytes};
+use crate::auth::{AnyMemberSession, CurrentProgram, FullMemberSession, Scoped, random_bytes};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 
@@ -37,6 +39,30 @@ pub(crate) async fn list_tokens(
     Scoped(scope, _): Scoped<AnyMemberSession>,
 ) -> Result<Json<Vec<ApiToken>>, AppError> {
     Ok(Json(state.db().api_tokens(&scope).await?))
+}
+
+/// The API token of this request, with its workspace and whose it is.
+///
+/// For a program that wants to know what it may do. `forbidden`: a person at a browser has none.
+#[utoipa::path(
+    get,
+    path = "/api/token",
+    tag = "tokens",
+    extensions(
+        ("x-audience" = json!("token")),
+        ("x-token" = json!("read")),
+        ("x-in-space" = json!(true)),
+    ),
+    responses(
+        (status = 200, description = "The token, without its secret", body = CurrentToken),
+        Refusals,
+    )
+)]
+pub(crate) async fn get_token(
+    State(state): State<AppState>,
+    CurrentProgram(program): CurrentProgram,
+) -> Result<Json<CurrentToken>, AppError> {
+    Ok(Json(state.db().current_token(&program).await?))
 }
 
 /// Makes an API token: access to this workspace for a program, in the caller's

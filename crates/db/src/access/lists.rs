@@ -34,6 +34,25 @@ impl PageList {
         }
     }
 
+    /// The list that belongs to the page itself, if it has one.
+    #[must_use]
+    pub fn own(self) -> Option<AccessListId> {
+        match self {
+            Self::Inherited(_) => None,
+            Self::Extended { own, .. } | Self::Restricted(own) => Some(own),
+        }
+    }
+
+    /// The list that a page adds to, or that it has without one of its own. `None` for one that stands
+    /// alone.
+    #[must_use]
+    pub fn above(self) -> Option<AccessListId> {
+        match self {
+            Self::Inherited(above) | Self::Extended { parent: above, .. } => Some(above),
+            Self::Restricted(_) => None,
+        }
+    }
+
     /// How the share dialog calls it.
     #[must_use]
     pub fn mode(self) -> SharingMode {
