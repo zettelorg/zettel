@@ -31,7 +31,9 @@ export function useTreeActions(): TreeActions {
             to: "/w/$slug/p/$pageRef",
             params: { slug, pageRef: pageRef(node) },
           }),
-        ask: asking.set,
+        // A question waits its turn behind the ones before it. A newer one about the same page
+        // takes the place of the older, which that move has made pointless.
+        ask: (move) => asking.set([...asking.get().filter(({ page }) => page !== move.page), move]),
         refused: (error) => showToast({ title: errorMessage(error), tone: "danger" }),
       }),
     [client, router, slug, workspace, store, asking],

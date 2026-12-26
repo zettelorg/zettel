@@ -26,6 +26,47 @@ function held<Answer>() {
   return { promise, release };
 }
 
+describe("two moves that both change who can open a page", () => {
+  it("are asked about one after the other, each for its own page", async () => {
+    const replies = [held<ReturnType<typeof apiFailure>>(), held<ReturnType<typeof apiFailure>>()];
+    const { user, api } = await openTree({ pages: family });
+    api.mock({
+      [`POST ${P}/{page_id}/move`]: ({ body }) =>
+        body.access_change === "accept"
+          ? aPage(aNode(1, { title: "Plan", ...inPrivate }))
+          : (replies[api.calls(`POST ${P}/{page_id}/move`).length - 1]?.promise ??
+            apiFailure("access_would_change")),
+    });
+    const moveToPrivate = async (name: string) => {
+      fireEvent.contextMenu(row(name));
+      await user.click(await screen.findByRole("menuitem", { name: "Move to…" }));
+      const places = await screen.findByRole("tree", { name: "Where to" });
+      await user.click(within(places).getByRole("treeitem", { name: "Private" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    };
+    // Both are on their way, the second behind the first, when the first is refused.
+    await moveToPrivate("Plan");
+    await moveToPrivate("Notes");
+    replies[0]?.release(apiFailure("access_would_change"));
+    const first = await screen.findByRole("alertdialog", { name: /^Move “Plan” to/ });
+    replies[1]?.release(apiFailure("access_would_change"));
+    await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The question on screen is still the first one, whatever was refused after it.
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(/^Move “Plan” to/);
+
+    await user.click(within(first).getByRole("button", { name: "Move" }));
+    const second = await screen.findByRole("alertdialog", { name: /^Move “Notes” to/ });
+    expect(api.calls(`POST ${P}/{page_id}/move`)[2]).toMatchObject({
+      path: { page_id: page(1) },
+      body: { access_change: "accept" },
+    });
+    await user.click(within(second).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(3);
+  });
+});
+
 describe("changing pages from the tree", () => {
   it("renames with F2: Enter keeps the title, and the server is told", async () => {
     const reply = held<Page>();

@@ -13,8 +13,11 @@ import { TreeStore } from "./store";
 export interface Live {
   workspace: WorkspaceId;
   store: TreeStore;
-  /** A move that waits for the person to agree, because it changes who can open the page. */
-  asking: Slot<MoveInput | null>;
+  /**
+   * The moves that wait for the person to agree, because they change who can open the page, in
+   * the order they were refused. Each is asked about by itself.
+   */
+  asking: Slot<readonly MoveInput[]>;
   /**
    * Opens the socket and keeps the tree current until the result is called. `onEnd` says that
    * the workspace is over for the person.
@@ -92,5 +95,5 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
     };
   };
 
-  return { workspace, store, asking: new Slot<MoveInput | null>(null), connect };
+  return { workspace, store, asking: new Slot<readonly MoveInput[]>([]), connect };
 }

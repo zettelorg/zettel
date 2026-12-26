@@ -7,6 +7,7 @@ import { SidebarSlot } from "@/app/sidebar-slot";
 import { Icon } from "@/ui";
 
 import { AccessChangeConfirm } from "./AccessChangeConfirm";
+import { parentKey } from "./model";
 import { MoveDialog } from "./MoveDialog";
 import { canEdit, isOwnSpace } from "./names";
 import { PageTree } from "./PageTree";
@@ -49,21 +50,27 @@ function NewPage() {
   );
 }
 
-/** Asks before a move that changes who can open the page, and sends it when the person agrees. */
+/**
+ * Asks before a move that changes who can open the page, and sends it when the person agrees.
+ * One question at a time, the oldest first: each names its own page, and its answer moves that
+ * page and no other.
+ */
 function MoveConsent() {
   const { asking } = useLive();
-  const asked = useSyncExternalStore(asking.subscribe, asking.get);
+  const [asked] = useSyncExternalStore(asking.subscribe, asking.get);
   const state = useTree();
   const { accept } = useTreeActions();
-  if (asked === null) return null;
+  if (asked === undefined) return null;
   const title = state.status === "ready" ? (state.tree.byId.get(asked.page)?.title ?? "") : "";
   return (
     <AccessChangeConfirm
+      // A new dialog for the next question, with nothing left of the last one.
+      key={`${asked.page} ${parentKey(asked.parent)}`}
       action="move"
       title={title}
       destination={asked.parent}
       onConfirm={() => accept(asked)}
-      onClose={() => asking.set(null)}
+      onClose={() => asking.set(asking.get().filter((one) => one !== asked))}
     />
   );
 }
