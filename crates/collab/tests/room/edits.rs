@@ -1,0 +1,153 @@
+//! Changes by the server.
+
+use zettel_collab::{EditRefused, EditTicket, Input, Output, Plan, ReloadReason};
+use zettel_doc::engine::{DocEngine, Edit, EditRefusal, Element, NodePath, TextRun};
+
+use crate::support::account;
+use crate::support::rig::{Rig, logs};
+
+fn insert(index: usize, text: &str) -> Edit {
+    let block = Element::new("textBlock").with_child(TextRun::new(text));
+    Edit::Insert {
+        parent: NodePath::ROOT,
+        index,
+        nodes: vec![block.into()],
+    }
+}
+
+fn edit(rig: &mut Rig, ticket: u64, edits: Vec<Edit>) {
+    rig.input(Input::Edit {
+        plan: Plan::new(move |_, _| Ok(edits)),
+        author: account(7),
+        ticket: EditTicket(ticket),
+    });
+}
+
+/// Adds a block at the end of the page.
+pub(crate) fn append<E: DocEngine>(rig: &mut Rig<E>, ticket: u64, text: &'static str) {
+    rig.input(Input::Edit {
+        plan: Plan::new(move |tree, _| Ok(vec![insert(tree.children.len(), text)])),
+        author: account(7),
+        ticket: EditTicket(ticket),
+    });
+}
+
+/// Adds a block, and then one where there is no place for it.
+pub(crate) fn append_and_fail(rig: &mut Rig, ticket: u64) {
+    edit(rig, ticket, vec![insert(0, "never"), insert(1_000, "-")]);
+}
+
+fn answers(rig: &mut Rig) -> Vec<(u64, Result<zettel_api::BodyPoint, EditRefused>)> {
+    let mut answers = Vec::new();
+    for said in std::mem::take(&mut rig.said) {
+        if let Output::Answer { ticket, result } = said {
+            answers.push((ticket.0, result));
+        }
+    }
+    answers
+}
+
+#[test]
+fn a_change_is_one_batch_and_one_frame_and_answered_after_the_commit() {
+    let mut rig = Rig::new();
+    let mut ana = rig.join(1, 1);
+    let edits = (0..5).map(|index| insert(index, &format!("line {index}")));
+    edit(&mut rig, 1, edits.collect());
+    assert_eq!(answers(&mut rig), []);
+    assert!(rig.take(ana.peer).is_empty());
+
+    rig.save();
+    assert!(!rig.has_unsaved());
+    assert_eq!(answers(&mut rig), [(1, Ok(rig.db.point(5)))]);
+    let frames = rig.read(&mut ana);
+    assert_eq!(logs(&frames).len(), 1);
+    assert_eq!(logs(&frames)[0].entries.len(), 5);
+    assert_eq!(ana.editor.text(), "line 0\nline 1\nline 2\nline 3\nline 4");
+    assert_eq!(rig.db.rows[&1].author, Some(account(7)));
+}
+
+#[test]
+fn one_refused_edit_undoes_the_others() {
+    let mut rig = Rig::new();
+    let mut ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "by Ana");
+    rig.send(&ana, update);
+    let edits = [
+        insert(0, "1"),
+        insert(0, "2"),
+        insert(99, "3"),
+        insert(0, "4"),
+        insert(0, "5"),
+    ];
+    edit(&mut rig, 1, edits.into());
+    let mut said = rig.said.iter();
+    assert!(said.any(|said| matches!(said, Output::Reload(ReloadReason::Undo))));
+    let refused = EditRefused::Refused(EditRefusal::IndexOutOfRange { len: 3 });
+    assert_eq!(answers(&mut rig), [(1, Err(refused))]);
+
+    // Nobody notices, and what others had written is saved.
+    let update = ana.editor.type_in(0, true, "!");
+    rig.send(&ana, update);
+    rig.save_all();
+    assert_eq!(rig.text(), ["by Ana!"]);
+    let frames = rig.read(&mut ana);
+    assert_eq!(logs(&frames).last().unwrap().received, 2);
+    assert!(rig.closed.is_empty());
+}
+
+#[test]
+fn a_plan_sees_which_version_it_changes_and_may_refuse() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "one");
+    rig.send(&ana, update);
+    rig.save();
+    let expected = rig.db.point(1);
+    let replace = move |rig: &mut Rig, ticket| {
+        rig.input(Input::Edit {
+            plan: Plan::new(move |_, at| match at == Some(expected) {
+                true => Ok(vec![insert(0, "new")]),
+                false => Err(EditRefused::Changed),
+            }),
+            author: account(7),
+            ticket: EditTicket(ticket),
+        });
+    };
+    // An edit that is not stored yet is a change that nobody can have seen.
+    let update = ana.editor.type_in(0, true, "!");
+    rig.send(&ana, update);
+    replace(&mut rig, 1);
+    assert_eq!(answers(&mut rig), [(1, Err(EditRefused::Changed))]);
+    rig.save();
+    replace(&mut rig, 2);
+    assert_eq!(answers(&mut rig), [(2, Err(EditRefused::Changed))]);
+    assert_eq!(rig.text(), ["one!"]);
+}
+
+#[test]
+fn a_change_of_nothing_is_answered_when_the_page_is_stored() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    edit(&mut rig, 1, Vec::new());
+    assert_eq!(answers(&mut rig), [(1, Ok(rig.db.point(0)))]);
+    let update = ana.editor.add_block(0, "a", "text");
+    rig.send(&ana, update);
+    edit(&mut rig, 2, Vec::new());
+    assert_eq!(answers(&mut rig), []);
+    rig.save();
+    assert_eq!(answers(&mut rig), [(2, Ok(rig.db.point(1)))]);
+}
+
+#[test]
+fn whoever_waits_for_a_page_that_ends_is_told() {
+    let mut rig = Rig::new();
+    append(&mut rig, 1, "never stored");
+    let ended = EditRefused::Ended(zettel_collab::CloseReason::Gone);
+    rig.input(Input::End(zettel_collab::CloseReason::Gone));
+    append(&mut rig, 2, "too late");
+    assert_eq!(
+        answers(&mut rig),
+        [(1, Err(ended.clone())), (2, Err(ended))]
+    );
+    assert!(!rig.has_unsaved());
+}

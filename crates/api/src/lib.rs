@@ -54,6 +54,7 @@ mod admin;
 mod audience;
 mod audit;
 mod blocks;
+mod collab;
 mod error;
 mod event;
 mod href;
@@ -92,6 +93,9 @@ pub use blocks::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
     ImageWidth, Indent, Inline, Mark, MarkdownLoss, NumberError, TableCell, TableRow, TextExchange,
     TextKind, ThreadId, TodoState,
+};
+pub use collab::{
+    BodyPoint, BodyPointError, EditRefusal, PageServerMessage, PresentPerson, StorageState,
 };
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;

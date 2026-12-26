@@ -4899,6 +4899,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-collab"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "uuid",
+ "y-octo",
+ "zettel-api",
+ "zettel-doc",
+]
+
+[[package]]
 name = "zettel-db"
 version = "0.0.0"
 dependencies = [

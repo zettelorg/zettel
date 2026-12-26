@@ -1,0 +1,326 @@
+//! Random people, tabs, delays, broken connections, crashes at every step, unclear commits, outages,
+//! restored backups and attackers, checked against a list of the words that must exist.
+//!
+//! A failure prints its seed and the shortest list of steps that still fails. To run it again, or to
+//! run many cases:
+//!
+//! ```text
+//! ZETTEL_ROOM_SEED=1234 cargo nextest run -p zettel-collab model
+//! ZETTEL_ROOM_CASES=20000 cargo nextest run --release -p zettel-collab --no-capture model
+//! ```
+
+mod browser;
+mod events;
+mod oracle;
+mod sockets;
+mod steps;
+mod store;
+mod world;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use proptest::collection::vec;
+use proptest::option;
+use proptest::strategy::Strategy;
+use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunner};
+
+use crate::support::editor::Editor;
+use crate::support::fragile::BOOM;
+use steps::{Attack, Spot, Step, a_step, a_step_of_honest_people};
+use world::{Checked, World};
+use zettel_api::AccessLevel;
+
+/// Does one step. What makes no sense at the moment does nothing.
+fn step(world: &mut World, step: Step) -> Checked {
+    match step {
+        Step::Type { who, at, spot } => type_in(world, who, at, spot),
+        Step::Erase { who, at, rescued } => erase(world, who, at, rescued),
+        Step::Add { who, at } => add(world, who, at),
+        Step::Delete { who, at } => delete(world, who, at),
+        Step::Move { who, from, to } => move_block(world, who, from, to),
+        Step::Flush { who } => world.browsers[who].flush(),
+        Step::Sync { who } => return world.sync(who),
+        Step::Up { who, frames } => return (0..frames).try_for_each(|_| world.up(who)),
+        Step::Down { who, frames } => return (0..frames).try_for_each(|_| world.down(who)),
+        Step::Disconnect { who } => world.disconnect(who),
+        Step::Notice => return world.notice(),
+        Step::Join { who } => return world.join(who),
+        Step::EverybodyLeaves => return world.everybody_leaves(),
+        Step::Reload { who } => world.reload(who),
+        Step::Guards { who, guard } => world.browsers[who].guard = guard,
+        Step::LoseBatch { late } => world.lose_batch(late),
+        Step::LateCommit => return world.commit_late(),
+        Step::Level { who, edit } => {
+            let level = if edit {
+                AccessLevel::Edit
+            } else {
+                AccessLevel::View
+            };
+            return world.set_level(who, level);
+        }
+        Step::Take => world.take(),
+        Step::Commit(commit) => return world.commit(commit),
+        Step::Hear => return world.hear(),
+        Step::Save => return world.save(),
+        Step::SlowSave { ms } => return world.slow_save(Duration::from_millis(ms)),
+        Step::Flood { updates } => return world.flood(updates),
+        Step::Work => return world.work().map(|_| ()),
+        Step::Api { at, is_possible } => return world.api(at, is_possible),
+        Step::Wait { ms } => return world.wait(Duration::from_millis(ms)),
+        Step::Crash => world.crash(),
+        Step::Outage { on } => world.set_down(on),
+        Step::Compact => world.compact(),
+        Step::Clean => world.clean(),
+        Step::Backup => world.back_up(),
+        Step::Restore => world.restore(),
+        Step::Attack { attack, at } => return do_attack(world, attack, at),
+    }
+    Ok(())
+}
+
+/// Whether this person can type at the moment, and into how many blocks. Somebody who has been live
+/// once can go on while offline.
+fn blocks(world: &World, who: usize) -> Option<usize> {
+    let browser = &world.browsers[who];
+    let can_edit =
+        browser.level >= AccessLevel::Edit && !browser.is_refused && browser.point.is_some();
+    let is_joining = matches!(browser.link, browser::Link::Joining(_));
+    (can_edit && !is_joining).then(|| browser.editor.blocks().len())
+}
+
+fn type_in(world: &mut World, who: usize, at: usize, spot: Spot) {
+    let count = match blocks(world, who) {
+        None => return,
+        Some(0) => return add(world, who, 0),
+        Some(count) => count,
+    };
+    let word = world.oracle.word();
+    let browser = &mut world.browsers[who];
+    let text = &browser.editor.blocks()[at % count].text;
+    let offset = match spot {
+        Spot::Start => 0,
+        // Behind a word, so that all of them stay in one piece.
+        Spot::Middle => text[..text.len() / 2].rfind(';').map_or(0, |end| end + 1),
+        Spot::End => text.len(),
+    };
+    let typed = vec![word.clone()];
+    browser.change(typed, |editor| {
+        editor.type_at(at % count, offset as u64, &word)
+    });
+}
+
+fn add(world: &mut World, who: usize, at: usize) {
+    if let Some(count) = blocks(world, who) {
+        let word = world.oracle.word();
+        let id = format!("b-{word}");
+        let typed = vec![word.clone()];
+        let browser = &mut world.browsers[who];
+        browser.change(typed, |editor| {
+            editor.add_block(at % (count + 1), &id, &word)
+        });
+    }
+}
+
+/// Deletes one word, wherever this person sees it: what the guard has just put back, or any.
+fn erase(world: &mut World, who: usize, at: usize, rescued: bool) {
+    if blocks(world, who).is_none() {
+        return;
+    }
+    let browser = &mut world.browsers[who];
+    let blocks = browser.editor.blocks();
+    let words = blocks.iter().enumerate().flat_map(|(index, block)| {
+        let ends = block.text.match_indices(';').map(|(end, _)| end + 1);
+        // There can be a part of another word in front of it.
+        let start = |end: usize| block.text[..end].rfind('w');
+        ends.filter_map(move |end| Some((index, start(end)?, end)))
+    });
+    let is_wanted = |(index, start, end): &(usize, usize, usize)| {
+        let word = &blocks[*index].text[*start..*end];
+        !rescued
+            || browser
+                .rescued
+                .as_deref()
+                .is_some_and(|text| text.contains(word))
+    };
+    let words: Vec<_> = words.filter(is_wanted).collect();
+    let Some((index, start, end)) = words.get(at % words.len().max(1)).copied() else {
+        return;
+    };
+    let word = blocks[index].text[start..end].to_owned();
+    browser.change(Vec::new(), |editor| {
+        editor.erase_in(index, start as u64, (end - start) as u64)
+    });
+    world.oracle.deleted.insert(word);
+}
+
+fn delete(world: &mut World, who: usize, at: usize) {
+    let Some(count) = blocks(world, who).filter(|count| *count > 0) else {
+        return;
+    };
+    let browser = &mut world.browsers[who];
+    let text = browser.editor.blocks().remove(at % count).text;
+    browser.change(Vec::new(), |editor| editor.delete_block(at % count));
+    let seen = world
+        .oracle
+        .typed
+        .iter()
+        .filter(|word| text.contains(word.as_str()));
+    let seen: Vec<_> = seen.cloned().collect();
+    world.oracle.deleted.extend(seen);
+}
+
+fn move_block(world: &mut World, who: usize, from: usize, to: usize) {
+    if let Some(count) = blocks(world, who).filter(|count| *count > 1) {
+        let browser = &mut world.browsers[who];
+        browser.change(Vec::new(), |editor| {
+            editor.move_block(from % count, to % count)
+        });
+    }
+}
+
+fn do_attack(world: &mut World, attack: Attack, at: usize) -> Checked {
+    let id = world.fresh_client();
+    let mut editor = Editor::new(id);
+    let everything = zettel_doc::engine::DocEngine::diff(&world.db.document(), &[0]).unwrap();
+    editor.receive(&everything);
+    let victim = world.browsers[at % world.browsers.len()].client;
+    let update = match attack {
+        Attack::Garbage => {
+            let mut update = editor.add_block(0, "x", "garbage");
+            let index = at * 7 % update.len();
+            update[index] ^= 0x15;
+            update
+        }
+        Attack::Forged | Attack::StolenId => {
+            let mut forger = Editor::new(victim);
+            forger.receive(&everything);
+            forger.add_block(0, "x", "in the name of somebody else")
+        }
+        Attack::Trap => {
+            editor.add_block(0, "x", "never sent");
+            editor.type_in(0, true, "waits")
+        }
+        Attack::Break => editor.add_block(0, "x", BOOM),
+        Attack::Kill => match editor.blocks().len() {
+            0 => return Ok(()),
+            count => editor.kill_without_naming(at % count),
+        },
+    };
+    let id = if attack == Attack::StolenId {
+        victim
+    } else {
+        id
+    };
+    if attack == Attack::StolenId && !world.db.owners.contains_key(&crate::support::client(id)) {
+        // Ids are random, so nobody guesses one that was never seen.
+        return Ok(());
+    }
+    world.attack(id, update)
+}
+
+/// How often what happened.
+type Counts = BTreeMap<&'static str, u32>;
+
+/// Runs the steps, then lets everything come to rest.
+fn run(world: &mut World, steps: &[Step]) -> Checked {
+    world.begin()?;
+    for (index, next) in steps.iter().enumerate() {
+        world.trace.push(format!("{next:?}"));
+        let done = step(world, *next).and_then(|()| world.check_rights());
+        done.map_err(|error| format!("step {index}: {error}"))?;
+    }
+    world.trace.push("The end".to_owned());
+    world
+        .finish()
+        .map_err(|error| format!("at the end: {error}"))
+}
+
+fn number_in(variable: &str) -> Option<u64> {
+    let text = std::env::var(variable).ok()?;
+    Some(text.parse().expect("a number"))
+}
+
+/// Runs many cases, and prints the seed and the shortest one if any fails.
+fn check(a_step: impl Strategy<Value = Step>, run: impl Fn(&mut World, &[Step]) -> Checked) {
+    let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let seed = number_in("ZETTEL_ROOM_SEED").unwrap_or(u64::from(clock.subsec_nanos()));
+    let cases = number_in("ZETTEL_ROOM_CASES").unwrap_or(256);
+    let steps = number_in("ZETTEL_ROOM_STEPS").unwrap_or(60);
+    let mut runner = TestRunner::new(Config {
+        cases: cases.try_into().unwrap(),
+        rng_seed: RngSeed::Fixed(seed),
+        failure_persistence: None,
+        max_shrink_iters: 20_000,
+        ..Config::default()
+    });
+    let counts = RefCell::new(Counts::new());
+    let steps = vec(
+        option::weighted(0.9, a_step),
+        usize::try_from(steps).unwrap(),
+    );
+    let result = runner.run(&steps, |steps| {
+        let steps: Vec<_> = steps.into_iter().flatten().collect();
+        let mut counts = counts.borrow_mut();
+        let mut world = World::new();
+        run(&mut world, &steps).map_err(TestCaseError::fail)?;
+        for (what, count) in &world.counts {
+            *counts.entry(what).or_default() += count;
+        }
+        let words = u32::try_from(world.oracle.typed.len()).unwrap();
+        *counts.entry("words").or_default() += words;
+        Ok(())
+    });
+    if let Err(error) = result {
+        let mut report = format!("ZETTEL_ROOM_SEED={seed}\n");
+        match error {
+            TestError::Fail(why, steps) => {
+                let _ = writeln!(report, "{why}");
+                let steps: Vec<_> = steps.into_iter().flatten().collect();
+                let mut world = World::new();
+                // If it panics, that has been printed, and here it must not hide the steps.
+                let again = AssertUnwindSafe(|| run(&mut world, &steps));
+                let _ = catch_unwind(again);
+                let _ = writeln!(report, "{}", world.trace.join("\n"));
+                steps.iter().for_each(|step| {
+                    let _ = writeln!(report, "    Step::{step:?},");
+                });
+            }
+            TestError::Abort(why) => report.push_str(&why.to_string()),
+        }
+        panic!("{report}");
+    }
+    println!("seed {seed}, {cases} cases: {:#?}", counts.borrow());
+}
+
+#[test]
+fn whatever_happens_saved_text_is_stored_and_no_text_is_lost() {
+    check(a_step(), run);
+}
+
+/// The same on pages that have room for a few words more at most.
+#[test]
+fn nothing_is_lost_on_a_page_that_is_nearly_full() {
+    check(a_step(), |world, steps| {
+        world.document_bytes = 900;
+        run(world, steps)
+    });
+}
+
+/// When everybody is there, their own pages put back what others have deleted unseen, and say so in
+/// a way that the server understands. If it did not, the text would be on the page twice, or come
+/// back after its author had deleted it.
+#[test]
+fn the_server_leaves_honest_pages_to_themselves() {
+    check(a_step_of_honest_people(), |world, steps| {
+        world.many_clients = 1_000;
+        run(world, steps)?;
+        match world.counts.get("put back") {
+            None => Ok(()),
+            Some(_) => Err("the server has put back what a page was to put back".to_owned()),
+        }
+    });
+}
