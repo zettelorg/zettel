@@ -95,9 +95,16 @@ impl<'s> Matches<'s> {
         let segments = search.view.segments.iter().zip(&search.within);
         for ((segment, within), answers) in segments.zip(&answers) {
             each_outlook(segment, answers, &step.terms, |doc, outlook| {
-                let worth = within.standing(segment, doc).worth();
+                let score = estimate(&outlook, within.standing(segment, doc).worth());
+                // Most pages of a common word are out here, before anything else of them is read.
+                if top
+                    .bound()
+                    .is_some_and(|bound: &Expected| score < bound.score)
+                {
+                    return;
+                }
                 top.add(Expected {
-                    score: estimate(&outlook, worth),
+                    score,
                     key: segment.columns.key(doc),
                     segment: segment.number,
                     doc,

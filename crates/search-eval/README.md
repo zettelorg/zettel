@@ -12,9 +12,13 @@ Measures whether search finds the page a person means. Everything here is invent
 | `src/judge.rs`                  | `judge(queries, corpus, search)`: hit rates, and every hit that the person who searches may not see      |
 | `src/titles.rs`                 | the title search of the browser over that workspace                                                      |
 | `tests/titles.rs`               | the gate: how many of the 66 queries about titles find their page among the first three                  |
+| `src/texts.rs`                  | the search of the server over that workspace. What the server asks the database is looked up in memory   |
+| `tests/texts.rs`                | the gate for texts: how many of 100 queries find their page among the first 1, 3 and 10                  |
+| `tests/pasted.rs`               | whoever pastes a title finds that page first, in the browser and on the server                           |
 
 `cargo run --release -p zettel-search-eval --example titles -- 125000` measures a larger workspace, and the
-time of every key.
+time of every key. `--example texts -- 125000` does the same for texts, with the time to build the index, its
+size and the memory it takes.
 
 **Sets.** `tune`: the constants of `zettel-find` are fitted to these only. `check`: not used for fitting, but its
 misses were read while the rules were written, so it is not independent. `fresh`: written after the rules and

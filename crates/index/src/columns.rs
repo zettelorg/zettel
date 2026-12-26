@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use tantivy::columnar::ColumnValues;
+use tantivy::columnar::{self, Cardinality, ColumnValues};
 use tantivy::{DocId, SegmentReader};
 use uuid::Uuid;
 use zettel_api::PageId;
@@ -30,8 +30,8 @@ pub(crate) type Key = [u64; 2];
 impl Columns {
     pub(crate) fn open(segment: &SegmentReader) -> tantivy::Result<Self> {
         let fields = segment.fast_fields();
-        let number = |name: &str| fields.column_first_or_default::<u64>(name);
-        let time = |name: &str| fields.column_first_or_default::<i64>(name);
+        let number = |name: &str| tantivy::Result::Ok(values(fields.u64(name)?));
+        let time = |name: &str| tantivy::Result::Ok(values(fields.i64(name)?));
         let id = |[high, low]: [&str; 2]| tantivy::Result::Ok([number(high)?, number(low)?]);
         Ok(Self {
             page: id(NUMBERS.page)?,
@@ -72,6 +72,19 @@ impl Columns {
     /// The length of the shortest name.
     pub(crate) fn named(&self, doc: DocId) -> usize {
         usize::try_from(self.named.get_val(doc)).unwrap_or(usize::MAX)
+    }
+}
+
+fn values<T>(column: columnar::Column<T>) -> Column<T>
+where
+    T: PartialOrd + fmt::Debug + Copy + Default + Send + Sync + 'static,
+{
+    match column.get_cardinality() {
+        // Every page has one, so there is nothing to look up first.
+        Cardinality::Full => column.values,
+        Cardinality::Optional | Cardinality::Multivalued => {
+            column.first_or_default_col(T::default())
+        }
     }
 }
 

@@ -71,12 +71,10 @@ impl<'d> Sight<'d> {
                     }
                 }
                 Stored::Phrase(words) => {
-                    let starts = segment.sequences(Part::Text, words, self.docs)?;
-                    for starts in starts.chunk_by(|a, b| a.0 == b.0) {
-                        for (doc, at) in starts.iter().take(PLACES) {
-                            self.see(*doc, *at, number);
-                        }
-                    }
+                    let places = view.sequences(segment, Part::Text, words)?;
+                    let of_pages = places.chunk_by(|a, b| a.0 == b.0);
+                    let first = of_pages.flat_map(|places| places.iter().take(PLACES));
+                    first.for_each(|(doc, at)| self.see(*doc, *at, number));
                 }
             }
         }

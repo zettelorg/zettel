@@ -83,12 +83,14 @@ fn an_exclusion_means_what_was_typed() {
     assert_eq!(typed("coffee java "), BTreeSet::from([1, 2]));
 }
 
+/// Of very many equal pages those with the lowest ids stay, wherever they are in the files. Their places
+/// there depend on pages that somebody else wrote and this person cannot read.
 #[test]
 fn a_step_gives_no_more_than_a_thousand_pages() {
-    let sheets: Vec<Sheet> = (0..1_300)
-        .map(|number| with_text(number, "Notes", "soup"))
-        .collect();
-    let index = index(&sheets, 1);
+    let count = 6_000;
+    // Every number once, in no order.
+    let sheets = (0..count).map(|at| with_text(at * 1_777 % count, "Notes", "soup"));
+    let index = index(&sheets.collect::<Vec<_>>(), 2);
     let found = typed(&index, "soup");
     assert_eq!(found.len(), CANDIDATES * ROUNDS);
     let first = u32::try_from(found.len()).unwrap();

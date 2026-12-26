@@ -39,6 +39,12 @@ impl Encoder {
         self.text.push_str(&token.lexeme);
     }
 
+    /// Adds a token whose position does not matter.
+    pub(crate) fn add_anywhere(&mut self, token: &str) {
+        self.text.push(TOKEN);
+        self.text.push_str(token);
+    }
+
     pub(crate) fn text(self) -> String {
         self.text
     }

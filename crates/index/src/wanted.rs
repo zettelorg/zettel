@@ -58,6 +58,8 @@ pub enum LookIn {
 pub(crate) struct Within {
     pub(crate) docs: Docs,
     own: HashMap<DocId, OwnPage>,
+    /// The pages in `own`, which is quicker to ask.
+    is_own: Docs,
     authored: Docs,
     now: Moment,
 }
@@ -96,13 +98,16 @@ impl Within {
         });
 
         let mut own = HashMap::new();
+        let mut is_own = segment.no_docs();
         for (page, what) in &asker.own {
             let docs = segment.with_any(fields.page, &[page.0])?;
+            is_own.join(&docs);
             own.extend(docs.iter().map(|doc| (doc, *what)));
         }
         Ok(Self {
             docs,
             own,
+            is_own,
             authored: segment.with_any(fields.author, &[asker.user.0])?,
             now: asker.now,
         })
@@ -110,7 +115,7 @@ impl Within {
 
     /// Where a page stands for this person, as far as the index knows: not how deep in the tree it is.
     pub(crate) fn standing(&self, segment: &Segment, doc: DocId) -> Standing {
-        let own = self.own.get(&doc);
+        let own = self.is_own.has(doc).then(|| self.own.get(&doc)).flatten();
         let days = segment.columns.edited(doc).days_until(self.now);
         Standing {
             age: Days::new(days),

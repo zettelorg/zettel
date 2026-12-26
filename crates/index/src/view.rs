@@ -4,14 +4,14 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tantivy::Term;
 use tantivy::query::FuzzyTermQuery;
+use tantivy::{DocId, Term};
 use zettel_find::constants::WORDS_OF_A_BEGINNING;
-use zettel_find::{Errors, Form, Pattern, Similar, Speller, Vocabulary, WordEnd};
+use zettel_find::{Errors, Form, Pattern, PhraseWord, Similar, Speller, Vocabulary, WordEnd};
 use zettel_text::is_word_token;
 
 use crate::broken::{Broken, reading};
-use crate::forms::{Inside, Shares, Stored, Times, both, stored};
+use crate::forms::{Inside, Shares, Stored, Times, both, count, stored};
 use crate::people::People;
 use crate::schema::Fields;
 use crate::segment::{Part, Segment};
@@ -66,6 +66,8 @@ struct Asked(usize, Part, What);
 enum What {
     Token(String, WordEnd),
     Form(Form),
+    /// Where these words are in sequence.
+    Places(Vec<PhraseWord>),
 }
 
 impl ReadableView {
@@ -107,7 +109,8 @@ impl ReadableView {
             }
             Stored::Phrase(words) => {
                 let what = What::Form(form.clone());
-                self.remembered(segment, part, what, || segment.phrase(part, words))
+                let count_all = || Ok(count(&self.sequences(segment, part, words)?));
+                self.remembered(segment, part, what, count_all)
             }
             Stored::All(words) => {
                 let what = What::Form(form.clone());
@@ -117,6 +120,17 @@ impl ReadableView {
                 })
             }
         }
+    }
+
+    /// Where these words stand in sequence: each page with the place of the first word, in order.
+    pub(crate) fn sequences(
+        &self,
+        segment: &Segment,
+        part: Part,
+        words: &[PhraseWord],
+    ) -> tantivy::Result<Arc<Vec<(DocId, u32)>>> {
+        let what = What::Places(words.to_vec());
+        self.remembered(segment, part, what, || segment.sequences(part, words))
     }
 
     fn token_times(

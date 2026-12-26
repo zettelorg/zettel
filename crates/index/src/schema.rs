@@ -1,5 +1,5 @@
-//! What is written down for a page, field by field. Nothing can be read back but numbers and ids: titles
-//! and texts for display come from the database.
+//! What is written down for a page, field by field: words, numbers and ids. Titles and texts for display come
+//! from the database.
 
 use tantivy::Term;
 use tantivy::schema::{
@@ -10,6 +10,7 @@ use uuid::Uuid;
 use zettel_text::{PageToken, Place, TitleWord, page_tokens, title_words};
 
 use crate::page::Page;
+use crate::starts::starts;
 use crate::tokens::{Encoder, NAME};
 
 /// The version of what this module writes. Bump it with every change to that; all indexes are then built
@@ -33,6 +34,8 @@ pub(crate) struct Fields {
     pub(crate) title: Field,
     /// All words: title, names, headings and text. So a query can have some here and some there.
     pub(crate) text: Field,
+    /// The first letters of these words, see [`crate::starts`].
+    pub(crate) starts: Field,
     numbers: Numbers<Field>,
 }
 
@@ -62,11 +65,14 @@ pub(crate) const NUMBERS: Numbers<&str> = Numbers {
 
 pub(crate) fn schema() -> (Schema, Fields) {
     let mut schema = Schema::builder();
-    let words = TextFieldIndexing::default()
-        .set_tokenizer(NAME)
-        .set_fieldnorms(false)
-        .set_index_option(IndexRecordOption::WithFreqsAndPositions);
-    let words = TextOptions::default().set_indexing_options(words);
+    let words = |option| {
+        let indexing = TextFieldIndexing::default()
+            .set_tokenizer(NAME)
+            .set_fieldnorms(false)
+            .set_index_option(option);
+        TextOptions::default().set_indexing_options(indexing)
+    };
+    let placed = IndexRecordOption::WithFreqsAndPositions;
     let id = || BytesOptions::default().set_indexed();
     let fields = Fields {
         page: schema.add_bytes_field("page", id()),
@@ -75,8 +81,9 @@ pub(crate) fn schema() -> (Schema, Fields) {
         author: schema.add_bytes_field("author", id()),
         tag: schema.add_bytes_field("tag", id()),
         called: schema.add_bytes_field("called", id()),
-        title: schema.add_text_field("title", words.clone()),
-        text: schema.add_text_field("text", words),
+        title: schema.add_text_field("title", words(placed)),
+        text: schema.add_text_field("text", words(placed)),
+        starts: schema.add_text_field("starts", words(IndexRecordOption::WithFreqs)),
         numbers: Numbers {
             page: NUMBERS.page.map(|name| schema.add_u64_field(name, FAST)),
             version: NUMBERS.version.map(|name| schema.add_u64_field(name, FAST)),
@@ -122,6 +129,11 @@ impl Fields {
         tokens.iter().for_each(|token| text.add(token));
         document.add_text(self.title, title.text());
         document.add_text(self.text, text.text());
+        let mut beginnings = Encoder::default();
+        for token in &tokens {
+            starts(&token.lexeme).for_each(|start| beginnings.add_anywhere(start));
+        }
+        document.add_text(self.starts, beginnings.text());
 
         let mut shortest = u64::MAX;
         for name in std::iter::once(page.title).chain(names()) {

@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use tantivy::DocId;
 use zettel_find::constants::BY_PERSON;
-use zettel_find::{InText, Outlook, Share, Terms, strength};
+use zettel_find::{InText, Outlook, Share, Term, Terms, strength};
 
 use crate::answers::{Answers, TermAnswers};
 use crate::segment::Segment;
@@ -38,53 +38,23 @@ pub(crate) fn each_outlook(
     terms: &Terms,
     mut visit: impl FnMut(DocId, Outlook),
 ) {
-    let all: f64 = terms.terms.iter().map(|term| term.weight()).sum();
+    let all: f64 = terms.terms.iter().map(Term::weight).sum();
     let end = answers.docs.room();
     for start in (0..end).step_by(TOGETHER) {
-        let pages = start..end.min(start + TOGETHER);
-        let range = doc(pages.start)..doc(pages.end);
-        if answers
-            .docs
-            .iter_from(range.start)
-            .next()
-            .is_none_or(|doc| doc >= range.end)
-        {
+        let range = doc(start)..doc(end.min(start + TOGETHER));
+        let docs = answers.docs.iter_from(range.start);
+        let mut docs = docs.take_while(|doc| *doc < range.end).peekable();
+        if docs.peek().is_none() {
             continue;
         }
-        let mut sums = vec![Sum::default(); pages.len()];
-        let mut best = vec![Best::default(); pages.len()];
-        for (answers, term) in answers.terms.iter().zip(&terms.terms) {
-            best.fill(Best::default());
-            answers.best(&range, &mut best);
-            for (sum, best) in sums.iter_mut().zip(&best) {
-                sum.add(*best, term.weight());
-            }
-        }
-        let docs = answers
-            .docs
-            .iter_from(range.start)
-            .take_while(|doc| *doc < range.end);
+        let sums = answers.sums(&range, terms);
         for doc in docs {
-            let Some(sum) = place(doc, &range).and_then(|at| sums.get(at)) else {
-                continue;
-            };
-            let part = |sum: f64| if all > 0.0 { sum / all } else { 0.0 };
-            let named = segment.columns.named(doc).max(terms.terms.len());
-            let body = InText {
-                answered: part(sum.text),
-                nearness: Share::NONE,
-                words: segment.columns.words(doc),
-            };
-            let outlook = Outlook {
-                title: part(sum.title),
-                coverage: Share::of(sum.words, named),
-                body: match answers.look_in {
-                    LookIn::Everything => Some(body),
-                    LookIn::Titles => None,
-                },
-                present: Share::new(part(sum.present)),
-            };
-            visit(doc, outlook);
+            if let Some(sum) = place(doc, &range).and_then(|at| sums.get(at)) {
+                visit(
+                    doc,
+                    sum.outlook(all, segment, doc, (answers.look_in, terms)),
+                );
+            }
         }
     }
 }
@@ -97,6 +67,12 @@ fn place(doc: DocId, range: &Range<DocId>) -> Option<usize> {
     usize::try_from(doc.checked_sub(range.start)?).ok()
 }
 
+fn on(best: &mut [Best], range: &Range<DocId>, doc: DocId, change: impl FnOnce(&mut Best)) {
+    if let Some(best) = place(doc, range).and_then(|at| best.get_mut(at)) {
+        change(best);
+    }
+}
+
 /// Those of a list in order that are in a range.
 fn within<'l, T>(list: &'l [(DocId, T)], range: &Range<DocId>) -> &'l [(DocId, T)] {
     let at = |doc| list.partition_point(|(other, _)| *other < doc);
@@ -104,6 +80,20 @@ fn within<'l, T>(list: &'l [(DocId, T)], range: &Range<DocId>) -> &'l [(DocId, T
 }
 
 impl Answers {
+    /// The answers of each page in `range` to all terms.
+    fn sums(&self, range: &Range<DocId>, terms: &Terms) -> Vec<Sum> {
+        let mut sums = vec![Sum::default(); range.len()];
+        let mut best = vec![Best::default(); range.len()];
+        for (answers, term) in self.terms.iter().zip(&terms.terms) {
+            best.fill(Best::default());
+            answers.best(range, &mut best);
+            for (sum, best) in sums.iter_mut().zip(&best) {
+                sum.add(*best, term.weight());
+            }
+        }
+        sums
+    }
+
     /// How strong each term is in the text of a page.
     pub(crate) fn strengths(&self, doc: DocId) -> Vec<Share> {
         self.terms.iter().map(|term| term.strength(doc)).collect()
@@ -113,29 +103,27 @@ impl Answers {
 impl TermAnswers {
     /// Finds the best answers of the pages in `range`.
     fn best(&self, range: &Range<DocId>, best: &mut [Best]) {
-        let mut on = |doc, change: &mut dyn FnMut(&mut Best)| {
-            if let Some(best) = place(doc, range).and_then(|at| best.get_mut(at)) {
-                change(best);
-            }
-        };
         for (doc, share) in within(&self.words, range) {
-            on(*doc, &mut |best| best.in_title(*share, 1));
+            on(best, range, *doc, |best| best.in_title(*share, 1));
         }
         for (times, credit, words) in &self.in_titles {
             for (doc, _) in within(times, range) {
-                on(*doc, &mut |best| best.in_title(*credit, *words));
+                on(best, range, *doc, |best| best.in_title(*credit, *words));
             }
         }
         for (times, credit) in &self.in_texts {
             for (doc, times) in within(times, range) {
-                on(*doc, &mut |best| {
-                    best.text = best.text.max(of(*times, *credit))
+                let strength = of(*times, *credit);
+                on(best, range, *doc, |best| {
+                    best.text = best.text.max(strength)
                 });
             }
         }
         let by_person = self.by_person.iter_from(range.start);
         for doc in by_person.take_while(|doc| *doc < range.end) {
-            on(doc, &mut |best| best.text = best.text.max(BY_PERSON));
+            on(best, range, doc, |best| {
+                best.text = best.text.max(BY_PERSON)
+            });
         }
     }
 
@@ -176,6 +164,32 @@ impl Sum {
         self.words = self.words.saturating_add(best.words);
         if !(best.title.is_none() && best.text.is_none()) {
             self.present += weight;
+        }
+    }
+
+    /// `all` is the weight of all terms.
+    fn outlook(
+        &self,
+        all: f64,
+        segment: &Segment,
+        doc: DocId,
+        (look_in, terms): (LookIn, &Terms),
+    ) -> Outlook {
+        let part = |sum: f64| if all > 0.0 { sum / all } else { 0.0 };
+        let named = segment.columns.named(doc).max(terms.terms.len());
+        let body = InText {
+            answered: part(self.text),
+            nearness: Share::NONE,
+            words: segment.columns.words(doc),
+        };
+        Outlook {
+            title: part(self.title),
+            coverage: Share::of(self.words, named),
+            body: match look_in {
+                LookIn::Everything => Some(body),
+                LookIn::Titles => None,
+            },
+            present: Share::new(part(self.present)),
         }
     }
 }

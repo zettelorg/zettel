@@ -23,6 +23,7 @@ use crate::docs::Docs;
 use crate::pages_with::PagesWith;
 use crate::places::Places;
 use crate::schema::{Fields, id_term};
+use crate::starts::is_stored;
 use crate::title_words::TitleWords;
 
 pub(crate) struct Segment {
@@ -35,6 +36,8 @@ pub(crate) struct Segment {
     title: Words,
     title_words: Arc<TitleWords>,
     text: Words,
+    /// Beginnings of words, as if they were words.
+    starts: Words,
 }
 
 /// Where words are.
@@ -77,6 +80,7 @@ impl Segment {
             title: words(fields.title)?,
             title_words,
             text: words(fields.text)?,
+            starts: words(fields.starts)?,
             reader: reader.clone(),
         })
     }
@@ -120,7 +124,7 @@ impl Segment {
     }
 
     /// Passes on each readable page that has `token`, or for [`WordEnd::Open`] one that begins with it, and
-    /// how often. A page comes once for each such token.
+    /// how often. A page can come several times, for different tokens.
     pub(crate) fn each(
         &self,
         part: Part,
@@ -128,7 +132,11 @@ impl Segment {
         end: WordEnd,
         mut visit: impl FnMut(DocId, u32),
     ) -> tantivy::Result<()> {
-        let words = self.words(part);
+        let (words, end) = match (part, end) {
+            // What begins with it is one token there.
+            (Part::Text, WordEnd::Open) if is_stored(token) => (&self.starts, WordEnd::Whole),
+            (Part::Text | Part::Title, _) => (self.words(part), end),
+        };
         let mut pages = PagesWith::new(&words.index);
         words.each(token, end, |_, info| {
             pages.each(info, |doc, times| {

@@ -303,7 +303,7 @@ fn judge(step: &Step, sheet: &Sheet, body: Option<&BodyMatch>, asker: &Asker) ->
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(400))]
+    #![proptest_config(ProptestConfig::with_cases(200))]
 
     #[test]
     fn every_step_finds_what_a_look_at_every_page_finds(

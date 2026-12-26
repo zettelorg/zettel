@@ -5,17 +5,28 @@
 pub(crate) struct Top<T> {
     most: usize,
     items: Vec<T>,
+    /// There are enough items up to this one.
+    bound: Option<T>,
 }
 
-impl<T: Ord> Top<T> {
+impl<T: Ord + Copy> Top<T> {
     pub(crate) fn new(most: usize) -> Self {
         Self {
             most,
             items: Vec::new(),
+            bound: None,
         }
     }
 
+    /// An item that is greater than this one would not stay.
+    pub(crate) fn bound(&self) -> Option<&T> {
+        self.bound.as_ref()
+    }
+
     pub(crate) fn add(&mut self, item: T) {
+        if self.bound.is_some_and(|bound| item > bound) {
+            return;
+        }
         self.items.push(item);
         // Cut now and then: that takes the same time for each item, however many there are.
         if self.items.len() > self.most.saturating_mul(4) {
@@ -24,9 +35,13 @@ impl<T: Ord> Top<T> {
     }
 
     fn cut(&mut self) {
-        if self.most < self.items.len() {
-            self.items.select_nth_unstable(self.most);
+        let Some(last) = self.most.checked_sub(1) else {
+            return self.items.clear();
+        };
+        if last < self.items.len() {
+            self.items.select_nth_unstable(last);
             self.items.truncate(self.most);
+            self.bound = self.items.last().copied();
         }
     }
 

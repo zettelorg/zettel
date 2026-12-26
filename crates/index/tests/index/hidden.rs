@@ -213,4 +213,16 @@ in_parts! {
     hidden_pages_change_nothing_10 9
     hidden_pages_change_nothing_11 10
     hidden_pages_change_nothing_12 11
+    hidden_pages_change_nothing_13 12
+    hidden_pages_change_nothing_14 13
+    hidden_pages_change_nothing_15 14
+    hidden_pages_change_nothing_16 15
+    hidden_pages_change_nothing_17 16
+    hidden_pages_change_nothing_18 17
+    hidden_pages_change_nothing_19 18
+    hidden_pages_change_nothing_20 19
+    hidden_pages_change_nothing_21 20
+    hidden_pages_change_nothing_22 21
+    hidden_pages_change_nothing_23 22
+    hidden_pages_change_nothing_24 23
 }

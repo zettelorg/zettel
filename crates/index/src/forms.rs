@@ -1,5 +1,7 @@
 //! Which readable pages of a segment have something, and how often.
 
+use std::cmp::Ordering;
+
 use tantivy::DocId;
 use zettel_find::{Form, Pattern, PhraseWord, Share, WordEnd, quality};
 use zettel_text::{is_word_token, part_token, stem_token};
@@ -85,16 +87,6 @@ impl Segment {
         Ok(tally.all())
     }
 
-    /// The pages that have these words at their distances.
-    pub(crate) fn phrase(&self, part: Part, words: &[PhraseWord]) -> tantivy::Result<Times> {
-        let docs = self.with_all(part, words.iter().map(|word| &word.pattern))?;
-        let starts = self.sequences(part, words, &docs)?;
-        Ok(starts
-            .chunk_by(|a, b| a.0 == b.0)
-            .filter_map(count)
-            .collect())
-    }
-
     /// The pages that have all of these words, in any place.
     pub(crate) fn with_all<'w>(
         &self,
@@ -113,18 +105,21 @@ impl Segment {
         Ok(all.unwrap_or_else(|| self.no_docs()))
     }
 
-    /// Where these words stand in sequence on the pages of `docs`: each page with the place of the first
-    /// word, in order.
+    /// Where these words stand in sequence: each page with the place of the first word, in order.
     pub(crate) fn sequences(
         &self,
         part: Part,
         words: &[PhraseWord],
-        docs: &Docs,
     ) -> tantivy::Result<Vec<(DocId, u32)>> {
         let is_whole = |word: &&PhraseWord| word.pattern.end == WordEnd::Whole;
         let (whole, open): (Vec<_>, Vec<_>) = words.iter().partition(is_whole);
-        let mut starts = self.whole_sequences(part, &whole, docs)?;
+        let mut starts = self.whole_sequences(part, &whole)?;
         for word in open {
+            // Very many words can be meant, so most of them are left out by a look at their pages.
+            let docs = match &starts {
+                Some(starts) => &self.docs_of(starts),
+                None => &self.readable,
+            };
             let offset = offset(word);
             let mut found = Vec::new();
             self.each_places(part, &word.pattern.text, WordEnd::Open, docs, |places| {
@@ -146,13 +141,19 @@ impl Segment {
         Ok(starts.unwrap_or_default())
     }
 
+    fn docs_of<T>(&self, list: &[(DocId, T)]) -> Docs {
+        let mut docs = self.no_docs();
+        list.iter().for_each(|(doc, _)| docs.insert(*doc));
+        docs
+    }
+
     /// The same for the words that have to be as they are. `None` if there are none.
     fn whole_sequences(
         &self,
         part: Part,
         words: &[&PhraseWord],
-        docs: &Docs,
     ) -> tantivy::Result<Option<Vec<(DocId, u32)>>> {
+        let docs = &self.with_all(part, words.iter().map(|word| &word.pattern))?;
         let mut found = Vec::new();
         for word in words {
             self.each_places(part, &word.pattern.text, WordEnd::Whole, docs, |places| {
@@ -193,22 +194,36 @@ fn offset(word: &PhraseWord) -> u32 {
     u32::try_from(word.offset).unwrap_or(u32::MAX)
 }
 
-fn count(starts: &[(DocId, u32)]) -> Option<(DocId, u32)> {
-    let (doc, _) = starts.first()?;
-    Some((*doc, u32::try_from(starts.len()).unwrap_or(u32::MAX)))
+/// How often each page is in a list of places.
+pub(crate) fn count(places: &[(DocId, u32)]) -> Times {
+    let of_page = places.chunk_by(|a, b| a.0 == b.0).filter_map(|places| {
+        let (doc, _) = places.first()?;
+        Some((*doc, u32::try_from(places.len()).unwrap_or(u32::MAX)))
+    });
+    of_page.collect()
 }
 
 /// The pages of both, with their times added up.
-pub(crate) fn both(a: &[(DocId, u32)], b: &[(DocId, u32)]) -> Times {
-    let mut all = [a, b].concat();
-    all.sort_by_key(|(doc, _)| *doc);
-    all.dedup_by(|next, kept| {
-        let is_same = next.0 == kept.0;
-        if is_same {
-            kept.1 = kept.1.saturating_add(next.1);
+pub(crate) fn both(mut a: &[(DocId, u32)], mut b: &[(DocId, u32)]) -> Times {
+    let mut all = Vec::with_capacity(a.len().max(b.len()));
+    while let ([first, rest_a @ ..], [second, rest_b @ ..]) = (a, b) {
+        match first.0.cmp(&second.0) {
+            Ordering::Less => {
+                all.push(*first);
+                a = rest_a;
+            }
+            Ordering::Greater => {
+                all.push(*second);
+                b = rest_b;
+            }
+            Ordering::Equal => {
+                all.push((first.0, first.1.saturating_add(second.1)));
+                (a, b) = (rest_a, rest_b);
+            }
         }
-        is_same
-    });
+    }
+    all.extend_from_slice(a);
+    all.extend_from_slice(b);
     all
 }
 
@@ -240,5 +255,29 @@ impl<T: Copy + Default> Tally<T> {
             .iter()
             .filter_map(|doc| Some((doc, of(doc)?)))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        #[test]
+        fn the_pages_of_both_are_in_order(
+            a in prop::collection::btree_map(0..40_u32, 1..9_u32, 0..20),
+            b in prop::collection::btree_map(0..40_u32, 1..9_u32, 0..20),
+        ) {
+            let mut sum: BTreeMap<u32, u32> = a.clone();
+            for (doc, times) in &b {
+                *sum.entry(*doc).or_default() += times;
+            }
+            let [a, b] = [a, b].map(|list| list.into_iter().collect::<Vec<_>>());
+            prop_assert_eq!(both(&a, &b), sum.into_iter().collect::<Vec<_>>());
+        }
     }
 }

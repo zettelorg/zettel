@@ -22,8 +22,9 @@
 //!
 //! # What an index is
 //!
-//! A copy, which can be made again at any time. Titles and texts cannot be read back from it. Any doubt
-//! about it ends in a rebuild and never in a repair: [`Index::open`] reads every byte once, and a panic or an
+//! A copy, which can be made again at any time. It has the words of all pages and where they stand, so its
+//! files need the same protection as the database. Titles and texts for display come from there. Any doubt
+//! about an index ends in a rebuild and never in a repair: [`Index::open`] reads every byte once, and a panic or an
 //! error while reading becomes [`Broken::Damaged`]. All functions here block; run them where that is allowed.
 //!
 //! Only this crate knows Tantivy, which stores the words. The rules for words are those of `zettel-text`, and
@@ -51,6 +52,7 @@ mod sealed;
 mod search;
 mod segment;
 mod stamp;
+mod starts;
 mod title_words;
 mod tokens;
 mod top;
