@@ -44,7 +44,7 @@ const openIn = async (path: string) => {
   mockApi({ "GET /api/session": () => signedIn() });
   const app = renderApp(`/w/family/${path}`);
   // Not "main": the loading screen has one too, before the shell is there.
-  await screen.findByRole("banner");
+  await screen.findByRole("link", { name: "Skip to content" });
   return { ...app, user: userEvent.setup() };
 };
 const openPage = () => openIn("p/budget-0190000000007000800000000000000a");
