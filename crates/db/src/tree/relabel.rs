@@ -32,6 +32,36 @@ pub(crate) async fn relabel(
     root: &mut LivePage,
     to: SharingMode,
 ) -> Result<Vec<PageId>, DbError> {
+    let changed = relist(tx, root, to, Goes::Nowhere).await?;
+    Ok(changed.into_iter().map(|page| page.id).collect())
+}
+
+/// Whether the pages below `root` have to follow it to another space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Goes {
+    Nowhere,
+    ToAnotherSpace,
+}
+
+/// A page to read again, with the list it had and the one it has now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Relisted {
+    pub(super) id: PageId,
+    pub(super) before: AccessListId,
+    pub(super) after: AccessListId,
+}
+
+/// The same for a move, which has stored where `root` is now. If it is in another space, everything below
+/// it goes there as well, in the statement that gives those pages their list: Postgres checks each page
+/// that is changed at the commit, and as often as it was changed. All of them are returned then.
+///
+/// This is the only code that gives a page that is there another list or another space.
+pub(super) async fn relist(
+    tx: &mut WorkspaceTx,
+    root: &mut LivePage,
+    to: SharingMode,
+    goes: Goes,
+) -> Result<Vec<Relisted>, DbError> {
     root.belongs_to(tx)?;
     let stored = stored(tx, root.page_id).await?;
     let above = stored_list(tx, stored.space, stored.parent).await?;
@@ -42,10 +72,11 @@ pub(crate) async fn relabel(
         SharingMode::Restricted => PageList::Restricted(own),
     };
     store_own_list(tx, root.page_id, after).await?;
-    let changed = if stored.effective == after.effective() {
-        Vec::new()
-    } else {
-        relink(tx, root.page_id, stored.effective, after.effective()).await?
+    let (old, new) = (stored.effective, after.effective());
+    let changed = match goes {
+        Goes::ToAnotherSpace => resettle(tx, root.page_id, stored.space, old, new).await?,
+        Goes::Nowhere if old == new => Vec::new(),
+        Goes::Nowhere => relink(tx, root.page_id, old, new).await?,
     };
     if let (Some(dropped), SharingMode::Inherited) = (stored.own, to) {
         sqlx::query("DELETE FROM access_lists WHERE workspace_id = $1 AND id = $2")
@@ -113,7 +144,7 @@ async fn relink(
     root: PageId,
     old: AccessListId,
     new: AccessListId,
-) -> Result<Vec<PageId>, DbError> {
+) -> Result<Vec<Relisted>, DbError> {
     let changed: Vec<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE sub AS (
            SELECT $2::uuid AS id, FALSE AS has_own_list
@@ -139,7 +170,53 @@ async fn relink(
     .bind(new.0)
     .fetch_all(tx.conn())
     .await?;
-    Ok(changed.into_iter().map(PageId).collect())
+    let relisted = changed.into_iter().map(|page| Relisted {
+        id: PageId(page),
+        before: old,
+        after: new,
+    });
+    Ok(relisted.collect())
+}
+
+/// Takes everything below `root` along to `space`, where `root` is already, and does what [`relink`] does.
+/// A page here has the list `old` only if it has it from `root`, so there is no need to stop anywhere.
+async fn resettle(
+    tx: &mut WorkspaceTx,
+    root: PageId,
+    space: SpaceId,
+    old: AccessListId,
+    new: AccessListId,
+) -> Result<Vec<Relisted>, DbError> {
+    let moved: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "WITH RECURSIVE sub AS (
+           SELECT $2::uuid AS id
+           UNION ALL
+           SELECT c.id FROM sub s JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
+         ), lists AS (
+           UPDATE access_lists l
+              SET space_id = $3,
+                  inherits_from = CASE WHEN l.inherits_from = $4 THEN $5 ELSE l.inherits_from END
+             FROM sub WHERE l.workspace_id = $1 AND l.page_id = sub.id
+         )
+         UPDATE pages p
+            SET space_id = $3,
+                access_list_id = CASE WHEN p.access_list_id = $4 THEN $5 ELSE p.access_list_id END
+           FROM sub WHERE p.workspace_id = $1 AND p.id = sub.id
+         RETURNING p.id, old.access_list_id, new.access_list_id",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(root.0)
+    .bind(space.0)
+    .bind(old.0)
+    .bind(new.0)
+    .fetch_all(tx.conn())
+    .await?;
+    let relisted = moved.into_iter().map(|(page, before, after)| Relisted {
+        id: PageId(page),
+        before: AccessListId(before),
+        after: AccessListId(after),
+    });
+    Ok(relisted.collect())
 }
 
 #[cfg(test)]

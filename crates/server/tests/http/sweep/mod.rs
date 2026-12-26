@@ -316,7 +316,7 @@ impl Sweep<'_> {
         }
         let changes_something =
             !world::is_open(self.promise.audience()) && self.method()? != Method::GET;
-        if changes_something && cases_identity::CROSS_SITE_RULE_IN_FORCE {
+        if changes_something {
             self.other_sites_are_refused().await?;
         }
         Ok(())

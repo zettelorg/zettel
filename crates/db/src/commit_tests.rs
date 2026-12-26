@@ -38,7 +38,10 @@ async fn a_commit_without_an_answer_resyncs_now_and_again_when_it_lands() -> Res
     let mut signals = db.signals();
 
     let answer = tx.commit().await;
-    assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
+    assert!(
+        matches!(answer, Err(DbError::OutcomeUnknown(_))),
+        "{answer:?}"
+    );
     assert_eq!(*signals.try_recv()?, Committed::Resync);
     assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
 
@@ -50,6 +53,26 @@ async fn a_commit_without_an_answer_resyncs_now_and_again_when_it_lands() -> Res
 
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert_eq!(workspace_name(&db, world.a.id).await?, "Stalled");
+    test_db.close().await
+}
+
+/// Whoever waits for the answer has given up by the time a `COMMIT` would have one. So nothing is stored.
+#[tokio::test]
+async fn a_write_that_took_too_long_is_undone_before_its_commit() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let mut signals = db.signals();
+    let mut tx = db.write_in(&owner).await?;
+    rename(&mut tx, "Late").await?;
+    tx.signal(mark(1));
+    let long_ago = LIMIT_BEFORE_COMMIT + Duration::from_millis(1);
+    let began = Instant::now().checked_sub(long_ago);
+    tx.locked.open.began = began.context("the machine has just started")?;
+    let answer = tx.commit().await;
+    assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
+    assert!(signals.try_recv().is_err(), "it was announced");
+    timeout(PATIENCE, db.write_in(&owner)).await??;
+    assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
     test_db.close().await
 }
 
@@ -70,7 +93,10 @@ async fn a_commit_whose_connection_breaks_resyncs_twice() -> Result<()> {
         .execute(test_db.pool())
         .await?;
     let answer = commits.join_next().await.context("no task")??;
-    assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
+    assert!(
+        matches!(answer, Err(DbError::OutcomeUnknown(_))),
+        "{answer:?}"
+    );
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     // The workspace can be written again by the time of the second one.
@@ -98,7 +124,10 @@ async fn a_stalled_commit_of_a_new_workspace_resyncs_again_only_when_it_lands() 
     let mut signals = db.signals();
 
     let answer = tx.commit().await;
-    assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
+    assert!(
+        matches!(answer, Err(DbError::OutcomeUnknown(_))),
+        "{answer:?}"
+    );
     assert_eq!(*signals.try_recv()?, Committed::Resync);
     assert!(workspace_name(&db, id).await.is_err(), "it landed already");
     assert_eq!(next(&mut signals).await?, Committed::Resync);
@@ -190,7 +219,10 @@ async fn a_connection_that_goes_silent_resyncs_twice_and_is_closed() -> Result<(
     proxy.silence();
 
     let answer = commits.join_next().await.context("no task")??;
-    assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
+    assert!(
+        matches!(answer, Err(DbError::OutcomeUnknown(_))),
+        "{answer:?}"
+    );
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert_eq!(workspace_name(&db, world.a.id).await?, "Landed");
