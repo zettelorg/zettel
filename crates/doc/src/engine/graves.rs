@@ -155,37 +155,43 @@ impl Graves {
         let letters = Letters::read(update, |id, len| {
             !late(id.client, &(id.clock..id.clock + len)).is_empty()
         });
-        let mut found = Vec::new();
         if letters.is_empty() {
             // Nearly always, and then nobody has to know how the rest reads.
-            return found;
+            return Vec::new();
         }
-        for row in Rows::read(update, clocks).all() {
-            let mut piece: Option<UnseenText> = None;
-            for (client, clocks) in row {
+        let rows = Rows::read(update, clocks);
+        let pieces = rows.all().filter_map(|row| {
+            let late = row.flat_map(|(client, clocks)| {
                 let late = late(client, &clocks).into_iter();
-                for (clocks, text) in
-                    late.flat_map(|late| letters.get(client, &late).collect::<Vec<_>>())
-                {
-                    if piece.is_none() {
-                        let first = Id {
-                            client,
-                            clock: clocks.start,
-                        };
-                        piece = self.piece(first, nodes);
-                    }
-                    if let Some(piece) = &mut piece {
-                        piece.push(clocks, &text);
-                    }
-                }
+                late.map(move |clocks| (client, clocks))
+            });
+            self.piece(late, &letters, nodes)
+        });
+        pieces.collect()
+    }
+
+    /// The text with these clocks, which reads in one go. `None` if there is nothing.
+    fn piece(
+        &self,
+        clocks: impl Iterator<Item = (u64, Range<u64>)>,
+        letters: &Letters,
+        nodes: &Nodes,
+    ) -> Option<UnseenText> {
+        let mut clocks = clocks.peekable();
+        let (client, clock) = clocks
+            .peek()
+            .map(|(client, clocks)| (*client, clocks.start))?;
+        let mut piece = self.empty_piece(Id { client, clock }, nodes)?;
+        for (client, clocks) in clocks {
+            for (clocks, text) in letters.get(client, &clocks) {
+                piece.push(clocks, &text);
             }
-            found.extend(piece);
         }
-        found
+        (!piece.text.is_empty()).then_some(piece)
     }
 
     /// An empty piece for text that begins with this letter.
-    fn piece(&self, first: Id, nodes: &Nodes) -> Option<UnseenText> {
+    fn empty_piece(&self, first: Id, nodes: &Nodes) -> Option<UnseenText> {
         let grave = self.of(self.text_of(first), nodes);
         let client = ClientId::new(first.client)?;
         Some(grave.unwrap_or(&Grave::default()).text(client))
