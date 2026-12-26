@@ -30,6 +30,9 @@ const key = new PluginKey<Formatting>("formatting");
 
 export const formattingOf = (state: EditorState): Formatting => key.getState(state) ?? NOTHING;
 
+/** The text that is marked and can be formatted, for what floats at it. */
+export const markedText = (state: EditorState): Range | null => formattingOf(state).marked;
+
 const holdsMarks = ($pos: ResolvedPos): boolean =>
   $pos.parent.inlineContent && !$pos.parent.type.spec.code;
 
