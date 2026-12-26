@@ -15,6 +15,10 @@ use crate::rescued::arrived;
 use crate::slot::{Note, NoteChange, Origin, PeerId};
 use crate::update::OriginalUpdate;
 
+/// How many letters are compared to find the blocks that are named after a text. A browser that names
+/// what it puts back needs none of this.
+const MOST_COMPARED: usize = 1 << 24;
+
 /// An update that is in the document and not in the save slot yet.
 #[derive(Debug)]
 pub(super) struct Taken {
@@ -36,13 +40,8 @@ struct Consequences {
     edits: Vec<OriginalUpdate>,
     /// What of them has put text back.
     put_back: Vec<Placed>,
-    put_back_bytes: usize,
     /// Text that the editor of its author is to put back.
     notes: Vec<Note>,
-}
-
-fn bytes_of(updates: &[OriginalUpdate]) -> usize {
-    updates.iter().map(|update| update.as_bytes().len()).sum()
 }
 
 impl<E: DocEngine> Room<E> {
@@ -50,12 +49,19 @@ impl<E: DocEngine> Room<E> {
     /// been, its author does not want it any more.
     pub(super) fn has_consequences(&self, erased: &Erased) -> bool {
         !erased.is_empty()
-            && (self.notes.is_touched_by(erased) || !self.put_backs.corrections(erased).is_empty())
+            && (self.notes.is_touched_by(erased) || self.put_backs.is_touched_by(erased))
     }
 
     /// Finishes an update that was applied: nothing that nobody decided to delete stays deleted, and
     /// nothing that somebody did comes back.
     pub(super) fn follow_up(&mut self, taken: Taken, unseen: Vec<UnseenText>, erased: &Erased) {
+        // Few bytes can delete much. What is put back costs time and room, for everybody on the page, so
+        // there is an end to it, and then nothing is deleted.
+        if unseen.len() + self.notes.len() > self.settings.policy.most_lost_texts {
+            self.refuse(taken.peer, EditRefusal::DocumentFull);
+            self.out.push(Output::Strike(taken.account));
+            return self.reload(ReloadReason::Undo);
+        }
         let (theirs, ours): (Vec<_>, Vec<_>) = unseen
             .into_iter()
             .map(Note::from)
@@ -86,14 +92,10 @@ impl<E: DocEngine> Room<E> {
         let Some(document) = self.document() else {
             return Ok(Consequences::default());
         };
-        let mut edits = document.correct(&corrections)?;
-        let (inserted, put_back) = document.put_back(ours)?;
-        let put_back_bytes = bytes_of(&inserted);
-        edits.extend(inserted);
+        let (edits, put_back) = document.put_back(&corrections, ours)?;
         Ok(Consequences {
             edits,
             put_back,
-            put_back_bytes,
             notes: Vec::new(),
         })
     }
@@ -104,17 +106,20 @@ impl<E: DocEngine> Room<E> {
         let Some(server) = self.document().map(|document| document.client()) else {
             return;
         };
-        let bytes = after.put_back_bytes;
+        let bytes = after
+            .put_back
+            .iter()
+            .map(|placed| placed.text.text.len())
+            .sum();
         if bytes > 0 {
             let account = taken.account;
             self.out.push(Output::PutBack { account, bytes });
         }
         let most_bytes = self.settings.policy.put_back_bytes;
         self.put_backs.add(after.put_back, most_bytes);
-        let due = self.now + self.settings.policy.rescue;
         for note in after.notes {
             changes.push(NoteChange::Keep(note.clone()));
-            self.notes.add(note, Some(taken.account), due);
+            self.notes.add(note, Some(taken.account));
         }
         // Also of the new ones: one update can bring a text for a block that is gone, and its copy.
         changes.extend(self.settle_notes(&taken));
@@ -149,6 +154,7 @@ impl<E: DocEngine> Room<E> {
             client,
             notes: changes,
             ticket: None,
+            account: Some(taken.account),
         };
         let last = self.append(rows, along);
         if let Some(live) = self.peers.live_mut(taken.peer) {
@@ -166,15 +172,21 @@ impl<E: DocEngine> Room<E> {
         if taken.added.is_empty() {
             return Vec::new();
         }
-        let texts = self.notes.texts_of(taken.client);
+        let texts = self.notes.of(taken.client).map(|note| &note.text);
         let claimed = taken.rescue.as_ref();
         let clocks = claimed.map(|rescue| arrived(rescue, &taken.added, texts));
         // Reading the page takes a while, so only when the text can be there since this update.
         let added: String = taken.added.iter().map(|part| part.text.as_str()).collect();
-        let is_in_place =
-            |note: &Note| added.contains(&note.text.text) && document.has_in_place(note);
-        let clocks = clocks.unwrap_or_default();
-        self.notes.settle(taken.client, &clocks, is_in_place)
+        let mut changes = self.notes.settle(taken.client, &clocks.unwrap_or_default());
+        let left = self.notes.of(taken.client);
+        let left: Vec<_> = left
+            .take(MOST_COMPARED / added.len().max(1))
+            .filter(|note| added.contains(&note.text.text))
+            .cloned()
+            .collect();
+        let in_place = document.in_place(&left);
+        changes.extend(self.notes.forget(&in_place));
+        changes
     }
 
     /// Puts back what no editor has put back in time.
@@ -188,7 +200,10 @@ impl<E: DocEngine> Room<E> {
             return;
         }
         let notes: Vec<_> = due.iter().map(|open| open.note.clone()).collect();
-        let Some(made) = self.document().map(|document| document.put_back(&notes)) else {
+        let Some(made) = self
+            .document()
+            .map(|document| document.put_back(&[], &notes))
+        else {
             return;
         };
         match made {
@@ -228,6 +243,7 @@ impl<E: DocEngine> Room<E> {
             origin,
         };
         let along = Along {
+            account: None,
             notes: due
                 .iter()
                 .map(|open| NoteChange::Forget(open.note.key))

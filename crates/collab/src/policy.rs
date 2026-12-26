@@ -9,8 +9,16 @@ const MIB: usize = 1 << 20;
 /// smaller ones.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {
-    /// Bytes that may wait to be saved on one page.
-    pub unsaved_bytes: usize,
+    /// Bytes of one account that may wait to be saved on one page, with what they take in memory. One
+    /// update alone may be larger. Nobody else is closed because of them.
+    pub share_bytes: usize,
+    /// From here on nothing more is read from the sockets of that account until half of it is saved. So
+    /// a flood is slowed down where it comes from, and what others type is in the next save or the one
+    /// after that.
+    pub share_rows_read: usize,
+    pub share_bytes_read: usize,
+    /// How many texts may wait to be put back, or be put back at once.
+    pub most_lost_texts: usize,
     /// Bytes and entries of one save. A group is never cut, so one alone may be larger.
     pub batch_bytes: usize,
     pub batch_rows: usize,
@@ -31,6 +39,8 @@ pub struct Policy {
     /// Text that was put back is remembered, in case that its author had deleted it. The oldest is
     /// forgotten past this many bytes.
     pub put_back_bytes: usize,
+    /// Bytes of a cursor. The editor's has some 150, and everybody gets each.
+    pub cursor_bytes: usize,
     /// Between two messages with cursors.
     pub presence_every: Duration,
     /// A socket that got nothing for this long gets an empty Log.
@@ -42,6 +52,8 @@ pub struct Policy {
     /// Settling starts this long after the last save, and while saves go on, this often.
     pub settle_after: Duration,
     pub settle_every: Duration,
+    /// A job to settle that nobody hears of again counts as failed after this.
+    pub settle_lost: Duration,
     /// Settling that failed is tried again after this.
     pub settle_retry: Duration,
     /// A snapshot is due past this much log, or half the size of the snapshot before it.
@@ -66,7 +78,10 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
-            unsaved_bytes: 8 * MIB,
+            share_bytes: 8 * MIB,
+            share_rows_read: 500,
+            share_bytes_read: MIB,
+            most_lost_texts: 1_000,
             batch_bytes: MIB,
             batch_rows: 1_000,
             tail_bytes: MIB,
@@ -77,12 +92,14 @@ impl Default for Policy {
             repeated_bytes: 16 * MIB,
             save_lost: Duration::from_secs(30),
             put_back_bytes: MIB,
+            cursor_bytes: KIB,
             presence_every: Duration::from_millis(100),
             silence: Duration::from_secs(20),
             rescue: Duration::from_secs(10),
             empty: Duration::from_mins(1),
             settle_after: Duration::from_secs(1),
             settle_every: Duration::from_secs(10),
+            settle_lost: Duration::from_mins(5),
             settle_retry: Duration::from_secs(10),
             snapshot_log_bytes: 64 * KIB,
             snapshot_log_rows: 2_000,

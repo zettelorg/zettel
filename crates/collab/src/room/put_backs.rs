@@ -21,28 +21,27 @@ impl PutBacks {
         }
     }
 
+    pub(crate) fn is_touched_by(&self, erased: &Erased) -> bool {
+        self.0.iter().any(|placed| erased.touches(&placed.text))
+    }
+
     /// What has to change on the page.
     pub(crate) fn corrections(&self, erased: &Erased) -> Vec<Correction> {
-        // Nearly every update.
-        if erased.is_empty() {
-            return Vec::new();
-        }
+        let touched = self.0.iter().filter(|placed| erased.touches(&placed.text));
         let correction = |placed: &Placed| {
             let mut text = placed.text.clone();
-            text.erase(erased).then(|| Correction {
+            text.erase(erased);
+            Correction {
                 block: placed.block.clone(),
                 old: placed.text.text.clone(),
                 new: text.text,
-            })
+            }
         };
-        self.0.iter().filter_map(correction).collect()
+        touched.map(correction).collect()
     }
 
     /// The page has been changed like that.
     pub(crate) fn erase(&mut self, erased: &Erased) {
-        if erased.is_empty() {
-            return;
-        }
         self.0.retain_mut(|placed| {
             placed.text.erase(erased);
             !placed.text.text.is_empty()

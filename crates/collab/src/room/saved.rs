@@ -40,7 +40,10 @@ impl<E: DocEngine> Room<E> {
         self.has_said_ready = false;
         match settled {
             Settled::Ignored | Settled::Again => {}
-            Settled::Stored(batch) => self.relay(&batch),
+            Settled::Stored(batch) => {
+                self.relay(&batch);
+                self.batch_has_ended();
+            }
             Settled::Conflict => self.renumber(ReloadReason::Conflict),
             Settled::Ended(why) => self.end(why),
         }
@@ -66,6 +69,10 @@ impl<E: DocEngine> Room<E> {
         }
         for (id, _) in self.peers.waiting() {
             self.release_document(id, stored, &rows);
+        }
+        let due = self.now + self.settings.policy.rescue;
+        for key in batch.notes_kept() {
+            self.notes.start(key, due);
         }
         for (ticket, last) in batch.tickets() {
             self.answer(ticket, Ok(self.log.point(last)));

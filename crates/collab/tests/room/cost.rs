@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use zettel_api::AccessLevel;
 use zettel_collab::Input;
+use zettel_doc::engine::DocEngine;
 
 use crate::support::rig::{Rig, Tab};
 
@@ -36,7 +37,7 @@ fn kill_a_table(cells: usize) {
     });
     println!("  rows: {}", rig.db.last());
     let slot = rig.room.slot();
-    println!("  unsaved: {} bytes", slot.unsaved_bytes());
+    println!("  unsaved: {:?}", slot.unsaved());
 }
 
 /// So many notes on a page with so many blocks, all of which belong to somebody who types on.
@@ -60,7 +61,7 @@ fn with_notes(notes: usize, blocks: usize) -> (Rig, Tab) {
 #[test]
 #[ignore = "prints timings"]
 fn cost_of_a_table() {
-    for cells in [1_000, 8_000, 32_000] {
+    for cells in [1_000, 1_001, 32_000, 200_000] {
         kill_a_table(cells);
     }
 }
@@ -69,10 +70,35 @@ fn cost_of_a_table() {
 #[ignore = "prints timings"]
 fn cost_of_notes() {
     let (mut rig, ana) = with_notes(1_000, 20_000);
+    let bytes = rig.db.document().diff(&[0]).unwrap().len();
+    println!("  the page has {bytes} bytes");
     let update = ana.editor.type_in(5_000, true, "a");
     took("one letter", || rig.send(&ana, update));
     let (peer, level) = (ana.peer, AccessLevel::View);
     took("the notes go to the server", || {
         rig.input(Input::Level { peer, level });
     });
+}
+
+/// An update that brings nothing new is not stored, but looked at.
+#[test]
+#[ignore = "prints timings"]
+fn cost_of_repeating() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    rig.send(&ana, ana.editor.add_blocks(150_000, "a"));
+    let typed = ana.editor.type_in(5, true, "b");
+    let deleted = ana.editor.delete_block(9);
+    for update in [&typed, &deleted] {
+        rig.send(&ana, update.clone());
+    }
+    rig.save_all();
+    let bytes = rig.db.document().diff(&[0]).unwrap().len();
+    assert_eq!(rig.why_closed(&ana), None);
+    println!("150000 blocks, {bytes} bytes");
+    for (what, update) in [("typed", typed), ("deleted", deleted)] {
+        took(&format!("100 times what was {what}"), || {
+            (0..100).for_each(|_| rig.send(&ana, update.clone()));
+        });
+    }
 }

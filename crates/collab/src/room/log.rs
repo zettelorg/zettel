@@ -47,6 +47,7 @@ pub(crate) struct Along {
     pub(crate) client: Option<ClientRow>,
     pub(crate) notes: Vec<NoteChange>,
     pub(crate) ticket: Option<EditTicket>,
+    pub(crate) account: Option<UserId>,
 }
 
 /// The newest stored entries, for those who are just catching up.
@@ -151,6 +152,7 @@ impl Log {
             client: along.client,
             notes: along.notes,
             ticket: along.ticket,
+            account: along.account,
             taken_at: now,
         });
         self.head

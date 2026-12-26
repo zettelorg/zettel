@@ -366,3 +366,54 @@ fn a_state_vector_that_cannot_be_read_closes_the_socket() {
     rig.input(Input::Enter(Entering { peer, level, have }));
     assert_eq!(rig.why_closed(&tab), Some(CloseReason::Invalid));
 }
+
+/// The check began before the right was taken away, and ended after it.
+#[test]
+fn a_right_that_is_taken_away_while_joining_stays_away() {
+    let mut rig = Rig::new();
+    let tab = Tab::new(1, 1);
+    rig.reserve(&tab);
+    let (peer, level) = (tab.peer, AccessLevel::View);
+    rig.input(Input::Level { peer, level });
+    rig.enter(&tab, AccessLevel::Edit);
+    assert_eq!(
+        messages(&rig.take(peer)),
+        [PageServerMessage::Ready { level }]
+    );
+
+    // Also when it has to read on from the table first.
+    let policy = Policy {
+        tail_rows: 1,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    with_blocks(&mut rig, 4);
+    let bob = Tab::new(2, 2);
+    rig.reserve(&bob);
+    let peer = bob.peer;
+    rig.input(Input::Level { peer, level });
+    enter_through(&mut rig, &bob, 1);
+    enter_through(&mut rig, &bob, 4);
+    assert_eq!(
+        messages(&rig.take(peer)),
+        [PageServerMessage::Ready { level }]
+    );
+}
+
+#[test]
+fn a_right_that_changes_while_a_document_waits_is_the_one_that_counts() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "text");
+    rig.send(&ana, update);
+    let bob = Tab::new(2, 2);
+    rig.reserve(&bob);
+    rig.enter(&bob, AccessLevel::Edit);
+    let (peer, level) = (bob.peer, AccessLevel::View);
+    rig.input(Input::Level { peer, level });
+    rig.save();
+    assert_eq!(
+        messages(&rig.take(peer)),
+        [PageServerMessage::Ready { level }]
+    );
+}

@@ -10,7 +10,7 @@ use zettel_api::{AccessLevel, PageServerMessage};
 use zettel_collab::frames::{ClientFrame, LogFrame, Rescue, ServerFrame};
 use zettel_collab::{
     Batch, CloseReason, Entering, Have, History, Input, OriginalUpdate, Output, PeerId, Policy,
-    Reserve, Room, SaveResult, Settings, StateVector,
+    Reserve, Room, SaveResult, Settings, SettleNews, SettleWish, StateVector,
 };
 use zettel_doc::engine::{AwarenessEntry, AwarenessUpdate, ClientId, DocEngine, OctoEngine};
 
@@ -29,6 +29,8 @@ pub(crate) struct Rig<E = OctoEngine> {
     pub(crate) answers: bool,
     frames: BTreeMap<PeerId, Vec<ServerFrame>>,
     pub(crate) closed: Vec<(PeerId, CloseReason)>,
+    /// The last job that it wished for.
+    wish: Option<SettleWish>,
     /// Everything else it said.
     pub(crate) said: Vec<Output>,
 }
@@ -77,6 +79,7 @@ impl<E: DocEngine> Rig<E> {
             answers: true,
             frames: BTreeMap::new(),
             closed: Vec::new(),
+            wish: None,
             said: Vec::new(),
         }
     }
@@ -96,12 +99,21 @@ impl<E: DocEngine> Rig<E> {
         } else if let Output::Close { peer, why } = output {
             self.closed.push((peer, why));
         } else {
+            if let Output::Settle(wish) = output {
+                self.wish = Some(wish);
+            }
             let is_reload = matches!(output, Output::Reload(_));
             self.said.push(output);
             if is_reload && self.answers {
                 self.answer_reload();
             }
         }
+    }
+
+    /// Says how the last job to settle has ended.
+    pub(crate) fn settled(&mut self, news: SettleNews) {
+        let wish = self.wish.unwrap();
+        self.input(Input::Settled(wish, news));
     }
 
     pub(crate) fn answer_reload(&mut self) {

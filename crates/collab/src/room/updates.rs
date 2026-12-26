@@ -6,6 +6,7 @@ use zettel_doc::engine::{
 };
 
 use super::io::{Allowance, Output, ReloadReason};
+use super::peers::Peer;
 use super::unseen::Taken;
 use super::{Body, Room};
 use crate::close::CloseReason;
@@ -93,8 +94,10 @@ impl<E: DocEngine> Room<E> {
         if let Some(reason) = self.objection(id) {
             return self.refuse(id, reason);
         }
-        let unsaved = self.log.slot().unsaved_bytes() + update.as_bytes().len();
-        if unsaved > self.settings.policy.unsaved_bytes {
+        let account = self.peers.get(id).map(Peer::account);
+        let share = account.map(|account| self.log.slot().unsaved_of(account).bytes);
+        let share = share.unwrap_or_default();
+        if share > 0 && share + update.as_bytes().len() > self.settings.policy.share_bytes {
             return self.close(id, CloseReason::Busy);
         }
         self.apply(id, update, rescue);
@@ -199,7 +202,8 @@ impl<E: DocEngine> Room<E> {
             return;
         };
         let needs = peer.live().and_then(|live| live.receipts.needs());
-        self.presence.offer(entry, &peer.person, needs);
+        let most_bytes = self.settings.policy.cursor_bytes;
+        self.presence.offer(entry, &peer.person, needs, most_bytes);
     }
 
     /// Whether the editor of this client is there to put back its own text.

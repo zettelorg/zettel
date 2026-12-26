@@ -1,5 +1,7 @@
 //! The one place that talks to the document engine.
 
+use std::collections::HashSet;
+
 use bytes::Bytes;
 use zettel_doc::engine::lib0::Reader;
 use zettel_doc::engine::{
@@ -9,7 +11,7 @@ use zettel_doc::engine::{
 
 use crate::put_back::{self, Correction, Placed};
 use crate::room::EditRefused;
-use crate::slot::Note;
+use crate::slot::{Note, NoteKey};
 use crate::update::{Difference, OriginalUpdate, StateVector, StoredUpdate};
 
 /// The body of a page as the database has it.
@@ -124,38 +126,32 @@ impl<E: DocEngine> Document<E> {
         Ok(updates)
     }
 
-    /// Puts text back that was deleted unseen.
+    /// Corrects what was put back earlier, and puts text back that was deleted unseen.
     pub(crate) fn put_back(
         &mut self,
+        corrections: &[Correction],
         notes: &[Note],
     ) -> Result<(Vec<OriginalUpdate>, Vec<Placed>), EditFailure> {
-        if notes.is_empty() {
+        // Nearly always. The page is not even read.
+        if corrections.is_empty() && notes.is_empty() {
             return Ok((Vec::new(), Vec::new()));
         }
         let mut placed = Vec::new();
         let updates = self.edit(|tree| {
-            let (edits, blocks) = put_back::plan(tree, notes);
+            let (edits, blocks) = put_back::plan(tree, corrections, notes);
             placed = blocks;
             Ok(edits)
         })?;
         Ok((updates, placed))
     }
 
-    /// Takes out of blocks that were put back what its author has deleted after all.
-    pub(crate) fn correct(
-        &mut self,
-        corrections: &[Correction],
-    ) -> Result<Vec<OriginalUpdate>, EditFailure> {
-        if corrections.is_empty() {
-            return Ok(Vec::new());
+    /// Which of the texts are on the page, in a block that is named after them.
+    pub(crate) fn in_place(&self, notes: &[Note]) -> HashSet<NoteKey> {
+        if notes.is_empty() {
+            return HashSet::new();
         }
-        self.edit(|tree| Ok(put_back::corrected(tree, corrections)))
-    }
-
-    /// Whether the text of the note is on the page, in the block that is named after it.
-    pub(crate) fn has_in_place(&self, note: &Note) -> bool {
         let tree = self.engine.tree();
-        tree.is_ok_and(|tree| put_back::is_in_place(&tree, note))
+        tree.map_or_else(|_| HashSet::new(), |tree| put_back::in_place(&tree, notes))
     }
 }
 

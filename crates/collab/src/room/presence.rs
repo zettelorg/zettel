@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
 use zettel_api::PresentPerson;
-use zettel_doc::engine::{Awareness, AwarenessEntry, AwarenessUpdate, ClientId, WireError};
+use zettel_doc::engine::{Awareness, AwarenessEntry, AwarenessUpdate, ClientId};
 
 use super::log::Stored;
 use crate::position::LogSeq;
@@ -25,17 +25,26 @@ pub(crate) struct Presence {
     last_sent: Option<Instant>,
 }
 
-/// Keeps nothing of a browser's state but the cursor, and says who it is.
+/// Keeps nothing of a browser's state but the cursor, and says who it is. `None` if that is more than a
+/// cursor has.
 fn with_person(
     entry: &AwarenessEntry,
     person: &PresentPerson,
-) -> Result<AwarenessEntry, WireError> {
-    let state = entry.state().map(|state| {
-        let state: Json = serde_json::from_str(state).unwrap_or_default();
-        let cursor = state.get("cursor").cloned().unwrap_or_default();
-        json!({ "cursor": cursor, "user": person }).to_string()
-    });
-    AwarenessEntry::new(entry.client(), entry.clock(), state)
+    most_bytes: usize,
+) -> Option<AwarenessEntry> {
+    let state = match entry.state() {
+        None => None,
+        Some(state) => {
+            let state: Json = serde_json::from_str(state).unwrap_or_default();
+            let cursor = state.get("cursor").cloned().unwrap_or_default();
+            if cursor.to_string().len() > most_bytes {
+                return None;
+            }
+            Some(json!({ "cursor": cursor, "user": person }).to_string())
+        }
+    };
+    // It was read from valid JSON, and it stays valid.
+    AwarenessEntry::new(entry.client(), entry.clock(), state).ok()
 }
 
 impl Presence {
@@ -46,9 +55,9 @@ impl Presence {
         entry: &AwarenessEntry,
         person: &PresentPerson,
         needs: Option<LogSeq>,
+        most_bytes: usize,
     ) {
-        // It was read from valid JSON, and it stays valid.
-        let Ok(entry) = with_person(entry, person) else {
+        let Some(entry) = with_person(entry, person, most_bytes) else {
             return;
         };
         let Some(needs) = needs else {

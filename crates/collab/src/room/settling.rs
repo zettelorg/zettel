@@ -60,6 +60,15 @@ enum Snapshots {
     Refused,
 }
 
+/// A job that somebody else does.
+#[derive(Debug)]
+struct Running {
+    wish: SettleWish,
+    /// The size of the log when it was sent.
+    log: LogSize,
+    since: Instant,
+}
+
 #[derive(Debug)]
 pub(crate) struct Settling {
     stored: LogSeq,
@@ -73,8 +82,7 @@ pub(crate) struct Settling {
     log: LogSize,
     snapshot_bytes: usize,
     snapshots: Snapshots,
-    /// With the size of the log when it was sent.
-    running: Option<(SettleWish, LogSize)>,
+    running: Option<Running>,
     not_before: Option<Instant>,
 }
 
@@ -157,7 +165,10 @@ impl Settling {
         now: Instant,
         policy: &Policy,
     ) -> Option<Instant> {
-        if self.running.is_some() || !self.has_work(is_empty, policy) {
+        if let Some(running) = &self.running {
+            return Some(running.since + policy.settle_lost);
+        }
+        if !self.has_work(is_empty, policy) {
             return None;
         }
         let quiet = self.saved_at.map(|at| at + policy.settle_after);
@@ -182,18 +193,35 @@ impl Settling {
     ) -> Option<SettleWish> {
         self.deadline(is_empty, now, policy)
             .filter(|due| *due <= now)?;
+        if let Some(running) = &self.running {
+            // Nobody has said how it ended.
+            self.ended(running.wish, SettleNews::Failed, now, policy);
+            return None;
+        }
         let wish = SettleWish {
             through: self.stored,
             snapshot: self.wants_snapshot(is_empty, policy),
             revision: self.wants_revision(is_empty, now, policy),
         };
-        self.running = Some((wish, self.log));
+        self.running = Some(Running {
+            wish,
+            log: self.log,
+            since: now,
+        });
         self.behind_since = None;
         Some(wish)
     }
 
-    pub(crate) fn ended(&mut self, news: SettleNews, now: Instant, policy: &Policy) {
-        let Some((wish, log)) = self.running.take() else {
+    pub(crate) fn ended(
+        &mut self,
+        about: SettleWish,
+        news: SettleNews,
+        now: Instant,
+        policy: &Policy,
+    ) {
+        // One that was given up can still end, while the next is under way.
+        let is_ours = |running: &mut Running| running.wish == about;
+        let Some(Running { wish, log, .. }) = self.running.take_if(is_ours) else {
             return;
         };
         let SettleNews::Done(snapshot) = news else {

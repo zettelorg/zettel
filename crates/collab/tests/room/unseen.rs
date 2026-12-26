@@ -111,6 +111,8 @@ fn with_note() -> (Rig, Tab, Tab) {
     // Stored with the edit, so that a crash now loses nothing.
     assert_eq!(rig.db.notes.len(), 1);
     assert_eq!(texts(&rig), ["second", "first"]);
+    // From now on, the page is read whenever somebody types or leaves.
+    assert!(rig.room.is_costly(&Input::Leave(ana.peer)) && rig.room.is_costly(&Input::Deadline));
     rig.read(&mut ana);
     (rig, ana, bob)
 }
@@ -678,4 +680,161 @@ fn a_page_does_not_start_over_while_a_note_is_open() {
             .iter()
             .any(|said| matches!(said, Output::StartOver { .. }))
     );
+}
+
+/// Everybody hears of an edit only after its commit, and that can take a while.
+#[test]
+fn the_ten_seconds_begin_when_the_edit_is_stored() {
+    let mut rig = Rig::new();
+    let (mut ana, bob) = apart(&mut rig);
+    let update = bob.editor.move_block(0, 1);
+    rig.send(&bob, update);
+    let batch = rig.freeze();
+    rig.wait(25 * SECOND);
+    let result = rig.db.save(&batch, rig.db.epoch);
+    rig.input(Input::Saved(batch.ended(result)));
+    assert!(!rig.has_unsaved(), "she has just heard of it");
+    rig.read(&mut ana);
+    let clocks = unseen(&rig);
+    rig.rescue(&ana, clocks);
+    let update = ana.editor.type_in(1, true, " UNSEEN");
+    rig.send(&ana, update);
+    assert_eq!(in_the_end(&mut rig), ["second", "first UNSEEN"]);
+}
+
+/// A table with so many cells, of somebody who has gone, and a few bytes that delete it.
+fn table_of_the_absent(cells: usize) -> (Rig, Tab, Vec<u8>) {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_table(cells);
+    rig.send(&ana, update);
+    rig.save();
+    rig.input(Input::Leave(ana.peer));
+    let mut mallory = rig.join(2, 66);
+    rig.read(&mut mallory);
+    let update = mallory.editor.kill_without_naming(0);
+    assert!(update.len() < 10);
+    (rig, mallory, update)
+}
+
+#[test]
+fn many_texts_from_one_place_come_back_with_one_edit() {
+    let (mut rig, mallory, update) = table_of_the_absent(1_000);
+    rig.send(&mallory, update);
+    rig.save();
+    assert!(!rig.has_unsaved());
+    assert_eq!(
+        rig.db.last(),
+        3,
+        "the deletion, and one entry for all of it"
+    );
+    assert_eq!(texts(&rig).len(), 1_000);
+}
+
+#[test]
+fn nobody_deletes_more_unseen_than_can_be_put_back() {
+    let (mut rig, mallory, update) = table_of_the_absent(1_001);
+    let bob = rig.join(3, 3);
+    rig.send(&mallory, update);
+    assert_eq!(rig.why_closed(&mallory), Some(CloseReason::TooLarge));
+    let strike = |said: &Output| matches!(said, Output::Strike(who) if who.0.as_u128() == 66);
+    assert!(rig.said.iter().any(strike));
+    assert!(!rig.has_unsaved());
+    assert_eq!(rig.why_closed(&bob), None);
+    // The page is as it was, and goes on.
+    let update = bob.editor.add_block(0, "b", "by Bob");
+    rig.send(&bob, update);
+    rig.save();
+    assert_eq!(rig.db.document().tree().unwrap().children.len(), 2);
+}
+
+/// A page with room for one more word, and a text on it that nobody can put back.
+fn full_page() -> (Rig, Tab) {
+    let mut document = config();
+    document.limits.document_bytes = 900;
+    let mut settings = settings(Policy::default());
+    settings.document = document;
+    let mut rig: Rig = Rig::with_settings(Db::new(), settings);
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "first");
+    rig.send(&ana, update);
+    rig.save();
+    let mut bob = rig.join(2, 2);
+    rig.read(&mut bob);
+    let update = ana.editor.type_in(0, true, &"u".repeat(300));
+    rig.send(&ana, update);
+    rig.save();
+    let update = bob.editor.delete_block(0);
+    rig.send(&bob, update);
+    let update = bob.editor.add_block(0, "b", &"b".repeat(330));
+    rig.send(&bob, update);
+    rig.save_all();
+    assert_eq!(rig.db.notes.len(), 1);
+    (rig, bob)
+}
+
+#[test]
+fn text_without_room_stays_in_the_database_and_blocks_nothing() {
+    let (mut rig, bob) = full_page();
+    rig.input(Input::Leave(bob.peer));
+    rig.wait(11 * SECOND);
+    assert_eq!(rig.db.notes.len(), 1, "there is no room for it");
+    assert!(!rig.has_unsaved());
+    // The room can go, or stop.
+    let mut other = rig.db.clone();
+    rig.input(Input::Stop);
+    let over = |said: &Output| matches!(said, Output::Over(CloseReason::Stopping));
+    assert!(rig.said.iter().any(over));
+
+    // When there is room again, the text comes back.
+    other.compact();
+    let mut rig = Rig::with(other, Policy::default());
+    assert_eq!(in_the_end(&mut rig), ["u".repeat(300), "b".repeat(330)]);
+}
+
+/// The room tries again as long as it is open.
+#[test]
+fn text_that_could_not_be_put_back_is_not_forgotten() {
+    let (mut rig, bob) = full_page();
+    rig.wait(25 * SECOND);
+    assert_eq!(rig.db.notes.len(), 1);
+    let index = bob.editor.blocks().iter().position(|block| block.id == "b");
+    let update = bob.editor.delete_block(index.unwrap());
+    rig.send(&bob, update);
+    assert_eq!(in_the_end(&mut rig), ["u".repeat(300)]);
+}
+
+#[test]
+fn a_note_that_waits_to_be_saved_survives_a_conflict() {
+    let mut rig = Rig::new();
+    let (ana, bob) = apart(&mut rig);
+    let update = bob.editor.move_block(0, 1);
+    rig.send(&bob, update);
+    let batch = rig.freeze();
+    // The numbers are gone, and everything goes again under new ones.
+    rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
+    assert_eq!(rig.why_closed(&ana), Some(CloseReason::Restarting));
+    assert!(rig.db.notes.is_empty());
+    rig.save();
+    assert_eq!(rig.db.notes.len(), 1);
+    assert_eq!(in_the_end(&mut rig), ["second", "first", " UNSEEN"]);
+}
+
+#[test]
+fn what_was_put_back_is_remembered_up_to_a_limit() {
+    let policy = Policy {
+        put_back_bytes: 3,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let (ana, bob) = apart(&mut rig);
+    let update = bob.editor.move_block(0, 1);
+    rig.send(&bob, update);
+    rig.input(Input::Leave(ana.peer));
+    rig.save_all();
+    let old = before_the_move(&mut rig);
+    let update = old.editor.erase_in(0, 5, 7);
+    rig.send(&old, update);
+    // A word too many, and no memory without an end.
+    assert_eq!(in_the_end(&mut rig), ["second", "first", " UNSEEN"]);
 }

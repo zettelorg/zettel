@@ -140,12 +140,7 @@ fn a_reader_is_told_and_goes_on_reading() {
     assert_eq!(rig.text(), ["before"]);
     assert_eq!(received(&rig.take(ana.peer)), Some(1));
 
-    // Getting it back does not help this socket: update 2 is still missing.
-    let level = AccessLevel::Edit;
-    rig.input(Input::Level { peer, level });
-    let update = ana.editor.type_in(0, true, "!");
-    rig.send(&ana, update);
-    assert!(!rig.has_unsaved());
+    // She still reads what others write.
     let mut other = bob.editor;
     other.receive(&rig.db.rows[&1].data);
     let update = other.type_in(0, true, " by Bob");
@@ -200,7 +195,7 @@ fn an_update_that_brings_nothing_new_waits_for_what_it_repeats() {
 #[test]
 fn a_page_with_too_much_unsaved_turns_people_away() {
     let policy = Policy {
-        unsaved_bytes: 300,
+        share_bytes: 800,
         ..Policy::default()
     };
     let mut rig = Rig::with(Db::new(), policy);
@@ -301,7 +296,11 @@ fn a_page_that_is_gone_or_replaced_ends_the_room() {
         rig.input(Input::Saved(batch.ended(result)));
         assert_eq!(rig.why_closed(&ana), Some(why));
         assert!(logs(&rig.take(ana.peer)).is_empty(), "never confirmed");
-        assert!(rig.said.iter().any(|said| matches!(said, Output::Evict)));
+        assert!(
+            rig.said
+                .iter()
+                .any(|said| matches!(said, Output::Over(of) if *of == why))
+        );
         assert_eq!(rig.room.next_deadline(), None);
         let bob = Tab::new(2, 2);
         rig.reserve(&bob);
@@ -382,4 +381,124 @@ fn an_edit_makes_up_for_an_update_that_brought_nothing() {
         rig.send(&ana, update);
     }
     assert_eq!(rig.why_closed(&ana), None);
+}
+
+/// It types faster than anybody can, without waiting for anything.
+fn flood(rig: &mut Rig, tab: &Tab, updates: usize) {
+    for _ in 0..updates {
+        let update = tab.editor.type_in(0, true, "x");
+        rig.send(tab, update);
+    }
+}
+
+#[test]
+fn a_flood_is_slowed_down_and_nobody_else_notices() {
+    let mut rig = Rig::new();
+    let mallory = rig.join(1, 66);
+    let ana = rig.join(2, 1);
+    let update = mallory.editor.add_block(0, "m", "m");
+    rig.send(&mallory, update);
+    let stops = |rig: &Rig| {
+        let is_it =
+            |said: &&Output| matches!(said, Output::StopReading(who) if *who == account(66));
+        rig.said.iter().filter(is_it).count()
+    };
+    flood(&mut rig, &mallory, 498);
+    assert_eq!(stops(&rig), 0);
+    // As many as are on their way when the server stops reading.
+    flood(&mut rig, &mallory, 300);
+    assert_eq!(stops(&rig), 1);
+    let update = ana.editor.add_block(0, "a", "by Ana");
+    rig.send(&ana, update);
+    assert_eq!(
+        (rig.why_closed(&ana), rig.why_closed(&mallory)),
+        (None, None)
+    );
+    // Hers is in the next save or the one after that.
+    rig.save();
+    if rig.has_unsaved() {
+        rig.save();
+    }
+    assert_eq!(received(&rig.take(ana.peer)), Some(1));
+    let again = |said: &Output| matches!(said, Output::ReadAgain(who) if *who == account(66));
+    assert!(rig.said.iter().any(again));
+    let others = |said: &Output| matches!(said, Output::StopReading(who) if *who == account(1));
+    assert!(!rig.said.iter().any(others));
+}
+
+/// Whoever goes on although nobody reads any more has only a share, and what an update takes in memory
+/// counts.
+#[test]
+fn small_updates_use_up_a_share_too() {
+    let policy = Policy {
+        share_bytes: 100_000,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let mallory = rig.join(1, 66);
+    let ana = rig.join(2, 1);
+    let update = mallory.editor.add_block(0, "m", "m");
+    rig.send(&mallory, update);
+    flood(&mut rig, &mallory, 300);
+    assert_eq!(rig.why_closed(&mallory), Some(CloseReason::Busy));
+    let update = ana.editor.add_block(0, "a", "by Ana");
+    rig.send(&ana, update);
+    assert_eq!(rig.why_closed(&ana), None);
+}
+
+/// The browser would think that it can type, and nothing would arrive.
+#[test]
+fn whoever_was_refused_joins_again_when_they_may_edit_again() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let (peer, level) = (ana.peer, AccessLevel::View);
+    rig.input(Input::Level { peer, level });
+    let update = ana.editor.add_block(0, "a", "no");
+    rig.send(&ana, update);
+    assert_eq!(rig.why_closed(&ana), None);
+    rig.take(peer);
+    let level = AccessLevel::Edit;
+    rig.input(Input::Level { peer, level });
+    assert_eq!(rig.why_closed(&ana), Some(CloseReason::Restarting));
+    assert!(messages(&rig.take(peer)).is_empty());
+}
+
+/// A stored entry that is sent again needs no room.
+#[test]
+fn a_full_page_confirms_what_it_has() {
+    let mut document = crate::support::config();
+    document.limits.document_bytes = 500;
+    let mut settings = crate::support::settings(Policy::default());
+    settings.document = document;
+    let mut rig: Rig = Rig::with_settings(Db::new(), settings);
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", &"x".repeat(400));
+    rig.send(&ana, update.clone());
+    rig.save();
+    rig.send(&ana, update);
+    assert_eq!(received(&rig.take(ana.peer)), Some(2));
+    assert_eq!(rig.why_closed(&ana), None);
+}
+
+#[test]
+fn the_server_knows_what_takes_long() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let frame = |update: Vec<u8>| Input::Frame {
+        peer: PeerId(1),
+        frame: ClientFrame::Update(OriginalUpdate::new(update.into())).encode(),
+    };
+    let update = ana.editor.add_blocks(1_000, "a line of text");
+    rig.send(&ana, update);
+    // Typing does not, and that is nearly everything.
+    let typed = frame(ana.editor.type_in(0, true, "x"));
+    assert!(!rig.room.is_costly(&typed));
+    let deleted = frame(ana.editor.kill_without_naming(0));
+    assert!(rig.room.is_costly(&deleted));
+    assert!(
+        !Rig::new().room.is_costly(&deleted),
+        "there is nothing to delete"
+    );
+    assert!(rig.room.is_costly(&frame(vec![0; 100_000])));
+    assert!(!rig.room.is_costly(&Input::Leave(PeerId(1))));
 }

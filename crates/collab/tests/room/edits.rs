@@ -1,7 +1,7 @@
 //! Changes by the server.
 
 use zettel_collab::{EditRefused, EditTicket, Input, Output, Plan, ReloadReason};
-use zettel_doc::engine::{Edit, EditRefusal, Element, NodePath, TextRun};
+use zettel_doc::engine::{DocEngine, Edit, EditRefusal, Element, NodePath, TextRun};
 
 use crate::support::account;
 use crate::support::rig::{Rig, logs};
@@ -24,12 +24,17 @@ fn edit(rig: &mut Rig, ticket: u64, edits: Vec<Edit>) {
 }
 
 /// Adds a block at the end of the page.
-pub(crate) fn append(rig: &mut Rig, ticket: u64, text: &'static str) {
+pub(crate) fn append<E: DocEngine>(rig: &mut Rig<E>, ticket: u64, text: &'static str) {
     rig.input(Input::Edit {
         plan: Plan::new(move |tree, _| Ok(vec![insert(tree.children.len(), text)])),
         author: account(7),
         ticket: EditTicket(ticket),
     });
+}
+
+/// Adds a block, and then one where there is no place for it.
+pub(crate) fn append_and_fail(rig: &mut Rig, ticket: u64) {
+    edit(rig, ticket, vec![insert(0, "never"), insert(1_000, "-")]);
 }
 
 fn answers(rig: &mut Rig) -> Vec<(u64, Result<zettel_api::BodyPoint, EditRefused>)> {

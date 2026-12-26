@@ -146,7 +146,8 @@ pub enum Input {
         body: OpenBody,
         client: ClientId,
     },
-    Settled(SettleNews),
+    /// Answers [`Output::Settle`], with the wish that it is about.
+    Settled(SettleWish, SettleNews),
     /// Answers [`Output::StartOver`].
     StartedOver(StartOverResult),
     /// Whether the server can store anything at all.
@@ -177,7 +178,7 @@ impl Input {
             | Self::Level { .. }
             | Self::Leave(_)
             | Self::Edit { .. }
-            | Self::Settled(_)
+            | Self::Settled(..)
             | Self::StartedOver(_)
             | Self::Stop => false,
         }
@@ -205,6 +206,8 @@ pub enum ReloadReason {
     Diverged,
     /// Other entries have the numbers of a batch.
     Conflict,
+    /// The batch that was out has ended, with an entry that did not fit before.
+    Late,
     /// An entry that waited in the save slot no longer fits. It was left out.
     LeftOut(LogSeq),
 }
@@ -239,11 +242,18 @@ pub enum Output {
     /// Entries are missing between what this socket has and what the room still holds: send it the
     /// log from the table, and let it enter again.
     JoinGap(PeerId),
-    /// The save slot has a batch to take.
+    /// The save slot has a batch to take. Also right after a save that failed: the room does not know
+    /// how long to wait before the next try.
     Ready,
+    /// This account has far more unsaved than anybody types. Read nothing more from its sockets on this
+    /// page, new ones included, until [`Output::ReadAgain`]. What was read already is still taken. A
+    /// socket that is not read cannot answer pings either.
+    StopReading(UserId),
+    ReadAgain(UserId),
     /// A batch was handed out and has not ended in a long time. It can be taken again, and nothing is
     /// lost, but whoever took it has a fault.
     SaveLost,
+    /// To be answered with [`Input::Settled`], also when it failed.
     Settle(SettleWish),
     /// The first update under a client id that was not known. It counts against the account.
     NewClient(UserId),
@@ -278,4 +288,6 @@ pub enum Output {
     /// Nobody is here and nothing is left to do. If somebody comes at this very moment, keep the room:
     /// it says so again later.
     Evict,
+    /// The room has ended, for this reason, and is of no use any more. Whoever comes needs a new one.
+    Over(CloseReason),
 }

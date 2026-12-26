@@ -91,7 +91,7 @@ fn a_page_that_nobody_is_on_starts_over() {
     let before = rig.text();
     start_over(&mut rig);
     assert_eq!(rig.text(), before);
-    assert!(rig.said.iter().any(|said| matches!(said, Output::Evict)));
+    assert!(rig.said.iter().any(|said| matches!(said, Output::Over(_))));
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn without_snapshot(result: StartOverResult) -> (Rig, Tab) {
                 } else {
                     SnapshotNews::None
                 };
-                rig.input(Input::Settled(SettleNews::Done(news)));
+                rig.settled(SettleNews::Done(news));
             }
         }
     }

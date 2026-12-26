@@ -38,7 +38,10 @@ impl<E: DocEngine> Room<E> {
             Ok(Some(older)) => self.close(older, CloseReason::ClientIdTaken),
             Ok(None) => {}
         }
-        let stage = Stage::Reserved { gaps: 0 };
+        let stage = Stage::Reserved {
+            gaps: 0,
+            level: None,
+        };
         self.peers.insert(
             peer,
             Peer {
@@ -63,14 +66,17 @@ impl<E: DocEngine> Room<E> {
     pub(super) fn enter(&mut self, entering: Entering) {
         let Entering { peer, level, have } = entering;
         let stage = self.peers.get(peer).map(|peer| &peer.stage);
-        let Some(Stage::Reserved { gaps }) = stage else {
+        let Some(Stage::Reserved { gaps, level: told }) = stage else {
             return;
         };
         let gaps = *gaps;
+        // A right that was taken away while this was being checked stays away. If it was given back
+        // since, somebody says so.
+        let level = told.map_or(level, |told| level.min(told));
         match have {
             Have::Through(at) => match self.log.since(at) {
                 Some(rows) => self.go_live(peer, level, at, &rows),
-                None => self.gap(peer, gaps + 1),
+                None => self.gap(peer, gaps + 1, level),
             },
             Have::Document {
                 state_vector,
@@ -79,12 +85,13 @@ impl<E: DocEngine> Room<E> {
         }
     }
 
-    fn gap(&mut self, id: PeerId, gaps: u8) {
+    fn gap(&mut self, id: PeerId, gaps: u8, level: AccessLevel) {
         if gaps > self.settings.policy.join_gaps {
             return self.close(id, CloseReason::Busy);
         }
         if let Some(peer) = self.peers.get_mut(id) {
-            peer.stage = Stage::Reserved { gaps };
+            let level = Some(level);
+            peer.stage = Stage::Reserved { gaps, level };
             self.out.push(Output::JoinGap(id));
         }
     }
@@ -130,7 +137,13 @@ impl<E: DocEngine> Room<E> {
         let Some(peer) = self.peers.get_mut(id) else {
             return;
         };
-        let stage = std::mem::replace(&mut peer.stage, Stage::Reserved { gaps: 0 });
+        let stage = std::mem::replace(
+            &mut peer.stage,
+            Stage::Reserved {
+                gaps: 0,
+                level: None,
+            },
+        );
         let waiting = match stage {
             Stage::Waiting(waiting) if stored.covers(waiting.head) => waiting,
             Stage::Waiting(_) | Stage::Reserved { .. } | Stage::Live(_) => {

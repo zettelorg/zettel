@@ -27,7 +27,7 @@ fn wishes(rig: &mut Rig) -> Vec<SettleWish> {
 }
 
 fn settled(rig: &mut Rig, snapshot: SnapshotNews) {
-    rig.input(Input::Settled(SettleNews::Done(snapshot)));
+    rig.settled(SettleNews::Done(snapshot));
 }
 
 fn type_and_save(rig: &mut Rig, tab: &Tab, text: &str) {
@@ -138,7 +138,7 @@ fn a_job_that_failed_is_tried_again_later() {
     type_and_save(&mut rig, &ana, "x");
     rig.wait(SECOND);
     assert_eq!(wishes(&mut rig).len(), 1);
-    rig.input(Input::Settled(SettleNews::Failed));
+    rig.settled(SettleNews::Failed);
     rig.wait(9 * SECOND);
     assert!(wishes(&mut rig).is_empty());
     rig.wait(SECOND);
@@ -190,7 +190,7 @@ fn an_empty_room_settles_completely_and_then_goes() {
         revision: true,
     };
     assert_eq!(wishes(&mut rig), [wish]);
-    rig.wait(Duration::from_mins(10));
+    rig.wait(Duration::from_mins(4));
     assert!(rig.said.is_empty());
     settled(&mut rig, SnapshotNews::Stored { bytes: 100 });
     assert!(matches!(rig.said[..], [Output::Evict]));
@@ -283,4 +283,22 @@ fn a_lost_batch_is_noticed_in_an_empty_room() {
     rig.wait(Duration::from_mins(1));
     rig.save();
     assert_eq!(rig.text(), ["one"]);
+}
+
+#[test]
+fn a_job_that_nobody_hears_of_again_does_not_keep_the_room() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    rig.wait(SECOND);
+    type_and_save(&mut rig, &ana, "x");
+    rig.input(Input::Leave(ana.peer));
+    let lost = wishes(&mut rig).remove(0);
+    rig.wait(Duration::from_mins(4));
+    assert!(wishes(&mut rig).is_empty());
+    rig.wait(Duration::from_mins(2));
+    let next = wishes(&mut rig).remove(0);
+    assert_eq!(next, lost);
+    settled(&mut rig, SnapshotNews::Stored { bytes: 100 });
+    rig.wait(Duration::from_mins(2));
+    assert!(rig.said.iter().any(|said| matches!(said, Output::Evict)));
 }

@@ -48,7 +48,10 @@ fn pieces(text: &UnseenText, named: &[Range<u64>]) -> Vec<Piece> {
         if range.is_some_and(|range| range.contains(&first) && range.contains(&last)) {
             let piece = found.entry(after).or_default();
             piece.letters.push(letter);
-            piece.clocks.extend([first..first + 1, last..last + 1]);
+            match piece.clocks.last_mut() {
+                Some(range) if range.end == first => range.end = last + 1,
+                Some(_) | None => piece.clocks.push(first..last + 1),
+            }
         }
     }
     found.into_values().collect()
@@ -79,7 +82,7 @@ impl Added {
     }
 
     /// Where the letters begin that have a later clock than this.
-    fn after(&self, clock: u64) -> usize {
+    fn after(&mut self, clock: u64) -> usize {
         let part = self.parts.partition_point(|(start, _)| *start <= clock);
         let Some((start, at)) = part.checked_sub(1).and_then(|at| self.parts.get(at)) else {
             return 0;
@@ -95,7 +98,13 @@ impl Added {
             next += letter.map_or(1, |letter| letter.len_utf16() as u64);
             is_before
         });
-        at + before.count()
+        let before = before.count();
+        // Looking for it costs as much as comparing.
+        let Some(steps) = self.steps.checked_sub(before) else {
+            return self.letters.len();
+        };
+        self.steps = steps;
+        at + before
     }
 
     /// The letters next to each other.
@@ -152,13 +161,13 @@ pub(crate) fn arrived<'a>(
     let mut added = Added::new(added);
     let mut clocks = Vec::new();
     for look in [Added::together, Added::apart] {
-        open.retain(|piece| {
-            let last = piece.clocks.iter().map(|range| range.start).max();
+        open.retain_mut(|piece| {
+            let last = piece.clocks.iter().map(|range| range.end - 1).max();
             let from = added.after(last.unwrap_or(0));
             let found = look(&mut added, &piece.letters, from);
             if let Some(found) = &found {
                 added.use_up(found);
-                clocks.extend(piece.clocks.iter().cloned());
+                clocks.append(&mut piece.clocks);
             }
             found.is_none()
         });

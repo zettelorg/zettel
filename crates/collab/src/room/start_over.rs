@@ -197,7 +197,7 @@ impl<E: DocEngine> Room<E> {
         let Phase::Closing(goal) = self.starting_over.phase else {
             return;
         };
-        if !self.log.is_all_stored() || !self.notes.is_empty() {
+        if !self.log.is_all_stored() || self.notes.is_waiting() {
             return;
         }
         match goal {

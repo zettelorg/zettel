@@ -201,6 +201,9 @@ impl World {
             Output::Unreadable(_) => "unreadable",
             Output::StartOver { .. } => "started over",
             Output::Evict => "evicted",
+            Output::Over(_) => "over",
+            Output::StopReading(_) => "stopped reading",
+            Output::ReadAgain(_) => "read again",
         });
         match output {
             Output::Send { to, frame } => self.send(&to, &frame),
@@ -228,11 +231,17 @@ impl World {
                 Ok(())
             }
             Output::Evict => self.evict(),
+            Output::Over(_) => {
+                self.leave_room();
+                Ok(())
+            }
             Output::Ready
             | Output::SaveLost
             | Output::Strike(_)
             | Output::NewClient(_)
             | Output::PutBack { .. }
+            | Output::StopReading(_)
+            | Output::ReadAgain(_)
             | Output::Repeated { .. } => Ok(()),
         }
     }

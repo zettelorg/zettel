@@ -119,7 +119,7 @@ impl World {
         if ours.is_some_and(|ours| ours.as_bytes() != stored) {
             return Err("the room's document is not what is stored".to_owned());
         }
-        self.input(Input::Settled(SettleNews::Done(news)))
+        self.input(Input::Settled(wish, SettleNews::Done(news)))
     }
 
     pub(super) fn start_over(&mut self, from: BodyPoint) -> Checked {

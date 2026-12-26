@@ -139,3 +139,31 @@ fn a_page_that_is_only_prefetched_shows_nobody() {
     rig.wait(Duration::from_secs(1));
     assert!(seen(&mut rig, &bob).is_empty());
 }
+
+#[test]
+fn a_cursor_that_waits_for_its_text_goes_with_its_owner() {
+    let mut rig = Rig::new();
+    let (ana, bob) = (rig.join(1, 1), rig.join(2, 2));
+    let update = ana.editor.add_block(0, "a", "one");
+    rig.send(&ana, update);
+    rig.cursor(&ana, 1, Some(r#"{"cursor":1}"#));
+    rig.input(Input::Leave(ana.peer));
+    rig.save();
+    rig.wait(Duration::from_secs(1));
+    assert!(seen(&mut rig, &bob).is_empty());
+}
+
+/// Everybody gets each one, so a large one is multiplied.
+#[test]
+fn what_is_larger_than_a_cursor_is_none() {
+    let mut rig = Rig::new();
+    let (ana, bob) = (rig.join(1, 1), rig.join(2, 2));
+    let large = json!({ "cursor": "x".repeat(1_100) }).to_string();
+    rig.cursor(&ana, 1, Some(&large));
+    rig.wait(AWHILE);
+    assert!(seen(&mut rig, &bob).is_empty());
+    let cursor = json!({ "cursor": "x".repeat(1_000) }).to_string();
+    rig.cursor(&ana, 2, Some(&cursor));
+    rig.wait(AWHILE);
+    assert_eq!(seen(&mut rig, &bob).len(), 1);
+}

@@ -112,6 +112,8 @@ pub(crate) struct Group {
     pub(crate) client: Option<ClientRow>,
     pub(crate) notes: Vec<NoteChange>,
     pub(crate) ticket: Option<EditTicket>,
+    /// Whose share of the slot it takes. `None` is the server.
+    pub(crate) account: Option<UserId>,
     pub(crate) taken_at: Instant,
 }
 
@@ -119,6 +121,36 @@ impl Group {
     fn bytes(&self) -> usize {
         let rows = self.rows.iter().map(|row| row.update.as_bytes().len());
         rows.sum()
+    }
+}
+
+/// What waits to be saved, and the memory that it takes: an update of one letter has some twenty bytes,
+/// and needs twenty times as many here.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unsaved {
+    pub rows: usize,
+    pub bytes: usize,
+}
+
+impl Unsaved {
+    const PER_ROW: usize = 400;
+
+    fn of(group: &Group) -> Self {
+        let rows = group.rows.len();
+        Self {
+            rows,
+            bytes: group.bytes() + rows * Self::PER_ROW,
+        }
+    }
+
+    fn add(&mut self, other: Self) {
+        self.rows += other.rows;
+        self.bytes += other.bytes;
+    }
+
+    fn take(&mut self, other: Self) {
+        self.rows -= other.rows;
+        self.bytes -= other.bytes;
     }
 }
 
@@ -185,7 +217,8 @@ pub enum SaveResult {
     Saved,
     /// Somebody else had the page locked.
     Locked,
-    /// Nothing was stored.
+    /// Nothing was stored. The room says [`Output::Ready`](crate::Output::Ready) at once, so whoever
+    /// saves has to wait before trying again, longer each time.
     Failed,
     /// Nobody knows whether it was stored.
     Unclear,
@@ -239,6 +272,14 @@ impl StoredBatch {
         })
     }
 
+    /// The notes that are stored now.
+    pub(crate) fn notes_kept(&self) -> impl Iterator<Item = NoteKey> {
+        self.0.notes().filter_map(|change| match change {
+            NoteChange::Keep(note) => Some(note.key),
+            NoteChange::Forget(_) => None,
+        })
+    }
+
     /// Who waits for which entry.
     pub(crate) fn tickets(&self) -> impl Iterator<Item = (EditTicket, LogSeq)> {
         let groups = self.0.groups.iter();
@@ -274,7 +315,9 @@ impl Out {
 #[derive(Debug, Default)]
 struct Content {
     pending: VecDeque<Group>,
-    pending_bytes: usize,
+    /// Of everything in here, whether it is out or not.
+    unsaved: Unsaved,
+    shares: BTreeMap<UserId, Unsaved>,
     out: Option<Out>,
     /// The room checks what is in here, so nothing new is handed out.
     held: bool,
@@ -361,16 +404,25 @@ impl SaveSlot {
             first,
             groups,
         };
-        content.pending_bytes -= batch.bytes();
         Some(batch)
     }
 
-    /// Bytes of updates that were taken and are not known to be stored.
+    /// Everything that was taken and is not known to be stored.
     #[must_use]
-    pub fn unsaved_bytes(&self) -> usize {
-        let content = self.content();
-        let out = content.out.as_ref().map_or(0, |out| out.batch().bytes());
-        content.pending_bytes + out
+    pub fn unsaved(&self) -> Unsaved {
+        self.content().unsaved
+    }
+
+    /// What of it is from this account.
+    #[must_use]
+    pub fn unsaved_of(&self, account: UserId) -> Unsaved {
+        let share = self.content().shares.get(&account).copied();
+        share.unwrap_or_default()
+    }
+
+    /// Everybody who has something unsaved.
+    pub(crate) fn shares(&self) -> BTreeMap<UserId, Unsaved> {
+        self.content().shares.clone()
     }
 
     #[must_use]
@@ -391,7 +443,7 @@ impl SaveSlot {
 
     pub(crate) fn push(&self, group: Group) {
         let mut content = self.content();
-        content.pending_bytes += group.bytes();
+        content.count(&group);
         content.pending.push_back(group);
     }
 
@@ -440,11 +492,16 @@ impl SaveSlot {
         self.content().held = held;
     }
 
-    /// Gives everything that waits new numbers after `last`, and returns the last one given. Only
-    /// while no batch is out, since the numbers of that one are fixed.
+    /// Gives everything that waits new numbers after `last`, and returns the last one given. The
+    /// numbers of a batch that is out are fixed, so these come after it.
     pub(crate) fn renumber(&self, last: LogSeq) -> LogSeq {
-        let mut last = last;
-        for group in &mut self.content().pending {
+        let mut content = self.content();
+        let out = content
+            .out
+            .as_ref()
+            .and_then(|out| out.batch().rows().last());
+        let mut last = out.map_or(last, |row| row.seq.max(last));
+        for group in &mut content.pending {
             group.first = last.plus(1);
             for row in &mut group.rows {
                 last = last.plus(1);
@@ -454,17 +511,23 @@ impl SaveSlot {
         last
     }
 
-    /// Leaves out the group with the entry `seq`. `None` while a batch is out: the numbers after it
-    /// would no longer fit.
+    /// Leaves out the group with the entry `seq`. `None` if that is in the batch that is out, whose end
+    /// has to be waited for. What the group was to say about its client id is said by the next one.
     pub(crate) fn remove(&self, seq: LogSeq) -> Option<Group> {
         let mut content = self.content();
-        if content.out.is_some() {
-            return None;
-        }
         let has_it = |group: &Group| group.rows.iter().any(|row| row.seq == seq);
         let index = content.pending.iter().position(has_it)?;
-        let group = content.pending.remove(index)?;
-        content.pending_bytes -= group.bytes();
+        let mut group = content.pending.remove(index)?;
+        content.discount(&group);
+        if let Some(row) = group.client {
+            let writes = |group: &&mut Group| {
+                let mut rows = group.rows.iter();
+                rows.any(|other| other.origin.writer == row.client)
+            };
+            if let Some(next) = content.pending.iter_mut().find(writes) {
+                next.client = group.client.take();
+            }
+        }
         Some(group)
     }
 
@@ -478,15 +541,39 @@ impl SaveSlot {
 }
 
 impl Content {
+    fn count(&mut self, group: &Group) {
+        let size = Unsaved::of(group);
+        self.unsaved.add(size);
+        if let Some(account) = group.account {
+            self.shares.entry(account).or_default().add(size);
+        }
+    }
+
+    fn discount(&mut self, group: &Group) {
+        let size = Unsaved::of(group);
+        self.unsaved.take(size);
+        let Some(account) = group.account else {
+            return;
+        };
+        if let Some(share) = self.shares.get_mut(&account) {
+            share.take(size);
+            if share.rows == 0 {
+                self.shares.remove(&account);
+            }
+        }
+    }
+
     fn settle(&mut self, batch: Arc<Batch>, result: SaveResult) -> Settled {
         match result {
-            SaveResult::Saved => Settled::Stored(StoredBatch(batch)),
+            SaveResult::Saved => {
+                batch.groups.iter().for_each(|group| self.discount(group));
+                Settled::Stored(StoredBatch(batch))
+            }
             SaveResult::Locked | SaveResult::Failed | SaveResult::Unclear => {
                 self.out = Some(Out::Returned(batch));
                 Settled::Again
             }
             SaveResult::Conflict => {
-                self.pending_bytes += batch.bytes();
                 for group in batch.groups.iter().rev() {
                     self.pending.push_front(group.clone());
                 }

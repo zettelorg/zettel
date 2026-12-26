@@ -1,5 +1,7 @@
 //! Puts text back that somebody deleted without having seen it.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
+
 use zettel_doc::engine::{AttrValue, Edit, Element, Node, NodePath, TextRun, Tree, UnseenText};
 
 use crate::slot::{Note, NoteKey};
@@ -17,48 +19,89 @@ impl NoteKey {
     }
 }
 
-/// What the planner knows of a block at the top of the page.
-#[derive(Clone)]
-struct Block {
-    id: Option<String>,
-    /// All of its text, if it has nothing else in it.
-    text: Option<String>,
-    indent: Option<AttrValue>,
-    /// This call has put it there.
-    is_new: bool,
+/// A block at the top of the page.
+struct Block<'a> {
+    node: &'a Node,
+    id: Option<&'a str>,
 }
 
-impl Block {
-    fn read(node: &Node) -> Self {
-        let attribute = |name| match node {
-            Node::Element(element) => element.attributes.get(name).cloned(),
-            Node::Text(_) | Node::Foreign => None,
+impl<'a> Block<'a> {
+    fn read(node: &'a Node) -> Self {
+        let id = attribute(node, ID).and_then(AttrValue::as_text);
+        Self { node, id }
+    }
+
+    /// All of its text, if it has nothing else in it.
+    fn text(&self) -> Option<String> {
+        let Node::Element(element) = self.node else {
+            return None;
         };
-        let id = attribute(ID)
-            .as_ref()
-            .and_then(AttrValue::as_text)
-            .map(str::to_owned);
-        Self {
-            id,
-            text: text_of(node),
-            indent: attribute(INDENT),
-            is_new: false,
+        match &element.children[..] {
+            [Node::Text(runs)] => Some(runs.iter().map(|run| run.text.as_str()).collect()),
+            _ => None,
         }
     }
 }
 
-fn text_of(node: &Node) -> Option<String> {
-    let Node::Element(element) = node else {
-        return None;
-    };
-    match &element.children[..] {
-        [Node::Text(runs)] => Some(runs.iter().map(|run| run.text.as_str()).collect()),
-        _ => None,
+fn attribute<'a>(node: &'a Node, name: &str) -> Option<&'a AttrValue> {
+    match node {
+        Node::Element(element) => element.attributes.get(name),
+        Node::Text(_) | Node::Foreign => None,
     }
 }
 
-fn read(tree: &Tree) -> Vec<Block> {
-    tree.children.iter().map(Block::read).collect()
+/// The blocks of a page, to be found by their ids. It is read once for all that has to be done, so the
+/// work grows with the page *and* with the number of texts, and never with one times the other.
+struct Page<'a> {
+    blocks: Vec<Block<'a>>,
+    places: HashMap<&'a str, usize>,
+}
+
+impl<'a> Page<'a> {
+    fn read(tree: &'a Tree) -> Self {
+        let blocks: Vec<_> = tree.children.iter().map(Block::read).collect();
+        let mut places = HashMap::new();
+        for (index, block) in blocks.iter().enumerate() {
+            if let Some(id) = block.id {
+                places.entry(id).or_insert(index);
+            }
+        }
+        Self { blocks, places }
+    }
+
+    /// Before which block a text goes, by where it was.
+    fn place(&self, text: &UnseenText) -> usize {
+        let after = |id: &Option<String>| Some(self.places.get(id.as_deref()?)? + 1);
+        let was_first = text.block.is_some() && text.after.is_none();
+        let known = after(&text.block)
+            .or_else(|| after(&text.after))
+            .or(was_first.then_some(0));
+        known.unwrap_or(self.blocks.len())
+    }
+
+    /// Which of the texts are on the page, in a block that is named after them. The name alone says
+    /// nothing: anybody can give it to a block, and the text may have been changed since.
+    fn in_place(&self, notes: &[Note]) -> HashSet<NoteKey> {
+        let mut named: HashMap<String, &Note> = HashMap::new();
+        named.extend(notes.iter().map(|note| (note.key.block_id(), note)));
+        let mut found = HashSet::new();
+        for block in &self.blocks {
+            let name = block.id.and_then(|id| id.split('.').next());
+            let Some(note) = name.and_then(|name| named.get(name)) else {
+                continue;
+            };
+            let text = block.text().unwrap_or_default();
+            if text.contains(&note.text.text) {
+                found.insert(note.key);
+            }
+        }
+        found
+    }
+}
+
+/// See [`Page::in_place`].
+pub(crate) fn in_place(tree: &Tree, notes: &[Note]) -> HashSet<NoteKey> {
+    Page::read(tree).in_place(notes)
 }
 
 /// A block that text was put back into, as it was made.
@@ -66,69 +109,6 @@ fn read(tree: &Tree) -> Vec<Block> {
 pub(crate) struct Placed {
     pub(crate) block: String,
     pub(crate) text: UnseenText,
-}
-
-/// The edits that put these texts back, to be made one after the other, and the blocks they make. A
-/// text that is on the page already, in the block of its name, needs none.
-///
-/// Each goes into a block of its own: after the block that it was in, of which there may be a copy;
-/// else after the one before that; at the start, if there was none before it; and at the end of the
-/// page when nothing is known of its place.
-pub(crate) fn plan(tree: &Tree, notes: &[Note]) -> (Vec<Edit>, Vec<Placed>) {
-    let mut page = read(tree);
-    let (mut edits, mut placed) = (Vec::new(), Vec::new());
-    for note in notes {
-        if has_in_place(&page, note) {
-            continue;
-        }
-        let text = &note.text;
-        let id = free_id(&page, note.key);
-        let index = place(&page, text);
-        let beside = index.checked_sub(1).and_then(|before| page.get(before));
-        let indent = beside.and_then(|block| block.indent.clone());
-        edits.push(Edit::Insert {
-            parent: NodePath::ROOT,
-            index,
-            nodes: vec![block(text, &id, indent.clone()).into()],
-        });
-        let new = Block {
-            id: Some(id.clone()),
-            text: Some(text.text.clone()),
-            indent,
-            is_new: true,
-        };
-        page.insert(index, new);
-        placed.push(Placed {
-            block: id,
-            text: text.clone(),
-        });
-    }
-    (edits, placed)
-}
-
-/// Whether the text is on the page, in a block that is named after it. The name alone says nothing:
-/// anybody can give it to a block, and the text may have been changed since.
-pub(crate) fn is_in_place(tree: &Tree, note: &Note) -> bool {
-    has_in_place(&read(tree), note)
-}
-
-fn has_in_place(page: &[Block], note: &Note) -> bool {
-    let name = note.key.block_id();
-    page.iter().any(|block| {
-        let rest = block.id.as_deref().and_then(|id| id.strip_prefix(&name));
-        let is_named = rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
-        let text = block.text.as_deref().unwrap_or_default();
-        is_named && text.contains(&note.text.text)
-    })
-}
-
-/// The name of the note, with a number behind it if another block has that already.
-fn free_id(page: &[Block], key: NoteKey) -> String {
-    let name = key.block_id();
-    let numbered = (1..).map(|number| format!("{name}.{number}"));
-    let mut names = std::iter::once(name.clone()).chain(numbered);
-    let free = names.find(|name| find(page, name).is_none());
-    free.unwrap_or(name)
 }
 
 /// What a block that was put back has, and what is left of it.
@@ -139,60 +119,100 @@ pub(crate) struct Correction {
     pub(crate) new: String,
 }
 
-/// The edits for these corrections. What others have added to the block since stays, and so does
-/// everything if they have changed the text itself: a word too many is better than one too few.
-pub(crate) fn corrected(tree: &Tree, corrections: &[Correction]) -> Vec<Edit> {
-    let mut page = read(tree);
-    let mut edits = Vec::new();
-    for Correction { block, old, new } in corrections {
-        let Some(index) = find(&page, block) else {
-            continue;
-        };
-        let text = page.get(index).and_then(|block| block.text.clone());
-        let Some(text) = text.filter(|text| text.matches(old.as_str()).count() == 1) else {
-            continue;
-        };
-        if new.is_empty() && text == *old {
-            page.remove(index);
-            edits.push(Edit::Replace {
-                parent: NodePath::ROOT,
-                range: index..index + 1,
-                nodes: Vec::new(),
-            });
-            continue;
-        }
-        let before = text.split(old.as_str()).next().unwrap_or_default();
-        let start = before.encode_utf16().count();
-        edits.push(Edit::ReplaceText {
-            text: NodePath::from([index, 0]),
-            range: start..start + old.encode_utf16().count(),
-            runs: (!new.is_empty())
-                .then(|| TextRun::new(new))
-                .into_iter()
-                .collect(),
-        });
-        if let Some(block) = page.get_mut(index) {
-            block.text = Some(text.replacen(old.as_str(), new, 1));
+/// The edits that correct what was put back earlier and put these texts back, to be made one after the
+/// other, and the blocks they make. A text that is on the page already, in the block of its name,
+/// needs none.
+///
+/// Each text goes into a block of its own: after the block that it was in, of which there may be a
+/// copy; else after the one before that; at the start, if there was none before it; and at the end of
+/// the page when nothing is known of its place. Those for the same place go there with one edit.
+pub(crate) fn plan(
+    tree: &Tree,
+    corrections: &[Correction],
+    notes: &[Note],
+) -> (Vec<Edit>, Vec<Placed>) {
+    let page = Page::read(tree);
+    let (new, placed) = new_blocks(&page, notes);
+    let mut edits: BTreeMap<_, _> = new
+        .into_iter()
+        .map(|(index, nodes)| {
+            let parent = NodePath::ROOT;
+            let edit = Edit::Insert {
+                parent,
+                index,
+                nodes,
+            };
+            // Behind what happens to the block that is there now: from the end, that comes first.
+            ((index, 0), edit)
+        })
+        .collect();
+    for correction in corrections {
+        if let Some((index, edit)) = corrected(&page, correction) {
+            edits.insert((index, 1), edit);
         }
     }
-    edits
+    // From the end, so that every index is still right when its turn comes.
+    (edits.into_values().rev().collect(), placed)
 }
 
-fn find(page: &[Block], id: &str) -> Option<usize> {
-    page.iter()
-        .position(|block| block.id.as_deref() == Some(id))
+/// The blocks for these texts, by the index they go to.
+fn new_blocks(page: &Page<'_>, notes: &[Note]) -> (BTreeMap<usize, Vec<Node>>, Vec<Placed>) {
+    let there = page.in_place(notes);
+    let mut taken: HashSet<String> = HashSet::new();
+    let (mut new, mut placed) = (BTreeMap::<_, Vec<_>>::new(), Vec::new());
+    for note in notes.iter().filter(|note| !there.contains(&note.key)) {
+        let id = free_id(page, &taken, note.key);
+        taken.insert(id.clone());
+        let index = page.place(&note.text);
+        let beside = index.checked_sub(1).and_then(|at| page.blocks.get(at));
+        let indent = beside.and_then(|beside| attribute(beside.node, INDENT));
+        let node = block(&note.text, &id, indent.cloned());
+        new.entry(index).or_default().push(node.into());
+        placed.push(Placed {
+            block: id,
+            text: note.text.clone(),
+        });
+    }
+    (new, placed)
 }
 
-fn place(page: &[Block], text: &UnseenText) -> usize {
-    let after = |id: &Option<String>| Some(find(page, id.as_deref()?)? + 1);
-    let was_first = text.block.is_some() && text.after.is_none();
-    let known = after(&text.block)
-        .or_else(|| after(&text.after))
-        .or(was_first.then_some(0));
-    let index = known.unwrap_or(page.len());
-    // Several texts from the same place keep their order.
-    let new = page.iter().skip(index).take_while(|block| block.is_new);
-    index + new.count()
+/// The name of the note, with a number behind it if another block has that already.
+fn free_id(page: &Page<'_>, taken: &HashSet<String>, key: NoteKey) -> String {
+    let name = key.block_id();
+    let is_free = |id: &String| !page.places.contains_key(id.as_str()) && !taken.contains(id);
+    let numbered = (1..).map(|number| format!("{name}.{number}"));
+    let mut names = std::iter::once(name.clone()).chain(numbered);
+    names.find(is_free).unwrap_or(name)
+}
+
+/// The edit for a correction, and the block it is in. What others have added to the block since stays,
+/// and so does everything if they have changed the text itself: a word too many is better than one
+/// too few.
+fn corrected(page: &Page<'_>, correction: &Correction) -> Option<(usize, Edit)> {
+    let Correction { block, old, new } = correction;
+    let index = *page.places.get(block.as_str())?;
+    let text = page.blocks.get(index)?.text()?;
+    let mut parts = text.split(old.as_str());
+    let (before, _) = (parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    if new.is_empty() && text == *old {
+        let edit = Edit::Replace {
+            parent: NodePath::ROOT,
+            range: index..index + 1,
+            nodes: Vec::new(),
+        };
+        return Some((index, edit));
+    }
+    let start = before.encode_utf16().count();
+    let run = (!new.is_empty()).then(|| TextRun::new(new));
+    let edit = Edit::ReplaceText {
+        text: NodePath::from([index, 0]),
+        range: start..start + old.encode_utf16().count(),
+        runs: run.into_iter().collect(),
+    };
+    Some((index, edit))
 }
 
 fn block(text: &UnseenText, id: &str, indent: Option<AttrValue>) -> Element {
@@ -239,12 +259,12 @@ mod tests {
 
     /// The ids on the page after the texts were put back.
     fn after(engine: &mut OctoEngine, notes: &[Note]) -> Vec<String> {
-        for edit in plan(&engine.tree().unwrap(), notes).0 {
+        for edit in plan(&engine.tree().unwrap(), &[], notes).0 {
             engine.edit(engine.revision(), &edit).unwrap();
         }
         let tree = engine.tree().unwrap();
         let blocks = tree.children.iter().map(Block::read);
-        blocks.map(|block| block.id.unwrap()).collect()
+        blocks.map(|block| block.id.unwrap().to_owned()).collect()
     }
 
     #[test]
@@ -303,10 +323,10 @@ mod tests {
             .with_attribute(ID, "a")
             .with_attribute(INDENT, 2);
         let tree = Tree::from(vec![deep.into()]);
-        let (edits, _) = plan(&tree, &[unseen(1, Some("a"), None)]);
+        let (edits, _) = plan(&tree, &[], &[unseen(1, Some("a"), None)]);
         let Edit::Insert { nodes, .. } = &edits[0] else {
             panic!("an insert")
         };
-        assert_eq!(Block::read(&nodes[0]).indent, Some(2.into()));
+        assert_eq!(attribute(&nodes[0], INDENT), Some(&2.into()));
     }
 }

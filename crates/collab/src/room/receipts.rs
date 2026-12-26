@@ -90,6 +90,11 @@ impl Receipts {
         }
     }
 
+    /// Whether one was refused, and the browser was told.
+    pub(crate) fn has_refused(&self) -> bool {
+        self.intake == Intake::Refused
+    }
+
     pub(crate) fn has_missed(&self) -> bool {
         self.intake == Intake::Missed
     }

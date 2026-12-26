@@ -4,6 +4,8 @@
 //! document is dropped and loaded from what is stored and what waits in the save slot. Nobody
 //! notices more than a pause.
 
+use std::collections::HashSet;
+
 use zettel_doc::engine::{ClientId, DocEngine};
 
 use super::io::{EditRefused, OpenBody, Output, ReloadReason};
@@ -29,9 +31,13 @@ impl<E: DocEngine> Room<E> {
             return;
         }
         let trust = match why {
-            ReloadReason::Fault(_) | ReloadReason::Undo | ReloadReason::Diverged => Trust::Room,
+            ReloadReason::Fault(_)
+            | ReloadReason::Undo
+            | ReloadReason::Diverged
+            | ReloadReason::Late => Trust::Room,
             ReloadReason::Conflict | ReloadReason::LeftOut(_) => Trust::Database,
         };
+        self.awaits_batch = false;
         self.log.slot().hold(true);
         self.body = Body::Reloading(trust);
         self.out.push(Output::Reload(why));
@@ -69,7 +75,7 @@ impl<E: DocEngine> Room<E> {
                 return self.leave_out(row.seq);
             }
         }
-        self.document_bytes = body.content.bytes() + self.log.slot().unsaved_bytes();
+        self.document_bytes = body.content.bytes() + self.log.slot().unsaved().bytes;
         self.body = Body::Open(document);
         self.log.slot().hold(false);
     }
@@ -79,23 +85,35 @@ impl<E: DocEngine> Room<E> {
         let due = self.now + self.settings.policy.rescue;
         self.notes = Notes::loaded(stored, due);
         for change in self.log.slot().note_changes() {
-            self.notes.forget(&[change.key()]);
+            self.notes.forget(&HashSet::from([change.key()]));
             if let NoteChange::Keep(note) = change {
-                self.notes.add(note, None, due);
+                self.notes.add(note, None);
             }
         }
     }
 
-    /// An entry that waited does not fit the document any more. It is not saved, and nobody was told
-    /// that it is.
+    /// An entry that is not known to be stored does not fit the document any more. It cannot be saved
+    /// then, or the page could never be loaded again, and nobody was told that it is. Everything else
+    /// stays.
     fn leave_out(&mut self, seq: LogSeq) {
         let Some(group) = self.log.slot().remove(seq) else {
-            // The end of a batch is open, so nothing can be moved.
-            return self.end(CloseReason::Restarting);
+            // It is in the batch that is out, which cannot be changed and may be stored already. When it
+            // has ended, the page is loaded with it or has other entries there.
+            self.awaits_batch = true;
+            return;
         };
         if let Some(ticket) = group.ticket {
             self.answer(ticket, Err(EditRefused::Busy));
         }
+        if let Some(row) = group.client {
+            self.claims.unwrite(row.client);
+        }
         self.renumber(ReloadReason::LeftOut(seq));
+    }
+
+    pub(super) fn batch_has_ended(&mut self) {
+        if std::mem::take(&mut self.awaits_batch) {
+            self.reload(ReloadReason::Late);
+        }
     }
 }

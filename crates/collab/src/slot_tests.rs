@@ -37,7 +37,15 @@ fn group(seqs: std::ops::RangeInclusive<u32>, bytes: usize) -> Group {
         client: None,
         notes: Vec::new(),
         ticket: None,
+        account: None,
         taken_at: Instant::now(),
+    }
+}
+
+fn size(rows: usize, bytes: usize) -> Unsaved {
+    Unsaved {
+        rows,
+        bytes: bytes + rows * 400,
     }
 }
 
@@ -148,21 +156,21 @@ fn unsaved_bytes_are_counted_until_they_are_stored() {
     let slot = slot();
     slot.push(group(1..=2, 40));
     slot.push(group(3..=3, 40));
-    assert_eq!(slot.unsaved_bytes(), 120);
+    assert_eq!(slot.unsaved(), size(3, 120));
     let batch = slot.freeze(Instant::now()).unwrap();
     assert_eq!(batch.bytes(), 80);
-    assert_eq!(slot.unsaved_bytes(), 120);
+    assert_eq!(slot.unsaved(), size(3, 120));
     assert!(matches!(
         end(&slot, &batch, SaveResult::Unclear),
         Settled::Again
     ));
-    assert_eq!(slot.unsaved_bytes(), 120);
+    assert_eq!(slot.unsaved(), size(3, 120));
     let batch = slot.freeze(Instant::now()).unwrap();
     assert!(matches!(
         end(&slot, &batch, SaveResult::Saved),
         Settled::Stored(_)
     ));
-    assert_eq!(slot.unsaved_bytes(), 40);
+    assert_eq!(slot.unsaved(), size(1, 40));
 }
 
 #[test]
@@ -190,7 +198,7 @@ fn after_a_conflict_everything_gets_new_numbers_in_the_same_order() {
     slot.hold(true);
     assert!(slot.freeze(Instant::now()).is_none());
     assert_eq!(slot.renumber(LogSeq::new(10)), LogSeq::new(13));
-    assert_eq!(slot.unsaved_bytes(), 31);
+    assert_eq!(slot.unsaved(), size(3, 31));
     slot.hold(false);
     let batch = slot.freeze(Instant::now()).unwrap();
     assert_eq!(

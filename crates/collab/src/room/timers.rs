@@ -2,13 +2,13 @@
 
 use std::time::Instant;
 
-use zettel_api::{PageServerMessage, StorageState};
+use zettel_api::{PageServerMessage, StorageState, UserId};
 use zettel_doc::engine::{AwarenessUpdate, DocEngine};
 
 use super::io::Output;
 use super::{Body, FINE, Room};
 use crate::frames::ServerFrame;
-use crate::slot::PeerId;
+use crate::slot::{PeerId, Unsaved};
 
 /// Whether edits can be stored, by what the server says and by how long they wait.
 #[derive(Debug)]
@@ -70,6 +70,7 @@ impl<E: DocEngine> Room<E> {
         self.send_presence();
         self.break_silence();
         self.say_ready();
+        self.slow_down();
         self.evict();
     }
 
@@ -108,6 +109,34 @@ impl<E: DocEngine> Room<E> {
         if then.is_some_and(|then| self.log.slot().take_back(then)) {
             self.has_said_ready = false;
             self.out.push(Output::SaveLost);
+        }
+    }
+
+    /// Stops reading from whoever is far ahead of the saves, and goes on when they have caught up.
+    fn slow_down(&mut self) {
+        let policy = &self.settings.policy;
+        let shares = self.log.slot().shares();
+        let is_over = |share: &Unsaved, part: usize| {
+            share.rows * part >= policy.share_rows_read
+                || share.bytes * part >= policy.share_bytes_read
+        };
+        let ahead = shares.iter().filter(|(_, share)| is_over(share, 1));
+        let ahead = ahead.map(|(account, _)| *account);
+        let ahead: Vec<_> = ahead.filter(|who| !self.not_read.contains(who)).collect();
+        let is_slow = |who: &UserId| shares.get(who).is_some_and(|share| is_over(share, 2));
+        let done: Vec<_> = self
+            .not_read
+            .iter()
+            .filter(|who| !is_slow(who))
+            .copied()
+            .collect();
+        for account in ahead {
+            self.not_read.insert(account);
+            self.out.push(Output::StopReading(account));
+        }
+        for account in done {
+            self.not_read.remove(&account);
+            self.out.push(Output::ReadAgain(account));
         }
     }
 
@@ -186,7 +215,7 @@ impl<E: DocEngine> Room<E> {
         let is_done = self.peers.is_empty()
             && self.starting_over.is_open()
             && self.log.is_all_stored()
-            && self.notes.is_empty()
+            && !self.notes.is_waiting()
             && self.settling.is_done(&self.settings.policy);
         is_done.then(|| self.empty_since + self.settings.policy.empty)
     }

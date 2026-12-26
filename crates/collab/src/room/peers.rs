@@ -51,6 +51,8 @@ pub(crate) enum Stage {
     /// Has a place and a client id. What it may see is being checked, or it is reading the log.
     Reserved {
         gaps: u8,
+        /// What it was told to be meanwhile. The check may have begun before that.
+        level: Option<AccessLevel>,
     },
     Waiting(Waiting),
     Live(Live),

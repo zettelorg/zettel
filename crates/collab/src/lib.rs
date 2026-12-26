@@ -36,10 +36,12 @@
 //!   how it ended, with [`Batch::ended`] and [`Input::Saved`], or the page is not saved until the
 //!   batch counts as lost ([`Output::SaveLost`]). When nobody knows whether it was stored, that is
 //!   [`SaveResult::Unclear`], and never a guess.
-//! - Answer [`Output::Reload`] and [`Output::StartOver`], however long it takes. The room waits, and
+//! - Answer [`Output::Reload`], [`Output::StartOver`] and [`Output::Settle`], however long it takes. The room waits, and
 //!   until then everybody sees that their edits are not saved.
 //! - Count what [`Output::Strike`], [`Output::NewClient`], [`Output::PutBack`] and
 //!   [`Output::Repeated`] say against the account, and send [`Input::Allow`] to all its rooms when a budget is used up.
+//! - Stop reading from the sockets of an account at [`Output::StopReading`]. Closing them instead would
+//!   throw people out during every longer outage.
 //! - Move the whole room to another thread for an input that [`Room::is_costly`].
 
 mod catch_up;

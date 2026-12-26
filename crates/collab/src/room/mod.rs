@@ -18,7 +18,7 @@ mod timers;
 mod unseen;
 mod updates;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -53,6 +53,8 @@ use start_over::StartingOver;
 /// millisecond.
 const LARGE_FRAME: usize = 64 << 10;
 const LARGE_DOCUMENT: usize = 1 << 20;
+/// And one of this size is large for somebody who deletes all of it.
+const MUCH_TO_DELETE: usize = 16 << 10;
 
 /// The document, or why it is not at hand.
 #[derive(Debug)]
@@ -91,6 +93,10 @@ pub struct Room<E> {
     last_edit: Option<Instant>,
     empty_since: Instant,
     has_said_ready: bool,
+    /// The accounts whose sockets are not read at the moment.
+    not_read: BTreeSet<UserId>,
+    /// An entry of the batch that is out did not fit the document that was loaded.
+    awaits_batch: bool,
     /// When to look whether a batch got lost.
     save_check_at: Option<Instant>,
     document_bytes: usize,
@@ -129,6 +135,8 @@ impl<E: DocEngine> Room<E> {
             last_edit: None,
             empty_since: now,
             has_said_ready: false,
+            not_read: BTreeSet::new(),
+            awaits_batch: false,
             save_check_at: None,
             document_bytes: body.content.bytes(),
             body: Body::Open(document),
@@ -160,21 +168,29 @@ impl<E: DocEngine> Room<E> {
     #[must_use]
     pub fn is_costly(&self, input: &Input) -> bool {
         let is_large = self.document_bytes > LARGE_DOCUMENT;
+        // The page is read to put a text back, or to find it.
+        let has_notes = !self.notes.is_empty();
         match input {
-            Input::Frame { frame, .. } => frame.len() > LARGE_FRAME,
+            Input::Frame { frame, .. } => {
+                is_large || has_notes || frame.len() > LARGE_FRAME || self.can_delete_much(frame)
+            }
             Input::Reloaded { .. } => true,
             Input::Reserve(_) | Input::Enter(_) | Input::Edit { .. } => is_large,
-            Input::Deadline => is_large && !self.notes.is_empty(),
-            Input::Level { .. }
-            | Input::Leave(_)
-            | Input::Allow { .. }
+            Input::Level { .. } | Input::Leave(_) | Input::Deadline | Input::Stop => has_notes,
+            Input::Allow { .. }
             | Input::Saved(_)
-            | Input::Settled(_)
+            | Input::Settled(..)
             | Input::StartedOver(_)
             | Input::Storage(_)
-            | Input::Stop
             | Input::End(_) => false,
         }
+    }
+
+    /// Six bytes can delete a table with thousands of cells, and each is looked into. What an update
+    /// deletes is written at its end, as a list. The number of nothing is a zero, and no other list ends
+    /// with one.
+    fn can_delete_much(&self, frame: &Bytes) -> bool {
+        self.document_bytes > MUCH_TO_DELETE && frame.last() != Some(&0)
     }
 
     /// How far the document is, if it is exactly at this entry. A settle job that loaded the same
@@ -192,7 +208,8 @@ impl<E: DocEngine> Room<E> {
     pub fn handle(&mut self, input: Input, now: Instant) -> Vec<Output> {
         // A clock that goes back would make deadlines repeat.
         self.now = self.now.max(now);
-        if self.is_waiting() && !input.needs_no_document() {
+        let is_awaited = self.awaits_batch && matches!(input, Input::Saved(_));
+        if self.is_waiting() && !is_awaited && !input.needs_no_document() {
             self.deferred.push_back(input);
         } else {
             self.dispatch(input);
@@ -225,7 +242,7 @@ impl<E: DocEngine> Room<E> {
                 ticket,
             } => self.edit(plan, author, ticket),
             Input::Reloaded { body, client } => self.reloaded(&body, client),
-            Input::Settled(news) => self.settled(news),
+            Input::Settled(wish, news) => self.settled(wish, news),
             Input::StartedOver(result) => self.started_over(result),
             Input::Storage(state) => self.storage.server = state,
             Input::Deadline => {}
@@ -249,7 +266,7 @@ impl<E: DocEngine> Room<E> {
             | Input::Allow { .. }
             | Input::Saved(_)
             | Input::Reloaded { .. }
-            | Input::Settled(_)
+            | Input::Settled(..)
             | Input::StartedOver(_)
             | Input::Storage(_)
             | Input::Deadline
@@ -292,8 +309,9 @@ impl<E: DocEngine> Room<E> {
         };
     }
 
-    fn settled(&mut self, news: SettleNews) {
-        self.settling.ended(news, self.now, &self.settings.policy);
+    fn settled(&mut self, wish: SettleWish, news: SettleNews) {
+        let policy = &self.settings.policy;
+        self.settling.ended(wish, news, self.now, policy);
         match news {
             SettleNews::Diverged => self.reload(ReloadReason::Diverged),
             SettleNews::Done(_) | SettleNews::Failed => {}
@@ -360,7 +378,7 @@ impl<E: DocEngine> Room<E> {
         for input in std::mem::take(&mut self.deferred) {
             self.turn_away(input, why);
         }
-        self.out.push(Output::Evict);
+        self.out.push(Output::Over(why));
     }
 
     /// The level that a browser is told: while the page starts over, nobody goes on typing.
@@ -378,8 +396,10 @@ impl<E: DocEngine> Room<E> {
         };
         let client = peer.client;
         let before = match &mut peer.stage {
-            // The level comes with `Enter`, which is still to come.
-            peers::Stage::Reserved { .. } => return,
+            peers::Stage::Reserved { level: told, .. } => {
+                *told = Some(level);
+                return;
+            }
             peers::Stage::Waiting(waiting) => {
                 waiting.level = level;
                 return;
@@ -390,6 +410,14 @@ impl<E: DocEngine> Room<E> {
             self.notes.hand_over(client, self.now);
         }
         let shown = self.shown_level(level);
+        let is_deaf = self
+            .peers
+            .live_mut(id)
+            .is_some_and(|live| live.receipts.has_refused());
+        if is_deaf && level >= AccessLevel::Edit && before < AccessLevel::Edit {
+            // It takes no update any more since one was refused, so it has to join again.
+            return self.close(id, CloseReason::Restarting);
+        }
         if shown != self.shown_level(before) {
             self.tell(id, PageServerMessage::Level { level: shown });
         }

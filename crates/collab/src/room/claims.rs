@@ -66,6 +66,13 @@ impl Claims {
         Some(ClientRow { client, account })
     }
 
+    /// The first update under it was not stored after all, and none came after it.
+    pub(crate) fn unwrite(&mut self, client: ClientId) {
+        if let Some(claim) = self.0.get_mut(&client) {
+            claim.is_used = false;
+        }
+    }
+
     /// The socket has gone. An id that was never used is free again, or whoever opens pages without
     /// typing would use them up.
     pub(crate) fn release(&mut self, client: ClientId, peer: PeerId) {

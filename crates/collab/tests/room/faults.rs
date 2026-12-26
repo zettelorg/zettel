@@ -195,7 +195,7 @@ fn a_document_that_is_not_what_is_stored_is_loaded_again() {
     let stored = zettel_doc::engine::DocEngine::state_vector(&rig.db.document()).unwrap();
     assert_eq!(state.as_bytes(), stored);
     rig.wait(Duration::from_secs(2));
-    rig.input(Input::Settled(SettleNews::Diverged));
+    rig.settled(SettleNews::Diverged);
     let mut said = rig.said.iter();
     assert!(said.any(|said| matches!(said, Output::Reload(ReloadReason::Diverged))));
     let update = ana.editor.type_in(0, true, "!");
@@ -203,4 +203,158 @@ fn a_document_that_is_not_what_is_stored_is_loaded_again() {
     assert_eq!(rig.room.state_vector_at(point), None);
     rig.save();
     assert_eq!(rig.text(), ["text!"]);
+}
+
+/// Ana's edit is stored and nobody knows yet. Carol types and closes her page, so only the room has her
+/// text. Then a change by the server fails halfway, on a page that is nearly full.
+#[test]
+fn a_reload_of_a_full_page_loses_nothing() {
+    let mut document = crate::support::config();
+    document.limits.document_bytes = 700;
+    let mut settings = crate::support::settings(Policy::default());
+    settings.document = document;
+    let mut rig: Rig = Rig::with_settings(Db::new(), settings);
+    let ana = rig.join(1, 1);
+    let carol = rig.join(2, 2);
+    let update = ana.editor.add_block(0, "a", &"x".repeat(300));
+    rig.send(&ana, update);
+    let batch = rig.freeze();
+    let result = rig.db.save(&batch, rig.db.epoch);
+    let update = carol.editor.add_block(0, "c", "by Carol");
+    rig.send(&carol, update);
+    rig.input(Input::Leave(carol.peer));
+    crate::edits::append_and_fail(&mut rig, 1);
+    rig.input(Input::Saved(batch.ended(result)));
+    rig.save_all();
+    assert!(
+        rig.text().contains(&"by Carol".to_owned()),
+        "{:?}",
+        rig.text()
+    );
+    assert_eq!(rig.why_closed(&ana), None);
+}
+
+/// A page as it would be loaded if this entry had never been.
+fn without_last<E>(rig: &Rig<E>) -> zettel_collab::OpenBody {
+    let mut body = rig.db.open_body();
+    body.content.log.pop();
+    body
+}
+
+/// It cannot happen as far as anybody knows. If it does, only what does not fit goes.
+#[test]
+fn an_entry_that_no_longer_fits_takes_nothing_else_along() {
+    let mut rig = fragile();
+    let ana = rig.join(1, 1);
+    let bob = rig.join(2, 2);
+    let mallory = rig.join(3, 3);
+    let update = ana.editor.add_block(0, "a", "Ana");
+    rig.send(&ana, update);
+    rig.save();
+    // One batch is out, and does not depend on what is missing below.
+    let update = bob.editor.add_block(0, "b", "Bob");
+    rig.send(&bob, update);
+    let out = rig.freeze();
+    let update = ana.editor.type_in(0, true, " and more");
+    rig.send(&ana, update);
+    let update = bob.editor.type_in(0, true, " too");
+    rig.send(&bob, update);
+    rig.answers = false;
+    let bad = mallory.editor.add_block(0, "x", BOOM);
+    rig.send(&mallory, bad);
+    for id in [77, 78] {
+        let body = without_last(&rig);
+        let client = crate::support::client(id);
+        rig.input(Input::Reloaded { body, client });
+    }
+    let left_out = |said: &Output| matches!(said, Output::Reload(ReloadReason::LeftOut(_)));
+    assert_eq!(rig.said.iter().filter(|said| left_out(said)).count(), 1);
+    assert_eq!(rig.why_closed(&bob), Some(CloseReason::Restarting));
+    let result = rig.db.save(&out, rig.db.epoch);
+    rig.input(Input::Saved(out.ended(result)));
+    rig.save_all();
+    let mut text = rig.text();
+    text.sort_unstable();
+    assert_eq!(text, ["Ana", "Bob too"]);
+}
+
+#[test]
+fn when_the_batch_that_is_out_does_not_fit_the_room_waits_for_its_end() {
+    let mut rig = fragile();
+    let ana = rig.join(1, 1);
+    let mallory = rig.join(2, 2);
+    let update = ana.editor.add_block(0, "a", "one");
+    rig.send(&ana, update);
+    rig.save();
+    let update = ana.editor.type_in(0, true, " two");
+    rig.send(&ana, update);
+    let out = rig.freeze();
+    let update = ana.editor.type_in(0, true, " three");
+    rig.send(&ana, update);
+    crate::edits::append(&mut rig, 1, "by the server");
+    rig.answers = false;
+    let bad = mallory.editor.add_block(0, "x", BOOM);
+    rig.send(&mallory, bad);
+    let body = without_last(&rig);
+    let client = crate::support::client(77);
+    rig.input(Input::Reloaded { body, client });
+    assert!(rig.room.is_waiting() && rig.has_unsaved());
+    rig.answers = true;
+    let result = rig.db.save(&out, rig.db.epoch);
+    rig.input(Input::Saved(out.ended(result)));
+    let late = |said: &Output| matches!(said, Output::Reload(ReloadReason::Late));
+    assert!(rig.said.iter().any(late));
+    rig.save_all();
+    assert_eq!(rig.text(), ["one two three", "by the server"]);
+    assert_eq!(rig.why_closed(&ana), None);
+}
+
+/// The first update under an id says whose the id is. If it is left out, the next one has to.
+#[test]
+fn an_id_keeps_its_owner_when_its_first_update_is_left_out() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let bob = rig.join(2, 2);
+    let update = bob.editor.add_block(0, "b", "Bob");
+    rig.send(&bob, update.clone());
+    rig.save();
+    let mut reader = ana.editor;
+    reader.receive(&update);
+    let ana = Tab {
+        editor: reader,
+        ..Tab::new(1, 1)
+    };
+    // Two updates, of which only the first needs what will be missing.
+    let update = ana.editor.type_in(0, true, "!");
+    rig.send(&ana, update);
+    let batch = rig.freeze();
+    let update = ana.editor.kill_without_naming(0);
+    rig.send(&ana, update);
+    rig.answers = false;
+    rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
+    for id in [77, 78] {
+        let body = without_last(&rig);
+        let client = crate::support::client(id);
+        rig.input(Input::Reloaded { body, client });
+    }
+    rig.save_all();
+    let owner = rig.db.owners.get(&ana.id).copied();
+    let is_known = rig
+        .db
+        .rows
+        .values()
+        .any(|row| row.author == Some(account(1)));
+    assert_eq!(owner.is_some(), is_known);
+}
+
+#[test]
+fn whoever_waits_for_an_edit_in_the_batch_that_is_out_is_told_the_end() {
+    let mut rig = Rig::new();
+    crate::edits::append(&mut rig, 1, "out");
+    let _out = rig.freeze();
+    crate::edits::append(&mut rig, 2, "waiting");
+    rig.said.clear();
+    rig.input(Input::End(CloseReason::Gone));
+    let is_answer = |said: &&Output| matches!(said, Output::Answer { result: Err(_), .. });
+    assert_eq!(rig.said.iter().filter(is_answer).count(), 2);
 }
