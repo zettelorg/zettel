@@ -284,10 +284,7 @@ impl Reading<'_> {
 
     /// For everything there is, by its name and by its id.
     fn searches(&self) -> Vec<(Option<Uuid>, Value)> {
-        let search = |text: &str, filters: Value| {
-            json!({ "text": text, "typing": "in_progress", "filters": filters, "sort": "best",
-                    "after": null })
-        };
+        let search = |text: &str, filters: Value| json!({ "text": text, "typing": "in_progress", "filters": filters, "sort": "best" });
         let truth = self.truth;
         let words = ["", "SECRET", "secret", "SECRE", "SECRTE"].into_iter();
         let titles = truth.pages.iter().map(|page| page.title.as_str());
@@ -485,8 +482,8 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
     ensure!(tree == live, "the tree is {tree:?} and not {live:?}");
 
     // The server that has made all changes: its index is behind some of them.
-    let search = json!({ "text": "SECRET TEXT", "typing": "in_progress", "filters": [], "sort": "best",
-                         "after": null });
+    let search =
+        json!({ "text": "SECRET TEXT", "typing": "in_progress", "filters": [], "sort": "best" });
     let uri = format!("/api/workspaces/{workspace}/search");
     let found = caller
         .send(&stage.app, http::Method::POST, &uri, &search)

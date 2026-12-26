@@ -38,7 +38,7 @@ impl Asker {
     /// What is found for a text that is still being typed, and how long that took.
     async fn search(&self, text: &str) -> Result<(SearchResponse, Duration)> {
         let search = json!({
-            "text": text, "typing": "in_progress", "filters": [], "sort": "best", "after": null,
+            "text": text, "typing": "in_progress", "filters": [], "sort": "best",
         });
         self.ask(&search).await
     }

@@ -229,7 +229,7 @@ async fn type_beside_searches(stage: &Stage) -> Result<()> {
             cpu.run(lane, work).await.is_ok()
         });
     }
-    let search = json!({ "text": "words", "typing": "complete", "filters": [], "sort": "best", "after": null });
+    let search = json!({ "text": "words", "typing": "complete", "filters": [], "sort": "best" });
     let uri = crate::tenancy::uri(&stage.world.a, "/search");
     let mut searches = Vec::new();
     for _ in 0..20 {

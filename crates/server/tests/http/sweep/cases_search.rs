@@ -19,7 +19,6 @@ pub(super) fn cases() -> Vec<Case> {
                     "typing": "complete",
                     "filters": [{ "filter": "tag", "tag_id": w.tags.read_me }],
                     "sort": "best",
-                    "after": null,
                 })
             },
             caller: Caller::Guest,

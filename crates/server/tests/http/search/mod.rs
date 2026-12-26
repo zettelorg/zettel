@@ -111,7 +111,7 @@ fn titles(answer: &SearchResponse) -> Vec<String> {
 }
 
 fn query(text: &str) -> Value {
-    json!({ "text": text, "typing": "in_progress", "filters": [], "sort": "best", "after": null })
+    json!({ "text": text, "typing": "in_progress", "filters": [], "sort": "best" })
 }
 
 /// `search` with these fields instead.

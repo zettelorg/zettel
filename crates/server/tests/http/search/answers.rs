@@ -149,7 +149,8 @@ async fn parts_follow_each_other_without_a_gap_and_without_repeating() -> Result
         let mut sizes = Vec::new();
         let mut after = None;
         loop {
-            let part = with(search.clone(), &json!({ "after": after }));
+            let place = after.map_or_else(|| json!({}), |after| json!({ "after": after }));
+            let part = with(search.clone(), &place);
             let part = library.search(library.member(), &part).await?;
             sizes.push(part.hits.len());
             found.extend(part.hits.iter().map(|hit| hit.page.clone()));
