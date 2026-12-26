@@ -63,6 +63,8 @@ check_settings() {
   same "Postgres of the backup and of the tests" \
     "$(yq 'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.containers[0].image' "$examples/backup-cronjob.yaml")" \
     "postgres:${postgres}"
+  same "Postgres of the restore and of the tests" \
+    "$(yq '.spec.template.spec.containers[0].image' "$examples/restore-job.yaml")" "postgres:${postgres}"
   same "Postgres of the example and of the tests" \
     "$(yq '.spec.imageName' "$examples/postgres-cloudnative-pg.yaml")" "ghcr.io/cloudnative-pg/postgresql:${postgres%%-*}"
   for name in ZETTEL_BIND MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_; do
@@ -151,4 +153,4 @@ try_values ingress values-ingress.yaml
 try_values gateway values-gateway.yaml
 try_values authentik values-ingress.yaml values-authentik.yaml
 check_app_template
-known "$examples"/{postgres-cloudnative-pg,backup-cronjob,flux-chart,flux-app-template}.yaml
+known "$examples"/{postgres-cloudnative-pg,backup-cronjob,restore-job,flux-chart,flux-app-template}.yaml
