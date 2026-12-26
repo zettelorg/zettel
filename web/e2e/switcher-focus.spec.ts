@@ -111,7 +111,7 @@ test("the focus stays in its box, and Tab finds only the box and the close butto
   // A press on a heading of the list, or on the footer, is on nothing to press.
   await page.getByText("Pages", { exact: true }).last().click();
   await expect(box(page)).toBeFocused();
-  await page.getByText("move", { exact: true }).click();
+  await page.getByRole("dialog", { name: "Find a page" }).locator("footer").click();
   await expect(box(page)).toBeFocused();
   await page.keyboard.type("x");
   await expect(box(page)).toHaveValue("shelfx");
