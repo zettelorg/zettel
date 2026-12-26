@@ -29,7 +29,7 @@ export function PasswordField({
   return (
     <FieldFrame
       label={label}
-      hideLabel={hideLabel ?? false}
+      hideLabel={hideLabel}
       description={description}
       error={error}
       disabled={disabled}

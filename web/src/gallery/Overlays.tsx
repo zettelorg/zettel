@@ -13,6 +13,7 @@ import { useState } from "react";
 import {
   AlertDialog,
   Button,
+  ConfirmDialog,
   ContextMenu,
   Dialog,
   DialogClose,
@@ -25,8 +26,10 @@ import {
   MenuSub,
   Popover,
   PopoverClose,
+  Select,
   showToast,
   TextField,
+  Tooltip,
 } from "../ui";
 import { galleryParam, Specimen, Stack } from "./parts";
 
@@ -35,6 +38,15 @@ const spaces: readonly { name: string; icon: LucideIcon }[] = [
   { name: "Operations", icon: FolderInput },
   { name: "Handbook", icon: FolderInput },
 ];
+
+const longTitle =
+  "Save acknowledgements, close codes and what the client does when the socket never answers";
+
+const expiries = [
+  { value: "week", label: "In a week" },
+  { value: "month", label: "In a month" },
+  { value: "never", label: "Never" },
+] as const;
 
 function PageMenuItems() {
   const [wide, setWide] = useState(false);
@@ -108,8 +120,22 @@ export function Overlays() {
           confirmLabel="Delete"
           tone="danger"
           defaultOpen={open === "alert"}
-          onConfirm={() => showToast({ title: "3 pages moved to Trash", tone: "success" })}
+          onConfirm={() => {
+            showToast({ title: "3 pages moved to Trash", tone: "success" });
+          }}
           trigger={<Button variant="danger">Delete pages</Button>}
+        />
+      </Specimen>
+      <Specimen
+        title="ConfirmDialog"
+        note="For an action that takes a moment: busy while it runs, open again if it fails."
+      >
+        <ConfirmDialog
+          title="Leave Fernhill?"
+          description="You lose access to its pages until someone invites you again."
+          confirmLabel="Leave workspace"
+          onConfirm={() => new Promise((resolve) => setTimeout(resolve, 1500))}
+          trigger={<Button>Leave, slowly</Button>}
         />
       </Specimen>
       <Specimen title="Popover">
@@ -125,6 +151,50 @@ export function Overlays() {
             </PopoverClose>
           </div>
         </Popover>
+      </Specimen>
+      <Specimen
+        title="Layers"
+        note="Whatever opens last is on top: a dialog opened from a popover covers it."
+      >
+        <Popover
+          title="Public link"
+          defaultOpen={open === "layers"}
+          trigger={<Button>Popover with a dialog</Button>}
+        >
+          <p className="text-ink-muted">Anyone with the link can read this page.</p>
+          <div className="mt-3">
+            <Dialog
+              title="Set an expiry"
+              description="The link stops working after this date."
+              defaultOpen={open === "layers"}
+              trigger={<Button size="sm">Set an expiry</Button>}
+            >
+              <Select label="Expires" options={expiries} defaultValue="month" />
+            </Dialog>
+          </div>
+        </Popover>
+      </Specimen>
+      <Specimen title="Long titles" note="A popup is never wider than the room it has.">
+        <Menu defaultOpen={open === "long"} trigger={<Button>Recent pages</Button>}>
+          <MenuItem icon={Pencil} shortcut="Ctrl R">
+            {longTitle}
+          </MenuItem>
+          <MenuItem icon={Copy}>Close codes</MenuItem>
+        </Menu>
+        <Select
+          label="Parent page"
+          hideLabel
+          options={[
+            { value: "long", label: longTitle },
+            { value: "short", label: "Close codes" },
+          ]}
+          defaultValue="long"
+          defaultOpen={open === "long-select"}
+          className="w-40"
+        />
+        <Tooltip content={longTitle} defaultOpen={open === "long-tooltip"} side="top">
+          <Button>A long tooltip</Button>
+        </Tooltip>
       </Specimen>
       <Specimen
         title="Menu"

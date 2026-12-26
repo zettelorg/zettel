@@ -4,16 +4,19 @@ use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::ops::ControlFlow;
 
-use super::lexeme::{Lexeme, push_quoted};
-use super::token::{Token, tokenize};
+use super::lexeme::{Lexeme, push_quoted, volume};
+use super::token::{Group, groups};
 
 /// The highest position a `tsvector` can hold.
 const MAX_POSITION: u16 = 16_383;
 /// The last position given to a single word. Words after it all share [`MAX_POSITION`]. The gap is
 /// wider than any distance a query asks for (2), so phrases never match across it by accident.
 const LAST_PRECISE_POSITION: u16 = MAX_POSITION - 3;
-/// The most positions a `tsvector` keeps for one lexeme.
-const MAX_POSITIONS_PER_LEXEME: usize = 256;
+/// The most positions a `tsvector` keeps for one lexeme. Further ones go to another lexeme, a
+/// volume of the first.
+const POSITIONS_PER_VOLUME: usize = 256;
+/// The most bytes that marking a volume adds to a lexeme. There are at most 64 volumes.
+const VOLUME_MARK_BYTES: usize = 3;
 /// The most bytes of lexemes and positions a `tsvector` can hold.
 const MAX_BYTES: usize = (1 << 20) - 1;
 /// What a new lexeme costs besides its text: alignment, a position count and one position.
@@ -43,18 +46,22 @@ pub struct IndexedPage {
     pub coverage: Coverage,
 }
 
-/// How much of a page its `tsvector` covers. Ordered from best to worst.
+/// How much of a page its `tsvector` covers. Ordered from best to worst. Store it with the page:
+/// it decides how the page must be searched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Coverage {
-    /// All of it.
+    /// All of it. [`SearchQuery::to_tsquery`](super::SearchQuery::to_tsquery) is exact. This does
+    /// not depend on how often a word is repeated.
     Full,
-    /// Every single word is found, but sequences may be missed: quoted phrases, compounds such as
-    /// `example.com`, and three or more characters of Chinese, Japanese or Korean. The page is
-    /// longer than Postgres can hold positions for (about 16,000 words, or as many characters of
-    /// those languages), or repeats a word more than 256 times.
+    /// Every word and every compound such as `192.168.1.20` is found, but not every sequence:
+    /// quoted phrases, and three or more characters of Chinese, Japanese or Korean, may be missed
+    /// towards the end. The page has more than about 16,000 words, or characters of those
+    /// languages. Search it with [`SearchQuery::candidates`](super::SearchQuery::candidates).
     PhrasesLimited,
-    /// Only the beginning of the page is found. The page has more distinct words than fit in the
-    /// 1 MB of a `tsvector`.
+    /// The page has more distinct words than fit in the 1 MB of a `tsvector`, so words that occur
+    /// only towards its end are not in the index. No query finds the page by them, and an
+    /// exclusion does not see them. Search it like [`Self::PhrasesLimited`], which rejects pages
+    /// with excluded words, but some matching pages stay missing.
     WordsMissing,
 }
 
@@ -131,6 +138,7 @@ struct Position {
 
 #[derive(Debug)]
 struct Entry {
+    lexeme: String,
     positions: Vec<Position>,
     /// The entry of this lexeme's stem, if it has one of its own.
     stem: Option<usize>,
@@ -141,8 +149,9 @@ struct Full;
 
 #[derive(Debug)]
 struct Lexicon {
-    /// Stored lexeme to index in `entries`, which is in order of first use.
+    /// Stored lexeme to index in `entries`.
     ids: HashMap<String, usize>,
+    /// In order of first use.
     entries: Vec<Entry>,
     next_position: u16,
     bytes: usize,
@@ -161,20 +170,37 @@ impl Lexicon {
     }
 
     fn add_text(&mut self, weight: Weight, text: &str) -> ControlFlow<()> {
-        let mut tokens = tokenize(text).peekable();
-        if tokens.peek().is_none() {
-            return ControlFlow::Continue(());
-        }
-        for token in tokens {
-            let at = self.take_position();
-            if self.add_token(token, Position { at, weight }).is_err() {
+        let before = self.next_position;
+        for group in groups(text) {
+            if self.add_group(group, weight).is_err() {
                 self.coverage = Coverage::WordsMissing;
                 return ControlFlow::Break(());
             }
         }
-        // An unused position between texts keeps phrases from matching across them.
-        self.next_position = self.next_position.saturating_add(1);
+        if self.next_position > before {
+            // An unused position between texts keeps phrases from matching across them.
+            self.next_position += 1;
+        }
         ControlFlow::Continue(())
+    }
+
+    fn add_group(&mut self, group: Group, weight: Weight) -> Result<(), Full> {
+        let mut joined = group.joined;
+        for token in group.tokens {
+            let position = Position {
+                at: self.take_position(),
+                weight,
+            };
+            let compound = joined.take().map(|joined| Lexeme::Exact(joined.text));
+            let parts = token.parts.into_iter().map(Lexeme::Part);
+            for lexeme in std::iter::once(Lexeme::Exact(token.text))
+                .chain(parts)
+                .chain(compound)
+            {
+                self.add_lexeme(&lexeme, position)?;
+            }
+        }
+        Ok(())
     }
 
     fn take_position(&mut self) -> u16 {
@@ -187,24 +213,25 @@ impl Lexicon {
         position
     }
 
-    /// Adds a token under its text and its stem, or not at all.
-    fn add_token(&mut self, token: Token, position: Position) -> Result<(), Full> {
-        let id = match self.ids.get(&token.text) {
+    /// Adds a lexeme and its stem, or neither.
+    fn add_lexeme(&mut self, lexeme: &Lexeme, position: Position) -> Result<(), Full> {
+        let stored = lexeme.stored();
+        let id = match self.ids.get(&stored) {
             Some(id) => *id,
-            None => self.insert_token(token)?,
+            None => self.insert(stored, lexeme.stem())?,
         };
         let stem = self.entries.get(id).and_then(|entry| entry.stem);
         self.add_position(id, position)?;
         stem.map_or(Ok(()), |stem| self.add_position(stem, position))
     }
 
-    fn insert_token(&mut self, token: Token) -> Result<usize, Full> {
-        let stem = Lexeme::stem_of(&token).map(|lexeme| lexeme.stored());
+    fn insert(&mut self, stored: String, stem: Option<Lexeme>) -> Result<usize, Full> {
+        let stem = stem.map(|stem| stem.stored());
         let new_stem = stem.as_ref().filter(|stem| !self.ids.contains_key(*stem));
         let stem_bytes = new_stem.map_or(0, |stem| stem.len() + LEXEME_OVERHEAD);
-        self.reserve(token.text.len() + LEXEME_OVERHEAD + stem_bytes)?;
+        self.reserve(stored.len() + LEXEME_OVERHEAD + stem_bytes)?;
         let stem = stem.map(|stem| self.entry_id(stem));
-        let id = self.entry_id(token.text);
+        let id = self.entry_id(stored);
         if let Some(entry) = self.entries.get_mut(id) {
             entry.stem = stem;
         }
@@ -212,8 +239,9 @@ impl Lexicon {
     }
 
     fn entry_id(&mut self, lexeme: String) -> usize {
-        *self.ids.entry(lexeme).or_insert_with(|| {
+        *self.ids.entry(lexeme).or_insert_with_key(|lexeme| {
             self.entries.push(Entry {
+                lexeme: lexeme.clone(),
                 positions: Vec::new(),
                 stem: None,
             });
@@ -222,22 +250,23 @@ impl Lexicon {
     }
 
     fn add_position(&mut self, id: usize, position: Position) -> Result<(), Full> {
-        let used = self
-            .entries
-            .get(id)
-            .map_or(0, |entry| entry.positions.len());
-        if used > 0 {
-            if position.at == MAX_POSITION {
-                // The lexeme is findable already, and a shared position is no use to phrases.
-                return Ok(());
-            }
-            if used >= MAX_POSITIONS_PER_LEXEME {
-                self.coverage = self.coverage.max(Coverage::PhrasesLimited);
-                return Ok(());
-            }
-            // The first position was paid for when the lexeme was inserted.
-            self.reserve(POSITION_BYTES)?;
+        let Some(entry) = self.entries.get(id) else {
+            return Ok(());
+        };
+        // A lexeme that is findable already gains nothing from the shared last position. And two
+        // words at one position can have the same stem.
+        let is_useless = |last: &Position| position.at == MAX_POSITION || position.at == last.at;
+        if entry.positions.last().is_some_and(is_useless) {
+            return Ok(());
         }
+        self.reserve(match entry.positions.len() {
+            // Paid for when the lexeme was inserted.
+            0 => 0,
+            n if n.is_multiple_of(POSITIONS_PER_VOLUME) => {
+                entry.lexeme.len() + VOLUME_MARK_BYTES + LEXEME_OVERHEAD
+            }
+            _ => POSITION_BYTES,
+        })?;
         if let Some(entry) = self.entries.get_mut(id) {
             entry.positions.push(position);
         }
@@ -253,19 +282,18 @@ impl Lexicon {
     }
 
     fn render(&self) -> TsVectorLiteral {
-        let mut lexemes: Vec<(&str, usize)> = self
-            .ids
-            .iter()
-            .map(|(lexeme, id)| (lexeme.as_str(), *id))
-            .collect();
-        lexemes.sort_unstable_by_key(|(_, id)| *id);
         let mut out = String::with_capacity(self.bytes * 2);
-        for ((lexeme, _), entry) in lexemes.into_iter().zip(&self.entries) {
-            if !out.is_empty() {
-                out.push(' ');
+        for entry in &self.entries {
+            for (number, positions) in entry.positions.chunks(POSITIONS_PER_VOLUME).enumerate() {
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                match number {
+                    0 => push_quoted(&entry.lexeme, &mut out),
+                    _ => push_quoted(&volume(&entry.lexeme, number), &mut out),
+                }
+                push_positions(positions, &mut out);
             }
-            push_quoted(lexeme, &mut out);
-            push_positions(&entry.positions, &mut out);
         }
         TsVectorLiteral(out)
     }
@@ -285,70 +313,5 @@ fn push_positions(positions: &[Position], out: &mut String) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn body(text: &str) -> [Block<'_>; 1] {
-        [Block {
-            kind: BlockKind::Text,
-            text,
-        }]
-    }
-
-    #[test]
-    fn weights_and_positions_follow_the_page() {
-        let page = index_page(
-            "Running shoes",
-            [
-                Block {
-                    kind: BlockKind::Heading,
-                    text: "Run",
-                },
-                Block {
-                    kind: BlockKind::Text,
-                    text: "東京 run",
-                },
-            ],
-        );
-        assert_eq!(
-            page.tsvector.as_str(),
-            "'~run':1A 'running':1A '~shoe':2A 'shoes':2A 'run':4B,8 '東京':6 '京':7"
-        );
-        assert_eq!(page.coverage, Coverage::Full);
-    }
-
-    #[test]
-    fn an_empty_page_is_an_empty_vector() {
-        assert_eq!(index_page("", body(" … ")).tsvector.as_str(), "");
-    }
-
-    #[test]
-    fn words_past_the_position_limit_are_found_but_not_in_phrases() {
-        let mut text: String = (0..20_000).map(|n| format!("w{} ", n % 5_000)).collect();
-        text.push_str("last");
-        let page = index_page("", body(&text));
-        assert_eq!(page.coverage, Coverage::PhrasesLimited);
-        assert!(page.tsvector.as_str().ends_with(" 'last':16383"));
-        assert!(page.tsvector.as_str().contains("'w1':2,5002,10002,15002 "));
-    }
-
-    #[test]
-    fn repeated_words_keep_the_first_256_positions() {
-        let page = index_page("", body(&"word ".repeat(300)));
-        assert_eq!(page.coverage, Coverage::PhrasesLimited);
-        assert!(page.tsvector.as_str().ends_with(",255,256"));
-    }
-
-    #[test]
-    fn oversized_pages_keep_the_title_and_the_beginning() {
-        let text: String = (0..200_000).map(|n| format!("word{n} ")).collect();
-        let page = index_page("Title", body(&text));
-        assert_eq!(page.coverage, Coverage::WordsMissing);
-        assert!(
-            page.tsvector
-                .as_str()
-                .starts_with("'~titl':1A 'title':1A 'word0':3 ")
-        );
-        assert!(!page.tsvector.as_str().contains("'word199999'"));
-    }
-}
+#[path = "tsvector_tests.rs"]
+mod tests;

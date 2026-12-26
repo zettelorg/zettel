@@ -51,7 +51,7 @@ export function CopyField({ label, hideLabel, value, description, className }: C
 
   return (
     <div className={cx("flex min-w-0 flex-col gap-1.5", className)}>
-      <FieldFrame label={label} hideLabel={hideLabel ?? false} description={description}>
+      <FieldFrame label={label} hideLabel={hideLabel} description={description}>
         <span className="flex gap-2">
           <Field.Control
             ref={input}
@@ -64,7 +64,7 @@ export function CopyField({ label, hideLabel, value, description, className }: C
             )}
           />
           <Button
-            className="h-[calc(var(--control-h)+4px)]"
+            className="min-h-[calc(var(--control-h)+4px)]"
             iconStart={<Icon icon={outcome === "copied" ? Check : Copy} />}
             onClick={() => void onCopy()}
           >

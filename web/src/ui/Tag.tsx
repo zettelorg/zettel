@@ -25,23 +25,29 @@ const colors: Record<TagColor, string> = {
   violet: "bg-tag-violet-bg text-tag-violet-ink",
 };
 
-export interface TagProps {
+/** A tag that can be removed has a button, and the button says which tag it removes. */
+type TagRemoval =
+  | { onRemove?: undefined; removeLabel?: undefined }
+  | {
+      onRemove: () => void;
+      /** Names the tag too, as the button is read alone: "Remove tag Sync". */
+      removeLabel: string;
+    };
+
+export type TagProps = TagRemoval & {
   color?: TagColor;
   /** Shows a dot before the text, for a status such as "In review". */
   dot?: boolean;
-  /** Adds a remove button. `removeLabel` names it, for example "Remove tag Sync". */
-  onRemove?: () => void;
-  removeLabel?: string;
   className?: string;
   children: ReactNode;
   ref?: Ref<HTMLSpanElement>;
-}
+};
 
 export function Tag({
   color = "grey",
   dot = false,
   onRemove,
-  removeLabel = "Remove",
+  removeLabel,
   className,
   children,
   ref,

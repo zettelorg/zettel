@@ -1,0 +1,57 @@
+# Words for the golden test of stemming.
+#
+# The roots are our own. The endings and exceptions are those that the Snowball stemming algorithms
+# (https://snowballstem.org) treat specially, to make changes to them show. The words are
+# prefix + root + ending, ending + inflection, and what is listed as is. Snowball's licence:
+#
+# Copyright (c) 2001, Dr Martin Porter
+# Copyright (c) 2004,2005, Richard Boulton
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice,
+# this list of conditions and the following disclaimer.
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+# this list of conditions and the following disclaimer in the documentation
+# and/or other materials provided with the distribution.
+# 3. Neither the name of the Snowball project nor the names of its contributors
+# may be used to endorse or promote products derived from this software
+# without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+# ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+# ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+# (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+# LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+# ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+# SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+[english]
+roots: act admir allow argu bake beauti bodi busi carri cheer commun control copi cri depend differ easi edit employ fall fit fold formul friend gener happi hop hope index inform knee laps lead logic love mani mount nation note open oper organ paint plan play predic program quarter radic rat relat run sensit sing skat sort studi teach time trap triplic tri use valu vigil write y
+endings: able abli al alism aliti alize alli ance anci andes ant arsen at ate ation ational ative atlas ator bb bias biliti bl bli canning commun cosmos dd dying e early earring ed edly eed eedly ement ence enci ent entli er exceed ff ful fulli fulness gener gently gg herring howe ible ic ical icate iciti idly ied ies ing ingly inning ion ism iti ive iveness iviti iz ization ize izer l lessli li lying ment mm ness news nn ogi only ous ousli ousness outing pp proceed rr s singly skies skis sky ss sses succeed tional tt tying ugly us
+inflections: s es ed ing ingly er y ly ness al ize ation ful
+words: actbbed actbled actdded actffed actgged actmmed actpped acttted
+
+[russian]
+roots: книг вод стол рук путешеств рабоч красив нов хорош дел чита говор пиш смотр встреч отчёт проект решен заметк бюджет команд срок документ врем город стран люб жизн мысл важн русск перв сильнейш образован
+endings: а ам ами ах ая в вш вши вшись е ев его ее еи ей ейте ейш ейше ем ему ен ена ено ены ет ете ешь ею и ив ивш ивши ившись ие ией ием ии ий ил ила или ило им ими ит ите ить их ишь ию ия иям иями иях й йте л ла ли ло н на нн нно но ны о ов ого ое ой ом ому ост ость ою сь ся ть у ует уй уйте ую уют ующ щ ы ыв ывш ывши ывшись ые ый ыл ыла ыли ыло ым ыми ыт ыть ых ь ье ью ья ю ют ющ юю я ям ями ят ях яя
+inflections: а у ом ы ов ами ость ейший
+words: книгейшеа книгившая книгнная книгостью книгующая книгывшая
+
+[greek]
+roots: φιλ οδ σπιτ βιβλι γραφ αγαπ μαθητ δασκαλ πολ θαλασσ ημερ κοιν δημοκρατ μεγαλ παιδ ανθρωπ γυναικ αγορ τραγουδ χωρ
+endings: ΐ ά έ ή ί ΰ α αβαρ αβαστ αβρ αγ αγα αγαμε αγαν αγανε αγατε αγε αγεσ αγκ αγνωστικ αδ αδαπ αδεσ αδηφ αδων αει αειμν αειπ αζ αθ αθιγγ αθρο αιθ αιμοστ αιν αιρ αιφν ακαταπ ακι ακια ακτ αλ αλεξανδριν αλισφ αλλοσουσ αμ αμαι αμαλ αμαλλι αμαν αμβρ αμερικαν αμεταμφ αμηχ αμμοχαλ αμπαρ αν αναμπα αναπ αναρρ ανηθ ανηκ ανθρ ανικ ανοργ αντιδ αντιδανε ανυπ ανυστ αορ απ απεκλε απερ απηγ απιθ απλ αποθ αποκ αποκλε αποστ αποτ αρ αρακι αρακια αρκ αρρ αρτιπ ασ ασαι ασβ ασε ασουσ ασπ ασπαρ ασυμπ ασχ ατα αται ατομικ ατσιγγ αφ αχαρ αχν αχρ αχτ αω β βαθυγαλ βαθυρι βαλ βαμβ βαρ βαρκ βαρον βασ βασκ βελ βεν βετερ βι βιομηχ βλεπ βολ βολβορ βουβ βουλκ βρ βραχμ βραχυκ βρομ βρωμ βυζαντιν γ γαλ γε γεγονοσ γεγονοτα γεγονοτοσ γεγονοτων γεμ γερ γηπ γιαγι γιαν γιγαντοαφ γκ γκε γκρ γλ γλυκορ γλυκυρ γνωστικ γυρ δ δανε δαπ δε δεκ δερβεν δεσποζ δευτερευ δημοκρατ διαθ διατ διαφ διπλ δραδουμ δροσοπ δυσχρ δωδεκαν ε εγκλε εδεσ εδων εθνικ ει εισ ειτε εκθ εκλε εκλεκτικ εκλιπ εκτελ ελ εμ εμπ εμπα εν εναρ ενδ ενδιαφερ ενθ ενοργ εξαρχα εξωδ εξων επα επε επιτ επταν ερ ερημον εσ εσαι εσε εστατ εστερ εσωκλε εται ευθ ευπ ευρ ευχρ εχθ εων εωσ ζ ζω ζωντ η ηγουμεν ηδ ηδεσ ηδων ηθ ηθει ηθεισ ηθειτε ηθηκα ηθηκαμε ηθηκαν ηθηκανε ηθηκατε ηθηκε ηθηκεσ ηθουμε ηθουν ηθουνε ηθω ηκα ηκαμε ηκαν ηκανε ηκατε ηκε ηκεσ ησ ησα ησαμε ησαν ησανε ησατε ησε ησει ησεσ ησετε ησου ησουμε ησουν ησουνε ηστε ησω ηφα θ θαρρ θεατριν θει θυσ ι ια ιβ ιδ ιδια ιδιο ιδιων ιεμαι ιεμαστε ιεσαι ιεσαστε ιεται ιζα ιζαμε ιζαν ιζανε ιζατε ιζε ιζει ιζεισ ιζεσ ιζετε ιζουμε ιζουν ιζουνε ιζω ικ ικα ικο ικου ικων ιμπ ιομασταν ιομαστε ιομουν ιομουνα ιονταν ιοντανε ιοντουσαν ιοσασταν ιοσαστε ιοσουν ιοσουνα ιοταν ιοτανε ιου ιουμα ιουμαστε ιουνται ιουνταν ιουντανε ιπ ιρ ισα ισαμε ισαν ισανε ισατε ισε ισει ισεισ ισεσ ισετε ισκε ισκο ισκοσ ισκου ισμο ισμοι ισμοσ ισμου ισμουσ ισμων ισουμε ισουν ισουνε ιστα ιστε ιστεσ ιστη ιστησ ιστο ιστοι ιστοσ ιστου ιστουσ ιστων ισω ιτσα ιτσασ ιτσεσ ιτσων ιων κ καθ καθαρευ καθεστωσ καθεστωτα καθεστωτοσ καθεστωτων καιμ κακ κακομουτσ καλιακ καλλιν καλπ καλπουζ καπακ καπνοβιομηχ καρδ καστ καστελ καταγαλ καταδ κατραπ κλε κλιβ κλιμ κοιλαρφ κοινοχρ κομ κον κοπ κορ κορμορ κορν κρασπ κρεασ κρεατα κρεατοσ κρεατων κροκαλοπ κτ κυλ κυματ κυρ λ λαβρ λαμπιδ λαοπλ λαρ λαχ λεχ ληγ λι λιβ λιχ λλ λου λουθηρ λουλ λοχ λυγ λυκ μ μαιντ μακ μακρυν μαλ μαλλ μαμ μαν μαντιλ μαρ μαρκ ματα ματοσ ματων μεγ μεγαλον μεγλοβιομηχ μεδ μελ μερ μεσαζ μετασε μετεπε μην μικροβιομηχ μικροσε μιλ μουλ μουσουλμ μουστ μπαγιατ μπαμπ μπαν μπολ μπορ μποσ μπρ μωαμεθ ν ναγκασ ναρθ ναυ ναυλοχ νεοπ νετ νισ νιτ νιφ νομοτ νταβ νταντ ντρ νυφ ξ ξαναπα ξεθ ξεφ ξηροκλιβ ξικ ο οβελ οδ οθ οι οκ ολιγοδαμ ολο ολογαλ ολογια ολογιου ολογιων ολοπ ομ ομαι ομασταν ομαστε ομοτ ομουν ομουνα ονται ονταν οντανε οντασ οντουσαν οπ ορφ οσ οσασταν οσαστε οσουν οσουνα οταν οτανε οτατ οτερ ου ουδακι ουδακια ουδεσ ουδων ουλ ουλαμ ουμαι ουμαστε ουμε ουν ουνε ουνται ουνταν ουντανε ουρ ουσ ουσα ουσαμε ουσαν ουσανε ουσατε ουσε ουσεσ οφ π πα παγ παιχν παλιμψ παμφ πανταχ παρ παρακαλ παρακαταθ παρασουσ πατ πατερ πε πεθ πεθερ πελ πελεκ πενταρφ περασ περατα περατη περατοσ περατων περηφ περιπα περιτρ πεταλ πετσ πιθ πικαντ πικρ πιπερορ πιτσ πλ πλατ πλε πλεξ πλιατσ ποδαρ πολισ πολυδαπ πολυμηχ πολυρ πολυφ πον πορτολ ποστελν ποτ πουκαμ πουριτ πρ προ προσθ προστ προσωποπ πρωτ πρωτοδ πυρ ρ ραθ ροθ ρον ρπ ρυ ς σ σαρακατσ σβ σε σερπ σερτ σθ σιγ σιδηροπ σιχ σκ σκαγια σκαγιου σκαγιων σκελ σκεπτικ σκουλ σκωλ σλοβ σμην σογια σογιου σογιων σοκ σουλτ σπ σπαν σπι στεγ στεφ στραβομουτσ συμπ συν συναδ συναθρο συνδ συνθ συνομηλ συντ συρφ σφ σχ τ ταβ ταθ τατογια τατογιου τατογιων ταχ τερασ τερατα τερατοσ τερατων τετ τζ τιθ τοκ τοπικ τοσ τρ τραγ τριπολ τσ τσα τσαγ τσαμ τσαρλατ τσεχοσλοβ τσιγγ τσοπ υ υπ υπερηφ υπερθ υποδ υποκοπ υποτ υποτειν υσ υτατ υτερ υψ φ φα φαγ φαγια φαγιου φαγιων φαρμ φαρμακ φε φιλ φιλον φλ φορ φρ φραγκ φρυδ φυλ φυλοδ φυσ φωσ φωτα φωτοσ φωτοστεφ φωτων χ χαδ χαμηλοδαπ χαρ χαρτοπα χασ χερσον χν χορτ χρ χτ χωρ ψ ψαλ ψηλοταβ ψοφ ψυχοπλ ω ωθηκα ωθηκαμε ωθηκαν ωθηκανε ωθηκατε ωθηκε ωθηκεσ ων ωντασ ωριοπλ ωτατ ωτερ ωφελ ϊ ϋ ό ύ ώ
+inflections: α ασ ατα ε εσ ει εισ ω ων ο οσ ου οι ομαι ουμε αμε ησαμε αγαμε αδεσ ακι αρα ιζω ιζα ικα ικο ελε ετε εσαι ηθηκε ηδων ιμα ισμα ισα ισε ιστοσ οτερο ουδεσ ουσα υνα ανε αν ιεστε οντασ αξιμο ασια ηστε ισκο ιστικο ια
+words: έιδια αβασταγα αγνωστικισμο αδαπεδεσ αδηφαγα αειπαγα αειπεδεσ αθεων αιμοσταγα αιριδια αιφνιδια αλεξανδρινισμο αλισφαγα αλισφηκα αμαγα αμαλαγα αμαλλιαγα αμηχωθηκα αμπαρεων αντιδανεισμο ανυπαγα ανυπεδεσ ανυσταγα απεραγα απιθηκα αποθηκα αποκλεισμο αποταγα αρακιαρακι αρακιααρακι αρτιπαγα ασεισμο ασπαγα ασπαραγα ασυμπαγα ατομικισμο αχαραγα βελεων βεναγα βενωθηκα βιωθηκα βυζαντινισμο γηπεδεσ γνωστικισμο δανεισμο δερβεναγα διαθηκα διαταγα δροσοπαγα δροσοπεδεσ δωδεκανησα εγκλεισμο εθνικισμο εκλεκτικισμο εμπεδεσ εξωνηθουνε επιταγα επτανησα ερημονησα ζωωθηκα θεατρινισμο κακομουτσηθουνε κρασπεδεσ κροκαλοπαγα λλαγα λοχαγα μεγαλονησα μετασεισμο μικροσεισμο μιλεδεσ μπραγα ναρθηκα ναυαγα ναυλοχαγα νεοπαγα νομοταγα ξεφαγα ολοιδια ολοπαγα ομοταγα ουλαμαγα ουραγα οφαγα παιχνιδια παμφαγα παρακαταθηκα πελαγα πολυφαγα προσθηκα προσταγα προσωποπαγα ρπαγα σιδηροπαγα σκεπτικισμο σκουληκα σκωληκα σμηναγα σπιηθουνε στραβομουτσηθουνε συνθηκα συνταγα τοπικισμο υποταγα υψωθηκα φραγα χαραγα χερσονησα χορταγα ψαλιδια ψοφαγα
+
+[arabic]
+roots: كتاب مدرس معلم بيت سيار طالب عمل درس كتب لعب سافر مشروع اجتماع تقرير قرار فريق ميزاني ملاحظ مدين حكوم
+prefixes: ال بال وال فال كال لل و ف ي ت ن سي ست سأ
+endings: آ أ أآ أأ أؤ أإ أا ؤ إ ئ ا ات ال ان ب بال بب ة ت تا تست تم تما تمو تن سأ ست سن سي ـ ف ك كال كك كم كما كمو كن لل ن نا نست ني ه ها هم هما هن و وا ون ى ي يست ين
+inflections: ات ون ها هم ة ي

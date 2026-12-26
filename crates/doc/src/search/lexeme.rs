@@ -1,53 +1,55 @@
-//! The lexemes a token is indexed under, and how they are written in Postgres literals.
+//! The lexemes words are indexed under, and how they are written in Postgres literals.
 
-use super::stem::{has_stem, stem};
-use super::token::{Token, TokenKind};
+use super::stem::stem;
 
-/// Marks a stem. No folded word contains it, so stems never collide with words as written.
-const STEM_MARK: char = '~';
+/// Marks a stem in front of it, and further positions of a lexeme behind it. No folded word
+/// contains it, so neither collides with words as written.
+const MARK: char = '~';
+/// Marks a part of a name. No folded word contains it either.
+const PART_MARK: char = '+';
 
 /// Something a page can contain and a query can ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Lexeme {
-    /// A folded word, or a pair of characters.
+    /// A folded word, a compound in one word, or a pair of characters.
     Exact(String),
-    /// The stem of a word that is not its own stem.
+    /// A folded word inside a `camelCase` name. Kept apart from words as written, so that quotes
+    /// and exclusions do not see `java` in `JavaScript`.
+    Part(String),
+    /// The stem of a word that is not its own stem, or of any part.
     Stem(String),
 }
 
 impl Lexeme {
-    /// The stem lexeme `token` is indexed under besides its text, if any.
-    pub(super) fn stem_of(token: &Token) -> Option<Self> {
-        stem_text(token)
-            .filter(|stem| *stem != token.text)
-            .map(Self::Stem)
-    }
-
-    /// Whether `token` is indexed under this lexeme.
-    pub(super) fn is_in(&self, token: &Token) -> bool {
-        match self {
-            Self::Exact(text) => token.text == *text,
-            Self::Stem(stem) => {
-                token.kind == TokenKind::Word && token.text != *stem && has_stem(&token.text, stem)
-            }
-        }
-    }
-
     /// The lexeme as Postgres stores it.
     pub(super) fn stored(&self) -> String {
         match self {
             Self::Exact(text) => text.clone(),
-            Self::Stem(stem) => format!("{STEM_MARK}{stem}"),
+            Self::Part(text) => format!("{PART_MARK}{text}"),
+            Self::Stem(stem) => format!("{MARK}{stem}"),
         }
+    }
+
+    /// The stem this lexeme is indexed under as well, if any. A word that is its own stem needs
+    /// none, because queries look for the stem as a word too. They do not look for it as a part.
+    pub(super) fn stem(&self) -> Option<Self> {
+        match self {
+            Self::Exact(text) => stem(text).filter(|stem| stem != text),
+            Self::Part(text) => stem(text),
+            Self::Stem(_) => None,
+        }
+        .map(Self::Stem)
     }
 }
 
-/// The stem of `token`, even if it equals the token's text. `None` if its kind is never stemmed.
-pub(super) fn stem_text(token: &Token) -> Option<String> {
-    match token.kind {
-        TokenKind::Word => stem(&token.text),
-        TokenKind::Pair { .. } | TokenKind::Last => None,
-    }
+/// Where positions of `stored` go that do not fit in it. `volume` counts from 1.
+pub(super) fn volume(stored: &str, volume: usize) -> String {
+    format!("{stored}{MARK}{volume}")
+}
+
+/// What the volumes of `stored`, and nothing else, begin with.
+pub(super) fn volume_prefix(stored: &str) -> String {
+    format!("{stored}{MARK}")
 }
 
 /// Appends `stored` as a quoted lexeme, in the syntax `tsvector` and `tsquery` share. Folded text

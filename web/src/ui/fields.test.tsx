@@ -44,6 +44,34 @@ describe("TextField", () => {
     expect(screen.queryByText("Use at least 12 characters.")).not.toBeInTheDocument();
   });
 
+  it("announces an error that appears while the field is in use, in one place", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(<TextField label="Slug" />);
+    const region = container.querySelector("[aria-live]");
+    // The region is there before the message, or the message would not be announced.
+    expect(region).toHaveAttribute("aria-live", "polite");
+    expect(region).toBeEmptyDOMElement();
+    await user.type(screen.getByRole("textbox", { name: "Slug" }), "Fern hill");
+
+    rerender(<TextField label="Slug" error="No spaces." />);
+
+    expect(region).toHaveTextContent("No spaces.");
+    expect(screen.getAllByText("No spaces.")).toHaveLength(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Slug" })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Slug" })).toHaveAccessibleDescription("No spaces.");
+  });
+
+  it("gives the text to onValueChange", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn<(value: string) => void>();
+    render(<TextField label="Name" onValueChange={onValueChange} />);
+
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Fe");
+
+    expect(onValueChange.mock.calls.map(([value]) => value)).toEqual(["F", "Fe"]);
+  });
+
   it("cannot be typed in when disabled", async () => {
     const user = userEvent.setup();
     render(<TextField label="Owner" defaultValue="Mara" disabled />);
@@ -77,11 +105,31 @@ describe("TextArea", () => {
   });
 });
 
+describe("TextArea, like TextField", () => {
+  it("gives the text to onValueChange and still calls onChange", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn<(value: string) => void>();
+    const onChange = vi.fn();
+    render(<TextArea label="Reply" onValueChange={onValueChange} onChange={onChange} />);
+
+    await user.type(screen.getByRole("textbox", { name: "Reply" }), "ok");
+
+    expect(onValueChange.mock.calls.map(([value]) => value)).toEqual(["o", "ok"]);
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("announces an error that appears later", () => {
+    const { container, rerender } = render(<TextArea label="Reply" />);
+    rerender(<TextArea label="Reply" error="Could not be sent." />);
+    expect(container.querySelector("[aria-live='polite']")).toHaveTextContent("Could not be sent.");
+  });
+});
+
 describe("Checkbox", () => {
   it("toggles on a click on its label and on Space", async () => {
     const user = userEvent.setup();
     const onCheckedChange = vi.fn<(checked: boolean) => void>();
-    render(<Checkbox onCheckedChange={onCheckedChange}>Include subpages</Checkbox>);
+    render(<Checkbox label="Include subpages" onCheckedChange={onCheckedChange} />);
     const box = screen.getByRole("checkbox", { name: "Include subpages" });
 
     await user.click(screen.getByText("Include subpages"));
@@ -93,18 +141,25 @@ describe("Checkbox", () => {
   });
 
   it("reports a mixed state", () => {
-    render(<Checkbox indeterminate>Some subpages</Checkbox>);
+    render(<Checkbox label="Some subpages" indeterminate />);
     expect(screen.getByRole("checkbox", { name: "Some subpages" })).toBePartiallyChecked();
+  });
+
+  it("is named by its label alone, with the description read once, after it", () => {
+    render(<Checkbox label="Include subpages" description="Everything under this page." />);
+    const box = screen.getByRole("checkbox", { name: "Include subpages" });
+    expect(box).toHaveAccessibleDescription("Everything under this page.");
+  });
+
+  it("keeps a hidden label for screen readers", () => {
+    render(<Checkbox label="Select row 3" hideLabel />);
+    expect(screen.getByRole("checkbox", { name: "Select row 3" })).toBeInTheDocument();
   });
 
   it("does not toggle when disabled", async () => {
     const user = userEvent.setup();
     const onCheckedChange = vi.fn();
-    render(
-      <Checkbox disabled onCheckedChange={onCheckedChange}>
-        Locked
-      </Checkbox>,
-    );
+    render(<Checkbox label="Locked" disabled onCheckedChange={onCheckedChange} />);
 
     await user.click(screen.getByText("Locked"));
 
@@ -124,7 +179,8 @@ describe("Switch", () => {
         onCheckedChange={onCheckedChange}
       />,
     );
-    const control = screen.getByRole("switch", { name: /Public link/ });
+    // The name is the label alone: a description inside it would be read twice.
+    const control = screen.getByRole("switch", { name: "Public link" });
     expect(control).toHaveAccessibleDescription("Read-only, without subpages.");
 
     await user.click(control);
