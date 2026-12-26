@@ -1,30 +1,16 @@
-import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { behaviourOf, errorCode } from "@/api/errors";
 import { problemOf, type OwnWords } from "@/api/form-problem";
-import { keys } from "@/api/keys";
 import { request } from "@/api/request";
+import { signInMethodsQuery } from "@/api/sign-in-methods";
 import type { ApiErrorCode, ProviderKey, ProviderName, StartSso } from "@/api/types";
 
 import { leaveForProvider, stopLeaving, type Leaving } from "./leave";
 import { ProviderAddress } from "./provider-address";
 
-/**
- * What the sign-in page offers: whose password works, and the providers. The server answers from
- * its settings without asking the provider, so this is as fast as any other request. Whoever uses
- * it shows a failure itself, and still offers the password form.
- */
-export const signInMethodsQuery = queryOptions({
-  queryKey: keys.signInMethods,
-  queryFn: ({ signal }) => request("GET /api/auth/methods", {}, signal),
-  // It changes only when the server is started with other settings.
-  staleTime: 60_000,
-  // A second try would hold back the password form, which needs none of this.
-  retry: false,
-  meta: { handles: "all" },
-});
-
+/** What the sign-in page offers, which the first code of a page has asked for already. */
 export function useSignInMethods() {
   return useQuery(signInMethodsQuery);
 }
