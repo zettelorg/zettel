@@ -92,10 +92,15 @@ const noGroups: Groups = { recent: [], favourites: [], pages: [], actions: [] };
 
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
-/** "4 pages, 1 action": what a screen reader is told about the rows. */
+/**
+ * "4 pages, 1 action": what a screen reader is told about the rows. The entry that makes a page of
+ * the text is no find, and is not counted.
+ */
 export function described(rows: readonly Row[]): string {
-  const actions = rows.filter((row) => row.kind === "action").length;
-  const pages = rows.length - actions;
+  const pages = rows.filter((row) => row.kind === "page").length;
+  const actions = rows.filter(
+    (row) => row.kind === "action" && row.action.id !== "new_named",
+  ).length;
   const parts = [
     ...(pages > 0 ? [counted(pages, "page")] : []),
     ...(actions > 0 ? [counted(actions, "action")] : []),
@@ -255,7 +260,7 @@ export class SwitcherModel {
     if (!this.#rested || this.#pending) return;
     const { rows, dimmed, nothing } = this.#memory;
     if (!readText(this.#text).any) this.#announcement = "";
-    else if (dimmed || nothing || rows.length === 0) this.#announcement = "Nothing found";
+    else if (dimmed || nothing || described(rows) === "") this.#announcement = "Nothing found";
     else this.#announcement = described(rows);
   }
 

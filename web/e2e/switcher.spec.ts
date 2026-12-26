@@ -121,15 +121,46 @@ test("a text that finds nothing keeps the last rows, and then says so", async ({
   await expect(option).toHaveCount(1);
   await page.keyboard.type("qqq");
   await expect(page.getByText("Nothing found for “appleqqq”.")).toBeVisible();
-  await expect(page.getByRole("option")).toHaveCount(0);
+  // What is left is the offer to make that page.
+  await expect(page.getByRole("option")).toHaveText(["New page “appleqqq”"]);
   await page.keyboard.press("Control+a");
   await page.keyboard.type(">");
   await expect(group(page, "Actions").getByRole("option")).toHaveText([
     "New page",
+    "Home",
     "Settings",
     "Trash",
+    "Your account",
     /theme$/,
+    "Sign out",
   ]);
+});
+
+test("a text and Enter in one burst open the page that was typed", async ({ page }) => {
+  await signIn(page, ana);
+  await expect(tree(page)).toBeVisible();
+  await page.goto("/w/family");
+  // Twelve times, as fast as the browser takes keys: never a row that was listed before.
+  for (let round = 0; round < 12; round += 1) {
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("creme brulee");
+    await page.keyboard.press("Enter");
+    await expect(tree(page).locator('[aria-current="page"]')).toHaveAccessibleName("Crème brûlée");
+    await page.goBack();
+    await expect(page).toHaveURL(/\/w\/family$/);
+  }
+});
+
+test("its key works on the account's page, and leads to the workspace used last", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await expect(tree(page)).toBeVisible();
+  await page.goto("/account/profile");
+  await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(box(page)).toBeFocused();
+  await expect(page).toHaveURL(/\/w\/family$/);
 });
 
 test("it can be used with a screen reader, in both themes, and fits a narrow screen", async ({
@@ -246,4 +277,27 @@ test("signing out leaves no title on this browser's disk", async ({ page }) => {
   expect(
     await page.evaluate("Object.keys(localStorage).filter((key) => key.startsWith('zettel:'))"),
   ).toEqual(["zettel:signed-out"]);
+});
+
+test("a sign-out that the server does not hear of still signs her out here, and is made up for", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await expect(tree(page)).toBeVisible();
+  await page.route("**/api/auth/logout", (route) => route.abort());
+  await page.getByRole("button", { name: "Account: Ana" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByText("You are signed out in this browser")).toBeVisible();
+  // The cookie is still there, and the server would take it: the app does not ask.
+  await page.goto("/w/family");
+  await expect(page).toHaveURL(/\/login/);
+  expect(await page.evaluate("localStorage.getItem('zettel:sign-out-owed')")).toBe("yes");
+
+  // The server can be reached again: the next page tells it first.
+  await page.unroute("**/api/auth/logout");
+  await page.goto("/w/family");
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByText("You are signed out in this browser")).toBeHidden();
+  expect(await page.evaluate("localStorage.getItem('zettel:sign-out-owed')")).toBeNull();
 });
