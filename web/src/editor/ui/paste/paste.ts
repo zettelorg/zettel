@@ -8,6 +8,7 @@ import { fileIdOf } from "../files/kinds";
 import { type LazyFiles, sharedFiles } from "../files/lazy";
 import type { PageRecord } from "../files/record";
 import type { FileStore } from "../files/store";
+import { caretAfterPaste } from "./caret";
 import { cleanHtml } from "./clean";
 import { pasteAddress } from "./link";
 
@@ -90,6 +91,7 @@ export function pastePlugin(
   };
   return new Plugin({
     key,
+    appendTransaction: (transactions, _before, state) => caretAfterPaste(transactions, state),
     props: {
       handleDOMEvents: { paste: forget, drop: forget },
       transformPastedText: (text) => {
