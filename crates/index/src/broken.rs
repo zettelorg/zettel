@@ -65,20 +65,21 @@ pub(crate) fn reading<T>(read: impl FnOnce() -> tantivy::Result<T>) -> Result<T,
 
 /// The error of a read or write inside one of Tantivy.
 fn of_system(error: &TantivyError) -> Option<&io::Error> {
-    match error {
-        TantivyError::IoError(error)
-        | TantivyError::OpenReadError(OpenReadError::IoError {
-            io_error: error, ..
-        })
-        | TantivyError::OpenWriteError(OpenWriteError::IoError {
-            io_error: error, ..
-        })
-        | TantivyError::OpenDirectoryError(OpenDirectoryError::IoError {
-            io_error: error, ..
-        })
-        | TantivyError::LockFailure(LockError::IoError(error), _) => Some(error),
-        _ => None,
-    }
+    let (TantivyError::IoError(error)
+    | TantivyError::OpenReadError(OpenReadError::IoError {
+        io_error: error, ..
+    })
+    | TantivyError::OpenWriteError(OpenWriteError::IoError {
+        io_error: error, ..
+    })
+    | TantivyError::OpenDirectoryError(OpenDirectoryError::IoError {
+        io_error: error, ..
+    })
+    | TantivyError::LockFailure(LockError::IoError(error), _)) = error
+    else {
+        return None;
+    };
+    Some(error)
 }
 
 fn is_spent(error: &io::Error) -> bool {
