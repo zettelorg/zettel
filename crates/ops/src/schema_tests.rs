@@ -459,3 +459,30 @@ fn a_type_that_hides_something_is_refused() {
     assert_eq!(problems(json!({ "oneOf": [inner.clone()] })), [""; 0]);
     assert_eq!(problems(json!({ "allOf": [inner] })), [""; 0]);
 }
+
+#[test]
+fn a_field_names_its_type() {
+    let types = json!({
+        "Password": { "type": "string", "format": "password" },
+        "Account": object(&json!({
+            "new": reference("Password"),
+            "maybe": { "oneOf": [reference("Password"), { "type": "null" }] },
+            "plain": { "type": "string" },
+        })),
+        "Change": { "oneOf": [
+            object(&json!({ "to": word("one"), "same": reference("Password"), "other": reference("PageId") })),
+            object(&json!({ "to": word("two"), "same": reference("Password"), "other": reference("Password") })),
+        ] },
+    });
+    let of = |name, wanted| {
+        field(&types, name, wanted)
+            .of
+            .map(|of| of.name().to_owned())
+    };
+    let password = Some("Password".to_owned());
+    assert_eq!(of("Account", "new"), password);
+    assert_eq!(of("Account", "maybe"), password);
+    assert_eq!(of("Account", "plain"), None);
+    assert_eq!(of("Change", "same"), password);
+    assert_eq!(of("Change", "other"), None);
+}
