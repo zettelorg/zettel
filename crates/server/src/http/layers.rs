@@ -1,0 +1,210 @@
+//! What surrounds every request: its name in the log, its time limit, and what becomes of a panic.
+
+use std::any::Any;
+use std::time::Duration;
+
+use axum::extract::Request;
+use axum::http::{HeaderName, HeaderValue};
+use axum::middleware::Next;
+use axum::response::{IntoResponse as _, Response};
+use tracing::Span;
+use uuid::Uuid;
+use zettel_api::ApiErrorCode;
+
+use crate::ApiError;
+
+/// How long a request may take until its answer begins. Whatever it holds is given back then: a
+/// database connection, a turn in a workspace. An open WebSocket has been answered long ago.
+const TIME_LIMIT: Duration = Duration::from_secs(30);
+
+/// Names the request in the answer, as the log does.
+const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+
+/// Made here for every request. What a client sends under that name is not looked at, so nobody can
+/// give two requests one name, or write into the log.
+#[derive(Debug, Clone, Default)]
+struct RequestId(String);
+
+pub(crate) async fn name(mut request: Request, next: Next) -> Response {
+    let id = Uuid::now_v7().to_string();
+    // A UUID is always a header. Without one the answer would only lack its name.
+    let header = HeaderValue::try_from(id.as_str());
+    request.extensions_mut().insert(RequestId(id));
+    let mut response = next.run(request).await;
+    if let Ok(header) = header {
+        response.headers_mut().insert(REQUEST_ID, header);
+    }
+    response
+}
+
+/// What the log says about a request, next to everything that happens during it. Without the query:
+/// the one a sign-in provider sends people back with holds a secret.
+pub(crate) fn span(request: &Request) -> Span {
+    let RequestId(id) = request.extensions().get().cloned().unwrap_or_default();
+    // At `info`, so that an error that is logged during the request says which one it was.
+    tracing::info_span!("request", %id, method = %request.method(), path = request.uri().path())
+}
+
+pub(crate) async fn limit_time(request: Request, next: Next) -> Response {
+    tokio::time::timeout(TIME_LIMIT, next.run(request))
+        .await
+        .unwrap_or_else(|_elapsed| {
+            tracing::error!("the request took too long and was given up");
+            let message = "this took too long, try again later";
+            ApiError::new(ApiErrorCode::Unavailable, message).into_response()
+        })
+}
+
+/// The panic itself is on stderr already: that is what the standard library does with one.
+pub(crate) fn panicked(_: Box<dyn Any + Send>) -> Response {
+    tracing::error!("the request panicked");
+    ApiError::internal().into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::Mutex;
+
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::http::{HeaderMap, Method, StatusCode, header};
+    use axum::routing::{get, post};
+    use tower::ServiceExt as _;
+    use zettel_api::ApiErrorBody;
+    use zettel_db::Db;
+    use zettel_test_support::unreachable_pool;
+
+    use super::*;
+    use crate::{AppState, Config, http};
+
+    async fn panic() {
+        panic!("a bug");
+    }
+
+    async fn never() {
+        std::future::pending().await
+    }
+
+    async fn fail() -> ApiError {
+        tracing::error!("it went wrong");
+        ApiError::internal()
+    }
+
+    /// Routes that behave badly, with everything around them that the real ones have.
+    fn app() -> Router {
+        let db = Db::from_pool(unreachable_pool().unwrap());
+        let routes = Router::new()
+            .route("/api/panic", get(panic))
+            .route("/api/never", get(never))
+            .route("/api/fail", get(fail))
+            .route("/api/docs/x", get(|| async {}))
+            .route("/api/setup", post(|| async {}))
+            .route("/", get(|| async {}));
+        http::layers(routes, AppState::new(db, Config::for_tests()))
+    }
+
+    async fn call(uri: &str) -> Response {
+        let request = Request::get(uri).header(REQUEST_ID, "mine");
+        let request = request.body(Body::empty()).unwrap();
+        app().oneshot(request).await.unwrap()
+    }
+
+    async fn failure(uri: &str) -> (StatusCode, HeaderMap, ApiErrorCode) {
+        let response = call(uri).await;
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(body, usize::MAX).await.unwrap();
+        let body: ApiErrorBody = serde_json::from_slice(&body).unwrap();
+        (parts.status, parts.headers, body.code)
+    }
+
+    #[tokio::test]
+    async fn a_panic_is_an_internal_error() {
+        let (status, headers, code) = failure("/api/panic").await;
+        assert_eq!((status.as_u16(), code), (500, ApiErrorCode::Internal));
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_that_takes_too_long_is_unavailable() {
+        let before = tokio::time::Instant::now();
+        let (status, headers, code) = failure("/api/never").await;
+        assert_eq!((status.as_u16(), code), (503, ApiErrorCode::Unavailable));
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(before.elapsed().as_secs(), 30);
+    }
+
+    #[tokio::test]
+    async fn every_answer_says_what_a_browser_may_do_with_it() {
+        for (uri, has_policy, may_be_stored) in [
+            ("/", true, true),
+            ("/api/docs/x", false, false),
+            ("/api/docsx", true, false),
+            ("/api/fail", true, false),
+            ("/api/panic", true, false),
+        ] {
+            let headers = call(uri).await.headers().clone();
+            assert_eq!(headers["x-content-type-options"], "nosniff", "{uri}");
+            assert_eq!(headers["referrer-policy"], "same-origin", "{uri}");
+            let policy = headers.get(header::CONTENT_SECURITY_POLICY);
+            assert_eq!(policy.is_some(), has_policy, "{uri}");
+            let stored = !headers.contains_key(header::CACHE_CONTROL);
+            assert_eq!(stored, may_be_stored, "{uri}");
+        }
+        let headers = call("/").await.headers().clone();
+        assert_eq!(
+            headers[header::CONTENT_SECURITY_POLICY],
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
+             connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; \
+             frame-ancestors 'none'"
+        );
+    }
+
+    /// The pipe's writer goes away with everything that logs, so the read ends.
+    #[tokio::test]
+    async fn the_log_names_the_request_like_the_answer_does_and_leaves_the_query_out() {
+        let (reader, writer) = io::pipe().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(Mutex::new(writer))
+            .with_ansi(false)
+            .finish();
+        let logging = tracing::subscriber::set_default(subscriber);
+        // The body belongs to the log as well.
+        let (parts, body) = call("/api/fail?code=secret").await.into_parts();
+        drop((logging, body));
+        let log = io::read_to_string(reader).unwrap();
+
+        let id = parts.headers[REQUEST_ID].to_str().unwrap();
+        assert_eq!(Uuid::parse_str(id).unwrap().get_version_num(), 7);
+        let line = log.lines().find(|line| line.contains("it went wrong"));
+        let line = line.unwrap();
+        for expected in [id, "GET", "/api/fail", "ERROR"] {
+            assert!(line.contains(expected), "{expected}: {line}");
+        }
+        assert!(!log.contains("secret") && !log.contains("mine"), "{log}");
+        assert_eq!(parts.headers.get_all(REQUEST_ID).iter().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn links_are_limited_per_address_and_nothing_else_is() {
+        let app = app();
+        let call = async |method: Method, uri: &str| {
+            let request = Request::builder().method(method).uri(uri);
+            let request = request.header("sec-fetch-site", "same-origin");
+            let request = request.body(Body::empty()).unwrap();
+            app.clone().oneshot(request).await.unwrap()
+        };
+        for _ in 0..30 {
+            assert_eq!(call(Method::POST, "/api/setup").await.status(), 200);
+            // Neither a wrong method nor another route counts.
+            assert_eq!(call(Method::GET, "/api/setup").await.status(), 405);
+            assert_eq!(call(Method::GET, "/").await.status(), 200);
+        }
+        let refused = call(Method::POST, "/api/setup").await;
+        assert_eq!(refused.status(), 429);
+        let wait = refused.headers()[header::RETRY_AFTER].to_str().unwrap();
+        assert!((1..=10).contains(&wait.parse().unwrap()), "{wait}");
+        assert_eq!(call(Method::GET, "/").await.status(), 200);
+    }
+}

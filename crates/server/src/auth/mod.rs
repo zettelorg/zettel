@@ -7,7 +7,7 @@ mod scoped;
 mod secret;
 
 pub use cookie::{SessionCookie, SetCookie};
-pub use password::{HashError, PasswordHasher};
+pub use password::{HashError, HashingRoom, PasswordHasher};
 pub use secret::random_bytes;
 
 pub(crate) use principal::{AsInstanceAdmin, CurrentSession, MaybeSession, PresentedSession};

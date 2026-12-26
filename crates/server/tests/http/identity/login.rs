@@ -1,0 +1,150 @@
+//! Signing in and out.
+
+use anyhow::Result;
+use axum::http::{Method, StatusCode, header};
+use zettel_api::{ApiErrorCode, Me};
+use zettel_server::{Config, PublicUrl};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{PASSWORD, World};
+
+use super::{cookie_from, is_signed_in, is_still_signed_in, sign_in};
+use crate::support::App;
+
+#[tokio::test]
+async fn the_right_password_signs_in_with_a_new_cookie() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let app = App::new(&db);
+    let answer = sign_in(&app, &world.both.email.to_uppercase(), PASSWORD).await?;
+    assert_eq!(answer.status, StatusCode::OK);
+    let me: Me = answer.json()?;
+    assert_eq!(me.user_id, world.both.id);
+    let slugs: Vec<&str> = me.workspaces.iter().map(|w| w.slug.as_str()).collect();
+    assert_eq!(slugs, ["a", "b"]);
+    let cookie = cookie_from(&answer)?;
+    assert_ne!(cookie, world.both.cookie());
+    assert!(is_signed_in(&app, &cookie).await?);
+    assert!(is_still_signed_in(&app, &world.both).await?);
+    db.close().await
+}
+
+#[tokio::test]
+async fn over_https_the_cookie_is_for_https_only() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let config = Config {
+        public_url: PublicUrl::parse("https://notes.example.org")?,
+        ..Config::for_tests()
+    };
+    let answer = sign_in(&App::with_config(&db, config), &world.both.email, PASSWORD).await?;
+    let cookie = answer.headers[header::SET_COOKIE].to_str()?;
+    assert!(cookie.starts_with("__Host-zettel_session="), "no prefix");
+    assert!(cookie.ends_with("; Secure"), "not secure");
+    db.close().await
+}
+
+/// Nobody learns which addresses have an account.
+#[tokio::test]
+async fn every_failure_looks_the_same() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let app = App::new(&db);
+    let (disabled, passwordless) = (&world.a.member, &world.a.guest);
+    let disable = "UPDATE users SET disabled_at = now() WHERE id = $1::uuid";
+    db.run(disable, &[&disabled.id.0.to_string()]).await?;
+    let forget = "UPDATE users SET password_hash = NULL WHERE id = $1::uuid";
+    db.run(forget, &[&passwordless.id.0.to_string()]).await?;
+    let sessions = "SELECT count(*)::text FROM sessions";
+    let before = db.texts(sessions, &[]).await?;
+
+    let mut bodies = Vec::new();
+    for (email, password) in [
+        (world.both.email.as_str(), "wrong horse"),
+        (&world.both.email, ""),
+        ("nobody@example.org", PASSWORD),
+        (&disabled.email, PASSWORD),
+        (&disabled.email, "wrong horse"),
+        (&passwordless.email, PASSWORD),
+    ] {
+        let answer = sign_in(&app, email, password).await?;
+        let refused = answer.refused_as()?;
+        assert_eq!(refused, (401, ApiErrorCode::InvalidCredentials), "{email}");
+        assert!(!answer.headers.contains_key(header::SET_COOKIE));
+        bodies.push(answer.body);
+    }
+    bodies.dedup();
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    assert_eq!(db.texts(sessions, &[]).await?, before);
+    db.close().await
+}
+
+/// Otherwise the time of the answer would tell what the answer does not.
+#[tokio::test]
+async fn an_address_without_an_account_costs_a_hash_as_well() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let disable = "UPDATE users SET disabled_at = now() WHERE id = $1::uuid";
+    db.run(disable, &[&world.a.member.id.0.to_string()]).await?;
+    let app = App::that_cannot_hash(&db);
+    for email in [
+        &world.both.email,
+        &world.a.member.email,
+        "nobody@example.org",
+    ] {
+        let answer = sign_in(&app, email, PASSWORD).await?;
+        assert_eq!(answer.refused_as()?, (429, ApiErrorCode::RateLimited));
+    }
+    db.close().await
+}
+
+#[tokio::test]
+async fn the_11th_wrong_password_has_to_wait_and_other_accounts_do_not() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let app = App::new(&db);
+    let (ana, ben) = (&world.a.owner.email, &world.a.admin.email);
+    for _ in 0..9 {
+        let wrong = sign_in(&app, ana, "wrong horse").await?;
+        assert_eq!(wrong.refused_as()?.0, 401);
+    }
+    // One that is right does not count.
+    for _ in 0..2 {
+        assert_eq!(sign_in(&app, ana, PASSWORD).await?.status, StatusCode::OK);
+    }
+    assert_eq!(sign_in(&app, ana, "wrong horse").await?.status, 401);
+    // Not even the right one is looked at now.
+    for password in ["wrong horse", PASSWORD] {
+        let refused = sign_in(&app, ana, password).await?;
+        assert_eq!(refused.refused_as()?, (429, ApiErrorCode::RateLimited));
+        let wait: u64 = refused.headers[header::RETRY_AFTER].to_str()?.parse()?;
+        assert!((1..=90).contains(&wait), "{wait}");
+    }
+    assert_eq!(sign_in(&app, ben, "wrong horse").await?.status, 401);
+    assert_eq!(sign_in(&app, ben, PASSWORD).await?.status, StatusCode::OK);
+    db.close().await
+}
+
+#[tokio::test]
+async fn signing_out_ends_the_session_and_clears_the_cookie() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let app = App::new(&db);
+    let ana = &world.both;
+    let junk = format!("zettel_session={}", "0".repeat(64));
+    for cookie in [Some(ana.cookie()), Some(ana.cookie()), Some(junk), None] {
+        let mut call = app.call(Method::POST, "/api/auth/logout");
+        if let Some(cookie) = &cookie {
+            call = call.header(header::COOKIE, cookie);
+        }
+        let answer = call.send().await?;
+        assert_eq!(answer.status, StatusCode::NO_CONTENT);
+        let cleared = answer.headers[header::SET_COOKIE].to_str()?;
+        assert!(
+            cleared.starts_with("zettel_session=;") && cleared.contains("Max-Age=0"),
+            "{cleared}"
+        );
+        assert!(!is_still_signed_in(&app, ana).await?);
+    }
+    assert!(is_still_signed_in(&app, &world.outsider).await?);
+    db.close().await
+}

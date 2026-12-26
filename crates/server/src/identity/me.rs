@@ -31,11 +31,12 @@ pub(crate) struct SessionPath {
     )
 )]
 pub(crate) async fn update_profile(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
-    Body(_body): Body<UpdateProfile>,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
+    Body(profile): Body<UpdateProfile>,
 ) -> Result<Json<Me>, AppError> {
-    Err(not_built())
+    let name = &profile.display_name;
+    Ok(Json(state.db().update_profile(&session, name).await?))
 }
 
 /// Changes the password.
@@ -73,10 +74,10 @@ pub(crate) async fn change_password(
     )
 )]
 pub(crate) async fn sessions(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
 ) -> Result<Json<Vec<SessionInfo>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().sessions(&session).await?))
 }
 
 /// Signs out every session but this one.
@@ -91,10 +92,11 @@ pub(crate) async fn sessions(
     )
 )]
 pub(crate) async fn end_other_sessions(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().end_other_sessions(&session).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Signs out one session, which may be this one.
@@ -112,11 +114,10 @@ pub(crate) async fn end_other_sessions(
     )
 )]
 pub(crate) async fn end_session(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
-    PathParams(SessionPath {
-        session_id: _session_id,
-    }): PathParams<SessionPath>,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
+    PathParams(SessionPath { session_id }): PathParams<SessionPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().end_own_session(&session, session_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
