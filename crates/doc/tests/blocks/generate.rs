@@ -1,0 +1,324 @@
+//! Random blocks.
+
+use proptest::collection::vec;
+use proptest::option;
+use proptest::prelude::*;
+use proptest::sample::select;
+use zettel_api::{
+    Block, BlockColor, BlockContent, CellKind, CellSpan, CodeLanguage, HeadingLevel, Icon,
+    ImageWidth, Indent, Inline, LinkHref, Mark, TableCell, TableRow, TextKind, TodoState,
+};
+
+use crate::support::{block_id, file_id, page_id, user_id};
+
+/// Letters, white space of all sorts, and everything that means something in Markdown.
+const CHARS: [&str; 52] = [
+    "a",
+    "b",
+    "x",
+    "Z",
+    "é",
+    "漢",
+    "ß",
+    "💡",
+    "👩\u{200d}💻",
+    "\u{301}",
+    " ",
+    " ",
+    " ",
+    "\t",
+    "\u{a0}",
+    "\u{3000}",
+    "\u{b}",
+    "\u{1}",
+    "0",
+    "1",
+    "9",
+    "\\",
+    "`",
+    "*",
+    "_",
+    "~",
+    "[",
+    "]",
+    "(",
+    ")",
+    "<",
+    ">",
+    "&",
+    "#",
+    "+",
+    "-",
+    "=",
+    "|",
+    "!",
+    ":",
+    ".",
+    "\"",
+    "'",
+    "$",
+    "^",
+    "{",
+    "}",
+    "/",
+    "&amp;",
+    "<u>",
+    "<!-- -->",
+    "<br>",
+];
+
+pub(crate) fn words() -> impl Strategy<Value = String> {
+    vec(select(&CHARS[..]), 0..8).prop_map(|parts| parts.concat())
+}
+
+fn href() -> impl Strategy<Value = LinkHref> {
+    let fixed = [
+        "https://example.org",
+        "https://example.org/a_(b)?c=<d>&amp;e=*f*|`g`\\",
+        "mailto:ana@example.org",
+    ];
+    prop_oneof![
+        select(fixed.to_vec()).prop_map(|address| LinkHref::parse(address).unwrap()),
+        Just(LinkHref::page(page_id())),
+        Just(LinkHref::file(file_id())),
+    ]
+}
+
+fn color() -> impl Strategy<Value = BlockColor> {
+    select(BlockColor::ALL)
+}
+
+fn mark(colors: bool) -> impl Strategy<Value = Mark> {
+    let color_mark = (option::of(color()), option::of(color())).prop_map(
+        move |(text, background)| match colors {
+            true => Mark::Color { text, background },
+            false => Mark::Bold,
+        },
+    );
+    prop_oneof![
+        8 => select(vec![Mark::Bold, Mark::Italic, Mark::Underline, Mark::Strike, Mark::Code]),
+        3 => href().prop_map(|href| Mark::Link { href }),
+        1 => color_mark,
+    ]
+}
+
+/// A line. Only one with `colors` can lose something in Markdown.
+fn line(colors: bool) -> impl Strategy<Value = Vec<Inline>> {
+    let text =
+        (words(), vec(mark(colors), 0..3)).prop_map(|(text, marks)| Inline::Text { text, marks });
+    let user_id = user_id();
+    let page_id = page_id();
+    let inline = prop_oneof![
+        8 => text,
+        2 => Just(Inline::LineBreak),
+        1 => Just(Inline::Mention { id: Some(block_id("m")), user_id }),
+        1 => Just(Inline::PageLink { page_id }),
+    ];
+    vec(inline, 0..5)
+}
+
+fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
+    let level = select(vec![
+        HeadingLevel::One,
+        HeadingLevel::Two,
+        HeadingLevel::Three,
+    ]);
+    let start = option::weighted(0.3, prop_oneof![0..12_u32, Just(999_999_999)]);
+    let done = select(vec![TodoState::Open, TodoState::Done]);
+    let icon = option::of(select(vec!["💡", "👩\u{200d}💻", "Über", "*é"]));
+    // Markdown has no grey callout.
+    let color = color().prop_map(move |color| match color == BlockColor::Grey && !lossy {
+        true => BlockColor::Blue,
+        false => color,
+    });
+    let details = (level, start, done, icon, color);
+    (select(TextKind::ALL), details, line(lossy)).prop_map(
+        |(kind, (level, start, state, icon, color), text)| match kind {
+            TextKind::Paragraph => BlockContent::Paragraph { text },
+            TextKind::Heading => BlockContent::Heading { level, text },
+            TextKind::Bulleted => BlockContent::Bulleted { text },
+            TextKind::Numbered => BlockContent::Numbered { start, text },
+            TextKind::Todo => BlockContent::Todo { state, text },
+            TextKind::Toggle => BlockContent::Toggle { text },
+            TextKind::Quote => BlockContent::Quote { text },
+            TextKind::Callout => BlockContent::Callout {
+                icon: icon.map(|icon| Icon::try_from(icon.to_owned()).unwrap()),
+                color,
+                text,
+            },
+        },
+    )
+}
+
+fn code() -> impl Strategy<Value = BlockContent> {
+    let language = option::of(select(vec!["rust", "c++"]));
+    let text = vec(words(), 0..4).prop_map(|lines| lines.join("\n"));
+    (language, text).prop_map(|(language, text)| BlockContent::Code {
+        language: language.map(|name| CodeLanguage::try_from(name.to_owned()).unwrap()),
+        text,
+    })
+}
+
+fn file(lossy: bool) -> impl Strategy<Value = BlockContent> {
+    let width = option::of(10..=100_u8).prop_map(move |width| width.filter(|_| lossy));
+    let id = option::of(Just(file_id()));
+    let image = (id.clone(), words(), width).prop_map(|(file_id, alt, width)| {
+        let width = width.map(|width| ImageWidth::try_from(width).unwrap());
+        BlockContent::Image {
+            file_id,
+            alt,
+            width,
+        }
+    });
+    let file = (id, words()).prop_map(|(file_id, name)| BlockContent::File { file_id, name });
+    prop_oneof![image, file]
+}
+
+/// Any table.
+fn ragged_table() -> impl Strategy<Value = BlockContent> {
+    let kind = select(vec![CellKind::Data, CellKind::Header]);
+    let span = || prop_oneof![3 => Just(1_u8), 1 => 1..4_u8];
+    let cell = (kind, span(), span(), line(true)).prop_map(|(kind, columns, rows, text)| {
+        let span = |span| CellSpan::try_from(span).unwrap();
+        TableCell {
+            kind,
+            columns: span(columns),
+            rows: span(rows),
+            text,
+        }
+    });
+    let row = vec(cell, 0..4).prop_map(|cells| TableRow { cells });
+    vec(row, 0..4).prop_map(|rows| BlockContent::Table { rows })
+}
+
+/// A table as Markdown has them: one row of headers, and as many cells in every row.
+fn plain_table() -> impl Strategy<Value = BlockContent> {
+    (1..4_usize, 1..4_usize)
+        .prop_flat_map(|(columns, rows)| vec(vec(line(false), columns), rows))
+        .prop_map(|rows| {
+            let row = |(index, cells): (usize, Vec<Vec<Inline>>)| {
+                let kind = match index {
+                    0 => CellKind::Header,
+                    _ => CellKind::Data,
+                };
+                let cell = |text| TableCell {
+                    kind,
+                    columns: CellSpan::MIN,
+                    rows: CellSpan::MIN,
+                    text,
+                };
+                TableRow {
+                    cells: cells.into_iter().map(cell).collect(),
+                }
+            };
+            let rows = rows.into_iter().enumerate().map(row).collect();
+            BlockContent::Table { rows }
+        })
+}
+
+fn content(lossy: bool) -> BoxedStrategy<BlockContent> {
+    let table = if lossy {
+        ragged_table().boxed()
+    } else {
+        plain_table().boxed()
+    };
+    prop_oneof![
+        10 => text_content(lossy),
+        1 => code(),
+        1 => Just(BlockContent::Divider),
+        2 => file(lossy),
+        1 => Just(BlockContent::PageLink { page_id: page_id() }),
+        1 => table,
+    ]
+    .boxed()
+}
+
+/// Any blocks that can be written, in any form.
+pub(crate) fn any_blocks() -> impl Strategy<Value = Vec<Block>> {
+    vec((0..5_u8, content(true)), 0..8).prop_map(numbered)
+}
+
+/// Blocks with the ids `b0`, `b1` and so on.
+fn numbered(blocks: Vec<(u8, BlockContent)>) -> Vec<Block> {
+    let block = |(index, (indent, content))| Block {
+        id: Some(block_id(&format!("b{index}"))),
+        indent: Indent::try_from(indent).unwrap(),
+        content,
+    };
+    blocks.into_iter().enumerate().map(block).collect()
+}
+
+/// The one form of blocks, written a second time and more simply, for blocks without line ends and
+/// NUL characters in their text.
+pub(crate) fn tidy(blocks: &[Block]) -> Vec<Block> {
+    let mut deepest = 0;
+    let mut tidy = blocks.to_vec();
+    for block in &mut tidy {
+        let indent = block.indent.get().min(deepest);
+        deepest = indent + 1;
+        block.indent = Indent::try_from(indent).unwrap();
+        match &mut block.content {
+            BlockContent::Paragraph { text }
+            | BlockContent::Heading { text, .. }
+            | BlockContent::Bulleted { text }
+            | BlockContent::Numbered { text, .. }
+            | BlockContent::Todo { text, .. }
+            | BlockContent::Toggle { text }
+            | BlockContent::Quote { text }
+            | BlockContent::Callout { text, .. } => tidy_line(text),
+            BlockContent::Table { rows } => {
+                let cells = rows.iter_mut().flat_map(|row| &mut row.cells);
+                cells.for_each(|cell| tidy_line(&mut cell.text));
+            }
+            BlockContent::Code { .. }
+            | BlockContent::Divider
+            | BlockContent::Image { .. }
+            | BlockContent::File { .. }
+            | BlockContent::PageLink { .. }
+            | BlockContent::Unsupported { .. } => {}
+        }
+    }
+    tidy
+}
+
+fn tidy_line(line: &mut Vec<Inline>) {
+    let mut tidy: Vec<Inline> = Vec::new();
+    for inline in line.drain(..) {
+        let Inline::Text { text, marks } = inline else {
+            tidy.push(inline);
+            continue;
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let marks = tidy_marks(&marks);
+        if let Some(Inline::Text {
+            text: last,
+            marks: same,
+        }) = tidy.last_mut()
+            && *same == marks
+        {
+            last.push_str(&text);
+        } else {
+            tidy.push(Inline::Text { text, marks });
+        }
+    }
+    *line = tidy;
+}
+
+fn tidy_marks(marks: &[Mark]) -> Vec<Mark> {
+    const NO_COLOR: Mark = Mark::Color {
+        text: None,
+        background: None,
+    };
+    let mut sorted: Vec<_> = marks.iter().filter(|mark| **mark != NO_COLOR).collect();
+    sorted.sort();
+    let kind = |mark: &Mark| serde_json::to_value(mark).unwrap()["type"].clone();
+    let mut tidy: Vec<Mark> = Vec::new();
+    for mark in sorted {
+        if tidy.iter().all(|other| kind(other) != kind(mark)) {
+            tidy.push(mark.clone());
+        }
+    }
+    tidy
+}
