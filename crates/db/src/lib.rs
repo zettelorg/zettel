@@ -34,7 +34,7 @@ mod tenancy;
 pub mod tree;
 mod write;
 
-pub use access::{PageList, ReadableLists};
+pub use access::{PageList, ReadableLists, Standing, Visit};
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
 pub use connect::connect_and_migrate;
 pub use error::{Constraint, DbError, Refusal};
@@ -129,6 +129,14 @@ impl Db {
     #[must_use]
     pub fn signals(&self) -> broadcast::Receiver<Arc<Committed>> {
         self.hub.subscribe()
+    }
+
+    /// Has `listen` called with every commit from now on, **before whoever made the change is told that it is
+    /// done**. So nobody can hear that a right is taken away while this server still acts as if it were not.
+    /// It must return at once and wait for nothing: whoever commits waits for it. Everybody else takes
+    /// [`Db::signals`].
+    pub fn listen(&self, listen: impl Fn(&Committed) + Send + Sync + 'static) {
+        self.hub.listen(listen);
     }
 
     /// Waits for running commits, up to a limit, then closes every connection. Call it last. It always ends.

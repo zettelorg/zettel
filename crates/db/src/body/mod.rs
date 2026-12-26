@@ -38,6 +38,7 @@ mod salvage;
 mod save;
 mod seed;
 mod sessions;
+mod size;
 mod snapshot;
 mod start_over;
 mod told;

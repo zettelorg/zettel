@@ -14,6 +14,7 @@ mod space_access;
 mod space_order;
 mod spaces;
 mod standing;
+mod visits;
 
 use anyhow::Result;
 use uuid::Uuid;

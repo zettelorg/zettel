@@ -540,3 +540,24 @@ async fn a_new_workspace_does_not_swallow_signals_of_accounts() -> Result<()> {
     assert!(matches!(refused, Err(DbError::Internal(_))), "{refused:?}");
     test_db.close().await
 }
+
+/// A server that acts on a right for a moment after somebody was told that it is gone has broken its word.
+#[tokio::test]
+async fn whoever_listens_hears_of_a_commit_before_its_author_does() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let hearing = Arc::clone(&heard);
+    db.listen(move |committed| hearing.lock().unwrap().push(committed.clone()));
+    for number in 1..=20 {
+        let mut tx = db.write_in(&owner).await?;
+        tx.signal(mark(number));
+        tx.commit().await?;
+        let last = heard.lock().unwrap().last().cloned();
+        assert_eq!(last, Some(marked(world.a.id, number)));
+    }
+    // What says nothing is not announced.
+    db.write_in(&owner).await?.commit().await?;
+    assert_eq!(heard.lock().unwrap().len(), 20);
+    test_db.close().await
+}
