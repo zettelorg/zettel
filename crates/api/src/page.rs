@@ -47,9 +47,8 @@ pub struct NewPage {
 pub enum PageEdit {
     SetTitle {
         title: PageTitle,
-        /// The titles that the caller knows of. If the page has another one by now, nothing is changed and the
-        /// answer is `title_changed`. So a request that comes late does not undo a newer one, and nobody's
-        /// title is replaced unseen. Left out, the last change wins.
+        /// The titles that this may replace. If the page has another one by now, nothing is changed, and the
+        /// answer is `title_changed`. Left out, the last change wins.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schema(nullable = false)]
         #[ts(optional)]
@@ -61,7 +60,7 @@ pub enum PageEdit {
     ClearIcon,
 }
 
-/// Up to 20 titles that a page may have, in the caller's eyes.
+/// At most 20 titles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(try_from = "Vec<PageTitle>", into = "Vec<PageTitle>")]
 #[schema(max_items = 20)]

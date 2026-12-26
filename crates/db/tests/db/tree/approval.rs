@@ -70,6 +70,7 @@ async fn only_what_is_agreed_to_happens_and_is_written_down() -> Result<()> {
     let mut signals = db.signals();
     let edit = PageEdit::SetTitle {
         title: PageTitle::try_from("Money".to_owned())?,
+        expected: None,
     };
     for agrees in [false, true] {
         let program = token_scope(&stage.test_db, db, a, &a.member, TokenScope::Write).await?;

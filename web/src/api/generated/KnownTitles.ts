@@ -2,6 +2,6 @@
 import type { PageTitle } from "./PageTitle";
 
 /**
- * Up to 20 titles that a page may have, in the caller's eyes.
+ * At most 20 titles.
  */
 export type KnownTitles = Array<PageTitle>;

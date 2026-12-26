@@ -68,6 +68,7 @@ except that an admin may appoint one when no owner's account is enabled.
 === change_page
 Changes the title or the icon of a page.
 
+`title_changed`: the page has a title that is not among the `expected` ones.
 `page_trashed`: the page is in the trash.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
@@ -84,6 +85,18 @@ Changes the title or the icon of a page.
                 "set_title"
               ],
               "type": "string"
+            },
+            "expected": {
+              "description": "The titles that this may replace. If the page has another one by now, nothing is changed, and the\nanswer is `title_changed`. Left out, the last change wins.\nAt most 20 titles.",
+              "items": {
+                "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
+                "format": "single-line",
+                "maxLength": 500,
+                "minLength": 0,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "type": "array"
             },
             "title": {
               "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",

@@ -1588,7 +1588,7 @@
         ]
       },
       "KnownTitles": {
-        "description": "Up to 20 titles that a page may have, in the caller's eyes.",
+        "description": "At most 20 titles.",
         "items": {
           "$ref": "#/components/schemas/PageTitle"
         },
@@ -2066,7 +2066,7 @@
               },
               "expected": {
                 "$ref": "#/components/schemas/KnownTitles",
-                "description": "The titles that the caller knows of. If the page has another one by now, nothing is changed and the\nanswer is `title_changed`. So a request that comes late does not undo a newer one, and nobody's\ntitle is replaced unseen. Left out, the last change wins."
+                "description": "The titles that this may replace. If the page has another one by now, nothing is changed, and the\nanswer is `title_changed`. Left out, the last change wins."
               },
               "title": {
                 "$ref": "#/components/schemas/PageTitle"
@@ -7288,7 +7288,7 @@
         "x-token": "read"
       },
       "patch": {
-        "description": "`title_changed`: the page has a title by now that is not among the `expected` ones. Nothing is changed.\n`page_trashed`: the page is in the trash.",
+        "description": "`title_changed`: the page has a title that is not among the `expected` ones.\n`page_trashed`: the page is in the trash.",
         "operationId": "change_page",
         "parameters": [
           {

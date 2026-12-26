@@ -91,7 +91,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. [`Refusal::TITLE_CHANGED`] if the page
+    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. `title_changed` if the page
     /// has a title that the change did not expect. Otherwise fails if a query fails.
     pub async fn edit_page(
         &self,
