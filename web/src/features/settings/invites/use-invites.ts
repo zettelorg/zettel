@@ -1,13 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { InviteId, NewInvite } from "@/api/types";
+import type { Invite, NewInvite } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
-import { refusals, shownHere } from "../shared/refusals";
+import { useChange } from "../shared/change";
+import { refusals } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
 import { settle } from "../shared/settle";
+import { useWhileHere } from "../shared/viewer";
 
 /** Where a new link goes: into the state of the screen, and nowhere else. */
 type Show = (secret: Secret) => void;
@@ -21,20 +23,27 @@ export function useInvites() {
   });
 }
 
+/** How an invite is called in a sentence: by its note, when it has one. */
+export function called(invite: Pick<Invite, "label">): string {
+  return invite.label === "" ? "this invite" : `“${invite.label}”`;
+}
+
 /** Makes an invite. Its link is handed to `show`; what the mutation keeps is nothing of it. */
 export function useCreateInvite(show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (invite: NewInvite) => {
+  const whileHere = useWhileHere();
+  return useChange({
+    send: async (invite: NewInvite) => {
       const { link } = await request("POST /api/workspaces/{workspace_id}/invites", {
         path: { workspace_id: id },
         body: invite,
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
-    onSettled: (_nothing, error) => settle(client, error, keys.invites(id)),
-    meta: shownHere,
+    notDone: () => "The invite was not made.",
+    known: () => whileHere(),
+    settled: (_nothing, error) => settle(client, error, keys.invites(id)),
   });
 }
 
@@ -52,15 +61,17 @@ export const renewRefusals = refusals(
 export function useRenewLink(show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (invite: InviteId) => {
+  const whileHere = useWhileHere();
+  return useChange({
+    send: async (invite: Invite) => {
       const link = await request("POST /api/workspaces/{workspace_id}/invites/{invite_id}/link", {
-        path: { workspace_id: id, invite_id: invite },
+        path: { workspace_id: id, invite_id: invite.id },
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
-    onSettled: (_nothing, error) => settle(client, error, keys.invites(id)),
-    meta: shownHere,
+    notDone: () => "No new link was made.",
+    known: () => whileHere(renewRefusals),
+    settled: (_nothing, error) => settle(client, error, keys.invites(id)),
   });
 }
 
@@ -72,17 +83,35 @@ export const revokeRefusals = refusals(
   ["not_found", gone],
 );
 
-/** Ends an invite. The row goes when the server says so, not before. */
-export function useRevokeInvite() {
+/** What ending an invite is called for each state: an open one is revoked, the rest removed. */
+const ending: Record<Invite["status"]["status"], string> = {
+  pending: "revoked",
+  expired: "removed",
+  accepted: "removed",
+};
+
+/**
+ * Ends an invite: revokes an open one, from its dialog, or takes an expired one off the list at
+ * once. The row goes when the server says so, not before. Several can be on their way.
+ */
+export function useEndInvite() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (invite: InviteId) =>
+  const whileHere = useWhileHere();
+  return useChange({
+    send: (invite: Invite) =>
       request("DELETE /api/workspaces/{workspace_id}/invites/{invite_id}", {
-        path: { workspace_id: id, invite_id: invite },
+        path: { workspace_id: id, invite_id: invite.id },
       }),
+    row: (invite) => invite.id,
+    notDone: (invite) => {
+      const which = invite.label === "" ? "The invite" : `The invite ${called(invite)}`;
+      return `${which} was not ${ending[invite.status.status]}.`;
+    },
+    known: () => whileHere(revokeRefusals),
+    // Gone already is what was wanted. The list, asked again, shows it.
+    wanted: ["not_found"],
     // After a refusal too: the list was out of date, and now shows why.
-    onSettled: (_nothing, error) => settle(client, error, keys.invites(id), keys.members(id)),
-    meta: shownHere,
+    settled: (_nothing, error) => settle(client, error, keys.invites(id), keys.members(id)),
   });
 }

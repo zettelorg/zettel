@@ -88,10 +88,10 @@ export function PasswordSection() {
           >
             Change password
           </Button>
-          <p role="status" className="text-sm text-ink-muted">
+          <p role="status" className="min-w-0 flex-1 basis-64 text-sm text-ink-muted">
             {change.isSuccess &&
               current === "" &&
-              "Password changed. Your other devices were signed out."}
+              "Password changed. Other sessions are signed out. API tokens and connected sign-ins stay: check the sign-ins below, and the tokens in each workspace's settings."}
           </p>
         </div>
       </form>

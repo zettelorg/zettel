@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 
 import { keys } from "@/api/keys";
@@ -6,21 +6,25 @@ import { request } from "@/api/request";
 import type { WorkspaceId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 
-import { refusalsAbout, shownHere } from "../shared/refusals";
+import { useChange } from "../shared/change";
+import { refusalsAbout } from "../shared/refusals";
 import { settle } from "../shared/settle";
+import { useWhileHere } from "../shared/viewer";
 
 /** Saves a new name. The session is asked again, so that every screen shows it. */
 export function useRenameWorkspace() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) =>
+  const whileHere = useWhileHere();
+  return useChange({
+    send: (name: string) =>
       request("PATCH /api/workspaces/{workspace_id}", {
         path: { workspace_id: id },
         body: { name },
       }),
-    onSettled: (_workspace, error) => settle(client, error, keys.session),
-    meta: shownHere,
+    notDone: (name) => `The workspace was not renamed to ${name}.`,
+    known: () => whileHere(),
+    settled: (_workspace, error) => settle(client, error, keys.session),
   });
 }
 
@@ -47,32 +51,37 @@ export const leaveRefusals = refusalsAbout<string>([
 
 /** Takes the person out of the workspace. It waits for the server: there is no way back in. */
 export function useLeaveWorkspace() {
-  const { id } = useWorkspace();
+  const { id, name } = useWorkspace();
   const { user_id } = useMe();
-  return useMutation({
-    mutationFn: () =>
+  const client = useQueryClient();
+  const whileHere = useWhileHere();
+  return useChange({
+    send: () =>
       request("DELETE /api/workspaces/{workspace_id}/members/{user_id}", {
         path: { workspace_id: id, user_id },
       }),
-    onSuccess: useDeparture(id),
-    meta: shownHere,
+    notDone: () => `You are still in ${name}.`,
+    known: () => whileHere(leaveRefusals.about(name)),
+    done: useDeparture(id),
+    settled: (_nothing, error) => settle(client, error),
   });
 }
 
 /** Deletes the workspace for everyone. The server wants its address repeated. */
 export function useDeleteWorkspace() {
-  const { id, slug } = useWorkspace();
+  const { id, slug, name } = useWorkspace();
   const client = useQueryClient();
-  const depart = useDeparture(id);
-  return useMutation({
-    mutationFn: () =>
+  const whileHere = useWhileHere();
+  return useChange({
+    send: () =>
       request("DELETE /api/workspaces/{workspace_id}", {
         path: { workspace_id: id },
         query: { confirm: slug },
       }),
-    onSuccess: depart,
+    notDone: () => `${name} was not deleted.`,
+    known: () => whileHere(),
+    done: useDeparture(id),
     // Refused for lack of rights: somebody has taken the owner's role away meanwhile.
-    onError: (error) => settle(client, error),
-    meta: shownHere,
+    settled: (_nothing, error) => settle(client, error),
   });
 }

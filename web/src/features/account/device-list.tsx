@@ -1,20 +1,19 @@
 import { MonitorSmartphone } from "lucide-react";
 
-import { errorCode } from "@/api/errors";
 import type { SessionDevice, SessionInfo } from "@/api/types";
 import {
+  Failures,
   ListSection,
   onSingleClick,
   RowTitle,
-  said,
   Section,
   When,
   type Column,
 } from "@/features/settings";
-import { Badge, Button, FormError } from "@/ui";
+import { Badge, Button } from "@/ui";
 
 import { describeDevice } from "./devices";
-import { useDevices, useSignOut } from "./use-security";
+import { signOutRow, useDevices, useSignOut } from "./use-security";
 
 /** Whether a device can be signed out from here. This one is signed out with the app's menu. */
 const canSignOut: Record<SessionDevice, boolean> = { this: false, other: true };
@@ -49,17 +48,14 @@ export function DevicesSection() {
   const devices = useDevices();
   const signOut = useSignOut();
   // Until the list is back: a device leaves it then, and the ones below move up.
-  const leaving = signOut.isPending ? signOut.variables : null;
+  const busy = signOut.isPending;
   const others = devices.data?.some((device) => canSignOut[device.device]) ?? false;
   return (
     <Section
       title="Devices"
       description="The browsers that are signed in to your account. If you do not recognise one, sign it out and change your password."
     >
-      {/* "No such session" is what was wanted: the list, asked again, shows it. */}
-      {signOut.isError && errorCode(signOut.error) !== "not_found" && (
-        <FormError className="mb-4">Nothing was signed out. {said(signOut.error)}</FormError>
-      )}
+      <Failures of={signOut.failures} />
       <ListSection
         query={devices}
         what="your devices"
@@ -70,10 +66,10 @@ export function DevicesSection() {
           canSignOut[device.device] && (
             <Button
               aria-label={`Sign out ${describeDevice(device.user_agent)}`}
-              loading={leaving === device.id}
-              disabled={leaving !== null && leaving !== device.id}
+              loading={signOut.pending(signOutRow(device))}
+              disabled={busy && !signOut.pending(signOutRow(device))}
               // The row moves up when the one above it goes, under a pointer that may click twice.
-              onClick={onSingleClick(() => signOut.mutate(device.id))}
+              onClick={onSingleClick(() => signOut.mutate(device))}
             >
               Sign out
             </Button>
@@ -84,8 +80,8 @@ export function DevicesSection() {
       {others && (
         <Button
           className="mt-4"
-          loading={leaving === "others"}
-          disabled={leaving !== null && leaving !== "others"}
+          loading={signOut.pending(signOutRow("others"))}
+          disabled={busy && !signOut.pending(signOutRow("others"))}
           onClick={() => signOut.mutate("others")}
         >
           Sign out all other devices

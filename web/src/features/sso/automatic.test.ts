@@ -21,6 +21,7 @@ function arrival(changes: Partial<Arrival> & { search?: string } = {}): Arrival 
     address: readAddress(search),
     signedOut: false,
     formCameFirst: false,
+    stayed: false,
     methods: redirecting,
     ...rest,
   };
@@ -48,6 +49,11 @@ describe("going to the provider without being asked", () => {
   it("does not happen when the password form came up before the server answered: somebody may be typing", () => {
     expect(automaticProvider(arrival({ formCameFirst: true }))).toBeNull();
     expect(automaticProvider(arrival({ formCameFirst: true, search: "?with=oidc" }))).toBeNull();
+  });
+
+  it("does not happen in a tab where somebody said to stay", () => {
+    expect(automaticProvider(arrival({ stayed: true }))).toBeNull();
+    expect(automaticProvider(arrival({ stayed: true, search: "?with=oidc" }))).toBeNull();
   });
 
   it("does not happen on a server that is not set up for it", () => {

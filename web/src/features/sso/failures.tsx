@@ -1,4 +1,6 @@
-import { request } from "@/api/request";
+import type { QueryClient } from "@tanstack/react-query";
+
+import { signInMethodsQuery } from "@/api/sign-in-methods";
 import type { ProviderName, SsoFailure } from "@/api/types";
 import { Callout, showToast, type CalloutTone, type ToastTone } from "@/ui";
 
@@ -137,10 +139,10 @@ const toastTones = {
   danger: "danger",
 } as const satisfies Record<CalloutTone, ToastTone>;
 
-/** What the provider is called, asked of the server here because no screen is drawn yet. */
-async function providerName(): Promise<ProviderName> {
+/** What the provider is called, from what the page asked the server before any screen. */
+async function providerName(client: QueryClient): Promise<ProviderName> {
   try {
-    const { providers } = await request("GET /api/auth/methods", {});
+    const { providers } = await client.query(signInMethodsQuery);
     return providers[0]?.name ?? "the sign-in provider";
   } catch {
     // The sentence is worth saying without the name.
@@ -151,12 +153,13 @@ async function providerName(): Promise<ProviderName> {
 /**
  * Tells somebody who is still signed in why signing in again failed. The server sends every
  * failure to the sign-in page, which sends whoever is signed in on to the app, so the page itself
- * never gets to say it. `word` is what the address had after `sso=`. The message stays until it is
- * dismissed: it answers something the person just did, on a page they did not expect.
+ * never gets to say it. `word` is what the address had after `sso=`, and `client` the app's
+ * cache, which no screen is there to reach it through. The message stays until it is dismissed:
+ * it answers something the person just did, on a page they did not expect.
  */
-export async function announceFailure(word: string): Promise<void> {
+export async function announceFailure(word: string, client: QueryClient): Promise<void> {
   const { tone, say } = failureWords(word);
-  const description = say(await providerName());
+  const description = say(await providerName(client));
   showToast({
     title: "Signing in again did not work",
     description,

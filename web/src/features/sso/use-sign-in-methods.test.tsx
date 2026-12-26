@@ -151,6 +151,26 @@ describe("starting a sign-in at the provider", () => {
     expect(busy(result)).toBe(false);
   });
 
+  it("says nothing of a failure that comes after the person has said to stay", async () => {
+    const answer = deferred();
+    mockApi({
+      [START]: async () => {
+        await answer.promise;
+        return apiFailure("unavailable");
+      },
+    });
+    const { result } = startHook();
+    act(() => result.current.start({ ...link, how: "replace" }));
+    await waitFor(() => expect(busy(result)).toBe(true));
+    act(() => result.current.stay());
+
+    answer.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(result.current.failure).toBeNull();
+    expect(result.current.tried).toBe(false);
+  });
+
   it("is ready again when Back brings the page out of the browser's memory", async () => {
     mockApi({ [START]: () => ({ url: authorize }) });
     const { result } = startHook();

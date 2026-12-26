@@ -6,9 +6,10 @@ import type { InvitePreview, InviteRole, InviteToken } from "@/api/types";
 import { signOut } from "@/app/session";
 import { InviteSignIn } from "@/features/sso";
 import { Button, FormError } from "@/ui";
+import { AuthPage, textLink } from "@/lib/auth-page";
 
 import { AccountFields } from "./AccountFields";
-import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
+import { ActionLink, SubmitButton } from "./AuthPage";
 import type { AcceptInvite } from "./use-invite";
 
 const asRole = {

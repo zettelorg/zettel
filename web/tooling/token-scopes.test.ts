@@ -1,0 +1,68 @@
+import { readFileSync } from "node:fs";
+
+import { expect, it } from "vitest";
+
+const openapi: unknown = JSON.parse(
+  readFileSync(new URL("../../api/openapi.json", import.meta.url), "utf8"),
+);
+
+/** The operations of the document that name the least scope a token needs for them. */
+function byScope(): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  JSON.stringify(openapi, (_key, value: unknown) => {
+    if (typeof value !== "object" || value === null) return value;
+    if (!("x-token" in value && "operationId" in value)) return value;
+    const { "x-token": scope, operationId } = value;
+    if (typeof scope === "string" && typeof operationId === "string") {
+      found.set(scope, [...(found.get(scope) ?? []), operationId].sort());
+    }
+    return value;
+  });
+  return found;
+}
+
+/**
+ * The routes that the words of the token form were written from, by the least scope a token
+ * needs for each. The form says what a scope lets a token do, and warns about what an AI assistant
+ * could be talked into: `means` and `adds` in src/features/settings/tokens/scopes.ts.
+ */
+const writtenFrom = {
+  write: [
+    "change_page",
+    "create_page",
+    "duplicate_page",
+    "move_page",
+    "restore_page",
+    "trash_page",
+  ],
+  full: [
+    "change_space",
+    "delete_page",
+    "delete_space",
+    "inherit_page_access",
+    "restrict_page",
+    "set_page_access",
+    "set_space_access",
+  ],
+  // No route here adds or removes a member, or makes an invite: a token can do neither.
+  admin: [
+    "add_group_member",
+    "audit",
+    "change_role",
+    "create_group",
+    "create_space",
+    "delete_group",
+    "invites",
+    "remove_group_member",
+    "rename_group",
+    "rename_workspace",
+  ],
+} as const;
+
+it.each(["write", "full", "admin"] as const)(
+  "still describes the scope %s from the routes that need it",
+  (scope) => {
+    const hint = "read the texts in tokens/scopes.ts again, then bring this list up to date";
+    expect(byScope().get(scope), hint).toEqual(writtenFrom[scope]);
+  },
+);

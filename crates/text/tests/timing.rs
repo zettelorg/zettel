@@ -4,8 +4,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use zettel_text::{
-    Block, BlockKind, Candidate, Confirmation, LastWord, LimitedPages, ParsedQuery, SearchIn,
-    SnippetWidth, build_snippet, index_page, parse_query,
+    Block, BlockKind, LastWord, ParsedQuery, SnippetWidth, build_snippet, page_tokens, parse_query,
 };
 
 const INPUT: &str = "roadmap \"running costs\" 会議 pipel";
@@ -53,9 +52,9 @@ fn timings() {
     let ParsedQuery::Search(query) = parse_query(INPUT, LastWord::InProgress) else {
         panic!("a query");
     };
-    let parsing = time("parse_query and to_tsquery", || {
+    let parsing = time("parse_query and terms", || {
         if let ParsedQuery::Search(query) = parse_query(INPUT, LastWord::InProgress) {
-            black_box(query.to_tsquery(SearchIn::WholePage));
+            black_box(query.terms());
         }
     });
     println!("{parsing}");
@@ -65,8 +64,8 @@ fn timings() {
             kind: BlockKind::Text,
             text: &page,
         };
-        let indexing = time(&format!("index_page, {kilobytes} KB"), || {
-            black_box(index_page("Roadmap", [block]));
+        let indexing = time(&format!("page_tokens, {kilobytes} KB"), || {
+            black_box(page_tokens("Roadmap", [], [block]));
         });
         let snippet = time(&format!("build_snippet, {kilobytes} KB"), || {
             black_box(build_snippet(&[block], &query, SnippetWidth::default()));
@@ -93,17 +92,5 @@ fn timings() {
             black_box(build_snippet(body, &query, SnippetWidth::default()));
         }
     });
-    let confirmed = time("as many candidates as one search reads", || {
-        let LimitedPages::Check(mut search) = query.limited_pages() else {
-            return;
-        };
-        for body in bodies.iter().cycle() {
-            let candidate = Candidate::new(());
-            let confirmation = search.confirm(candidate, "", body, SnippetWidth::default());
-            if matches!(confirmation, Confirmation::Unchecked(_)) {
-                break;
-            }
-        }
-    });
-    println!("{snippets}\n{confirmed}");
+    println!("{snippets}");
 }

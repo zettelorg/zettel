@@ -3,8 +3,8 @@ import { useState } from "react";
 import type { SsoProvider } from "@/api/types";
 import { signedOutHere } from "@/lib/signed-out";
 import { Callout } from "@/ui";
+import { textLink } from "@/lib/auth-page";
 
-import { textLink } from "./parts";
 import { ProviderAddress } from "./provider-address";
 import { useSignInMethods } from "./use-sign-in-methods";
 

@@ -7,6 +7,7 @@ import type { PendingConnection } from "@/api/types";
 import { leaveFor } from "@/lib/leave";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { testId } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { emptySettings } from "@/test/settings";
@@ -22,6 +23,7 @@ beforeEach(() => {
 
 function waiting(changes: Partial<PendingConnection> = {}): PendingConnection {
   return {
+    id: testId("ConnectionId", 1),
     kind: "link",
     provider: "authentik",
     provider_email: "ana@example.org",
@@ -82,7 +84,7 @@ describe("the question before an account is connected", () => {
 });
 
 describe("answering yes", () => {
-  it("sends back exactly the address that was shown", async () => {
+  it("names the question that was shown", async () => {
     const { api, user } = open({ [`POST ${CONNECT}`]: () => null });
 
     await question();
@@ -90,22 +92,8 @@ describe("answering yes", () => {
 
     await waitFor(() =>
       expect(api.calls(`POST ${CONNECT}`)).toEqual([
-        { path: null, query: {}, body: { provider_email: "ana@example.org" } },
+        { path: null, query: {}, body: { id: testId("ConnectionId", 1) } },
       ]),
-    );
-  });
-
-  it("sends back that no address was shown, when none was", async () => {
-    const { api, user } = open({
-      [`GET ${CONNECT}`]: () => waiting({ provider_email: null }),
-      [`POST ${CONNECT}`]: () => null,
-    });
-
-    await question();
-    await user.click(screen.getByRole("button", { name: "Connect" }));
-
-    await waitFor(() =>
-      expect(api.calls(`POST ${CONNECT}`)[0]?.body).toEqual({ provider_email: null }),
     );
   });
 
@@ -167,9 +155,9 @@ describe("answering yes", () => {
       await screen.findByRole("heading", { level: 1, name: "Nothing was connected" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("main")).toHaveTextContent(
-      /already belongs to another account here, or a newer attempt took the place of this one/,
+      /this authentik account, or your account here, is connected already/,
     );
-    expect(screen.getByRole("main")).toHaveTextContent(/ask an admin of this server/);
+    expect(screen.getByRole("main")).toHaveTextContent(/Ask an admin of this server/);
     expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to your sign-in methods" })).toHaveAttribute(
       "href",
@@ -253,15 +241,27 @@ describe("with nothing waiting", () => {
     );
   });
 
-  it("says the same when the question ran out while it was on screen", async () => {
-    const { user } = open({ [`POST ${CONNECT}`]: () => apiFailure("not_found") });
+  it("says that the question is no longer open when another tab was asked a newer one", async () => {
+    // The server knows only the newest question of a browser. A yes that names an older one
+    // connects nothing, and is told so.
+    const { api, user } = open({ [`POST ${CONNECT}`]: () => apiFailure("not_found") });
 
     await question();
     await user.click(screen.getByRole("button", { name: "Connect" }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "This took too long" }),
-    ).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "This question is no longer open",
+    });
+    expect(heading).toHaveFocus();
+    expect(screen.getByRole("main")).toHaveTextContent(
+      /you were asked a newer one in another tab, or this one waited longer than ten minutes/,
+    );
+    expect(screen.getByRole("main")).toHaveTextContent(/Nothing was connected from this page/);
+    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+    expect(api.calls(`POST ${CONNECT}`)).toEqual([
+      { path: null, query: {}, body: { id: testId("ConnectionId", 1) } },
+    ]);
   });
 
   it("can ask again when the server could not be reached", async () => {

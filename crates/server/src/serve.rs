@@ -117,7 +117,7 @@ pub(crate) async fn serve(
 async fn admit(
     listener: &TcpListener,
     state: &AppState,
-) -> Result<Option<(TcpStream, SocketAddr, impl Drop + Send + use<>)>> {
+) -> Result<Option<(TcpStream, SocketAddr, impl Send + use<>)>> {
     let connections = state.limits().connections();
     let place = connections.place().await?;
     let (stream, peer) = match listener.accept().await {

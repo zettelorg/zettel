@@ -2,7 +2,7 @@
 # `mise run test:e2e`: runs the browser tests of web/e2e against the image that `mise run build:image`
 # built (ZETTEL_IMAGE, default zettel:dev).
 #
-#   bash scripts/ci/e2e.sh              every web/e2e/*.spec.ts
+#   bash scripts/ci/e2e.sh              every web/e2e/*.spec.ts, and the seeding tool (scripts/dev/seed.sql)
 #   bash scripts/ci/e2e.sh smoke auth   these only, with the image as it was last built
 #
 # Every spec file gets a server and an empty database of its own, so each can set the server up from
@@ -111,8 +111,53 @@ run_spec() {
   return 1
 }
 
+# Fills a database with scripts/dev/seed.sql, and asks a server for some of it.
+check_seed() {
+  local workspace=00000000-0000-7000-8000-000000000001 token counts recent
+  token=$(printf '%064d' 7)
+  server="${run}-server-seed"
+  containers+=("$server")
+  if ! docker exec "${run}-pg" createdb --username zettel seed ||
+    ! start_server "$run" "$server" seed "$image_id" -e ZETTEL_PUBLIC_URL=http://localhost:8080; then
+    report "the server for the seeded database did not answer /api/health"
+    return 1
+  fi
+  # Somebody who is signed in, with a workspace to fill.
+  docker exec -i "${run}-pg" psql --quiet --username zettel --dbname seed \
+    --set ON_ERROR_STOP=1 --set "workspace=${workspace}" --set "token=${token}" <<'SQL' || return 1
+INSERT INTO users (id, email, display_name) VALUES (:'workspace', 'ana@example.org', 'Ana');
+INSERT INTO sessions (id, user_id, token_sha256, expires_at)
+VALUES (:'workspace', :'workspace', sha256(:'token'), now() + interval '1 hour');
+INSERT INTO workspaces (id, name, slug) VALUES (:'workspace', 'Family', 'family');
+INSERT INTO memberships (workspace_id, user_id, role) VALUES (:'workspace', :'workspace', 'owner');
+SQL
+  docker exec -i "${run}-pg" psql --quiet --username zettel --dbname seed \
+    --set slug=family --set pages=1000 --set restricted=20 --set members=5 <scripts/dev/seed.sql ||
+    return 1
+  counts=$(docker exec "${run}-pg" psql --username zettel --dbname seed --tuples-only --no-align \
+    --command "SELECT (SELECT count(*) FROM pages), (SELECT count(*) FROM access_lists WHERE page_id IS NOT NULL),
+                      (SELECT count(*) FROM memberships), (SELECT count(*) FROM spaces)")
+  if [[ "$counts" != '1000|20|6|5' ]]; then
+    report "seed.sql made ${counts} instead of 1000 pages, 20 restricted ones, 6 members and 5 spaces"
+    return 1
+  fi
+  # 200 visits, of which two are to restricted pages that Ana is not on the list of.
+  recent=$(docker exec "${run}-pg" wget --quiet --output-document - \
+    --header "Cookie: zettel_session=${token}" \
+    "http://${server}:8080/api/workspaces/${workspace}/recent" | grep --only-matching page_id | wc --lines)
+  if [[ "$recent" -ne 198 ]]; then
+    report "of the seeded pages, ${recent} are recent and not 198"
+    return 1
+  fi
+}
+
 rm -rf web/test-results
 failed=()
+if [[ $# -eq 0 ]]; then
+  echo "== seed"
+  check_seed || failed+=("seed")
+  docker rm --force --volumes "${run}-server-seed" >/dev/null 2>&1 || true
+fi
 for spec in "${specs[@]}"; do
   echo "== ${spec}"
   run_spec "$spec" || failed+=("$spec")

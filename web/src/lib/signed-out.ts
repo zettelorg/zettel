@@ -24,3 +24,22 @@ export function clearSignedOut(): void {
 export function signedOutHere(): boolean {
   return readStored(mark) !== null;
 }
+
+const stay = "sso-stay";
+
+/**
+ * Notes for this tab alone that its person said "Stay here" when the sign-in page was about to go
+ * to a provider by itself. Back from the provider would otherwise leave for it once more. Like the
+ * note above it ends when somebody signs in, the same person included.
+ */
+export function rememberStay(): void {
+  writeStored(stay, "yes", "sessionStorage");
+}
+
+export function clearStay(): void {
+  writeStored(stay, null, "sessionStorage");
+}
+
+export function choseToStay(): boolean {
+  return readStored(stay, "sessionStorage") !== null;
+}

@@ -4,8 +4,10 @@ use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, ApiToken, CreatedApiToken, TokenScope};
+use zettel_test_support::fixtures::PageWorld;
 
 use super::{send, send_with_token, uri, world};
+use crate::support::App;
 
 #[tokio::test]
 async fn the_secret_is_shown_once_and_does_what_its_scope_says() -> Result<()> {
@@ -126,6 +128,49 @@ async fn no_header_and_no_cookie_changes_the_way_a_request_came() -> Result<()> 
         let body = json!({ "name": format!("Group {n}") }).to_string();
         let made = call.json(body).send().await?;
         assert_eq!(made.status, StatusCode::CREATED, "{name}");
+    }
+    db.close().await
+}
+
+/// What an AI client reads may tell it what to write. So it only reads, unless whoever made the token
+/// agreed to more, or the token is for one space.
+#[tokio::test]
+async fn an_ai_client_writes_only_with_consent_or_inside_a_space() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let (a, owner) = (&world.a, &world.a.owner);
+    let team = PageWorld::create(&db, a).await?.team.id;
+    let ai = App::for_ai_clients(&db);
+    let silent = a.api_token(&db, owner, TokenScope::Admin).await?;
+    let agreed = a.api_token(&db, owner, TokenScope::Admin).await?;
+    let last_four = &agreed[agreed.len() - 4..];
+    let agree = "UPDATE api_tokens SET mcp_writes_everywhere = TRUE WHERE last_four = $1";
+    assert_eq!(db.run(agree, &[last_four]).await?, 1);
+
+    let groups = uri(a, "/groups");
+    let group = |name: &str| json!({ "name": name });
+    let refused = send_with_token(&ai, &silent, Method::POST, &groups, group("One")).await?;
+    assert_eq!(refused.refused_as()?, (403, ApiErrorCode::Forbidden));
+    let seen = send_with_token(&ai, &silent, Method::GET, &groups, Value::Null).await?;
+    assert_eq!(seen.status, StatusCode::OK, "it reads");
+    let by_rest = send_with_token(&app, &silent, Method::POST, &groups, group("Two")).await?;
+    assert_eq!(by_rest.status, StatusCode::CREATED, "the same token");
+    let with_consent = send_with_token(&ai, &agreed, Method::POST, &groups, group("Three")).await?;
+    assert_eq!(with_consent.status, StatusCode::CREATED);
+
+    // With `write`, on a route of pages. Whether it is written yet does not matter here.
+    let pages = uri(a, "/pages");
+    let page = json!({ "parent": { "in": "space", "space_id": team }, "order": { "to": "last" },
+                       "title": "New", "icon": null });
+    let everywhere = a.api_token(&db, owner, TokenScope::Write).await?;
+    let confined = a.space_token(&db, owner, TokenScope::Write, team).await?;
+    for (from, token, gets_in) in [
+        (&ai, &everywhere, false),
+        (&app, &everywhere, true),
+        (&ai, &confined, true),
+    ] {
+        let answer = send_with_token(from, token, Method::POST, &pages, page.clone()).await?;
+        let is_refused = answer.status == StatusCode::FORBIDDEN;
+        assert_eq!(is_refused, !gets_in, "{answer:?}");
     }
     db.close().await
 }

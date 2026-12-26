@@ -10,7 +10,7 @@ import { aToken, queryToast } from "../test-data";
 import { backup, openForm, path, row, secret, serve, unused, W } from "./tokens-setup";
 
 describe("what an AI assistant may do with a new token", () => {
-  const box = { name: "AI assistants may write with it too" };
+  const box = { name: "AI assistants may write through Zettel's built-in connection" };
 
   async function fill(user: UserEvent, scope: string) {
     const form = await openForm(user);
@@ -44,14 +44,50 @@ describe("what an AI assistant may do with a new token", () => {
     const form = await fill(user, "Read and write");
     expect(within(form).getByRole("checkbox", box)).not.toBeChecked();
     expect(within(form).getByRole("checkbox", box)).toHaveAccessibleDescription(
-      "Without this, an AI assistant that connects with the token can only read.",
+      "Without this, the built-in connection for AI assistants only reads with this token.",
     );
-    expect(within(form).queryByRole("note")).not.toBeInTheDocument();
+    expect(within(form).getAllByRole("note")).toHaveLength(1);
 
     await user.click(within(form).getByRole("checkbox", box));
-    expect(within(form).getByRole("note")).toHaveTextContent(
-      "An AI client with this token can copy anything you can read into any page you can write, also one that guests read. A page it reads can talk it into that.",
+    expect(within(form).getAllByRole("note")[1]).toHaveTextContent(
+      "An AI assistant with this token can copy anything you can read into any page you can write, also one that guests read and move pages or put them in the trash. A page it reads can talk it into that. Leave this off unless you need it.",
     );
+  });
+
+  // The box is no lock: the token itself can do all of its scope, by other ways.
+  it("says that the token does all it may over the API and the command line anyway", async () => {
+    const user = userEvent.setup();
+    serve("member", made);
+    renderApp(path);
+
+    const form = await fill(user, "Read and write");
+    expect(within(form).getByRole("note")).toHaveTextContent(
+      "This box is about the built-in connection only. Over the API and the ztl command line the token always does everything chosen above, and an assistant that can run commands can use those. For an assistant that should only read, choose “Read only”.",
+    );
+  });
+
+  // Each scope includes the ones before it, and so does what is warned about.
+  it.each([
+    [
+      "Read, write, share and delete",
+      "move pages or put them in the trash, share pages and spaces with other people and delete pages and spaces for good.",
+    ],
+    [
+      "Everything, and administer",
+      "share pages and spaces with other people, delete pages and spaces for good and change people's roles and who is in which group.",
+    ],
+  ])("warns about all that a token with %s lets an assistant do", async (scope, harm) => {
+    const user = userEvent.setup();
+    serve("admin", made);
+    renderApp(path);
+
+    const form = await fill(user, scope);
+    await user.click(within(form).getByRole("checkbox", box));
+    const warning = within(form).getAllByRole("note")[1];
+    expect(warning).toHaveTextContent(harm);
+    expect(warning).toHaveTextContent("copy anything you can read into any page you can write");
+    // No token can do this, so nothing says it can.
+    expect(warning).not.toHaveTextContent(/add or remove members/);
   });
 
   it("sends the consent only when the box is ticked", async () => {
@@ -111,7 +147,8 @@ describe("what an AI assistant may do with a new token", () => {
     expect(within(form).getByLabelText("Name")).toBeValid();
   });
 
-  it("says that the space a token was to be for cannot be opened any more", async () => {
+  // Nobody can choose a space yet, so "not found" is not about one.
+  it("does not blame a space for a refusal while no space can be chosen", async () => {
     const user = userEvent.setup();
     serve("member", { [`POST ${W}/tokens`]: () => apiFailure("not_found") });
     renderApp(path);
@@ -119,9 +156,8 @@ describe("what an AI assistant may do with a new token", () => {
     const form = await fill(user, "Read and write");
     await user.click(within(form).getByRole("button", { name: "Create token" }));
 
-    expect(await within(form).findByRole("alert")).toHaveTextContent(
-      "The space this token was to be for is gone, or you can no longer open it. Choose another place.",
-    );
+    expect(await within(form).findByRole("alert")).toHaveTextContent("Mocked not_found");
+    expect(form).not.toHaveTextContent("space");
     expect(queryToast("Mocked not_found")).not.toBeInTheDocument();
   });
 });
@@ -142,11 +178,12 @@ describe("where a token may go", () => {
 
     const whole = await row("Backup script");
     expect(whole).toHaveTextContent("Whole workspace");
-    expect(whole).toHaveTextContent("AI assistants only read");
+    // Only about Zettel's own connection: over the API the token does all of its scope.
+    expect(whole).toHaveTextContent("Built-in AI connection: reads only");
     expect(within(whole).queryByText("AI may write")).not.toBeInTheDocument();
 
     const consented = await row("Importer");
-    expect(consented).toHaveTextContent("Whole workspace");
+    expect(consented).toHaveTextContent("Built-in AI connection: may write");
     expect(within(consented).getByText("AI may write")).toBeInTheDocument();
 
     const confined = await row("Space bot");

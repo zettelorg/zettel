@@ -1,9 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { ChangePassword, SessionId } from "@/api/types";
-import { settle, shownHere } from "@/features/settings";
+import type { ChangePassword, SessionInfo } from "@/api/types";
+import { settle, useChange } from "@/features/settings";
+
+import { describeDevice } from "./devices";
 
 /** The browsers signed in to the account, the most recently used first. */
 export function useDevices() {
@@ -27,26 +29,40 @@ export function useSignInWays() {
 /** Changes the password. The server signs the other devices out with it, so the list is reloaded. */
 export function useChangePassword() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (passwords: ChangePassword) => request("PUT /api/me/password", { body: passwords }),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.devices }),
-    meta: shownHere,
+  return useChange({
+    send: (passwords: ChangePassword) => request("PUT /api/me/password", { body: passwords }),
+    notDone: () => "Your password was not changed.",
+    done: () => client.invalidateQueries({ queryKey: keys.devices }),
   });
 }
 
+/** One device, or every device but this one. */
+export type SignOut = SessionInfo | "others";
+
+/** The row a sign-out shows in: the device's own, or one for all the others together. */
+export function signOutRow(device: SignOut): string {
+  return device === "others" ? "others" : device.id;
+}
+
 /**
- * Signs one device out, or every device but this one when given `"others"`. A device leaves the
- * list when the server says it is signed out, not before: someone may be relying on it.
+ * Signs one device out, or every device but this one. A device leaves the list when the server
+ * says it is signed out, not before: someone may be relying on it.
  */
 export function useSignOut() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (device: SessionId | "others") =>
+  return useChange({
+    send: (device: SignOut) =>
       device === "others"
         ? request("DELETE /api/me/sessions", {})
-        : request("DELETE /api/me/sessions/{session_id}", { path: { session_id: device } }),
+        : request("DELETE /api/me/sessions/{session_id}", { path: { session_id: device.id } }),
+    row: signOutRow,
+    notDone: (device) =>
+      device === "others"
+        ? "The other devices were not signed out."
+        : `${describeDevice(device.user_agent)} was not signed out.`,
+    // "No such session" is what was wanted. The list, asked again, shows it.
+    wanted: ["not_found"],
     // After a failure too: a device that was gone already is why it failed.
-    onSettled: (_nothing, error) => settle(client, error, keys.devices),
-    meta: shownHere,
+    settled: (_nothing, error) => settle(client, error, keys.devices),
   });
 }

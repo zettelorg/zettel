@@ -449,6 +449,7 @@
           "sso_admin_revoked",
           "workspace_renamed",
           "member_joined",
+          "member_joined_by_group",
           "member_role_changed",
           "member_removed",
           "member_left",
@@ -596,16 +597,21 @@
         "type": "object"
       },
       "ConfirmConnection": {
-        "description": "A yes. It repeats what was shown, so that it never counts for something else.",
+        "description": "A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.",
         "properties": {
-          "provider_email": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "id": {
+            "$ref": "#/components/schemas/ConnectionId"
           }
         },
+        "required": [
+          "id"
+        ],
         "type": "object"
+      },
+      "ConnectionId": {
+        "description": "A question before an account is connected (not its secret).",
+        "format": "uuid",
+        "type": "string"
       },
       "ConnectionKind": {
         "description": "What a yes does.",
@@ -2058,6 +2064,9 @@
           "account_email": {
             "$ref": "#/components/schemas/EmailAddress"
           },
+          "id": {
+            "$ref": "#/components/schemas/ConnectionId"
+          },
           "kind": {
             "$ref": "#/components/schemas/ConnectionKind"
           },
@@ -2073,6 +2082,7 @@
           }
         },
         "required": [
+          "id",
           "kind",
           "provider",
           "account_email"
@@ -3105,7 +3115,7 @@
         "type": "string"
       },
       "TokenReach": {
-        "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA program that reads everything and writes somewhere can carry a private page to where other\npeople read it. One for a single space cannot: whoever reads what it writes can also read\neverything it reads.",
+        "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA program that reads everything and writes somewhere can carry a private page to where other\npeople read it. One for a single space cannot: whoever reads what it writes can also read\neverything it reads.\n\nA field that does not belong to the kind is refused: whoever names a space next to `workspace`\nmust not get a token for everything.",
         "oneOf": [
           {
             "description": "This space only, without its restricted pages. The token ends with the space.",
@@ -3875,7 +3885,7 @@
         "x-audience": "public"
       },
       "post": {
-        "description": "`not_found`: there is nothing to confirm, or it took too long. `unauthenticated`: the session that\nasked has ended, or this is another one. `conflict`: one of the two is connected already, or\nanother email address was shown.",
+        "description": "`not_found`: there is nothing to confirm, it took too long, or another tab has asked something else\nsince. `unauthenticated`: the session that asked has ended, or this is another one. `conflict`: one\nof the two is connected already.",
         "operationId": "confirm_connection",
         "requestBody": {
           "content": {
@@ -5937,7 +5947,7 @@
     },
     "/api/workspaces/{workspace_id}/members/{user_id}": {
       "delete": {
-        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.",
+        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`): they join again at their next sign-in\nthere. Take them out of the group first, or disable the account.",
         "operationId": "remove_member",
         "parameters": [
           {
