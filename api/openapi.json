@@ -397,6 +397,7 @@
           "inherited_access_is_wider",
           "access_would_change",
           "page_trashed",
+          "title_changed",
           "parent_trashed",
           "link_invalid",
           "payload_too_large",
@@ -430,6 +431,7 @@
           "rate_limited": 429,
           "reauthenticate": 403,
           "slug_taken": 409,
+          "title_changed": 409,
           "unauthenticated": 401,
           "unavailable": 503,
           "unknown_route": 404
@@ -1528,6 +1530,14 @@
           }
         ]
       },
+      "KnownTitles": {
+        "description": "Up to 20 titles that a page may have, in the caller's eyes.",
+        "items": {
+          "$ref": "#/components/schemas/PageTitle"
+        },
+        "maxItems": 20,
+        "type": "array"
+      },
       "LinkState": {
         "description": "Whether an account is connected to a provider.",
         "oneOf": [
@@ -1996,6 +2006,10 @@
                   "set_title"
                 ],
                 "type": "string"
+              },
+              "expected": {
+                "$ref": "#/components/schemas/KnownTitles",
+                "description": "The titles that the caller knows of. If the page has another one by now, nothing is changed and the\nanswer is `title_changed`. So a request that comes late does not undo a newer one, and nobody's\ntitle is replaced unseen. Left out, the last change wins."
               },
               "title": {
                 "$ref": "#/components/schemas/PageTitle"
@@ -7085,7 +7099,7 @@
         "x-token": "read"
       },
       "patch": {
-        "description": "`page_trashed`: the page is in the trash.",
+        "description": "`title_changed`: the page has a title by now that is not among the `expected` ones. Nothing is changed.\n`page_trashed`: the page is in the trash.",
         "operationId": "change_page",
         "parameters": [
           {

@@ -59,6 +59,7 @@ async fn nothing_changes_by_what_another_transaction_read() -> Result<()> {
     assert!(is_a_bug(position));
     let edit = PageEdit::SetTitle {
         title: title.clone(),
+        expected: None,
     };
     assert!(is_a_bug(edit::store(&mut tx, &edited, &edit).await));
     drop(tx);
