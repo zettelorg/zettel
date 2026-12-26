@@ -23,6 +23,12 @@ function isOver({ session, holders }: Entry): boolean {
   return holders === 0 && session.view.phase.is === "stopped" && !hasWork(session);
 }
 
+/** Whether the server takes no more of this account until something of it is closed. */
+function waitsForRoom(session: Session): boolean {
+  const { phase } = session.view;
+  return phase.is === "offline" && phase.waiting === "room";
+}
+
 export interface PoolHooks {
   connect: Connect;
   ask: (workspace: WorkspaceId, page: PageId) => Promise<PageAnswer>;
@@ -169,6 +175,7 @@ export class Pool {
       const { save, present } = session.view;
       board.tell(page, { save, present });
       if (!session.hasUnsent) board.stored(page, session.document.clientID);
+      if (waitsForRoom(session)) this.makeRoom();
     };
     const stops = [session.subscribe(tell), uploadsOf(session.document).subscribe(board.touch)];
     const entry: Entry = {
@@ -184,15 +191,26 @@ export class Pool {
     return entry;
   }
 
-  /** Closes the pages that were used longest ago, down to as many as are kept. */
-  private makeRoom(): void {
-    const idle = [...this.entries]
+  /** The pages that nobody looks at and that hold nothing of the person, used longest ago first. */
+  private idle(): PageId[] {
+    return [...this.entries]
       .filter(([page, { holders, session }]) => {
         return holders === 0 && !hasWork(session) && page !== this.ahead?.page;
       })
-      .sort(([, a], [, b]) => a.usedAt - b.usedAt);
-    const tooMany = this.entries.size - WARM_PAGES;
-    for (const [page] of idle.slice(0, Math.max(tooMany, 0))) this.close(page);
+      .sort(([, a], [, b]) => a.usedAt - b.usedAt)
+      .map(([page]) => page);
+  }
+
+  /**
+   * Closes the pages that were used longest ago, down to as many as are kept. When the server has
+   * no room for a page, because this account has too much open, none is kept for a quick way back:
+   * closing one tells the pages that wait to try again.
+   */
+  private makeRoom(): void {
+    const idle = this.idle();
+    const isShort = this.sessions.some(waitsForRoom);
+    const tooMany = isShort ? idle.length : Math.max(this.entries.size - WARM_PAGES, 0);
+    for (const page of idle.slice(0, tooMany)) this.close(page);
   }
 
   private close(page: PageId): void {
@@ -203,6 +221,10 @@ export class Pool {
     entry.stop();
     entry.session.close();
     board.forget(page);
+    // The server may have room now for a page that it turned away.
+    this.each((session) => {
+      if (waitsForRoom(session)) session.wake();
+    });
     this.changed();
   }
 

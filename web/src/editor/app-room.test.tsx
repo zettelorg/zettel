@@ -1,0 +1,48 @@
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { openApp, pageText, saveState, settle, typeAt } from "./testing/app";
+
+const NO_ROOM = { name: "You have too many large pages open" };
+const spoken = () => screen.getAllByRole("status").map((status) => status.textContent);
+
+describe("a page that the server has no room for, because the account has too much open", () => {
+  it("says so in plain words above its text and in the bar, keeps what is typed, and goes on by itself", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    app.server.closeAll(4429);
+    await settle(app);
+    const notice = await screen.findByRole("note", NO_ROOM);
+    expect(notice).toHaveTextContent("Close one, and this one goes on.");
+    expect(saveState()).toBe("Waiting: too many large pages open");
+    await waitFor(() => expect(spoken()).toContain("Waiting: too many large pages open"));
+
+    // The text takes typing as before, and the words wait.
+    expect(await pageText()).toHaveAttribute("contenteditable", "true");
+    await typeAt(0, 5, " mine");
+    await waitFor(() => expect(saveState()).toBe("Not saved yet: too many large pages open"), {
+      timeout: 4000,
+    });
+    expect(app.server.sockets).toHaveLength(1);
+
+    // Somebody looks at the tab again, as after closing a page in another one.
+    window.dispatchEvent(new Event("online"));
+    await waitFor(() => expect(saveState()).toBe("Saved"), { timeout: 4000 });
+    expect(app.server.text()[0]).toBe("first mine");
+    expect(screen.queryByRole("note", NO_ROOM)).not.toBeInTheDocument();
+  });
+
+  it("says it in place of a text that has not arrived yet", async () => {
+    const app = await openApp({ answering: false });
+    await settle(app);
+    app.server.closeAll(4429);
+    await settle(app);
+    await waitFor(() =>
+      expect(spoken()).toContain(
+        "You have too many large pages open. Close one, and this one goes on.",
+      ),
+    );
+    expect(screen.queryByRole("textbox", { name: "Page text" })).not.toBeInTheDocument();
+  });
+});

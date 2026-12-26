@@ -227,7 +227,25 @@ test("8. a page without a connection and with nothing unsent says that others ma
   await settled(here());
 });
 
-test("9. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
+test("9. the server has no room for a page of somebody who has too much open: the page says what to do, keeps what is typed, and goes on", async () => {
+  const { anas, bobs, anasLine } = here();
+  await settled(here());
+  const notice = anas.getByRole("note", { name: "You have too many large pages open" });
+  await anasLine.break(4429);
+  await expect(notice).toContainText("Close one, and this one goes on.");
+  await expect(said(anas)).toHaveAttribute("title", "Waiting: too many large pages open");
+  await caretAtEndOf(anas, 0);
+  await anas.keyboard.type(" no-room");
+  await expect(said(anas)).toHaveAttribute("title", "Not saved yet: too many large pages open");
+  await expectAccessible(anas);
+  await anasLine.mend();
+  await expectSaved(anas);
+  await expect(notice).toBeHidden();
+  await expect(block(bobs, 0)).toHaveText(/ no-room$/);
+  await settled(here());
+});
+
+test("10. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
   const { anas, bobs, anasLine } = here();
   await settled(here());
   const second = await anas.context().newPage();

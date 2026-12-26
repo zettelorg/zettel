@@ -38,12 +38,15 @@ export interface PageBodyProps {
   pages: PageDirectory;
 }
 
+const NO_ROOM = "You have too many large pages open";
+const MAKE_ROOM = "Close one, and this one goes on.";
+
 /** What an opening page says while it waits to try again. */
 const waitingWords = {
   retry: "The text of this page has not arrived yet. Trying again.",
   answer: "The text of this page has not arrived yet. Trying again.",
   sign_in: "The text of this page has not arrived yet. Trying again.",
-  room: "You have so many pages open that there is no room for this one. Close some, in other tabs too. Trying again in a while.",
+  room: `${NO_ROOM}. ${MAKE_ROOM}`,
 } as const satisfies Record<Waiting, string>;
 
 /** In place of the text until it is there. Drawn only when that takes a moment. */
@@ -261,6 +264,22 @@ function LastShown({ body, children }: { body: Body; children: ReactNode }) {
   );
 }
 
+/**
+ * Above a text that waits for room on the server. Nothing is lost meanwhile: what is typed is kept,
+ * and sent when the page goes on. The top bar says it aloud, once.
+ */
+function NoRoom() {
+  return (
+    <div className="mt-6">
+      <Callout tone="warn" title={NO_ROOM}>
+        <p className="mt-0.5 text-pretty text-ink-muted">
+          {MAKE_ROOM} What you type here meanwhile is kept, and saved then.
+        </p>
+      </Callout>
+    </div>
+  );
+}
+
 function stoppedFor(view: View): StopReason | null {
   const { phase } = view;
   return phase.is === "stopped" ? phase.why : null;
@@ -300,15 +319,17 @@ function Open({ session, workspace, page, level, pages }: OpenProps) {
   );
   const files = useMemo(() => pageFiles(workspace, page), [workspace, page]);
   const stopped = stoppedFor(view);
+  const waiting = waitingFor(view);
   const isGone = stopped === "gone" || stopped === "forbidden";
   useGone(isGone, workspace, page);
   if (isGone) return null;
   return (
     <>
       {stopped !== null && <Stopped why={stopped} hasText={view.body !== null} />}
-      {view.body === null ? (
-        stopped === null && <Opening waiting={waitingFor(view)} />
-      ) : (
+      {view.body === null
+        ? stopped === null && <Opening waiting={waiting} />
+        : waiting === "room" && <NoRoom />}
+      {view.body !== null && (
         <Shown body={view.body} last={stopped === "unreadable"}>
           <Text
             body={view.body}

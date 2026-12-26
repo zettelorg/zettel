@@ -20,7 +20,9 @@ describe("what the top bar says about the changes on a page", () => {
     [{ is: "stopped", why: "refused", unsent }, "These edits were not saved"],
     [{ is: "stopped", why: "invalid", unsent }, "These edits were not saved"],
     [{ is: "signed_out" }, "You are signed out"],
-    [{ is: "cut_off" }, "No connection: you may not see what others write"],
+    [{ is: "unsaved", since: 0, why: "room" }, "Not saved yet: too many large pages open"],
+    [{ is: "cut_off", why: "offline" }, "No connection: you may not see what others write"],
+    [{ is: "cut_off", why: "room" }, "Waiting: too many large pages open"],
   ] as const satisfies readonly (readonly [SaveState, string])[])("%o: %s", (state, full) => {
     expect(saveWords(state)?.full).toBe(full);
   });
@@ -32,7 +34,9 @@ describe("what the top bar says about the changes on a page", () => {
     expect(tone({ is: "unsaved", since: 0, why: "slow" })).toBe("warn");
     expect(tone({ is: "stopped", why: "refused", unsent })).toBe("danger");
     // No alarm: nothing of the person's is at risk. But it is said, which `quiet` never is.
-    expect(tone({ is: "cut_off" })).toBe("note");
+    expect(tone({ is: "cut_off", why: "offline" })).toBe("note");
+    // Here the person has something to do.
+    expect(tone({ is: "cut_off", why: "room" })).toBe("warn");
   });
 
   it("never says Saved for a page that has stopped", () => {

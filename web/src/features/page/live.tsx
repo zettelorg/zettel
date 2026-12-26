@@ -60,11 +60,27 @@ interface Words {
 
 const NOT_SAVED = "Not saved yet";
 
+const NO_ROOM = "too many large pages open";
+
 const unsaved = {
   offline: `${NOT_SAVED}: no connection`,
+  room: `${NOT_SAVED}: ${NO_ROOM}`,
   storage: `${NOT_SAVED}: the server cannot store changes`,
   slow: NOT_SAVED,
 } as const satisfies Record<Extract<SaveState, { is: "unsaved" }>["why"], string>;
+
+/**
+ * Nothing of the person's is at risk. Without a connection they only need to know why the page
+ * stands still. Without room they have something to do, which the page says above its text.
+ */
+const cutOff = {
+  offline: {
+    full: "No connection: you may not see what others write",
+    icon: CloudOff,
+    tone: "note",
+  },
+  room: { full: "Waiting: too many large pages open", icon: CloudOff, tone: "warn" },
+} as const satisfies Record<Extract<SaveState, { is: "cut_off" }>["why"], Words>;
 
 const NOT_READ = "This page cannot be read";
 
@@ -92,12 +108,7 @@ export function saveWords(state: SaveState): Words | null {
     case "saving":
       return { full: "Saving…", icon: LoaderCircle, tone: "quiet" };
     case "cut_off":
-      // Nothing of the person's is at risk. They only need to know why the page stands still.
-      return {
-        full: "No connection: you may not see what others write",
-        icon: CloudOff,
-        tone: "note",
-      };
+      return cutOff[state.why];
     case "signed_out":
       return { full: "You are signed out", icon: LogOut, tone: "warn" };
     case "unsaved":

@@ -7,6 +7,12 @@ import type { Phase, StopReason } from "./machine";
 export const UNSAVED_AFTER = 2000;
 
 /**
+ * Why a page is apart from the server. `offline`: there is no connection. `room`: the server takes
+ * no more of this account, which has too much open, until something of it is closed.
+ */
+export type Apart = "offline" | "room";
+
+/**
  * What a page says about its own changes. "Saved" is said only once the server has confirmed every one
  * of them: it follows from an empty list, never from a timer or from having sent something.
  */
@@ -15,12 +21,12 @@ export type SaveState =
   | { is: "opening" }
   | { is: "saved" }
   | { is: "saving" }
-  | { is: "unsaved"; since: number; why: "offline" | "storage" | "slow" }
+  | { is: "unsaved"; since: number; why: Apart | "storage" | "slow" }
   /**
-   * Everything of its own is stored, and it has had no connection for a while: what others write
-   * does not arrive, and "Saved" alone would not say so.
+   * Everything of its own is stored, and it is apart from the server: what others write does not
+   * arrive, and "Saved" alone would not say so.
    */
-  | { is: "cut_off" }
+  | { is: "cut_off"; why: Apart }
   /** The session has ended. The page is to read and copy, and takes no typing. */
   | { is: "signed_out" }
   /** `refused`: the server reads on and takes no change. The other reasons end the page view. */
@@ -44,10 +50,16 @@ export interface Saving {
 
 const isRefused = (phase: Phase): boolean => phase.is === "live" && phase.writing.is === "refused";
 
-/** With nothing of its own to save: whether the page is in step with what others write. */
-function inStep({ apart, now }: Saving): SaveState {
+const hasNoRoom = (phase: Phase): boolean => phase.is === "offline" && phase.waiting === "room";
+
+/**
+ * With nothing of its own to save: whether the page is in step with what others write. A connection
+ * may be back in a moment, and is given two seconds. That there is no room was said by the server.
+ */
+function inStep({ phase, apart, now }: Saving): SaveState {
+  if (hasNoRoom(phase)) return { is: "cut_off", why: "room" };
   const isCutOff = apart !== null && now - apart >= UNSAVED_AFTER;
-  return isCutOff ? { is: "cut_off" } : { is: "saved" };
+  return isCutOff ? { is: "cut_off", why: "offline" } : { is: "saved" };
 }
 
 export function saveStateOf(saving: Saving): SaveState {
@@ -59,6 +71,7 @@ export function saveStateOf(saving: Saving): SaveState {
   if (since === null) return inStep(saving);
   if (isRefused(phase)) return { is: "stopped", why: "refused", unsent: unsent() };
   if (now - since < UNSAVED_AFTER) return { is: "saving" };
-  if (phase.is !== "live") return { is: "unsaved", since, why: "offline" };
+  if (phase.is !== "live")
+    return { is: "unsaved", since, why: hasNoRoom(phase) ? "room" : "offline" };
   return { is: "unsaved", since, why: storage === "degraded" ? "storage" : "slow" };
 }

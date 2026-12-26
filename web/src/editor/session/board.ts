@@ -73,6 +73,7 @@ const sameUnsent = (a: UnsentText | null, b: UnsentText | null): boolean =>
 /** Whether two states say the same to whoever reads them. */
 function sameSave(a: SaveState, b: SaveState): boolean {
   if (a.is === "unsaved" && b.is === "unsaved") return a.why === b.why && a.since === b.since;
+  if (a.is === "cut_off" && b.is === "cut_off") return a.why === b.why;
   if (a.is === "stopped" && b.is === "stopped")
     return a.why === b.why && sameUnsent(a.unsent, b.unsent);
   return a.is === b.is;

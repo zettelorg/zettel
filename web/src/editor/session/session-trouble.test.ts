@@ -174,7 +174,7 @@ describe("a page without a connection and without changes of its own", () => {
     server.closeAll(1006);
     await server.quiet(false);
     await vi.advanceTimersByTimeAsync(UNSAVED_AFTER);
-    expect(ana.save()).toEqual({ is: "cut_off" });
+    expect(ana.save()).toEqual({ is: "cut_off", why: "offline" });
     ana.type(0, 5, "!");
     expect(ana.save()).toEqual({ is: "saving" });
     await vi.advanceTimersByTimeAsync(UNSAVED_AFTER);

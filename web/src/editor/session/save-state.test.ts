@@ -34,7 +34,7 @@ describe("what a page says about its changes", () => {
     const offline: Phase = { is: "offline", waiting: "retry" };
     const lost = 10_000 - UNSAVED_AFTER;
     expect(say({ phase: offline, apart: lost + 1 })).toEqual({ is: "saved" });
-    expect(say({ phase: offline, apart: lost })).toEqual({ is: "cut_off" });
+    expect(say({ phase: offline, apart: lost })).toEqual({ is: "cut_off", why: "offline" });
     // Its own words come first: they are what could be lost.
     expect(say({ phase: offline, apart: lost, since: 9999 })).toEqual({ is: "saving" });
     expect(say({ phase: offline, apart: 0, since: 0 })).toMatchObject({ why: "offline" });
@@ -47,6 +47,13 @@ describe("what a page says about its changes", () => {
       since: 8000,
       why: "slow",
     });
+  });
+
+  it("says at once that the server has no room for more of this account, and that as the reason", () => {
+    const room: Phase = { is: "offline", waiting: "room" };
+    expect(say({ phase: room, apart: 10_000 })).toEqual({ is: "cut_off", why: "room" });
+    expect(say({ phase: room, apart: 0, since: 9999 })).toEqual({ is: "saving" });
+    expect(say({ phase: room, apart: 0, since: 0 })).toMatchObject({ is: "unsaved", why: "room" });
   });
 
   it("names the reason: no connection before a server that cannot store", () => {
