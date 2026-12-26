@@ -28,7 +28,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
-  reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`) and `files/`.
+  reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
+  `tags/` and `imports/`. Whoever changes something about a page that is not in its row, such as a tag, calls
+  `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, with a tool for every route that takes a token.
@@ -48,8 +50,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
   `fixtures`: `World` (two workspaces with people of every role), `PageWorld` (spaces and pages) and `BodyWorld`
-  (content, files and links on those), and what tests of several crates share: the client of an event socket, a
-  shell for `ztl`, a browser's cookies. It uses `sqlx` directly.
+  (content, files and links on those), `TagWorld`, `ImportWorld`, and what tests of several crates share: the
+  client of an event socket, a shell for `ztl`, a browser's cookies. It uses `sqlx` directly.
 - `crates/e2e` (`zettel-e2e`): tests only. It starts the real programs and drives them from outside, and
   knows nothing of what they are made of but `zettel-api` and `zettel-ops`. No app crate depends on it.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
@@ -161,7 +163,8 @@ membership. Take locks in this order: the workspace, then `users`.
    Every method but GET also has `x-effect`: `read` (only a POST), `add`, `change`, `share` (somebody can see or do more
    or less than before) or `destroy`, the last of them that applies. `x-level` is the least level on the
    page or space, and `full` on a change takes the token scope `full`. `x-in-space` goes with
-   `PageScoped`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
+   `PageScoped`. A `POST` that only asks, such as a search, has the effect `read` and the gate
+   `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
 3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
