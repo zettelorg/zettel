@@ -31,8 +31,8 @@ pub(super) async fn is_refused(sweep: &Sweep<'_>) -> Result<()> {
 }
 
 /// For a route that does.
-pub(super) async fn check(case: &Case, promise: &Promise, is_built: bool) -> Result<()> {
-    let sweep = Sweep::new(case, promise, is_built).await?;
+pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
+    let sweep = Sweep::new(case, promise).await?;
     let checked = stays_inside(&sweep).await;
     sweep.db.close().await?;
     checked
@@ -57,14 +57,14 @@ async fn stays_inside(sweep: &Sweep<'_>) -> Result<()> {
         let answer = send(sweep, &token, (sweep.case.path)(&world), &world).await?;
         let is_refused = answer.status == StatusCode::FORBIDDEN;
         ensure!(
-            is_refused || sweep.is_stub(&answer),
+            is_refused,
             "it writes where more people read than in the space: {answer:?}"
         );
     }
 
     let answer = send(sweep, &token, sweep.params(), &sweep.world).await?;
     let succeeds = answer.status == sweep.case.success;
-    ensure!(succeeds || sweep.is_stub(&answer), "it fails: {answer:?}");
+    ensure!(succeeds, "it fails: {answer:?}");
     let body = String::from_utf8_lossy(&answer.body);
     for marker in markers(sweep).await? {
         ensure!(
@@ -128,10 +128,7 @@ async fn what_is_outside_is_unknown(
             StatusCode::OK => levels::is_empty_list(&answer.body),
             _ => false,
         };
-        ensure!(
-            is_unknown || sweep.is_stub(&answer),
-            "{what} is not in the space: {answer:?}"
-        );
+        ensure!(is_unknown, "{what} is not in the space: {answer:?}");
     }
     Ok(())
 }
@@ -202,10 +199,8 @@ fn may_differ(op: &str) -> &'static str {
 #[tokio::test]
 async fn showing_a_page_to_other_people_takes_a_token_that_may_share() -> Result<()> {
     let promises = promises()?;
-    let area = cases_pages::consenting();
-    for case in &area.cases {
-        let is_built = !area.not_built.contains(&case.op);
-        let sweep = Sweep::new(case, &promises[case.op], is_built).await?;
+    for case in &cases_pages::consenting() {
+        let sweep = Sweep::new(case, &promises[case.op]).await?;
         let (a, both) = (&sweep.world.a, &sweep.world.both);
         for (scope, status) in [
             (TokenScope::Write, StatusCode::FORBIDDEN),
@@ -214,7 +209,7 @@ async fn showing_a_page_to_other_people_takes_a_token_that_may_share() -> Result
             let token = Credential::Token(a.api_token(&sweep.db, both, scope).await?);
             let answer = sweep.send_as(&token).await?;
             ensure!(
-                answer.status == status || sweep.is_stub(&answer),
+                answer.status == status,
                 "{} with the scope {scope:?}: {answer:?}",
                 case.op
             );
@@ -228,10 +223,10 @@ async fn showing_a_page_to_other_people_takes_a_token_that_may_share() -> Result
 #[tokio::test]
 async fn a_change_of_a_restricted_page_in_the_space_is_noticed() -> Result<()> {
     let promises = promises()?;
-    let area = cases_pages::area();
+    let cases = cases_pages::cases();
     let is_change = |case: &&Case| case.op.starts_with("PATCH");
-    let case = area.cases.iter().find(is_change).context("no case")?;
-    let sweep = Sweep::new(case, &promises[case.op], false).await?;
+    let case = cases.iter().find(is_change).context("no case")?;
+    let sweep = Sweep::new(case, &promises[case.op]).await?;
     let pages = &sweep.world.pages;
     let title = "UPDATE pages SET title = title || '!' WHERE id = $1::uuid";
     let grant = "UPDATE access_grants SET level = 10 WHERE access_list_id = $1::uuid";
