@@ -1,12 +1,12 @@
 //! The engine on top of `y-octo`. Nothing outside this directory names that crate.
 
 mod convert;
+mod load;
 mod range;
 mod read;
+mod text;
 mod unseen;
 mod write;
-
-pub use unseen::unseen_text;
 
 use std::any::Any as Payload;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -21,12 +21,15 @@ use super::clocks::Clocks;
 use super::error::{
     ApplyError, DiffError, EditError, EditRefusal, Fault, LoadError, Refusal, SnapshotError,
 };
-use super::order::{Known, News, check};
+use super::graves::Graves;
+use super::nodes::Nodes;
+use super::order::{Known, News, Stop, check};
 use super::places::Places;
+use super::ranges::{Ranges, union};
 use super::size::SizeBudget;
 use super::snapshot::{Snapshot, Stored};
 use super::tree::Revision;
-use super::unseen::{Ranges, UnseenRanges, new_text};
+use super::unseen::{Erased, UnseenText, new_text};
 use super::update::{ROOT, UpdateScan, scan};
 use super::{Applied, ClientId, Config, DocEngine, Edit, Tree};
 
@@ -52,8 +55,18 @@ struct Commit {
     /// Made by this engine, not by a peer's update.
     is_own: bool,
     update: Vec<u8>,
-    /// Everything that was there before and is not any more.
+    /// Everything that is not there any more.
     deleted: Ranges,
+}
+
+/// What an update did, as far as the document and its text go.
+#[derive(Debug)]
+struct Done {
+    is_change: bool,
+    /// The updates by the engine that tidy up.
+    cleanup: Vec<Vec<u8>>,
+    unseen: Vec<UnseenText>,
+    erased: Erased,
 }
 
 impl Commit {
@@ -65,6 +78,21 @@ impl Commit {
             update: event.update.clone(),
             deleted: event.deleted.iter().map(ranges).collect(),
         }
+    }
+
+    /// All that `update`, which made this commit, has deleted or brought in vain.
+    fn dead(self, update: &[u8]) -> Result<Ranges, Fault> {
+        // Mostly the document makes of an update just what it is.
+        if self.update == update {
+            return Ok(self.deleted);
+        }
+        let applied = scan_own(&self.update)?;
+        let deleted = self.deleted.into_iter();
+        let deleted = deleted.flat_map(|(client, ranges)| {
+            let ranges = ranges.into_iter();
+            ranges.map(move |range| (client, range))
+        });
+        Ok(union(deleted.chain(applied.garbage())))
     }
 }
 
@@ -79,8 +107,12 @@ pub struct OctoEngine {
     subscription: Option<Subscription>,
     size: SizeBudget,
     clocks: Clocks,
-    /// Found when somebody first adds an element.
+    /// The clocks when it was loaded.
+    loaded: Clocks,
+    nodes: Nodes,
+    /// Found when somebody first adds an element next to one that has long been deleted.
     places: Option<Places>,
+    graves: Graves,
     revision: Revision,
     is_broken: bool,
 }
@@ -120,8 +152,6 @@ impl DocEngine for OctoEngine {
         let options = DocOptions::from_identity(client.get(), String::new());
         let mut engine = Self::empty(options, config)?;
         engine.load_stored(stored)?;
-        engine.subscribe();
-        engine.check_nesting()?;
         Ok(engine)
     }
 
@@ -129,7 +159,8 @@ impl DocEngine for OctoEngine {
         self.check_usable()?;
         let found = self.look_through(update, writer)?;
         if found.is_empty() {
-            return Ok(Applied::Unchanged);
+            let erased = Erased::default();
+            return Ok(Applied::Unchanged { erased });
         }
         let news = self.check_fits(&found, update.len())?;
         let limits = &self.config.limits;
@@ -146,9 +177,6 @@ impl DocEngine for OctoEngine {
         let found = scan(update, self.config.limits.update_structs);
         let new = found.map(|found| new_text(&found, &self.clocks));
         new.unwrap_or_default()
-            .into_iter()
-            .map(|(_, text)| text)
-            .collect()
     }
 
     fn clients(&self) -> usize {
@@ -195,8 +223,7 @@ impl DocEngine for OctoEngine {
         }
         let plan = contained(|| write::plan(&self.doc, &self.root, edit, &self.config))??;
         self.check_growth(plan.weight())?;
-        let update = sound(|| plan.carry_out(&self.doc, &self.config.text_holders))
-            .and_then(|()| self.take_own_update());
+        let update = self.carry_out(plan);
         self.is_broken = update.is_err();
         Ok(update?)
     }
@@ -213,15 +240,6 @@ impl Drop for OctoEngine {
 }
 
 impl OctoEngine {
-    /// Loads a document for a last look: what was deleted since the snapshot is still in it.
-    fn load_with_garbage(stored: &Stored<'_>, config: Config) -> Result<Self, LoadError> {
-        let options = DocOptions::from_identity(ClientId::random().get(), String::new());
-        let mut engine = Self::empty(options.auto_gc(false), config)?;
-        engine.load_stored(stored)?;
-        engine.check_nesting()?;
-        Ok(engine)
-    }
-
     fn empty(options: DocOptions, config: Config) -> Result<Self, Fault> {
         let doc = options.build();
         Ok(Self {
@@ -231,56 +249,14 @@ impl OctoEngine {
             subscription: None,
             size: SizeBudget::new(config.limits.document_bytes),
             clocks: Clocks::default(),
+            loaded: Clocks::default(),
+            nodes: Nodes::default(),
             places: None,
+            graves: Graves::default(),
             revision: Revision::next(),
             is_broken: false,
             config,
         })
-    }
-
-    fn load_stored(&mut self, stored: &Stored<'_>) -> Result<(), LoadError> {
-        let limits = &self.config.limits;
-        let steps = limits.update_structs.saturating_mul(STEPS_PER_STRUCT);
-        let stored_steps = limits.stored_structs.saturating_mul(STEPS_PER_STRUCT);
-        let limits = read_limits(limits.stored_bytes, limits.stored_structs);
-
-        self.doc.set_max_remote_integration_steps(stored_steps);
-        if let Some(snapshot) = stored.snapshot {
-            self.load_piece(snapshot, &limits)
-                .map_err(LoadError::Snapshot)?;
-        }
-        for (index, update) in stored.log.iter().enumerate() {
-            self.load_piece(update, &limits)
-                .map_err(|reason| LoadError::LogEntry { index, reason })?;
-        }
-        self.doc.set_max_remote_integration_steps(steps);
-        let clocks = contained(|| self.doc.get_state_vector())?;
-        for (client, clock) in clocks.iter() {
-            self.clocks.raise(*client, *clock);
-        }
-        Ok(())
-    }
-
-    fn load_piece(&mut self, bytes: &[u8], limits: &ReadLimits) -> Result<(), String> {
-        let applied = contained(|| {
-            let update =
-                Update::decode_v1_with_limits(bytes, limits).map_err(|error| error.to_string())?;
-            let applied = self.doc.apply_update(update);
-            applied.map_err(|error| error.to_string())
-        });
-        applied.map_err(|fault| fault.to_string())??;
-        self.check_nothing_waits()
-            .map_err(|fault| fault.to_string())
-    }
-
-    /// From here on every change is reported. Loading a page is not a change.
-    fn subscribe(&mut self) {
-        let commits = Arc::clone(&self.commits);
-        let subscription = self.doc.subscribe(move |event| {
-            let mut commits = commits.lock().unwrap_or_else(PoisonError::into_inner);
-            commits.push(Commit::new(event));
-        });
-        self.subscription = Some(subscription);
     }
 
     fn check_usable(&self) -> Result<(), Fault> {
@@ -312,10 +288,7 @@ impl OctoEngine {
 
     /// Turns away what does not fit this document.
     fn check_fits(&mut self, found: &UpdateScan<'_>, bytes: usize) -> Result<News, ApplyError> {
-        if found.adds_elements {
-            self.find_places()?;
-        }
-        let news = check(found, self.known())?;
+        let news = self.check_order(found)?;
         self.check_clients(&news.clocks)?;
         // Deleting is always allowed, or a full document could not be emptied.
         if found.structs > 0 && !self.has_room(bytes)? {
@@ -325,20 +298,29 @@ impl OctoEngine {
         Ok(news)
     }
 
+    fn check_order(&mut self, found: &UpdateScan<'_>) -> Result<News, ApplyError> {
+        let mut news = check(found, self.known());
+        if matches!(news, Err(Stop::NeedsPlaces)) {
+            let bytes = sound(|| self.doc.encode_update_v1())?;
+            self.places = Some(Places::of_document(&scan_own(&bytes)?));
+            news = check(found, self.known());
+        }
+        news.map_err(|stop| match stop {
+            Stop::Refused(refusal) => refusal.into(),
+            Stop::NeedsPlaces => {
+                Fault::Failed("the places in the document are not known".to_owned()).into()
+            }
+        })
+    }
+
     fn known(&self) -> Known<'_> {
         Known {
             clocks: &self.clocks,
+            loaded: &self.loaded,
+            nodes: &self.nodes,
             places: self.places.as_ref(),
             nesting: self.config.limits.nesting,
         }
-    }
-
-    fn find_places(&mut self) -> Result<(), Fault> {
-        if self.places.is_none() {
-            let bytes = sound(|| self.doc.encode_update_v1())?;
-            self.places = Some(Places::of_document(&scan_own(&bytes)?));
-        }
-        Ok(())
     }
 
     /// Whether whoever writes in `news` is known, or there is room for one more.
@@ -357,22 +339,12 @@ impl OctoEngine {
         found: &UpdateScan<'_>,
         news: News,
     ) -> Result<Applied, Fault> {
-        sound(|| self.doc.apply_update(decoded))?;
-        self.check_nothing_waits()?;
-        let (own, by_peer): (Vec<_>, Vec<_>) = self
-            .take_commits()
-            .into_iter()
-            .partition(|commit| commit.is_own);
-        if own.is_empty() && by_peer.is_empty() {
-            return Ok(Applied::Unchanged);
+        let done = self.integrate(decoded, update, found, news)?;
+        let (unseen, erased) = (done.unseen, done.erased);
+        if !done.is_change {
+            return Ok(Applied::Unchanged { erased });
         }
-        let unseen = match by_peer.into_iter().next() {
-            Some(commit) => find_unseen(commit, update, found)?,
-            None => UnseenRanges::default(),
-        };
-        self.take_note(news);
-
-        let cleanup = merged(own.into_iter().map(|commit| commit.update).collect())?;
+        let cleanup = merged(done.cleanup)?;
         let cleanup_bytes = cleanup.as_ref().map_or(0, Vec::len);
         self.size.grow(
             update.len() + cleanup_bytes,
@@ -380,7 +352,51 @@ impl OctoEngine {
         );
         self.check_size()?;
         self.revision = Revision::next();
-        Ok(Applied::Changed { cleanup, unseen })
+        Ok(Applied::Changed {
+            cleanup,
+            unseen,
+            erased,
+        })
+    }
+
+    /// Puts an update into the document, and notes everything that it tells.
+    fn integrate(
+        &mut self,
+        decoded: Update,
+        update: &[u8],
+        found: &UpdateScan<'_>,
+        news: News,
+    ) -> Result<Done, Fault> {
+        let named = found.deletions();
+        let mut unseen = self.bury(&named)?;
+        sound(|| self.doc.apply_update(decoded))?;
+        self.check_nothing_waits()?;
+
+        let (own, by_peer): (Vec<_>, Vec<_>) = self
+            .take_commits()
+            .into_iter()
+            .partition(|commit| commit.is_own);
+        let is_change = !own.is_empty() || !by_peer.is_empty();
+        let mut dead = Ranges::new();
+        for commit in by_peer {
+            dead = commit.dead(update)?;
+        }
+        let erased = Erased::find(&named, &dead, &self.clocks);
+        unseen.extend(self.take_note(found, news, &dead));
+        Ok(Done {
+            is_change,
+            cleanup: own.into_iter().map(|commit| commit.update).collect(),
+            unseen,
+            erased,
+        })
+    }
+
+    /// Notes where everything is that is about to be deleted. Returns the text that nobody has
+    /// named among it.
+    fn bury(&mut self, named: &Ranges) -> Result<Vec<UnseenText>, Fault> {
+        let named = self.graves.named_first(named);
+        let (root, nodes, graves) = (&self.root, &self.nodes, &mut self.graves);
+        contained(|| unseen::dying_text(root, &named, nodes, graves))
     }
 
     /// What the engine underneath holds back would be stored, and break the document of whoever
@@ -393,19 +409,15 @@ impl OctoEngine {
         Ok(())
     }
 
-    fn take_note(&mut self, news: News) {
+    /// Takes note of an update that is in the document now. Returns the text that it brought for
+    /// places that are gone, where `dead` is all that is not there any more.
+    fn take_note(&mut self, found: &UpdateScan<'_>, news: News, dead: &Ranges) -> Vec<UnseenText> {
+        self.graves.follow(found, &self.clocks);
+        self.nodes.append(news.nodes);
+        let (graves, clocks, nodes) = (&self.graves, &self.clocks, &self.nodes);
+        let late = graves.text_that_came_too_late(found, dead, clocks, nodes);
         self.clocks.append(&news.clocks);
-        if let Some(places) = &mut self.places {
-            places.append(news.places);
-        }
-    }
-
-    fn check_nesting(&self) -> Result<(), Fault> {
-        let max = self.config.limits.nesting;
-        if sound(|| read::nests_deeper_than(&self.doc, &self.root, max))? {
-            return Err(Fault::NestedTooDeeply { max });
-        }
-        Ok(())
+        late
     }
 
     /// Whether an edit that adds about `weight` bytes is allowed. One that only deletes always is.
@@ -444,6 +456,13 @@ impl OctoEngine {
         std::mem::take(&mut *self.commits.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    fn carry_out(&mut self, plan: write::Plan<'_>) -> Result<Option<Vec<u8>>, Fault> {
+        let deleted = contained(|| plan.deleted_nodes())?;
+        self.bury(&deleted)?;
+        sound(|| plan.carry_out(&self.doc, &self.config.text_holders))?;
+        self.take_own_update()
+    }
+
     /// The update of the edit that was just made.
     fn take_own_update(&mut self) -> Result<Option<Vec<u8>>, Fault> {
         let commits = self.take_commits();
@@ -456,27 +475,20 @@ impl OctoEngine {
         Ok(update)
     }
 
-    /// Notes what an edit wrote. Also a check that the server never sends what it would refuse from
-    /// a peer.
+    /// Notes what an edit wrote.
     fn note_own(&mut self, update: &[u8]) -> Result<(), Fault> {
         let found = scan_own(update)?;
-        let news = check(&found, self.known());
-        let news = news.map_err(|error| Fault::Failed(error.to_string()))?;
-        self.take_note(news);
         self.size.grow(update.len(), found.changes());
-        Ok(())
+        match self.check_order(&found) {
+            Ok(news) => {
+                self.take_note(&found, news, &Ranges::new());
+                Ok(())
+            }
+            // It is next to something of a crafted update that is not where it seemed to be.
+            Err(ApplyError::Refused(_)) => self.look_anew(),
+            Err(ApplyError::Fault(fault)) => Err(fault),
+        }
     }
-}
-
-fn find_unseen(
-    commit: Commit,
-    update: &[u8],
-    found: &UpdateScan<'_>,
-) -> Result<UnseenRanges, Fault> {
-    // Mostly the document makes of an update just what it is.
-    let applied = (commit.update != update).then(|| scan_own(&commit.update));
-    let applied = applied.transpose()?;
-    Ok(UnseenRanges::find(commit.deleted, found, applied.as_ref()))
 }
 
 fn encoded_len(doc: &Doc) -> Result<usize, Fault> {
@@ -495,3 +507,6 @@ fn merged(mut updates: Vec<Vec<u8>>) -> Result<Option<Vec<u8>>, Fault> {
     }
     sound(|| merge_updates_v1(&updates)?.encode_v1()).map(Some)
 }
+
+#[cfg(test)]
+mod tests;

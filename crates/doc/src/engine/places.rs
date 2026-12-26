@@ -1,58 +1,64 @@
-//! Which part of a document each struct is in.
+//! Which part of a document each struct is in, found from the bytes of all of it.
+//!
+//! That takes as long as loading the document, so it is asked only for something that was deleted
+//! before the document was loaded. [`Nodes`](super::nodes::Nodes) knows about everything else.
 
 use std::collections::HashMap;
 
+use super::clocks::Clocks;
+use super::nodes::Parent;
 use super::update::{Id, Place, Step, UpdateScan};
 
-/// What something is directly in.
+/// What a struct is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Parent {
-    Document,
-    /// This element or text.
-    Item(Id),
+pub(super) struct Position {
+    pub(super) parent: Parent,
+    /// Whether it is or was the value of an attribute of the parent, and not among its children.
+    pub(super) is_attribute: bool,
 }
 
-/// The parent of every struct that a document has or ever had.
+const GONE: Position = Position {
+    parent: Parent::Gone,
+    is_attribute: false,
+};
+
+/// The position of every struct that a document has or ever had.
 ///
 /// Neighbouring structs of one client are mostly in the same place, so what is kept is only where
-/// that changes: the first clock of each stretch, and its parent. That is `None` for what has been
-/// collected as garbage.
+/// that changes: the first clock of each stretch, and its position.
 #[derive(Debug, Default)]
-pub(super) struct Places(HashMap<u64, Vec<(u64, Option<Parent>)>>);
+pub(super) struct Places {
+    positions: HashMap<u64, Vec<(u64, Position)>>,
+    clocks: Clocks,
+}
 
 impl Places {
-    pub(super) fn parent_of(&self, id: Id) -> Option<Parent> {
-        let stretches = self.0.get(&id.client)?;
+    /// `None` for what has come since these were found.
+    pub(super) fn find(&self, id: Id) -> Option<Position> {
+        if !self.clocks.has(id) {
+            return None;
+        }
+        let stretches = self.positions.get(&id.client)?;
         let after = stretches.partition_point(|(start, _)| *start <= id.clock);
-        let (_, parent) = stretches.get(after.checked_sub(1)?)?;
-        *parent
+        let (_, position) = stretches.get(after.checked_sub(1)?)?;
+        Some(*position)
     }
 
-    /// Notes the parent from `start` on, which is after everything noted for this client.
-    pub(super) fn note(&mut self, start: Id, parent: Option<Parent>) {
-        let stretches = self.0.entry(start.client).or_default();
-        if stretches.last().is_none_or(|(_, last)| *last != parent) {
-            stretches.push((start.clock, parent));
-        }
-    }
-
-    pub(super) fn append(&mut self, newer: Self) {
-        for (client, stretches) in newer.0 {
-            for (clock, parent) in stretches {
-                self.note(Id { client, clock }, parent);
-            }
-        }
-    }
-
-    /// Finds the parent of every struct in a whole document. Each only says what it is next to or
-    /// in, so this goes from one to the next until it comes to one that is known.
+    /// Finds the position of every struct. Each only says what it is next to or in, so this goes from
+    /// one to the next until it comes to one that is known.
     pub(super) fn of_document(document: &UpdateScan<'_>) -> Self {
         let mut finder = Finder::new(document);
         let mut places = Self::default();
         for section in &document.sections {
-            for (id, _) in section.steps() {
-                places.note(id, finder.parent_of(id));
+            let mut stretches: Vec<(u64, Position)> = Vec::new();
+            for (id, step) in section.steps() {
+                let position = finder.position_of(id);
+                if stretches.last().is_none_or(|(_, last)| *last != position) {
+                    stretches.push((id.clock, position));
+                }
+                places.clocks.raise(id.client, id.clock + step.len);
             }
+            places.positions.insert(section.client, stretches);
         }
         places
     }
@@ -61,7 +67,7 @@ impl Places {
 struct Finder<'a> {
     /// The structs of each client with the clocks they begin at.
     steps: HashMap<u64, Vec<(Id, &'a Step<'a>)>>,
-    found: HashMap<Id, Option<Parent>>,
+    found: HashMap<Id, Position>,
 }
 
 impl<'a> Finder<'a> {
@@ -73,32 +79,36 @@ impl<'a> Finder<'a> {
         }
     }
 
-    fn parent_of(&mut self, id: Id) -> Option<Parent> {
+    fn position_of(&mut self, id: Id) -> Position {
         let mut way = Vec::new();
         let mut at = self.struct_at(id);
-        let parent = loop {
-            let Some((id, step)) = at else { break None };
-            if let Some(parent) = self.found.get(&id) {
-                break *parent;
+        let position = loop {
+            let Some((id, step)) = at else { break GONE };
+            if let Some(position) = self.found.get(&id) {
+                break *position;
             }
             // Should it come back here, which no document does, it finds this.
-            self.found.insert(id, None);
+            self.found.insert(id, GONE);
             way.push(id);
-            match step.place {
+            let (parent, is_attribute) = match step.place {
                 Place::Beside { left, right } => {
                     at = left.or(right).and_then(|next| self.struct_at(next));
+                    continue;
                 }
-                Place::In(parent) | Place::Attribute(parent, _) => {
-                    break Some(Parent::Item(parent));
-                }
-                Place::Root => break Some(Parent::Document),
-                Place::Nowhere => break None,
-            }
+                Place::In(parent) => (Parent::Item(parent), false),
+                Place::Attribute(parent) => (Parent::Item(parent), true),
+                Place::Root => (Parent::Document, false),
+                Place::Nowhere => break GONE,
+            };
+            break Position {
+                parent,
+                is_attribute,
+            };
         };
         for id in way {
-            self.found.insert(id, parent);
+            self.found.insert(id, position);
         }
-        parent
+        position
     }
 
     /// The struct that this clock is in, with the clock that begins it.

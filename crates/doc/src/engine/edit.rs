@@ -1,10 +1,11 @@
 //! Changes the server makes itself.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use super::anchor::TextRange;
-use super::mark::{Mark, MarkName};
-use super::tree::Node;
+use super::mark::{Mark, MarkName, MarkValue};
+use super::tree::{Node, TextRun};
 use super::value::AttrValue;
 
 /// The way to a node: the index to take at each level, from the top. An empty path is the document.
@@ -50,6 +51,30 @@ pub enum Edit {
         name: String,
         value: AttrValue,
     },
+    /// Puts `runs` in the place of a part of a text, with the marks that they have and no others.
+    /// Without any runs it deletes that part.
+    ///
+    /// Use it instead of [`Edit::Replace`] when a part of the text stays, because somebody may be
+    /// typing there. What they type before or behind the range at the same moment stays on its side
+    /// of the new text, and what they type inside it stays next to it. Only at the front of a range
+    /// of one character, or of none, can it land on either side.
+    ReplaceText {
+        /// The way to a [`Node::Text`]. A line with breaks or mentions in it has several.
+        text: NodePath,
+        /// In UTF-16 units from the start of this text, never inside a character.
+        range: Range<usize>,
+        runs: Vec<TextRun>,
+    },
+    /// Puts marks on a part of a text and takes others off. The text itself stays, and so do the
+    /// marks that are not named.
+    FormatText {
+        /// The way to a [`Node::Text`], as above.
+        text: NodePath,
+        /// In UTF-16 units, as above.
+        range: Range<usize>,
+        /// `None` takes the mark off.
+        marks: BTreeMap<MarkName, Option<MarkValue>>,
+    },
     /// Puts a mark on text. Yjs stores marks on text only: one over a mention does nothing.
     AddMark { range: TextRange, mark: Mark },
     /// Takes the mark with this name off the text.
@@ -64,7 +89,9 @@ impl Edit {
             Self::Insert { .. }
             | Self::Replace { .. }
             | Self::ReplaceAll { .. }
-            | Self::SetAttribute { .. } => true,
+            | Self::SetAttribute { .. }
+            | Self::ReplaceText { .. }
+            | Self::FormatText { .. } => true,
             Self::AddMark { .. } | Self::RemoveMark { .. } => false,
         }
     }

@@ -1,274 +1,176 @@
-//! Reads the text that an update is about to kill, from the document as it was before.
+//! Reads the text that is about to die, from the document as it is before.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
+use std::sync::Arc;
 
-use y_octo::{TextInsert, TypeIdentity, Value, XMLElement, XMLText};
+use y_octo::{TextInsert, Value, XMLElement, XMLFragment, XMLText};
 
 use super::convert::attribute_from_value;
-use super::read::TOO_DEEP;
-use super::{OctoEngine, contained, scan_own, sound};
+use super::read::{id_of, own_id};
 use crate::engine::client::ClientId;
-use crate::engine::config::Config;
-use crate::engine::error::Fault;
-use crate::engine::order::{Known, check};
-use crate::engine::places::{Parent, Places};
-use crate::engine::snapshot::Stored;
-use crate::engine::unseen::{UnseenRanges, UnseenText, new_text, slice};
-use crate::engine::update::{Holds, Id, Place, UpdateScan, utf16_len};
+use crate::engine::graves::{Grave, Graves};
+use crate::engine::nodes::{NodeKind, Nodes, Parent};
+use crate::engine::ranges::{Ranges, has, of, within, without};
+use crate::engine::unseen::{Characters, UnseenText};
+use crate::engine::update::{Id, utf16_len};
 
 /// The attribute that names a block.
 const BLOCK_ID: &str = "id";
 
-/// Finds the text behind [`UnseenRanges`]. `before` is what was stored when `update` arrived, so
-/// without that update, and `ranges` is what applying it returned.
+/// The text that dies when everything in `named` is deleted, without what is in `named` itself, in
+/// the order in which it reads. Notes in `graves` where all that was.
 ///
-/// It gives a piece for each stretch of text that one client wrote in one element, in the order in
-/// which it reads. There can be none: some ranges hold no text. This loads the whole document, so it
-/// takes as long as that.
-///
-/// # Errors
-///
-/// When the document or the update cannot be read, which was possible a moment ago.
-pub fn unseen_text(
-    before: &Stored<'_>,
-    update: &[u8],
-    ranges: &UnseenRanges,
-    config: Config,
-) -> Result<Vec<UnseenText>, Fault> {
-    let engine = OctoEngine::load_with_garbage(before, config)
-        .map_err(|error| Fault::Failed(error.to_string()))?;
-    let blocks = contained(|| Blocks::read(&engine))?;
-    let mut found = contained(|| blocks.text_in(ranges))?;
-    found.extend(text_for_places_that_are_gone(
-        &engine, &blocks, update, ranges,
-    )?);
-    Ok(found)
-}
-
-/// The blocks at the top of a document, in order, with the attribute that names them.
-struct Blocks {
-    blocks: Vec<(XMLElement, Option<String>)>,
-    positions: HashMap<Id, usize>,
-}
-
-impl Blocks {
-    fn read(engine: &OctoEngine) -> Self {
-        let mut read = Self {
-            blocks: Vec::new(),
-            positions: HashMap::new(),
-        };
-        for block in engine
-            .root
-            .iter()
-            .filter_map(|child| child.to_xml_element())
-        {
-            if let Ok(TypeIdentity::Item(id)) = block.identity() {
-                let (client, clock) = (id.client, id.clock);
-                read.positions
-                    .insert(Id { client, clock }, read.blocks.len());
-            }
-            let name = block.get_attribute(BLOCK_ID);
-            let name = name.map(|value| attribute_from_value(&value));
-            let name = name.and_then(|value| value.as_text().map(str::to_owned));
-            read.blocks.push((block, name));
-        }
-        read
+/// It looks into the blocks at the top of the document in which something dies that is more than
+/// text. So most updates cost nothing.
+pub(super) fn dying_text(
+    root: &XMLFragment,
+    named: &Ranges,
+    nodes: &Nodes,
+    graves: &mut Graves,
+) -> Vec<UnseenText> {
+    let mut blocks = blocks_to_look_into(named, nodes, graves);
+    if blocks.is_empty() {
+        return Vec::new();
     }
-
-    fn name(&self, at: usize) -> Option<String> {
-        self.blocks.get(at).and_then(|(_, name)| name.clone())
-    }
-
-    fn text_in(&self, ranges: &UnseenRanges) -> Vec<UnseenText> {
-        let mut found = Vec::new();
-        for (at, (block, _)) in self.blocks.iter().enumerate() {
-            let mut texts = Vec::new();
-            texts_in(block, TOO_DEEP, &mut texts);
-            for (element, text) in texts {
-                for (id, text) in pieces(&text, ranges) {
-                    found.extend(ClientId::new(id.client).map(|client| UnseenText {
-                        client,
-                        clock: id.clock,
-                        text,
-                        element: Some(element.clone()),
-                        block: self.name(at),
-                        after: at.checked_sub(1).and_then(|at| self.name(at)),
-                    }));
-                }
-            }
-        }
-        found
-    }
-}
-
-/// Every text in an element, with the name of the element that it is directly in.
-fn texts_in(element: &XMLElement, levels: usize, texts: &mut Vec<(String, XMLText)>) {
-    let Some(levels) = levels.checked_sub(1) else {
-        return;
+    let mut burial = Burial {
+        named,
+        graves,
+        unseen: Vec::new(),
     };
-    for child in element.iter() {
-        if let Value::XMLText(text) = &child {
-            texts.push((element.tag_name(), text.clone()));
+    let mut before = None;
+    for child in root.iter() {
+        if blocks.is_empty() {
+            break;
         }
-        if let Value::XMLElement(element) = &child {
-            texts_in(element, levels, texts);
+        let id = id_of(&child);
+        if id.is_some_and(|id| blocks.remove(&id)) {
+            burial.look_into(&child, before.as_ref().and_then(name_of));
+        }
+        if !burial.is_named(id) {
+            before = child.to_xml_element().or(before);
         }
     }
+    burial.unseen
 }
 
-/// The characters of a text that are in these ranges, as they read. What one client wrote is one
-/// piece until something else comes in between.
-fn pieces(text: &XMLText, ranges: &UnseenRanges) -> Vec<(Id, String)> {
-    let mut pieces: Vec<(Id, String)> = Vec::new();
-    let mut goes_on = false;
-    // It fails for a text with something in it that is none, which only a crafted update makes.
-    for run in text.identity_runs().unwrap_or_default() {
-        let TextInsert::Text(text) = &run.insert else {
-            goes_on = false;
-            continue;
+/// The children of the document in which an element or a text dies.
+fn blocks_to_look_into(named: &Ranges, nodes: &Nodes, graves: &Graves) -> HashSet<Id> {
+    let is_alive = |id: &Id| {
+        let is_node = nodes.get(*id).is_some_and(|node| match node.kind {
+            NodeKind::Element | NodeKind::Text => true,
+            NodeKind::Value | NodeKind::Deleted | NodeKind::Unclear => false,
+        });
+        is_node && graves.of(*id, nodes).is_none()
+    };
+    let dying = nodes.within(named).filter(is_alive);
+    let top = |id: Id| {
+        let top = nodes.upwards(id).last()?;
+        let is_top = nodes.get(top)?.parent == Parent::Document;
+        is_top.then_some(top)
+    };
+    dying.filter_map(top).collect()
+}
+
+fn name_of(block: &XMLElement) -> Option<String> {
+    let name = attribute_from_value(&block.get_attribute(BLOCK_ID)?);
+    name.as_text().map(str::to_owned)
+}
+
+struct Burial<'a> {
+    named: &'a Ranges,
+    graves: &'a mut Graves,
+    unseen: Vec<UnseenText>,
+}
+
+impl Burial<'_> {
+    /// Looks into a child of the document. `after` is the name of the block before it.
+    fn look_into(&mut self, child: &Value, after: Option<String>) {
+        if let Some(block) = child.to_xml_element() {
+            self.go_through(&block, false, name_of(&block).as_ref(), after.as_ref());
+        } else if let Some(text) = child.to_xml_text() {
+            let grave = Grave {
+                after,
+                ..Grave::default()
+            };
+            self.bury_text(&text, &Arc::new(grave));
+        }
+    }
+
+    fn go_through(
+        &mut self,
+        element: &XMLElement,
+        is_dying: bool,
+        block: Option<&String>,
+        after: Option<&String>,
+    ) {
+        let id = element.id().map(own_id);
+        let is_dying = is_dying || self.is_named(id);
+        let grave = Arc::new(Grave {
+            element: Some(element.tag_name()),
+            block: block.cloned(),
+            after: after.cloned(),
+        });
+        if let Some(id) = id.filter(|_| is_dying) {
+            self.graves.bury(id, Arc::clone(&grave));
+        }
+        for child in element.iter() {
+            if let Some(element) = child.to_xml_element() {
+                self.go_through(&element, is_dying, block, after);
+            } else if let Some(text) = child.to_xml_text()
+                && (is_dying || self.is_named(text.id().map(own_id)))
+            {
+                self.bury_text(&text, &grave);
+            }
+        }
+    }
+
+    fn is_named(&self, id: Option<Id>) -> bool {
+        id.is_some_and(|id| has(self.named, id))
+    }
+
+    fn bury_text(&mut self, text: &XMLText, grave: &Arc<Grave>) {
+        let Some(node) = text.id().map(own_id) else {
+            return;
         };
-        let clocks = run.id.clock..run.id.clock + utf16_len(text);
+        self.graves.bury(node, Arc::clone(grave));
+        let mut goes_on = false;
+        // It fails for a text with something in it that is none, which only a crafted update makes.
+        for run in text.identity_runs().unwrap_or_default() {
+            let TextInsert::Text(text) = &run.insert else {
+                goes_on = false;
+                continue;
+            };
+            let first = own_id(run.id);
+            self.graves.bury_letters(first, utf16_len(text), node);
+            goes_on = self.add_unseen(first, text, grave, goes_on);
+        }
+    }
+
+    /// Adds what is unseen of some characters. It belongs to the last piece if that `goes_on`.
+    /// Returns whether the last piece still does.
+    fn add_unseen(&mut self, first: Id, text: &str, grave: &Grave, mut goes_on: bool) -> bool {
+        let Some(client) = ClientId::new(first.client) else {
+            return false;
+        };
+        let characters = Characters::new(text, first.clock);
+        let clocks = characters.clocks();
+        let named = within(of(self.named, first.client), &clocks);
         let mut read = clocks.start;
-        for part in ranges.within(run.id.client, &clocks) {
+        let end = clocks.end;
+        for part in without(&[clocks], &named) {
             goes_on &= part.start == read;
             read = part.end;
-            let characters = slice(text, clocks.start, &part);
-            match pieces.last_mut() {
-                Some((id, piece)) if goes_on && id.client == run.id.client => {
-                    piece.push_str(&characters);
+            let text = characters.get(&part);
+            match self.unseen.last_mut() {
+                Some(last) if goes_on && last.client == client => last.push(part, &text),
+                Some(_) | None => {
+                    let mut piece = grave.text(client);
+                    piece.push(part, &text);
+                    self.unseen.push(piece);
                 }
-                Some(_) | None => pieces.push((
-                    Id {
-                        client: run.id.client,
-                        clock: part.start,
-                    },
-                    characters,
-                )),
             }
             goes_on = true;
         }
-        goes_on &= read == clocks.end;
-    }
-    pieces
-}
-
-/// Text that the update brings for an element that had been deleted before. If the document still
-/// tells which one that was, so does this.
-fn text_for_places_that_are_gone(
-    engine: &OctoEngine,
-    blocks: &Blocks,
-    update: &[u8],
-    ranges: &UnseenRanges,
-) -> Result<Vec<UnseenText>, Fault> {
-    let update = scan_own(update)?;
-    let is_unseen = |(id, text): &(Id, String)| {
-        let clocks = id.clock..id.clock + utf16_len(text);
-        !ranges.within(id.client, &clocks).is_empty()
-    };
-    let new = new_text(&update, &engine.clocks).into_iter();
-    let new: Vec<_> = new.filter(is_unseen).collect();
-    if new.is_empty() {
-        return Ok(Vec::new());
-    }
-    let bytes = sound(|| engine.doc.encode_update_v1())?;
-    let document = scan_own(&bytes)?;
-    let mut places = Places::of_document(&document);
-    let known = Known {
-        clocks: &engine.clocks,
-        places: Some(&places),
-        nesting: TOO_DEEP,
-    };
-    let news = check(&update, known).map_err(|error| Fault::Failed(error.to_string()))?;
-    places.append(news.places);
-    let past = Past::new(&document, &places, blocks);
-
-    let mut found: Vec<UnseenText> = Vec::new();
-    for (id, text) in new {
-        match found.last_mut() {
-            Some(last) if last.clock + utf16_len(&last.text) == id.clock => {
-                last.text.push_str(&text)
-            }
-            Some(_) | None => found.extend(past.unseen(id, text)),
-        }
-    }
-    Ok(found)
-}
-
-/// What a document tells of elements that were deleted.
-struct Past<'a> {
-    places: &'a Places,
-    blocks: &'a Blocks,
-    /// The name of each element, and the one to its left when it was made.
-    elements: HashMap<Id, (&'a str, Option<Id>)>,
-    ids: HashMap<Id, &'a str>,
-}
-
-impl<'a> Past<'a> {
-    fn new(document: &UpdateScan<'a>, places: &'a Places, blocks: &'a Blocks) -> Self {
-        let (mut elements, mut ids) = (HashMap::new(), HashMap::new());
-        for (id, step) in document.sections.iter().flat_map(|section| section.steps()) {
-            let left = match step.place {
-                Place::Beside { left, .. } => left,
-                Place::Root | Place::In(_) | Place::Attribute(..) | Place::Nowhere => None,
-            };
-            if let Holds::Element(name) = step.holds {
-                elements.insert(id, (name, left));
-            }
-            if let (Place::Attribute(element, BLOCK_ID), Holds::Word(name)) =
-                (step.place, step.holds)
-            {
-                ids.insert(element, name);
-            }
-        }
-        Self {
-            places,
-            blocks,
-            elements,
-            ids,
-        }
-    }
-
-    fn unseen(&self, id: Id, text: String) -> Option<UnseenText> {
-        let around: Vec<Id> = self.elements_around(id);
-        let element = around.first().and_then(|id| self.elements.get(id));
-        let block = around.last().copied();
-        let name = |id: Id| self.ids.get(&id).map(|name| (*name).to_owned());
-        Some(UnseenText {
-            client: ClientId::new(id.client)?,
-            clock: id.clock,
-            text,
-            element: element.map(|(name, _)| (*name).to_owned()),
-            block: block.and_then(name),
-            after: block.and_then(|block| self.block_before(block)),
-        })
-    }
-
-    /// The elements that something is in, from the inside out.
-    fn elements_around(&self, id: Id) -> Vec<Id> {
-        let mut around = Vec::new();
-        let mut parent = self.places.parent_of(id);
-        while let Some(Parent::Item(id)) = parent {
-            if self.elements.contains_key(&id) {
-                around.push(id);
-            }
-            parent = self.places.parent_of(id);
-            if around.len() > TOO_DEEP {
-                break;
-            }
-        }
-        around
-    }
-
-    /// The nearest block to the left of one that is gone which is still there.
-    fn block_before(&self, block: Id) -> Option<String> {
-        let mut at = block;
-        for _ in 0..self.elements.len() {
-            let (_, left) = self.elements.get(&at)?;
-            at = (*left)?;
-            if let Some(position) = self.blocks.positions.get(&at) {
-                return self.blocks.name(*position);
-            }
-        }
-        None
+        goes_on && read == end
     }
 }

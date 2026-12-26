@@ -5,9 +5,12 @@ use y_octo::{
     XMLFragment, XMLText,
 };
 
+use super::contained;
 use super::convert::{append_delta, attribute_from_value};
+use crate::engine::error::Fault;
+use crate::engine::nodes::{self, NodeKind, Nodes, Parent};
 use crate::engine::tree::{Element, Node};
-use crate::engine::update::utf16_len;
+use crate::engine::update::{self, utf16_len};
 
 /// More levels than any document in an engine has. Reading stops there, so that not even a mistake
 /// in counting them can use up the stack.
@@ -60,40 +63,59 @@ fn nodes(
     Ok(nodes)
 }
 
-/// Whether elements are inside each other more than `max` deep. It goes no further than that, so
-/// a document of any depth is safe to ask about.
-pub(super) fn nests_deeper_than(
-    doc: &Doc,
-    root: &XMLFragment,
-    max: usize,
-) -> JwstCodecResult<bool> {
-    doc.transact(|tx| {
-        for child in tx.xml_fragment(root)?.iter() {
-            if element_is_deeper_than(tx, &child, max)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    })?
+/// Every element and text of a document. It stops at an element that is more than `max` deep, so a
+/// document of any depth is safe to ask about.
+pub(super) fn all_nodes(root: &XMLFragment, max: usize) -> Result<Nodes, Fault> {
+    let mut nodes = Nodes::default();
+    if contained(|| add_nodes(&mut nodes, root.iter(), Parent::Document, max))? {
+        Ok(nodes)
+    } else {
+        Err(Fault::NestedTooDeeply { max })
+    }
 }
 
-fn element_is_deeper_than(
-    tx: &Transaction<'_>,
-    value: &Value,
+/// Returns whether it could go all the way down.
+fn add_nodes(
+    nodes: &mut Nodes,
+    values: impl Iterator<Item = Value>,
+    parent: Parent,
     levels: usize,
-) -> JwstCodecResult<bool> {
-    let Some(element) = value.to_xml_element() else {
-        return Ok(false);
+) -> bool {
+    let mut add = |id: Option<Id>, kind| {
+        let id = id.map(own_id)?;
+        let len = 1;
+        nodes.add(id, nodes::Node { kind, parent, len });
+        Some(id)
     };
-    let Some(levels) = levels.checked_sub(1) else {
-        return Ok(true);
-    };
-    for child in tx.xml_element(&element)?.iter() {
-        if element_is_deeper_than(tx, &child, levels)? {
-            return Ok(true);
+    let mut below = Vec::new();
+    for value in values {
+        if let Some(text) = value.to_xml_text() {
+            add(text.id(), NodeKind::Text);
+        }
+        if let Some(element) = value.to_xml_element()
+            && let Some(id) = add(element.id(), NodeKind::Element)
+        {
+            below.push((element, id));
         }
     }
-    Ok(false)
+    let Some(deeper) = levels.checked_sub(1) else {
+        return below.is_empty();
+    };
+    let mut below = below.into_iter();
+    below.all(|(element, id)| add_nodes(nodes, element.iter(), Parent::Item(id), deeper))
+}
+
+/// The id of an element or a text.
+pub(super) fn id_of(node: &Value) -> Option<update::Id> {
+    let element = node.to_xml_element().and_then(|element| element.id());
+    element.or_else(|| node.to_xml_text()?.id()).map(own_id)
+}
+
+pub(super) fn own_id(id: Id) -> update::Id {
+    update::Id {
+        client: id.client,
+        clock: id.clock,
+    }
 }
 
 /// Which element or text is where, and which character of a text, by their ids. Two documents can

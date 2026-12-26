@@ -12,16 +12,17 @@
 //! `yjs::live` plays with Yjs directly, with other edits in every run.
 
 use std::io::{BufRead, BufReader, Write};
+use std::ops::Range;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::Value as Json;
 use zettel_doc::engine::{
-    Applied, AttrValue, DocEngine, Edit, MarkValue, Node, NodePath, OctoEngine, Stored, TextRun,
-    UnseenText, unseen_text,
+    Applied, AttrValue, Attributes, DocEngine, Edit, MarkName, MarkValue, Node, NodePath,
+    OctoEngine, TextRun, Tree,
 };
 
-use crate::crafted::{Bytes, HAS_LEFT, HAS_RIGHT, STRING, hex};
-use crate::documents::{apply, block, client, config, empty, insert, loaded};
+use crate::crafted::hex;
+use crate::documents::{apply, block, client, config, loaded};
 use crate::fixtures::{DIRECTORY, Fixture, tree_json, write};
 use crate::peers::Random;
 use crate::plain_text::PlainText as _;
@@ -30,8 +31,13 @@ const DUELS: [u64; 4] = [1, 2, 3, 4];
 const ROUNDS: usize = 30;
 
 /// The other side.
-trait Partner {
+pub(crate) trait Partner {
+    /// Starts over with an empty document.
+    fn open(&mut self, client: u64);
+    /// One random edit. The answer is the updates that it made.
     fn edit(&mut self) -> Vec<Vec<u8>>;
+    /// Types into the text block that has `needle` in it.
+    fn type_text(&mut self, needle: &str, offset: usize, text: &str) -> Vec<Vec<u8>>;
     /// Takes an update of the engine and answers with what it tidied up.
     fn receive(&mut self, update: &[u8]) -> Vec<Vec<u8>>;
     fn tree(&mut self) -> Json;
@@ -39,14 +45,14 @@ trait Partner {
 }
 
 /// Yjs in a process of its own.
-struct Live {
+pub(crate) struct Live {
     process: Child,
     to: ChildStdin,
     from: BufReader<ChildStdout>,
 }
 
 impl Live {
-    fn start(seed: u64) -> Self {
+    pub(crate) fn start(seed: u64) -> Self {
         let mut process = Command::new("node")
             .arg("partner.mjs")
             .current_dir(DIRECTORY)
@@ -88,6 +94,14 @@ fn digits(bytes: &[u8]) -> String {
 }
 
 impl Partner for Live {
+    fn open(&mut self, client: u64) {
+        self.ask(&format!("open {client} 1"));
+    }
+
+    fn type_text(&mut self, needle: &str, offset: usize, text: &str) -> Vec<Vec<u8>> {
+        self.updates(&format!("type {needle} {offset} {text}"))
+    }
+
     fn edit(&mut self) -> Vec<Vec<u8>> {
         self.updates("edit")
     }
@@ -106,9 +120,22 @@ impl Partner for Live {
 }
 
 /// Writes down what the other side and the engine say.
-struct Recording<P> {
+pub(crate) struct Recording<P> {
     partner: P,
     records: Vec<(&'static str, Vec<u8>)>,
+}
+
+impl Recording<Live> {
+    pub(crate) fn start(seed: u64) -> Self {
+        Self {
+            partner: Live::start(seed),
+            records: Vec::new(),
+        }
+    }
+
+    pub(crate) fn write(&self, name: &str) {
+        write(name, &self.records);
+    }
 }
 
 impl<P> Recording<P> {
@@ -122,6 +149,15 @@ impl<P> Recording<P> {
 }
 
 impl<P: Partner> Partner for Recording<P> {
+    fn open(&mut self, client: u64) {
+        self.partner.open(client);
+    }
+
+    fn type_text(&mut self, needle: &str, offset: usize, text: &str) -> Vec<Vec<u8>> {
+        let updates = self.partner.type_text(needle, offset, text);
+        self.note(updates)
+    }
+
     fn edit(&mut self) -> Vec<Vec<u8>> {
         let updates = self.partner.edit();
         self.note(updates)
@@ -148,10 +184,10 @@ impl<P: Partner> Partner for Recording<P> {
 }
 
 /// What was written down, in the same order.
-struct Recorded(std::vec::IntoIter<(String, Vec<u8>)>);
+pub(crate) struct Recorded(std::vec::IntoIter<(String, Vec<u8>)>);
 
 impl Recorded {
-    fn load(name: &str) -> Self {
+    pub(crate) fn load(name: &str) -> Self {
         Self(Fixture::load(name).records().into_iter())
     }
 
@@ -168,6 +204,12 @@ impl Recorded {
 }
 
 impl Partner for Recorded {
+    fn open(&mut self, _client: u64) {}
+
+    fn type_text(&mut self, _needle: &str, _offset: usize, _text: &str) -> Vec<Vec<u8>> {
+        self.answers()
+    }
+
     fn edit(&mut self) -> Vec<Vec<u8>> {
         self.answers()
     }
@@ -215,6 +257,66 @@ fn keep_simple_marks(nodes: &mut [Node]) {
     }
 }
 
+/// Any part of any text.
+fn a_part(tree: &Tree, random: &mut Random) -> Option<(NodePath, Range<usize>)> {
+    let texts = texts_of(&tree.children, &[]);
+    if texts.is_empty() {
+        return None;
+    }
+    let (path, content) = &texts[random.below(texts.len())];
+    let mut ends = [0; 2].map(|_| {
+        let count = random.below(content.chars().count() + 1);
+        content.chars().take(count).map(char::len_utf16).sum()
+    });
+    ends.sort_unstable();
+    Some((NodePath(path.clone()), ends[0]..ends[1]))
+}
+
+/// Every text with the way to it.
+pub(crate) fn texts_of(nodes: &[Node], path: &[usize]) -> Vec<(Vec<usize>, String)> {
+    let mut found = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        let path = [path, &[index]].concat();
+        match node {
+            Node::Element(element) => found.extend(texts_of(&element.children, &path)),
+            Node::Text(runs) => {
+                found.push((path, runs.iter().map(|run| run.text.as_str()).collect()));
+            }
+            Node::Foreign => {}
+        }
+    }
+    found
+}
+
+fn text_edit(tree: &Tree, random: &mut Random) -> Option<Edit> {
+    let (text, range) = a_part(tree, random)?;
+    let bold = || MarkName::plain("bold");
+    let runs = match random.below(4) {
+        0 => vec![],
+        1 => vec![TextRun::new("🔥new")],
+        2 => vec![TextRun::new("bold").with_mark(bold(), Attributes::new())],
+        _ => vec![
+            TextRun::new("some ").with_mark(bold(), Attributes::new()),
+            TextRun::new("more"),
+        ],
+    };
+    Some(Edit::ReplaceText { text, range, runs })
+}
+
+fn format_edit(tree: &Tree, random: &mut Random) -> Option<Edit> {
+    let (text, range) = a_part(tree, random)?;
+    if range.is_empty() {
+        return None;
+    }
+    let marks = ["bold", "italic"].map(|name| {
+        let value = random.chance(60);
+        let value = value.then(|| MarkValue::Attributes(Attributes::new()));
+        (MarkName::plain(name), value)
+    });
+    let marks = marks.into_iter().take(1 + random.below(2)).collect();
+    Some(Edit::FormatText { text, range, marks })
+}
+
 /// One edit of the server, of any kind.
 fn server_edit(engine: &mut OctoEngine, random: &mut Random) -> Option<Vec<u8>> {
     let tree = engine.tree().unwrap();
@@ -222,7 +324,7 @@ fn server_edit(engine: &mut OctoEngine, random: &mut Random) -> Option<Vec<u8>> 
     let index = random.below(count);
     let nodes: Vec<Node> = vec![block(["", "new", "🔥 é"][random.below(3)]).into()];
     let parent = NodePath::ROOT;
-    let edit = match random.below(5) {
+    let edit = match random.below(7) {
         _ if count == 0 => Edit::ReplaceAll { nodes },
         0 | 1 => Edit::Insert {
             parent,
@@ -239,6 +341,8 @@ fn server_edit(engine: &mut OctoEngine, random: &mut Random) -> Option<Vec<u8>> 
             name: "indent".to_owned(),
             value: AttrValue::from(i32::try_from(random.below(9)).unwrap()),
         },
+        4 => text_edit(&tree, random)?,
+        5 => format_edit(&tree, random)?,
         _ => {
             // All the content of one block, copied and with a text in front.
             let Node::Element(element) = &tree.children[index] else {
@@ -259,6 +363,27 @@ fn server_edit(engine: &mut OctoEngine, random: &mut Random) -> Option<Vec<u8>> 
     engine.edit(tree.revision(), &edit).unwrap()
 }
 
+/// Gives each side what the other has made, until both are done tidying up.
+pub(crate) fn exchange(
+    engine: &mut OctoEngine,
+    partner: &mut impl Partner,
+    mut theirs: Vec<Vec<u8>>,
+    mut ours: Vec<Vec<u8>>,
+) {
+    while !(theirs.is_empty() && ours.is_empty()) {
+        let mut sent = Vec::new();
+        for update in theirs.drain(..) {
+            if let Applied::Changed { cleanup, .. } = apply(engine, &update) {
+                sent.extend(cleanup);
+            }
+        }
+        for update in ours.drain(..) {
+            theirs.extend(partner.receive(&update));
+        }
+        ours = sent;
+    }
+}
+
 /// Both edit without knowing what the other does, exchange what they have, and must agree.
 fn duel(seed: u64, partner: &mut impl Partner) {
     let mut random = Random::new(seed);
@@ -268,22 +393,10 @@ fn duel(seed: u64, partner: &mut impl Partner) {
         for _ in 0..=random.below(2) {
             theirs.extend(partner.edit());
         }
-        let mut ours: Vec<_> = (0..random.below(3))
+        let ours: Vec<_> = (0..random.below(3))
             .filter_map(|_| server_edit(&mut engine, &mut random))
             .collect();
-        while !(theirs.is_empty() && ours.is_empty()) {
-            let mut sent = Vec::new();
-            for update in theirs.drain(..) {
-                let applied = engine.apply_update(&update, client(2)).unwrap();
-                if let Applied::Changed { cleanup, .. } = applied {
-                    sent.extend(cleanup);
-                }
-            }
-            for update in ours.drain(..) {
-                theirs.extend(partner.receive(&update));
-            }
-            ours = sent;
-        }
+        exchange(&mut engine, partner, theirs, ours);
         if round % 10 == 9 {
             assert_eq!(tree_json(&engine.tree().unwrap()), partner.tree());
         }
@@ -304,12 +417,9 @@ fn yjs_and_the_engine_agree_after_editing_at_the_same_time() {
 #[ignore = "needs Node: records the other side anew"]
 fn record() {
     for seed in DUELS {
-        let mut recording = Recording {
-            partner: Live::start(seed),
-            records: Vec::new(),
-        };
+        let mut recording = Recording::start(seed);
         duel(seed, &mut recording);
-        write(&format!("duel-{seed}"), &recording.records);
+        recording.write(&format!("duel-{seed}"));
     }
 }
 
@@ -321,149 +431,4 @@ fn live() {
         println!("seed {seed}");
         duel(seed, &mut Live::start(seed));
     }
-}
-
-/// Ana has typed into three blocks. Bob, who has not seen that, deletes one, moves one, or turns
-/// one into code, and his update names only what he saw.
-struct AnaAndBob {
-    fixture: Fixture,
-    log: Vec<Vec<u8>>,
-}
-
-const ANA: u64 = 11;
-
-impl AnaAndBob {
-    fn new() -> Self {
-        let fixture = Fixture::load("unseen");
-        let log = fixture.all("update").into_iter().map(<[u8]>::to_vec);
-        let log = log.collect();
-        Self { fixture, log }
-    }
-
-    /// Applies an update to the page, stores it, and gives the text that it killed.
-    fn apply(&mut self, name: &str) -> Vec<UnseenText> {
-        let update = self.fixture.one(name);
-        let mut room = loaded(None, &self.log);
-        let Applied::Changed { unseen, .. } = apply(&mut room, update) else {
-            panic!("{name} is new");
-        };
-        let before = Stored {
-            snapshot: None,
-            log: self.log.iter().map(Vec::as_slice).collect(),
-        };
-        let found = if unseen.is_empty() {
-            Vec::new()
-        } else {
-            assert!(unseen.clients().eq([client(ANA)]));
-            unseen_text(&before, update, &unseen, config()).unwrap()
-        };
-        self.log.push(update.to_vec());
-        found
-    }
-}
-
-fn from_ana(clock: u64, text: &str, block: &str, after: Option<&str>) -> UnseenText {
-    UnseenText {
-        client: client(ANA),
-        clock,
-        text: text.to_owned(),
-        element: Some("textBlock".to_owned()),
-        block: Some(block.to_owned()),
-        after: after.map(str::to_owned),
-    }
-}
-
-#[test]
-fn text_that_dies_unseen_is_found() {
-    for (deed, block, after) in [
-        ("deleted", "first", None),
-        ("moved", "second", Some("first")),
-        ("coded", "third", Some("second")),
-    ] {
-        let mut page = AnaAndBob::new();
-        let found = page.apply(deed);
-        let text = format!("🔥 to {block}");
-        assert_eq!(found, [from_ana(found[0].clock, &text, block, after)]);
-
-        // Ana goes on in all three before she hears of it, and one of the updates comes too late.
-        for name in ["first", "second", "third"] {
-            let found = page.apply(&format!("late-{name}"));
-            if name == block {
-                assert_eq!(found, [from_ana(found[0].clock, "late", block, after)]);
-            } else {
-                assert_eq!(found, []);
-            }
-        }
-    }
-}
-
-/// Once a snapshot has replaced the log, nothing tells where a block was that is gone.
-#[test]
-fn text_for_a_block_long_gone_is_found_without_its_place() {
-    let mut page = AnaAndBob::new();
-    page.apply("deleted");
-    let snapshot = loaded(None, &page.log).encode_snapshot().unwrap();
-    page.log = vec![snapshot.into_bytes()];
-    let found = page.apply("late-first");
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].text, "late");
-    let UnseenText {
-        element,
-        block,
-        after,
-        ..
-    } = &found[0];
-    assert_eq!((element, block, after), (&None, &None, &None));
-}
-
-/// Whoever deletes what they have seen has decided so.
-#[test]
-fn text_that_somebody_deleted_is_not_unseen() {
-    assert_eq!(AnaAndBob::new().apply("seen"), []);
-}
-
-/// The browser of the author puts the text back itself. That shows as characters that are new,
-/// which an old update that comes again has none of.
-#[test]
-fn only_what_is_new_counts_as_put_back() {
-    let page = AnaAndBob::new();
-    let room = loaded(None, &page.log);
-    assert_eq!(room.new_text(page.fixture.one("late-first")), "late");
-    assert_eq!(room.new_text(page.log.last().unwrap()), "");
-    assert_eq!(room.new_text(&[1, 2, 3]), "");
-    // Two letters after one that is known, of which the second is deleted again.
-    let known = Bytes::default().uints([1, 1, 5, 0]).item(STRING);
-    let typed = known.in_root().text("abc").uints([1, 5, 1, 2, 1]).0;
-    let mut room = empty(1_000);
-    assert_eq!(room.new_text(&typed), "ab");
-    let first = Bytes::default().uints([1, 1, 5, 0]).item(STRING);
-    let first = first.in_root().text("a").uint(0).0;
-    let _ = apply(&mut room, &first);
-    assert_eq!(room.new_text(&typed), "b");
-}
-
-/// Ana corrects a word, so its letters are not in the order of their clocks.
-#[test]
-fn unseen_text_reads_as_it_did() {
-    let block = insert(&mut empty(ANA), 0, vec![block("wrd").into()]);
-    // An "o" after the "w", which is at clock 2.
-    let correction = Bytes::default().uints([1, 1, ANA, 5]);
-    let correction = correction.item(HAS_LEFT | HAS_RIGHT | STRING);
-    let correction = correction.uints([ANA, 2, ANA, 3]).text("o").uint(0).0;
-    let log = vec![block, correction];
-    let mut room = loaded(None, &log);
-    assert_eq!(room.tree().unwrap().plain_text(), "word");
-
-    // Somebody deletes the block, the text node and the "w", and knows of nothing else.
-    let deletes = Bytes::default().uints([0, 1, ANA, 1, 0, 3]).0;
-    let Applied::Changed { unseen, .. } = apply(&mut room, &deletes) else {
-        panic!("it deletes something");
-    };
-    let before = Stored {
-        snapshot: None,
-        log: log.iter().map(Vec::as_slice).collect(),
-    };
-    let found = unseen_text(&before, &deletes, &unseen, config()).unwrap();
-    let texts = found.iter().map(|found| (found.clock, found.text.as_str()));
-    assert_eq!(texts.collect::<Vec<_>>(), [(5, "ord")]);
 }

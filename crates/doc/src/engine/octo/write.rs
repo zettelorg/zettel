@@ -4,21 +4,27 @@
 //! everything it touches and refuses what is not possible, and [`Plan::carry_out`] can then only
 //! fail through a fault of the engine.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use y_octo::{
-    Any, Doc, JwstCodecResult, Origin, TextAttributes, TransactionMut, Value, XMLElement,
-    XMLFragment, XMLText,
+    Any, Doc, JwstCodecResult, Origin, TextAttributes, TextDeltaOp, TransactionMut, Value,
+    XMLElement, XMLFragment, XMLText,
 };
 
-use super::convert::{Maker, attribute_from_value, attribute_to_any, attributes_to_any, has_text};
+use super::convert::{
+    Maker, attribute_from_value, attribute_to_any, attributes_to_any, has_text, mark_to_any,
+};
 use super::range::texts_in;
+use super::read::id_of;
+use super::text::Line;
 use crate::engine::config::{Config, TextHolders};
 use crate::engine::edit::{Edit, NodePath};
 use crate::engine::error::EditRefusal;
 use crate::engine::limits::Limits;
-use crate::engine::mark::{Mark, attributes_weight};
-use crate::engine::tree::{Node, depth, weight};
+use crate::engine::mark::{Mark, MarkName, MarkValue, attributes_weight};
+use crate::engine::ranges::{Ranges, union};
+use crate::engine::tree::{Node, TextRun, depth, runs_weight, weight};
 use crate::engine::value::{AttrValue, OpaqueValue};
 
 /// What has children: the document or an element.
@@ -65,6 +71,17 @@ impl Parent {
         Ok(slots)
     }
 
+    /// What the text at this index of the tree consists of.
+    fn texts(&self, index: usize) -> Result<Vec<XMLText>, EditRefusal> {
+        let slots = self.slots()?;
+        let slot = slots.get(index).filter(|slot| slot.is_text());
+        let start = slot.ok_or(EditRefusal::NoSuchText)?.start;
+        let children = self.children().into_iter().zip(0..);
+        let from_there = children.skip_while(|(_, index)| *index < start);
+        let texts = from_there.map_while(|(child, _)| child.to_xml_text());
+        Ok(texts.collect())
+    }
+
     fn holds_text(&self, text_holders: &TextHolders) -> bool {
         match self {
             Self::Root(_) => false,
@@ -79,9 +96,9 @@ impl Parent {
         }
     }
 
-    fn find(root: &XMLFragment, path: &NodePath) -> Result<Self, EditRefusal> {
+    fn find(root: &XMLFragment, path: &[usize]) -> Result<Self, EditRefusal> {
         let mut found = Self::Root(root.clone());
-        for index in &path.0 {
+        for index in path {
             let slot = found.slots()?.into_iter().nth(*index);
             let Some(Content::Element(element)) = slot.map(|slot| slot.content) else {
                 return Err(EditRefusal::NoSuchElement);
@@ -137,11 +154,15 @@ pub(super) enum Plan<'e> {
         /// `None` takes the attribute away.
         value: Option<&'e AttrValue>,
     },
-    Mark {
+    Marks {
         parts: Vec<TextPart>,
-        name: &'e str,
-        /// `Null` takes the mark away.
-        value: Any,
+        /// `Null` takes a mark away.
+        marks: Vec<(&'e str, Any)>,
+        weight: usize,
+    },
+    Text {
+        /// One after the other.
+        changes: Vec<(XMLText, Vec<TextDeltaOp>)>,
         weight: usize,
     },
 }
@@ -176,20 +197,64 @@ pub(super) fn plan<'e>(
         } => attribute(root, element, name, value),
         Edit::AddMark { range, mark } => {
             check_mark(mark)?;
-            Ok(Plan::Mark {
+            Ok(Plan::Marks {
                 parts: texts_in(doc, root, range)?,
-                name: mark.name.as_str(),
-                value: attributes_to_any(&mark.attributes),
+                marks: vec![(mark.name.as_str(), attributes_to_any(&mark.attributes))],
                 weight: mark.name.as_str().len() + attributes_weight(&mark.attributes),
             })
         }
-        Edit::RemoveMark { range, name } => Ok(Plan::Mark {
+        Edit::RemoveMark { range, name } => Ok(Plan::Marks {
             parts: texts_in(doc, root, range)?,
-            name: name.as_str(),
-            value: Any::Null,
+            marks: vec![(name.as_str(), Any::Null)],
             weight: name.as_str().len(),
         }),
+        Edit::ReplaceText { text, range, runs } => {
+            check_runs(runs)?;
+            let changes = line(root, text)?.replace(range, runs)?;
+            let weight = runs_weight(runs);
+            Ok(match changes.is_empty() {
+                true => Plan::Nothing,
+                false => Plan::Text { changes, weight },
+            })
+        }
+        Edit::FormatText { text, range, marks } => {
+            let parts = line(root, text)?.part(range)?;
+            if parts.is_empty() {
+                return Err(EditRefusal::EmptyRange);
+            }
+            marks_plan(parts, marks)
+        }
     }
+}
+
+fn line(root: &XMLFragment, path: &NodePath) -> Result<Line, EditRefusal> {
+    let (index, parent) = path.0.split_last().ok_or(EditRefusal::NoSuchText)?;
+    Line::new(Parent::find(root, parent)?.texts(*index)?)
+}
+
+fn marks_plan<'e>(
+    parts: Vec<TextPart>,
+    marks: &'e BTreeMap<MarkName, Option<MarkValue>>,
+) -> Result<Plan<'e>, EditRefusal> {
+    if marks.keys().any(|name| name.as_str().is_empty()) {
+        return Err(EditRefusal::EmptyName);
+    }
+    let values = marks
+        .iter()
+        .filter_map(|(name, value)| Some((name, value.as_ref()?)));
+    check_marks(values)?;
+    let weight = |(name, value): (&MarkName, &Option<MarkValue>)| {
+        name.as_str().len() + value.as_ref().map_or(0, MarkValue::weight)
+    };
+    let to_any = |value: &Option<MarkValue>| value.as_ref().map_or(Any::Null, mark_to_any);
+    Ok(Plan::Marks {
+        parts,
+        weight: marks.iter().map(weight).sum(),
+        marks: marks
+            .iter()
+            .map(|(name, value)| (name.as_str(), to_any(value)))
+            .collect(),
+    })
 }
 
 fn children<'e>(
@@ -200,7 +265,7 @@ fn children<'e>(
     config: &Config,
 ) -> Result<Plan<'e>, EditRefusal> {
     check_nodes(nodes, path.0.len(), &config.limits)?;
-    let parent = Parent::find(root, path)?;
+    let parent = Parent::find(root, &path.0)?;
     let slots = parent.slots()?;
     let len = slots.len();
     if range.start > range.end || range.end > len {
@@ -240,7 +305,7 @@ fn attribute<'e>(
     name: &'e str,
     value: &'e AttrValue,
 ) -> Result<Plan<'e>, EditRefusal> {
-    let Parent::Element(element) = Parent::find(root, path)? else {
+    let Parent::Element(element) = Parent::find(root, &path.0)? else {
         return Err(EditRefusal::NoSuchElement);
     };
     check_attribute(value)?;
@@ -273,14 +338,21 @@ fn check_node(node: &Node) -> Result<(), EditRefusal> {
             element.attributes.values().try_for_each(check_attribute)?;
             element.children.iter().try_for_each(check_node)
         }
-        Node::Text(runs) => {
-            let mut marks = runs.iter().flat_map(|run| &run.marks);
-            match marks.find(|(_, value)| !value.fits_a_mark()) {
-                Some((name, _)) => Err(EditRefusal::NumberInMark(name.as_str().to_owned())),
-                None => Ok(()),
-            }
-        }
+        Node::Text(runs) => check_runs(runs),
         Node::Foreign => Err(EditRefusal::ForeignContent),
+    }
+}
+
+fn check_runs(runs: &[TextRun]) -> Result<(), EditRefusal> {
+    check_marks(runs.iter().flat_map(|run| &run.marks))
+}
+
+fn check_marks<'e>(
+    mut marks: impl Iterator<Item = (&'e MarkName, &'e MarkValue)>,
+) -> Result<(), EditRefusal> {
+    match marks.find(|(_, value)| !value.fits_a_mark()) {
+        Some((name, _)) => Err(EditRefusal::NumberInMark(name.as_str().to_owned())),
+        None => Ok(()),
     }
 }
 
@@ -322,8 +394,30 @@ impl Plan<'_> {
                 value: Some(value),
                 ..
             } => STRUCT + name.len() + value.weight(),
-            Self::Mark { parts, weight, .. } => 2 * parts.len() * (STRUCT + weight),
+            Self::Marks {
+                parts,
+                marks,
+                weight,
+            } => 2 * parts.len() * (STRUCT * marks.len() + weight),
+            Self::Text { weight, .. } => *weight,
         }
+    }
+
+    /// The elements and texts that it deletes, without what is in them.
+    pub(super) fn deleted_nodes(&self) -> Ranges {
+        let Self::Children {
+            parent,
+            start,
+            delete,
+            ..
+        } = self
+        else {
+            return Ranges::new();
+        };
+        let children = parent.children().into_iter().zip(0..);
+        let deleted = children.filter(|(_, index)| (*start..start + delete).contains(index));
+        let ids = deleted.filter_map(|(child, _)| id_of(&child));
+        union(ids.map(|id| (id.client, id.clock..id.clock + 1)))
     }
 
     /// Makes the change in one transaction.
@@ -363,13 +457,17 @@ impl Plan<'_> {
                     None => element.remove_attribute(name)?,
                 }
             }
-            Self::Mark {
-                parts, name, value, ..
-            } => {
+            Self::Marks { parts, marks, .. } => {
+                let marks = marks.into_iter();
+                let marks: TextAttributes = marks.map(|(name, v)| (name.to_owned(), v)).collect();
                 for part in parts {
-                    let format = TextAttributes::from([(name.to_owned(), value.clone())]);
                     let mut text = tx.xml_text(&part.text)?;
-                    text.format(part.start, part.len, format)?;
+                    text.format(part.start, part.len, marks.clone())?;
+                }
+            }
+            Self::Text { changes, .. } => {
+                for (text, delta) in changes {
+                    tx.xml_text(&text)?.apply_delta(&delta)?;
                 }
             }
         }

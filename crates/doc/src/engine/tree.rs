@@ -142,24 +142,31 @@ pub(super) fn depth(nodes: &[Node]) -> usize {
     nodes.iter().map(below).max().unwrap_or(0)
 }
 
+/// What a struct takes besides its content, roughly.
+const STRUCT: usize = 32;
+
 /// Roughly the bytes `nodes` take in a document, and never much less than they do.
 pub(super) fn weight(nodes: &[Node]) -> usize {
-    const STRUCT: usize = 32;
-    let mark = |(name, value): (&MarkName, &MarkValue)| {
-        // A format marker where it starts and one where it ends.
-        2 * (name.as_str().len() + STRUCT) + value.weight()
-    };
-    let run = |run: &TextRun| STRUCT + run.text.len() + run.marks.iter().map(mark).sum::<usize>();
     let node = |node: &Node| match node {
         Node::Element(element) => {
             let attributes = attributes_weight(&element.attributes);
             let structs = STRUCT * (1 + element.attributes.len());
             structs + element.name.len() + attributes + weight(&element.children)
         }
-        Node::Text(runs) => STRUCT + runs.iter().map(run).sum::<usize>(),
+        Node::Text(runs) => STRUCT + runs_weight(runs),
         Node::Foreign => STRUCT,
     };
     nodes.iter().map(node).sum()
+}
+
+pub(super) fn runs_weight(runs: &[TextRun]) -> usize {
+    let mark = |(name, value): (&MarkName, &MarkValue)| {
+        // A format marker where it starts and one where it ends.
+        2 * (name.as_str().len() + STRUCT) + value.weight()
+    };
+    let run = |run: &TextRun| STRUCT + run.text.len() + run.marks.iter().map(mark).sum::<usize>();
+    let runs = runs.iter().filter(|run| !run.text.is_empty());
+    runs.map(run).sum()
 }
 
 #[cfg(test)]

@@ -1,8 +1,8 @@
 //! Short ways to make and compare documents.
 
 use zettel_doc::engine::{
-    Applied, ApplyError, ClientId, Config, DocEngine, Edit, Element, Node, NodePath, OctoEngine,
-    Refusal, Stored, TextRun, Tree, UnseenRanges,
+    Applied, ApplyError, ClientId, Config, DocEngine, Edit, Element, Erased, Node, NodePath,
+    OctoEngine, Refusal, Stored, TextRun, Tree,
 };
 
 pub(crate) fn config() -> Config {
@@ -53,7 +53,16 @@ pub(crate) fn apply(engine: &mut OctoEngine, update: &[u8]) -> Applied {
 pub(crate) fn changed() -> Applied {
     Applied::Changed {
         cleanup: None,
-        unseen: UnseenRanges::default(),
+        unseen: Vec::new(),
+        erased: Erased::default(),
+    }
+}
+
+/// What an update does that brings nothing. It may delete once more what is dead.
+pub(crate) fn is_unchanged(applied: &Applied) -> bool {
+    match applied {
+        Applied::Unchanged { .. } => true,
+        Applied::Changed { .. } => false,
     }
 }
 

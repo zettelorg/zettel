@@ -142,7 +142,7 @@ impl Text {
         if from >= to {
             return Ok(None);
         }
-        let content = self.content(len)?;
+        let content = content(&self.text)?;
         let start = character_start(&content, from);
         let end = character_end(&content, to);
         Ok(Some(TextPart {
@@ -166,25 +166,26 @@ impl Text {
             len
         }
     }
+}
 
-    fn content(&self, len: u64) -> Result<String, EditRefusal> {
-        let mut content = String::new();
-        for op in self.text.to_delta() {
-            match op {
-                TextDeltaOp::Insert {
-                    insert: TextInsert::Text(text),
-                    ..
-                } => content.push_str(&text),
-                TextDeltaOp::Insert { .. }
-                | TextDeltaOp::Retain { .. }
-                | TextDeltaOp::Delete { .. } => return Err(EditRefusal::ForeignContent),
-            }
+/// The characters of a text.
+pub(super) fn content(text: &XMLText) -> Result<String, EditRefusal> {
+    let mut content = String::new();
+    for op in text.to_delta() {
+        match op {
+            TextDeltaOp::Insert {
+                insert: TextInsert::Text(text),
+                ..
+            } => content.push_str(&text),
+            TextDeltaOp::Insert { .. }
+            | TextDeltaOp::Retain { .. }
+            | TextDeltaOp::Delete { .. } => return Err(EditRefusal::ForeignContent),
         }
-        if utf16_len(&content) == len {
-            Ok(content)
-        } else {
-            Err(EditRefusal::ForeignContent)
-        }
+    }
+    if utf16_len(&content) == text.len() {
+        Ok(content)
+    } else {
+        Err(EditRefusal::ForeignContent)
     }
 }
 
@@ -203,7 +204,7 @@ fn character_end(text: &str, offset: u64) -> u64 {
 }
 
 /// The offsets between characters, both ends included.
-fn boundaries(text: &str) -> impl Iterator<Item = u64> {
+pub(super) fn boundaries(text: &str) -> impl Iterator<Item = u64> {
     let ends = text.chars().scan(0, |at, character| {
         *at += character.len_utf16() as u64;
         Some(*at)

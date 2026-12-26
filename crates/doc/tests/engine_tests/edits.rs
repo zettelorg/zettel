@@ -1,12 +1,14 @@
 //! What the server changes itself.
 
 use zettel_doc::engine::{
-    Applied, AttrValue, DocEngine, Edit, EditError, EditRefusal, Element, Node, NodePath,
-    OctoEngine, TextRun,
+    AttrValue, DocEngine, Edit, EditError, EditRefusal, Element, Node, NodePath, OctoEngine,
+    TextRun,
 };
 
 use crate::crafted::{Bytes, too_early};
-use crate::documents::{apply, block, changed, elements, empty, insert, loaded, refusal};
+use crate::documents::{
+    apply, block, changed, elements, empty, insert, is_unchanged, loaded, refusal,
+};
 use crate::fixtures::{Fixture, tree_json};
 use crate::plain_text::PlainText as _;
 
@@ -297,7 +299,7 @@ fn an_edit_planned_from_an_old_tree_is_refused() {
 
     // What changes nothing makes no tree old, and neither does an update that is refused.
     let tree = server.tree().unwrap();
-    assert_eq!(apply(&mut server, &theirs), Applied::Unchanged);
+    assert!(is_unchanged(&apply(&mut server, &theirs)));
     refusal(&mut server, &too_early(9));
     assert_eq!(server.revision(), tree.revision());
     // A copy of the document is another document.
