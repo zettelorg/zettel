@@ -12,7 +12,7 @@ import { onErase } from "@/lib/erasers";
 import { showToast } from "@/ui";
 
 import { Kept } from "./kept";
-import type { Save } from "./title-draft";
+import type { Save } from "./title-state";
 import { TitleSession, type Failure, type TitleSessionOptions, type Told } from "./title-session";
 
 /** The title of every page that is being typed or is on its way, by workspace and page. */

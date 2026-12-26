@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Kept } from "./kept";
-import { SAVE_AFTER_MS } from "./title-draft";
+import { SAVE_AFTER_MS } from "./title-state";
 import { TitleSession, type Told } from "./title-session";
 
 interface Asked {

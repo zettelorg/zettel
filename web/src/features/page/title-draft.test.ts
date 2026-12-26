@@ -1,53 +1,20 @@
 import { describe, expect, it } from "vitest";
 
+import { SAVE_AFTER_MS } from "./title-state";
 import {
-  SAVE_AFTER_MS,
-  shownTitle,
-  titleStep,
-  untouched,
-  type Save,
-  type Step,
-  type TitleEvent,
-  type TitleState,
-  type Unsaved,
-} from "./title-draft";
-
-/** Runs events one after the other, and keeps what came of them. */
-function run(events: readonly TitleEvent[], from: TitleState = untouched("Plan")) {
-  const sent: Save[] = [];
-  const replaced: string[] = [];
-  const unsaved: Unsaved[] = [];
-  let state = from;
-  for (const event of events) {
-    const step: Step = titleStep(state, event);
-    state = step.state;
-    if (step.save !== null) sent.push(step.save);
-    if (step.replaced !== null) replaced.push(step.replaced);
-    if (step.unsaved !== null) unsaved.push(step.unsaved);
-  }
-  return { state, sent, replaced, unsaved, shown: shownTitle(state) };
-}
-
-const typed = (text: string, now = 0): TitleEvent => ({ type: "typed", text, now });
-const tick = (now: number): TitleEvent => ({ type: "tick", now });
-const flush = (): TitleEvent => ({ type: "flush" });
-const hide = (): TitleEvent => ({ type: "hide" });
-const leave = (): TitleEvent => ({ type: "leave" });
-const server = (title: string): TitleEvent => ({ type: "server", title });
-const saved = (id: number, title: string): TitleEvent => ({ type: "saved", id, title });
-const failed = (id: number, lost = false): TitleEvent => ({
-  type: "failed",
-  id,
-  lost,
-  why: lost ? "" : "This page is in the trash.",
-});
-const taken = (id: number, theirs: string): TitleEvent => ({ type: "taken", id, theirs });
-const composing = (on: boolean, now = 0): TitleEvent => ({ type: "composing", on, now });
-const titles = (saves: readonly Save[]) => saves.map(({ title }) => title);
-const expected = (saves: readonly Save[]) => saves.map((save) => save.expected);
-
-/** "Plan B" was typed over "Plan", and is on its way as the first save. */
-const saving = run([typed("Plan B"), flush()]).state;
+  composing,
+  failed,
+  flush,
+  hide,
+  leave,
+  run,
+  saved,
+  saving,
+  server,
+  tick,
+  titles,
+  typed,
+} from "./title-testing";
 
 describe("what the field shows", () => {
   it("is the server's title while nothing was typed, also when somebody else changes it", () => {
@@ -323,125 +290,5 @@ describe("a title that could not be saved", () => {
   it("is not handed back when the server has it after all", () => {
     const { unsaved } = run([server("Plan B"), leave()], unknown);
     expect(unsaved).toEqual([]);
-  });
-});
-
-describe("the titles a save tells the server it knows", () => {
-  it("are the one it was typed over, and the one that is known to stand there now", () => {
-    expect(expected(run([typed("Plan B"), flush()]).sent)).toEqual([["Plan"]]);
-    const seen = run([typed("Plan B"), server("Roadmap"), flush()]);
-    expect(expected(seen.sent)).toEqual([["Plan", "Roadmap"]]);
-  });
-
-  it("are the answer of the save before, for the one that follows it", () => {
-    const { sent } = run([typed("Plan Bee", 350), saved(1, "Plan B")], saving);
-    expect(expected(sent)).toEqual([["Plan B"]]);
-  });
-
-  it("include every title that was sent and may still arrive: overtaken, or without an answer", () => {
-    // "Plan B" is on its way, "Plan Bee" overtakes it as the window goes.
-    const overtaken = run([typed("Plan Bee", 350), hide()], saving);
-    expect(expected(overtaken.sent)).toEqual([["Plan", "Plan B"]]);
-    // The answer to "Plan one" never comes, and "Plan one two" is typed on.
-    const lost = run([
-      typed("Plan one"),
-      flush(),
-      failed(1, true),
-      typed("Plan one two", 10),
-      flush(),
-    ]);
-    expect(expected(lost.sent)).toEqual([["Plan"], ["Plan", "Plan one"]]);
-  });
-
-  it("make this change's own overtaken title nobody else's when it turns up", () => {
-    // "Plan B" was overtaken by "Plan Bee" as the window was hidden, and lands late: the tree
-    // tells of it while "Plan Bee!" is being typed.
-    const late = run(
-      [
-        typed("Plan Bee", 350),
-        hide(),
-        typed("Plan Bee!", 370),
-        server("Plan B"),
-        saved(2, "Plan Bee"),
-        saved(3, "Plan Bee!"),
-      ],
-      saving,
-    );
-    expect(titles(late.sent)).toEqual(["Plan Bee", "Plan Bee!"]);
-    expect(late.replaced).toEqual([]);
-    expect(expected(late.sent).at(-1)).toEqual(["Plan Bee", "Plan B"]);
-  });
-});
-
-describe("a title the server refuses because somebody else's stands there, unseen", () => {
-  const refusedFor = run([taken(1, "Roadmap")], saving);
-
-  it("stays in the field, next to what is there now, and nothing is sent by itself", () => {
-    expect(refusedFor.state.title).toEqual({ status: "taken", draft: "Plan B", theirs: "Roadmap" });
-    expect(refusedFor.shown).toBe("Plan B");
-    expect(refusedFor.state.server).toBe("Roadmap");
-    expect(run([flush(), tick(100_000), hide()], refusedFor.state).sent).toEqual([]);
-  });
-
-  it("is sent over theirs when the person says so, and the server is told that theirs is known", () => {
-    const mine = run([{ type: "insist" }], refusedFor.state);
-    expect(mine.sent).toMatchObject([{ id: 2, title: "Plan B", expected: ["Roadmap"] }]);
-    // They were shown theirs: nothing more is said about it.
-    expect(run([saved(2, "Plan B")], mine.state).replaced).toEqual([]);
-  });
-
-  it("gives way to theirs when the person says so", () => {
-    const theirs = run([{ type: "yield" }], refusedFor.state);
-    expect(theirs.state.title).toEqual({ status: "idle" });
-    expect(theirs.shown).toBe("Roadmap");
-  });
-
-  it("is typed on from, over what is there now", () => {
-    const on = run([typed("Plan B2", 10), tick(310)], refusedFor.state);
-    expect(on.sent).toMatchObject([{ title: "Plan B2", expected: ["Roadmap"] }]);
-  });
-
-  it("keeps the newest text when more was typed while the refused one was on its way", () => {
-    const more = run([typed("Plan Bee", 350), taken(1, "Roadmap")], saving);
-    expect(more.state.title).toEqual({ status: "taken", draft: "Plan Bee", theirs: "Roadmap" });
-    expect(more.sent).toEqual([]);
-  });
-
-  it("follows what is there when that changes again, and is over when it is the typed title", () => {
-    expect(run([server("Roadmap 2")], refusedFor.state).state.title).toMatchObject({
-      status: "taken",
-      theirs: "Roadmap 2",
-    });
-    expect(run([server("Plan B")], refusedFor.state).state.title).toEqual({ status: "idle" });
-  });
-
-  it("is handed back when there is no field: the screen was left before or is left now", () => {
-    const before = run([typed("Plan B"), leave(), taken(1, "Roadmap")]);
-    expect(before.unsaved).toEqual([{ title: "Plan B", lost: false, why: "", theirs: "Roadmap" }]);
-    expect(before.state.title).toEqual({ status: "idle" });
-    const now = run([leave()], refusedFor.state);
-    expect(now.unsaved).toEqual([{ title: "Plan B", lost: false, why: "", theirs: "Roadmap" }]);
-  });
-
-  it("is no refusal when the title that stands there is the one that was sent", () => {
-    const same = run([taken(1, "Plan B")], saving);
-    expect(same.state.title).toMatchObject({ status: "editing", draft: "Plan B", base: "Plan B" });
-    expect(same.unsaved).toEqual([]);
-  });
-
-  it("remembers no more of its own titles than the server takes with a save", () => {
-    let state = untouched("Plan");
-    for (let n = 1; n <= 30; n += 1) {
-      state = run([typed(`Plan ${n}`, n), flush(), failed(n, true)], state).state;
-    }
-    const last = run([typed("Plan last", 100), flush()], state).sent.at(-1);
-    expect(last?.expected.length).toBeLessThanOrEqual(20);
-    expect(last?.expected).toContain("Plan 30");
-    expect(last?.expected).toContain("Plan");
-  });
-
-  it("counts for nothing when it is the answer to a save that was overtaken", () => {
-    const overtaken = run([typed("Plan Bee", 350), hide(), taken(1, "Roadmap")], saving);
-    expect(overtaken.state.title).toMatchObject({ status: "saving", id: 2 });
   });
 });

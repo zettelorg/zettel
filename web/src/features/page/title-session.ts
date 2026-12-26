@@ -1,14 +1,14 @@
+import { titleStep } from "./title-draft";
 import {
   isSettled,
   shownTitle,
-  titleStep,
   untouched,
   type Save,
   type Step,
   type TitleEvent,
   type TitleState,
   type Unsaved,
-} from "./title-draft";
+} from "./title-state";
 
 /** What a session tells the person, where the field cannot. */
 export type Told =

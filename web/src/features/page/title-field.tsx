@@ -6,7 +6,7 @@ import { PageHeading } from "@/lib/page-heading";
 import { Button, FormError } from "@/ui";
 
 import { shownName, UNTITLED } from "./names";
-import type { TitleState } from "./title-draft";
+import type { TitleState } from "./title-state";
 import { useTitle } from "./use-title";
 
 /** One cell for the field and for the text that gives it its height. */
