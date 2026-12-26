@@ -42,7 +42,7 @@ const PAGE: &str = concat!(
        LEFT JOIN readable space_list ON space_list.id = dl.id
        LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
        LEFT JOIN readable above_list ON above_list.id = above.access_list_id
-      WHERE p.workspace_id = $1 AND p.id = $4"
+      WHERE p.workspace_id = $1 AND p.id = $5"
 );
 
 #[derive(FromRow)]

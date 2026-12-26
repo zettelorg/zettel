@@ -19,7 +19,7 @@ const SPACE: &str = concat!(
        FROM spaces s
        JOIN access_lists dl ON dl.workspace_id = $1 AND dl.space_id = s.id AND dl.page_id IS NULL
        JOIN readable r ON r.id = dl.id
-      WHERE s.workspace_id = $1 AND s.id = $4"
+      WHERE s.workspace_id = $1 AND s.id = $5"
 );
 
 #[derive(FromRow)]
@@ -344,3 +344,7 @@ impl WorkspaceTx {
 #[cfg(test)]
 #[path = "locked_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "confined_tests.rs"]
+mod confined_tests;
