@@ -235,7 +235,7 @@ pub trait DocEngine: Sized + Send {
 
     /// Deletes letters that an engine has written into this document, now or before it was loaded: the
     /// very letters, wherever they are, and nothing that anybody else has written. If their element has
-    /// nothing else in it, that goes too. `text` is from [`written`]. Returns the update to store and
+    /// nothing else in it, that goes too. `text` is from [`written()`]. Returns the update to store and
     /// broadcast, or `None` when nothing of it is there any more.
     ///
     /// It does not read the page, so it costs little on a large one.
