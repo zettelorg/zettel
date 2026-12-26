@@ -16,16 +16,25 @@ pub enum Refusal {
     TooManyStructs { max: usize },
     #[error("the document would grow past {max} bytes")]
     DocumentTooLarge { max: usize },
-    /// The update depends on others that have not arrived, and so many wait already that it cannot
-    /// wait too. Asking the peer for everything that is missing (sync step 1) clears the queue.
-    #[error("{updates} updates of {bytes} bytes are waiting for others, no more can")]
-    TooManyHeld { updates: usize, bytes: usize },
+    /// It builds on something that is not in the document. Honest updates never do: nobody is sent an
+    /// edit before it is stored, and everybody sends their own in order. A crafted one would be a
+    /// trap for whoever writes what it waits for.
+    #[error("the update builds on something that is not in the document")]
+    WouldWait,
+    /// Yjs believes whoever writes under an id. The next words of its owner would then count as
+    /// known, and be thrown away.
+    #[error("the update writes under the id of client {client}")]
+    OtherClient { client: u64 },
     #[error("the bytes are not valid: {0}")]
     Malformed(#[from] WireError),
     #[error("a document cannot hold {0}")]
     Unsupported(&'static str),
     #[error("a document has no part called {0:?}")]
     OtherRoot(String),
+    #[error("the update would nest more than {max} elements")]
+    NestedTooDeeply { max: usize },
+    #[error("more than {max} clients would have written in the document")]
+    TooManyClients { max: usize },
     /// The engine changes some numbers in marks when it encodes the document, 2^31 for example.
     #[error("the mark {0:?} holds a number that would not survive")]
     NumberInMark(String),
@@ -68,6 +77,11 @@ pub enum EditRefusal {
     NestedTooDeeply { max: usize },
     #[error("the document would grow past {max} bytes")]
     DocumentTooLarge { max: usize },
+    #[error("more than {max} clients would have written in the document")]
+    TooManyClients { max: usize },
+    /// Read the tree again: the paths in the edit may lead somewhere else by now.
+    #[error("the document has changed since the tree was read")]
+    Outdated,
     #[error("an element needs a name")]
     EmptyName,
     /// A crafted update put it there. Replacing everything removes it.
@@ -104,8 +118,6 @@ pub enum DiffError {
 pub enum LoadError {
     #[error("the snapshot cannot be read: {0}")]
     Snapshot(String),
-    #[error("the snapshot refers to content it does not have")]
-    SnapshotIncomplete,
     #[error("entry {index} of the log cannot be read: {reason}")]
     LogEntry { index: usize, reason: String },
     #[error(transparent)]
@@ -115,8 +127,6 @@ pub enum LoadError {
 /// Why there is no snapshot. The document is still usable: keep the log.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SnapshotError {
-    #[error("{0} updates are still waiting for others")]
-    UpdatesHeld(usize),
     /// The document encodes itself into something it cannot load. Only crafted updates do this.
     #[error("the snapshot cannot be loaded: {0}")]
     Unloadable(#[from] LoadError),

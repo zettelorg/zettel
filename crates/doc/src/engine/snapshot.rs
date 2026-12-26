@@ -1,5 +1,8 @@
 //! A whole document in bytes, for storage.
 
+use std::collections::BTreeMap;
+use std::ops::Range;
+
 use super::error::{Fault, SnapshotError};
 use super::update::scan;
 use super::{ClientId, Config, DocEngine};
@@ -34,11 +37,13 @@ impl Snapshot {
         self.bytes
     }
 
-    /// Loads `bytes` into an engine of its own and compares it with `live`.
+    /// Loads `bytes` into an engine of its own and compares it with `live`. `is_same_inside` looks
+    /// at what the interface does not show.
     pub(super) fn prove<E: DocEngine>(
         live: &E,
         bytes: Vec<u8>,
         config: &Config,
+        is_same_inside: impl FnOnce(&E, &E) -> Result<bool, Fault>,
     ) -> Result<Self, SnapshotError> {
         let stored = Stored {
             snapshot: Some(&bytes),
@@ -54,11 +59,14 @@ impl Snapshot {
         if live.tree()? != copy.tree()? {
             return Err(SnapshotError::Differs("content"));
         }
+        if !is_same_inside(live, &copy)? {
+            return Err(SnapshotError::Differs("order"));
+        }
         Ok(Self { bytes })
     }
 }
 
-type Deletions = std::collections::BTreeMap<u64, Vec<(u64, u64)>>;
+type Deletions = BTreeMap<u64, Vec<Range<u64>>>;
 
 /// Everything deleted in a document: all that its difference to itself holds.
 fn deletions<E: DocEngine>(engine: &E, config: &Config) -> Result<Deletions, SnapshotError> {
@@ -83,7 +91,8 @@ mod tests {
         let client = ClientId::new(1).unwrap();
         let mut engine = OctoEngine::create(client, Config::new([])).unwrap();
         let nodes = vec![Element::new("a").with_child(TextRun::new(text)).into()];
-        engine.edit(&Edit::ReplaceAll { nodes }).unwrap();
+        let revision = engine.revision();
+        engine.edit(revision, &Edit::ReplaceAll { nodes }).unwrap();
         engine
     }
 
@@ -91,7 +100,7 @@ mod tests {
     fn bytes_of_anything_else_are_no_snapshot() {
         let live = document("abc");
         let config = Config::new([]);
-        let prove = |bytes: Vec<u8>| Snapshot::prove(&live, bytes, &config);
+        let prove = |bytes: Vec<u8>| Snapshot::prove(&live, bytes, &config, |_, _| Ok(true));
 
         let bytes = live.encode_snapshot().unwrap().into_bytes();
         assert!(prove(bytes.clone()).is_ok());

@@ -1,6 +1,6 @@
 //! Awareness: who is on a page and where their cursor is. It is never stored.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use serde_json::Value as Json;
 
@@ -110,6 +110,9 @@ impl AwarenessUpdate {
     }
 }
 
+/// How many clients that have left are remembered.
+const GONE: usize = 1_024;
+
 /// The clients that are on a page, by the rules of y-protocols.
 ///
 /// It takes whatever it is given. A client re-sends the states of others, so the caller decides
@@ -117,37 +120,61 @@ impl AwarenessUpdate {
 #[derive(Debug, Clone, Default)]
 pub struct Awareness {
     present: BTreeMap<ClientId, AwarenessEntry>,
+    /// The last clock of those that have left, so that a state that was under way when they did
+    /// does not bring them back. The oldest is first.
+    gone: VecDeque<(ClientId, u64)>,
 }
 
 impl Awareness {
     /// Takes an entry over, unless a newer one is known. Returns whether it did, which is when the
     /// other clients have to hear of it.
     pub fn apply(&mut self, entry: AwarenessEntry) -> bool {
-        let is_news = match self.present.get(&entry.client) {
-            Some(known) if entry.state.is_none() => entry.clock >= known.clock,
-            Some(known) => entry.clock > known.clock,
-            None => entry.state.is_some(),
-        };
-        if is_news {
-            if entry.state.is_some() {
-                self.present.insert(entry.client, entry);
-            } else {
-                self.present.remove(&entry.client);
+        let last_clock = self.last_clock(entry.client);
+        if entry.state.is_none() {
+            let is_news =
+                self.present.contains_key(&entry.client) && Some(entry.clock) >= last_clock;
+            if is_news {
+                self.forget(entry.client, entry.clock);
             }
+            return is_news;
+        }
+        let is_news = last_clock.is_none_or(|last| entry.clock > last);
+        if is_news {
+            self.gone.retain(|(client, _)| *client != entry.client);
+            self.present.insert(entry.client, entry);
         }
         is_news
     }
 
     /// Removes a client that has gone, and returns what tells the others.
     pub fn remove(&mut self, client: ClientId) -> Option<AwarenessUpdate> {
-        let gone = self.present.remove(&client)?;
-        let entry = AwarenessEntry {
-            state: None,
-            ..gone
-        };
+        let clock = self.present.get(&client)?.clock;
+        self.forget(client, clock);
+        let state = None;
         Some(AwarenessUpdate {
-            entries: vec![entry],
+            entries: vec![AwarenessEntry {
+                client,
+                clock,
+                state,
+            }],
         })
+    }
+
+    fn last_clock(&self, client: ClientId) -> Option<u64> {
+        let present = self.present.get(&client).map(|entry| entry.clock);
+        let mut gone = self.gone.iter();
+        present.or_else(|| {
+            gone.find(|(gone, _)| *gone == client)
+                .map(|(_, clock)| *clock)
+        })
+    }
+
+    fn forget(&mut self, client: ClientId, clock: u64) {
+        self.present.remove(&client);
+        self.gone.push_back((client, clock));
+        if self.gone.len() > GONE {
+            self.gone.pop_front();
+        }
     }
 
     /// Everyone on the page, for a client that joins.

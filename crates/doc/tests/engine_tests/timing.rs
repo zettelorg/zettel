@@ -60,7 +60,7 @@ fn timings() {
     times("apply_update, one change", || {
         let update = std::iter::repeat_with(|| peer.take_one(&mut random, &mut letters));
         let update = update.flatten().next().unwrap();
-        timed(|| page.apply_update(&update).unwrap())
+        timed(|| apply(&mut page, &update))
     });
     let mut indent = 0;
     times("edit, one attribute", || {
@@ -70,7 +70,7 @@ fn timings() {
             name: "indent".to_owned(),
             value: AttrValue::from(indent),
         };
-        timed(|| page.edit(&edit))
+        timed(|| page.edit(page.revision(), &edit))
     });
     times("edit, one block", || {
         timed(|| insert(&mut page, 0, vec![crate::documents::block("new").into()]))

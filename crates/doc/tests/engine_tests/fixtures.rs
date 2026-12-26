@@ -5,13 +5,16 @@ use std::fs;
 use serde_json::{Value as Json, json};
 use zettel_doc::engine::{MarkValue, Node, Tree};
 
+use crate::crafted::Bytes;
+
+pub(crate) const DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/engine_fixtures");
+
 /// The records of one file, in order.
 pub(crate) struct Fixture(Vec<(String, Vec<u8>)>);
 
 impl Fixture {
     pub(crate) fn load(name: &str) -> Self {
-        let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/engine_fixtures");
-        let bytes = fs::read(format!("{directory}/{name}.bin")).unwrap();
+        let bytes = fs::read(format!("{DIRECTORY}/{name}.bin")).unwrap();
         let mut rest = bytes.as_slice();
         let mut records = Vec::new();
         while !rest.is_empty() {
@@ -42,9 +45,23 @@ impl Fixture {
         serde_json::from_slice(self.one("tree")).unwrap()
     }
 
+    pub(crate) fn records(self) -> Vec<(String, Vec<u8>)> {
+        self.0
+    }
+
     pub(crate) fn everything(self) -> Vec<Vec<u8>> {
         self.0.into_iter().map(|(_, bytes)| bytes).collect()
     }
+}
+
+/// Writes a file for [`Fixture::load`].
+pub(crate) fn write(name: &str, records: &[(&str, Vec<u8>)]) {
+    let bytes = records
+        .iter()
+        .fold(Bytes::default(), |bytes, (name, data)| {
+            bytes.text(name).uint(data.len() as u64).raw(data)
+        });
+    fs::write(format!("{DIRECTORY}/{name}.bin"), bytes.0).unwrap();
 }
 
 /// Bytes with their length in front.
