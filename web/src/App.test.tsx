@@ -10,11 +10,13 @@ import { apiFailure, mockApi } from "./test/api-mock";
 import { testId, testSlug } from "./test/ids";
 import { aPerson, aWorkspace, signedIn } from "./test/people";
 import { renderApp } from "./test/render-app";
+import { emptySettings } from "./test/settings";
 import { passwordOnly } from "./test/sign-in";
 
 vi.mock("./lib/leave", () => ({ leaveFor: vi.fn() }));
 
 const anonymous = () => ({ state: "anonymous" }) as const;
+
 const missing = /does not exist, or you may not see it/;
 /** What `/connect` asks for when it opens: a connection that waits for a yes. */
 const waiting: PendingConnection = {
@@ -61,8 +63,10 @@ describe("where a path leads", () => {
   ])("%s is a screen of its own, in the shell", async (path, title) => {
     mockApi({
       "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": () => signedIn({ instance_role: "admin" }),
+      "GET /api/session": () =>
+        signedIn({ instance_role: "admin", workspaces: [aWorkspace({ role: "owner" })] }),
       "GET /api/admin/sso": () => ({ password: "everyone", providers: [], unlinked: [] }),
+      ...emptySettings,
     });
     renderApp(path);
     const main = within(await screen.findByRole("main"));
@@ -77,6 +81,7 @@ describe("where a path leads", () => {
     mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn({ instance_role: "admin" }),
+      ...emptySettings,
     });
     const { router } = renderApp(path);
     await waitFor(() => expect(router.state.location.pathname).toBe(destination));
@@ -133,7 +138,7 @@ describe("where a path leads", () => {
     expect(router.state.location.pathname).toBe("/login");
     expect(router.state.location.search).toEqual({ next: "/w/family/settings/members" });
 
-    api.mock({ "GET /api/session": () => signedIn() });
+    api.mock({ "GET /api/session": () => signedIn(), ...emptySettings });
     renderApp(router.state.location.href);
     expect(await screen.findByRole("heading", { name: "Members" })).toBeInTheDocument();
   });
@@ -181,7 +186,11 @@ describe("where a path leads", () => {
     "%s keeps the reason a provider failed with, whatever else is dropped",
     async (at, path, search) => {
       const signedInOrNot = path === "/login" ? anonymous : () => signedIn();
-      mockApi({ "GET /api/session": signedInOrNot, "GET /api/auth/methods": passwordOnly });
+      mockApi({
+        "GET /api/session": signedInOrNot,
+        "GET /api/auth/methods": passwordOnly,
+        ...emptySettings,
+      });
       const { router } = renderApp(at);
       await screen.findByRole("heading", { level: 1 });
       expect(router.state.location.pathname).toBe(path);
@@ -294,6 +303,7 @@ describe("when something fails", () => {
     mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
+      ...emptySettings,
     });
     renderApp("/w/family/settings/members");
     await screen.findByRole("heading", { name: "Members" });

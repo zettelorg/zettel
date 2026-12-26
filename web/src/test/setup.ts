@@ -10,8 +10,9 @@ import { installDom, resetDom } from "./dom";
 
 installDom();
 
-// A wait ends as soon as what it waits for is there, so a generous limit costs passing tests nothing.
-// The default of one second is too short for the first render of a file on a busy machine.
+// How long `findBy…` and `waitFor` wait. They end as soon as what they wait for is there, so a generous
+// limit costs passing tests nothing. A screen's code is fetched when it is first shown, so the first
+// test of a file takes much longer than the rest, and longer still on a busy machine.
 configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {

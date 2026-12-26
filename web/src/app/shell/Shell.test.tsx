@@ -10,12 +10,14 @@ import { setMediaQuery } from "@/test/dom";
 import { testId, testSlug } from "@/test/ids";
 import { aPerson, aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { emptySettings } from "@/test/settings";
 import { passwordOnly } from "@/test/sign-in";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
 const work = aWorkspace({ id: testId("WorkspaceId", 2), name: "Work", slug: testSlug("work") });
 const inBoth = (admin = false) => ({
+  ...emptySettings,
   "GET /api/auth/methods": passwordOnly,
   "GET /api/session": () =>
     signedIn({ workspaces: [aWorkspace(), work], instance_role: admin ? "admin" : "user" }),
@@ -234,7 +236,7 @@ describe("the shell around account and server pages", () => {
   });
 
   it("leads someone who is in no workspace to the page that says how to get into one", async () => {
-    mockApi({ "GET /api/session": () => signedIn({ workspaces: [] }) });
+    mockApi({ "GET /api/session": () => signedIn({ workspaces: [] }), ...emptySettings });
     renderApp("/account/security");
     expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeInTheDocument();
     expect(sidebar().getByRole("link", { name: "No workspace yet" })).toHaveAttribute(

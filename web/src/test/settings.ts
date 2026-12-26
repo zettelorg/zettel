@@ -1,0 +1,22 @@
+import type { MockHandlers } from "./api-mock";
+
+const W = "/api/workspaces/{workspace_id}";
+const noEntries = () => ({ entries: [], next: null });
+
+/**
+ * What the settings, account and server screens ask for when they open, answered with nothing.
+ * For a test that is about something else and only passes through one of them:
+ *
+ *     mockApi({ "GET /api/session": () => signedIn(), ...emptySettings });
+ */
+export const emptySettings: MockHandlers = {
+  [`GET ${W}/members`]: () => [],
+  [`GET ${W}/groups`]: () => [],
+  [`GET ${W}/invites`]: () => [],
+  [`GET ${W}/tokens`]: () => [],
+  [`GET ${W}/audit`]: noEntries,
+  "GET /api/me/sessions": () => [],
+  "GET /api/me/sign-in": () => ({ password: "set", providers: [] }),
+  "GET /api/admin/users": () => [],
+  "GET /api/admin/audit": noEntries,
+};
