@@ -1,10 +1,10 @@
 use serde_json::{Value, json};
 
 use super::MAX_CORE;
-use crate::Catalog;
 use crate::testing::{
     ROUTE, answers, complaints, content, document, good, parameter, reference, with,
 };
+use crate::{Catalog, Exposure};
 
 /// Types that a route must not send or show without saying so.
 fn types() -> Value {
@@ -256,8 +256,8 @@ fn what_only_reads_needs_only_a_token_that_reads() {
         ("get /api/pages/{page_id}", get),
         ("post /api/pages/{page_id}", post),
     ] {
-        let read = Catalog::read(&document(&[(route, operation)], &types()));
-        assert!(read.is_ok(), "{read:?}");
+        let read = Catalog::read(&document(&[(route, operation)], &types())).unwrap();
+        assert_eq!(read.operations()[0].tool, Exposure::Listed, "{route}");
     }
 }
 

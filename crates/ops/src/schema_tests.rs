@@ -393,6 +393,9 @@ fn what_is_given_as_a_whole_says_that_it_has_a_secret() {
         "Holder": object(&json!({ "password": reference("Password") })),
         "Untagged": { "oneOf": [reference("Holder"), reference("PageId")] },
         "Map": { "type": "object", "additionalProperties": reference("Password") },
+        "Inline": { "type": "object", "additionalProperties": {
+            "type": "string", "format": "secret",
+        } },
         "Tree": object(&json!({
             "password": reference("Password"),
             "below": { "type": "array", "items": reference("Tree") },
@@ -407,7 +410,7 @@ fn what_is_given_as_a_whole_says_that_it_has_a_secret() {
     });
     let hidden = Kind::Json { has_secret: true };
     let all = schemas(&types);
-    for name in ["Untagged", "Map", "Tree"] {
+    for name in ["Untagged", "Map", "Inline", "Tree"] {
         assert_eq!(all.kind(&at(&all, name)), hidden, "{name}");
     }
     assert_eq!(all.kind(&at(&all, "Plain")), JSON);

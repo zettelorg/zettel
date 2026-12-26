@@ -125,7 +125,7 @@ membership. Take locks in this order: the workspace, then `users`.
    `public`, `session`, `instance_admin`, `member` (guests included), `full_member`,
    `workspace_admin`, `workspace_owner`; and the least token scope, or `none`. The code that enforces it
    is the extractor, and the sweep compares the two.
-   Every method but GET also has `x-effect`: `read`, `add`, `change`, `share` (somebody can see or do more
+   Every method but GET also has `x-effect`: `read` (only a POST), `add`, `change`, `share` (somebody can see or do more
    or less than before) or `destroy`, the last of them that applies. `x-level` is the least level on the
    page or space, and `full` on a change takes the token scope `full`. `x-in-space` goes with
    `PageScoped`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
@@ -139,6 +139,9 @@ membership. Take locks in this order: the workspace, then `users`.
 5. One `Case` in `crates/server/tests/http/sweep/cases_*.rs`. The sweep calls every operation as
    everybody who must not get in. A stub returns `Err(not_built())` and is listed in `NOT_BUILT`; the
    sweep fails on a listed route that answers, so take the line out when you write the handler.
+   The case sends every query parameter that the document has, ends with the documented status, and a list
+   in its answer has something in it. Every request of a test that succeeds is compared with the document
+   (`tests/http/described.rs`): the body, the names in the query, the status and the fields of the answer.
 6. `mise run gen`, and add a new type to `web/src/api/types.ts`.
 
 ## UI
