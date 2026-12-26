@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ApiError } from "../api/errors";
+import { ApiError, errorBehaviour } from "../api/errors";
 import { request } from "../api/request";
-import { apiFailure, mockApi, takeUnmockedCalls } from "./api-mock";
+import { apiFailure, errorStatuses, mockApi, takeUnmockedCalls } from "./api-mock";
 import { testId } from "./ids";
 import { aWorkspace } from "./people";
 
@@ -37,6 +37,11 @@ describe("mockApi", () => {
     const error: unknown = await request("GET /api/session", {}).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 429, code: "rate_limited", retryAfter: 30 });
+  });
+
+  it("sends each code with the status that the server documents", () => {
+    expect([...errorStatuses.keys()].sort()).toEqual(Object.keys(errorBehaviour).sort());
+    expect(apiFailure("link_invalid").toResponse().status).toBe(410);
   });
 
   it("can change its answers while the test runs", async () => {

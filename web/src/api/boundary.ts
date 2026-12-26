@@ -1,6 +1,5 @@
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 
-import type { WorkspaceEvent } from "./pending-event";
 import type { RouteTable } from "./route";
 import type {
   AccessListId,
@@ -15,6 +14,7 @@ import type {
   SetupToken,
   SpaceId,
   UserId,
+  WorkspaceEvent,
   WorkspaceId,
   WorkspaceSlug,
 } from "./types";

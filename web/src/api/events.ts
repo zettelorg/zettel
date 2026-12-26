@@ -3,9 +3,8 @@ import { onErase } from "@/lib/erasers";
 import { socketEvent } from "./boundary";
 import { openSocket } from "./client";
 import { behaviourOf } from "./errors";
-import type { WorkspaceId } from "./types";
-import type { WorkspaceEvent } from "./pending-event";
 import { request } from "./request";
+import type { WorkspaceEvent, WorkspaceId } from "./types";
 
 /** Why the events of a workspace ended for good. */
 export type EventsEnd = "signed_out" | "removed" | "deleted";

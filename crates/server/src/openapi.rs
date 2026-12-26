@@ -29,6 +29,7 @@ use crate::router::documented;
             zettel_api::SpaceId,
             zettel_api::SpaceName,
             zettel_api::TakeoverReason,
+            zettel_api::WorkspaceEvent,
         ),
         responses(ApiError)
     )

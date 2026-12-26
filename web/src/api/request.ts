@@ -1,6 +1,6 @@
 import { createRequest } from "./client";
-import type { ApiRoutes } from "./pending";
 import type { RouteInput } from "./route";
+import type { ApiRoutes } from "./types";
 
 export type RouteKey = keyof ApiRoutes;
 

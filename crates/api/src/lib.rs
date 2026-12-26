@@ -24,7 +24,7 @@
 //! [`export_typescript`] writes differ in either direction. A DTO a route uses
 //! but that is missing here fails `mise run test:rust`, and so does a type
 //! exported here that the OpenAPI document never mentions (register it under
-//! `components(schemas(..))` in `ApiDoc` if no route references it yet).
+//! `components(schemas(..))` in `openapi.rs` if no route references it yet).
 //!
 //! # ts-rs conventions
 //!
@@ -53,6 +53,7 @@ mod account;
 mod admin;
 mod audit;
 mod error;
+mod event;
 mod ids;
 mod invite;
 mod member;
@@ -78,6 +79,7 @@ pub use account::{
 pub use admin::{AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audit::{AuditAction, AuditEntry, AuditPage};
 pub use error::{ApiErrorBody, ApiErrorCode};
+pub use event::WorkspaceEvent;
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, GroupId, InviteId, PageId, SessionId, SpaceId, UserId,
     WorkspaceId,
@@ -154,5 +156,6 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     invite::export(&config)?;
     token::export(&config)?;
     audit::export(&config)?;
-    sharing::export(&config)
+    sharing::export(&config)?;
+    event::export(&config)
 }
