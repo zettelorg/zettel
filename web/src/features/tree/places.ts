@@ -1,27 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 
-import type { AccessLevel, ParentRef, Space, UserId } from "@/api/types";
+import type { ParentRef, Space, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 
 import type { Tree } from "./model";
+import { isOwnSpace } from "./names";
 import { spacesQuery } from "./queries";
 import { useTree } from "./tree";
-
-/** Whether a level lets the reader change a page, or put pages into a space. */
-export const canEdit = {
-  view: false,
-  comment: false,
-  edit: true,
-  full: true,
-} as const satisfies Record<AccessLevel, boolean>;
-
-/** What a page without a title is called wherever it is listed. */
-export const UNTITLED = "Untitled";
-
-/** The reader's own private space among `spaces`. */
-export function isOwnSpace(space: Space, me: UserId): boolean {
-  return space.kind.kind === "private" && space.kind.owner === me;
-}
 
 /**
  * The spaces the reader can open, as far as they are known. They are asked for when the socket

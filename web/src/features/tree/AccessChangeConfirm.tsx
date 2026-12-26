@@ -2,7 +2,8 @@ import { errorMessage } from "@/api/errors";
 import type { ParentRef } from "@/api/types";
 import { AlertDialog } from "@/ui";
 
-import { UNTITLED, usePlace } from "./places";
+import { UNTITLED } from "./names";
+import { usePlace } from "./places";
 
 const words = {
   move: { verb: "Move", failed: "The page was not moved." },

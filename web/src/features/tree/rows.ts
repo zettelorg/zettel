@@ -1,6 +1,7 @@
 import type { AccessLevel, Icon, PageNode, Space, UserId } from "@/api/types";
 
 import { parentKey, type Tree, type TreeParent } from "./model";
+import { isOwnSpace } from "./names";
 
 /**
  * The tree as the sidebar lists it: one row per space and per page that is not inside something
@@ -64,16 +65,13 @@ const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 type Group = Omit<GroupRow, keyof Listed | "kind"> & { key: string };
 
-const isOwn = (space: Space, me: UserId) =>
-  space.kind.kind === "private" && space.kind.owner === me;
-
 function spaceGroup(space: Space, me: UserId): Group {
   const self: TreeParent = { in: "space", space_id: space.id };
   return {
     key: parentKey(self),
     group: space.kind.kind,
     self,
-    name: isOwn(space, me) ? "Private" : space.name,
+    name: isOwnSpace(space, me) ? "Private" : space.name,
     icon: space.icon,
     access: space.level,
   };
@@ -94,8 +92,8 @@ function groupsOf(tree: Tree, { spaces, me }: Sections): Group[] {
     .filter((space) => space.kind.kind === "team")
     .sort((a, b) => byText(a.position, b.position) || byText(a.id, b.id));
   const kept = spaces.filter((space) => space.kind.kind === "private");
-  const own = kept.filter((space) => isOwn(space, me));
-  const others = kept.filter((space) => !isOwn(space, me));
+  const own = kept.filter((space) => isOwnSpace(space, me));
+  const others = kept.filter((space) => !isOwnSpace(space, me));
   const groups = [...team, ...own, ...others].map((space) => spaceGroup(space, me));
   return tree.childrenOf({ in: "shared" }).length > 0 ? [...groups, sharedGroup] : groups;
 }
