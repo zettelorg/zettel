@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 /**
  * Row windowing for long lists and trees whose rows all have one height. Only the rows near the
@@ -147,6 +147,14 @@ function withPinned(range: RowRange, pinned: number | null, count: number): numb
  *
  * The component re-renders when the first visible row or the number of rows in view changes, not
  * on every scrolled pixel.
+ *
+ * When `rowHeight` changes (rows are taller on a touch screen), the scroll position is rescaled,
+ * so the same row stays at the top.
+ *
+ * When the list shrinks, the range is clamped to what is left: a list scrolled past its new end
+ * shows its last rows, and a `pinnedIndex` beyond the end is ignored. The focused row may be one
+ * of those removed, and the hook cannot know where focus belongs: clamp your active index to
+ * `count - 1` and focus that row, or focus leaves the list.
  */
 export function useRowWindow(options: RowWindowOptions): RowWindow {
   const { count, rowHeight, pinnedIndex = null } = options;
@@ -179,6 +187,14 @@ export function useRowWindow(options: RowWindowOptions): RowWindow {
       top: index * rowHeight,
     }));
   }, [count, firstVisible, visibleRows, overscan, maxRows, pinnedIndex, rowHeight]);
+
+  const lastRowHeight = useRef(rowHeight);
+  useEffect(() => {
+    const previous = lastRowHeight.current;
+    lastRowHeight.current = rowHeight;
+    if (element === null || previous === rowHeight || previous <= 0) return;
+    element.scrollTo({ top: (element.scrollTop / previous) * rowHeight });
+  }, [element, rowHeight]);
 
   const scrollToIndex = useCallback(
     (index: number, align: RowAlign = "nearest") => {

@@ -98,15 +98,16 @@ describe("scrollTopForRow", () => {
 });
 
 interface ListProps {
+  rowHeight?: number;
   count?: number;
   pinnedIndex?: number | null;
   jumpTo?: number;
 }
 
-function List({ count = 10_000, pinnedIndex = null, jumpTo = 0 }: ListProps) {
+function List({ rowHeight = 30, count = 10_000, pinnedIndex = null, jumpTo = 0 }: ListProps) {
   const { scrollRef, totalHeight, rows, scrollToIndex } = useRowWindow({
     count,
-    rowHeight: 30,
+    rowHeight,
     pinnedIndex,
   });
   return (
@@ -194,6 +195,32 @@ describe("useRowWindow", () => {
     measure(300);
 
     expect(rowIndexes()).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("keeps the same row at the top when the rows change height", () => {
+    const { rerender } = render(<List />);
+    measure(300);
+    scrollList(3000);
+    expect(screen.getByText("Row 100")).toHaveStyle({ top: "3000px" });
+
+    rerender(<List rowHeight={40} />);
+
+    expect(screen.getByTestId("scroller").scrollTop).toBe(4000);
+    expect(screen.getByText("Row 100")).toHaveStyle({ top: "4000px" });
+    expect(rowIndexes()[0]).toBe(94);
+  });
+
+  it("shows the last rows when the list shrinks under the scroll position", () => {
+    const { rerender } = render(<List pinnedIndex={5000} />);
+    measure(300);
+    scrollList(150_000);
+    expect(screen.getByText("Row 5000")).toBeInTheDocument();
+
+    rerender(<List count={40} pinnedIndex={5000} />);
+
+    const rows = rowIndexes();
+    expect(rows.at(-1)).toBe(39);
+    expect(rows).not.toContain(5000);
   });
 
   it("scrolls a row into view, which renders it", () => {
