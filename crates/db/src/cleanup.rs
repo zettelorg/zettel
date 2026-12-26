@@ -14,6 +14,9 @@ const BATCH: i64 = 1000;
 /// time.
 const BATCHES: usize = 100;
 
+/// When to look again for what was deleted, if nobody could say what that is.
+const AGAIN: Duration = Duration::from_secs(60);
+
 /// How long one of them may take. It holds a connection meanwhile.
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -72,7 +75,8 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 /// the bytes of files that are gone (`files/dropped.rs`), and nothing else.
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
-/// how long to keep a log is for the owner of the server to say.
+/// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
+/// `OF_WORKSPACE` in `removal.rs`.
 const ALL: [Expired; 8] = [
     // When a session is over is also said in `principal.rs`.
     expired!(
@@ -144,27 +148,51 @@ impl Expired {
 
 impl Db {
     /// Deletes what has expired and is of no use to anybody. If that fails for one kind of row, the
-    /// others go all the same. It can be stopped at any time, and done again.
-    pub async fn clean_up(&self) {
+    /// others go all the same. It can be stopped at any time, and done again. Returns as
+    /// [`Db::clean_up_dropped`] does.
+    pub async fn clean_up(&self) -> Option<Duration> {
         for expired in &ALL {
             report(expired.what, expired.delete_all(self).await);
         }
         let dropped = self.drop_dead_uploads().await;
         report("uploads that broke off", dropped.map_err(Into::into));
-        self.clean_up_dropped().await;
+        self.clean_up_dropped().await
     }
 
-    /// The part that need not wait for the next hour: what deleted workspaces and uploads left behind.
-    pub async fn clean_up_dropped(&self) {
-        let deleted = self.delete_dropped_chunks().await;
-        report("files that are gone", deleted.map_err(Into::into));
+    /// Waits until there is something for [`Db::clean_up_dropped`], since this was called the last time.
+    pub async fn dropped(&self) {
+        self.dropped.notified().await;
+    }
+
+    /// The part that need not wait for the next hour: what deleted workspaces, pages and uploads left behind.
+    /// Returns in how long to do it again, if some of it could not be removed now.
+    pub async fn clean_up_dropped(&self) -> Option<Duration> {
+        let removed = self.remove_deleted().await;
+        let again = removed
+            .as_ref()
+            .map_or(Some(AGAIN), |removed| removed.again);
+        let count = removed.map(|removed| removed.count);
+        report(
+            "workspaces and trees of pages that were deleted",
+            count.map_err(Into::into),
+        );
+        // After that, because their files are among these.
+        let chunks = self.delete_dropped_chunks().await;
+        let are_gone = report("files that are gone", chunks.map_err(Into::into));
+        let chunks_again = (!are_gone).then_some(AGAIN);
+        [again, chunks_again].into_iter().flatten().min()
     }
 }
 
-fn report(what: &str, deleted: anyhow::Result<u64>) {
+/// Returns whether that worked.
+fn report(what: &str, deleted: anyhow::Result<u64>) -> bool {
     match deleted {
         Ok(0) => {}
         Ok(deleted) => tracing::info!(deleted, "cleaned up {what}"),
-        Err(error) => tracing::warn!(?error, "cannot clean up {what}"),
+        Err(error) => {
+            tracing::warn!(?error, "cannot clean up {what}");
+            return false;
+        }
     }
+    true
 }

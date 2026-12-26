@@ -73,8 +73,9 @@ async fn turn(db: &Db) -> Result<SemaphorePermit<'_>, DbError> {
 async fn insert(db: &Db, blob: &BlobRef, seq: i32, data: &[u8]) -> Result<(), DbError> {
     let _turn = turn(db).await?;
     let stored = sqlx::query(
-        "WITH blob AS (SELECT 1 FROM blobs WHERE workspace_id = $1 AND id = $2 AND state = 'uploading'
-                          FOR KEY SHARE)
+        "WITH blob AS (SELECT 1 FROM blobs b WHERE b.workspace_id = $1 AND b.id = $2 AND b.state = 'uploading'
+                          AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = $1 AND w.deleted_at IS NULL)
+                          FOR KEY SHARE OF b)
          INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
          SELECT $1, $2, $3, $4 FROM blob
           WHERE set_config('synchronous_commit', 'off', TRUE) IS NOT NULL",

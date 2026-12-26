@@ -8,6 +8,7 @@ mod assistants;
 mod people;
 mod random;
 mod reads;
+mod removed;
 mod steps;
 mod texts;
 mod truth;
