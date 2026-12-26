@@ -25,6 +25,7 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
     /// This start of the server, which stands beside everything that is written.
     fn epoch(&self) -> WriterEpoch;
 
+    fn body_bytes(&self, body: BodyRef) -> Stored<'_, usize>;
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>>;
     fn read_body(&self, body: BodyRef) -> Stored<'_, Opened<ReadBody>>;
     fn client_owner(
@@ -83,6 +84,10 @@ impl WriterDb {
 impl BodyStore for WriterDb {
     fn epoch(&self) -> WriterEpoch {
         self.writer.epoch()
+    }
+
+    fn body_bytes(&self, body: BodyRef) -> Stored<'_, usize> {
+        Box::pin(async move { self.db.body_bytes(&body).await })
     }
 
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>> {

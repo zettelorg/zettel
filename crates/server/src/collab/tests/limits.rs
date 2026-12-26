@@ -1,24 +1,17 @@
 //! What one account can use up, and what others notice of it.
 
-use std::time::Duration;
-
 use anyhow::Result;
 use tokio::time::Instant;
 use zettel_api::{EditRefusal, PageServerMessage, UserId};
-use zettel_collab::{CloseReason, StoredBody};
-use zettel_doc::engine::{ClientId, DocEngine as _, Edit, Element, OctoEngine, TextRun};
-use zettel_doc::schema::engine_config;
+use zettel_collab::CloseReason;
 use zettel_test_support::Browser;
 
 use super::rig::{Rig, Tab, ms, stored};
 use super::store::Fate;
-use crate::collab::ledger::Owner;
-use crate::collab::settle::load;
-use crate::collab::stored_bytes;
 
 const MIB: usize = 1 << 20;
 
-fn refusal(tab: &Tab) -> Option<EditRefusal> {
+pub(super) fn refusal(tab: &Tab) -> Option<EditRefusal> {
     tab.browser.said.iter().find_map(|message| match message {
         PageServerMessage::Refused { reason, .. } => Some(*reason),
         PageServerMessage::Ready { .. }
@@ -52,42 +45,6 @@ async fn nothing_more_is_read_from_whoever_is_far_ahead_of_the_saves() -> Result
     ana.saved().await?;
     ana.signs.may_read().await;
     assert!(second.signs.is_reading());
-    Ok(())
-}
-
-#[tokio::test]
-async fn an_account_has_16_mib_unsaved_on_all_pages_and_others_notice_nothing() -> Result<()> {
-    let rig = Rig::new(4).await?;
-    let mallory = UserId::generate();
-    let mut tabs = Vec::new();
-    for page in 0..3 {
-        let browser = Browser::new(u32::try_from(page)? + 1)?;
-        tabs.push(rig.join(page, mallory, browser).await?);
-    }
-    let mut ana = rig.open(3, 9).await?;
-    rig.store.decide(|_| Fate::Hangs);
-    let large = "x".repeat(6 * MIB);
-    tabs[0].write(&large).await?;
-    tabs[1].write(&large).await?;
-    tokio::time::sleep(ms(1)).await;
-    let held = &rig.rooms().budgets.held;
-    assert!(held.taken(Owner::Account(mallory)) >= 12 * MIB);
-    let refused = tabs[2].write(&large).await.err();
-    assert_eq!(
-        refused.map(|error| error.to_string()).as_deref(),
-        Some("there is no room for it")
-    );
-    ana.write(&large).await?;
-    rig.store.decide(|_| Fate::Stored);
-    ana.saved().await?;
-    tabs[0].saved().await?;
-    tabs[1].saved().await?;
-    // What is saved makes room again, for the browser that comes back with it.
-    let last = tabs.pop().unwrap();
-    let mut last = rig.join(2, mallory, last.browser).await?;
-    last.saved().await?;
-    tokio::time::sleep(ms(1)).await;
-    assert_eq!(held.taken(Owner::Account(mallory)), 0);
     Ok(())
 }
 
@@ -175,121 +132,5 @@ async fn whoever_repeats_too_much_is_closed_on_that_page() -> Result<()> {
     }
     mallory.send_all().await?;
     assert_eq!(mallory.end().await?, CloseReason::Busy);
-    Ok(())
-}
-
-/// Ana has one large page open too many. Others open theirs, and she can again when one of hers is closed.
-#[tokio::test]
-async fn an_account_cannot_have_every_large_page_open() -> Result<()> {
-    let rig = Rig::new(5).await?;
-    let ana = UserId::generate();
-    let mut tabs = Vec::new();
-    for page in 0..3 {
-        let mut tab = rig.join(page, ana, Browser::new(1)?).await?;
-        tab.write(&"x".repeat(7 * MIB)).await?;
-        tab.saved().await?;
-        tabs.push(tab);
-    }
-    let mut large = rig.open(3, 1).await?;
-    large.write(&"x".repeat(7 * MIB)).await?;
-    large.saved().await?;
-    drop(large);
-    tokio::time::sleep(Duration::from_secs(120)).await;
-    let refused = rig.join(3, ana, Browser::new(2)?).await.err();
-    let refused = refused.map(|error| error.to_string());
-    assert_eq!(refused.as_deref(), Some("the room is over: Busy"));
-    rig.open(3, 3).await?;
-    tokio::time::sleep(Duration::from_secs(120)).await;
-    tabs.pop();
-    tokio::time::sleep(Duration::from_secs(120)).await;
-    rig.join(3, ana, Browser::new(4)?).await?;
-    Ok(())
-}
-
-/// He has stopped reading, and what waits for him is in the memory of the server.
-#[tokio::test]
-async fn what_waits_for_whoever_reads_slowly_is_counted() -> Result<()> {
-    let rig = Rig::new(1).await?;
-    let mut ana = rig.open(0, 1).await?;
-    let ben = rig.open(0, 2).await?;
-    let held = &rig.rooms().budgets.held;
-    for _ in 0..3 {
-        ana.write(&"x".repeat(5 * MIB)).await?;
-        ana.saved().await?;
-    }
-    tokio::time::sleep(ms(200)).await;
-    assert!(held.taken(Owner::All) >= 15 * MIB);
-    drop(ben);
-    tokio::time::sleep(ms(200)).await;
-    assert!(held.taken(Owner::All) < 8 * MIB);
-    Ok(())
-}
-
-/// The cap on open documents counts the bytes that are stored, and says what that is in memory. It is a little
-/// more or less each time.
-#[test]
-fn a_document_takes_no_more_memory_than_the_cap_counts_on() {
-    for (blocks, letters) in [(500, 200), (2_000, 40), (4_000, 1)] {
-        let mut document = OctoEngine::create(ClientId::random(), engine_config()).unwrap();
-        let text = "x".repeat(letters);
-        let nodes = (0..blocks).map(|number| {
-            let mut block = Element::new("textBlock").with_child(TextRun::new(&text));
-            let id = format!("b{number:010}");
-            block.attributes.insert("id".to_owned(), id.into());
-            block.into()
-        });
-        let nodes = nodes.collect();
-        let all = Edit::ReplaceAll { nodes };
-        document.edit(document.revision(), &all).unwrap();
-        let body = StoredBody {
-            snapshot: Some(document.encode_snapshot().unwrap().into_bytes().into()),
-            log: Vec::new(),
-        };
-        let mut loaded = None;
-        let taken = allocation_counter::measure(|| loaded = Some(load(&body).unwrap()));
-        let taken = usize::try_from(taken.bytes_current).unwrap();
-        let times = taken.div_ceil(stored_bytes(&body));
-        assert!(
-            times <= 20,
-            "{blocks} lines of {letters}: {times} times as much"
-        );
-        drop(loaded);
-    }
-}
-
-/// Everything that rooms hold is counted, and comes back when they go.
-#[tokio::test]
-async fn what_rooms_hold_is_counted_and_comes_back() -> Result<()> {
-    let rig = Rig::new(20).await?;
-    let mut tabs = Vec::new();
-    for page in 0..20 {
-        let mut tab = rig.open(page, 1).await?;
-        tab.write(&"x".repeat(100_000)).await?;
-        tab.saved().await?;
-        tabs.push(tab);
-    }
-    let budgets = &rig.rooms().budgets;
-    let (held, documents) = (&budgets.held, &budgets.documents);
-    assert!(
-        held.taken(Owner::All) >= 20 * 100_000,
-        "the entries for whoever catches up"
-    );
-    assert!(documents.taken(Owner::All) >= 20 * 100_000);
-    let of_one = documents.taken(Owner::Account(tabs[0].account));
-    assert!((100_000..110_000).contains(&of_one), "{of_one}");
-    // Cursors are not in the document, though they come all day long.
-    for clock in 1..=200 {
-        let cursor = tabs[0].browser.move_cursor(clock, &"x".repeat(900))?;
-        tabs[0].send(cursor).await?;
-    }
-    tokio::time::sleep(Duration::from_secs(20)).await;
-    let now = documents.taken(Owner::Account(tabs[0].account));
-    assert!(now <= of_one, "{now} instead of {of_one}");
-    drop(tabs);
-    tokio::time::sleep(Duration::from_secs(120)).await;
-    assert_eq!(
-        (held.taken(Owner::All), documents.taken(Owner::All)),
-        (0, 0)
-    );
     Ok(())
 }

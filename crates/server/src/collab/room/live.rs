@@ -4,21 +4,24 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
+use axum::body::Bytes;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
 use zettel_api::{BodyPoint, StorageState, UserId};
 use zettel_collab::{
-    BatchOutcome, CloseReason, EditRefused, EditTicket, Generation, Input, Output, PeerId, Room,
+    Allowance, BatchOutcome, CloseReason, EditRefused, EditTicket, Generation, Input, Output,
+    PeerId, Room,
 };
-use zettel_doc::engine::{ClientId, OctoEngine};
+use zettel_doc::engine::{ClientId, OctoEngine, UpdateWeight};
 
 use super::accounts::Accounts;
+use super::footprint::Footprint;
 use super::jobs::Done;
 use super::opening::OpenRoom;
-use super::{End, ToRoom};
+use super::{End, Enter, ToRoom};
 use crate::Lane;
 use crate::collab::course::{Course, Phase};
-use crate::collab::ledger::Load;
+use crate::collab::memory::{Load, ROOM};
 use crate::collab::outbox::Outbox;
 use crate::collab::registry::{Handle, Stage};
 use crate::collab::saver::{Page, SavedRoom};
@@ -26,9 +29,6 @@ use crate::collab::{Rooms, now, sleep_until, stored_bytes};
 
 /// The ends of saves that may wait. There is one batch out at a time, and one more if one was given up.
 const OUTCOMES: usize = 4;
-
-/// The first byte of a frame with an update. Cursors do not stay in the document.
-const UPDATE: u8 = 0;
 
 #[derive(Debug)]
 pub(super) struct Peer {
@@ -46,6 +46,8 @@ enum Event {
     /// It is time for something, or an account may do more or less than before.
     Time,
     Letter(ToRoom),
+    /// Others need the memory.
+    SentAway,
     Nobody,
 }
 
@@ -65,9 +67,9 @@ pub(super) struct Live {
     pub(super) saved: SavedRoom,
     outcomes: mpsc::Receiver<BatchOutcome>,
     pub(super) jobs: JoinSet<Done>,
-    held: Load,
-    document: Load,
-    document_bytes: usize,
+    /// What is on its way: edits that are not saved, and frames that somebody has not read.
+    moving: Load,
+    footprint: Footprint,
     /// What the room has to hear next, because of what it said.
     pub(super) next: VecDeque<Input>,
     storage: StorageState,
@@ -82,9 +84,10 @@ impl Live {
             outcomes,
         };
         let (workspace, page_id) = (handle.body.workspace_id(), handle.body.page_id());
-        let mut live = Self {
+        Self {
             saved: rooms.saver.add(handle.id, page),
-            held: rooms.budgets.room_load(workspace),
+            moving: rooms.budgets.room_load(workspace),
+            footprint: opened.footprint,
             accounts: Accounts::new(page_id, slot),
             generation: opened.body.generation,
             room: Some(opened.room),
@@ -94,15 +97,11 @@ impl Live {
             answers: HashMap::new(),
             outcomes: ended,
             jobs: JoinSet::new(),
-            document: opened.document,
-            document_bytes: 0,
             next: VecDeque::new(),
             storage: StorageState::Ok,
             rooms,
             handle,
-        };
-        live.resize(opened.bytes);
-        live
+        }
     }
 
     /// Goes on until the room ends.
@@ -112,12 +111,51 @@ impl Live {
         let mut changes = self.rooms.budgets.changes();
         self.handle.say(Stage::Open(self.generation));
         loop {
+            self.weigh();
+            if self.handle.is_closing() {
+                self.send_everybody_away();
+                if let Err(end) = self.input(Input::Deadline).await {
+                    return end;
+                }
+            }
+            if self.makes_way() {
+                return End::Evicted;
+            }
             let event = self.wait(&mut letters, &mut course, &mut changes).await;
             if let Err(end) = self.happen(event).await {
                 return end;
             }
-            self.weigh();
         }
+    }
+
+    /// The page is closed because it is too large, and others need the memory. Their browsers have what is not saved,
+    /// and come back.
+    fn send_everybody_away(&mut self) {
+        let holder = self.handle.shares().largest().map(|(who, _)| who);
+        let peers = self.peers.iter().map(|(id, peer)| (*id, peer.account));
+        for (id, account) in peers.collect::<Vec<_>>() {
+            let why = if holder == Some(account) {
+                CloseReason::TooMuchOpen
+            } else {
+                CloseReason::Busy
+            };
+            self.hang_up(id, why);
+            self.next.push_back(Input::Leave(id));
+        }
+    }
+
+    /// Whether the room goes now because others need its memory. Nobody is in it, and everything is saved.
+    fn makes_way(&self) -> bool {
+        let may_go = |room: &Room<OctoEngine>| self.handle.is_leaving() && room.may_go();
+        let Some(room) = self.room.as_ref().filter(|room| may_go(room)) else {
+            return false;
+        };
+        let goes = self.rooms.registry.close(&self.handle);
+        if goes && !room.is_settled() {
+            // Somebody has to do that instead.
+            self.rooms.left_behind.notify_one();
+        }
+        goes
     }
 
     async fn wait(
@@ -138,6 +176,7 @@ impl Live {
             Ok(()) = course.changed() => Event::Course(*course.borrow_and_update()),
             Some(outcome) = self.outcomes.recv() => Event::Saved(outcome),
             Some(done) = self.jobs.join_next() => Event::Job(done),
+            () = self.handle.sent_away() => Event::SentAway,
             () = sleep_until(at) => Event::Time,
             Ok(()) = changes.changed() => Event::Time,
             letter = letters.recv(), if is_listening => letter.map_or(Event::Nobody, Event::Letter),
@@ -154,6 +193,8 @@ impl Live {
                 self.input(Input::Deadline).await
             }
             Event::Letter(letter) => self.letter(letter).await,
+            // It is looked at after every event.
+            Event::SentAway => Ok(()),
             Event::Nobody => Err(End::Broken),
         }
     }
@@ -172,18 +213,15 @@ impl Live {
 
     async fn job_done(&mut self, done: Result<Done, JoinError>) -> Result<(), End> {
         let input = match done {
-            Ok(Done::Reloaded(body)) => {
-                self.resize(stored_bytes(&body.content));
+            Ok(Done::Reloaded(body, weight)) => {
+                self.footprint.weighed(weight);
+                self.handle.resize(stored_bytes(&body.content));
                 Input::Reloaded {
                     body: *body,
                     client: ClientId::random(),
                 }
             }
-            Ok(Done::Settled(wish, news)) => {
-                // Which the job has looked up. Until the next one, this counts what comes in.
-                self.resize(self.handle.bytes());
-                Input::Settled(wish, news)
-            }
+            Ok(Done::Settled(wish, news)) => Input::Settled(wish, news),
             Ok(Done::StartedOver(result)) => Input::StartedOver(result),
             Ok(Done::Ended(why)) => Input::End(why),
             Err(error) => {
@@ -200,24 +238,41 @@ impl Live {
             ToRoom::Reserve { reserve, outbox } => {
                 let account = reserve.person.user_id;
                 outbox.read(!self.not_read.contains(&account));
-                self.peers.insert(reserve.peer, Peer { account, outbox });
+                self.peers.insert(
+                    reserve.peer,
+                    Peer {
+                        account,
+                        outbox: *outbox,
+                    },
+                );
                 self.accounts.come(account, &self.rooms.budgets);
+                self.find_keeper();
                 self.look_at_allowances();
                 self.input(Input::Reserve(reserve)).await
             }
-            ToRoom::Enter(entering) => self.input(Input::Enter(entering)).await,
-            ToRoom::Frame { peer, frame, load } => {
-                let bytes = frame.len();
-                if self.count(peer, bytes) {
-                    let is_update = frame.first() == Some(&UPDATE);
-                    self.input(Input::Frame { peer, frame }).await?;
-                    self.grow(if is_update { bytes } else { 0 });
-                } else {
-                    self.close(peer, CloseReason::Busy).await?;
+            ToRoom::Enter(enter) => {
+                let Enter {
+                    entering,
+                    room,
+                    turn,
+                } = *enter;
+                if let (Some(peer), Some(room)) = (self.peers.get_mut(&entering.peer), room) {
+                    peer.outbox.make_room(room);
                 }
-                // Only now is it counted in what the room holds.
+                self.input(Input::Enter(entering)).await?;
+                drop(turn);
+                Ok(())
+            }
+            ToRoom::Frame {
+                peer,
+                frame,
+                weight,
+                loads,
+            } => {
+                self.frame(peer, frame, weight).await?;
+                // Only now is it counted in what the room has.
                 self.weigh();
-                drop(load);
+                drop(loads);
                 Ok(())
             }
             ToRoom::Level { peer, level } => self.input(Input::Level { peer, level }).await,
@@ -228,6 +283,7 @@ impl Live {
             ToRoom::Edit {
                 plan,
                 author,
+                loads,
                 reply,
             } => {
                 let ticket = EditTicket(self.tickets);
@@ -238,18 +294,64 @@ impl Live {
                     author,
                     ticket,
                 };
-                self.input(edit).await
+                self.input(edit).await?;
+                self.grow(Some(author));
+                self.weigh();
+                drop(loads);
+                Ok(())
             }
-            ToRoom::HowFar { point, reply } => {
+            ToRoom::HowFar {
+                point,
+                weight,
+                reply,
+            } => {
                 let room = self.room.as_ref();
+                let there = room.and_then(|room| room.state_vector_at(point));
+                if there.is_some() {
+                    self.grow(None);
+                    self.footprint.weighed(weight);
+                }
                 // Whoever asked may have stopped waiting.
-                let _ = reply.send(room.and_then(|room| room.state_vector_at(point)));
+                let _ = reply.send(there);
                 Ok(())
             }
         }
     }
 
-    /// Counts a frame against the budget of its account. `false`: there is nothing left of it.
+    async fn frame(
+        &mut self,
+        peer: PeerId,
+        frame: Bytes,
+        weight: Option<UpdateWeight>,
+    ) -> Result<(), End> {
+        if !self.count(peer, frame.len()) {
+            return self.close(peer, CloseReason::Busy).await;
+        }
+        let account = self.peers.get(&peer).map(|peer| peer.account);
+        let is_full = account.filter(|_| weight.is_some_and(|weight| self.is_full_with(weight)));
+        if let Some(account) = is_full {
+            let allowance = Allowance::Full;
+            self.input(Input::Allow { account, allowance }).await?;
+        }
+        if weight.is_some() {
+            self.handle.grow(frame.len());
+        }
+        self.input(Input::Frame { peer, frame }).await?;
+        if let Some(account) = is_full {
+            let allowance = self.accounts.allowance(account);
+            self.input(Input::Allow { account, allowance }).await?;
+        }
+        self.grow(account);
+        Ok(())
+    }
+
+    /// Whether an update makes the page larger than one may be. What only deletes is always taken.
+    fn is_full_with(&self, update: UpdateWeight) -> bool {
+        let most = self.rooms.pools.most_of_page();
+        update.adds && self.footprint.document() + update.bytes > most
+    }
+
+    /// Counts a frame, of whatever kind, against the budget of its account. `false`: there is nothing left of it.
     fn count(&mut self, peer: PeerId, bytes: usize) -> bool {
         let Some(peer) = self.peers.get(&peer) else {
             // The room does not know it any more either.
@@ -274,7 +376,20 @@ impl Live {
     pub(super) fn forget(&mut self, peer: PeerId) -> Option<Peer> {
         let gone = self.peers.remove(&peer)?;
         self.accounts.go(gone.account);
+        self.find_keeper();
         Some(gone)
+    }
+
+    /// The page counts for somebody who has it open. When nobody has, it stays with the last one.
+    fn find_keeper(&mut self) {
+        let keeper = self.footprint.keeper();
+        let is_here = |who| self.peers.values().any(|peer| peer.account == who);
+        if keeper.is_some_and(is_here) {
+            return;
+        }
+        if let Some(next) = self.peers.values().next().map(|peer| peer.account) {
+            self.footprint.hand_over(next);
+        }
     }
 
     /// Tells the room what its accounts may do now.
@@ -333,20 +448,21 @@ impl Live {
     /// Counts the memory that the room takes now.
     fn weigh(&mut self) {
         self.accounts.weigh();
-        let room = self.room.as_ref().map_or(0, |room| room.held());
+        self.grow(None);
+        let Some(room) = &self.room else { return };
+        let unsaved = room.slot().unsaved().bytes;
+        self.footprint
+            .set_rest(ROOM + room.held().saturating_sub(unsaved));
         // Everybody on the page waits for the same frames, so whoever is furthest behind has all of them.
-        let unread = self.peers.values().map(|peer| peer.outbox.waiting()).max();
-        self.held.set(room + unread.unwrap_or(0));
+        let unread = self.peers.values().map(|peer| peer.outbox.shared()).max();
+        self.moving.set(unsaved + unread.unwrap_or(0));
     }
 
-    fn grow(&mut self, bytes: usize) {
-        self.resize(self.document_bytes + bytes);
-    }
-
-    fn resize(&mut self, bytes: usize) {
-        self.document_bytes = bytes;
-        self.document.set(bytes);
-        self.handle.resize(bytes);
+    /// Counts what the document has grown by since the last time. If nobody has written it, the server has.
+    fn grow(&mut self, author: Option<UserId>) {
+        if let Some(room) = &self.room {
+            self.footprint.grow(room.grown(), author);
+        }
     }
 
     pub(super) fn time(&self) -> Instant {

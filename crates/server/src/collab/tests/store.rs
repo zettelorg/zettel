@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -207,6 +207,18 @@ pub(in crate::collab) struct FakeStore {
     log_lag: Arc<Mutex<Duration>>,
     /// Reading waits while this is held back.
     reads: Arc<watch::Sender<bool>>,
+    takes: Arc<Mutex<Duration>>,
+    /// How many read something at the moment.
+    readers: Arc<AtomicUsize>,
+}
+
+/// Somebody reads, until this is dropped.
+struct Reading<'a>(&'a AtomicUsize);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl fmt::Debug for FakeStore {
@@ -230,6 +242,8 @@ impl FakeStore {
             loses_restarts: Arc::default(),
             log_lag: Arc::default(),
             reads: Arc::new(watch::Sender::new(true)),
+            takes: Arc::default(),
+            readers: Arc::default(),
         }
     }
 
@@ -267,6 +281,16 @@ impl FakeStore {
         self.reads.send_replace(!is_held);
     }
 
+    /// Everything but saving takes so long from now on.
+    pub(in crate::collab) fn slow_down(&self, takes: Duration) {
+        *self.takes.lock().unwrap() = takes;
+    }
+
+    /// How many connections reading takes at the moment.
+    pub(in crate::collab) fn readers(&self) -> usize {
+        self.readers.load(Ordering::Relaxed)
+    }
+
     pub(in crate::collab) fn calls(&self) -> Vec<Call> {
         self.lock().calls.clone()
     }
@@ -297,8 +321,12 @@ impl FakeStore {
         body: BodyRef,
         look: impl FnOnce(&mut Page) -> T,
     ) -> Result<T, DbError> {
+        self.readers.fetch_add(1, Ordering::Relaxed);
+        let _reading = Reading(&self.readers);
         // An error would mean that the store is gone.
         let _ = self.reads.subscribe().wait_for(|may| *may).await;
+        let takes = *self.takes.lock().unwrap();
+        tokio::time::sleep(takes).await;
         self.reachable()?;
         Ok(self.page(body.page_id(), look))
     }
@@ -357,6 +385,10 @@ fn opened<T>(page: &Page, body: impl FnOnce() -> T) -> Opened<T> {
 impl BodyStore for FakeStore {
     fn epoch(&self) -> WriterEpoch {
         self.epoch
+    }
+
+    fn body_bytes(&self, body: BodyRef) -> Stored<'_, usize> {
+        Box::pin(self.read(body, |page| crate::collab::stored_bytes(&page.content())))
     }
 
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>> {

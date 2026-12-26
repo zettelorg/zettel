@@ -9,7 +9,7 @@ use zettel_api::{PageId, UserId};
 use zettel_collab::{Allowance, SaveSlot};
 
 use crate::collab::budgets::Budgets;
-use crate::collab::ledger::Load;
+use crate::collab::memory::Load;
 
 /// What an entry of the log takes there, beside its bytes.
 const PER_ENTRY: usize = 64;
@@ -67,7 +67,8 @@ impl Accounts {
         }
     }
 
-    /// Counts a frame against what an account may add to all logs. `false`: that is used up.
+    /// Counts a frame against what an account may add to all logs. `false`: that is used up. Cursors are
+    /// counted too, though they are in no log: they cost much the same.
     pub(super) fn log(
         &mut self,
         user: UserId,
@@ -81,6 +82,12 @@ impl Accounts {
         account.is_waiting = true;
         let kib = u32::try_from(bytes / KIB).unwrap_or(u32::MAX);
         kib == 0 || budgets.log(user, kib, now)
+    }
+
+    /// What an account may do here now.
+    pub(super) fn allowance(&self, user: UserId) -> Allowance {
+        let account = self.accounts.get(&user);
+        account.map_or(Allowance::Everything, |account| account.allowance)
     }
 
     /// Everybody whose allowance is another one now.

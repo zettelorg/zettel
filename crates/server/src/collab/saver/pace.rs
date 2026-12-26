@@ -1,10 +1,10 @@
-//! How soon one save may follow another.
+//! How soon one save may follow another that is still on its way.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// Between the starts of two saves. With the shorter one, 200 pages that are typed on need 50 commits a
-/// second; a slow disk gets fewer and larger ones.
+/// Between the starts of two saves. With the shorter one, two or three run at a time on a disk that needs
+/// 50 ms; a slower one gets fewer and larger ones.
 const SHORTEST: Duration = Duration::from_millis(20);
 const LONGEST: Duration = Duration::from_millis(100);
 /// How many saves are looked at to tell how long one takes.
@@ -29,7 +29,7 @@ impl Pace {
         self.took.push_back(took);
     }
 
-    /// The next save may start then. After a pause that is long ago.
+    /// The next save may start then, though this one has not ended.
     pub(super) fn next(&self) -> Option<Instant> {
         self.started.map(|started| started + self.gap())
     }

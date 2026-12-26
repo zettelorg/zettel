@@ -147,7 +147,7 @@ async fn enter<G: Gate>(
     if scope.is_confined() && one_space == OneSpace::IsNotEnough {
         return Err(Refusal::CONFINED.into());
     }
-    count_change_by_ai(&caller, parts, state)?;
+    count_change(&caller, parts, state)?;
     let scope = activity::begin(scope, parts, state).await?;
     Ok(match parts.extensions.get::<Approval>() {
         Some(approval) => mcp::asking(scope, approval),
@@ -155,20 +155,23 @@ async fn enter<G: Gate>(
     })
 }
 
-/// Counts what an AI client is about to change. Reading is free, also by a `POST` that only asks.
-fn count_change_by_ai(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
-    let Credential::Token {
+/// Counts what somebody is about to change, if there is a limit for that: for AI clients, whatever it is, and for
+/// everybody, who may do what. Reading is free, also by a `POST` that only asks.
+fn count_change(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
+    let route = parts.extensions.get::<MatchedPath>();
+    let route = route.map_or("", MatchedPath::as_str);
+    let operation = operation(&parts.method, route)?;
+    let effect = operation.map(|operation| operation.effect);
+    if effect == Some(Effect::Share) {
+        state.limits().share(caller.user_id())?;
+    }
+    if let Credential::Token {
         id,
         channel: Channel::Mcp,
         ..
     } = caller.credential()
-    else {
-        return Ok(());
-    };
-    let route = parts.extensions.get::<MatchedPath>();
-    let route = route.map_or("", MatchedPath::as_str);
-    let operation = operation(&parts.method, route)?;
-    if operation.is_none_or(|operation| operation.effect != Effect::Read) {
+        && effect != Some(Effect::Read)
+    {
         state.limits().change_by_ai(*id)?;
     }
     Ok(())

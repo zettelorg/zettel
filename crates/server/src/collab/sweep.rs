@@ -1,4 +1,4 @@
-//! Work that a server which stopped has left undone, and the log that nobody needs any more.
+//! Work that a server which stopped has left undone, or a room that had to go in a hurry, and the log that nobody needs any more.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,6 +14,8 @@ use super::settle::{self, Work};
 const EVERY: Duration = Duration::from_hours(1);
 /// Each question looks at every page there is.
 const AT_ONCE: u32 = 500;
+/// How long pages wait that went in a hurry.
+const SOON: Duration = Duration::from_secs(10);
 /// Between two parts of the log that are deleted.
 const PAUSE: Duration = Duration::from_secs(1);
 
@@ -24,7 +26,11 @@ pub(super) async fn run(rooms: Arc<Rooms>, stop: CancellationToken) {
         let mut times = interval(EVERY);
         times.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            times.tick().await;
+            tokio::select! {
+                _ = times.tick() => {}
+                // Not at once: there may be more of them, and each question takes the same.
+                () = rooms.left_behind.notified() => tokio::time::sleep(SOON).await,
+            }
             if let Err(error) = catch_up(&rooms).await {
                 tracing::warn!(error = ?anyhow::Error::from(error), "pages are settled later");
             }

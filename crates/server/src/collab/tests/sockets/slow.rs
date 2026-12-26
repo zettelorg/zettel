@@ -9,6 +9,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{Rig, ms};
+use crate::collab::memory::{Payer, Purpose};
 use crate::collab::tests::store::Fate;
 use zettel_test_support::Browser;
 use zettel_test_support::page_client::{Gone, PageClient, connect};
@@ -90,7 +91,12 @@ async fn whoever_has_too_much_unsaved_elsewhere_is_told_to_wait() -> Result<()> 
     let mut ben = rig.open(page, &a.member, 1).await?;
     let mut ana = rig.open(page, &a.owner, 2).await?;
     let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
-    let elsewhere = rooms.budgets.frame(a.id, a.member.id, 16 << 20);
+    let payer = Payer {
+        workspace: a.id,
+        account: Some(a.member.id),
+    };
+    let owners = payer.owners(Purpose::Have);
+    let elsewhere = rooms.pools.moving.weigh(owners, 60 << 20);
     ben.write("one letter more").await?;
     assert_eq!(ben.end().await?, Gone::Closed(1013));
     ana.write("no problem").await?;

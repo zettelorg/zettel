@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::OwnedSemaphorePermit;
 use zettel_collab::{
     CloseReason, Generation, LogEntry, LogSeq, Position, SettleNews, SettleWish, SnapshotNews,
     StateVector, StoredBody, StoredUpdate,
@@ -18,43 +18,15 @@ use zettel_db::body::{
 use zettel_doc::blocks::read;
 use zettel_doc::engine::{
     ClientId, DocEngine as _, Fault, LoadError, OctoEngine, Snapshot, SnapshotError, Stored,
+    weigh_document,
 };
 use zettel_doc::schema::engine_config;
 
 use super::damage::mark_unreadable;
+use super::memory::Job;
 use super::registry::Handle;
-use super::{Rooms, stored_bytes};
+use super::{Rooms, USUALLY, stored_bytes, weigh, weigh_stored};
 use crate::{CpuPanic, Lane};
-
-/// The database has three connections for this.
-const SMALL_AT_ONCE: usize = 2;
-/// A page over [`LARGE`] takes up to a few hundred megabytes while it is compared with its snapshot. So
-/// only one is done at a time, and small ones do not wait for it.
-const LARGE_AT_ONCE: usize = 1;
-const LARGE: usize = 4 << 20;
-
-/// Where these jobs wait for their turn.
-#[derive(Debug)]
-pub(super) struct Settler {
-    small: Arc<Semaphore>,
-    large: Arc<Semaphore>,
-}
-
-impl Default for Settler {
-    fn default() -> Self {
-        Self {
-            small: Arc::new(Semaphore::new(SMALL_AT_ONCE)),
-            large: Arc::new(Semaphore::new(LARGE_AT_ONCE)),
-        }
-    }
-}
-
-impl Settler {
-    async fn turn(&self, is_large: bool) -> Result<OwnedSemaphorePermit, AcquireError> {
-        let lane = if is_large { &self.large } else { &self.small };
-        Arc::clone(lane).acquire_owned().await
-    }
-}
 
 /// What to make, and for whom.
 #[derive(Debug)]
@@ -96,7 +68,7 @@ pub(super) enum Settled {
 
 /// Why nothing came of it this time.
 #[derive(Debug, thiserror::Error)]
-enum Trouble {
+pub(super) enum Trouble {
     #[error(transparent)]
     Database(#[from] DbError),
     #[error(transparent)]
@@ -112,6 +84,8 @@ struct Made {
     state_vector: StateVector,
     content: PageContent,
     snapshot: Option<Result<Snapshot, SnapshotError>>,
+    /// The memory that the document takes. `None` if it is not known better than from its log.
+    weight: Option<usize>,
 }
 
 pub(super) async fn settle(rooms: &Rooms, body: BodyRef, work: Work) -> Settled {
@@ -125,9 +99,27 @@ pub(super) async fn settle(rooms: &Rooms, body: BodyRef, work: Work) -> Settled 
     }
 }
 
+/// What was read of a page, with the memory for a job on it.
+pub(super) struct Read {
+    pub(super) opened: Opened<ReadBody>,
+    pub(super) weight: usize,
+    pub(super) memory: Arc<Job>,
+    /// Until the end of the job, because it also writes.
+    pub(super) turn: Option<OwnedSemaphorePermit>,
+}
+
 async fn job(rooms: &Rooms, body: BodyRef, work: Work) -> Result<Settled, Trouble> {
-    let known = work.room.as_ref().map_or(0, |(room, _)| room.bytes());
-    let (opened, _turn) = read_in_turn(rooms, body, known).await?;
+    let expected = match &work.room {
+        Some((room, _)) => room.shares().all(),
+        None => rooms.store.body_bytes(body).await? * USUALLY,
+    };
+    // It is held until the end, because what was made is there until then.
+    let Read {
+        opened,
+        weight,
+        memory,
+        turn: _turn,
+    } = read_in_turn(rooms, body, expected).await?;
     let ReadBody {
         body: id,
         content,
@@ -150,9 +142,13 @@ async fn job(rooms: &Rooms, body: BodyRef, work: Work) -> Result<Settled, Troubl
     let at = Position::new(id.generation, last);
     let replaces = snapshot_end(&content, last);
     let wants_snapshot = work.snapshot && !content.log.is_empty();
-    let made = rooms
-        .cpu
-        .run(Lane::Settle, move || make(&content, wants_snapshot));
+    // It goes on when nobody waits for it any more, and still takes its memory.
+    let held = Arc::clone(&memory);
+    let made = rooms.cpu.run(Lane::Settle, move || {
+        let made = make(&content, wants_snapshot);
+        drop((content, held));
+        made
+    });
     let made = match made.await? {
         Ok(made) => made,
         Err(LoadError::Fault(fault)) => return Err(fault.into()),
@@ -161,8 +157,9 @@ async fn job(rooms: &Rooms, body: BodyRef, work: Work) -> Result<Settled, Troubl
             return Ok(Settled::Ended(CloseReason::Unreadable));
         }
     };
+    let weight = made.weight.unwrap_or(weight);
     if let Some((room, _)) = &work.room
-        && let Some(theirs) = room.how_far(at.into()).await
+        && let Some(theirs) = room.how_far(at.into(), weight).await
         && theirs != made.state_vector
     {
         let page = body.page_id().0;
@@ -179,30 +176,42 @@ async fn job(rooms: &Rooms, body: BodyRef, work: Work) -> Result<Settled, Troubl
         })
     });
     let news = store_snapshot(rooms, body, snapshot).await?;
+    drop(memory);
     Ok(Settled::News(SettleNews::Done(news)))
 }
 
-/// Reads the page when it is its turn. How large a page is that nobody has open turns out only then.
-async fn read_in_turn(
+/// Reads the page when there is memory for a job on it, and a connection. How large it is turns out only then: if the
+/// memory is not enough, it goes away again, and is read once more when there is enough.
+pub(super) async fn read_in_turn(
     rooms: &Rooms,
     body: BodyRef,
-    known: usize,
-) -> Result<(Opened<ReadBody>, Option<OwnedSemaphorePermit>), DbError> {
-    let is_known_to_be_large = known > LARGE;
-    // An error would only mean that there is no limit.
-    let turn = rooms.settler.turn(is_known_to_be_large).await.ok();
-    let opened = rooms.store.read_body(body).await?;
-    let is_large = match &opened {
-        Opened::Body(stored) => stored_bytes(&stored.content) > LARGE,
-        Opened::Damaged(_) | Opened::Gone => false,
-    };
-    if is_known_to_be_large || !is_large {
-        return Ok((opened, turn));
+    mut expected: usize,
+) -> Result<Read, Trouble> {
+    loop {
+        let memory = rooms.pools.jobs.claim(expected).await;
+        // An error would only mean that there is no limit.
+        let turn = Arc::clone(&rooms.budgets.settling).acquire_owned().await;
+        let opened = rooms.store.read_body(body).await?;
+        let (opened, weight) = match opened {
+            Opened::Body(stored) => {
+                let bytes = stored_bytes(&stored.content);
+                let of = |stored: &ReadBody| weigh_stored(&stored.content);
+                let (stored, weight) = weigh(&rooms.cpu, Lane::Settle, stored, bytes, of).await?;
+                (Opened::Body(stored), weight)
+            }
+            Opened::Damaged(damaged) => (Opened::Damaged(damaged), 0),
+            Opened::Gone => (Opened::Gone, 0),
+        };
+        if memory.covers(weight) {
+            return Ok(Read {
+                opened,
+                weight,
+                memory: Arc::new(memory),
+                turn: turn.ok(),
+            });
+        }
+        expected = weight.max(expected);
     }
-    // What was read goes away while this waits.
-    drop((opened, turn));
-    let turn = rooms.settler.turn(true).await.ok();
-    Ok((rooms.store.read_body(body).await?, turn))
 }
 
 /// The last entry that is in the snapshot: the log goes on from there without a gap.
@@ -221,10 +230,21 @@ pub(super) fn load(content: &StoredBody) -> Result<OctoEngine, LoadError> {
 
 fn make(content: &StoredBody, wants_snapshot: bool) -> Result<Made, LoadError> {
     let document = load(content)?;
+    let content = PageContent::new(read(&document.tree()?));
+    let snapshot = wants_snapshot.then(|| document.encode_snapshot());
+    let weight = match &snapshot {
+        Some(Ok(snapshot)) => weigh_document(snapshot.as_bytes()),
+        // In one piece, without what the log has twice.
+        Some(Err(_)) | None => document
+            .diff(&[0])
+            .ok()
+            .and_then(|all| weigh_document(&all)),
+    };
     Ok(Made {
         state_vector: StateVector::new(document.state_vector()?.into()),
-        content: PageContent::new(read(&document.tree()?)),
-        snapshot: wants_snapshot.then(|| document.encode_snapshot()),
+        content,
+        snapshot,
+        weight,
     })
 }
 

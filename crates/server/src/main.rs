@@ -17,6 +17,8 @@
 //! - `ZETTEL_OIDC_ISSUER`, `ZETTEL_OIDC_CLIENT_ID` and `ZETTEL_OIDC_CLIENT_SECRET` (or `…_FILE`) —
 //!   sign-in through an OpenID Connect provider (default: none). It needs `ZETTEL_PUBLIC_URL` with
 //!   HTTPS, except on this machine. README.md lists the rest of `ZETTEL_OIDC_…`.
+//! - `ZETTEL_MEMORY` — how much memory the server may use, e.g. `2GiB` (default: the limit of its container, or
+//!   what the machine has). Open pages take their part of it.
 //! - `ZETTEL_PASSWORD_SIGN_IN` — whose password signs them in: `everyone` (default) or `admins`.
 //! - `ZETTEL_MCP` — whether AI clients can connect at `/api/mcp`: `on` (default) or `off`.
 //! - `RUST_LOG` — tracing filter (default `info`; the MCP library is silent unless `rmcp` is named).
@@ -182,8 +184,10 @@ async fn run_server() -> anyhow::Result<()> {
         config,
         started: Started { db, lock, writer },
     } = started;
+    let mib = config.memory.bytes() >> 20;
+    tracing::info!(mib, "memory that this server may use");
     let store = WriterDb::new(db.clone(), writer.clone());
-    let collab = Collab::new(store, Cpu::default());
+    let collab = Collab::new(store, Cpu::default(), config.memory);
     let state = AppState::new(db.clone(), config).with_collab(collab.clone());
     let app = zettel_server::router(state.clone());
     let mut jobs = JoinSet::new();

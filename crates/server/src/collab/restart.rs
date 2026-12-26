@@ -1,5 +1,6 @@
 //! Giving a page a new document with the same content, when its room asks for that.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use zettel_collab::{
@@ -13,9 +14,9 @@ use zettel_doc::blocks::read;
 use zettel_doc::engine::{ClientId, DocEngine as _, LoadError, OctoEngine};
 use zettel_doc::schema::engine_config;
 
-use super::Rooms;
 use super::damage::mark_damaged;
-use super::settle::load;
+use super::settle::{Read, Trouble, load, read_in_turn};
+use super::{Rooms, USUALLY};
 use crate::Lane;
 
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
@@ -40,7 +41,7 @@ pub(super) async fn start_over(
     let result = replace(rooms, body, reason, from).await;
     match result {
         Ok(result) => result,
-        Err(DbError::OutcomeUnknown(_)) => find_out(rooms, body, from).await,
+        Err(Trouble::Database(DbError::OutcomeUnknown(_))) => find_out(rooms, body, from).await,
         Err(error) => {
             tracing::warn!(error = ?anyhow::Error::from(error), ?page, "a page keeps its document for now");
             StartOverResult::NotNow
@@ -53,14 +54,26 @@ async fn replace(
     body: BodyRef,
     reason: StartOverReason,
     from: Position,
-) -> Result<StartOverResult, DbError> {
-    let Opened::Body(stored) = rooms.store.read_body(body).await? else {
+) -> Result<StartOverResult, Trouble> {
+    let expected = rooms.store.body_bytes(body).await? * USUALLY;
+    let Read {
+        opened,
+        memory,
+        turn: _turn,
+        ..
+    } = read_in_turn(rooms, body, expected).await?;
+    let Opened::Body(stored) = opened else {
         return Ok(StartOverResult::NotNow);
     };
     if Position::new(stored.body.generation, stored.last) != from {
         return Ok(StartOverResult::NotNow);
     }
-    let made = rooms.cpu.run(Lane::Settle, move || make(&stored.content));
+    let held = Arc::clone(&memory);
+    let made = rooms.cpu.run(Lane::Settle, move || {
+        let made = make(&stored.content);
+        drop((stored, held));
+        made
+    });
     let new = match made.await {
         Ok(Ok(new)) => new,
         Ok(Err(error)) => {
@@ -69,7 +82,7 @@ async fn replace(
             give_up(rooms, body, reason, from).await;
             return Ok(StartOverResult::Impossible);
         }
-        Err(panic) => return Err(DbError::Internal(panic.into())),
+        Err(panic) => return Err(panic.into()),
     };
     let revision = NewRevision {
         at: from,

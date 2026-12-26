@@ -12,15 +12,15 @@
 //! - Each socket is one task, and so is each room. They talk through queues with an end: a room never waits
 //!   for a socket, and a socket that sends too much waits for its room.
 //! - `registry.rs` says which rooms are open. A room stays while somebody has a seat in it.
-//! - `watch.rs` tells sockets that access may have changed, and `access.rs` looks.
-//! - `budgets.rs` has every limit over more than one room.
+//! - `watch/` tells sockets that access may have changed, and looks for all of them what they may do now.
+//! - `memory/` counts what all of that takes, and has empty rooms go when others need it.
+//! - `budgets.rs` has every other limit over more than one room, and the order in which they are waited for.
 //! - `settle.rs`, `restart.rs` and `sweep.rs` do what nobody waits for.
 
-mod access;
 mod budgets;
 mod course;
 mod damage;
-mod ledger;
+mod memory;
 mod outbox;
 mod registry;
 mod restart;
@@ -39,26 +39,27 @@ pub use store::{BodyStore, Stored, WriterDb};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zettel_api::{BodyPoint, StorageState, UserId};
-use zettel_collab::{CloseReason, EditRefused, Plan, Policy, Settings, StoredBody};
+use zettel_collab::{CloseReason, EditRefused, Plan, Policy, Settings, StoredBody, StoredUpdate};
 use zettel_db::Db;
 use zettel_db::body::BodyRef;
-use zettel_doc::engine::MessageLimits;
+use zettel_doc::engine::{self, MessageLimits, Stored as EngineStored};
 use zettel_doc::schema::engine_config;
 
-use crate::{AppState, Cpu};
+use crate::{AppState, Cpu, CpuPanic, Lane, Memory};
 use budgets::Budgets;
 use course::{Helm, Phase};
+use memory::{FOR_SAVES, Payer, Pools, Purpose};
 use registry::Registry;
 use room::ToRoom;
 use saver::Saver;
-use settle::Settler;
+use socket::PagePace;
 use watch::Watchers;
 
 /// How long rooms have to save what they took when the server stops.
@@ -66,8 +67,11 @@ const LAST_SAVES: Duration = Duration::from_secs(6);
 /// And to say goodbye after that, without having saved it.
 const LAST_WORDS: Duration = Duration::from_millis(500);
 
-/// How long a room stays open that nobody is in, when there are many.
-const EMPTY_WHEN_CROWDED: Duration = Duration::from_secs(2);
+/// How much more a document usually takes in memory than in the database. If it turns out to be more, the page is read
+/// twice. Too much would keep others waiting for a moment.
+const USUALLY: usize = 8;
+/// What takes no time to look through.
+const SMALL: usize = 64 << 10;
 
 /// The open pages of this server. Clones share them.
 #[derive(Debug, Clone)]
@@ -78,18 +82,42 @@ pub struct Collab {
     cpu: Cpu,
 }
 
+/// The numbers that rooms run with. Tests have others.
+#[derive(Debug)]
+struct Setup {
+    memory: Memory,
+    policy: Policy,
+    pace: PagePace,
+    /// How many there may be.
+    sockets: usize,
+}
+
+impl Setup {
+    fn new(memory: Memory) -> Self {
+        Self {
+            memory,
+            policy: Policy::default(),
+            pace: PagePace::default(),
+            sockets: budgets::SOCKETS,
+        }
+    }
+}
+
 /// What rooms, sockets and the work in the background share.
 #[derive(Debug)]
 struct Rooms {
     store: Arc<dyn BodyStore>,
     cpu: Cpu,
     settings: Settings,
+    pace: PagePace,
     helm: Arc<Helm>,
     registry: Registry,
     saver: Arc<Saver>,
-    settler: Settler,
     budgets: Budgets,
+    pools: Pools,
     watchers: Watchers,
+    /// A room had to go before everything was made of its page.
+    left_behind: Notify,
     /// One task for each room.
     tasks: TaskTracker,
     background: TaskTracker,
@@ -98,16 +126,21 @@ struct Rooms {
 }
 
 impl Collab {
-    /// Rooms that save in `store`, and compute on `cpu`. Call it inside a runtime: saving, and what a server
-    /// before this one has left undone, begins at once.
+    /// Rooms that save in `store`, compute on `cpu`, and take their part of `memory`. Call it inside a runtime:
+    /// saving, and what a server before this one has left undone, begins at once.
     #[must_use]
-    pub fn new(store: impl BodyStore, cpu: Cpu) -> Self {
-        Self::with_policy(store, cpu, Policy::default())
+    pub fn new(store: impl BodyStore, cpu: Cpu, memory: Memory) -> Self {
+        Self::with(store, cpu, Setup::new(memory))
     }
 
-    /// The same with other numbers, for a test that does not wait as long.
-    #[must_use]
-    pub fn with_policy(store: impl BodyStore, cpu: Cpu, policy: Policy) -> Self {
+    fn with(store: impl BodyStore, cpu: Cpu, setup: Setup) -> Self {
+        let Setup {
+            memory,
+            policy,
+            pace,
+            sockets,
+        } = setup;
+        let pools = Pools::new(memory);
         let rooms = Arc::new(Rooms {
             store: Arc::new(store),
             cpu: cpu.clone(),
@@ -116,12 +149,14 @@ impl Collab {
                 document: engine_config(),
                 messages: MessageLimits::default(),
             },
+            pace,
             helm: Arc::default(),
             registry: Registry::default(),
             saver: Arc::default(),
-            settler: Settler::default(),
-            budgets: Budgets::default(),
+            budgets: Budgets::new(pools.moving.clone(), sockets),
+            pools,
             watchers: Watchers::default(),
+            left_behind: Notify::new(),
             tasks: TaskTracker::new(),
             background: TaskTracker::new(),
             stop: CancellationToken::new(),
@@ -160,8 +195,16 @@ impl Collab {
     /// Lets the sockets of pages hear what is committed in `db`. A server does this once.
     pub(crate) fn follow(&self, db: &Db) {
         if let Some(rooms) = &self.rooms {
-            let watching = watch::run(Arc::clone(rooms), db.signals(), rooms.stop.clone());
-            rooms.background.spawn(watching);
+            let watchers = rooms.watchers.clone();
+            db.listen(move |commit| watchers.hear(commit));
+            let every = rooms.pace.open.check;
+            let looking = watch::run(
+                rooms.watchers.clone(),
+                db.clone(),
+                every,
+                rooms.stop.clone(),
+            );
+            rooms.background.spawn(looking);
         }
     }
 
@@ -184,10 +227,21 @@ impl Collab {
         };
         let seat = rooms.seat(body, Some(author)).map_err(EditRefused::Ended)?;
         seat.opened().await.map_err(EditRefused::Ended)?;
+        let payer = Payer {
+            workspace: body.workspace_id(),
+            account: Some(author),
+        };
+        let bytes = plan.bytes();
+        let on_the_way = rooms.claim_moving(payer, bytes, FOR_SAVES).await;
+        let in_page = rooms.claim(payer, Purpose::Write, bytes * USUALLY).await;
+        let (Ok(on_the_way), Ok(in_page)) = (on_the_way, in_page) else {
+            return Err(EditRefused::Busy);
+        };
         let (reply, answer) = oneshot::channel();
         let edit = ToRoom::Edit {
             plan,
             author,
+            loads: vec![on_the_way, in_page],
             reply,
         };
         seat.send(edit).await.map_err(EditRefused::Ended)?;
@@ -243,11 +297,6 @@ impl Collab {
 }
 
 impl Rooms {
-    /// Whether empty rooms have to go sooner, so that others find a place.
-    fn is_crowded(&self) -> bool {
-        self.registry.is_crowded() || self.budgets.is_crowded()
-    }
-
     /// Ready when nobody new is let in, with the reason for them.
     async fn closing(&self) -> CloseReason {
         let mut course = self.helm.follow();
@@ -278,6 +327,36 @@ fn stored_bytes(content: &StoredBody) -> usize {
     let log = content.log.iter().map(|entry| entry.as_bytes().len());
     let snapshot = content.snapshot.as_ref().map_or(0, |bytes| bytes.len());
     snapshot + log.sum::<usize>()
+}
+
+/// The memory that a page takes once it is loaded.
+fn weigh_stored(content: &StoredBody) -> usize {
+    let stored = EngineStored {
+        snapshot: content.snapshot.as_deref(),
+        log: content.log.iter().map(StoredUpdate::as_bytes).collect(),
+    };
+    // What cannot be read is not loaded either.
+    let weight = engine::weigh_stored(&stored);
+    weight.unwrap_or_else(|| stored_bytes(content) * USUALLY)
+}
+
+/// What something with a page in it takes, by `of`. A large one is looked through on another thread.
+async fn weigh<T: Send + 'static, W: Send + 'static>(
+    cpu: &Cpu,
+    lane: Lane,
+    page: T,
+    bytes: usize,
+    of: impl FnOnce(&T) -> W + Send + 'static,
+) -> Result<(T, W), CpuPanic> {
+    if bytes <= SMALL {
+        let weight = of(&page);
+        return Ok((page, weight));
+    }
+    let look = move || {
+        let weight = of(&page);
+        (page, weight)
+    };
+    cpu.run(lane, look).await
 }
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {

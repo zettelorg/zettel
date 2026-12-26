@@ -397,3 +397,62 @@ async fn a_place_keeps_a_room_open() -> Result<()> {
     assert_eq!(opened(&rig, 0), 1);
     Ok(())
 }
+
+/// How many connections reading took at most, until all of this was done.
+async fn most_readers<T>(rig: &Rig, work: impl Future<Output = T>) -> (T, usize) {
+    let mut most = 0;
+    let watching = async {
+        loop {
+            most = most.max(rig.store.readers());
+            tokio::time::sleep(ms(1)).await;
+        }
+    };
+    let done = tokio::select! {
+        done = work => done,
+        never = watching => never,
+    };
+    (done, most)
+}
+
+/// After a restart everybody comes back. The database has 20 connections, and others need some too.
+#[tokio::test]
+async fn six_pages_of_a_workspace_are_read_at_a_time() -> Result<()> {
+    let rig = Rig::new(30).await?;
+    rig.store.slow_down(ms(10));
+    let coming = (0..30).map(|page| rig.rooms().seat(rig.bodies[page], None));
+    let seats: Vec<_> = coming.map(Result::unwrap).collect();
+    let opening = join_all(seats.iter().map(|seat| seat.opened()));
+    let (opened, most) = most_readers(&rig, opening).await;
+    assert!(opened.iter().all(Result::is_ok));
+    assert_eq!(most, 6);
+    Ok(())
+}
+
+/// Nobody waits for that, so it leaves the connections to others.
+#[tokio::test]
+async fn three_pages_are_settled_at_a_time() -> Result<()> {
+    let rig = Rig::new(20).await?;
+    let mut tabs = Vec::new();
+    for page in 0..20 {
+        tabs.push(rig.open(page, 1).await?);
+    }
+    for tab in &mut tabs {
+        tab.write("to be settled").await?;
+    }
+    for tab in &mut tabs {
+        tab.saved().await?;
+    }
+    rig.store.slow_down(ms(10));
+    let settled = async {
+        let is_projected = |page: usize| {
+            let page = rig.bodies[page].page_id();
+            rig.store.page(page, |page| !page.projections.is_empty())
+        };
+        while !(0..20).all(is_projected) {
+            tokio::time::sleep(ms(5)).await;
+        }
+    };
+    let ((), most) = most_readers(&rig, settled).await;
+    assert_eq!(most, 3);
+    Ok(())
+}

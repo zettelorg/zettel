@@ -44,6 +44,14 @@ const PER_TOKEN_CHANGES: Rate = Rate {
     refill: Duration::from_secs(10),
 };
 
+/// For changes of who may do what, by one account. Each has everybody in the workspace looked up who has a page
+/// open, and what they type waits for that.
+const PER_SHARER: Rate = Rate {
+    // Somebody who sets up a workspace with a script.
+    size: 200,
+    refill: Duration::from_secs(1),
+};
+
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
 /// at a provider. They share one limit per address. A provider's own calls are not among them: one
 /// that ends many sessions at once must not be refused.
@@ -109,6 +117,7 @@ pub struct Limits {
     tokens: Buckets<ApiTokenId>,
     changes_by_ai: Buckets<ApiTokenId>,
     rehearsals_by_ai: Buckets<ApiTokenId>,
+    sharing: Buckets<UserId>,
     pub(super) callers: Callers,
     connections: Connections,
 }
@@ -123,6 +132,7 @@ impl Default for Limits {
             tokens: Buckets::new(PER_TOKEN),
             changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             rehearsals_by_ai: Buckets::new(PER_TOKEN_CHANGES),
+            sharing: Buckets::new(PER_SHARER),
             callers: Callers::default(),
             connections: Connections::default(),
         }
@@ -173,6 +183,12 @@ impl Limits {
     /// Counts a change that an AI client is about to make with this token.
     pub(crate) fn change_by_ai(&self, token: ApiTokenId) -> Result<(), AppError> {
         let taken = self.changes_by_ai.take(&token, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// Counts a change of who may do what.
+    pub(crate) fn share(&self, user: UserId) -> Result<(), AppError> {
+        let taken = self.sharing.take(&user, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 
