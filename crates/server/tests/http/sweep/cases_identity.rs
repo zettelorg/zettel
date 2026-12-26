@@ -94,7 +94,7 @@ fn cases() -> Vec<Case> {
             query: no_query,
             body: |w| json!({ "token": w.reset_token, "password": "battery staple" }),
             caller: Caller::Nobody,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "PATCH /api/me",

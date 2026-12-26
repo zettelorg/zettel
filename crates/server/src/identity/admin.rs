@@ -73,8 +73,9 @@ pub(crate) async fn change_user(
 
 /// Makes a link with which its holder sets a new password for the account.
 ///
-/// Valid for 24 hours, and replaces an older one. `conflict`: the account is
-/// disabled.
+/// Valid for 24 hours, and replaces an older one. Also for a disabled account,
+/// which stays disabled when the link is used: give a hacked account its new
+/// password first, and enable it after that.
 #[utoipa::path(
     post,
     path = "/api/admin/users/{user_id}/reset-link",
@@ -86,7 +87,6 @@ pub(crate) async fn change_user(
     responses(
         (status = 201, description = "The link, shown only now", body = CopyableLink),
         Refusals,
-        (status = 409, response = ApiError),
     )
 )]
 pub(crate) async fn create_reset_link(
