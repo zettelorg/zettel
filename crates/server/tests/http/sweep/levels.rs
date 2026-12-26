@@ -15,7 +15,7 @@ use super::world::Credential;
 use super::{Case, Promise, Sweep};
 use crate::support::Answer;
 
-/// Only for a route that says a level.
+/// Only for a route that is written, and says a level.
 pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
     let Some(needed) = promise.level else {
         return Ok(());
@@ -113,6 +113,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_spaces::cases(),
         super::cases_pages::cases(),
         super::cases_live::cases(),
+        super::cases_bodies::cases(),
     ];
     let promises = super::promises()?;
     let without: Vec<&str> = areas

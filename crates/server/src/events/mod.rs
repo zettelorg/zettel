@@ -16,12 +16,11 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse as _, Response};
+use axum::response::Response;
 use tokio::sync::broadcast;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use zettel_api::{ApiErrorCode, WorkspaceId};
+use zettel_api::WorkspaceId;
 use zettel_db::Committed;
 
 pub(crate) use self::setup::EventSockets;
@@ -31,7 +30,7 @@ use self::watch::Watcher;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, Caller, PageScoped};
 use crate::error::Refusals;
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, http};
 
 /// The largest message from a client, in bytes. It has nothing to say.
 const LARGEST_MESSAGE: usize = 4 * 1024;
@@ -89,7 +88,7 @@ pub(crate) async fn watch_events(
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, AppError> {
     let Ok(upgrade) = upgrade else {
-        return Ok(not_a_websocket());
+        return Ok(http::upgrade_required());
     };
     let place = state.event_sockets().limits.place(scope.user_id())?;
     // Taken before the answer is sent, so that a server that stops now waits for this socket as well.
@@ -120,14 +119,4 @@ fn limited(upgrade: WebSocketUpgrade) -> WebSocketUpgrade {
         .max_message_size(LARGEST_MESSAGE)
         .max_frame_size(LARGEST_MESSAGE)
         .max_write_buffer_size(WRITE_BUFFER)
-}
-
-/// For a request without what a WebSocket is opened with.
-fn not_a_websocket() -> Response {
-    let message = "this address has to be opened as a WebSocket";
-    let mut response = ApiError::new(ApiErrorCode::BadRequest, message).into_response();
-    *response.status_mut() = StatusCode::UPGRADE_REQUIRED;
-    let protocol = HeaderValue::from_static("websocket");
-    response.headers_mut().insert(header::UPGRADE, protocol);
-    response
 }
