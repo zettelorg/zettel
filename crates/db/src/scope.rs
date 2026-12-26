@@ -147,6 +147,18 @@ impl Scope {
         self.approver.is_some()
     }
 
+    /// See [`Approver::look_of_title`].
+    pub(crate) fn look_of_title(&self, title: &str) -> String {
+        let approver = self.approver.as_ref();
+        approver.map_or_else(|| title.to_owned(), |it| it.look_of_title(title))
+    }
+
+    /// See [`Approver::look_of_name`].
+    pub(crate) fn look_of_name(&self, name: &str) -> String {
+        let approver = self.approver.as_ref();
+        approver.map_or_else(|| name.to_owned(), |it| it.look_of_name(name))
+    }
+
     /// Whether a transaction that did `deed` may be committed. Without a deed nobody can agree to it.
     pub(crate) fn approves(&self, deed: Option<&Deed>) -> Result<(), DbError> {
         let Some(approver) = &self.approver else {

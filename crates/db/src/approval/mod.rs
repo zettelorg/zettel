@@ -17,8 +17,10 @@ use std::fmt::Debug;
 
 use zettel_api::ApiErrorCode;
 
-pub use deed::{Change, Deed, InGroup, Named, Opens, Place, Readers, Thing, Who};
-pub(crate) use tell::{Doomed, Turn, hidden_below};
+pub use deed::{
+    Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Shift, Thing, Who,
+};
+pub(crate) use tell::{Doomed, Turn, hides_some_below};
 
 use uuid::Uuid;
 
@@ -30,6 +32,13 @@ use crate::{DbError, Refusal};
 pub trait Approver: Debug + Send + Sync {
     /// Called once for each attempt to commit, before it. After `false` nothing has happened.
     fn approves(&self, deed: &Deed) -> bool;
+
+    /// How the title of a page, or the name of a space, looks to whoever approves. If two in one place look
+    /// the same, the deed says which one it is ([`Mark`]).
+    fn look_of_title(&self, title: &str) -> String;
+
+    /// The same for the name of a group.
+    fn look_of_name(&self, name: &str) -> String;
 }
 
 /// What a transaction does, as far as the functions that write have said it.

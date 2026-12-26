@@ -2,16 +2,15 @@
 //! takes what it saw at the first one ([`Before`]); without an [`Approver`](super::Approver) nobody looks,
 //! and all of this does nothing.
 
-use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, Grantee, GroupId, GroupName, PageId, SharingMode, SpaceId,
-    SpaceName, UserId, WorkspaceRole,
+    AccessLevel, AccessListId, Grantee, GroupId, PageId, SharingMode, SpaceId, SpaceName, UserId,
+    WorkspaceRole,
 };
 
-use super::deed::{Change, Deed, InGroup, Named, People, Place, Readers, Thing, Who};
+use super::deed::{Change, Deed, Hidden, InGroup, Named, People, Place, Readers, Thing, Who};
 use super::measure::{
-    Along, below, lists_of, lists_with, members, opens, people_on, place_of, space_name, spot_of,
-    who,
+    Along, Lists, below, label_of_group, lists_of, lists_with, members, opens, people_on, place_of,
+    space_label, spot_of, who,
 };
 use crate::DbError;
 use crate::access::{level_on, stored_list};
@@ -26,7 +25,7 @@ pub(crate) struct Before {
 
 impl Before {
     fn readers(&self) -> Readers {
-        Readers::count(self.people.values())
+        Readers::of(&self.people)
     }
 }
 
@@ -42,14 +41,14 @@ pub(crate) struct BeforeShare {
 #[derive(Debug)]
 pub(crate) struct BeforePerson {
     who: Who,
-    lists: Vec<Uuid>,
+    lists: Lists,
 }
 
 /// What was below a page that is deleted.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Doomed {
     pub(crate) gone: usize,
-    pub(crate) kept: usize,
+    pub(crate) keeps_some: bool,
 }
 
 /// Which group somebody goes into, or out of.
@@ -63,10 +62,10 @@ fn number(count: usize) -> Result<u32, DbError> {
     u32::try_from(count).map_err(|error| DbError::Internal(error.into()))
 }
 
-/// How many live pages below one the caller cannot see.
-pub(crate) async fn hidden_below(tx: &mut WorkspaceTx, page: PageId) -> Result<u32, DbError> {
+/// Whether there are live pages below one that the caller cannot see.
+pub(crate) async fn hides_some_below(tx: &mut WorkspaceTx, page: PageId) -> Result<bool, DbError> {
     let (_, hidden) = below(tx, page, Along::All { root: None }).await?;
-    Ok(hidden)
+    Ok(hidden != Hidden::Nothing)
 }
 
 impl WorkspaceTx {
@@ -85,7 +84,7 @@ impl WorkspaceTx {
         };
         let deed = Deed::Write {
             to: place_of(self, (space, page)).await?,
-            readers: Readers::count(people_on(self, list).await?.values()),
+            readers: Readers::of(&people_on(self, list).await?),
         };
         self.tell(deed);
         Ok(())
@@ -138,7 +137,7 @@ impl WorkspaceTx {
             thing: Thing {
                 place: place_of(self, (space, None)).await?,
                 below: 0,
-                hidden: 0,
+                hidden: Hidden::Nothing,
             },
             people: people_on(self, list).await?,
         }))
@@ -196,12 +195,12 @@ impl WorkspaceTx {
             self.tell(Deed::Copy {
                 from: Thing {
                     below: number(copied)?,
-                    hidden: 0,
+                    hidden: Hidden::Nothing,
                     ..before.thing
                 },
                 left_out: number(left_out)?,
                 to,
-                readers: Readers::count(people.values()),
+                readers: Readers::of(&people),
             });
         }
         Ok(())
@@ -226,10 +225,10 @@ impl WorkspaceTx {
                 readers: before.readers(),
                 page: Thing {
                     below: number(below.gone)?,
-                    hidden: 0,
+                    hidden: Hidden::Nothing,
                     ..before.thing
                 },
-                kept: number(below.kept)?,
+                keeps_some: below.keeps_some,
             });
         }
         Ok(())
@@ -301,7 +300,7 @@ impl WorkspaceTx {
             self.tell(Deed::NewSpace {
                 name: name.clone(),
                 everyone,
-                readers: Readers::count(people.values()),
+                readers: Readers::of(&people),
             });
         }
         Ok(())
@@ -315,8 +314,8 @@ impl WorkspaceTx {
         if self.needs_approval() {
             let people = people_on(self, list).await?;
             let deed = Deed::DeleteSpace {
-                name: space_name(self, space).await?,
-                readers: Readers::count(people.values()),
+                name: space_label(self, space).await?,
+                readers: Readers::of(&people),
             };
             self.tell(deed);
         }
@@ -326,13 +325,24 @@ impl WorkspaceTx {
     /// The names of groups are seen by everybody but guests, and that of the workspace by all.
     pub(crate) async fn tell_name(&mut self, of: Named) -> Result<(), DbError> {
         if self.needs_approval() {
-            let people = members(self, None).await?;
-            let guests_see_it = matches!(of, Named::Workspace(_));
-            let who_sees_it = people
-                .values()
-                .filter(|is_guest| guests_see_it || !**is_guest);
-            let seen_by = Readers::count(who_sees_it);
+            let all = members(self, None).await?;
+            let seen_by = match of {
+                Named::Workspace(_) => all,
+                Named::Group(_) | Named::NewGroup => Readers {
+                    people: all.people.saturating_sub(all.guests),
+                    guests: 0,
+                },
+            };
             self.tell(Deed::Name { of, seen_by });
+        }
+        Ok(())
+    }
+
+    /// Before it gets another name.
+    pub(crate) async fn tell_group_name(&mut self, group: GroupId) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let of = Named::Group(label_of_group(self, group).await?);
+            self.tell_name(of).await?;
         }
         Ok(())
     }
@@ -354,15 +364,15 @@ impl WorkspaceTx {
         &mut self,
         before: Option<BeforePerson>,
         user: UserId,
-        (group, name): (GroupId, &GroupName),
+        group: GroupId,
         turn: Turn,
     ) -> Result<(), DbError> {
         if let Some(BeforePerson { who, lists }) = before {
             let now = lists_of(self, user).await?;
             let change = InGroup {
                 who,
-                group: name.clone(),
-                people: Readers::count(members(self, Some(group)).await?.values()),
+                group: label_of_group(self, group).await?,
+                people: members(self, Some(group)).await?,
                 opens: opens(self, &lists, &now).await?,
             };
             self.tell(match turn {
@@ -374,15 +384,11 @@ impl WorkspaceTx {
     }
 
     /// Before it is deleted: nothing is left of it afterwards.
-    pub(crate) async fn tell_group_gone(
-        &mut self,
-        group: GroupId,
-        name: &GroupName,
-    ) -> Result<(), DbError> {
+    pub(crate) async fn tell_group_gone(&mut self, group: GroupId) -> Result<(), DbError> {
         if self.needs_approval() {
             let deed = Deed::DeleteGroup {
-                group: name.clone(),
-                people: Readers::count(members(self, Some(group)).await?.values()),
+                group: label_of_group(self, group).await?,
+                people: members(self, Some(group)).await?,
                 shared: lists_with(self, group).await?,
             };
             self.tell(deed);

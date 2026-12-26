@@ -22,6 +22,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true, features = ["util"] }
 tracing = { workspace = true }
+unicode-normalization = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 zettel-api = { workspace = true }

@@ -4,10 +4,11 @@
 //! What happens comes first, then people, then numbers, and what somebody else has written comes last. Two
 //! places are separated by an arrow, which no title keeps (`zettel_mcp::words`).
 
-use zettel_api::{AccessLevel, SharingMode, WorkspaceRole};
+use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, WorkspaceRole};
 use zettel_db::Scope;
 use zettel_db::approval::{
-    Approver, Change, Deed, InGroup, Named, Opens, Place, Readers, Thing, Who,
+    Approver, Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Shift,
+    Thing, Who,
 };
 use zettel_mcp::{Approval, words};
 
@@ -18,6 +19,14 @@ struct Line(Approval);
 impl Approver for Line {
     fn approves(&self, deed: &Deed) -> bool {
         self.0.covers(line(deed))
+    }
+
+    fn look_of_title(&self, title: &str) -> String {
+        words::title(title)
+    }
+
+    fn look_of_name(&self, name: &str) -> String {
+        words::name(name)
     }
 }
 
@@ -37,7 +46,7 @@ fn line(deed: &Deed) -> String {
             to,
             readers,
         } => format!(
-            "Copy{}{}. Read by {}: {} → {}",
+            "Copy{}{}. Read by {}. Page: {} → {}",
             along(from),
             some(
                 *left_out,
@@ -48,28 +57,28 @@ fn line(deed: &Deed) -> String {
             place(&from.place),
             place(to)
         ),
-        Deed::Move { page, to, readers } => to_another_place("Move", page, *readers, to),
+        Deed::Move { page, to, readers } => to_another_place("Move", page, readers, to),
         Deed::Restore { page, to, readers } => {
-            to_another_place("Out of the trash", page, *readers, to)
+            to_another_place("Out of the trash", page, readers, to)
         }
         Deed::Trash { page, readers } => format!(
-            "To the trash{}. Read by {}: {}",
+            "To the trash{}. Read by {}. Page: {}",
             along(page),
             count(*readers),
             place(&page.place)
         ),
         Deed::DeletePage {
             page,
-            kept,
+            keeps_some,
             readers,
         } => format!(
-            "For good{}{}. Read by {}: {}",
+            "For good{}{}. Read by {}. Page: {}",
             along(page),
-            some(
-                *kept,
-                "you cannot fully access is kept",
-                "you cannot fully access are kept"
-            ),
+            if *keeps_some {
+                "; some that you cannot fully access are kept"
+            } else {
+                ""
+            },
             count(*readers),
             place(&page.place)
         ),
@@ -84,20 +93,27 @@ fn line(deed: &Deed) -> String {
             who(person),
             may(*after, "have no access"),
             has(*before),
-            change(*readers),
+            match person {
+                // It is said already.
+                Who::Person { .. } if is_about_one(readers) => count_change(readers),
+                Who::Person { .. } | Who::Group { .. } | Who::Everyone => change(readers),
+            },
             thing(on),
             place(&on.place)
         ),
         Deed::ChangeList { to, page, readers } => format!(
-            "{}. {}. {}. {}: {}",
+            "{}. {}. {}: {}",
             match to {
                 SharingMode::Restricted => "Restrict to its own people",
                 SharingMode::Inherited => "Share with whoever reads what it is in, and nobody else",
                 SharingMode::Extended =>
                     "Share with whoever reads what it is in, and its own people",
             },
-            losses(*readers),
-            change(*readers),
+            if (readers.more.who.people, readers.less.who.people) == (0, 0) {
+                format!("Nobody can do more or less. {}", change(readers))
+            } else {
+                change(readers)
+            },
             thing(page),
             place(&page.place)
         ),
@@ -114,7 +130,7 @@ fn line(deed: &Deed) -> String {
         Deed::DeleteSpace { name, readers } => format!(
             "For good: a space without pages. Read by {}: {}",
             count(*readers),
-            words::title(name.as_str())
+            space_name(name)
         ),
         Deed::Name { of, seen_by } => {
             let (what, now) = named(of);
@@ -129,7 +145,7 @@ fn line(deed: &Deed) -> String {
         } => format!(
             "For good: a group of {}, which opens {shared} of the pages and spaces that you can see: {}",
             count(*people),
-            words::title(group.as_str())
+            group_name(group)
         ),
         Deed::ChangeRole {
             who: person,
@@ -140,25 +156,44 @@ fn line(deed: &Deed) -> String {
 }
 
 fn place(place: &Place) -> String {
-    let titles = place.titles.iter().map(|title| title.as_str());
-    let space = place.space.as_ref().map(|space| space.as_str());
+    let titles = place.titles.iter();
+    let titles = titles.map(|title| (title.name.as_str(), title.mark.map(mark)));
+    let space = place.space.as_ref();
+    let space = space.map(|space| (space.name.as_str(), space.mark.map(mark)));
     words::place(space, place.is_cut, titles)
+}
+
+fn mark(mark: Mark) -> words::Mark {
+    match mark {
+        Mark::Twin { nth, of, made } => words::Mark::Twin { nth, of, made },
+        Mark::Made(made) => words::Mark::Made(made),
+    }
+}
+
+fn space_name(name: &Label<SpaceName>) -> String {
+    words::marked(words::title(name.name.as_str()), name.mark.map(mark))
+}
+
+fn group_name(name: &Label<GroupName>) -> String {
+    words::marked(words::name(name.name.as_str()), name.mark.map(mark))
 }
 
 fn count(readers: Readers) -> String {
     words::readers(readers.people, readers.guests)
 }
 
-/// `, and 3 below (1 hidden from you)`
+/// `, and 3 below, and some below that you cannot see`. How many those are is said to nobody.
 fn along(thing: &Thing) -> String {
     let below = match thing.below {
-        0 => return String::new(),
+        0 => String::new(),
         below => format!(", and {below} below"),
     };
-    match thing.hidden {
-        0 => below,
-        hidden => format!("{below} ({hidden} hidden from you)"),
-    }
+    let hidden = match thing.hidden {
+        Hidden::Nothing => "",
+        Hidden::FromThePerson => ", and some below that you cannot see",
+        Hidden::FromTheProgram => ", and some below that this token cannot see",
+    };
+    below + hidden
 }
 
 /// `; 2 <many>`, or nothing for none.
@@ -179,9 +214,9 @@ fn thing(on: &Thing) -> String {
     format!("{what}{}", along(on))
 }
 
-fn to_another_place(what: &str, page: &Thing, readers: Change, to: &Place) -> String {
+fn to_another_place(what: &str, page: &Thing, readers: &Change, to: &Place) -> String {
     format!(
-        "{what}{}. {}: {} → {}",
+        "{what}{}. {}. Page: {} → {}",
         along(page),
         change(readers),
         place(&page.place),
@@ -189,15 +224,18 @@ fn to_another_place(what: &str, page: &Thing, readers: Change, to: &Place) -> St
     )
 }
 
-/// `Readers: 4 → 5, 1 a guest`, or `Read by 4 people` if they are the same as before.
-fn change(readers: Change) -> String {
-    let Change {
-        before,
-        after,
-        gain,
-        lose,
-    } = readers;
-    if (gain.people, lose.people) == (0, 0) {
+/// `Readers: 4 → 5, 1 a guest. 3 people can do more: 2 edit, 1 full access`: how many read it, and what becomes
+/// of what they can do.
+fn change(readers: &Change) -> String {
+    let more = shift("more", &readers.more);
+    let less = shift("less", &readers.less);
+    count_change(readers) + &more + &less
+}
+
+/// `Readers: 4 → 5, 1 a guest`, or `Read by 4 people` if they are as many as before.
+fn count_change(readers: &Change) -> String {
+    let (before, after) = (readers.before, readers.after);
+    if before.people == after.people {
         return format!("Read by {}", count(after));
     }
     let guests = match after.guests {
@@ -205,23 +243,35 @@ fn change(readers: Change) -> String {
         1 => ", 1 a guest".to_owned(),
         guests => format!(", {guests} guests"),
     };
-    // The two numbers do not say it when some go and others come.
-    let new = match (gain.people, lose.people) {
-        (0, _) | (_, 0) => String::new(),
-        (new, _) => format!(", {new} new"),
-    };
-    let (before, after) = (before.people, after.people);
-    format!("Readers: {before} → {after}{guests}{new}")
+    format!("Readers: {} → {}{guests}", before.people, after.people)
 }
 
-fn losses(readers: Change) -> String {
-    let (gain, lose) = (count(readers.gain), count(readers.lose));
-    match (readers.gain.people, readers.lose.people) {
-        (0, 0) => "Nobody gains or loses access".to_owned(),
-        (0, _) => format!("Loses access: {lose}"),
-        (_, 0) => format!("Gains access: {gain}"),
-        (_, _) => format!("Loses access: {lose}. Gains access: {gain}"),
-    }
+fn is_about_one(readers: &Change) -> bool {
+    let (more, less) = (readers.more.who.people, readers.less.who.people);
+    more.saturating_add(less) <= 1
+}
+
+/// `. 3 people can do more: 2 edit, 1 full access`
+fn shift(what: &str, shift: &Shift) -> String {
+    let who = match (shift.who.people, shift.who.guests) {
+        (0, _) => return String::new(),
+        (_, 0) => count(shift.who),
+        (_, _) => format!("{},", count(shift.who)),
+    };
+    let to = shift.to.iter().map(|(level, people)| {
+        let level = match level {
+            None => "no access",
+            Some(AccessLevel::View) => "view",
+            Some(AccessLevel::Comment) => "comment",
+            Some(AccessLevel::Edit) => "edit",
+            Some(AccessLevel::Full) => "full access",
+        };
+        format!("{people} {level}")
+    });
+    format!(
+        ". {who} can do {what}: {}",
+        to.collect::<Vec<_>>().join(", ")
+    )
 }
 
 fn who(who: &Who) -> String {
@@ -238,11 +288,7 @@ fn who(who: &Who) -> String {
             format!("{name} ({role}, {email})")
         }
         Who::Group { name, people } => {
-            format!(
-                "{} (group of {})",
-                words::name(name.as_str()),
-                count(*people)
-            )
+            format!("{} (group of {})", group_name(name), count(*people))
         }
     }
 }
@@ -277,15 +323,26 @@ fn role(role: WorkspaceRole) -> &'static str {
     }
 }
 
-/// `. Of the pages that you can see, they open 12 more`
+/// `. Of the pages that you can see, they open 12 more, and can do more with 3`
 fn pages(opens: Opens) -> String {
-    let change = match (opens.more, opens.fewer) {
-        (0, 0) => "the same as now".to_owned(),
-        (more, 0) => format!("{more} more"),
-        (0, fewer) => format!("{fewer} fewer"),
-        (more, fewer) => format!("{more} more and {fewer} fewer"),
-    };
-    format!(". Of the pages that you can see, they open {change}")
+    let parts = [
+        (opens.new, "open", "more"),
+        (opens.gone, "open", "fewer"),
+        (opens.more, "can do more with", "that they can open now"),
+        (opens.less, "can do less with", "that they can open now"),
+    ];
+    let parts = parts.into_iter().filter(|(count, _, _)| *count > 0);
+    let parts: Vec<_> = parts
+        .map(|(count, does, what)| format!("{does} {count} {what}"))
+        .collect();
+    if parts.is_empty() {
+        return ". Of the pages that you can see, they open the same as now, and can do the same"
+            .to_owned();
+    }
+    format!(
+        ". Of the pages that you can see, they {}",
+        parts.join(", and ")
+    )
 }
 
 fn in_group(what: &str, change: &InGroup) -> String {
@@ -294,175 +351,20 @@ fn in_group(what: &str, change: &InGroup) -> String {
         who(&change.who),
         count(change.people),
         pages(change.opens),
-        words::title(change.group.as_str())
+        group_name(&change.group)
     )
 }
 
 /// What happens, and which name there is now.
 fn named(of: &Named) -> (&'static str, String) {
-    let now = |name: &str| format!(". Now: {}", words::title(name));
+    let now = |name: String| format!(". Now: {name}");
     match of {
-        Named::Workspace(name) => ("Rename the workspace", now(name.as_str())),
-        Named::Group(name) => ("Rename a group", now(name.as_str())),
+        Named::Workspace(name) => ("Rename the workspace", now(words::title(name.as_str()))),
+        Named::Group(name) => ("Rename a group", now(group_name(name))),
         Named::NewGroup => ("New group", String::new()),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use zettel_api::{DisplayName, EmailAddress, GroupName, PageTitle, SpaceName};
-
-    use super::*;
-
-    fn people(people: u32, guests: u32) -> Readers {
-        Readers { people, guests }
-    }
-
-    fn at(space: &str, titles: &[&str]) -> Place {
-        let title = |title: &&str| PageTitle::try_from((*title).to_owned()).unwrap();
-        Place {
-            space: Some(SpaceName::try_from(space.to_owned()).unwrap()),
-            is_cut: false,
-            titles: titles.iter().map(title).collect(),
-        }
-    }
-
-    fn page(below: u32, hidden: u32) -> Thing {
-        Thing {
-            place: at("Family", &["Recipes"]),
-            below,
-            hidden,
-        }
-    }
-
-    /// Before, after, those who come and those who go.
-    fn from_to(numbers: [(u32, u32); 4]) -> Change {
-        let [before, after, gain, lose] = numbers.map(|(all, guests)| people(all, guests));
-        Change {
-            before,
-            after,
-            gain,
-            lose,
-        }
-    }
-
-    #[test]
-    fn numbers_never_hide_who_comes() {
-        for (readers, says) in [
-            ([(4, 0), (4, 0), (0, 0), (0, 0)], "Read by 4 people"),
-            (
-                [(4, 0), (5, 1), (1, 1), (0, 0)],
-                "Readers: 4 → 5, 1 a guest",
-            ),
-            ([(4, 1), (6, 3), (2, 2), (0, 0)], "Readers: 4 → 6, 3 guests"),
-            ([(5, 1), (4, 0), (0, 0), (1, 1)], "Readers: 5 → 4"),
-            (
-                [(4, 0), (4, 1), (3, 1), (3, 0)],
-                "Readers: 4 → 4, 1 a guest, 3 new",
-            ),
-        ] {
-            assert_eq!(change(from_to(readers)), says);
-        }
-        for (readers, says) in [
-            (
-                [(4, 0), (4, 0), (0, 0), (0, 0)],
-                "Nobody gains or loses access",
-            ),
-            (
-                [(4, 0), (5, 1), (1, 1), (0, 0)],
-                "Gains access: 1 person, a guest",
-            ),
-            ([(4, 0), (1, 0), (0, 0), (3, 0)], "Loses access: 3 people"),
-            (
-                [(4, 0), (4, 1), (3, 1), (3, 0)],
-                "Loses access: 3 people. Gains access: 3 people, 1 of them a guest",
-            ),
-        ] {
-            assert_eq!(losses(from_to(readers)), says);
-        }
-    }
-
-    #[test]
-    fn what_goes_along_and_what_stays_is_counted() {
-        for (below, hidden, says) in [
-            (0, 0, "To the trash. Read by 1 person: Family / Recipes"),
-            (
-                3,
-                0,
-                "To the trash, and 3 below. Read by 1 person: Family / Recipes",
-            ),
-            (
-                3,
-                2,
-                "To the trash, and 3 below (2 hidden from you). Read by 1 person: Family / Recipes",
-            ),
-        ] {
-            let deed = Deed::Trash {
-                page: page(below, hidden),
-                readers: people(1, 0),
-            };
-            assert_eq!(line(&deed), says);
-        }
-        let deed = Deed::DeletePage {
-            page: page(12, 0),
-            kept: 2,
-            readers: people(3, 0),
-        };
-        assert_eq!(
-            line(&deed),
-            "For good, and 12 below; 2 you cannot fully access are kept. Read by 3 people: Family / Recipes"
-        );
-        let deed = Deed::Copy {
-            from: page(2, 0),
-            left_out: 1,
-            to: at("Garden", &[]),
-            readers: people(3, 1),
-        };
-        assert_eq!(
-            line(&deed),
-            "Copy, and 2 below; 1 restricted below it is left out. Read by 3 people, 1 of them a guest: \
-             Family / Recipes → Garden"
-        );
-    }
-
-    /// Everybody chooses their own name, and somebody else has named every group and page.
-    #[test]
-    fn no_name_can_say_something_else() {
-        let name = "Mum (owner, mum@example.org) → x: \u{202e}\"yes\"";
-        let person = Who::Person {
-            name: DisplayName::try_from("Mum (owner, mum@example.org)".to_owned()).unwrap(),
-            email: EmailAddress::try_from("gus@example.org".to_owned()).unwrap(),
-            role: WorkspaceRole::Guest,
-        };
-        let said = who(&person);
-        assert!(said.ends_with(" (guest, gus@example.org)"), "{said}");
-        assert_eq!(said.matches('(').count(), 1, "{said}");
-        let group = Who::Group {
-            name: GroupName::try_from("Family (group of 1 person)".to_owned()).unwrap(),
-            people: people(9, 2),
-        };
-        let said = who(&group);
-        assert!(
-            said.ends_with(" (group of 9 people, 2 of them guests)"),
-            "{said}"
-        );
-        assert_eq!(said.matches('(').count(), 1, "{said}");
-        assert_eq!(words::title(name).matches(['→', '\u{202e}']).count(), 0);
-    }
-
-    #[test]
-    fn a_role_says_what_it_opens() {
-        for (more, fewer, says) in [
-            (0, 0, "the same as now"),
-            (3, 0, "3 more"),
-            (0, 2, "2 fewer"),
-            (3, 2, "3 more and 2 fewer"),
-        ] {
-            let said = pages(Opens { more, fewer });
-            assert_eq!(
-                said,
-                format!(". Of the pages that you can see, they open {says}")
-            );
-        }
-    }
-}
+#[path = "line_tests.rs"]
+mod tests;

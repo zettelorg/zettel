@@ -1,18 +1,19 @@
 //! A caller whose changes somebody has to agree to.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, Grantee, MovePage, PageEdit, PageOrder,
-    PageTitle, TokenScope,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, MovePage, PageEdit,
+    PageId, PageOrder, PageTitle, TokenScope,
 };
-use zettel_db::approval::{Approver, Deed, Place, Readers, Thing};
-use zettel_db::{DbError, Refusal, Scope};
-use zettel_test_support::fixtures::Tree;
+use zettel_db::approval::{Approver, Deed, Hidden, Mark, Place, Readers, Thing};
+use zettel_db::{DbError, Intent, Refusal, Scope};
+use zettel_test_support::fixtures::{Actor, Tree};
 
 use super::support::{Stage, below, refusal};
-use crate::support::token_scope;
+use crate::support::{scope, token_scope};
 
 /// Always decides the same, and remembers what it was asked about.
 #[derive(Debug, Default)]
@@ -25,6 +26,15 @@ impl Approver for Always {
     fn approves(&self, deed: &Deed) -> bool {
         self.list().push(deed.clone());
         self.agrees
+    }
+
+    /// Whoever approves does not tell upper case from lower.
+    fn look_of_title(&self, title: &str) -> String {
+        title.to_lowercase()
+    }
+
+    fn look_of_name(&self, name: &str) -> String {
+        name.to_lowercase()
     }
 }
 
@@ -63,7 +73,9 @@ async fn only_what_is_agreed_to_happens_and_is_written_down() -> Result<()> {
     };
     for agrees in [false, true] {
         let program = token_scope(&stage.test_db, db, a, &a.member, TokenScope::Write).await?;
-        let program = db.begin_activity(program, "change_page", None).await?;
+        let program = db
+            .begin_activity(program, "change_page", None, Intent::ToChange)
+            .await?;
         let approver = Always::new(agrees);
         let asking = program.asking(approver.clone());
         let changed = db.edit_page(&asking, child, &edit).await;
@@ -71,7 +83,7 @@ async fn only_what_is_agreed_to_happens_and_is_written_down() -> Result<()> {
             anyhow::bail!("not asked once about a text: {approver:?}");
         };
         // As it was before: that is what was approved.
-        let titles: Vec<_> = to.titles.iter().map(|title| title.as_str()).collect();
+        let titles: Vec<_> = to.titles.iter().map(|title| title.name.as_str()).collect();
         assert_eq!((titles, *readers), (vec!["Plan", "Budget"], people(4, 0)));
         let lines = "SELECT coalesce(outcome, 'open') FROM token_activity ORDER BY id DESC LIMIT 1";
         let line = stage.test_db.texts(lines, &[]).await?;
@@ -140,24 +152,40 @@ async fn a_move_says_who_comes_and_who_goes() -> Result<()> {
     let Deed::Move { page, to, readers } = deed else {
         anyhow::bail!("{deed:?}");
     };
-    let titled = |title: &str| -> Result<PageTitle> { Ok(PageTitle::try_from(title.to_owned())?) };
+    let names = |place: &Place| {
+        let names = place
+            .titles
+            .iter()
+            .map(|title| title.name.as_str().to_owned());
+        names.collect::<Vec<_>>()
+    };
     // The member cannot open the space `Board`.
     assert_eq!(to.space, None);
-    assert_eq!(to.titles, [titled("Party")?]);
+    assert_eq!(names(&to), ["Party"]);
+    // Nobody can say whether there is another party in a space that is not named.
+    assert!(matches!(to.titles[0].mark, Some(Mark::Made(_))), "{to:?}");
     let Thing {
         place,
         below,
         hidden,
     } = page;
-    let Place { is_cut, titles, .. } = place;
-    let expected = ["Plan", "Budget", "Salaries", "Bonus"].map(titled);
-    let expected = expected.into_iter().collect::<Result<Vec<_>>>()?;
-    assert_eq!((is_cut, titles, below, hidden), (false, expected, 0, 0));
+    assert_eq!(names(&place), ["Plan", "Budget", "Salaries", "Bonus"]);
+    assert!(place.titles.iter().all(|title| title.mark.is_none()));
+    assert_eq!((place.is_cut, below, hidden), (false, 0, Hidden::Nothing));
     assert_eq!(
         (readers.before, readers.after),
         (people(2, 0), people(2, 1))
     );
-    assert_eq!((readers.gain, readers.lose), (people(1, 1), people(1, 0)));
+    let guest_comes = BTreeMap::from([(Some(AccessLevel::View), 1)]);
+    assert_eq!(
+        (readers.more.who, readers.more.to),
+        (people(1, 1), guest_comes)
+    );
+    let admin_goes = BTreeMap::from([(None, 1)]);
+    assert_eq!(
+        (readers.less.who, readers.less.to),
+        (people(1, 0), admin_goes)
+    );
     stage.close().await
 }
 
@@ -177,5 +205,100 @@ async fn a_confined_program_trashes_only_what_it_sees() -> Result<()> {
         .await?;
     db.trash_page(&program, leaf.node.id).await?;
     db.trash_page(&stage.member, pages.child).await?;
+    stage.close().await
+}
+
+/// What the deed counts is what `readable_lists` says of each person.
+#[tokio::test]
+async fn a_change_says_what_everybody_can_do_and_not_only_who_reads() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, a, pages) = (&stage.db, &stage.world.a, &stage.pages);
+    let tree = Tree::new(&stage.test_db, a);
+    // Everybody may edit the space, and each only reads this page, but for the owner. As a guest somebody
+    // cannot have full access, whatever is written down.
+    let leaf = tree.page(below(pages.root), "Leaf").await?;
+    let list = tree.restrict(leaf).await?;
+    let group = a
+        .group_of(&stage.test_db, "All", &[&a.member, &a.guest])
+        .await?;
+    let person = |actor: &Actor| Grantee::User { user_id: actor.id };
+    for (grantee, level) in [
+        (Grantee::Everyone, AccessLevel::View),
+        (Grantee::Group { group_id: group }, AccessLevel::Comment),
+        (person(&a.owner), AccessLevel::Full),
+        (person(&a.guest), AccessLevel::Full),
+    ] {
+        tree.grant(list, grantee, level).await?;
+    }
+    let everybody = [&a.owner, &a.admin, &a.member, &a.guest, &stage.world.both];
+    let levels = async || {
+        let list = "SELECT access_list_id FROM pages WHERE id = $1";
+        let list = sqlx::query_scalar(list).bind(leaf.0);
+        let list = AccessListId(list.fetch_one(stage.test_db.pool()).await?);
+        let mut levels = Vec::new();
+        for actor in everybody {
+            let scope = scope(db, actor, a.id).await?;
+            levels.push(db.readable_lists(&scope).await?.level(list));
+        }
+        anyhow::Ok(levels)
+    };
+    let before = levels().await?;
+    let approver = Always::new(true);
+    let owner = stage.owner.clone().asking(approver.clone());
+    db.inherit_page_access(&owner, leaf).await?;
+    let after = levels().await?;
+    let deed = approver.asked().pop().context("not asked")?;
+    let Deed::ChangeList { readers, .. } = deed else {
+        anyhow::bail!("{deed:?}");
+    };
+    let count = |is_it: fn(&Option<AccessLevel>, &Option<AccessLevel>) -> bool| {
+        let mut to = BTreeMap::new();
+        for (_, after) in before.iter().zip(&after).filter(|(b, a)| is_it(b, a)) {
+            *to.entry(*after).or_default() += 1_u32;
+        }
+        to
+    };
+    assert_eq!(readers.more.to, count(|before, after| after > before));
+    assert_eq!(readers.less.to, count(|before, after| after < before));
+    let edit = Some(AccessLevel::Edit);
+    assert_eq!(
+        readers.more.to,
+        BTreeMap::from([(edit, 3)]),
+        "{before:?} {after:?}"
+    );
+    assert_eq!(readers.less.to, BTreeMap::from([(None, 1)]));
+    stage.close().await
+}
+
+/// Two that look the same are told apart, wherever they are in the place, and also in the trash.
+#[tokio::test]
+async fn whatever_looks_the_same_is_marked() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, pages) = (&stage.world.a, &stage.pages);
+    let tree = Tree::new(&stage.test_db, a);
+    let twin = tree.page(below(pages.root), "BUDGET").await?;
+    let inside = tree.page(below(twin), "Notes").await?;
+    tree.page(below(pages.root), "Budgets").await?;
+    let hidden = tree.page(below(pages.root), "Budget").await?;
+    tree.restrict(hidden).await?;
+    let marks = async |page: PageId| {
+        let approver = Always::new(false);
+        let member = stage.member.clone().asking(approver.clone());
+        assert!(stage.db.trash_page(&member, page).await.is_err());
+        let deed = approver.asked().pop().context("not asked")?;
+        let Deed::Trash { page, .. } = deed else {
+            anyhow::bail!("{deed:?}");
+        };
+        let marks = page.place.titles.iter().map(|title| match title.mark {
+            Some(Mark::Twin { nth, of, .. }) => (nth, of),
+            Some(Mark::Made(_)) | None => (0, 0),
+        });
+        anyhow::Ok(marks.collect::<Vec<_>>())
+    };
+    assert_eq!(marks(pages.child).await?, [(0, 0), (1, 2)]);
+    assert_eq!(marks(twin).await?, [(0, 0), (2, 2)]);
+    assert_eq!(marks(inside).await?, [(0, 0), (2, 2), (0, 0)]);
+    tree.trash(twin).await?;
+    assert_eq!(marks(pages.child).await?, [(0, 0), (0, 0)]);
     stage.close().await
 }

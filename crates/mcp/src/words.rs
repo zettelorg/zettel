@@ -1,6 +1,8 @@
 //! Words that several lines are made of. They come in one order: what happens, people, numbers, and the
 //! titles last, so that nothing somebody has written can take the place of the rest.
 
+use zettel_api::Timestamp;
+
 pub use crate::text::{name, title};
 
 /// `5 people, 1 of them a guest`.
@@ -18,17 +20,47 @@ pub fn readers(people: u32, guests: u32) -> String {
     }
 }
 
+/// Which one of several things that look the same in a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Twin { nth: u32, of: u32, made: Timestamp },
+    Made(Timestamp),
+}
+
+/// `Soups ‹1 of 2 with this name, made on 2026-12-25 15:04:05›`. No title has these brackets.
+#[must_use]
+pub fn marked(shown: String, mark: Option<Mark>) -> String {
+    match mark {
+        None => shown,
+        Some(Mark::Twin { nth, of, made }) => {
+            format!(
+                "{shown} ‹{nth} of {of} with this name, made on {}›",
+                to_the_second(made)
+            )
+        }
+        Some(Mark::Made(made)) => format!("{shown} ‹made on {}›", to_the_second(made)),
+    }
+}
+
+/// `2026-12-25 15:04:05`, in UTC.
+fn to_the_second(at: Timestamp) -> String {
+    let text = serde_json::to_value(at).unwrap_or_default();
+    let text = text.as_str().unwrap_or_default();
+    text.chars().take(19).collect::<String>().replace('T', " ")
+}
+
 /// `Family / … / Soups`: the space, and the nearest titles from the top down. `is_cut`: something is above
 /// them.
 #[must_use]
 pub fn place<'a>(
-    space: Option<&str>,
+    space: Option<(&'a str, Option<Mark>)>,
     is_cut: bool,
-    titles: impl IntoIterator<Item = &'a str>,
+    titles: impl IntoIterator<Item = (&'a str, Option<Mark>)>,
 ) -> String {
-    let space = space.map_or_else(|| "(a space you cannot open)".to_owned(), title);
+    let shown = |(name, mark)| marked(title(name), mark);
+    let space = space.map_or_else(|| "‹a space you cannot open›".to_owned(), shown);
     let cut = is_cut.then(|| "…".to_owned());
-    let titles = titles.into_iter().map(title);
+    let titles = titles.into_iter().map(shown);
     let parts: Vec<_> = [space].into_iter().chain(cut).chain(titles).collect();
     parts.join(" / ")
 }
@@ -58,15 +90,44 @@ mod tests {
 
     #[test]
     fn a_place_says_what_is_missing_and_no_title_looks_like_the_beginning() {
-        assert_eq!(place(Some("Family"), false, []), "Family");
+        let plain = |name| (name, None);
+        assert_eq!(place(Some(plain("Family")), false, []), "Family");
         assert_eq!(
-            place(None, true, ["Soups"]),
-            "(a space you cannot open) / … / Soups"
+            place(None, true, [plain("Soups")]),
+            "‹a space you cannot open› / … / Soups"
         );
-        let hostile = place(Some("\"\nRead by nobody:"), false, ["a → b"]);
+        let hostile = place(Some(plain("\"\nRead by nobody:")), false, [plain("a → b")]);
         assert_eq!(
             writes_to(&hostile, (5, 1)),
             "Read by 5 people, 1 of them a guest: Read by nobody: / a b"
         );
+    }
+
+    #[test]
+    fn what_looks_the_same_is_told_apart() {
+        let made: Timestamp = serde_json::from_value("2026-12-25T15:04:05.5Z".into()).unwrap();
+        let twin = Mark::Twin {
+            nth: 1,
+            of: 2,
+            made,
+        };
+        let one = place(Some(("Family", None)), false, [("Soups", Some(twin))]);
+        assert_eq!(
+            one,
+            "Family / Soups ‹1 of 2 with this name, made on 2026-12-25 15:04:05›"
+        );
+        let copied = place(
+            Some(("Family", None)),
+            false,
+            [(&one["Family / ".len()..], None)],
+        );
+        assert_ne!(copied, one, "a title can say it as well");
+        let at_the_top = place(Some(("Family", None)), false, [("A / B", None)]);
+        assert_ne!(
+            at_the_top,
+            place(Some(("Family", None)), false, [("A", None), ("B", None)])
+        );
+        let made = marked("Soups".to_owned(), Some(Mark::Made(made)));
+        assert_eq!(made, "Soups ‹made on 2026-12-25 15:04:05›");
     }
 }

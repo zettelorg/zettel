@@ -15,7 +15,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
-use zettel_db::Scope;
+use zettel_db::{Intent, Scope};
 use zettel_mcp::Approval;
 use zettel_ops::{Effect, Operation};
 
@@ -63,7 +63,12 @@ pub(crate) async fn begin(
         // Two tools can be the same route, and one of them does more.
         let approval = parts.extensions.get::<Approval>();
         let name = approval.map_or(operation.id.as_str(), Approval::tool);
-        state.db().begin_activity(scope, name, subject).await?
+        let intent = match approval {
+            Some(approval) if approval.is_question() => Intent::ToAsk,
+            Some(_) | None => Intent::ToChange,
+        };
+        let db = state.db();
+        db.begin_activity(scope, name, subject, intent).await?
     };
     if let Some(Noted(noted)) = parts.extensions.get() {
         // Nobody else fills it. If somebody did, theirs would be the same.

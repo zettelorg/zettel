@@ -13,7 +13,7 @@ use super::moves::relocate;
 use super::read::read_page;
 use super::{LivePage, PageInTrash, part};
 use crate::access::{as_reader, readable_cte, readable_level};
-use crate::approval::hidden_below;
+use crate::approval::hides_some_below;
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::write::{WorkspaceTx, retry};
@@ -29,7 +29,7 @@ impl Refusal {
     /// For a program that may only go into one space, without its restricted pages.
     pub(crate) const HIDDEN_BELOW: Self = Self::new(
         ApiErrorCode::Forbidden,
-        "there are pages below this one that this API token cannot see",
+        "there are some pages below this one that this token cannot see",
     );
 }
 
@@ -175,7 +175,7 @@ impl PageInTrash {
 /// Refuses a program that is confined to a space if there is something below the page that it cannot see: it
 /// would take away pages that it knows nothing about, and so nobody would tell the person behind it.
 async fn only_what_it_can_see(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
-    if tx.scope().is_confined() && hidden_below(tx, page).await? > 0 {
+    if tx.scope().is_confined() && hides_some_below(tx, page).await? {
         return Err(Refusal::HIDDEN_BELOW.into());
     }
     Ok(())

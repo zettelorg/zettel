@@ -58,7 +58,7 @@ async fn what_the_caller_cannot_see_is_not_named() {
     let hidden = json!({ "space": null, "readers": 3, "guests": 0 });
     let detached = json!({ "at": "detached" });
     let (page, _) = read(TokenScope::Write, 1, detached, hidden).await;
-    let line = "Read by 3 people: (a space you cannot open) / … / P0";
+    let line = "Read by 3 people: ‹a space you cannot open› / … / P0 ‹made on 2026-12-25 15:00:00›";
     assert_eq!(page["destination"], line);
 }
 
@@ -66,7 +66,8 @@ async fn what_the_caller_cannot_see_is_not_named() {
 #[tokio::test]
 async fn a_long_path_is_cut_at_its_beginning() {
     let (page, asked) = read(TokenScope::Write, 30, json!({ "at": "root" }), family(4, 0)).await;
-    let line = "Read by 4 people: Family / … / P4 / P3 / P2 / P1 / P0";
+    let line =
+        "Read by 4 people: Family / … / P4 ‹made on 2026-12-25 15:00:00› / P3 / P2 / P1 / P0";
     assert_eq!(page["destination"], line);
     assert_eq!(asked, PATH + 2);
 }

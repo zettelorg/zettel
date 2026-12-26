@@ -239,22 +239,15 @@ async fn what_cannot_be_written_down_does_not_happen() -> Result<()> {
     scene.db.close().await
 }
 
-/// A client that leaves half way has the line, and nobody says what became of it.
-#[tokio::test]
-async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
-    let scene = Scene::new().await?;
-    let (a, member) = (&scene.world.a, &scene.world.a.member);
-    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
-    let assistant = Assistant::new(&scene.app, &token);
-    // Holds the lock that every change in the workspace waits for.
+/// Calls `trash_page` while every change in the workspace has to wait, and leaves before it is done.
+async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Result<()> {
     let hold = "WITH held AS MATERIALIZED
                   (SELECT id FROM workspaces WHERE id = $1::uuid FOR UPDATE)
                 SELECT pg_sleep(1.5)::text FROM held";
-    let id = a.id.0.to_string();
+    let id = scene.world.a.id.0.to_string();
     let id = [id.as_str()];
     let leaves = async {
         tokio::time::sleep(Duration::from_millis(400)).await;
-        let page = json!({ "page_id": scene.pages.child });
         let call = assistant.call("trash_page", page);
         tokio::time::timeout(Duration::from_millis(700), call).await
     };
@@ -262,6 +255,23 @@ async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
     held?;
     assert!(left.is_err(), "it did not wait: {left:?}");
     tokio::time::sleep(Duration::from_millis(500)).await;
+    let trashed = "SELECT id::text FROM pages WHERE id = $1::uuid AND trashed_at IS NOT NULL";
+    let child = scene.pages.child.0.to_string();
+    let trashed = scene.db.texts(trashed, &[&child]).await?;
+    assert_eq!(trashed, [], "it was done all the same");
+    Ok(())
+}
+
+/// A client that leaves half way has the line, and nobody says what became of it.
+#[tokio::test]
+async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, member) = (&scene.world.a, &scene.world.a.member);
+    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let assistant = Assistant::new(&scene.app, &token);
+    // Not a question, whether it is the right line or not.
+    let page = json!({ "page_id": scene.pages.child, "destination": "To the trash" });
+    leave_half_way(&scene, &assistant, page).await?;
     let [line] = scene
         .activity(member)
         .await?
@@ -272,13 +282,19 @@ async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
         (line.operation.as_str(), line.outcome),
         ("trash_page", ActivityOutcome::Unknown)
     );
-    let trashed = "SELECT id::text FROM pages WHERE id = $1::uuid AND trashed_at IS NOT NULL";
-    let child = scene.pages.child.0.to_string();
-    assert_eq!(
-        scene.db.texts(trashed, &[&child]).await?,
-        [],
-        "it was done all the same"
-    );
+    scene.db.close().await
+}
+
+/// Nothing can have happened then, so nobody has to wonder.
+#[tokio::test]
+async fn a_question_that_nobody_waited_for_is_not_listed() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, member) = (&scene.world.a, &scene.world.a.member);
+    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let assistant = Assistant::new(&scene.app, &token);
+    let page = json!({ "page_id": scene.pages.child });
+    leave_half_way(&scene, &assistant, page).await?;
+    assert!(scene.activity(member).await?.is_empty());
     scene.db.close().await
 }
 

@@ -7,27 +7,34 @@ use super::{as_reader, chain_cte, readable_cte};
 use crate::codec::decode;
 use crate::{Db, DbError, Refusal, Scope};
 
-/// Whoever is on a list of `chain` (see `chain_cte`): each person once, by whatever way they are on it, and
-/// whether they are a guest. Also somebody whose account is disabled: whoever shares a page with one colleague
+/// Whoever is on a list of `chain` (see `chain_cte`): each person once, by whatever way they are on it, whether
+/// they are a guest, and what they may do, by the same rule as `readable_cte`. Also somebody whose account is disabled: whoever shares a page with one colleague
 /// would see that in the number.
 macro_rules! people_cte {
     () => {
-        "given AS (
-           SELECT g.user_id, g.group_id FROM chain c
+        concat!(
+            "given AS (
+           SELECT g.user_id, g.group_id, g.level FROM chain c
              JOIN access_grants g ON g.workspace_id = $1 AND g.access_list_id = c.id
          ), named AS (
-           SELECT user_id FROM given WHERE user_id IS NOT NULL
+           SELECT user_id, level FROM given WHERE user_id IS NOT NULL
            UNION
-           SELECT gm.user_id FROM given
+           SELECT gm.user_id, given.level FROM given
              JOIN group_members gm ON gm.workspace_id = $1 AND gm.group_id = given.group_id
            UNION
-           SELECT m.user_id FROM memberships m
-            WHERE m.workspace_id = $1 AND m.role <> 'guest'
-              AND EXISTS (SELECT 1 FROM given WHERE user_id IS NULL AND group_id IS NULL)
+           SELECT m.user_id, given.level FROM given
+             JOIN memberships m ON m.workspace_id = $1 AND m.role <> 'guest'
+            WHERE given.user_id IS NULL AND given.group_id IS NULL
          ), people AS (
-           SELECT n.user_id, m.role = 'guest' AS is_guest FROM named n
+           SELECT n.user_id, m.role = 'guest' AS is_guest,
+                  LEAST(max(n.level), ",
+            $crate::access::highest_level!("m.role"),
+            ")::smallint AS level
+             FROM named n
              JOIN memberships m ON m.workspace_id = $1 AND m.user_id = n.user_id
+            GROUP BY n.user_id, m.role
          )"
+        )
     };
 }
 pub(crate) use people_cte;

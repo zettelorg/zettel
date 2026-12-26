@@ -30,6 +30,12 @@ impl Approval {
         &self.tool
     }
 
+    /// Whether the program only asks what the change would do. No line is this, so it is never made.
+    #[must_use]
+    pub fn is_question(&self) -> bool {
+        &*self.said == ASK
+    }
+
     /// Whether the change that does this was approved. Ask it when the change is made and can still be undone.
     #[must_use]
     pub fn covers(&self, line: String) -> bool {
@@ -46,6 +52,9 @@ impl Approval {
         truth.unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
+
+/// What a program says that does not have the line.
+pub(crate) const ASK: &str = "?";
 
 /// What the argument is called. `None` for a tool that only reads.
 pub(crate) fn argument(effect: Effect) -> Option<&'static str> {

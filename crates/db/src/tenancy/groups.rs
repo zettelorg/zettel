@@ -156,13 +156,13 @@ impl Db {
         if group.name == *name {
             return Ok(group);
         }
+        tx.tell_group_name(id).await?;
         sqlx::query("UPDATE groups SET name = $3 WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
             .bind(name.as_str())
             .execute(tx.conn())
             .await?;
-        tx.tell_name(Named::Group(group.name.clone())).await?;
         let entry = WorkspaceAudit::GroupRenamed {
             group: id,
             to: name,
@@ -187,7 +187,7 @@ impl Db {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
         let members = readers_of(&mut tx, Grantee::Group { group_id: id }).await?;
         let before = held(&mut tx).await?;
-        tx.tell_group_gone(id, &group.name).await?;
+        tx.tell_group_gone(id).await?;
         sqlx::query("DELETE FROM groups WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
@@ -236,8 +236,7 @@ impl Db {
         if added.rows_affected() == 0 {
             return Ok(());
         }
-        tx.tell_group(person, user, (id, &group.name), Turn::In)
-            .await?;
+        tx.tell_group(person, user, id, Turn::In).await?;
         let entry = WorkspaceAudit::GroupMemberAdded {
             user,
             group: &group.name,
@@ -280,8 +279,7 @@ impl Db {
             return Ok(());
         }
         stamp(&mut tx, before, Some(user)).await?;
-        tx.tell_group(person, user, (id, &group.name), Turn::Out)
-            .await?;
+        tx.tell_group(person, user, id, Turn::Out).await?;
         let entry = WorkspaceAudit::GroupMemberRemoved {
             user,
             group: &group.name,

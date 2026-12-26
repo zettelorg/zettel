@@ -35,7 +35,7 @@ struct DoomedRow {
 impl PageInTrash {
     /// Deletes the page for good, with those below it to which the caller has full access. The others stay
     /// in the trash, at the top of their space. No answer tells the caller that there are any; whoever has to
-    /// approve it is told how many.
+    /// approve it is told that there are some.
     pub(crate) async fn delete(self, tx: &mut WorkspaceTx) -> Result<Doomed, DbError> {
         self.belongs_to(tx)?;
         let below = as_reader::<DoomedRow>(DOOMED, tx.scope()).bind(self.page_id().0);
@@ -45,7 +45,7 @@ impl PageInTrash {
         let below = Doomed {
             // The first one is the page itself.
             gone: doomed.len().saturating_sub(1),
-            kept: kept.len(),
+            keeps_some: !kept.is_empty(),
         };
         self.detach(tx, ids(kept)).await?;
         let deleted: Vec<(Uuid, Uuid)> = sqlx::query_as(

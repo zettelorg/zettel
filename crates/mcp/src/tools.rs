@@ -245,7 +245,9 @@ impl Tool {
         let line = approval::argument(self.effect);
         if let Some(line) = line {
             // Without the line nothing is changed, and the answer says it. So it is no error of its own.
-            arguments.entry(line).or_insert_with(|| "?".into());
+            arguments
+                .entry(line)
+                .or_insert_with(|| approval::ASK.into());
         }
         let arguments = Value::Object(arguments);
         check(&self.definition.input_schema, &arguments)?;
