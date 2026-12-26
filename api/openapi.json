@@ -458,6 +458,7 @@
           "payload_too_large",
           "quota_exceeded",
           "rate_limited",
+          "page_busy",
           "internal",
           "outcome_unknown",
           "unavailable"
@@ -482,6 +483,7 @@
           "method_not_allowed": 405,
           "not_found": 404,
           "outcome_unknown": 504,
+          "page_busy": 429,
           "page_damaged": 409,
           "page_trashed": 409,
           "parent_trashed": 409,
@@ -6784,7 +6786,8 @@
       "WrittenBody": {
         "properties": {
           "version": {
-            "$ref": "#/components/schemas/BodyPoint"
+            "$ref": "#/components/schemas/BodyPoint",
+            "description": "The version with the change. After `append` it does not do as `expected`: somebody else may have\nwritten something that the caller has not read. Read the page to replace it."
           }
         },
         "required": [
@@ -6802,7 +6805,8 @@
             "type": "array"
           },
           "version": {
-            "$ref": "#/components/schemas/MarkdownVersion"
+            "$ref": "#/components/schemas/MarkdownVersion",
+            "description": "The version with the change. After `append`, and when a name in the text has changed since it was read,\nit only does for the next `exchange`. Before a `replace` the page has to be read: it has something\nin it that the caller may not know."
           }
         },
         "required": [
@@ -11247,7 +11251,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
       "post": {
-        "description": "It takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.\n`page_trashed`: the page is in the trash.",
+        "description": "It takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\nLinks between the pages that are copied lead to the copies. Comments and older versions stay behind.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages or 64 MiB\nof text. `page_trashed`: the page is in the trash. `page_damaged`: the text of one of the pages has to be\nrecovered first.",
         "operationId": "duplicate_page",
         "parameters": [
           {
@@ -11319,7 +11323,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Copies a page next to the original, with or without the pages below it.",
+        "summary": "Copies a page with its text and files next to the original, with or without the pages below it.",
         "tags": [
           "pages"
         ],
