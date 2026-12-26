@@ -300,6 +300,12 @@ impl WorkspaceTx {
         }
     }
 
+    /// Makes sure that the caller can see a page, live or in the trash. For what they keep about it for
+    /// themselves; to change the page, ask for a [`LivePage`].
+    pub(crate) async fn reads_page(&mut self, page: PageId) -> Result<(), DbError> {
+        self.locate(page, AccessLevel::View).await.map(drop)
+    }
+
     async fn locate(
         &mut self,
         page: PageId,
