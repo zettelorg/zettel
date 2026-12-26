@@ -61,10 +61,6 @@ export class SpanSet {
     return [...this.clients.values()].flat();
   }
 
-  get isEmpty(): boolean {
-    return this.clients.size === 0;
-  }
-
   /** The parts of the span that are in the set. */
   *within(span: Span): Generator<Span> {
     const spans = this.clients.get(span.client) ?? [];
@@ -78,6 +74,11 @@ export class SpanSet {
 
   has(span: Span): boolean {
     return this.within(span).next().done !== true;
+  }
+
+  /** Whether all of the span is in the set. */
+  covers(span: Span): boolean {
+    return this.without(span).next().done === true;
   }
 
   /** The parts that are not. */

@@ -348,3 +348,36 @@ it("takes what somebody typed for new although the whole page names an old text 
   };
   expect(found(pair, typed, text)).toEqual([9]);
 });
+
+it("takes a word for new that is written in front of the same word, which nobody has deleted", () => {
+  const pair = new Pair([block("x", "Milk"), block("y", "end")]);
+  // The binding would write it behind the other one, as nobody can see the difference.
+  const lineIn = ({ doc }: Client): Y.XmlText => {
+    const text = blocksOf(bodyOf(doc))[0]?.get(0);
+    if (!(text instanceof Y.XmlText)) throw new Error("There is a line");
+    return text;
+  };
+  const change = (bob: Client) => {
+    lineIn(bob).insert(0, "Milk");
+    pair.sync();
+    lineIn(pair.a).delete(4, 4);
+  };
+  expect(found(pair, change)).toEqual([0]);
+});
+
+it("takes a word for new that its author types once more after it was put back", () => {
+  const pair = new Pair([block("x", "one"), block("y", "end")]);
+  type(pair.b, 0, 1, "Milk");
+  stopCapturing(pair.b);
+  const typed = blocksOf(bodyOf(pair.b.doc)).flatMap((line) => spansIn(line, isAlive).slice(1, 2));
+  const again = (bob: Client) => {
+    runAt(pair.a, 0, 0, moveDown);
+    pair.sync();
+    expect(outline(pair.a)).toBe("end | oMilkne");
+    type(bob, 1, 7, "Milk");
+    pair.sync();
+    select(pair.a, 1, 1, 5);
+    pair.a.editor.commands.deleteSelection();
+  };
+  expect(found(pair, again, typed.slice(0, 1))).toEqual([0]);
+});

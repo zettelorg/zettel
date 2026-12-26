@@ -81,7 +81,8 @@ interface Gone {
  * it at the same time. When they bring a block back they name nothing, and then all of it has to agree.
  *
  * A copy that is not recognised is taken for new text. That costs nothing but a text that is there
- * twice, and a wrong match would cost a text. So where in doubt, it is none.
+ * twice, and a wrong match would cost a text. So where in doubt, it is none, and one text explains
+ * one copy: whoever moves a line and types the same somewhere else has written it once more.
  */
 export class Received {
   private readonly body: Y.XmlFragment;
@@ -90,6 +91,9 @@ export class Received {
   private readonly gone = new Map<string, Gone[]>();
   /** All that others have deleted so far. */
   private readonly deleted = new SpanSet([]);
+  /** Of what a copy is known already, from this change and from all so far. */
+  private explained = new SpanSet([]);
+  private readonly everExplained = new SpanSet([]);
 
   constructor(body: Y.XmlFragment, lineage: Lineage) {
     this.body = body;
@@ -111,17 +115,22 @@ export class Received {
     );
     // What they had in a block can be less than what was there.
     this.note(taken, () => seen);
-    this.learnRestored(transaction);
-    // First what is gone again already, as the rest can be a copy of that.
-    this.learnMoves(transaction, taken, (item) => item.deleted);
-    for (const block of addedBlocks(transaction, this.body)) this.learn(block, seen);
+    this.explained = new SpanSet([]);
+    const added = addedBlocks(transaction, this.body);
+    const isKnown = (block: Y.XmlElement) => this.gone.has(nameOf(block) ?? "");
+    this.learnRestored(transaction, seen);
+    // A name says more than a text, so these come first.
+    for (const block of added.filter(isKnown)) this.learn(block, seen);
+    // What was lost on its way here, as it can have been put back in a block with a name of its own.
+    this.learnMoves(transaction, taken, ({ id, deleted }) => deleted && !seen.has(partOf(id)));
+    for (const block of added) if (!isKnown(block)) this.learnPutBack(block);
     this.learnMoves(transaction, taken, isAlive);
     for (const span of spansOf(named)) this.deleted.add(span);
   }
 
   /** Whoever was away gets the whole page, and that names whatever anybody has ever deleted. */
   private isEverything(seen: SpanSet): boolean {
-    return this.deleted.spans().every((span) => seen.without(span).next().done === true);
+    return this.deleted.spans().every((span) => seen.covers(span));
   }
 
   private readonly isNews = ({ id }: Y.Item): boolean => !this.deleted.has(partOf(id));
@@ -153,17 +162,19 @@ export class Received {
     const isNew = (item: Y.Item) => isAddedBy(transaction, item.id) && counts(item);
     const known = new Set(items);
     const runs = runsOf(items, (item) => known.has(item));
+    const isFree = (spans: readonly Span[]) => !spans.some((span) => this.explained.has(span));
     const taken = new Map<string, Span[][]>();
     // Of two that say the same, first the one that is nowhere else.
     const isElsewhere = ({ spans }: Run) => Number(this.lineage.missingOf(spans).length === 0);
-    for (const { text, spans } of runs.toSorted((a, b) => isElsewhere(a) - isElsewhere(b)))
-      taken.set(text, [...(taken.get(text) ?? []), spans]);
+    for (const { text, spans } of runs.toSorted((a, b) => isElsewhere(a) - isElsewhere(b))) {
+      if (isFree(spans)) taken.set(text, [...(taken.get(text) ?? []), spans]);
+    }
     for (const { text, spans, holder } of runsOf(addedByOthers(transaction), isNew)) {
       // It must not use up what another one is a copy of.
       if (this.isKnown(spans)) continue;
       const from =
         taken.get(text)?.shift() ?? this.lostWith(holder, text, spans) ?? restOf(runs, text);
-      if (from) this.add(from, spans);
+      if (from && isFree(from)) this.add(from, spans);
     }
   }
 
@@ -174,7 +185,10 @@ export class Received {
   private lostWith(holder: Y.XmlElement, text: string, spans: readonly Span[]): Span[] | undefined {
     const author = spans[0]?.client;
     const isLost = ({ id, deleted }: Y.Item) =>
-      deleted && id.client === author && !this.deleted.has(partOf(id));
+      deleted &&
+      id.client === author &&
+      !this.deleted.has(partOf(id)) &&
+      !this.everExplained.has(partOf(id));
     const gone = this.gone.get(nameOf(blockAround(holder)) ?? "") ?? [];
     const runs = gone.flatMap(({ block }) => runsIn(block, isLost));
     // It can be gone itself when it comes.
@@ -184,14 +198,15 @@ export class Received {
 
   /**
    * An undo of others writes a text again right in front of the one that they had deleted. Somebody can
-   * also type something there, so it has to be all of what was deleted.
+   * also type something there, so it has to be all of what was deleted, and known to them as that.
    */
-  private learnRestored(transaction: Y.Transaction): void {
+  private learnRestored(transaction: Y.Transaction, seen: SpanSet): void {
     for (const { text, spans, before } of restoredBy(addedByOthers(transaction))) {
       const { id, length, content } = Y.getItem(transaction.doc.store, before);
       const isAll = content instanceof Y.ContentString && content.str === text;
       const from = { client: id.client, clock: id.clock, len: length };
-      if (isAll && id.clock === before.clock) this.add([from], spans);
+      const isTheirs = this.deleted.has(from) || seen.has(from);
+      if (isAll && isTheirs && id.clock === before.clock) this.add([from], spans);
     }
   }
 
@@ -223,12 +238,15 @@ export class Received {
   }
 
   private add(old: readonly Span[], now: readonly Span[]): void {
-    for (const { from, to } of linksTo(old, now)) this.lineage.add(from, to);
+    for (const { from, to } of linksTo(old, now)) {
+      this.lineage.add(from, to);
+      this.explained.add(from);
+      this.everExplained.add(from);
+    }
   }
 
   private learn(copy: Y.XmlElement, seen: SpanSet): void {
     const known = this.gone.get(nameOf(copy) ?? "") ?? [];
-    if (known.length === 0) this.learnPutBack(copy);
     const pairsWith = ({ block, said }: Gone) => {
       const isCode = isInCode(block, copy);
       const before = lettersOf(block, isCode, said);
