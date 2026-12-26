@@ -17,6 +17,7 @@ use zettel_ops::Catalog;
 use crate::api::Api;
 use crate::failure::Failure;
 use crate::finder::Finder;
+use crate::reply::Reply;
 use crate::tools::Tools;
 use crate::{Approval, Caller};
 
@@ -199,8 +200,9 @@ pub(crate) async fn run_from(
     let Value::Object(arguments) = arguments else {
         panic!("arguments are an object");
     };
-    match Finder::named(name) {
+    let answer = match Finder::named(name) {
         Some(finder) => finder.run(arguments, tools, &api).await,
         None => tools.find(name).unwrap().run(arguments, &api).await,
-    }
+    };
+    answer.map(Reply::into_value)
 }

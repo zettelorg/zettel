@@ -1,14 +1,21 @@
+use std::convert::Infallible;
+
 use anyhow::Result;
 use axum::body::to_bytes;
 use axum::extract::State;
 use axum::routing::put;
 use axum::{Extension, Router};
+use futures_util::{Stream, stream};
+use tokio::time::{Instant, sleep};
 use tower::ServiceExt as _;
-use zettel_api::{WriteBody, WriteMarkdown};
+use zettel_api::{ApiErrorCode, WriteBody, WriteMarkdown};
+use zettel_db::Db;
+use zettel_test_support::unreachable_pool;
 
 use super::*;
 use crate::content::refused::TOO_MUCH_TO_READ;
 use crate::content::testing::Stage;
+use crate::{ApiError, Config};
 
 /// `one` as often as it fits in so many bytes.
 fn filled(one: &str, bytes: usize) -> String {
@@ -168,4 +175,108 @@ async fn only_what_a_writer_sends_is_kept_for_the_handler() -> Result<()> {
     }
     drop(app);
     stage.close().await
+}
+
+/// Nothing that these need is in a database.
+fn without_a_database() -> AppState {
+    AppState::new(
+        Db::from_pool(unreachable_pool().unwrap()),
+        Config::for_tests(),
+    )
+}
+
+/// A part of `size` bytes every second, `parts` of them.
+fn paced(size: usize, parts: usize) -> impl Stream<Item = Result<Bytes, Infallible>> {
+    stream::iter(0..parts).then(move |_| async move {
+        sleep(Duration::from_secs(1)).await;
+        Ok(Bytes::from(vec![b'x'; size]))
+    })
+}
+
+/// Somebody sends a text that is said to have so many bytes. How many came in, or what they are told, and after how
+/// many seconds.
+async fn sent(
+    state: &AppState,
+    says: usize,
+    body: impl Stream<Item = Result<Bytes, Infallible>> + Send + 'static,
+) -> (Result<usize, (ApiErrorCode, String)>, u64) {
+    let headers = HeaderMap::from_iter([(header::CONTENT_LENGTH, says.into())]);
+    let body = Body::from_stream(body);
+    let began = Instant::now();
+    let received = receive(state, UserId::generate(), &headers, body).await;
+    let told = received
+        .map(|incoming| incoming.bytes.len())
+        .map_err(|error| {
+            let message = error.to_string();
+            (ApiError::from(error).code(), message)
+        });
+    (told, began.elapsed().as_secs())
+}
+
+const MIB: usize = 1 << 20;
+
+#[tokio::test(start_paused = true)]
+async fn a_large_text_on_a_slow_line_comes_in() {
+    let state = without_a_database();
+    // 256 kbit/s, and what that leaves for one of two who send at once.
+    for speed in [32_000, 17_000] {
+        let parts = 3 * MIB / speed;
+        let (told, seconds) = sent(&state, parts * speed, paced(speed, parts)).await;
+        assert_eq!(told, Ok(parts * speed));
+        assert_eq!(seconds, parts as u64);
+    }
+}
+
+/// There are places for eight. Whoever stops, or sends a byte now and then, keeps nobody from one for long.
+#[tokio::test(start_paused = true)]
+async fn whoever_sends_a_large_text_too_slowly_loses_the_place() {
+    let state = without_a_database();
+    let most = stream::iter([Ok(Bytes::from(vec![b'x'; 7_900_000]))]);
+    let stops = || most.clone().chain(stream::pending());
+    let trickles = || most.clone().chain(paced(1000, 10_000));
+    let (stopped, trickled) = tokio::join!(
+        futures_util::future::join_all((0..4).map(|_| sent(&state, 8_000_000, stops()))),
+        futures_util::future::join_all((0..4).map(|_| sent(&state, 8_000_000, trickles()))),
+    );
+    for (told, seconds) in stopped.into_iter().chain(trickled) {
+        let (code, message) = told.unwrap_err();
+        assert_eq!(code, ApiErrorCode::BadRequest);
+        assert!(message.contains("nothing was changed"), "{message}");
+        assert!((5..=10).contains(&seconds), "{seconds}");
+    }
+
+    // All places are taken by such senders, and somebody else comes.
+    let taken = async {
+        let all = (0..8).map(|_| sent(&state, 8_000_000, stops()));
+        futures_util::future::join_all(all).await
+    };
+    let honest = async {
+        sleep(Duration::from_millis(10)).await;
+        sent(
+            &state,
+            2 * MIB,
+            stream::iter([Ok(vec![b'x'; 2 * MIB].into())]),
+        )
+        .await
+    };
+    let (_, (told, _)) = tokio::join!(taken, honest);
+    assert_eq!(told, Ok(2 * MIB));
+}
+
+/// These hold no place, and have the time that every request has.
+#[tokio::test(start_paused = true)]
+async fn a_short_text_may_take_its_time() {
+    let state = without_a_database();
+    let (told, seconds) = sent(&state, 20, paced(1, 20)).await;
+    assert_eq!((told, seconds), (Ok(20), 20));
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_text_is_larger_than_it_may_be_whatever_it_says() {
+    let state = without_a_database();
+    let endless = stream::repeat_with(|| Ok(Bytes::from(vec![b'x'; 1 << 16])));
+    for says in [100, 2 * MIB] {
+        let (told, _) = sent(&state, says, endless.clone()).await;
+        assert_eq!(told.unwrap_err().0, ApiErrorCode::PayloadTooLarge, "{says}");
+    }
 }

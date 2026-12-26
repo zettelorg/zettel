@@ -71,7 +71,7 @@ impl Live {
         let sent = if readers > 1 {
             peer.outbox.share(frame.clone())
         } else {
-            peer.outbox.send(frame.clone())
+            peer.outbox.send(frame.clone(), &mut self.unread)
         };
         if sent.is_err() {
             // The socket ends by itself, and says why.

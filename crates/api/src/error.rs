@@ -28,7 +28,7 @@ pub struct ApiErrorBody {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ApiErrorCode {
-    /// 400: the request was malformed or failed validation.
+    /// 400: the request was malformed or failed validation, or it came too slowly. Nothing was changed.
     BadRequest,
     /// 401: no valid session or token.
     Unauthenticated,

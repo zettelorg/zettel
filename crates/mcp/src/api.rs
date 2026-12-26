@@ -2,11 +2,12 @@
 //! request from outside, it checks for these.
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes, to_bytes};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, Request, StatusCode, header};
 use axum::response::Response;
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use tower::ServiceExt as _;
 use zettel_api::CHANGE_KEY;
 use zettel_ops::Method;
@@ -14,6 +15,7 @@ use zettel_ops::Method;
 use crate::Caller;
 use crate::failure::Failure;
 use crate::input::Call;
+use crate::reply::Reply;
 
 /// The most that an answer may have, in bytes. Nothing the API sends as JSON comes near it.
 const ANSWER_LIMIT: usize = 64 * 1024 * 1024;
@@ -30,9 +32,26 @@ pub(crate) struct Api<'a> {
 }
 
 impl Api<'_> {
-    /// The answer as JSON: a list as `{ "items": [...] }`, because clients want an object, and nothing as
-    /// `{ "done": true }`.
-    pub(crate) async fn send(&self, call: Call) -> Result<Value, Failure> {
+    /// What the route answers, for a client.
+    pub(crate) async fn send(&self, call: Call) -> Result<Reply, Failure> {
+        let (status, json) = self.ask(call).await?;
+        if status == StatusCode::NO_CONTENT {
+            return Ok(Reply::done());
+        }
+        Reply::read(&json).ok_or_else(|| not_ours(status))
+    }
+
+    /// What the route answers, for this crate. Not for the text of a page or a list, which can be long.
+    pub(crate) async fn get<T: DeserializeOwned>(&self, call: Call) -> Result<T, Failure> {
+        let (_, json) = self.ask(call).await?;
+        serde_json::from_slice(&json).map_err(|error| {
+            tracing::error!(%error, "a route does not answer with its type");
+            Failure::internal()
+        })
+    }
+
+    /// What a route sends that succeeds.
+    async fn ask(&self, call: Call) -> Result<(StatusCode, Bytes), Failure> {
         let request = self.request(call).map_err(|error| {
             tracing::error!(%error, "a tool made a request that is none");
             Failure::internal()
@@ -80,24 +99,21 @@ impl Api<'_> {
 /// Where the connection comes from.
 type Address = axum::extract::ConnectInfo<std::net::SocketAddr>;
 
-async fn read(answer: Response) -> Result<Value, Failure> {
+async fn read(answer: Response) -> Result<(StatusCode, Bytes), Failure> {
     let (parts, body) = answer.into_parts();
     let body = to_bytes(body, ANSWER_LIMIT).await.map_err(|error| {
         tracing::error!(%error, "the answer of a route cannot be read");
         Failure::internal()
     })?;
-    if parts.status == StatusCode::NO_CONTENT {
-        return Ok(json!({ "done": true }));
+    if parts.status.is_success() {
+        return Ok((parts.status, body));
     }
-    let json = serde_json::from_slice(&body).ok();
-    match (parts.status.is_success(), json) {
-        (true, Some(items @ Value::Array(_))) => Ok(json!({ "items": items })),
-        (true, Some(value)) => Ok(value),
-        (false, Some(body)) => Err(Failure::from_api(body)
-            .map(|failure| with_wait(failure, &parts.headers))
-            .unwrap_or_else(|| not_ours(parts.status))),
-        (_, None) => Err(not_ours(parts.status)),
-    }
+    let failure = serde_json::from_slice(&body).ok();
+    let failure = failure.and_then(Failure::from_api);
+    Err(match failure {
+        Some(failure) => with_wait(failure, &parts.headers),
+        None => not_ours(parts.status),
+    })
 }
 
 /// Something answered that is no route of the API.

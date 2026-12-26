@@ -1,6 +1,9 @@
 //! The one place that talks to the document engine.
 
+use std::time::Instant;
+
 use bytes::Bytes;
+use zettel_api::BodyPoint;
 use zettel_doc::engine::lib0::Reader;
 use zettel_doc::engine::{
     AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
@@ -45,12 +48,26 @@ pub(crate) enum EditFailure {
     Fault(Fault),
 }
 
+/// The frame with the whole document, for somebody who has nothing yet.
+///
+/// When many people open a large page at once, all of them get the same bytes. To make them takes longer than to send
+/// them, and each would be in memory for as long as somebody reads it.
+#[derive(Debug, Clone)]
+pub(crate) struct Whole {
+    pub(crate) frame: Bytes,
+    /// Everything up to here is in it, and stored.
+    pub(crate) through: BodyPoint,
+    pub(crate) until: Instant,
+}
+
 /// The document of an open page.
 #[derive(Debug)]
 pub(crate) struct Document<E> {
     engine: E,
     /// The id that the server's own changes are written under.
     client: ClientId,
+    /// Kept for a moment, and only while nothing is written. So whatever changes the document forgets it.
+    whole: Option<Whole>,
 }
 
 impl<E: DocEngine> Document<E> {
@@ -60,7 +77,25 @@ impl<E: DocEngine> Document<E> {
         config: Config,
     ) -> Result<Self, LoadError> {
         let engine = E::load(client, &body.as_stored(), config)?;
-        Ok(Self { engine, client })
+        Ok(Self {
+            engine,
+            client,
+            whole: None,
+        })
+    }
+
+    pub(crate) fn whole(&self) -> Option<&Whole> {
+        self.whole.as_ref()
+    }
+
+    pub(crate) fn set_whole(&mut self, whole: Option<Whole>) {
+        self.whole = whole;
+    }
+
+    /// The engine, for a change.
+    fn change(&mut self) -> &mut E {
+        self.whole = None;
+        &mut self.engine
     }
 
     pub(crate) fn client(&self) -> ClientId {
@@ -76,7 +111,7 @@ impl<E: DocEngine> Document<E> {
         update: &OriginalUpdate,
         writer: ClientId,
     ) -> Result<Applied, ApplyError> {
-        self.engine.apply_update(update.as_bytes(), writer)
+        self.change().apply_update(update.as_bytes(), writer)
     }
 
     /// The letters that an update of this client adds. Asked before it is applied.
@@ -127,7 +162,7 @@ impl<E: DocEngine> Document<E> {
         let mut revision = tree.revision();
         let mut updates: Vec<Option<OriginalUpdate>> = Vec::new();
         for edit in edits {
-            let made = self.engine.edit(revision, edit);
+            let made = self.change().edit(revision, edit);
             let made = made.map_err(|error| match error {
                 EditError::Refused(why) => EditFailure::Refused {
                     why: EditRefused::Refused(why),
@@ -177,7 +212,7 @@ impl<E: DocEngine> Document<E> {
     ) -> Result<Vec<OriginalUpdate>, Fault> {
         let mut updates = Vec::new();
         for Withdrawal { written, letters } in withdrawals {
-            let update = self.engine.withdraw(written, letters)?;
+            let update = self.change().withdraw(written, letters)?;
             updates.extend(update.map(|update| OriginalUpdate::new(trimmed(update))));
         }
         Ok(updates)

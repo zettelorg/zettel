@@ -42,6 +42,7 @@ impl<E: DocEngine> Room<E> {
             self.settling
                 .deadline(self.peers.is_empty(), self.now, policy),
             self.evict_at(),
+            self.whole_until(),
         ];
         let always = [
             self.late_at().filter(|at| *at > self.now),
@@ -60,6 +61,7 @@ impl<E: DocEngine> Room<E> {
         }
         self.check_save();
         self.check_storage();
+        self.forget_whole();
         self.put_back_due();
         if !self.is_waiting() {
             self.advance_start_over();

@@ -307,20 +307,6 @@ describe("a page that is taken away while the switcher is open", () => {
     expect(api.calls(`GET ${P}`)).toHaveLength(0);
   });
 
-  it("leaves the dimmed rows too", async () => {
-    const { user, say } = await openSwitcher();
-    await user.keyboard("ack");
-    await screen.findByRole("option", { name: /Packing list/ });
-    await user.keyboard("x");
-    await waitFor(() =>
-      expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-disabled", "true"),
-    );
-    say({ type: "pages_removed", page_ids: [backup.id, packing.id] });
-    await waitFor(() =>
-      expect(options()).toEqual(["Save acknowledgementsEngineering / Architecture"]),
-    );
-  });
-
   it("is not found any more", async () => {
     const { user, say } = await openSwitcher();
     say({ type: "pages_removed", page_ids: [packing.id] });

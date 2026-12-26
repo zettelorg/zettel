@@ -1,11 +1,15 @@
 //! Long lists in pieces. A client puts what a tool answers before its model, or writes it to a file if there is
 //! too much of it, and 5,000 pages are too much for both.
 
+use std::collections::BTreeMap;
+
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use zettel_ops::{Answer, Effect, Operation, Shape};
 
 use crate::failure::{Failure, ToolProblem};
+use crate::reply::Reply;
 
 /// The most characters of a list in one answer.
 const MOST: usize = 40_000;
@@ -41,57 +45,67 @@ pub(crate) fn argument() -> Value {
 pub(crate) const IDS: [&str; 3] = ["id", "page_id", "user_id"];
 
 /// A list may also be one of ids alone.
-fn id(item: &Value) -> Option<&str> {
-    let named = || IDS.into_iter().find_map(|name| item.get(name)?.as_str());
-    item.as_str().or_else(named)
+fn id(item: &RawValue) -> Option<String> {
+    let text = |json: &RawValue| serde_json::from_str::<String>(json.get()).ok();
+    let named = || {
+        let fields: BTreeMap<&str, &RawValue> = serde_json::from_str(item.get()).ok()?;
+        IDS.into_iter().find_map(|name| text(fields.get(name)?))
+    };
+    text(item).or_else(named)
 }
 
 /// The part of `answer` after the item that `from` names, or its beginning. Only `list` is cut, after a whole
 /// item. Whatever has changed meanwhile, nothing that is still in its place is left out or comes twice.
-pub(crate) fn cut(mut answer: Value, list: &str, from: Option<&Value>) -> Result<Value, Failure> {
-    let Some(items) = answer.get_mut(list).and_then(Value::as_array_mut) else {
+///
+/// Of an item only its place is noted, so a long list takes little beside its bytes.
+pub(crate) fn cut(answer: Reply, list: &str, from: Option<&Value>) -> Result<Reply, Failure> {
+    let Some(json) = answer.get(list).cloned() else {
+        return Ok(answer);
+    };
+    let Ok(items) = serde_json::from_slice::<Vec<&RawValue>>(&json) else {
         return Ok(answer);
     };
     let start = match from {
         None => 0,
-        Some(from) => start(from, items)?,
+        Some(from) => start(from, &items)?,
     };
     let mut size = 0;
     let fitting = items.iter().skip(start).take_while(|item| {
-        size += item.to_string().chars().count();
+        size += item.get().chars().count();
         size <= MOST
     });
     let all = items.len();
     // At least one, however long it is, or there would be no end.
     let end = all.min(start + fitting.count().max(1));
-    items.truncate(end);
-    items.drain(..start);
-    let last = items.last().and_then(id).map(str::to_owned);
-    if let (true, Some(fields)) = (end < all, answer.as_object_mut()) {
-        let Some(last) = last else {
+    let part = items.get(start..end).unwrap_or_default();
+    let mut answer = answer.with_part(list, part);
+    if end < all {
+        let Some(last) = part.last().and_then(|item| id(item)) else {
             tracing::error!(list, "the items of a long list have no id");
             return Err(Failure::internal());
         };
         // It is for what comes after all of this.
-        fields.remove("next");
-        fields.insert("more".to_owned(), last.into());
+        answer.remove("next");
+        answer.insert("more", last);
         let note = format!(
             "This is a part of a long answer: {} to {end} of {all}. For the rest, call again with `continue` \
              set to what `more` says.",
             start + 1
         );
-        fields.insert("note".to_owned(), note.into());
+        answer.insert("note", note);
     }
     Ok(answer)
 }
 
 /// How many items come before the rest.
-fn start(from: &Value, items: &[Value]) -> Result<usize, Failure> {
+fn start(from: &Value, items: &[&RawValue]) -> Result<usize, Failure> {
     let Some(from) = from.as_str().filter(|from| Uuid::parse_str(from).is_ok()) else {
         let message = "`continue` has to be what `more` of an earlier answer says";
         return Err(Failure::bad_request(message, CONTINUE));
     };
-    let last = items.iter().position(|item| id(item) == Some(from));
+    let last = items
+        .iter()
+        .position(|item| id(item).as_deref() == Some(from));
     last.map(|last| last + 1).ok_or_else(|| {
         let message = "the last item of the part before is gone: ask from the beginning";
         Failure::new(ToolProblem::ChangedMeanwhile, message)
@@ -101,6 +115,12 @@ fn start(from: &Value, items: &[Value]) -> Result<usize, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same for values.
+    fn cut(answer: Value, list: &str, from: Option<&Value>) -> Result<Value, Failure> {
+        let answer = Reply::read(&answer.to_string().into()).unwrap();
+        super::cut(answer, list, from).map(Reply::into_value)
+    }
 
     fn number(n: usize) -> String {
         format!("00000000-0000-7000-8000-{n:012}")

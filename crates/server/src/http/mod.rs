@@ -1,5 +1,6 @@
 //! What happens to every request and response, whatever the route.
 
+mod arrival;
 pub(crate) mod buckets;
 mod callers;
 mod client_ip;
@@ -14,6 +15,7 @@ mod once;
 mod origin;
 mod rate_limit;
 mod shares;
+pub(crate) mod speed;
 mod stream_body;
 pub(crate) mod turns;
 mod upgrade;

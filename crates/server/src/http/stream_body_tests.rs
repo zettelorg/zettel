@@ -1,7 +1,7 @@
 use std::io;
 
-use futures_util::TryStreamExt as _;
-use tokio::time::sleep;
+use futures_util::{StreamExt as _, TryStreamExt as _};
+use tokio::time::{Instant, sleep, timeout};
 
 use super::*;
 
@@ -120,7 +120,7 @@ async fn whoever_is_slower_than_16_kib_a_second_is_let_go() {
     let began = Instant::now();
     let failed = paced(2000 * KIB, 15 * 1024, second).await;
     assert!(matches!(failed, Err(BodyError::TooSlow)), "{failed:?}");
-    assert!(began.elapsed() <= WINDOW + second);
+    assert!(began.elapsed() <= PATIENCE.window + second);
     // A byte now and then is not silence, and does not help.
     let began = Instant::now();
     let failed = paced(100, 1, 29 * second).await;

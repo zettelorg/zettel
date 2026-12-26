@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use rmcp::model::{JsonObject, MetaObject, Tool as Definition, ToolAnnotations};
+use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 use zettel_api::TokenScope;
@@ -20,6 +21,7 @@ use crate::failure::{Failure, ToolProblem};
 use crate::finder;
 use crate::input::{Call, Fault, Input};
 use crate::options::{Options, Shown};
+use crate::reply::Reply;
 
 /// Answers about one page, with the line that a change of it has to have as its destination.
 const WITH_DESTINATION: [&str; 3] = ["create_page", "get_page", "read_page"];
@@ -238,7 +240,7 @@ impl Tool {
     }
 
     /// Does what the model asked for, as `api` lets it.
-    pub(crate) async fn run(&self, arguments: JsonObject, api: &Api<'_>) -> Result<Value, Failure> {
+    pub(crate) async fn run(&self, arguments: JsonObject, api: &Api<'_>) -> Result<Reply, Failure> {
         self.run_as(arguments, api, Standing::Open).await
     }
 
@@ -259,7 +261,7 @@ impl Tool {
         mut arguments: JsonObject,
         api: &Api<'_>,
         standing: Standing,
-    ) -> Result<Value, Failure> {
+    ) -> Result<Reply, Failure> {
         let line = approval::argument(self.effect);
         if let Some(line) = line {
             // Without the line nothing is changed, and the answer says it. So it is no error of its own.
@@ -296,28 +298,31 @@ impl Tool {
     /// answer goes without it.
     async fn with_destination(
         &self,
-        mut answer: Value,
+        mut answer: Reply,
         page: Option<Uuid>,
         api: &Api<'_>,
-    ) -> Value {
+    ) -> Reply {
         let is_wanted = api.caller.scope >= TokenScope::Write
             && WITH_DESTINATION.contains(&self.route.id.as_str());
         if !is_wanted {
             return answer;
         }
         // A new page is not in the path.
-        let new = answer["node"]["id"].as_str().and_then(|id| id.parse().ok());
-        let Some(page) = page.or(new) else {
+        let new = || serde_json::from_slice(answer.get("node")?).ok();
+        let Some(page) = page.or_else(|| new().map(|New { id }| id)) else {
             return answer;
         };
-        if let (Ok(line), Some(fields)) = (
-            destination::of_page(page, api).await,
-            answer.as_object_mut(),
-        ) {
-            fields.insert("destination".to_owned(), line.into());
+        if let Ok(line) = destination::of_page(page, api).await {
+            answer.insert("destination", line);
         }
         answer
     }
+}
+
+/// What the answer says about a page that was made just now.
+#[derive(Debug, Deserialize)]
+struct New {
+    id: Uuid,
 }
 
 /// The change was made, looked at, and undone.

@@ -1,5 +1,8 @@
 //! Coming to the page: a place, then what was missed, then `ready`.
 
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
 use zettel_api::{AccessLevel, BodyPoint, PageServerMessage};
 use zettel_doc::engine::{ClientId, DiffError, DocEngine};
 
@@ -7,12 +10,16 @@ use super::io::{Entering, Have, Output, ReloadReason, Reserve};
 use super::log::Stored;
 use super::peers::{Live, Peer, Stage, Waiting};
 use super::receipts::Receipts;
-use super::{FINE, Room};
+use super::{Body, FINE, LARGE_FRAME, Room};
 use crate::batch::{PeerId, StoredRow};
 use crate::catch_up::History;
 use crate::close::CloseReason;
+use crate::document::Whole;
 use crate::frames::{DocumentFrame, LogFrame, ServerFrame};
 use crate::update::StateVector;
+
+/// How long the whole document is kept for others who come. After a restart they come within a second or two.
+const KEEP_WHOLE: Duration = Duration::from_secs(5);
 
 impl<E: DocEngine> Room<E> {
     pub(super) fn reserve(&mut self, reserve: Reserve) {
@@ -115,9 +122,19 @@ impl<E: DocEngine> Room<E> {
         history: History,
     ) {
         let head = self.log.head();
+        let stored = self.log.stored();
         let Some(document) = self.document() else {
             return;
         };
+        let is_whole = to.is_nothing() && history == History::NothingToSay;
+        if let Some(whole) = document.whole().filter(|_| is_whole && stored.covers(head)) {
+            let Whole { frame, through, .. } = whole.clone();
+            self.out.push(Output::Send {
+                to: vec![id],
+                frame,
+            });
+            return self.go_live(id, level, through, &[]);
+        }
         let made = document
             .difference(to)
             .and_then(|update| Ok((update, document.state_vector()?)));
@@ -142,6 +159,7 @@ impl<E: DocEngine> Room<E> {
             history,
             state_vector,
             update,
+            is_whole,
         };
         if let Some(peer) = self.peers.get_mut(id) {
             peer.stage = Stage::Waiting(waiting);
@@ -176,10 +194,50 @@ impl<E: DocEngine> Room<E> {
             state_vector: waiting.state_vector,
             update: waiting.update,
         });
-        self.send(vec![id], &frame);
+        let frame = frame.encode();
+        if waiting.is_whole && waiting.head == self.log.head() {
+            self.keep_whole(&frame, through);
+        }
+        self.out.push(Output::Send {
+            to: vec![id],
+            frame,
+        });
         let after = rows.iter().filter(|row| row.seq > waiting.head);
         let after: Vec<_> = after.cloned().collect();
         self.go_live(id, waiting.level, through, &after);
+    }
+
+    fn keep_whole(&mut self, frame: &Bytes, through: BodyPoint) {
+        let whole = Whole {
+            frame: frame.clone(),
+            through,
+            until: self.now + KEEP_WHOLE,
+        };
+        if whole.frame.len() > LARGE_FRAME
+            && let Some(document) = self.document()
+        {
+            document.set_whole(Some(whole));
+        }
+    }
+
+    /// Until when the whole document is kept, if it is.
+    pub(super) fn whole_until(&self) -> Option<Instant> {
+        self.whole().map(|whole| whole.until)
+    }
+
+    pub(super) fn whole(&self) -> Option<&Whole> {
+        match &self.body {
+            Body::Open(document) => document.whole(),
+            Body::Reloading(_) | Body::Over(_) => None,
+        }
+    }
+
+    pub(super) fn forget_whole(&mut self) {
+        if self.whole_until().is_some_and(|until| until <= self.now)
+            && let Some(document) = self.document()
+        {
+            document.set_whole(None);
+        }
     }
 
     /// The last step: the entries after `at`, and then everything goes to this socket too. The

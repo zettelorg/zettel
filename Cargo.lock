@@ -5646,8 +5646,10 @@ dependencies = [
 name = "zettel-mcp"
 version = "0.0.0"
 dependencies = [
+ "allocation-counter",
  "axum",
  "futures-util",
+ "proptest",
  "rmcp",
  "serde",
  "serde_json",

@@ -15,6 +15,9 @@
 //! - whatever changes something says what it does, and that has to be true (`approval.rs`),
 //! - nothing goes into a call that its definition does not know, and nothing that is endless (`check.rs`),
 //! - characters that show nothing are shown (`text.rs`).
+//!
+//! An answer can have many megabytes. It is passed on as the bytes that the route has sent (`reply.rs`), and
+//! nothing is made of them but the piece that goes out next (`written.rs`).
 
 mod api;
 mod approval;
@@ -23,18 +26,21 @@ mod caller;
 mod check;
 mod consent;
 mod destination;
+mod envelope;
 mod excerpt;
 mod failure;
 mod finder;
 mod input;
 mod instructions;
 mod options;
+mod reply;
 mod serve;
 #[cfg(test)]
 mod testing;
 mod text;
 mod tools;
 pub mod words;
+mod written;
 
 pub use approval::Approval;
 pub use caller::Caller;

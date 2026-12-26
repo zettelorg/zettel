@@ -1,8 +1,5 @@
 //! Text that other people wrote, on its way to a model or to the person who approves a call.
 
-use std::fmt::Write as _;
-
-use serde_json::Value;
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::is_combining_mark;
 use zettel_api::is_invisible;
@@ -18,34 +15,27 @@ pub(crate) fn capped(name: &str) -> String {
     name.chars().take(128).collect()
 }
 
-/// The same value with every character written out that shows nothing on a screen and can still carry a
-/// message to a model. Nothing else changes.
-pub(crate) fn visible(value: Value) -> Value {
-    match value {
-        Value::String(text) => Value::String(written_out(text)),
-        Value::Array(items) => Value::Array(items.into_iter().map(visible).collect()),
-        Value::Object(fields) => {
-            let fields = fields.into_iter();
-            Value::Object(fields.map(|(k, v)| (written_out(k), visible(v))).collect())
-        }
-        plain @ (Value::Null | Value::Bool(_) | Value::Number(_)) => plain,
-    }
-}
+/// The first byte in UTF-8 of all that [`carries_a_message`], and of little else. No other byte of a character
+/// looks like it.
+const MAY_CARRY: u8 = 0xf3;
 
-fn written_out(text: String) -> String {
-    if !text.contains(carries_a_message) {
-        return text;
-    }
-    let mut shown = String::with_capacity(text.len());
-    for c in text.chars() {
-        if carries_a_message(c) {
-            // Writing to a string cannot fail.
-            let _ = write!(shown, "‹U+{:04X}›", u32::from(c));
-        } else {
-            shown.push(c);
+/// Gives `write` a text, or JSON, part by part, with every character written out that shows nothing on a screen
+/// and can still carry a message to a model. Nothing else changes. The text may not end within a character.
+pub(crate) fn show(text: &[u8], mut write: impl FnMut(&[u8])) {
+    let mut rest = text;
+    while let Some(at) = rest.iter().position(|byte| *byte == MAY_CARRY) {
+        let (before, from) = rest.split_at(at);
+        let (character, after) = from.split_at(from.len().min(4));
+        write(before);
+        match std::str::from_utf8(character).map(|it| it.chars().next()) {
+            Ok(Some(c)) if carries_a_message(c) => {
+                write(format!("‹U+{:04X}›", u32::from(c)).as_bytes());
+            }
+            Ok(_) | Err(_) => write(character),
         }
+        rest = after;
     }
-    shown
+    write(rest);
 }
 
 /// Tag characters, which are a second, invisible ASCII, and the variation selectors of which nobody uses
@@ -143,25 +133,20 @@ fn is_hidden(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
+
+    fn shown(text: &str) -> String {
+        let mut shown = Vec::new();
+        show(text.as_bytes(), |part| shown.extend(part));
+        String::from_utf8(shown).unwrap()
+    }
 
     #[test]
     fn a_message_that_shows_nothing_is_shown() {
         let hidden: String = "Hi".chars().map(tag).collect();
-        let value = json!({
-            "title": format!("Soup{hidden}\u{e01ef}"),
-            "tags": [{ (hidden.clone()): hidden }],
-            "count": 1, "icon": null, "ok": true,
-        });
         assert_eq!(
-            visible(value),
-            json!({
-                "title": "Soup‹U+E0048›‹U+E0069›‹U+E01EF›",
-                "tags": [{ "‹U+E0048›‹U+E0069›": "‹U+E0048›‹U+E0069›" }],
-                "count": 1, "icon": null, "ok": true,
-            })
+            shown(&format!("Soup{hidden}\u{e01ef}, ä{hidden}")),
+            "Soup‹U+E0048›‹U+E0069›‹U+E01EF›, ä‹U+E0048›‹U+E0069›"
         );
     }
 
@@ -176,8 +161,11 @@ mod tests {
             "a\u{202e}b\u{1b}[31m\n\t",
             "می‌خواهم",
             "‹U+E0041›",
+            // They begin with the same byte.
+            "\u{e0080}\u{e01f0}\u{f0000}",
+            "",
         ] {
-            assert_eq!(visible(json!(text)), json!(text));
+            assert_eq!(shown(text), text);
         }
     }
 
