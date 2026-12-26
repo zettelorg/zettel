@@ -9,9 +9,11 @@ use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 13] = [
+const GLOBAL: [&str; 14] = [
     "_sqlx_migrations",
     "blob_stores",
+    // Of workspaces that may be gone.
+    "dropped_blobs",
     "identities",
     "instance_audit_log",
     "instance_settings",
@@ -26,7 +28,7 @@ const GLOBAL: [&str; 13] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 30] = [
+const TENANT: [&str; 31] = [
     "access_grants",
     "access_lists",
     "api_tokens",
@@ -57,6 +59,7 @@ const TENANT: [&str; 30] = [
     "spaces",
     "token_activity",
     "token_reads",
+    "workspace_storage",
 ];
 
 /// Tables without a primary key. They need a unique key that contains `workspace_id` instead.
@@ -228,7 +231,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`), the tree of pages and
 /// their access lists and files, which only change under the workspace's lock, or what is on a page,
 /// which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 80] = [
+const ONLY_A_BUG: [&str; 81] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -245,11 +248,11 @@ const ONLY_A_BUG: [&str; 80] = [
     "api_tokens.api_tokens_token_key",
     "audit_log.audit_log_actor_id_fkey",
     "audit_log.audit_log_workspace_id_fkey",
-    "blob_chunks.blob_chunks_blob_fkey",
     "blob_stores.blob_stores_default",
     "blobs.blobs_content_key",
     "blobs.blobs_store_id_fkey",
     "blobs.blobs_workspace_id_fkey",
+    "dropped_blobs.dropped_blobs_store_id_fkey",
     "files.files_blob_fkey",
     "files.files_created_by_fkey",
     "files.files_page_fkey",
@@ -308,6 +311,7 @@ const ONLY_A_BUG: [&str; 80] = [
     "sso_sessions.sso_sessions_session_id_fkey",
     "token_activity.token_activity_member_fkey",
     "token_reads.token_reads_member_fkey",
+    "workspace_storage.workspace_storage_workspace_id_fkey",
     "workspaces.workspaces_created_by_fkey",
 ];
 

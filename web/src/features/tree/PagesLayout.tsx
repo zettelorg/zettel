@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { keys } from "@/api/keys";
 import { sessionEnded, useWorkspace } from "@/app/session";
@@ -16,11 +16,21 @@ const endings = {
   deleted: (name: string) => `${name} was deleted.`,
 } as const satisfies Record<WorkspaceEnd, (name: string) => string>;
 
+export interface WorkspacePagesProps {
+  /**
+   * Whether the screen is one of the workspace, which the person has to leave when the workspace
+   * is over for them. A screen that only reads its pages stays.
+   */
+  leave?: boolean;
+  children: ReactNode;
+}
+
 /**
- * Around every screen of a workspace: the pages of the workspace, kept current for as long as one
- * of its screens is shown, and the tree of them in the sidebar.
+ * The pages of the workspace, kept current for as long as this is drawn, for everything below
+ * it. There is one of it at a time: around the screens of a workspace, or around what reads the
+ * pages on a screen outside one.
  */
-export function PagesLayout() {
+export function WorkspacePages({ leave = true, children }: WorkspacePagesProps) {
   const { id, name } = useWorkspace();
   const client = useQueryClient();
   const router = useRouter();
@@ -45,17 +55,29 @@ export function PagesLayout() {
         // asks the server where they belong now.
         showToast({ title: endings[why](named.current) });
         client.removeQueries({ queryKey: keys.workspace(id) });
-        void client
-          .invalidateQueries({ queryKey: keys.session, refetchType: "none" })
-          .then(() => router.navigate({ to: "/" }));
+        // Who is signed in is asked anew: before the next screen, or at once for a screen that stays.
+        if (!leave) void client.invalidateQueries({ queryKey: keys.session });
+        else {
+          void client
+            .invalidateQueries({ queryKey: keys.session, refetchType: "none" })
+            .then(() => router.navigate({ to: "/" }));
+        }
       }),
-    [live, client, router, id],
+    [live, client, router, id, leave],
   );
 
+  return <LiveTree value={live}>{children}</LiveTree>;
+}
+
+/**
+ * Around every screen of a workspace: the pages of the workspace, kept current for as long as one
+ * of its screens is shown, and the tree of them in the sidebar.
+ */
+export function PagesLayout() {
   return (
-    <LiveTree value={live}>
+    <WorkspacePages>
       <Sidebar />
       <Outlet />
-    </LiveTree>
+    </WorkspacePages>
   );
 }

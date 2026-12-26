@@ -1,33 +1,169 @@
-/** Who the browser is signed in as from now on: an account's id, or `null` after a sign-out. */
-interface PersonMessage {
-  person: string | null;
-}
+import type { UnsavedWork } from "@/editor";
+
+/**
+ * What the tabs of one browser tell each other: who is signed in from now on, that they are there,
+ * and, when one of them is about to sign out, what the others have that is not saved.
+ */
+
+/** How long a tab has to say what it has. One that does not answer counts as having nothing. */
+export const ANSWER_WITHIN_MS = 1000;
+
+const NOTHING: UnsavedWork = { pages: 0, uploads: 0 };
+
+type Message =
+  /** Who the browser is signed in as from now on: an account's id, or `null` after a sign-out. */
+  | { is: "person"; person: string | null }
+  /** `hello`: a tab is there, and wants to know who else is. `here`: the answer. `bye`: it goes. */
+  | { is: "roll"; tab: string; says: "hello" | "here" | "bye" }
+  | { is: "ask"; tab: string; question: number }
+  | { is: "answer"; tab: string; to: string; question: number; work: UnsavedWork };
+
+/** This tab, among the others. */
+const me = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 let channel: BroadcastChannel | null = null;
+/** The tabs that have said they are there, and have answered whenever they were asked. */
+const others = new Set<string>();
+let questions = 0;
+/** Who takes the answers to each question that is still open. */
+const open = new Map<number, (from: string, work: UnsavedWork) => void>();
 
-/** Tells the app's other tabs. This one does not hear itself. */
+const post = (message: Exclude<Message, { is: "person" }>): void => channel?.postMessage(message);
+
+/**
+ * Tells the app's other tabs. This one does not hear itself. It is said as every version of the app
+ * has said it, since a tab may run an older one: by the person alone.
+ */
 export function announcePerson(person: string | null): void {
-  const message: PersonMessage = { person };
-  channel?.postMessage(message);
+  channel?.postMessage({ person });
+}
+
+const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
+const count = (value: unknown): number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
+const at = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Object.entries(value).find(([name]) => name === key)?.[1]
+    : undefined;
+
+const SAID = ["hello", "here", "bye"] as const;
+
+function readRoll(data: unknown, tab: string): Message | null {
+  const says = SAID.find((word) => word === at(data, "says"));
+  return says === undefined ? null : { is: "roll", tab, says };
+}
+
+function readAnswer(data: unknown, tab: string): Message | null {
+  const to = text(at(data, "to"));
+  if (to === null) return null;
+  const work = at(data, "work");
+  return {
+    is: "answer",
+    tab,
+    to,
+    question: count(at(data, "question")),
+    work: { pages: count(at(work, "pages")), uploads: count(at(work, "uploads")) },
+  };
 }
 
 /** A tab may run another version of the app, so a message is read, not trusted. */
-function readMessage(data: unknown): PersonMessage | null {
-  if (typeof data !== "object" || data === null || !("person" in data)) return null;
-  const { person } = data;
-  return person === null || typeof person === "string" ? { person } : null;
+function readMessage(data: unknown): Message | null {
+  const person = at(data, "person");
+  if (person === null || typeof person === "string") return { is: "person", person };
+  const tab = text(at(data, "tab"));
+  if (tab === null) return null;
+  switch (at(data, "is")) {
+    case "roll":
+      return readRoll(data, tab);
+    case "ask":
+      return { is: "ask", tab, question: count(at(data, "question")) };
+    case "answer":
+      return readAnswer(data, tab);
+    default:
+      return null;
+  }
+}
+
+function rollCall({ tab, says }: Extract<Message, { is: "roll" }>): void {
+  if (says === "bye") others.delete(tab);
+  else others.add(tab);
+  if (says === "hello") post({ is: "roll", tab: me, says: "here" });
+}
+
+export interface TabHandlers {
+  /** Another tab says who the browser is signed in as from now on. */
+  person: (person: string | null) => void;
+  /** What this tab has that would be gone with a sign-out, for a tab that asks. */
+  work: () => UnsavedWork;
+}
+
+function hear(message: Message, on: TabHandlers): void {
+  switch (message.is) {
+    case "person":
+      on.person(message.person);
+      break;
+    case "roll":
+      rollCall(message);
+      break;
+    case "ask":
+      others.add(message.tab);
+      post({ is: "answer", tab: me, to: message.tab, question: message.question, work: on.work() });
+      break;
+    case "answer":
+      others.add(message.tab);
+      if (message.to === me) open.get(message.question)?.(message.tab, message.work);
+      break;
+  }
 }
 
 /** Joins the other tabs until the result is called. */
-export function onPersonChange(listener: (person: string | null) => void): () => void {
+export function joinTabs(on: TabHandlers): () => void {
   const joined = new BroadcastChannel("zettel");
   joined.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
     const message = readMessage(data);
-    if (message !== null) listener(message.person);
+    if (message !== null) hear(message, on);
   });
   channel = joined;
+  const stop = new AbortController();
+  const { signal } = stop;
+  const hello = () => post({ is: "roll", tab: me, says: "hello" });
+  // Also when it is shown again: a tab that slept may have been taken for gone meanwhile.
+  window.addEventListener("pageshow", hello, { signal });
+  document.addEventListener("visibilitychange", hello, { signal });
+  window.addEventListener("pagehide", () => post({ is: "roll", tab: me, says: "bye" }), { signal });
+  hello();
   return () => {
+    stop.abort();
     joined.close();
+    others.clear();
     if (channel === joined) channel = null;
   };
+}
+
+/**
+ * Asks the other tabs what they have that is not saved, and answers with all of it together. Alone,
+ * it answers at once. A tab that does not answer in time counts as having nothing, and is not waited
+ * for again until it says that it is there.
+ */
+export function askTabs(): Promise<UnsavedWork> {
+  if (channel === null || others.size === 0) return Promise.resolve(NOTHING);
+  questions += 1;
+  const question = questions;
+  const awaited = new Set(others);
+  return new Promise((resolve) => {
+    let all = NOTHING;
+    const done = () => {
+      clearTimeout(timer);
+      open.delete(question);
+      for (const silent of awaited) others.delete(silent);
+      resolve(all);
+    };
+    const timer = setTimeout(done, ANSWER_WITHIN_MS);
+    open.set(question, (from, work) => {
+      if (!awaited.delete(from)) return;
+      all = { pages: all.pages + work.pages, uploads: all.uploads + work.uploads };
+      if (awaited.size === 0) done();
+    });
+    post({ is: "ask", tab: me, question });
+  });
 }

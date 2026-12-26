@@ -418,6 +418,7 @@ Copies files of another page to this one.
 It takes `view` on the other page. The copies stay when the originals go. A file that is not on the
 other page is `not_found`, and nothing is copied then. `forbidden` also for a program that may not
 share, when other people read this page than the other one. `page_trashed`: this page is in the trash.
+`conflict`: it would have more than 2,000 files.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1070,12 +1071,17 @@ A page that they cannot see any more, or that is in the trash, is left out.
 }
 
 === list_files
-Lists the files of a page, oldest first.
+Lists up to 500 files of a page, oldest first.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
+    "after": {
+      "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
     "continue": {
       "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
@@ -2548,7 +2554,7 @@ Puts a page and everything below it in the trash.
 === untag_page
 Takes a tag off a page.
 
-A page that does not have it stays as it is. `page_trashed`: the page is in the trash.
+A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the trash.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {

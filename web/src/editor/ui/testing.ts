@@ -58,13 +58,19 @@ export function closePagesAfterEach(): void {
 interface PageOptions {
   clientId?: number;
   ui?: Parameters<typeof blockUi>;
+  /** Something to do with the document before an editor is opened on it. */
+  prepare?: (doc: Y.Doc) => void;
 }
 
 /** A page with everything a person sees around its blocks, in the document of the test. */
-export function openStored(page: Uint8Array, { clientId = 100, ui = [] }: PageOptions = {}) {
+export function openStored(
+  page: Uint8Array,
+  { clientId = 100, ui = [], prepare }: PageOptions = {},
+) {
   const doc = new Y.Doc();
   doc.clientID = clientId;
   Y.applyUpdate(doc, page);
+  prepare?.(doc);
   let created = 0;
   const { guard, extensions } = openBody(doc, () => `n${clientId}-${created++}`);
   const element = document.createElement("div");

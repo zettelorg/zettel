@@ -13,6 +13,8 @@ export type { FileStore } from "./files/store";
  * to keep one that still has some, and to ask before the tab closes.
  */
 export { uploadsOf, type Uploads } from "./files/uploads";
+/** For whoever gives a document up for another one of the same page. */
+export { passOn as passFilesOn } from "./files/record";
 
 /** What a page draws around its blocks and offers for them: menus, handles, previews. */
 export const blockUi = (options: BlockUiOptions = {}): AnyExtension[] => assemble(options);

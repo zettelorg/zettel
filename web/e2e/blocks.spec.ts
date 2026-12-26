@@ -290,8 +290,9 @@ test("a word composed with an input method never opens a menu", async ({ page })
 test("on a phone nothing is wider than the screen, and a block reads from its own side", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  // The page is made where the sidebar is a column: on a phone the button for it is in a drawer.
   await openPage(page);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.keyboard.type("/table");
   await page.keyboard.press("Enter");
   for (const heading of ["Code", "Meaning", "What the browser does then"]) {

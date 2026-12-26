@@ -95,14 +95,13 @@ function owedTo(record: PageRecord, block: Y.XmlElement): Owed | null {
 
 /**
  * Gives every block the file that the record has for it: the one that was sent for it or for the
- * block it is a copy of, or the copy of the one it names from another page. Blocks are found in the
- * document itself, by their id or by the file they name, so nothing here depends on an editor, a
- * position or a selection, and a block that is gone gets nothing. The change is no step of undo, and
- * a document that is gone is not written to.
+ * block it is a copy of, or the copy of the one it names from another page. Blocks are found in the document itself, by their id or by
+ * the file they name, so nothing here depends on an editor, a position or a selection, and a block
+ * that is gone gets nothing. The change is no step of undo.
  */
 export function settle(doc: Y.Doc): void {
-  if (doc.isDestroyed) return;
-  const record = recordOf(doc);
+  const record = records.get(doc);
+  if (!record || doc.isDestroyed) return;
   const owing = blocksOf(bodyOf(doc)).flatMap((block) => {
     const owed = owedTo(record, block);
     return owed ? [{ block, owed }] : [];
@@ -141,15 +140,38 @@ function settleAgain(doc: Y.Doc, record: PageRecord): void {
   });
 }
 
+/** The document that each record writes into now: the one it was made for, or the one that took its place. */
+const holders = new WeakMap<PageRecord, Y.Doc>();
+
 /** Ends what is on its way when the document goes: no answer could be written anywhere. */
 function endWith(doc: Y.Doc, record: PageRecord): void {
   doc.on("destroy", () => {
-    for (const upload of record.uploads.get().values()) {
+    // Another document has taken this one's place, and what is on its way is for that one.
+    if (holders.get(record) !== doc) return;
+    // Stopping one gives its picture back to the browser and takes it from the record.
+    for (const upload of [...record.uploads.get().values()]) {
       if (upload.is === "uploading") upload.stop();
     }
     record.uploads.set(new Map());
     record.copies.set(new Map());
   });
+}
+
+/**
+ * The document that a record writes into now, or `null` when that is gone. An upload asks this when
+ * its file has arrived, and not the document it was started for, which may have been given up.
+ */
+export function holderOf(record: PageRecord): Y.Doc | null {
+  const doc = holders.get(record);
+  return doc === undefined || doc.isDestroyed ? null : doc;
+}
+
+/** Makes `record` the one of `doc`, with all that follows from a change to either. */
+function hold(doc: Y.Doc, record: PageRecord): void {
+  records.set(doc, record);
+  holders.set(record, doc);
+  settleAgain(doc, record);
+  endWith(doc, record);
 }
 
 /** The record of a document, made when it is first asked for. */
@@ -165,8 +187,20 @@ export function recordOf(doc: Y.Doc): PageRecord {
     copied: new Map(),
     shapes: new Map(),
   };
-  records.set(doc, record);
-  settleAgain(doc, record);
-  endWith(doc, record);
+  hold(doc, record);
   return record;
+}
+
+/**
+ * A document was given up for another one of the same page, whose blocks have the same ids. What is
+ * known of the files of the old one, and what is on its way to it, belongs to the new one from now
+ * on: a file that arrives is given to its block there, and to every copy of that block, an editor on
+ * the new document shows how far it is, and the end of the old document ends nothing. A block that
+ * the new document lacks, because it was never saved, gets nothing.
+ */
+export function passOn(from: Y.Doc, to: Y.Doc): void {
+  const record = records.get(from);
+  if (!record || records.has(to) || to.isDestroyed) return;
+  hold(to, record);
+  settle(to);
 }

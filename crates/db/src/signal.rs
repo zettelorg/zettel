@@ -62,8 +62,9 @@ pub enum WorkspaceSignal {
     /// as `Pages`, and less often: with 200 pages being typed in, this comes many times a second.
     BodyProjected(PageId),
     FavoritesChanged(UserId),
-    /// A tag was made, changed or deleted. A page that gets or loses one is in `Pages`.
-    TagsChanged,
+    /// A tag was made, changed or deleted. Holds the lists of the pages that it is on, or was: whoever does not
+    /// know all tags is told only if they can read one of them. A page that gets or loses one is in `Pages`.
+    TagsChanged(Vec<AccessListId>),
     /// Its owner revoked it.
     TokenEnded(ApiTokenId),
 }

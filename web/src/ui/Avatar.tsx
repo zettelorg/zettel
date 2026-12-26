@@ -5,7 +5,17 @@ import { cx } from "./cx";
 
 export type AvatarSize = "xs" | "sm" | "md" | "lg";
 /** `ink` is the signed-in user; the cursor tones match a collaborator's cursor colour. */
-export type AvatarTone = "neutral" | "ink" | "cursor-1" | "cursor-2";
+export type AvatarTone =
+  | "neutral"
+  | "ink"
+  | "cursor-1"
+  | "cursor-2"
+  | "cursor-3"
+  | "cursor-4"
+  | "cursor-5"
+  | "cursor-6"
+  | "cursor-7"
+  | "cursor-8";
 
 const sizes: Record<AvatarSize, string> = {
   xs: "size-4.5 text-[0.5938rem]",
@@ -19,6 +29,12 @@ const tones: Record<AvatarTone, string> = {
   ink: "bg-ink text-canvas",
   "cursor-1": "bg-cursor-1 text-on-cursor",
   "cursor-2": "bg-cursor-2 text-on-cursor",
+  "cursor-3": "bg-cursor-3 text-on-cursor",
+  "cursor-4": "bg-cursor-4 text-on-cursor",
+  "cursor-5": "bg-cursor-5 text-on-cursor",
+  "cursor-6": "bg-cursor-6 text-on-cursor",
+  "cursor-7": "bg-cursor-7 text-on-cursor",
+  "cursor-8": "bg-cursor-8 text-on-cursor",
 };
 
 /** Up to two initials: the first letter of the first and of the last word. */

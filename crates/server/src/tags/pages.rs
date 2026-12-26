@@ -119,7 +119,7 @@ pub(crate) async fn tag_page(
 
 /// Takes a tag off a page.
 ///
-/// A page that does not have it stays as it is. `page_trashed`: the page is in the trash.
+/// A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the trash.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",

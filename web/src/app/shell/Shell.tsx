@@ -1,6 +1,7 @@
 import { Outlet, useParams, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
+import { BodyNotices, loadEditor } from "@/editor";
 import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
@@ -9,8 +10,12 @@ import { useMe } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
+import { AwayFinder } from "./away-finder";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
+
+/** How long the code of the editor waits for a quiet moment at most. */
+const IDLE_AT_LATEST_MS = 3000;
 
 // With the other screens that come before a workspace, and loaded when somebody asks for it.
 const NewWorkspaceDialog = lazy(async () => ({
@@ -35,6 +40,21 @@ function useDrawer() {
 }
 
 /**
+ * Fetches the code of the editor once the shell has nothing else to do, so that the first page
+ * that is opened finds it there. A browser that cannot say when it is idle waits a moment instead.
+ */
+function useEditorAhead(): void {
+  useEffect(() => {
+    if ("requestIdleCallback" in window) {
+      const asked = window.requestIdleCallback(loadEditor, { timeout: IDLE_AT_LATEST_MS });
+      return () => window.cancelIdleCallback(asked);
+    }
+    const timer = setTimeout(loadEditor, IDLE_AT_LATEST_MS);
+    return () => clearTimeout(timer);
+  }, []);
+}
+
+/**
  * The frame around every screen of someone who is signed in: sidebar, top bar, and the main area
  * that the screen is drawn in, "not found" and a failed screen included. The sidebar is that of
  * the workspace in the address. The pages of the account and the server are in no workspace, and
@@ -45,7 +65,8 @@ export function Shell() {
   const me = useMe();
   const { slug } = useParams({ strict: false });
   const open = me.workspaces.find((one) => one.slug === slug);
-  const workspace = open ?? homeWorkspace(me);
+  const home = homeWorkspace(me);
+  const workspace = open ?? home;
   const [drawer, setDrawer] = useDrawer();
   const [topbar, setTopbar] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
@@ -56,6 +77,7 @@ export function Shell() {
   const [creating, setCreating] = useState(false);
   const newWorkspace = useCallback(() => setCreating(true), []);
   usePageIntent();
+  useEditorAhead();
 
   return (
     <ShellFrame value={true}>
@@ -92,8 +114,11 @@ export function Shell() {
               </>
             }
           >
+            {/* Above the screen, inside what scrolls: it stays in view and covers nothing. */}
+            <BodyNotices />
             <Outlet />
           </AppShell>
+          {open === undefined && <AwayFinder workspace={home} />}
           {creating && (
             <Suspense>
               <NewWorkspaceDialog onClose={() => setCreating(false)} />

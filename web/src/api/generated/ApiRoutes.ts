@@ -22,6 +22,7 @@ import type { DuplicatedPage } from "./DuplicatedPage";
 import type { Favorite } from "./Favorite";
 import type { FileDisposition } from "./FileDisposition";
 import type { FileId } from "./FileId";
+import type { FileList } from "./FileList";
 import type { FileName } from "./FileName";
 import type { Group } from "./Group";
 import type { GroupId } from "./GroupId";
@@ -156,7 +157,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/audience": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Audience };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/backlinks": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { after: PageId | null }; body: null; response: PageList };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/body": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PageBody };
-  "GET /api/workspaces/{workspace_id}/pages/{page_id}/files": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: StoredFile[] };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}/files": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { after: FileId | null }; body: null; response: FileList };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; file_id: FileId }; query: { disposition: FileDisposition | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Invite[] };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: MarkdownBody };

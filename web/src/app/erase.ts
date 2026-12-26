@@ -58,13 +58,6 @@ async function eraseDisk(): Promise<void> {
   eraseStored();
 }
 
-/** Erases what is on disk for someone who is still signed in. */
-export async function eraseSavedData(): Promise<void> {
-  const person = diskOwner();
-  await eraseDisk();
-  writeStored(owner, person);
-}
-
 /** Erases the person's data from this page, and not from the disk. */
 export async function eraseMemory(): Promise<void> {
   queryClient.clear();

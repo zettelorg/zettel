@@ -40,6 +40,18 @@ fn line(deed: &Deed) -> String {
         Deed::Write { to, readers } => {
             words::writes_to(&place(to), (readers.people, readers.guests))
         }
+        Deed::CopyFiles {
+            count: files,
+            from,
+            to,
+            readers,
+        } => format!(
+            "Copy {files} file{}. Read by {}. Page: {} → {}",
+            if *files == 1 { "" } else { "s" },
+            count(*readers),
+            place(from),
+            place(to)
+        ),
         Deed::Copy {
             from,
             left_out,
@@ -166,6 +178,11 @@ fn line(deed: &Deed) -> String {
             role(*to),
             pages(*opens),
             returned.map(no_longer_in).unwrap_or_default()
+        ),
+        Deed::RenameTag { tag, seen_by } => format!(
+            "Rename a tag. The name is seen by {}. Now: {}",
+            count(*seen_by),
+            tag_name(tag)
         ),
         Deed::ColorTag { tag, seen_by } => format!(
             "Change the color of a tag. It is seen by {}: {}",
@@ -438,7 +455,6 @@ fn named(of: &Named) -> (&'static str, String) {
         Named::Workspace(name) => ("Rename the workspace", now(words::title(name.as_str()))),
         Named::Group(name) => ("Rename a group", now(group_name(name))),
         Named::NewGroup => ("New group", String::new()),
-        Named::Tag(name) => ("Rename a tag", now(tag_name(name))),
         Named::NewTag => ("New tag", String::new()),
     }
 }

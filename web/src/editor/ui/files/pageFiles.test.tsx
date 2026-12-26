@@ -16,6 +16,7 @@ const workspace = testId("WorkspaceId", 1);
 const page = testId("PageId", 2);
 const other = testId("PageId", 3);
 const file = testId("FileId", 4);
+const another = testId("FileId", 5);
 const FILES = "/api/workspaces/{workspace_id}/pages/{page_id}/files";
 const stored: StoredFile = { id: file, name: "cat.png", kind: "image", size_bytes: 3 };
 
@@ -33,11 +34,15 @@ describe("the files of a page on the server", () => {
 
   it("are listed, and copied from another page by their ids", async () => {
     const api = mockApi({
-      [`GET ${FILES}`]: () => [stored],
+      [`GET ${FILES}`]: ({ query }) =>
+        query["after"] === undefined
+          ? { files: [stored], next: file }
+          : { files: [{ ...stored, id: another }], next: null },
       [`POST ${FILES}/copy`]: () => [{ from: file, file: stored }],
     });
     const files = pageFiles(workspace, page);
-    await expect(files.list()).resolves.toEqual([stored]);
+    await expect(files.list()).resolves.toEqual([stored, { ...stored, id: another }]);
+    expect(api.calls(`GET ${FILES}`)[1]).toMatchObject({ query: { after: file } });
     await expect(files.copy(other, [file])).resolves.toEqual([{ from: file, file: stored }]);
     expect(api.calls(`POST ${FILES}/copy`)[0]).toMatchObject({
       path: { workspace_id: workspace, page_id: page },

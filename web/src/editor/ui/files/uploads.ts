@@ -5,7 +5,7 @@ import type { StoredFile } from "@/api/types";
 
 import { nowKnown } from "./known";
 import { originOf, release } from "./origins";
-import { type PageRecord, recordOf, settle, type Upload } from "./record";
+import { holderOf, type PageRecord, recordOf, settle, type Upload } from "./record";
 import type { FileStore } from "./store";
 import { LONGEST_WAIT, WAITS } from "./waits";
 
@@ -63,15 +63,19 @@ function end(record: PageRecord, key: string, running: Running, left: Upload | n
   if (!left && !record.placed.has(key)) release(record, key);
 }
 
-/** The file is on the page: every block that waits for it is given it, in the document. */
-function arrive(doc: Y.Doc, key: string, running: Running, stored: StoredFile): void {
-  const record = recordOf(doc);
+/**
+ * The file is on the page: every block that waits for it is given it, in the document that holds
+ * the record now. That need not be the one the upload was started for, which may have been given up
+ * for another of the same page meanwhile.
+ */
+function arrive(record: PageRecord, key: string, running: Running, stored: StoredFile): void {
   nowKnown(record.known, [stored]);
   // The picture is the one that was shown while it was sent, and as large.
   const shape = running.preview === null ? undefined : record.shapes.get(running.preview);
   if (shape) record.shapes.set(stored.id, shape);
   record.placed.set(key, stored);
-  settle(doc);
+  const now = holderOf(record);
+  if (now) settle(now);
   end(record, key, running, null);
 }
 
@@ -107,7 +111,7 @@ export function upload(doc: Y.Doc, files: FileStore, block: string, file: File):
   const send = (tries: number) => {
     files.upload(file, { progress }, stopper.signal).then(
       (stored) => {
-        if (isSame(record, key, running)) arrive(doc, key, running, stored);
+        if (isSame(record, key, running)) arrive(record, key, running, stored);
       },
       (error: unknown) => {
         const wait = isSame(record, key, running) ? waitAfter(error, tries) : null;

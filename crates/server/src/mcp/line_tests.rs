@@ -232,7 +232,6 @@ fn others_are_said_beside_the_readers() {
 fn a_tag_is_named_with_who_sees_it() {
     let tag = || plain(TagName::try_from("Soup → Family".to_owned()).unwrap());
     let seen_by = people(4, 1);
-    let to_name = |of| Deed::Name { of, seen_by };
     let to_delete = |pages, hidden| Deed::DeleteTag {
         tag: tag(),
         pages,
@@ -242,11 +241,17 @@ fn a_tag_is_named_with_who_sees_it() {
     // The arrow is ours alone.
     for (deed, says) in [
         (
-            to_name(Named::NewTag),
+            Deed::Name {
+                of: Named::NewTag,
+                seen_by,
+            },
             "New tag. The name is seen by 4 people, 1 of them a guest",
         ),
         (
-            to_name(Named::Tag(tag())),
+            Deed::RenameTag {
+                tag: tag(),
+                seen_by,
+            },
             "Rename a tag. The name is seen by 4 people, 1 of them a guest. Now: Soup Family",
         ),
         (

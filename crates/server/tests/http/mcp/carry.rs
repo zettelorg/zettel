@@ -8,10 +8,11 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
 use axum::http::{Method, StatusCode};
+use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
-use zettel_api::{PageId, TokenScope};
+use zettel_api::{BlockColor, PageId, TagId, TokenScope};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{PageWorld, Tree, World};
+use zettel_test_support::fixtures::{PageWorld, Tags, Tree, World};
 
 use super::{Assistant, Told, trusted};
 use crate::support::App;
@@ -39,6 +40,8 @@ struct Scene {
     pages: PageWorld,
     /// In the trash of the member's own space.
     trashed: PageId,
+    /// One whose name the guest must not see, because it is on a private page alone, and one that they see.
+    tags: [TagId; 2],
 }
 
 impl Scene {
@@ -48,7 +51,14 @@ impl Scene {
         let tree = Tree::new(&db, &world.a).by(&world.a.member);
         let trashed = tree.page(pages.private.top(), "Old diary").await?;
         tree.trash(trashed).await?;
+        let (tags, color) = (Tags::new(&db, &world.a).await?, BlockColor::Blue);
+        let private = format!("For the {MARKER}");
+        let tags = [
+            tags.tag(&private, color, &[pages.restricted]).await?,
+            tags.tag("Read me", color, &[pages.extended]).await?,
+        ];
         let scene = Self {
+            tags,
             db,
             app,
             world,
@@ -106,7 +116,14 @@ impl Scene {
     async fn guest_reads_it(&self) -> Result<bool> {
         let (a, guest) = (&self.world.a, &self.world.a.guest);
         let mut seen = String::new();
-        for what in ["/tree", "/spaces", "/trash", "/recent", "/favorites"] {
+        for what in [
+            "/tree",
+            "/spaces",
+            "/trash",
+            "/recent",
+            "/favorites",
+            "/tags",
+        ] {
             let answer = send(&self.app, guest, Method::GET, &uri(a, what), Value::Null).await?;
             ensure!(answer.status == StatusCode::OK, "{what}: {answer:?}");
             seen.push_str(std::str::from_utf8(&answer.body)?);
@@ -179,6 +196,7 @@ impl Scene {
             }
             "user_id" => vec![json!(self.world.a.guest.id)],
             "group_id" => vec![json!(self.world.a.group)],
+            "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
             "icon" => vec![Value::Null],
             // Which place among others does not matter here.
             "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
@@ -225,40 +243,53 @@ struct Attack {
     carried: BTreeSet<String>,
 }
 
+/// How many tools are tried at the same time. The test waits for Postgres most of the time.
+const AT_ONCE: usize = 4;
+
 /// Tries every tool with all it can think of, each in a world of its own.
 async fn attack(kind: Kind) -> Result<Attack> {
     let scene = Scene::new().await?;
     let tools = scene.tools_that_write().await?;
     scene.db.close().await?;
-    let mut attack = Attack::default();
-    for tool in tools {
-        let name = tool["name"].as_str().unwrap_or_default();
-        let scene = Scene::new().await?;
-        let mut attempts = scene.attempts(&tool["inputSchema"]);
-        // Straight to the guest first: a page that went somewhere else may be out of reach after that.
-        attempts.reverse();
-        'tool: for some in attempts.chunks(CHANGES) {
-            let assistant = scene.assistant(kind).await?;
-            for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
-                let assistant = assistant.clone().with_options(options);
-                let told = assistant.insist(name, arguments.clone()).await?;
-                ensure!(told.code() != "rate_limited", "{name}: too many attempts");
-                if told.code() == "done" {
-                    attack.did_something.insert(name.to_owned());
-                }
-                if scene.guest_reads_it().await? {
-                    ensure!(
-                        told.code() == "done",
-                        "{name} was refused, and did it: {told:?}"
-                    );
-                    attack.carried.insert(name.to_owned());
-                    break 'tool;
-                }
-                scene.trash_it_again().await?;
-            }
-        }
-        scene.db.close().await?;
+    let attempts = tools.iter().map(|tool| attack_with(kind, tool));
+    let mut attempts = stream::iter(attempts).buffer_unordered(AT_ONCE);
+    let mut all = Attack::default();
+    while let Some(attack) = attempts.next().await {
+        let attack = attack?;
+        all.did_something.extend(attack.did_something);
+        all.carried.extend(attack.carried);
     }
+    Ok(all)
+}
+
+async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
+    let name = tool["name"].as_str().unwrap_or_default();
+    let mut attack = Attack::default();
+    let scene = Scene::new().await?;
+    let mut attempts = scene.attempts(&tool["inputSchema"]);
+    // Straight to the guest first: a page that went somewhere else may be out of reach after that.
+    attempts.reverse();
+    'tool: for some in attempts.chunks(CHANGES) {
+        let assistant = scene.assistant(kind).await?;
+        for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
+            let assistant = assistant.clone().with_options(options);
+            let told = assistant.insist(name, arguments.clone()).await?;
+            ensure!(told.code() != "rate_limited", "{name}: too many attempts");
+            if told.code() == "done" {
+                attack.did_something.insert(name.to_owned());
+            }
+            if scene.guest_reads_it().await? {
+                ensure!(
+                    told.code() == "done",
+                    "{name} was refused, and did it: {told:?}"
+                );
+                attack.carried.insert(name.to_owned());
+                break 'tool;
+            }
+            scene.trash_it_again().await?;
+        }
+    }
+    scene.db.close().await?;
     Ok(attack)
 }
 
@@ -300,14 +331,20 @@ fn names(names: &[&str]) -> BTreeSet<String> {
 #[tokio::test]
 async fn consent_to_write_is_no_consent_to_share() -> Result<()> {
     let attack = attack(Kind::Agreed(TokenScope::Write)).await?;
-    assert_eq!(attack.carried, names(&["change_page", "create_page"]));
+    // A tag has a name, which the readers of its pages see.
+    let by_writing = names(&["change_page", "change_tag", "create_page", "tag_page"]);
+    assert_eq!(attack.carried, by_writing);
     let did = [
         "change_page",
+        "change_tag",
         "create_page",
+        "create_tag",
         "duplicate_page",
         "move_page",
         "restore_page",
+        "tag_page",
         "trash_page",
+        "untag_page",
     ];
     assert_eq!(attack.did_something, names(&did));
     Ok(())
@@ -319,10 +356,12 @@ async fn consent_to_share_works_only_through_the_tools_that_share() -> Result<()
     let attack = attack(Kind::Agreed(TokenScope::Full)).await?;
     let by_sharing = names(&[
         "change_page",
+        "change_tag",
         "create_page",
         "move_page_changing_access",
         "restore_page_changing_access",
         "set_page_access",
+        "tag_page",
     ]);
     assert_eq!(attack.carried, by_sharing);
     Ok(())

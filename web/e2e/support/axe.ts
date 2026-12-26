@@ -2,6 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
 import { expectFits } from "./app.ts";
+import { comeToRest } from "./rest.ts";
 
 /** A desktop, and a phone. */
 export const sizes = [
@@ -24,6 +25,7 @@ export async function expectAccessible(page: Page, part?: "[role=menu]"): Promis
   for (const theme of themes) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await comeToRest(page);
     const axe = new AxeBuilder({ page });
     const { violations } = await (part === undefined ? axe : axe.include(part)).analyze();
     for (const { id, help, nodes } of violations) {

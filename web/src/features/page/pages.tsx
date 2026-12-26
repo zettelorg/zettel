@@ -1,16 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { Suspense, useEffect, useRef, useState, type RefObject } from "react";
 
 import type { PageId, PageNode, PageState } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { TopbarSlot } from "@/app/topbar-slot";
+import { PageBody } from "@/editor";
 import { Failures } from "@/features/settings";
 import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
 import { pageIdOf, pageRef, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
+import { usePageDirectory } from "./directory";
 import { PageHeader } from "./header";
+import { PagePresence, SaveIndicator } from "./live";
 import { Missing } from "./missing";
 import { PageMenu } from "./page-menu";
 import { Subpages } from "./subpages";
@@ -115,16 +118,25 @@ function Unknown() {
 function LivePage({ node }: { node: PageNode }) {
   const editable = atLeastLevel(node.level, "edit");
   const menu = usePageMenu(node);
+  const workspace = useWorkspace();
+  const pages = usePageDirectory(node.id);
   return (
     <>
       <TopbarSlot>
         <Breadcrumbs node={node} />
+        <SaveIndicator page={node.id} />
+        <PagePresence page={node.id} />
         <ShareButton page={node.id} />
         <PageMenu node={node} menu={menu} />
       </TopbarSlot>
       <article className={column}>
         <Failures of={menu.favorite.failures} />
         <PageHeader node={node} editable={editable} />
+        {/* The code of the editor is fetched when a page is first asked for. Until it is there,
+            nothing stands in its place: its own skeleton follows at once. */}
+        <Suspense>
+          <PageBody workspace={workspace.id} page={node.id} level={node.level} pages={pages} />
+        </Suspense>
         <Subpages node={node} editable={editable} />
       </article>
     </>

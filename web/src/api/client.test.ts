@@ -119,6 +119,16 @@ describe("a write that outlives its page", () => {
   const rename = (name: string) =>
     request("PATCH /api/things/{thing_id}", { path: { thing_id: "1" }, body: { name } });
 
+  it("is not kept alive when it has to end with its page", async () => {
+    const { open, kept } = held();
+    const sent = request("DELETE /api/things/{thing_id}", { path: { thing_id: "1" } }, undefined, {
+      endsWithPage: true,
+    });
+    expect(kept()).toEqual([false]);
+    open[0]?.(new Response(null, { status: 204 }));
+    await sent;
+  });
+
   it("is kept alive by the browser when the page goes, and a read is not", async () => {
     const { open, kept } = held();
     const all = [

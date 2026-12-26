@@ -1,112 +1,91 @@
 import { Extension } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
-import * as Y from "yjs";
+import type * as Y from "yjs";
 
-import type { DeleteSet } from "./lostContent";
 import { straightenAnchors } from "./anchors";
-import { type Edit, noEdit } from "./lineage";
+import { both } from "./edits";
 import type { MergeGuard } from "./mergeGuard";
-import type { Copy } from "./rescue";
+import { adopt, Edits, type Entry, entryFor, include, ownJoined } from "./undoEntries";
 import { without } from "./undone";
 
-/** The edits that an undo can still revert, the oldest first. */
-type Stack = { insertions: DeleteSet }[];
+/** Undo and the merge guard, each of which has to know what the other one does. */
+class Connection {
+  private readonly manager: Y.UndoManager;
+  private readonly guard: MergeGuard;
+  private readonly edits: Edits;
+  private readonly own: number;
+  /** The entry with which the step that is being made can be reverted. */
+  private reverse: Entry | null = null;
 
-interface Popped {
-  stackItem: { insertions: DeleteSet; deletions: DeleteSet };
-  type: "undo" | "redo";
-}
-
-/** What each entry of the two stacks was meant to do. It passes from one stack to the other. */
-class Edits {
-  private readonly edits = new WeakMap<object, Edit>();
-
-  get(entry: object | null): Edit {
-    return (entry && this.edits.get(entry)) ?? noEdit();
+  constructor(manager: Y.UndoManager, guard: MergeGuard, edits: Edits) {
+    this.manager = manager;
+    this.guard = guard;
+    this.edits = edits;
+    this.own = manager.doc.clientID;
   }
 
-  set(entry: object, edit: Edit): void {
-    this.edits.set(entry, edit);
-  }
-
-  /** Yjs makes one entry of edits that follow each other quickly. */
-  extend(entry: object, { typed, discarded, created, removed }: Edit): void {
-    const known = this.get(entry);
-    this.set(entry, {
-      typed: [...known.typed, ...typed],
-      discarded: [...known.discarded, ...discarded],
-      created: new Set([...known.created, ...created]),
-      removed: new Set([...known.removed, ...removed]),
+  /** Returns how to stop. */
+  start(): () => void {
+    const { manager, guard, added, changed } = this;
+    manager.on("stack-item-added", added);
+    manager.on("stack-item-updated", added);
+    // The manager gets it first, and makes the entry with which this step can be reverted.
+    manager.doc.on("afterTransaction", changed);
+    const stop = guard.onPutBack((putBack) => {
+      adopt(manager.undoStack, this.own, putBack, this.edits);
     });
+    return () => {
+      manager.off("stack-item-added", added);
+      manager.off("stack-item-updated", added);
+      manager.doc.off("afterTransaction", changed);
+      stop();
+    };
   }
-}
 
-/** What of a copy belongs to the edit that made these insertions. */
-function ownPart(insertions: DeleteSet, client: number, { original, written }: Copy) {
-  const [from, length] = original;
-  const [to, size] = written;
-  return (insertions.clients.get(client) ?? []).flatMap(({ clock, len }) => {
-    const start = Math.max(clock, from);
-    const end = Math.min(clock + len, from + length);
-    if (start >= end) return [];
-    return [
-      length === size ? { clock: to + start - from, len: end - start } : { clock: to, len: size },
-    ];
-  });
-}
-
-/**
- * Makes text that was put back part of the edits it first came from. Reverting one of them then takes
- * its text away again, together with whatever else belongs to it, and no other edit does.
- */
-function adopt(stack: Stack, client: number, copies: readonly Copy[]): void {
-  for (const edit of stack) {
-    const parts = copies.flatMap((copy) => ownPart(edit.insertions, client, copy));
-    // Yjs cannot read a set with an empty list in it.
-    if (parts.length === 0) continue;
-    const added = Y.createDeleteSet();
-    added.clients.set(client, parts);
-    edit.insertions = Y.mergeDeleteSets([edit.insertions, added]);
-  }
-}
-
-/** Tells each of them what the other one does. Returns how to stop that. */
-function connect(manager: Y.UndoManager, guard: MergeGuard, edits: Edits): () => void {
-  let last: Y.Transaction | null = null;
-  const remember = (transaction: Y.Transaction) => {
-    if (transaction.origin !== manager) return;
-    straightenAnchors(transaction);
-    last = transaction;
+  private readonly added = ({ stackItem, origin }: { stackItem: Entry; origin: unknown }) => {
+    if (origin === this.manager) this.reverse = stackItem;
+    else if (this.guard.lastAdded) this.edits.extend(stackItem, this.guard.lastAdded);
   };
-  const added = ({ stackItem, origin }: { stackItem: object; origin: unknown }) => {
-    if (origin === manager) edits.set(stackItem, edits.get(manager.currStackItem));
-    else edits.extend(stackItem, guard.lastEdit);
+
+  private readonly changed = (transaction: Y.Transaction) => {
+    const { manager, own } = this;
+    if (transaction.origin === manager) {
+      straightenAnchors(transaction);
+      this.rescue(transaction);
+    }
+    // What was joined because of others belongs to whatever it belonged to before.
+    const again = [ownJoined(this.guard.takeJoined(), own)];
+    for (const stack of [manager.undoStack, manager.redoStack]) {
+      adopt(stack, own, again, this.edits);
+    }
   };
-  const rescue = ({ stackItem, type }: Popped) => {
-    if (!last) return;
-    const { deletions } = stackItem;
-    const step = { type, edit: edits.get(stackItem), deletions, transaction: last };
-    const rescued = guard.afterUndo(step);
+
+  /** Puts right what an undo or a redo has just done, and what the next step will do to that. */
+  private rescue(transaction: Y.Transaction): void {
+    const { manager, guard, edits } = this;
+    if (!manager.currStackItem) return;
+    const known = edits.get(manager.currStackItem);
+    const meant = both(known.added, known.revived);
+    const { runs, revived, born } = guard.afterUndo({ meant, transaction });
+    const reverse = this.takeReverse(transaction, born.length > 0);
+    if (!reverse) return;
     // What the next one restores, which is not what is back already.
-    const reverse = (type === "undo" ? manager.redoStack : manager.undoStack).at(-1);
-    if (reverse) reverse.deletions = without(reverse.deletions, rescued);
-  };
-  manager.doc.on("afterTransaction", remember);
-  manager.on("stack-item-added", added);
-  manager.on("stack-item-updated", added);
-  manager.on("stack-item-popped", rescue);
-  const stop = guard.onPutBack((putBack) => {
-    const copies = putBack.flatMap((one) => [...one.copies, ...one.around]);
-    adopt(manager.undoStack, manager.doc.clientID, copies);
-  });
-  return () => {
-    manager.off("stack-item-added", added);
-    manager.off("stack-item-updated", added);
-    manager.off("stack-item-popped", rescue);
-    manager.doc.off("afterTransaction", remember);
-    stop();
-  };
+    reverse.deletions = without(reverse.deletions, runs);
+    include(reverse, guard.takeJoined());
+    edits.set(reverse, { ...known, revived });
+    adopt([reverse], this.own, born, edits);
+  }
+
+  private takeReverse(transaction: Y.Transaction, isNeeded: boolean): Entry | null {
+    const { undoing, redoStack, undoStack } = this.manager;
+    const { reverse } = this;
+    this.reverse = null;
+    if (reverse || !isNeeded) return reverse;
+    const made = entryFor(transaction);
+    (undoing ? redoStack : undoStack).push(made);
+    return made;
+  }
 }
 
 /** Lets undo and the merge guard know of each other: both meet what others did meanwhile. */
@@ -121,7 +100,7 @@ export const UndoRescue = Extension.create<{ guard: MergeGuard | null }>({
         view: (view) => {
           const manager = yUndoPluginKey.getState(view.state)?.undoManager;
           if (!manager || !guard) throw new Error("UndoRescue needs an undo manager and a guard");
-          return { destroy: connect(manager, guard, edits) };
+          return { destroy: new Connection(manager, guard, edits).start() };
         },
       }),
     ];

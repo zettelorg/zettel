@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 import { readStored, writeStored } from "./storage";
 
 const mark = "signed-out";
@@ -15,9 +17,68 @@ export function markSignedOut(): void {
   writeStored(mark, "yes");
 }
 
-/** Somebody signed in: the note has done its work. */
+/** Somebody signed in: the notes have done their work. */
 export function clearSignedOut(): void {
   writeStored(mark, null);
+  writeStored(owed, null);
+}
+
+const owed = "sign-out-owed";
+
+/** Whoever shows how far a sign-out has got, and whether this page is telling the server now. */
+const watchers = new Set<() => void>();
+let telling = false;
+
+function changed(): void {
+  for (const watcher of watchers) watcher();
+}
+
+/**
+ * Notes that the person signed out here and the server has not confirmed it: it may still hold
+ * the session, and the browser its cookie. Until the server was told, this browser asks it nothing
+ * else in that person's name. Call it after `eraseLocalData()`, like the note above.
+ */
+export function markSignOutOwed(): void {
+  writeStored(owed, "yes");
+  changed();
+}
+
+/** The server has ended the session, or says that there is none. */
+export function clearSignOutOwed(): void {
+  writeStored(owed, null);
+  changed();
+}
+
+/** This page is telling the server of the sign-out, or has stopped. */
+export function tellingOfSignOut(now: boolean): void {
+  telling = now;
+  changed();
+}
+
+/**
+ * What a page says about a sign-out here: nothing once the server knows (`settled`) and while it
+ * is being told (`telling`), and that it could not be told when the try has failed (`untold`).
+ */
+export type SignOutStanding = "settled" | "telling" | "untold";
+
+export function useSignOutStanding(): SignOutStanding {
+  return useSyncExternalStore(
+    (watcher) => {
+      watchers.add(watcher);
+      // Another tab may be the one that reaches the server.
+      window.addEventListener("storage", watcher);
+      return () => {
+        watchers.delete(watcher);
+        window.removeEventListener("storage", watcher);
+      };
+    },
+    () => (!signOutOwed() ? "settled" : telling ? "telling" : "untold"),
+  );
+}
+
+/** Whether a sign-out here still has to reach the server. */
+export function signOutOwed(): boolean {
+  return readStored(owed) !== null;
 }
 
 /** Whether somebody signed out in this browser and nobody has signed in since. */

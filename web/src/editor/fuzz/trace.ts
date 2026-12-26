@@ -1,6 +1,7 @@
 import { type MixName, type Operation, OPERATION_MIXES, type OperationName } from "./operations";
 import { Rng } from "./rng";
 import type { SeedBlock } from "./seed";
+import { EQUAL_LINES } from "./tally";
 
 export type Step =
   | { type: "operation"; client: number; operation: Operation }
@@ -93,8 +94,33 @@ function* burstSteps(rng: Rng, length: number): Generator<Step> {
   }
 }
 
+/**
+ * Lines that say the same, as in a checklist, and operations so close to each other that they are
+ * undone together.
+ */
+function vary(trace: Trace, rng: Rng): Trace {
+  const quick = rng.pick([0, 0, 0.3, 0.6]);
+  const hasEqualLines = rng.chance(0.4);
+  const blocks = trace.blocks.map((block) => {
+    if (!hasEqualLines || rng.chance(0.3)) return block;
+    const line = rng.pick(EQUAL_LINES);
+    return { ...block, text: block.table === true ? line.repeat(2).slice(0, 4) : line };
+  });
+  const steps = trace.steps.map((step) =>
+    step.type === "operation"
+      ? { ...step, operation: { ...step.operation, isQuick: rng.chance(quick) } }
+      : step,
+  );
+  return { ...trace, blocks, steps };
+}
+
 /** Two or three people, `length` operations. */
 export function generateTrace(seed: number, mix: MixName, length: number): Trace {
+  return vary(plainTrace(seed, mix, length), new Rng(seed ^ 0x2f6e2b15));
+}
+
+/** One in which every character is another one, and every operation is undone on its own. */
+export function plainTrace(seed: number, mix: MixName, length: number): Trace {
   const isBurst = mix === "bursts";
   const start = isBurst ? seed * 2 + 1 : seed;
   const rng = new Rng(start);
