@@ -16,14 +16,14 @@ const backToSignIn = (
 
 type Reset = ReturnType<typeof useReset>;
 
-function ResetForm({ submit, problem, pending, waiting }: Reset) {
+function ResetForm({ attach, submit, problem, pending, waiting }: Reset) {
   return (
     <AuthPage
       title="Choose a new password"
       lead={<p>Changing it signs you out everywhere and deletes your API tokens.</p>}
       footer={backToSignIn}
     >
-      <form onSubmit={submit} noValidate className="grid gap-4">
+      <form ref={attach} onSubmit={submit} noValidate className="grid gap-4">
         <PasswordField
           label="New password"
           name="password"

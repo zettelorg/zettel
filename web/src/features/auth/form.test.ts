@@ -108,14 +108,14 @@ describe("the text of a submitted field", () => {
 
 describe("a new password", () => {
   it.each([
-    ["", "Use at least 10 characters."],
-    ["123456789", "Use at least 10 characters."],
+    ["", "Choose a password."],
+    ["123456789", "This one has 9."],
     ["1234567890", null],
     // Ten characters, twenty UTF-16 units.
     ["😀".repeat(10), null],
-    ["😀".repeat(9), "Use at least 10 characters."],
+    ["😀".repeat(9), "This one has 9."],
     ["x".repeat(200), null],
-    ["x".repeat(201), "Use at most 200 characters."],
+    ["x".repeat(201), "This one has 201. Use at most 200."],
   ])("%j: %j", (password, problem) => {
     expect(newPasswordProblem(password)).toBe(problem);
   });

@@ -81,7 +81,7 @@ describe("choosing a new password", () => {
     const { user } = await open();
     await user.type(password(), "short");
     await user.click(button());
-    expect(password()).toHaveAccessibleDescription(/Use at least 10 characters\./);
+    expect(password()).toHaveAccessibleDescription("At least 10 characters. This one has 5.");
     expect(api.calls("POST /api/auth/password-reset")).toEqual([]);
   });
 

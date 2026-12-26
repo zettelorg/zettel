@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useSession } from "@/app/session";
-import { Callout, FormError, TextField } from "@/ui";
+import { FormError, TextField } from "@/ui";
 
 import { AccountFields } from "./AccountFields";
 import { ActionLink, AuthPage, CodeLine, SubmitButton } from "./AuthPage";
@@ -39,13 +39,13 @@ function WorkspaceField({ error }: { error: string | null }) {
 
 type Setup = ReturnType<typeof useSetup>;
 
-function SetupForm({ submit, problem, pending, waiting }: Setup) {
+function SetupForm({ attach, submit, problem, pending, waiting }: Setup) {
   return (
     <AuthPage
       title="Set up Zettel"
       lead={<p>This server is new. Make its first account, which is its admin, and a workspace.</p>}
     >
-      <form onSubmit={submit} noValidate className="grid gap-6">
+      <form ref={attach} onSubmit={submit} noValidate className="grid gap-6">
         <fieldset className={group}>
           <legend className={legend}>Your account</legend>
           <AccountFields problem={problem} />
@@ -72,7 +72,17 @@ const whereTheLinkIs = (
 );
 
 function NoLink({ malformed }: { malformed: boolean }) {
-  return (
+  return malformed ? (
+    <AuthPage
+      title="This setup link is not complete"
+      lead={
+        <>
+          <p>Copy the whole link, up to its last character, and open it again.</p>
+          {whereTheLinkIs}
+        </>
+      }
+    />
+  ) : (
     <AuthPage
       title="Open the setup link"
       lead={
@@ -81,13 +91,7 @@ function NoLink({ malformed }: { malformed: boolean }) {
           {whereTheLinkIs}
         </>
       }
-    >
-      {malformed && (
-        <Callout tone="warn">
-          This link is not complete. Copy the whole line, up to its last character.
-        </Callout>
-      )}
-    </AuthPage>
+    />
   );
 }
 

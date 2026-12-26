@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AppShell } from "@/ui";
 
+import { homeWorkspace } from "../landing";
 import { ShellFrame } from "../landmark";
 import { useMe } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
-import { AccountSidebar, WorkspaceSidebar } from "./sidebars";
+import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
 
 /** The drawer of a narrow screen. Any move to another screen closes it. */
 function useDrawer() {
@@ -20,14 +21,16 @@ function useDrawer() {
 
 /**
  * The frame around every screen of someone who is signed in: sidebar, top bar, and the main area
- * that the screen is drawn in, "not found" and a failed screen included. In a workspace the
- * sidebar is the workspace's; on the pages of the account and the server, and for an address
- * that names no workspace of the person, it lists those pages and leads back.
+ * that the screen is drawn in, "not found" and a failed screen included. The sidebar is that of
+ * the workspace in the address. The pages of the account and the server are in no workspace, and
+ * neither is an address that names none of the person's: around those it stays the sidebar of the
+ * workspace they used last, so the way back is where it was.
  */
 export function Shell() {
-  const { workspaces } = useMe();
+  const me = useMe();
   const { slug } = useParams({ strict: false });
-  const workspace = workspaces.find((one) => one.slug === slug);
+  const open = me.workspaces.find((one) => one.slug === slug);
+  const workspace = open ?? homeWorkspace(me);
   const [drawer, setDrawer] = useDrawer();
   const [topbar, setTopbar] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
@@ -39,13 +42,13 @@ export function Shell() {
       <SidebarSlotTargets value={targets}>
         <TopbarSlotTarget value={topbar}>
           <AppShell
-            sidebarLabel={workspace === undefined ? "Account" : "Workspace"}
+            sidebarLabel="Workspace"
             sidebarStorageKey="sidebar"
             sidebarOpen={drawer}
             onSidebarOpenChange={setDrawer}
             sidebar={
               workspace === undefined ? (
-                <AccountSidebar />
+                <NoWorkspaceSidebar />
               ) : (
                 <WorkspaceSidebar
                   workspace={workspace}
@@ -62,7 +65,7 @@ export function Shell() {
                 />
                 {/* Where the sidebar is a drawer, nothing else says which workspace this is. */}
                 <p className="hidden min-w-0 flex-1 truncate px-1 text-sm font-medium peer-empty:block shell:peer-empty:hidden">
-                  {workspace?.name}
+                  {open?.name}
                 </p>
                 <AccountMenu />
               </>

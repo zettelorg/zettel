@@ -96,6 +96,7 @@ describe("the dialog for a new workspace", () => {
     const address = dialog.getByLabelText("Address");
     await waitFor(() => expect(address).toBeInvalid());
     expect(address).toHaveAccessibleDescription(/This address is taken\. Choose another one\./);
+    expect(address).toHaveFocus();
     expect(dialog.getByLabelText("Name")).toBeValid();
     expect(dialog.getByLabelText("Name")).toHaveValue("Family");
   });

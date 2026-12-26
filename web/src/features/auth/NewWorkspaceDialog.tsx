@@ -11,7 +11,7 @@ import { useNewWorkspace } from "./use-new-workspace";
  */
 export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
   const form = useId();
-  const { submit, problem, pending, waiting, name, setName, slug, setSlug } =
+  const { attach, submit, problem, pending, waiting, name, setName, slug, setSlug } =
     useNewWorkspace(onClose);
   return (
     <Dialog
@@ -38,7 +38,7 @@ export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <form id={form} onSubmit={submit} noValidate className="grid gap-4">
+      <form ref={attach} id={form} onSubmit={submit} noValidate className="grid gap-4">
         <TextField
           label="Name"
           name="name"

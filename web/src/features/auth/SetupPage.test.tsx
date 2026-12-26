@@ -94,8 +94,9 @@ describe("setting the server up", () => {
     const { user } = await open();
     await fillIn(user, "too short");
     await user.click(button());
+    // The rule, and how far off this one is.
     expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(
-      /Use at least 10 characters\./,
+      "At least 10 characters. This one has 9.",
     );
     expect(api.calls("POST /api/setup")).toEqual([]);
   });
@@ -129,6 +130,7 @@ describe("setting the server up", () => {
     await user.click(button());
     await waitFor(() => expect(screen.getByLabelText(label)).toBeInvalid());
     expect(screen.getByLabelText(label)).toHaveAccessibleDescription(/Is not right/);
+    expect(screen.getByLabelText(label)).toHaveFocus();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -181,7 +183,11 @@ describe("a setup link that cannot be used", () => {
   it("says that a link is cut short", async () => {
     mockApi({ "GET /api/session": unclaimed });
     const { router } = await open("/setup#5e5e5e");
-    expect(screen.getByText(/This link is not complete\./)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "This setup link is not complete",
+    );
+    expect(screen.getByText(/Copy the whole link/)).toBeInTheDocument();
+    expect(screen.getByText(/Set up Zettel: https:/)).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.href).toBe("/setup"));
   });
 

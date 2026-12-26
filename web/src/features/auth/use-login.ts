@@ -50,5 +50,5 @@ export function useLogin(signedIn?: () => void) {
     else form.refuse(missing);
   };
 
-  return { submit, problem: form.problem, pending: form.pending, waiting: form.waiting };
+  return { ...form, submit };
 }

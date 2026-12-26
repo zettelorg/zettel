@@ -16,9 +16,9 @@ export interface LoginFormProps {
 
 /** Email address and password. The fields are named for password managers. */
 export function LoginForm({ email = "", passwordRef, onSignedIn }: LoginFormProps) {
-  const { submit, problem, pending, waiting } = useLogin(onSignedIn);
+  const { attach, submit, problem, pending, waiting } = useLogin(onSignedIn);
   return (
-    <form onSubmit={submit} noValidate className="grid gap-4">
+    <form ref={attach} onSubmit={submit} noValidate className="grid gap-4">
       <TextField
         label="Email address"
         name="email"

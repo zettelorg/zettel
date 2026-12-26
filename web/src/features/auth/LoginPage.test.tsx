@@ -82,6 +82,8 @@ describe("the sign-in page", () => {
     await user.type(screen.getByLabelText("Email address"), "ana@example.org");
     await user.click(signInButton());
     expect(screen.getByLabelText("Password")).toHaveAccessibleDescription("Enter your password.");
+    // Where the next keystroke belongs.
+    expect(screen.getByLabelText("Password")).toHaveFocus();
     expect(screen.getByLabelText("Email address")).toBeValid();
     expect(api.calls("POST /api/auth/login")).toEqual([]);
   });

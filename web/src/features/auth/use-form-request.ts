@@ -22,7 +22,8 @@ function waitOf(error: unknown): number | null {
 /**
  * One request that a form sends, and what the form shows meanwhile and afterwards. `send` is
  * ignored while an answer is on its way and while the server asked to wait, so neither a second
- * click nor Enter sends twice. `refuse` shows a problem the form found by itself.
+ * click nor Enter sends twice. `refuse` shows a problem the form found by itself. A problem with
+ * one input moves focus there.
  */
 export function useFormRequest<Input extends string, Body, Answer>({
   send,
@@ -52,8 +53,21 @@ export function useFormRequest<Input extends string, Body, Answer>({
   }, [error, wait, reset]);
 
   const shownHere = behaviourOf(error) !== "sign_in";
+  const problem = found ?? (shownHere ? problemOf(error, words) : null);
+
+  const [form, attach] = useState<HTMLFormElement | null>(null);
+  const at = problem?.at;
+  useEffect(() => {
+    // To the input that has to change, where its message is read out and Tab goes on from.
+    const input = at === undefined ? null : form?.elements.namedItem(at);
+    if (input instanceof HTMLElement) input.focus();
+    // Again for every refusal, also when it is about the same input as the last one.
+  }, [at, form, found, error]);
+
   return {
-    problem: found ?? (shownHere ? problemOf(error, words) : null),
+    /** For the `ref` of the form, whose inputs are named as in `inputs`. */
+    attach,
+    problem,
     /** The code the server refused the last attempt with, until the next attempt. */
     failure: errorCode(error),
     pending: isPending,

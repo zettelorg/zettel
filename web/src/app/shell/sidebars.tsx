@@ -1,19 +1,8 @@
-import {
-  ArrowLeft,
-  History,
-  House,
-  KeyRound,
-  SlidersHorizontal,
-  Trash2,
-  UserRound,
-  Users,
-} from "lucide-react";
+import { House, SlidersHorizontal, Trash2 } from "lucide-react";
 
 import type { WorkspaceSummary } from "@/api/types";
 
-import { homeWorkspace } from "../landing";
-import { useMe } from "../session";
-import { NavLabel, NavRow } from "./nav";
+import { NavRow } from "./nav";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 /** Tells the shell where a place of the sidebar is, and `null` when it is gone. */
@@ -54,44 +43,13 @@ export function WorkspaceSidebar({ workspace, actionsPlace, treePlace }: Workspa
   );
 }
 
-/** The sidebar of the pages that belong to no workspace: the person's own, and the server's. */
-export function AccountSidebar() {
-  const me = useMe();
-  const home = homeWorkspace(me);
+/** The sidebar of someone who is in no workspace, and so only has the pages of their account. */
+export function NoWorkspaceSidebar() {
   return (
-    <nav aria-label="Account and server" className="flex flex-col gap-px">
-      {home === undefined ? (
-        <NavRow to="/no-workspace" icon={ArrowLeft} className="h-9 text-ink">
-          Workspaces
-        </NavRow>
-      ) : (
-        <NavRow
-          to="/w/$slug"
-          params={{ slug: home.slug }}
-          icon={ArrowLeft}
-          className="h-9 text-ink"
-        >
-          Back to {home.name}
-        </NavRow>
-      )}
-      <NavLabel>Account</NavLabel>
-      <NavRow to="/account/profile" icon={UserRound}>
-        Profile
+    <nav aria-label="Workspace" className="flex flex-col gap-px">
+      <NavRow to="/no-workspace" icon={House}>
+        No workspace yet
       </NavRow>
-      <NavRow to="/account/security" icon={KeyRound}>
-        Security
-      </NavRow>
-      {me.instance_role === "admin" && (
-        <>
-          <NavLabel>Server</NavLabel>
-          <NavRow to="/admin/users" icon={Users}>
-            Users
-          </NavRow>
-          <NavRow to="/admin/audit" icon={History}>
-            Audit log
-          </NavRow>
-        </>
-      )}
     </nav>
   );
 }

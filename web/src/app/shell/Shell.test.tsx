@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -26,7 +26,7 @@ async function open(path = "/w/family", admin = false) {
 }
 
 const main = () => within(screen.getByRole("main"));
-const sidebar = (name = "Workspace") => within(screen.getByRole("complementary", { name }));
+const sidebar = () => within(screen.getByRole("complementary", { name: "Workspace" }));
 
 function focused(): HTMLElement {
   const element = document.activeElement;
@@ -70,12 +70,10 @@ describe("the shell around a workspace", () => {
     await open("/w/elsewhere");
     expect(await main().findByRole("heading", { level: 1, name: "Not found" })).toBeInTheDocument();
     expect(main().getByText(/does not exist, or you may not see it/)).toBeInTheDocument();
-    const account = sidebar("Account");
-    expect(account.getByRole("link", { name: "Back to Family" })).toHaveAttribute(
-      "href",
-      "/w/family",
-    );
-    expect(screen.queryByRole("complementary", { name: "Workspace" })).not.toBeInTheDocument();
+    // The sidebar of a workspace they are in, with nothing marked as open.
+    const home = sidebar().getByRole("link", { name: "Home" });
+    expect(home).toHaveAttribute("href", "/w/family");
+    expect(home).not.toHaveAttribute("aria-current");
   });
 });
 
@@ -180,21 +178,32 @@ describe("the account menu", () => {
 });
 
 describe("the shell around account and server pages", () => {
-  it("lists the account pages, and the server's for its admins only", async () => {
-    await open("/account/profile");
+  it("keeps the sidebar of the workspace that was used last", async () => {
+    const { router } = await open("/w/work");
+    await main().findByRole("heading", { level: 1, name: "Work" });
+    await act(() => router.navigate({ to: "/account/profile" }));
+
     expect(await main().findByRole("heading", { level: 1, name: "Profile" })).toBeInTheDocument();
-    const nav = sidebar("Account");
-    expect(nav.getByRole("link", { name: "Profile" })).toHaveAttribute("aria-current", "page");
-    expect(nav.getByRole("link", { name: "Security" })).not.toHaveAttribute("aria-current");
-    expect(nav.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+    expect(sidebar().getByRole("button", { name: /^Work/ })).toBeInTheDocument();
+    const home = sidebar().getByRole("link", { name: "Home" });
+    expect(home).toHaveAttribute("href", "/w/work");
+    expect(home).not.toHaveAttribute("aria-current");
   });
 
-  it("lists the server's pages for an admin", async () => {
+  it("is there for the server's pages too", async () => {
     await open("/admin/users", true);
     expect(await main().findByRole("heading", { level: 1, name: "Users" })).toBeInTheDocument();
-    const nav = sidebar("Account");
-    expect(nav.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
-    expect(nav.getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/admin/audit");
+    expect(sidebar().getByRole("link", { name: "Home" })).toHaveAttribute("href", "/w/family");
+  });
+
+  it("leads someone who is in no workspace to the page that says how to get into one", async () => {
+    mockApi({ "GET /api/session": () => signedIn({ workspaces: [] }) });
+    renderApp("/account/security");
+    expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeInTheDocument();
+    expect(sidebar().getByRole("link", { name: "No workspace yet" })).toHaveAttribute(
+      "href",
+      "/no-workspace",
+    );
   });
 });
 

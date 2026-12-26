@@ -35,7 +35,7 @@ export interface InviteOfferProps {
 }
 
 function JoinAsNew({ invite, token, accept }: InviteOfferProps) {
-  const { joinAsNew, problem, pending, waiting } = accept;
+  const { attach, joinAsNew, problem, pending, waiting } = accept;
   return (
     <AuthPage
       title={`Join ${invite.workspace_name}`}
@@ -53,7 +53,7 @@ function JoinAsNew({ invite, token, accept }: InviteOfferProps) {
       <InviteSignIn
         token={token}
         passwordForm={
-          <form onSubmit={joinAsNew} noValidate className="grid gap-4">
+          <form ref={attach} onSubmit={joinAsNew} noValidate className="grid gap-4">
             <AccountFields problem={problem} />
             <FormError>{at(problem, "form")}</FormError>
             <SubmitButton pending={pending} waiting={waiting}>
