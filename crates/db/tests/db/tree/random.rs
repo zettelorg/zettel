@@ -462,7 +462,7 @@ impl Run<'_> {
                 tree == expected,
                 "{who:?}: {tree:#?}\nexpected: {expected:#?}"
             );
-            let trash = self.db.trash(scope).await?;
+            let trash = self.db.trash(scope, None).await?.pages;
             let mut trash: Vec<_> = trash.iter().map(|p| (p.id, p.level, p.restore)).collect();
             trash.sort_by_key(|line| line.0);
             let expected = self.model.trash_list(who);

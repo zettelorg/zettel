@@ -12,7 +12,7 @@ const W = "/api/workspaces/{workspace_id}";
  */
 export const emptySharing: MockHandlers = {
   [`GET ${W}/spaces`]: () => [],
-  [`GET ${W}/trash`]: () => [],
+  [`GET ${W}/trash`]: () => ({ pages: [], next: null }),
   [`GET ${W}/orphans`]: () => [],
 };
 

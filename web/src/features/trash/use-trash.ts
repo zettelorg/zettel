@@ -1,24 +1,26 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { RestorePage, TrashedPage, WorkspaceEvent } from "@/api/types";
+import type { RestorePage, TrashCursor, TrashedPage, WorkspaceEvent } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals } from "@/features/settings";
-import { useSureChange, useWorkspaceEvents } from "@/features/sharing";
+import { useSureChange } from "@/features/sharing";
+import { useWorkspaceEvents } from "@/features/tree";
 import { showToast } from "@/ui";
 
 const W = "/api/workspaces/{workspace_id}";
 
 /**
  * Which announcements can change the trash: a page going there or leaving it, and what the
- * reader may see at all. `ready` too, because what happened before it was never announced.
+ * reader may see at all. Not `ready` and `resync`: whoever keeps the connection asks for
+ * everything of the workspace again then, the trash included.
  */
 const changesTrash = {
-  ready: true,
-  resync: true,
+  ready: false,
+  resync: false,
   pages_changed: true,
   pages_removed: true,
   tree_changed: true,
@@ -29,16 +31,32 @@ const changesTrash = {
   favorites_changed: false,
 } as const satisfies Record<WorkspaceEvent["type"], boolean>;
 
-/** The pages in the trash that the reader can see, newest first, kept up to date. */
+/** Nothing comes before the first part of the trash. */
+const fromTheTop: TrashCursor | null = null;
+
+/**
+ * The pages in the trash that the reader can see, newest first, kept up to date. They come in
+ * parts: `data` is every part that was asked for, joined, and `hasNextPage` says that the server
+ * has more. How many there are in all it does not say, so nobody here does.
+ */
 export function useTrash() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  useWorkspaceEvents(id, ({ type }) => {
+  useWorkspaceEvents(({ type }) => {
     if (changesTrash[type]) void client.invalidateQueries({ queryKey: keys.trash(id) });
   });
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: keys.trash(id),
-    queryFn: ({ signal }) => request(`GET ${W}/trash`, { path: { workspace_id: id } }, signal),
+    queryFn: ({ signal, pageParam }) =>
+      request(
+        `GET ${W}/trash`,
+        { path: { workspace_id: id }, query: { after: pageParam } },
+        signal,
+      ),
+    initialPageParam: fromTheTop,
+    // The place where a part ends is sent back as it came.
+    getNextPageParam: ({ next }) => next,
+    select: ({ pages }) => pages.flatMap((part) => part.pages),
   });
 }
 
