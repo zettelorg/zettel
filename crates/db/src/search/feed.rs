@@ -82,19 +82,20 @@ impl Row {
 }
 
 impl Db {
-    /// Every workspace that there is.
+    /// Every workspace that there is. One that was deleted is not, also while its rows are being removed.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
     pub async fn all_workspaces(&self) -> Result<Vec<WorkspaceId>, DbError> {
-        let ids = sqlx::query_scalar("SELECT id FROM workspaces ORDER BY id");
+        let ids =
+            sqlx::query_scalar("SELECT id FROM workspaces WHERE deleted_at IS NULL ORDER BY id");
         let ids: Vec<Uuid> = ids.fetch_all(&self.pool).await?;
         Ok(ids.into_iter().map(WorkspaceId).collect())
     }
 
     /// The version of every live page of a workspace and the list it is on, by id: a part of them, after `after`.
-    /// Empty after the last one.
+    /// Empty after the last one, and for a workspace that was deleted.
     ///
     /// # Errors
     ///
@@ -106,7 +107,8 @@ impl Db {
     ) -> Result<Vec<(PageId, SearchVersion, AccessListId)>, DbError> {
         let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
             "SELECT id, search_version, access_list_id FROM pages
-              WHERE workspace_id = $1 AND id > $2 AND trashed_at IS NULL ORDER BY id LIMIT $3",
+              WHERE workspace_id = (SELECT id FROM workspaces WHERE id = $1 AND deleted_at IS NULL)
+                AND id > $2 AND trashed_at IS NULL ORDER BY id LIMIT $3",
         )
         .bind(workspace.0)
         .bind(after.map_or(Uuid::nil(), |page| page.0))
@@ -119,7 +121,7 @@ impl Db {
             .collect())
     }
 
-    /// Reads pages for an index, each as it is now.
+    /// Reads pages for an index, each as it is now. Those of a workspace that was deleted are gone.
     ///
     /// # Errors
     ///
@@ -135,7 +137,8 @@ impl Db {
                SELECT p.id, coalesce(octet_length(t.search_text), 0)::bigint AS bytes
                  FROM pages p
                  LEFT JOIN page_projection t ON t.workspace_id = $1 AND t.page_id = p.id
-                WHERE p.workspace_id = $1 AND p.id = ANY($2) AND p.trashed_at IS NULL
+                WHERE p.workspace_id = (SELECT id FROM workspaces WHERE id = $1 AND deleted_at IS NULL)
+                  AND p.id = ANY($2) AND p.trashed_at IS NULL
              ), chosen AS MATERIALIZED (
                SELECT id, sum(bytes) OVER (ORDER BY id) - bytes < $3 AS has_room FROM sized
              )

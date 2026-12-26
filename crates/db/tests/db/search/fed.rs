@@ -55,6 +55,28 @@ async fn an_index_gets_everything_about_a_live_page_and_the_ids_of_the_others() 
     library.stage.close().await
 }
 
+/// Its rows are still there for a while. No index gets them, also after the server was started again.
+#[tokio::test]
+async fn an_index_gets_nothing_of_a_deleted_workspace() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, page) = (&library.stage, library.stage.pages.child);
+    let (db, workspace) = (&stage.db, stage.world.a.id);
+    assert_eq!(db.pages_to_index(workspace, &[page]).await?.pages.len(), 1);
+    let delete = "UPDATE workspaces SET deleted_at = now() WHERE id = $1::uuid";
+    stage
+        .test_db
+        .run(delete, &[&workspace.0.to_string()])
+        .await?;
+
+    let left = db.all_workspaces().await?;
+    assert!(!left.contains(&workspace) && left.contains(&stage.world.b.id));
+    assert_eq!(db.search_versions(workspace, None).await?, []);
+    let read = db.pages_to_index(workspace, &[page]).await?;
+    assert!(read.pages.is_empty() && read.left.is_empty());
+    assert_eq!(read.gone, [page]);
+    library.stage.close().await
+}
+
 /// Two texts of 10 MB do not come at once, and one that is alone does whatever its length.
 #[tokio::test]
 async fn as_much_text_is_read_at_once_as_has_room() -> Result<()> {
