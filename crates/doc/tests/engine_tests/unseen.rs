@@ -400,3 +400,66 @@ fn nothing_but_letters_is_next_to_letters() {
         room.encode_snapshot().unwrap();
     }
 }
+
+/// The pieces of a text by where they are, as `(clocks, text)`, in the order of their first clocks.
+type Pieces = Vec<(Vec<Range<u64>>, String)>;
+
+/// Ana has typed in several places of a block that is gone, in any order, and corrected some of it.
+/// What comes back has to read as Yjs shows it, and what she typed in two places is two pieces.
+#[test]
+fn late_text_is_a_piece_for_each_place_and_reads_as_in_yjs() {
+    let records = Fixture::load("late").records();
+    let cases: Vec<_> = records.split(|(name, _)| name == "case").skip(1).collect();
+    assert_eq!(cases.len(), 60);
+    let mut wrong = 0;
+    for case in cases {
+        let all = |wanted: &str| {
+            let named = case.iter().filter(|(name, _)| name == wanted);
+            named.map(|(_, bytes)| bytes.clone()).collect::<Vec<_>>()
+        };
+        let mut room = loaded(None, &all("update"));
+        for deletion in all("deletion") {
+            let _ = apply(&mut room, &deletion);
+        }
+        // She may have deleted something else that is gone, too.
+        let Applied::Changed { unseen, .. } = apply(&mut room, &all("late")[0]) else {
+            panic!("it is new");
+        };
+        let found = unseen.into_iter().map(|text| {
+            assert_eq!(text.block.as_deref(), Some("first"));
+            (text.clocks, text.text)
+        });
+        let mut found: Pieces = found.collect();
+        found.sort_by_key(|(clocks, _)| clocks[0].start);
+        if found != places(case) {
+            wrong += 1;
+            println!("{found:?}, not {:?}", places(case));
+        }
+    }
+    assert_eq!(wrong, 0);
+}
+
+fn places(case: &[(String, Vec<u8>)]) -> Pieces {
+    let mut places = Pieces::new();
+    let mut clock = 0;
+    for (name, bytes) in case {
+        let value = String::from_utf8_lossy(bytes);
+        match name.as_str() {
+            "place" => places.push(Default::default()),
+            "clock" => clock = value.parse().unwrap(),
+            "letters" => {
+                let (clocks, text) = places.last_mut().unwrap();
+                let letters = clock..clock + value.encode_utf16().count() as u64;
+                match clocks.last_mut() {
+                    Some(last) if last.end == letters.start => last.end = letters.end,
+                    Some(_) | None => clocks.push(letters),
+                }
+                text.push_str(&value);
+            }
+            _ => {}
+        }
+    }
+    places.retain(|(_, text)| !text.is_empty());
+    places.sort_by_key(|(clocks, _)| clocks[0].start);
+    places
+}

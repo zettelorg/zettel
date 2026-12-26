@@ -74,6 +74,7 @@ mod config;
 mod edit;
 mod error;
 mod graves;
+mod late;
 pub mod lib0;
 mod limits;
 mod mark;

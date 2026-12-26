@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use super::client::ClientId;
 use super::clocks::Clocks;
+use super::late::{Letters, Rows};
 use super::nodes::Nodes;
 use super::ranges::{Ranges, add, of, within, without};
-use super::unseen::{Characters, UnseenText};
+use super::unseen::UnseenText;
 use super::update::{Holds, Id, Place, Section, UpdateScan};
 
 /// Where a text was. The names are those of [`UnseenText`].
@@ -134,8 +135,9 @@ impl Graves {
         beside.or_else(|| buried(near)).unwrap_or(near)
     }
 
-    /// The text that an update has brought for places that are gone. `dead` is all that is not in
-    /// the document any more, and `clocks` what the document had before.
+    /// The text that an update has brought for places that are gone: a piece for each place, which reads
+    /// as it was typed. `dead` is all that is not in the document any more, and `clocks` what the
+    /// document had before.
     ///
     /// Call [`Graves::follow`] first.
     pub(super) fn text_that_came_too_late(
@@ -149,40 +151,44 @@ impl Graves {
             return Vec::new();
         }
         let named = update.deletions();
-        let mut found: Vec<(Id, UnseenText)> = Vec::new();
-        for (id, step) in update.sections.iter().flat_map(Section::steps) {
-            let new = id.clock.max(clocks.of(id.client))..id.clock + step.len;
-            let (Holds::Text(text), Some(client)) = (step.holds, ClientId::new(id.client)) else {
-                continue;
-            };
-            let dead = within(of(dead, id.client), &new);
-            if dead.is_empty() {
-                continue;
-            }
-            let text_node = self.text_of(id);
-            let characters = Characters::new(text, id.clock);
-            for clocks in without(&dead, &within(of(&named, id.client), &new)) {
-                let text = characters.get(&clocks);
-                match found.last_mut() {
-                    Some((same, last)) if *same == text_node && ends_at(last, clocks.start) => {
-                        last.push(clocks, &text);
+        let late = |client, clocks: &Range<u64>| {
+            let dead = within(of(dead, client), clocks);
+            without(&dead, &within(of(&named, client), clocks))
+        };
+        let letters = Letters::read(update, |id, len| {
+            !within(of(dead, id.client), &(id.clock..id.clock + len)).is_empty()
+        });
+        let mut found = Vec::new();
+        for row in Rows::read(update, clocks).all() {
+            let mut piece: Option<UnseenText> = None;
+            for (client, clocks) in row {
+                let late = late(client, &clocks).into_iter();
+                for (clocks, text) in
+                    late.flat_map(|late| letters.get(client, &late).collect::<Vec<_>>())
+                {
+                    if piece.is_none() {
+                        let first = Id {
+                            client,
+                            clock: clocks.start,
+                        };
+                        piece = self.piece(first, nodes);
                     }
-                    Some(_) | None => {
-                        let grave = self.of(text_node, nodes);
-                        let mut piece = grave.unwrap_or(&Grave::default()).text(client);
+                    if let Some(piece) = &mut piece {
                         piece.push(clocks, &text);
-                        found.push((text_node, piece));
                     }
                 }
             }
+            found.extend(piece);
         }
-        found.into_iter().map(|(_, text)| text).collect()
+        found
     }
-}
 
-/// One client writes in an update, so the clock says enough.
-fn ends_at(text: &UnseenText, clock: u64) -> bool {
-    text.clocks.last().is_some_and(|range| range.end == clock)
+    /// An empty piece for text that begins with this letter.
+    fn piece(&self, first: Id, nodes: &Nodes) -> Option<UnseenText> {
+        let grave = self.of(self.text_of(first), nodes);
+        let client = ClientId::new(first.client)?;
+        Some(grave.unwrap_or(&Grave::default()).text(client))
+    }
 }
 
 /// Clocks that follow each other: from the first, how many, and where all of them are.
