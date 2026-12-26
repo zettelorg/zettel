@@ -26,6 +26,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
 use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
+use zettel_ops::{Catalog, Effect, Operation};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
@@ -60,23 +61,28 @@ struct Promise {
     token: Option<TokenScope>,
     level: Option<AccessLevel>,
     in_space: bool,
-    effect: Option<String>,
+    /// `None` for a route that only the server of a sign-in provider calls.
+    effect: Option<Effect>,
 }
 
 fn promises() -> Result<BTreeMap<String, Promise>> {
+    let catalog = Catalog::read(&zettel_server::document())?;
     let document: Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
     let mut promises = BTreeMap::new();
     for (path, item) in document["paths"].as_object().context("no paths")? {
         for (method, operation) in item.as_object().context("not an object")? {
-            let op = format!("{} {path}", method.to_uppercase());
-            let promise = promise(operation).with_context(|| op.clone())?;
+            let method = method.to_uppercase();
+            let op = format!("{method} {path}");
+            let read =
+                zettel_ops::Method::from_name(&method).and_then(|method| catalog.at(&method, path));
+            let promise = promise(operation, read).with_context(|| op.clone())?;
             promises.insert(op, promise);
         }
     }
     Ok(promises)
 }
 
-fn promise(operation: &Value) -> Result<Promise> {
+fn promise(operation: &Value, read: Option<&Operation>) -> Result<Promise> {
     let audience = operation["x-audience"].as_str().context("no x-audience")?;
     let audience = Audience::read(audience)?;
     let token = match (operation["x-token"].as_str(), audience) {
@@ -89,8 +95,8 @@ fn promise(operation: &Value) -> Result<Promise> {
         audience,
         token,
         level,
-        in_space: operation["x-in-space"].as_bool().unwrap_or_default(),
-        effect: operation["x-effect"].as_str().map(str::to_owned),
+        in_space: read.is_some_and(|read| read.in_space),
+        effect: read.map(|read| read.effect),
     })
 }
 
@@ -196,12 +202,7 @@ impl Sweep<'_> {
         let before = effects::AccessRows::read(&self.db).await?;
         self.the_caller_succeeds().await?;
         let after = effects::AccessRows::read(&self.db).await?;
-        effects::check(
-            self.case.op,
-            self.promise.effect.as_deref(),
-            &before,
-            &after,
-        )
+        effects::check(self.promise.effect, &before, &after)
     }
 
     /// Someone who is not in the workspace gets the answer they would get if it did not exist.

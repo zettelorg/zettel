@@ -5,18 +5,8 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result, ensure};
+use zettel_ops::Effect;
 use zettel_test_support::TestDb;
-
-/// Routes from before `x-effect` that change who can do what, and do not say so. The sweep fails on one
-/// that says it, so the list can only get shorter.
-const NOT_NAMED: &[&str] = &[
-    "DELETE /api/workspaces/{workspace_id}",
-    "DELETE /api/workspaces/{workspace_id}/groups/{group_id}",
-    "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",
-    "DELETE /api/workspaces/{workspace_id}/members/{user_id}",
-    "PATCH /api/workspaces/{workspace_id}/members/{user_id}",
-    "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",
-];
 
 /// Who can do what, at one moment.
 pub(super) struct AccessRows {
@@ -77,20 +67,12 @@ impl AccessRows {
 }
 
 /// Fails if access changed between `before` and `after` and `effect` does not say so.
-pub(super) fn check(
-    op: &str,
-    effect: Option<&str>,
-    before: &AccessRows,
-    after: &AccessRows,
-) -> Result<()> {
+pub(super) fn check(effect: Option<Effect>, before: &AccessRows, after: &AccessRows) -> Result<()> {
     let changed = before.changed(after)?;
-    let is_silent = !changed.is_empty() && !matches!(effect, Some("share" | "destroy"));
-    let is_listed = NOT_NAMED.contains(&op);
     ensure!(
-        !is_silent || is_listed,
+        changed.is_empty() || effect >= Some(Effect::Share),
         "who can do what has changed, and the effect is {effect:?}: {changed:?}"
     );
-    ensure!(is_silent || !is_listed, "take it out of NOT_NAMED");
     Ok(())
 }
 
@@ -140,11 +122,11 @@ fn a_route_that_does_not_say_that_it_shares_is_found() -> Result<()> {
     ] {
         for (effect, tells) in [
             (None, false),
-            (Some("change"), false),
-            (Some("share"), true),
-            (Some("destroy"), true),
+            (Some(Effect::Change), false),
+            (Some(Effect::Share), true),
+            (Some(Effect::Destroy), true),
         ] {
-            let found = check("GET /", effect, &before, after).is_err();
+            let found = check(effect, &before, after).is_err();
             assert_eq!(found, is_shared && !tells, "{effect:?}");
         }
     }
