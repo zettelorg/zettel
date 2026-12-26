@@ -308,14 +308,14 @@ describe("the pages of a workspace, live", () => {
     expect(titles()).toEqual(["Page 1"]);
   });
 
-  it("reads again at once when access changes while an answer is still awaited", async () => {
+  it("reads again at once when the socket is ready anew while an answer is still awaited", async () => {
     let answers = false;
     const api = server(() =>
       answers ? aPart([aNode(1)]) : new Promise<TreePage>(() => undefined),
     );
     await say({ type: "ready" });
     answers = true;
-    await say({ type: "access_changed" });
+    await say({ type: "ready" });
     expect(api.calls(`GET ${W}/tree`)).toHaveLength(2);
     expect(titles()).toEqual(["Page 1"]);
   });

@@ -24,8 +24,11 @@ type Unknown = "hold" | "show";
 
 interface Loading {
   ticket: Ticket;
-  /** Something changed that only another reading of the whole tree is sure to include. */
-  dirty: boolean;
+  /**
+   * Set when something changed that only another reading of the whole tree is sure to include:
+   * what that reading is to wait for alongside.
+   */
+  again: (Promise<unknown> | null)[] | null;
   stop: AbortController;
 }
 
@@ -130,11 +133,10 @@ export class TreeStore {
   }
 
   /**
-   * Reads the whole tree and the spaces again, now: after `ready` and `resync`, and when what the
-   * reader may open has changed. Whatever is on its way was asked before this, so it is not
-   * believed any more, and a reading that is on its way is given up: it must never be waited for,
-   * or pages that were taken away would stay on screen for as long as it takes. What is read
-   * `alongside` is waited for too, so that it changes on screen in the same step.
+   * Reads the whole tree and the spaces anew, now: after `ready`, when the connection is new and
+   * whatever was asked over the old one is not believed any more. A reading that is on its way is
+   * given up. What is read `alongside` is waited for too, so that it changes on screen in the
+   * same step.
    */
   reload = (alongside: Promise<unknown> | null = null): void => {
     this.#halted = false;
@@ -144,17 +146,20 @@ export class TreeStore {
   };
 
   /**
-   * A change too large to list. A reading that is on its way is not given up for it, or a row of
-   * such changes would keep the tree from ever being read: its parts are still newer than what is
-   * shown, so they are shown, and the tree is read once more.
+   * Much has changed, or what the reader may open: the tree is read again. A reading that is on
+   * its way is finished and shown first, and then the tree is read once more. Giving it up would
+   * let changes that come faster than a reading takes keep the tree from ever being read, with
+   * what was taken away still on screen. Every request has a time limit, so a reading that gets
+   * no answer does not hold this up for long.
    */
-  treeChanged(): void {
-    if (this.#loading === null) {
-      this.reload();
+  changedMuch(alongside: Promise<unknown> | null = null): void {
+    const loading = this.#loading;
+    if (loading === null) {
+      this.reload(alongside);
       return;
     }
-    this.#tickets.touchAll(this.#loading.ticket);
-    this.#loading.dirty = true;
+    this.#tickets.touchAll(loading.ticket);
+    loading.again = [...(loading.again ?? []), alongside];
   }
 
   /** The spaces changed, and nothing else: asks for them. */
@@ -304,7 +309,7 @@ export class TreeStore {
   async #load(alongside: Promise<unknown> | null): Promise<void> {
     const loading: Loading = {
       ticket: this.#tickets.open(),
-      dirty: false,
+      again: null,
       stop: new AbortController(),
     };
     this.#loading = loading;
@@ -316,7 +321,7 @@ export class TreeStore {
     try {
       // Neither waits for the other, and both are shown together.
       const [tree, spaces] = await Promise.all([
-        readTree(this.#source, loading.stop.signal),
+        readTree(this.#source, loading.stop.signal, { between: this.#between }),
         this.#readSpaces(),
         alongside,
       ]);
@@ -335,6 +340,19 @@ export class TreeStore {
     }
     this.#changed();
   }
+
+  /**
+   * A part of the tree could not be read. It is asked for again later, unless the session or the
+   * workspace is gone, and the screen says meanwhile that the pages could not be loaded.
+   */
+  #between = (failures: number, error: unknown): Promise<void> => {
+    if (!isWorthAnotherTry(error)) return Promise.reject(asError(error));
+    this.#failed = true;
+    this.#changed();
+    return new Promise((resolve) => {
+      this.#retry(resolve, failures);
+    });
+  };
 
   /**
    * Puts the tree that was read in place of the one before, in one step. A page something newer
@@ -360,7 +378,7 @@ export class TreeStore {
     if (gone.length > 0) this.#hooks.gone(gone);
     if (come.length > 0) this.#hooks.appeared(come);
     this.#hooks.saved();
-    if (loading.dirty) this.reload();
+    if (loading.again !== null) this.reload(allOf(loading.again));
   }
 
   /**
@@ -371,9 +389,23 @@ export class TreeStore {
   #recover(error: unknown): void {
     if (this.#halted) return;
     this.#failed = true;
-    const behaviour = behaviourOf(error);
-    if (behaviour === "sign_in" || behaviour === "page") return;
+    if (!isWorthAnotherTry(error)) return;
     this.#failures += 1;
     this.#retry(this.reload, this.#failures);
   }
 }
+
+/**
+ * Not when the session or the workspace is gone: that ends the socket too, and `ready` follows
+ * the next sign-in.
+ */
+function isWorthAnotherTry(error: unknown): boolean {
+  const behaviour = behaviourOf(error);
+  return behaviour !== "sign_in" && behaviour !== "page";
+}
+
+/** Done when every one of `promises` is. */
+const allOf = (promises: readonly (Promise<unknown> | null)[]) =>
+  Promise.all(promises.map((promise) => promise ?? Promise.resolve()));
+
+const asError = (error: unknown) => (error instanceof Error ? error : new Error("request failed"));

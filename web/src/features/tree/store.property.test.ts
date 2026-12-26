@@ -132,14 +132,14 @@ class World {
     const event = this.socket.shift();
     if (event === undefined) return;
     switch (event.type) {
-      case "ready":
-      case "resync":
-      case "access_changed": {
+      case "ready": {
         this.store.reload();
         return;
       }
-      case "tree_changed": {
-        this.store.treeChanged();
+      case "resync":
+      case "tree_changed":
+      case "access_changed": {
+        this.store.changedMuch();
         return;
       }
       case "pages_changed": {
@@ -162,8 +162,18 @@ class World {
     const at = Math.floor(this.next() * from.length);
     const [flight] = from.splice(at, 1);
     flight?.[how]();
-    // What follows an answer runs before anything else happens in the world.
+    await this.follow();
+  }
+
+  /** What follows an answer or a wait runs before anything else happens in the world. */
+  async follow(): Promise<void> {
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  }
+
+  /** The wait before another attempt is over. */
+  async later(): Promise<void> {
+    this.timers.shift()?.();
+    await this.follow();
   }
 
   serverReads(): void {
@@ -229,7 +239,7 @@ class World {
     [0.03, () => this.reconnect()],
     [0.04, () => this.mutate()],
     [0.04, () => this.make()],
-    [0.04, () => this.timers.shift()?.()],
+    [0.04, () => this.later()],
   ];
 
   async step(): Promise<void> {
@@ -243,7 +253,7 @@ class World {
     for (let turn = 0; turn < 500; turn += 1) {
       if (this.socket.length > 0) this.hear();
       else if (this.flights.length > 0) await this.take(this.flights, "deliver");
-      else if (this.timers.length > 0) this.timers.shift()?.();
+      else if (this.timers.length > 0) await this.later();
       else return;
     }
     throw new Error("the world never came to rest");
