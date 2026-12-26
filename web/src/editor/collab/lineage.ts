@@ -129,10 +129,6 @@ function deletedItems(transaction: Y.Transaction, set: DeleteSet): Y.Item[] {
 export class Lineage {
   private readonly links: Link[] = [];
 
-  add(from: Span, to: Span): void {
-    this.links.push({ from, to });
-  }
-
   /** Learns from a change made here. Must run in `afterTransaction`, while deleted text is known. */
   observe(transaction: Y.Transaction): void {
     const { doc, beforeState, deleteSet } = transaction;
@@ -180,7 +176,10 @@ export class Lineage {
     for (const { id, length, redone } of deletedItems(transaction, deletions)) {
       if (!redone) continue;
       const { client, clock } = redone;
-      this.add({ client: id.client, clock: id.clock, len: length }, { client, clock, len: length });
+      this.links.push({
+        from: { client: id.client, clock: id.clock, len: length },
+        to: { client, clock, len: length },
+      });
     }
   }
 
