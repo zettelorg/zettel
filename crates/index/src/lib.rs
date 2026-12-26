@@ -1,0 +1,74 @@
+//! The search index of a workspace, and finding pages in it as one person may see it.
+//!
+//! | Step                                                | Entry point                 |
+//! | --------------------------------------------------- | --------------------------- |
+//! | is there an index, and is it whole                  | [`Index::open`]             |
+//! | a new one                                           | [`Index::create`]           |
+//! | adding, replacing and removing pages                | [`Index::writer`]           |
+//! | which state of each page it has                     | [`Index::versions`]         |
+//! | what somebody may see of it                         | [`Index::view`]             |
+//! | searching for a text                                | [`ReadableView::search`]    |
+//! | pages by date                                       | [`ReadableView::by_date`]   |
+//!
+//! # Who may see what
+//!
+//! A person's search depends on the pages that this person can read, and on no others: not a score, not an
+//! order, not a cut to the best so many, not another spelling that is offered. So whoever searches asks a
+//! [`ReadableView`], and there is no other way to count or to list a word. How long a search takes
+//! depends a little on all pages.
+//!
+//! An index can be behind the database. It says what may be a result; whether a page may be shown, the
+//! database has to say at that moment.
+//!
+//! # What an index is
+//!
+//! A copy, which can be made again at any time. Titles and texts cannot be read back from it. Any doubt
+//! about it ends in a rebuild and never in a repair: [`Index::open`] reads every byte once, and a panic or an
+//! error while reading becomes [`Broken::Damaged`]. All functions here block; run them where that is allowed.
+//!
+//! Only this crate knows Tantivy, which stores the words. The rules for words are those of `zettel-text`, and
+//! those for understanding, matching and ranking are those of `zettel-find`, as in the browser.
+
+mod answers;
+mod broken;
+mod columns;
+mod dated;
+mod docs;
+mod forms;
+mod index;
+mod lists;
+mod matches;
+mod near;
+mod open;
+mod outlook;
+mod page;
+mod pages_with;
+mod people;
+mod places;
+mod readable;
+mod schema;
+mod sealed;
+mod search;
+mod segment;
+mod stamp;
+mod title_words;
+mod tokens;
+mod top;
+mod view;
+mod wanted;
+
+#[cfg(test)]
+mod testing;
+
+pub use broken::{Broken, Cause};
+pub use dated::{Dated, Order};
+pub use index::{Index, Size, WRITER_MEMORY, Writer};
+pub use lists::ReadableLists;
+pub use matches::{Candidate, Matches, Respelling};
+pub use open::{Opened, RebuildReason};
+pub use page::{Moment, Page, Tag, Version};
+pub use people::People;
+pub use schema::INDEX_FORMAT;
+pub use search::Search;
+pub use view::ReadableView;
+pub use wanted::{Asker, Filters, LookIn, OwnPage};

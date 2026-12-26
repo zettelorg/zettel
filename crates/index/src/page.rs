@@ -1,0 +1,72 @@
+//! What the index is told of a page.
+
+use time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{AccessListId, PageId, SpaceId, UserId};
+use zettel_text::Block;
+
+/// A page as it is now.
+#[derive(Debug, Clone, Copy)]
+pub struct Page<'a> {
+    pub id: PageId,
+    pub version: Version,
+    /// Who may read it.
+    pub list: AccessListId,
+    pub space: SpaceId,
+    /// Who made it, if that is known.
+    pub author: Option<UserId>,
+    pub tags: &'a [Tag],
+    pub edited: Moment,
+    pub created: Moment,
+    pub title: &'a str,
+    /// What else it is called.
+    pub names: &'a [String],
+    pub body: &'a [Block<'a>],
+}
+
+/// Which state of a page the index has. It is only ever compared: no version is newer than another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Version(pub Uuid);
+
+/// The id of a tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Tag(pub Uuid);
+
+/// A point in time, in microseconds since 1970, which is as fine as the database has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Moment(pub(crate) i64);
+
+const MICROS_PER_DAY: i64 = 24 * 60 * 60 * 1_000_000;
+
+impl Moment {
+    /// The days from `self` to `now`.
+    pub(crate) fn days_until(self, now: Self) -> f64 {
+        let micros = now.0.saturating_sub(self.0);
+        let [days, rest] = [micros / MICROS_PER_DAY, micros % MICROS_PER_DAY];
+        // A part of a day matters less than anything else that counts, so minutes are enough.
+        let minutes = rest * 24 * 60 / MICROS_PER_DAY;
+        let real = |whole: i64| f64::from(i32::try_from(whole).unwrap_or(i32::MAX));
+        real(days) + real(minutes) / f64::from(24_i32 * 60)
+    }
+}
+
+impl From<OffsetDateTime> for Moment {
+    fn from(time: OffsetDateTime) -> Self {
+        let micros = time.unix_timestamp_nanos() / 1_000;
+        Self(i64::try_from(micros).unwrap_or(i64::MAX))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_are_counted_with_their_parts() {
+        let moment =
+            |days: i64, hours: i64| Moment(days * MICROS_PER_DAY + hours * MICROS_PER_DAY / 24);
+        assert_eq!(moment(3, 0).days_until(moment(10, 6)), 7.25);
+        assert_eq!(moment(3, 0).days_until(moment(3, 0)), 0.0);
+        assert!(moment(3, 0).days_until(moment(1, 0)) < 0.0);
+    }
+}

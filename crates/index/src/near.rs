@@ -1,0 +1,121 @@
+//! How near the words stand to each other. That takes longer to find out, so it is done for a few pages.
+
+use std::collections::HashMap;
+
+use tantivy::DocId;
+use zettel_find::constants::PLACES;
+use zettel_find::{Seen, Share, Term, Terms, WordEnd, nearness};
+
+use crate::answers::inside;
+use crate::docs::Docs;
+use crate::forms::{Stored, stored};
+use crate::matches::Expected;
+use crate::segment::{Part, Segment};
+use crate::view::ReadableView;
+
+/// How near the terms are on each of `pages`, by segment and page.
+pub(crate) fn all_nearness(
+    view: &ReadableView,
+    terms: &Terms,
+    pages: &[Expected],
+) -> tantivy::Result<HashMap<(usize, DocId), Share>> {
+    let mut near = HashMap::new();
+    for segment in &view.segments {
+        let mut docs = segment.no_docs();
+        let is_here = |page: &&Expected| page.segment == segment.number;
+        let here = pages.iter().filter(is_here);
+        let with_text = here.filter(|page| page.outlook.body.is_some());
+        with_text.for_each(|page| docs.insert(page.doc));
+        let mut sight = Sight::new(&docs);
+        for (number, term) in terms.terms.iter().enumerate() {
+            sight.look_for(view, segment, number, term)?;
+        }
+        let pages = sight.on.into_iter();
+        near.extend(pages.map(|(doc, seen)| ((segment.number, doc), nearness(seen, terms))));
+    }
+    Ok(near)
+}
+
+/// Where the terms are seen on some pages of a segment.
+struct Sight<'d> {
+    docs: &'d Docs,
+    on: HashMap<DocId, Vec<Seen>>,
+}
+
+impl<'d> Sight<'d> {
+    fn new(docs: &'d Docs) -> Self {
+        let on = docs.iter().map(|doc| (doc, Vec::new()));
+        Self {
+            docs,
+            on: on.collect(),
+        }
+    }
+
+    fn look_for(
+        &mut self,
+        view: &ReadableView,
+        segment: &Segment,
+        number: usize,
+        term: &Term,
+    ) -> tantivy::Result<()> {
+        for alternative in &term.alternatives {
+            match stored(&alternative.form, inside(term)) {
+                Stored::Any(tokens) => {
+                    for (token, end) in tokens {
+                        self.look_for_token(view, segment, number, &token, end)?;
+                    }
+                }
+                Stored::All(words) => {
+                    for word in words {
+                        self.look_for_token(view, segment, number, &word.text, word.end)?;
+                    }
+                }
+                Stored::Phrase(words) => {
+                    let starts = segment.sequences(Part::Text, words, self.docs)?;
+                    for starts in starts.chunk_by(|a, b| a.0 == b.0) {
+                        for (doc, at) in starts.iter().take(PLACES) {
+                            self.see(*doc, *at, number);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn look_for_token(
+        &mut self,
+        view: &ReadableView,
+        segment: &Segment,
+        number: usize,
+        token: &str,
+        end: WordEnd,
+    ) -> tantivy::Result<()> {
+        let tokens = match end {
+            WordEnd::Whole => vec![token.to_owned()],
+            WordEnd::Open => view.beginning_with(token)?,
+        };
+        for token in tokens {
+            segment.each_places(
+                Part::Text,
+                &token,
+                WordEnd::Whole,
+                self.docs,
+                |mut places| {
+                    for doc in self.docs.iter() {
+                        for at in places.on(doc).iter().take(PLACES) {
+                            self.see(doc, *at, number);
+                        }
+                    }
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    fn see(&mut self, doc: DocId, at: u32, term: usize) {
+        if let Some(seen) = self.on.get_mut(&doc) {
+            seen.push(Seen { at, term });
+        }
+    }
+}
