@@ -17,6 +17,9 @@ function leafBlock(name: string, attributes: Attributes, foreignTags: string[] =
   });
 }
 
+/** No picture is larger, and a number that is none says nothing. */
+const PIXELS = { min: 1, max: 100_000 };
+
 /** Blocks without text. They hold ids only: names and addresses depend on who reads the page. */
 export const leafBlocks: AnyExtension[] = [
   leafBlock("divider", {}, ["hr"]),
@@ -25,6 +28,9 @@ export const leafBlocks: AnyExtension[] = [
     alt: textAttribute("alt"),
     /** Percent of the text width. */
     width: numberAttribute("width", { min: 10, max: 100 }),
+    /** How large the picture is in its own pixels: its place is kept before it has loaded. */
+    naturalWidth: numberAttribute("naturalWidth", PIXELS),
+    naturalHeight: numberAttribute("naturalHeight", PIXELS),
   }),
   leafBlock("file", { fileId: textAttribute("fileId"), name: textAttribute("name") }),
   leafBlock("pageBlock", { pageId: textAttribute("pageId") }),

@@ -8,6 +8,7 @@ import { indent, outdent } from "../flat/nesting";
 import { joinWithAbove, splitBlock } from "../flat/text";
 import { type Target, turnInto } from "../flat/turnInto";
 import { type Client, linesOf, pasteText, run, stopCapturing, wholePosition } from "./client";
+import { deleteChosen } from "../ui/select/deleting";
 import { applyLinkField, chooseFromMenu, openLinkField, openMenu } from "./held";
 
 const EVERYTHING = [
@@ -264,10 +265,10 @@ const RUNNERS: Record<OperationName, Runner> = {
   deleteRow: ({ client }) => client.editor.commands.deleteRow(),
   deleteColumn: ({ client }) => client.editor.commands.deleteColumn(),
   openMenu: ({ client }) => openMenu(client),
-  deleteHeld: ({ client }) => chooseFromMenu(client, "Delete", deleteBlocks),
+  deleteHeld: ({ client }) => chooseFromMenu(client, "Delete", "delete", deleteChosen),
   turnHeld: ({ client, extra }) =>
-    chooseFromMenu(client, "Turn into", turnInto(pick(TARGETS, extra)), "alone"),
-  moveHeld: ({ client }) => chooseFromMenu(client, "Move up", moveUp),
+    chooseFromMenu(client, "Turn into", "turnInto", turnInto(pick(TARGETS, extra)), "alone"),
+  moveHeld: ({ client }) => chooseFromMenu(client, "Move up", "moveUp", moveUp),
   openLinkField: ({ client, extra }) => openLinkField(client, extra),
   applyLinkField: ({ client }) => applyLinkField(client),
   undo: ({ client }) => client.editor.commands.undo(),

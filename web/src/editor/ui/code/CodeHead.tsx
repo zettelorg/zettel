@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { Check, Copy } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { IconButton, Select, type SelectOption, Tooltip } from "@/ui";
 
@@ -87,16 +87,45 @@ function CopyCode({ code, onSelect }: CopyCodeProps) {
 export interface CodeHeadProps extends BlockPartProps {
   editor: Editor;
   onSelect: () => void;
+  /** Gives the keyboard back to the code. */
+  onCode: () => void;
 }
 
 /** What stands above the code: its language, which is one attribute of the block, and a way to copy it. */
-export function CodeHead({ node, editor, setAttribute, onSelect }: CodeHeadProps) {
+export function CodeHead({ node, editor, setAttribute, onSelect, onCode }: CodeHeadProps) {
   const { options, value } = choices(node.attrs["language"]);
   // Somebody who may only read the page sees the language, and can still copy the code.
   const mayEdit = useCanEdit(editor);
+  const list = useRef<HTMLButtonElement>(null);
+  const justChose = useRef(false);
+  // The list gives the keyboard to its button when it closes, which can be a moment after the
+  // choice. Right after a choice the button hands it on to the code.
+  useEffect(() => {
+    const button = list.current;
+    const handOn = () => {
+      if (justChose.current) onCode();
+    };
+    button?.addEventListener("focus", handOn);
+    return () => button?.removeEventListener("focus", handOn);
+  }, [onCode]);
+  const choose = (next: string) => {
+    // Asked before the change is written: the list closes with it.
+    const isFromList = list.current?.getAttribute("aria-expanded") === "true";
+    if (next !== value) setAttribute("language", "language", next === PLAIN ? null : next);
+    // The list would give the keyboard to its button, where every letter picks another language.
+    // Whoever chose one goes on writing code. A letter typed on the button itself stays there.
+    if (!isFromList) return;
+    justChose.current = true;
+    onCode();
+    requestAnimationFrame(() => {
+      justChose.current = false;
+      if (!editor.isDestroyed) onCode();
+    });
+  };
   return (
     <div className="flex items-center gap-2 pt-1.5 pr-2 pl-2 font-sans text-ink-muted">
       <Select
+        ref={list}
         label="Language"
         hideLabel
         variant="ghost"
@@ -104,7 +133,7 @@ export function CodeHead({ node, editor, setAttribute, onSelect }: CodeHeadProps
         options={options}
         value={value}
         disabled={!mayEdit}
-        onValueChange={(next) => setAttribute("language", next === PLAIN ? null : next)}
+        onValueChange={choose}
       />
       <CopyCode code={node.textContent} onSelect={onSelect} />
     </div>

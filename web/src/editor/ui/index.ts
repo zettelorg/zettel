@@ -8,13 +8,14 @@ import { assemble, type BlockUiOptions } from "./parts";
 export type { BlockUiOptions } from "./parts";
 export type { PageDirectory, PageEntry } from "./pages/directory";
 export type { FileStore } from "./files/store";
+export type { Uploads } from "./files/uploads";
 /**
  * The uploads of a document: they go on when its page is left, so whoever keeps documents open has
- * to keep one that still has some, and to ask before the tab closes.
+ * to keep one that still has some, and to ask before the tab closes. `passFilesOn` is for whoever
+ * gives a document up for another one of the same page. Both may be asked at any time: what sends
+ * files is fetched when a page first needs it, and nothing is on its way before.
  */
-export { uploadsOf, type Uploads } from "./files/uploads";
-/** For whoever gives a document up for another one of the same page. */
-export { passOn as passFilesOn } from "./files/record";
+export { passOn as passFilesOn, uploadsOf } from "./files/lazy";
 
 /** What a page draws around its blocks and offers for them: menus, handles, previews. */
 export const blockUi = (options: BlockUiOptions = {}): AnyExtension[] => assemble(options);

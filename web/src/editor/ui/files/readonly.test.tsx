@@ -16,6 +16,8 @@ import {
   pdf,
   picture,
   png,
+  refusal,
+  REFUSED,
   settle,
   stubPreviews,
 } from "./testing";
@@ -77,10 +79,10 @@ describe("a page that may only be read", () => {
     const page = openFiles(pageOf(line("a"), line("", "empty")), files.store);
     caretAt(page, [1, 0]);
     pasteFiles(page, [pdf()]);
-    act(() => files.pending[0]?.fail(new TypeError("network error")));
+    act(() => files.pending[0]?.fail(refusal()));
     await settle();
     readOnly(page);
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not reach the server");
+    expect(screen.getByRole("alert")).toHaveTextContent(REFUSED);
     expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
     expect(shown(page)).toEqual(["a", "file:", ""]);
@@ -130,7 +132,7 @@ describe("each change of a picture or a file is a step of undo of its own", () =
     const page = openFiles(pageOf(line("milk"), line("", "empty")), files.store);
     caretAt(page, [1, 0]);
     pasteFiles(page, [png()]);
-    act(() => files.pending[0]?.fail(new TypeError("network error")));
+    act(() => files.pending[0]?.fail(refusal()));
     await settle();
     caretAt(page, [0, 4]);
     typeText(page, " and bread");
@@ -165,7 +167,7 @@ describe("the name of a file", () => {
     pasteFiles(page, [pdf(`a\u0007b${turned}`)]);
     expect(screen.getByRole("progressbar", { name: "Uploading abphotognp.exe" })).toBeVisible();
     expect(screen.getByText("abphotognp.exe").tagName).toBe("BDI");
-    act(() => files.pending[0]?.fail(new TypeError("network error")));
+    act(() => files.pending[0]?.fail(refusal()));
     await settle();
     expect(screen.getByRole("group", { name: "abphotognp.exe was not uploaded" })).toBeVisible();
   });

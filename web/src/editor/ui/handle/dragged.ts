@@ -109,7 +109,7 @@ function choose(editor: Editor, ids: readonly string[]): void {
  * one that somebody deleted during the drag is left out.
  */
 export function dropBlocks(editor: Editor, ids: readonly string[], place: DropPlace): void {
-  const isDone = asOneStep(editor, () => {
+  const isDone = asOneStep(editor, "dragBlocks", () => {
     let before = place.before;
     let deeper: number | null = null;
     for (const id of ids) {

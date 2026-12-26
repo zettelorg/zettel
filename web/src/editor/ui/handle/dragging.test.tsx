@@ -1,5 +1,5 @@
 import { act, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { deleteBlocks } from "../../flat/moving";
 import {
@@ -13,100 +13,22 @@ import {
   type OpenPage,
 } from "../testing";
 import { edgeSpeed, scrollerOf } from "./scroll";
+import {
+  carrying,
+  dragAbove,
+  dropAbove,
+  fire,
+  frame,
+  grab,
+  handle,
+  hoverRow,
+  layOutForEach,
+  line,
+  zoneOf,
+} from "./testing";
 
 closePagesAfterEach();
-
-/** How tall a block is drawn here, and where the text begins. jsdom lays nothing out itself. */
-const ROW = 20;
-const LEFT = 100;
-
-const box = (top: number, height: number) => ({
-  top,
-  bottom: top + height,
-  height,
-  left: LEFT,
-  right: 700,
-  width: 600,
-  x: LEFT,
-  y: top,
-  toJSON: () => ({}),
-});
-
-/** Every block is a row below the one before, and what scrolls the page shows 400 pixels of it. */
-function layOut(this: HTMLElement): DOMRect {
-  const parent = this.parentElement;
-  if (this.dataset["scrolls"] !== undefined) return box(0, 400);
-  if (this.classList.contains("ProseMirror")) return box(0, this.children.length * ROW);
-  if (!parent?.classList.contains("ProseMirror")) return box(0, 0);
-  return box([...parent.children].indexOf(this) * ROW, ROW);
-}
-
-/** What a drag carries, as far as its kinds go. The blocks are known to the editor itself. */
-function carrying(types: string[] = []) {
-  return {
-    types,
-    dropEffect: "none",
-    setData: (type: string) => void types.push(type),
-    getData: () => "",
-    setDragImage: () => undefined,
-  };
-}
-
-function fire(target: EventTarget, type: string, clientY = 0, clientX = LEFT): Event {
-  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
-  Object.defineProperty(event, "dataTransfer", { value: carrying() });
-  act(() => {
-    target.dispatchEvent(event);
-  });
-  return event;
-}
-
-const frame = () =>
-  act(async () => {
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-  });
-
-beforeEach(() => {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(layOut);
-});
-
-afterEach(() => {
-  // A drag that a failed test left open would keep every later one from beginning.
-  fire(window, "dragend");
-  vi.restoreAllMocks();
-});
-
-const handle = () => document.querySelector("[data-block-handle]");
-const line = () => document.querySelector("[data-drop-line]");
-
-/** Moves the pointer onto the block at `index`, which puts the handle there. */
-async function hover(page: OpenPage, index: number): Promise<void> {
-  const block = page.editor.view.dom.children.item(index);
-  Object.assign(document, { elementFromPoint: () => block });
-  act(() => {
-    document.dispatchEvent(
-      new MouseEvent("mousemove", { clientX: LEFT + 20, clientY: index * ROW + 10, bubbles: true }),
-    );
-  });
-  await frame();
-}
-
-/** Takes the block at `index` by its grip. */
-async function grab(page: OpenPage, index: number): Promise<void> {
-  await hover(page, index);
-  fire(screen.getByRole("button", { name: "Block actions" }), "dragstart", index * ROW + 10);
-  await frame();
-}
-
-/** Drags to above the block at `before`: the pointer is in the upper half of its row. */
-async function dragAbove(page: OpenPage, before: number, levels = 0): Promise<void> {
-  fire(page.editor.view.dom, "dragover", before * ROW + 2, LEFT + levels * 24 + 1);
-  await frame();
-}
-
-function dropAbove(page: OpenPage, before: number): void {
-  fire(page.editor.view.dom, "drop", before * ROW + 2);
-}
+layOutForEach();
 
 const drawn = ({ editor }: OpenPage): number[] =>
   [...editor.view.dom.querySelectorAll(".blk")].flatMap((block, index) =>
@@ -206,7 +128,7 @@ describe("a block dragged by its handle", () => {
 
   it("tells the browser what is dragged, and is never pasted by it", async () => {
     const page = openPage(["a", "b"]);
-    await hover(page, 1);
+    await hoverRow(page, 1);
     const start = new MouseEvent("dragstart", { bubbles: true, cancelable: true });
     const carried = carrying();
     Object.defineProperty(start, "dataTransfer", { value: carried });
@@ -222,6 +144,27 @@ describe("a block dragged by its handle", () => {
     });
     expect(drop.defaultPrevented).toBe(true);
     expect(shown(page)).toEqual(["a", "b"]);
+  });
+
+  it("takes nothing along once somebody has deleted the block that was grabbed", async () => {
+    const { a, b, sync } = openPair(["alpha", "bravo", "charlie", "delta"]);
+    caretAt(a, [0, 1]);
+    press(a, "Escape");
+    press(a, "Shift-ArrowDown");
+    await grab(a, 0);
+    await dragAbove(a, 4);
+    expect(line()).not.toBeNull();
+    expect(zoneOf(a).hidden).toBe(false);
+    caretAt(b, [0, 0], [0, 0], { focus: false });
+    run(b, deleteBlocks);
+    sync();
+    // What the pointer held is gone, and the block that was chosen with it stays where it is.
+    expect(zoneOf(a).hidden).toBe(true);
+    await dragAbove(a, 3);
+    dropAbove(a, 3);
+    sync();
+    expect(shown(a)).toEqual(["bravo", "charlie", "delta"]);
+    expect(shown(b)).toEqual(shown(a));
   });
 
   it("takes only itself along when it is none of the chosen blocks", async () => {
@@ -251,7 +194,7 @@ describe("a drag while the page scrolls", () => {
     dropAbove(page, 4);
     expect(shown(page)).toEqual(["a", "c", "d", "b"]);
     expect(swallowsDrops(page)).toBe(false);
-    await hover(page, 0);
+    await hoverRow(page, 0);
     expect(handle()?.classList.contains("opacity-0")).toBe(false);
   });
 
@@ -282,15 +225,15 @@ describe("a drag while the page scrolls", () => {
     });
     expect(scrollerOf(page.editor.view.dom)).toBe(scroller);
     await grab(page, 1);
-    fire(page.editor.view.dom, "dragover", 200);
+    fire(zoneOf(page), "dragover", 200);
     await frame();
     await frame();
     expect(scroller.scrollTop).toBe(0);
-    fire(page.editor.view.dom, "dragover", 396);
+    fire(zoneOf(page), "dragover", 396);
     await frame();
     await frame();
     expect(scroller.scrollTop).toBeGreaterThan(0);
-    fire(page.editor.view.dom, "dragover", 3);
+    fire(zoneOf(page), "dragover", 3);
     // The pointer is known a frame after it has moved.
     await frame();
     const lowest = scroller.scrollTop;

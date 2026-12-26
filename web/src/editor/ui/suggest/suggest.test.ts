@@ -1,10 +1,21 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { parseId } from "@/api/boundary";
 
+import { pasteText } from "../../fuzz/client";
 import type { PageDirectory, PageEntry } from "../pages/directory";
-import { caretAt, closePagesAfterEach, openPage, press, shown, typeText } from "../testing";
+import {
+  caretAt,
+  closePagesAfterEach,
+  openPage,
+  openPair,
+  press,
+  shown,
+  typeText,
+  type OpenPage,
+} from "../testing";
+import { openMenu } from "./suggest";
 
 closePagesAfterEach();
 
@@ -60,5 +71,77 @@ describe("a sign that opens a menu while typing", () => {
     expect(menu()).toBeNull();
     typeText(page, "x");
     expect(shown(page)).toEqual([`name${sign}x`]);
+  });
+
+  it("is text when it is pasted, cut free or dropped: only typing asks", () => {
+    const page = typed("see ");
+    act(() => pasteText(page, "/"));
+    expect(shown(page)).toEqual(["see /"]);
+    expect(menu()).toBeNull();
+    // What the browser does for a drop and for Ctrl+X, as ProseMirror dispatches them.
+    act(() => {
+      const { state, view } = page.editor;
+      view.dispatch(state.tr.insertText(" @").setMeta("uiEvent", "drop"));
+    });
+    expect(menu()).toBeNull();
+    caretAt(page, [0, 7], [0, 7]);
+    typeText(page, "x");
+    expect(menu()).toBeNull();
+    caretAt(page, [0, 7], [0, 8]);
+    act(() => {
+      const { state, view } = page.editor;
+      view.dispatch(state.tr.deleteSelection().setMeta("uiEvent", "cut"));
+    });
+    expect(shown(page)).toEqual(["see / @"]);
+    expect(menu()).toBeNull();
+    // The same sign, typed, asks.
+    typeText(page, " @");
+    expect(menu()).not.toBeNull();
+  });
+
+  it("closes its menu when the keyboard leaves the text", () => {
+    const page = typed("/");
+    expect(menu()).not.toBeNull();
+    act(() => page.editor.view.dom.blur());
+    expect(menu()).toBeNull();
+    expect(shown(page)).toEqual(["/"]);
+  });
+});
+
+describe("a menu that is open while somebody else writes", () => {
+  /** Ana has typed " /hea" behind "note", and Bob has that on his page. */
+  function asking() {
+    const pair = openPair(["note", "below"]);
+    caretAt(pair.a, [0, 4]);
+    typeText(pair.a, " /hea");
+    pair.sync();
+    expect(openMenu(pair.a.editor.state)?.query).toBe("hea");
+    return pair;
+  }
+
+  it.each([
+    [
+      "types in front of the sign",
+      (b: OpenPage) => typeText(b, "QQ"),
+      ["QQnote ", "heading:ding", "below"],
+    ],
+    [
+      "moves the block down",
+      (b: OpenPage) => press(b, "Mod-Shift-ArrowDown"),
+      ["below", "note ", "heading:ding"],
+    ],
+  ])("finds its sign again when the other %s, and goes on with the words", (_, change, after) => {
+    const { a, b, sync } = asking();
+    caretAt(b, [0, 0], [0, 0], { focus: false });
+    change(b);
+    sync();
+    expect(openMenu(a.editor.state)?.query).toBe("hea");
+    expect(menu()).not.toBeNull();
+    typeText(a, "d");
+    expect(openMenu(a.editor.state)?.query).toBe("head");
+    press(a, "Enter");
+    typeText(a, "ding");
+    sync();
+    for (const page of [a, b]) expect(shown(page)).toEqual(after);
   });
 });

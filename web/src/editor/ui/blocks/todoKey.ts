@@ -27,6 +27,6 @@ export const TodoKey = Extension.create({
   priority: 955,
   addKeyboardShortcuts() {
     const { editor } = this;
-    return { "Mod-Enter": () => runAsStep(editor, tick) };
+    return { "Mod-Enter": () => runAsStep(editor, "tick", tick) };
   },
 });

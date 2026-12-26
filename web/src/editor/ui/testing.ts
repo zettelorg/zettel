@@ -9,7 +9,17 @@ import type { MergeGuard } from "../collab/mergeGuard";
 import { readBlocks } from "../flat/model";
 import { shownPage } from "../fuzz/page";
 import { storedPage } from "../fuzz/seed";
+import { sharedFiles } from "./files/lazy";
+import { sharedFormat } from "./format/lazy";
 import { blockUi } from "./index";
+import { fetched } from "./lazy";
+import { sharedCleaning } from "./paste/lazy";
+
+// A test finds pictures and files fetched, as a page does a moment after it has opened. One that
+// is about that moment gives its page a way of its own to fetch them.
+await fetched(sharedFiles);
+await fetched(sharedFormat);
+await fetched(sharedCleaning);
 
 /** `">>todo:text"`: a level per `>`, the kind unless it is a paragraph, the text. */
 export function blockOf(line: string, index: number): JSONContent {
@@ -58,13 +68,19 @@ export function closePagesAfterEach(): void {
 interface PageOptions {
   clientId?: number;
   ui?: Parameters<typeof blockUi>;
+  /** Something to do with the document before an editor is opened on it. */
+  prepare?: (doc: Y.Doc) => void;
 }
 
 /** A page with everything a person sees around its blocks, in the document of the test. */
-export function openStored(page: Uint8Array, { clientId = 100, ui = [] }: PageOptions = {}) {
+export function openStored(
+  page: Uint8Array,
+  { clientId = 100, ui = [], prepare }: PageOptions = {},
+) {
   const doc = new Y.Doc();
   doc.clientID = clientId;
   Y.applyUpdate(doc, page);
+  prepare?.(doc);
   let created = 0;
   const { guard, extensions } = openBody(doc, () => `n${clientId}-${created++}`);
   const element = document.createElement("div");

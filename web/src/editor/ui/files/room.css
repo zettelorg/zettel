@@ -1,0 +1,131 @@
+/* The room that pictures and files take, in the design "Still": a quiet sunken fill, and a dashed
+   edge only for what is still to be chosen. It is kept from the moment the page is drawn, before
+   what works the blocks is fetched: `files.css` comes with that, and changes no size. Lengths that
+   depend on the side text begins on are logical. */
+@layer components {
+  .blk[data-block="image"] > .blk-part,
+  .blk[data-block="file"] > .blk-part {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  /* The picture is as wide as its share of the line says, and begins where the text does. */
+  .blk-figure-room {
+    display: flex;
+  }
+
+  .blk-figure {
+    position: relative;
+    min-inline-size: 3rem;
+    max-inline-size: 100%;
+    margin: 0;
+  }
+
+  /* A picture is as large as it is, and no wider than the line, until somebody gives it a width. */
+  .blk-figure:not([data-sized]) {
+    inline-size: fit-content;
+  }
+
+  .blk-picture {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+    border-radius: var(--radius-md);
+    background: var(--sunken);
+  }
+
+  .blk-figure[data-sized] > .blk-picture {
+    inline-size: 100%;
+  }
+
+  /* A picture that nobody has seen yet has no shape to keep room for. It gets that of a photograph
+     as wide as the line or as its own width says, so that it is loaded only near what is seen, and
+     the text below it moves once at most. One that was seen before keeps its own shape, from the
+     width and height written on it. */
+  .blk-figure[data-unshaped]:not([data-sized]) {
+    inline-size: 100%;
+  }
+
+  .blk-figure[data-unshaped] > .blk-picture {
+    inline-size: 100%;
+    aspect-ratio: 3 / 2;
+  }
+
+  /* A file, an upload, and what stands for a file that is not there: one row each. */
+  .blk-file,
+  .blk-file-missing,
+  .blk-file-empty,
+  .blk-upload {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    inline-size: 100%;
+    min-block-size: 2.5rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--radius-md);
+    background: var(--sunken);
+    color: var(--ink);
+  }
+
+  .blk-file-empty {
+    justify-content: flex-start;
+    border: 1px dashed var(--line-strong);
+    color: var(--ink-muted);
+    font: inherit;
+    text-align: start;
+    transition: background-color var(--dur-fast) var(--easing);
+  }
+
+  .blk[data-block="image"] .blk-file-empty {
+    flex-direction: column;
+    justify-content: center;
+    min-block-size: 7rem;
+  }
+
+  .blk-file-missing {
+    color: var(--ink-muted);
+  }
+
+  /* What can be done about a file that could not be asked for stands at the far side. */
+  .blk-file-again {
+    margin-inline-start: auto;
+  }
+
+  .blk-file-name,
+  .blk-upload-name {
+    min-inline-size: 0;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .blk-file-name {
+    flex: 0 1 auto;
+  }
+
+  .blk-file-note,
+  .blk-upload-percent {
+    flex: none;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A picture whose room says that pictures could not be loaded, in the middle of it. */
+  .blk-picture[data-unloaded] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem;
+    color: var(--ink-muted);
+  }
+
+  .blk-picture[data-unloaded] > .blk-file-again {
+    margin-inline-start: 0;
+  }
+}

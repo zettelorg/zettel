@@ -2,6 +2,60 @@ import { act } from "@testing-library/react";
 import { vi } from "vitest";
 
 import type { OpenPage } from "../testing";
+import * as formatParts from "./formatParts";
+import type { FormatParts } from "./lazy";
+
+/**
+ * A way to fetch what draws the bar over marked text, the link editor and the entries of a block's
+ * menu that the test ends when it wants to. A page gets it as `loadFormat`.
+ */
+export function slowFormat() {
+  const ends: { arrive: (parts: FormatParts) => void; fail: (error: unknown) => void }[] = [];
+  const load = vi.fn(
+    () =>
+      new Promise<FormatParts>((arrive, fail) => {
+        ends.push({ arrive, fail });
+      }),
+  );
+  const end = (how: (last: (typeof ends)[number]) => void) =>
+    act(async () => {
+      const last = ends.pop();
+      if (last) how(last);
+      await Promise.resolve();
+    });
+  return {
+    load,
+    /** They have come. */
+    arrive: () => end(({ arrive }) => arrive(formatParts)),
+    /** They could not be fetched, as without a connection. */
+    fail: () => end(({ fail }) => fail(new TypeError("Failed to fetch"))),
+  };
+}
+
+/**
+ * A browser that says when it has nothing else to do only when the test lets it. The test that
+ * uses it calls `vi.unstubAllGlobals()` when it is over.
+ */
+export function stopIdling() {
+  const waiting = new Map<number, IdleRequestCallback>();
+  let asked = 0;
+  vi.stubGlobal("requestIdleCallback", (run: IdleRequestCallback) => {
+    waiting.set(++asked, run);
+    return asked;
+  });
+  vi.stubGlobal("cancelIdleCallback", (id: number) => waiting.delete(id));
+  return {
+    waiting: () => waiting.size,
+    /** The browser has nothing else to do. */
+    idle: () => {
+      act(() => {
+        const runs = [...waiting.values()];
+        waiting.clear();
+        for (const run of runs) run({ didTimeout: false, timeRemaining: () => 50 });
+      });
+    },
+  };
+}
 
 /**
  * Frames that a test lets pass itself: what floats at the text is put there once a frame at most.

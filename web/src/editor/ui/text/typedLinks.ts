@@ -72,7 +72,8 @@ const isEnter = (event: KeyboardEvent): boolean =>
 /** The link is a step of its own: one undo gives the plain text back, and keeps what ended it. */
 function linkTyped(editor: Editor, range: Range | null, href: string): void {
   const text = range && editor.state.doc.textBetween(range.from, range.to, NOT_TEXT, NOT_TEXT);
-  if (range && text !== null && asAddress(text) === href) runAsStep(editor, setLink(range, href));
+  if (range && text !== null && asAddress(text) === href)
+    runAsStep(editor, "typedLink", setLink(range, href));
 }
 
 /** Whether a space was typed just now, with the caret behind it. */
