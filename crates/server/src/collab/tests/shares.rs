@@ -190,25 +190,29 @@ async fn nobody_gets_small_on_pages_of_others_or_makes_others_large() -> Result<
 /// Ana has more than anybody. She gets no more by asking for little at a time, neither to have it nor to write.
 #[tokio::test]
 async fn whoever_has_most_takes_no_page_from_others() -> Result<()> {
-    let rig = Rig::with_memory(7, SMALL).await?;
-    store(&rig, 0..2, 2).await?;
-    store(&rig, 2..7, 1).await?;
+    let rig = Rig::with_memory(4, SMALL).await?;
+    store(&rig, 0..2, 1).await?;
+    store(&rig, 2..4, 2).await?;
     let ana = UserId::generate();
     let _hers = [
         rig.join(0, ana, Browser::new(2)?).await?,
         rig.join(1, ana, Browser::new(2)?).await?,
     ];
     let mut others = Vec::new();
-    for page in 2..7 {
+    for page in 2..4 {
         others.push(rig.open(page, 2).await?);
     }
+    // An even share is so small among all these that only what she has herself keeps the pages of others open.
+    let somebody = |_| payer(&rig, UserId::generate()).owners(Purpose::Have);
+    let crowd = (0..8).map(somebody);
+    let _crowd: Vec<_> = crowd.map(|who| open(&rig).weigh(who, MIB)).collect();
     let claim = async |purpose| {
         let claimed = rig.rooms().claim(payer(&rig, ana), purpose, MIB).await;
         claimed.err()
     };
-    let small = all_but(&rig, 13 * MIB).await;
+    let small = all_but(&rig, 6 * MIB).await;
     assert!(claim(Purpose::Have).await.is_some());
-    assert_eq!(still_open(&rig, 7).len(), 7);
+    assert_eq!(still_open(&rig, 4).len(), 4);
     drop(small);
     // Now the part for writers is used up as well.
     let _writers = open(&rig).weigh(
@@ -216,7 +220,7 @@ async fn whoever_has_most_takes_no_page_from_others() -> Result<()> {
         96 * MIB - open(&rig).taken(Owner::All),
     );
     assert!(claim(Purpose::Write).await.is_some());
-    assert_eq!(still_open(&rig, 7).len(), 7);
+    assert_eq!(still_open(&rig, 4).len(), 4);
     Ok(())
 }
 
