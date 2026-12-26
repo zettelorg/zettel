@@ -89,6 +89,16 @@ struct Reader {
     at: BodyPoint,
 }
 
+/// A batch that goes again because nobody knows whether it was stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lost {
+    No,
+    Yes,
+    /// Its rows were in a snapshot, and are cleaned away. The database cannot tell that they were there, so
+    /// the room reads the page again, and saves them once more under other numbers.
+    Cleaned,
+}
+
 /// A server with the room of the page.
 struct Run<'a> {
     test_db: &'a TestDb,
@@ -104,6 +114,8 @@ struct Run<'a> {
     /// Lines whose author has gone without hearing of them.
     open_ended: BTreeSet<String>,
     seen: Position,
+    /// What became of the batch whose answer was lost.
+    lost: Lost,
     reader: Option<Reader>,
     tally: &'a mut BTreeMap<&'static str, u32>,
 }
@@ -128,6 +140,7 @@ impl Run<'_> {
     /// Opens the page again. What was not confirmed may be there or not.
     async fn reopen(&mut self) -> Result<()> {
         self.open_ended.extend(self.unsaved.drain(..));
+        self.lost = Lost::No;
         let Started { db, writer, .. } = &*self.started;
         let body = whole(db.open_body(writer, &self.body().await?).await?)?;
         self.open = OpenPage::new(body)?;
@@ -192,23 +205,57 @@ impl Run<'_> {
             SaveResult::Saved => "saved",
             SaveResult::Unclear => "unclear",
             SaveResult::Locked => "locked",
+            SaveResult::Conflict if self.lost == Lost::Cleaned => "conflict",
             SaveResult::Failed
             | SaveResult::Conflict
             | SaveResult::Gone
             | SaveResult::Replaced
             | SaveResult::Damaged => bail!("a save has ended as {result:?}"),
         });
+        match result {
+            SaveResult::Unclear if self.lost == Lost::No => self.lost = Lost::Yes,
+            SaveResult::Saved | SaveResult::Conflict => self.lost = Lost::No,
+            SaveResult::Unclear
+            | SaveResult::Locked
+            | SaveResult::Failed
+            | SaveResult::Gone
+            | SaveResult::Replaced
+            | SaveResult::Damaged => {}
+        }
+        self.open.ended(batch.ended(result));
         if result == SaveResult::Saved {
             let saved = self.unsaved.drain(..batch.rows().count());
             self.confirmed.extend(saved);
         }
-        self.open.ended(batch.ended(result));
-        let has_reloaded = self
+        let is_reloading = self
             .open
             .said
             .iter()
             .any(|said| matches!(said, Output::Reload(_)));
-        ensure!(!has_reloaded, "the room and the log are not of one mind");
+        ensure!(
+            is_reloading == (result == SaveResult::Conflict),
+            "the room and the log are not of one mind"
+        );
+        if is_reloading {
+            self.reload().await?;
+        }
+        Ok(())
+    }
+
+    /// The room reads the page again. Its sockets are closed for that, and none of them is ready again before
+    /// everything that waited is saved under its new numbers.
+    async fn reload(&mut self) -> Result<()> {
+        let body = self.body().await?;
+        let Started { db, writer, .. } = &*self.started;
+        self.open.reload(whole(db.open_body(writer, &body).await?)?);
+        while let Some(batch) = self.open.batch() {
+            let result = self.store(&batch).await?;
+            ensure!(result == SaveResult::Saved, "after a conflict: {result:?}");
+            self.open.ended(batch.ended(result));
+        }
+        self.confirmed.extend(self.unsaved.drain(..));
+        self.open.said.clear();
+        self.tab = self.open.join(self.scope.user_id(), fresh_client())?;
         Ok(())
     }
 
@@ -269,6 +316,9 @@ impl Run<'_> {
         let Started { db, writer, .. } = &*self.started;
         let cleaned = db.clean_log(writer).await?;
         ensure!(lines(&self.read().await?.content)? == before);
+        if cleaned > 0 && self.lost == Lost::Yes {
+            self.lost = Lost::Cleaned;
+        }
         self.count(if cleaned > 0 {
             "cleaned"
         } else {
@@ -460,6 +510,7 @@ async fn run(part: u64) -> Result<()> {
             confirmed: BTreeSet::new(),
             open_ended: BTreeSet::new(),
             seen,
+            lost: Lost::No,
             reader: None,
             tally: &mut tally,
         };

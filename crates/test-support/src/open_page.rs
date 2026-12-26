@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::Context as _;
+use anyhow::{Context as _, ensure};
 use zettel_api::{AccessLevel, DisplayName, PresentPerson, UserId};
 use zettel_collab::frames::ClientFrame;
 use zettel_collab::{
@@ -195,6 +195,13 @@ impl OpenPage {
     }
 
     fn edit(&mut self, tab: &mut Tab, edit: &Edit) -> anyhow::Result<()> {
+        let is_closed =
+            |said: &Output| matches!(said, Output::Close { peer, .. } if *peer == tab.peer);
+        ensure!(
+            !self.said.iter().any(is_closed),
+            "the room has closed this tab: {:?}",
+            self.said
+        );
         let update = tab.document.edit(tab.document.revision(), edit)?;
         let update = OriginalUpdate::new(update.context("it changes nothing")?.into());
         self.input(Input::Frame {
