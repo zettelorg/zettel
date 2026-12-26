@@ -56,9 +56,9 @@ struct Area {
     not_built: &'static [&'static str],
 }
 
-/// Their cases end in a refusal, because the world of the sweep has no provider and is claimed. They are
-/// compared with the document where they succeed: `identity/setup.rs` and `sso/`.
-const SUCCEEDS_ELSEWHERE: [&str; 5] = [
+/// Their cases end in a refusal, because the world of the sweep has no provider and is claimed. The test in
+/// `sso/elsewhere.rs` has each of them succeed, and so compares it with the document.
+pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 5] = [
     "POST /api/setup",
     "POST /api/auth/sso/{provider}/start",
     "GET /api/auth/connect",
@@ -168,9 +168,9 @@ impl Sweep<'_> {
         if self.method()? == Method::GET {
             self.the_whole_audience_gets_in().await?;
         }
-        let before = effects::Rows::read(&self.db, &self.world.a).await?;
+        let before = effects::Rows::read(&self.db).await?;
         self.the_caller_succeeds().await?;
-        let after = effects::Rows::read(&self.db, &self.world.a).await?;
+        let after = effects::Rows::read(&self.db).await?;
         effects::check(self.promise.effect(), &before, &after)
     }
 

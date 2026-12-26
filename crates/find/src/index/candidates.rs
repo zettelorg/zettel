@@ -88,7 +88,8 @@ impl TitleIndex {
         let ranked = rows.into_iter().filter_map(|slot| {
             let (row, tally) = (self.row(slot)?, tallies.get(slot));
             let words = row.called().map(|(_, named)| named.len()).min();
-            let coverage = Share::of(tally.words, words.unwrap_or_default());
+            let words = words.unwrap_or_default().max(terms.terms.len());
+            let coverage = Share::of(tally.words, words);
             let score = estimate(Share::new(tally.sum / all), coverage, row.worth);
             Some(Ranked {
                 score: Reverse(score),

@@ -10,7 +10,11 @@ use crate::{
 
 #[test]
 fn a_route_is_described_completely() {
-    let found = only(ROUTE, good());
+    let mut responses = answers(&reference("Page"));
+    for status in ["404", "409"] {
+        responses[status] = json!({ "$ref": "#/components/responses/ApiError" });
+    }
+    let found = only(ROUTE, with(good(), &json!({ "responses": responses })));
     assert_eq!(found.id.as_str(), "change_page");
     assert_eq!(found.method, Method::Put);
     assert_eq!(found.path.as_str(), "/api/pages/{page_id}");
@@ -23,7 +27,7 @@ fn a_route_is_described_completely() {
     assert_eq!(found.audience, Audience::Member);
     assert_eq!(found.token, TokenNeed::Write);
     assert_eq!((found.effect, found.level), (Effect::Change, None));
-    assert_eq!(found.status, 200);
+    assert_eq!((found.status, found.refusals), (200, [404, 409].into()));
     assert!(!found.in_space);
     assert_eq!(found.tool, Exposure::Listed);
     assert!(matches!(&found.body, Body::Json(schema) if schema.name() == "PageEdit"));
@@ -180,14 +184,14 @@ fn parameters_follow_the_path_and_then_the_query() {
     let id = reference("PageId");
     let changes = json!({
         "parameters": [
-            parameter("path", "child_id", true, &id),
+            parameter("path", "sub_page_id", true, &id),
             ids,
             parameter("query", "after", false, &id),
             parameter("path", "page_id", true, &id),
         ],
     });
     let found = only(
-        "put /api/pages/{page_id}/children/{child_id}",
+        "put /api/pages/{page_id}/children/{sub_page_id}",
         with(good(), &changes),
     );
     let parameters = found.parameters.iter();
@@ -198,7 +202,7 @@ fn parameters_follow_the_path_and_then_the_query() {
         parameters,
         [
             ("page_id", Place::Path, true),
-            ("child_id", Place::Path, true),
+            ("sub_page_id", Place::Path, true),
             ("ids", Place::Query, true),
             ("after", Place::Query, false),
         ]
@@ -449,8 +453,11 @@ fn whatever_cannot_be_described_is_refused() {
         ),
         (
             "parameters",
-            json!([id, parameter("path", "user_id", true, &reference("PageId"))]),
-            "user_id is not in the path",
+            json!([
+                id,
+                parameter("path", "other_page_id", true, &reference("PageId"))
+            ]),
+            "other_page_id is not in the path",
         ),
         (
             "parameters",

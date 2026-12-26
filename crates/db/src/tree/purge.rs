@@ -1,1 +1,144 @@
-//! Deleting for good.
+//! Deleting pages for good.
+
+use sqlx::FromRow;
+use uuid::Uuid;
+use zettel_api::{AccessLevel, PageId, Position};
+
+use super::PageInTrash;
+use super::announce::{announce_changed, announce_gone, with_lists};
+use super::position::between;
+use crate::access::{as_reader, readable_cte};
+use crate::codec::decode;
+use crate::write::{WorkspaceTx, retry};
+use crate::{Db, DbError, Scope};
+
+/// The page `$5` and what is below it. It goes no further than a page to which the caller has no full
+/// access: that one is kept, with everything below it, whoever that belongs to.
+const DOOMED: &str = concat!(
+    readable_cte!(),
+    ", sub AS (
+       SELECT $5::uuid AS id, FALSE AS is_kept
+       UNION ALL
+       SELECT c.id, c.access_list_id NOT IN (SELECT id FROM readable WHERE level = 40)
+         FROM sub s JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
+        WHERE NOT s.is_kept
+     ) SELECT id, is_kept FROM sub"
+);
+
+#[derive(FromRow)]
+struct DoomedRow {
+    id: Uuid,
+    is_kept: bool,
+}
+
+impl PageInTrash {
+    /// Deletes the page for good, with those below it to which the caller has full access. The others stay
+    /// in the trash, at the top of their space. Nothing tells the caller that there are any.
+    pub(crate) async fn delete(self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
+        self.belongs_to(tx)?;
+        let below = as_reader::<DoomedRow>(DOOMED, tx.scope()).bind(self.page_id().0);
+        let below = below.fetch_all(tx.conn()).await?;
+        let (kept, doomed): (Vec<_>, Vec<_>) = below.into_iter().partition(|row| row.is_kept);
+        let ids = |rows: Vec<DoomedRow>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
+        self.detach(tx, ids(kept)).await?;
+        let deleted: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "DELETE FROM pages WHERE workspace_id = $1 AND id = ANY($2) RETURNING id, access_list_id",
+        )
+        .bind(tx.scope().workspace_id().0)
+        .bind(ids(doomed))
+        .fetch_all(tx.conn())
+        .await?;
+        announce_gone(tx, with_lists(deleted));
+        Ok(())
+    }
+
+    /// Puts `kept`, pages below this one, at the end of the top of its space, each as something of its own
+    /// in the trash.
+    ///
+    /// Each has a restricted list. Any other page has at least the access of the one above it, and there
+    /// the caller has full access, or it would have been kept instead. So nobody gets or loses access here,
+    /// and if that were ever wrong, Postgres would refuse the commit: the list would not be the nearest.
+    async fn detach(&self, tx: &mut WorkspaceTx, kept: Vec<Uuid>) -> Result<(), DbError> {
+        self.belongs_to(tx)?;
+        if kept.is_empty() {
+            return Ok(());
+        }
+        let positions = self.at_the_end_of_the_space(tx, kept.len()).await?;
+        let positions: Vec<String> = positions.into_iter().map(String::from).collect();
+        let workspace = tx.scope().workspace_id();
+        let detached: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "UPDATE pages p SET parent_id = NULL, position = new.position
+               FROM unnest($2::uuid[], $3::text[]) AS new (id, position)
+              WHERE p.workspace_id = $1 AND p.id = new.id
+             RETURNING p.id, p.access_list_id",
+        )
+        .bind(workspace.0)
+        .bind(&kept)
+        .bind(positions)
+        .fetch_all(tx.conn())
+        .await?;
+        // What went to the trash with a page that is deleted now belongs to the kept one. What somebody
+        // had put there before stays what it is.
+        sqlx::query(
+            "WITH RECURSIVE sub AS (
+               SELECT id AS top, id FROM unnest($2::uuid[]) AS id
+               UNION ALL
+               SELECT s.top, c.id FROM sub s
+                 JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
+             )
+             UPDATE pages p SET trash_root_id = sub.top FROM sub
+              WHERE p.workspace_id = $1 AND p.id = sub.id
+                AND NOT EXISTS (SELECT 1 FROM sub own WHERE own.id = p.trash_root_id)",
+        )
+        .bind(workspace.0)
+        .bind(&kept)
+        .execute(tx.conn())
+        .await?;
+        announce_changed(tx, with_lists(detached));
+        Ok(())
+    }
+
+    /// Positions for `count` pages after everything at the top of the space.
+    async fn at_the_end_of_the_space(
+        &self,
+        tx: &mut WorkspaceTx,
+        count: usize,
+    ) -> Result<Vec<Position>, DbError> {
+        let last: Option<String> = sqlx::query_scalar(
+            "SELECT max(position) FROM pages
+              WHERE workspace_id = $1 AND space_id = $2 AND parent_id IS NULL",
+        )
+        .bind(tx.scope().workspace_id().0)
+        .bind(self.space_id().0)
+        .fetch_one(tx.conn())
+        .await?;
+        let mut last: Option<Position> = last.map(decode).transpose()?;
+        let mut positions = Vec::with_capacity(count);
+        for _ in 0..count {
+            let next = between(last.as_ref(), None)?;
+            positions.push(next.clone());
+            last = Some(next);
+        }
+        Ok(positions)
+    }
+}
+
+impl Db {
+    /// Deletes a page in the trash for good, and those below it to which the caller has full access. The
+    /// others are kept in the trash, at the top of their space.
+    ///
+    /// # Errors
+    ///
+    /// As for `WorkspaceTx::page_in_trash`, where the caller needs `full`. Otherwise fails if a query
+    /// fails.
+    pub async fn delete_page(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
+        retry(|| self.delete_page_once(scope, page)).await
+    }
+
+    async fn delete_page_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
+        let mut tx = self.write_in(scope).await?;
+        let trashed = tx.page_in_trash(page, AccessLevel::Full).await?;
+        trashed.delete(&mut tx).await?;
+        tx.commit().await
+    }
+}

@@ -79,6 +79,8 @@ pub enum Broken {
     InlineId,
     #[error("the format {0:?} is not in `FORMATS` in crates/ops/src/schema/mod.rs")]
     Format(String),
+    #[error("{name} is of another type than `{wanted}`")]
+    IdType { name: String, wanted: String },
     #[error("{0} is there twice")]
     Twice(String),
     #[error("{0} is not in the path or the query, so no client sends it")]

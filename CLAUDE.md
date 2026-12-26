@@ -140,8 +140,10 @@ membership. Take locks in this order: the workspace, then `users`.
    everybody who must not get in. A stub returns `Err(not_built())` and is listed in `NOT_BUILT`; the
    sweep fails on a listed route that answers, so take the line out when you write the handler.
    The case sends every query parameter that the document has, ends with the documented status, and a list
-   in its answer has something in it. Every request of a test that succeeds is compared with the document
-   (`tests/http/described.rs`): the body, the names in the query, the status and the fields of the answer.
+   in its answer has something in it. After `read` no row of any table has changed, and after `add` none
+   that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
+   status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
+   The 403 for other sites and the 413 are added to the document by `describe_layers`.
 6. `mise run gen`, and add a new type to `web/src/api/types.ts`.
 
 ## UI

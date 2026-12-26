@@ -56,7 +56,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             connect::drop_connection
         ))
         .routes(routes!(logout::end_provider_sessions))
-        .routes(routes!(account::get_sign_in))
+        .routes(routes!(account::get_sign_in_settings))
         .routes(routes!(account::disconnect_provider))
         .routes(routes!(admin::get_sso_overview))
 }

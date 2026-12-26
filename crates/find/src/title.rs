@@ -22,7 +22,8 @@ pub struct Title<'t> {
 pub struct TitleMatch {
     /// How well it answers each term, in the order of [`Terms::terms`].
     pub per_term: Vec<Share>,
-    /// How many of its words are part of an answer.
+    /// How many of its words are part of an answer. With fewer words than there are terms, optional
+    /// ones included, a title lacks something that was typed, and is not covered fully.
     pub coverage: Share,
     /// Whether the answers stand in the order of the terms.
     pub order: Share,
@@ -60,7 +61,7 @@ impl TitleMatch {
             .count();
         Self {
             per_term: answers.iter().map(share).collect(),
-            coverage: Share::of(used, counted.count()),
+            coverage: Share::of(used, counted.count().max(answers.len())),
             order: order(answers, decorated),
         }
     }

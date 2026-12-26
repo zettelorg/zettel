@@ -9,7 +9,7 @@ use zettel_api::{ApiErrorCode, Favorite, PageId, PageOrder, Position, RecentPage
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::read_all;
-use crate::tree::position::{PositionError, between, sequence};
+use crate::tree::{Other, Place, place};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceSignal};
 
@@ -88,53 +88,6 @@ impl TryFrom<VisitRow> for RecentPage {
     }
 }
 
-/// Where a page goes among the favourites.
-#[derive(Debug, PartialEq, Eq)]
-enum Place {
-    At(Position),
-    /// There is no room left at that place, so all of them get new positions, in this order.
-    Renumbered(Vec<(PageId, Position)>),
-}
-
-/// Another favourite of the same member. One that is not shown keeps its place, for when it is again, but
-/// nobody can name it.
-#[derive(Debug, Clone)]
-struct Other {
-    page_id: PageId,
-    position: Position,
-    is_shown: bool,
-}
-
-/// Finds a place for `page` among `others`, which are all in order.
-fn place(others: &[Other], page: PageId, order: PageOrder) -> Result<Place, DbError> {
-    let find = |named: PageId| {
-        let at = others
-            .iter()
-            .position(|other| other.is_shown && other.page_id == named);
-        at.ok_or(Refusal::NO_SUCH_FAVORITE)
-    };
-    // How many come before it.
-    let at = match order {
-        PageOrder::First => 0,
-        PageOrder::Last => others.len(),
-        PageOrder::Before { page_id } => find(page_id)?,
-        PageOrder::After { page_id } => find(page_id)? + 1,
-    };
-    let position = |at: Option<usize>| at.and_then(|at| others.get(at)).map(|o| &o.position);
-    match between(position(at.checked_sub(1)), position(Some(at))) {
-        Ok(position) => Ok(Place::At(position)),
-        Err(PositionError::TooLong(_)) => {
-            let mut pages: Vec<PageId> = others.iter().map(|other| other.page_id).collect();
-            pages.insert(at, page);
-            let positions = sequence(pages.len())?;
-            Ok(Place::Renumbered(
-                pages.into_iter().zip(positions).collect(),
-            ))
-        }
-        Err(bug @ (PositionError::NotOrdered | PositionError::Malformed)) => Err(bug.into()),
-    }
-}
-
 impl Db {
     /// The caller's favourites in their order, without those that are in the trash or that the caller
     /// cannot see now.
@@ -182,11 +135,12 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         tx.reads_page(page).await?;
         let others = other_favorites(&mut tx, page).await?;
-        let places = match place(&others, page, order)? {
-            Place::At(position) => vec![(page, position)],
-            Place::Renumbered(all) => all,
-        };
-        store(&mut tx, &places).await?;
+        let Place {
+            position,
+            mut renumbered,
+        } = place(&others, order, Refusal::NO_SUCH_FAVORITE)?;
+        renumbered.push((page, position));
+        store(&mut tx, &renumbered).await?;
         commit_favorites(tx).await
     }
 
@@ -297,7 +251,8 @@ impl Db {
     }
 }
 
-/// The caller's favourites but for `page`, in their order.
+/// The caller's favourites but for `page`, in their order. One that is not shown now keeps its place, for
+/// when it is again.
 async fn other_favorites(tx: &mut WorkspaceTx, page: PageId) -> Result<Vec<Other>, DbError> {
     let stored = as_reader::<StoredRow>(
         concat!(
@@ -316,7 +271,7 @@ async fn other_favorites(tx: &mut WorkspaceTx, page: PageId) -> Result<Vec<Other
         .map(|row| {
             let Favorite { page_id, position } = row.favorite.try_into()?;
             Ok(Other {
-                page_id,
+                id: page_id,
                 position,
                 is_shown: row.is_shown,
             })
@@ -348,78 +303,4 @@ async fn commit_favorites(mut tx: WorkspaceTx) -> Result<(), DbError> {
     let user = tx.scope().user_id();
     tx.signal(WorkspaceSignal::FavoritesChanged(user));
     tx.commit().await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn others(positions: &[&str]) -> Vec<Other> {
-        let other = |position: &&str| Other {
-            page_id: PageId::generate(),
-            position: Position::try_from((*position).to_owned()).unwrap(),
-            is_shown: true,
-        };
-        positions.iter().map(other).collect()
-    }
-
-    #[test]
-    fn a_page_goes_where_it_was_told_to() {
-        let others = others(&["a0", "a1", "a2"]);
-        let [first, second, third] = [0, 1, 2].map(|n: usize| others[n].page_id);
-        let page = PageId::generate();
-        for (order, low, high) in [
-            (PageOrder::First, "", "a0"),
-            (PageOrder::Last, "a2", "b"),
-            (PageOrder::Before { page_id: first }, "", "a0"),
-            (PageOrder::Before { page_id: third }, "a1", "a2"),
-            (PageOrder::After { page_id: second }, "a1", "a2"),
-            (PageOrder::After { page_id: third }, "a2", "b"),
-        ] {
-            let Ok(Place::At(at)) = place(&others, page, order) else {
-                panic!("{order:?}");
-            };
-            assert!(low < at.as_str() && at.as_str() < high, "{order:?}: {at:?}");
-        }
-        assert!(matches!(
-            place(&[], page, PageOrder::Last),
-            Ok(Place::At(_))
-        ));
-    }
-
-    #[test]
-    fn only_another_favourite_that_is_shown_can_be_named() {
-        let mut others = others(&["a0", "a1"]);
-        others[1].is_shown = false;
-        let page = PageId::generate();
-        for named in [page, PageId::generate(), others[1].page_id] {
-            for order in [
-                PageOrder::Before { page_id: named },
-                PageOrder::After { page_id: named },
-            ] {
-                let refused = place(&others, page, order);
-                assert!(
-                    matches!(refused, Err(DbError::Refused(Refusal::NO_SUCH_FAVORITE))),
-                    "{refused:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn without_room_all_get_new_positions_in_the_same_order() {
-        let long = format!("a0{}1", "0".repeat(197));
-        let others = others(&["Zz", "a0", &long, "a1"]);
-        let page = PageId::generate();
-        let after = PageOrder::After {
-            page_id: others[1].page_id,
-        };
-        let Ok(Place::Renumbered(all)) = place(&others, page, after) else {
-            panic!("there was room");
-        };
-        let pages: Vec<PageId> = all.iter().map(|(page, _)| *page).collect();
-        let [a, b, c, d] = [0, 1, 2, 3].map(|n: usize| others[n].page_id);
-        assert_eq!(pages, [a, b, page, c, d]);
-        assert!(all.is_sorted_by(|(_, one), (_, next)| one < next));
-    }
 }

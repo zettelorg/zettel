@@ -82,6 +82,11 @@ pub(crate) async fn fetch(request: RequestBuilder) -> Result<Vec<u8>, Error> {
     Ok(read(request, check_document).await?.body)
 }
 
+/// Asks for the same without reading it: whether anything answers for the provider.
+pub(crate) async fn is_there(request: RequestBuilder) -> Result<(), Error> {
+    check_document(request.send().await?.status())
+}
+
 fn describe(status: StatusCode) -> String {
     if status.is_redirection() {
         return format!("it answered {status}, and redirects are not followed");

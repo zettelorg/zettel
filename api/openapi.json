@@ -3798,6 +3798,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -3884,6 +3887,9 @@
           "400": {
             "$ref": "#/components/responses/ApiError"
           },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -3960,10 +3966,16 @@
           "401": {
             "$ref": "#/components/responses/ApiError"
           },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "404": {
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4024,6 +4036,9 @@
           "410": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -4070,7 +4085,13 @@
           "400": {
             "$ref": "#/components/responses/ApiError"
           },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4125,6 +4146,9 @@
           "403": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -4146,12 +4170,15 @@
     "/api/auth/logout": {
       "post": {
         "description": "Also succeeds when nobody is signed in.",
-        "operationId": "end_this_session",
+        "operationId": "end_current_session",
         "responses": {
           "204": {
             "description": "The session has ended"
           },
           "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4235,7 +4262,13 @@
           "400": {
             "$ref": "#/components/responses/ApiError"
           },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4359,7 +4392,13 @@
           "400": {
             "$ref": "#/components/responses/ApiError"
           },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4431,6 +4470,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4532,6 +4574,9 @@
           "404": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -4579,6 +4624,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4733,7 +4781,7 @@
     },
     "/api/me/sign-in": {
       "get": {
-        "operationId": "get_sign_in",
+        "operationId": "get_sign_in_settings",
         "responses": {
           "200": {
             "content": {
@@ -4910,10 +4958,16 @@
           "400": {
             "$ref": "#/components/responses/ApiError"
           },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4972,6 +5026,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -5148,6 +5205,9 @@
           "404": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -5232,7 +5292,7 @@
     },
     "/api/workspaces/{workspace_id}/events": {
       "get": {
-        "description": "Each text frame is one `WorkspaceEvent`; load data after `ready`. The client sends nothing.\nThe server closes with 4401 when the session or token ended, 4403 when the caller is no longer\na member, 4404 when the workspace is deleted, and 1001, 1011 or 1013 when it is worth\nconnecting again.",
+        "description": "Each text frame is one `WorkspaceEvent`; load data after `ready`. The client sends nothing.\nThe server closes with 4401 when the session or token ended, 4403 when the caller is no longer\na member, 4404 when the workspace is deleted, and 1001, 1011, 1012 or 1013 when it is worth\nconnecting again.",
         "operationId": "watch_events",
         "parameters": [
           {
@@ -5258,6 +5318,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "426": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -5444,6 +5507,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -5575,6 +5641,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -5650,7 +5719,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Takes someone out of a group.",
+        "summary": "Takes someone out of a group, so that they lose everything that is shared only with the group.",
         "tags": [
           "groups"
         ],
@@ -5713,7 +5782,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Puts a member of the workspace in a group.",
+        "summary": "Puts a member of the workspace in a group, which gives them everything that is shared with it.",
         "tags": [
           "groups"
         ],
@@ -5822,6 +5891,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -6143,6 +6215,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -6153,7 +6228,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Changes a member's role.",
+        "summary": "Changes a member's role; an `admin` manages people, groups, spaces and settings.",
         "tags": [
           "members"
         ],
@@ -6266,6 +6341,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -6407,6 +6485,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -6609,6 +6690,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -6743,6 +6827,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -6875,6 +6962,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -6951,6 +7041,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -7076,6 +7169,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -7219,6 +7315,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -7444,6 +7543,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -7521,6 +7623,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -7826,6 +7931,9 @@
           "404": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -7962,6 +8070,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -8094,6 +8205,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "429": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -8214,6 +8328,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {

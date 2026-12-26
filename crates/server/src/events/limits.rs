@@ -143,6 +143,21 @@ mod tests {
         assert_eq!(limits.by_workspace.lock().unwrap().len(), 1);
     }
 
+    #[tokio::test]
+    async fn all_workspaces_together_leave_connections_for_requests() {
+        let limits = SocketLimits::default();
+        let mut turns = Vec::new();
+        for _ in 0..LOADS {
+            turns.push(limits.loads(WorkspaceId::generate()).turn().await.unwrap());
+        }
+        let a_moment = Duration::from_millis(50);
+        let another = WorkspaceId::generate();
+        let next = tokio::time::timeout(a_moment, limits.loads(another).turn());
+        assert!(next.await.is_err(), "it did not wait");
+        turns.pop();
+        limits.loads(another).turn().await.unwrap();
+    }
+
     #[test]
     fn there_is_an_end_for_all_accounts_together() {
         let limits = SocketLimits::default();

@@ -230,6 +230,28 @@ fn problems(routes: &[(&str, Value)]) -> Vec<String> {
 }
 
 #[test]
+fn an_id_in_the_address_is_of_the_type_it_is_called_after() {
+    let types = json!({ "ApiTokenId": { "type": "string", "format": "uuid" } });
+    let said = |name: &str, kind: &str| {
+        let parameters = json!([parameter("path", name, true, &reference(kind))]);
+        let operation = with(good(), &json!({ "parameters": parameters }));
+        let route = format!("put /api/pages/{{{name}}}");
+        let read = Catalog::read(&document(&[(route.as_str(), operation)], &types));
+        read.err().map(|it| it.to_string()).unwrap_or_default()
+    };
+    assert_eq!(said("page_id", "PageId"), "");
+    assert_eq!(said("token_id", "ApiTokenId"), "");
+    assert_eq!(said("api_token_id", "ApiTokenId"), "");
+    assert_eq!(said("provider", "PageEdit"), "");
+    for (name, kind) in [("page_id", "ApiTokenId"), ("user_id", "PageId")] {
+        assert!(
+            said(name, kind).contains("is of another type than"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn a_get_reads_and_does_not_say_so() {
     let get = |effect: Value| {
         let changes = json!({ "x-effect": effect, "requestBody": null });

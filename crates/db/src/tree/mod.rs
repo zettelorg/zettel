@@ -3,6 +3,7 @@
 //! This module is public for the same reason as [`crate::access`]: so that what no other module calls
 //! yet is not dead code.
 
+mod announce;
 mod create;
 mod duplicate;
 mod edit;
@@ -19,5 +20,9 @@ mod trash;
 
 pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
+pub(crate) use order::{Other, Place, place};
 pub use page_ids::{PageIds, PageIdsError};
-pub use relabel::relabel;
+pub(crate) use relabel::relabel;
+
+#[cfg(test)]
+mod stale_tests;

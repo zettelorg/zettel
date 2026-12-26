@@ -91,15 +91,16 @@ impl PageRow {
             Some(_) => PagePlace::InTrash,
         }
     }
+}
 
-    fn placement(&self) -> Placement {
-        match self.parent_id {
-            None => Placement::Root,
-            Some(parent) if self.parent_is_readable => Placement::Child {
-                parent_id: PageId(parent),
-            },
-            Some(_) => Placement::Detached,
-        }
+/// Where a page is, without naming a parent that its reader may not see.
+pub(super) fn placement(parent: Option<Uuid>, parent_is_readable: bool) -> Placement {
+    match parent {
+        None => Placement::Root,
+        Some(parent) if parent_is_readable => Placement::Child {
+            parent_id: PageId(parent),
+        },
+        Some(_) => Placement::Detached,
     }
 }
 
@@ -225,7 +226,7 @@ impl Db {
             scope: scope.clone(),
             page_id: page,
             space_id: row.space_is_readable.then_some(SpaceId(row.space_id)),
-            placement: row.placement(),
+            placement: placement(row.parent_id, row.parent_is_readable),
             list: row.list()?,
             level,
             place: row.place(),
