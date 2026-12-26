@@ -259,6 +259,22 @@ async fn a_full_disk_stores_nothing_and_says_so() -> Result<()> {
     typed.end().await
 }
 
+/// Postgres cannot tell whether the record of the commit got there, and starts again. It may be there.
+#[tokio::test]
+async fn an_error_of_the_disk_in_a_commit_leaves_it_open() -> Result<()> {
+    let typed = typed().await?;
+    typed.at_commit(Trigger::DiskError).await?;
+    let saved = typed.save(&typed.batches).await;
+    assert!(matches!(saved, Err(SaveError::Unclear(_))), "{saved:?}");
+    typed
+        .sql("DROP TRIGGER at_commit ON page_doc_update")
+        .await?;
+    for batch in &typed.batches {
+        typed.save_until_it_is(batch).await?;
+    }
+    typed.end().await
+}
+
 /// Neither other pages nor the next try of this one wait for a commit that is stuck.
 #[tokio::test]
 async fn a_commit_that_is_stuck_holds_up_nobody() -> Result<()> {

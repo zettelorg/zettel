@@ -337,6 +337,8 @@ async fn commits_of_one_workspace_are_announced_in_order() -> Result<()> {
 /// What happens at `COMMIT` of a transaction that renamed a workspace.
 pub(crate) enum Trigger {
     Fail,
+    /// As when the disk does not say whether it has written the record of the commit.
+    DiskError,
     /// For half a second.
     Slow,
     /// For 4 seconds, longer than [`COMMIT_LIMIT`] in tests.
@@ -349,6 +351,10 @@ pub(crate) async fn on_commit(db: &TestDb, what: Trigger) -> Result<()> {
         Trigger::Fail => {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
              $$ BEGIN RAISE EXCEPTION 'refused'; END $$"
+        }
+        Trigger::DiskError => {
+            "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'fdatasync' USING ERRCODE = 'io_error'; END $$"
         }
         Trigger::Slow => {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
