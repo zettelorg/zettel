@@ -45,6 +45,9 @@ pub(super) enum Change {
 }
 
 impl Book {
+    /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
+    pub(super) const KINDS: u32 = 20;
+
     pub(super) fn of(name: &str) -> Self {
         Self {
             name: name.to_owned(),
@@ -70,14 +73,15 @@ impl Book {
     /// Some change that is possible now.
     pub(super) fn change(&self, dice: &mut impl Rng) -> Change {
         loop {
-            if let Some(change) = self.think_of(dice) {
+            let kind = dice.next_u32() % Self::KINDS;
+            if let Some(change) = self.think_of(kind, dice) {
                 return change;
             }
         }
     }
 
-    fn think_of(&self, dice: &mut impl Rng) -> Option<Change> {
-        let kind = dice.next_u32() % 20;
+    /// A change of this kind, if there is something to do it with.
+    pub(super) fn think_of(&self, kind: u32, dice: &mut impl Rng) -> Option<Change> {
         let mut one_of = |fits: &dyn Fn(Key, &Written) -> bool| {
             let known = self.pages.iter().filter(|(_, page)| page.id.is_some());
             let fitting: Vec<Key> = known

@@ -7,7 +7,7 @@ use zettel_api::{ApiErrorCode, Health, HealthStatus, WorkspaceEvent};
 use zettel_e2e::{Fault, Person, Settings, Stage, Wire, refused, rounds, until};
 use zettel_test_support::TestDb;
 
-use crate::writing::{Writer, everybody_writes};
+use crate::writing::{Fate, Writer, everybody_writes};
 
 /// A server that reaches Postgres by way of the wire.
 async fn stage() -> Result<(Stage, Wire)> {
@@ -88,6 +88,22 @@ async fn whether_a_lost_commit_was_stored_is_not_claimed_to_be_known() -> Result
         let titles = owner.titles().await?;
         assert_eq!(titles.contains(&title.to_owned()), is_kept, "{title}");
         owner.write_page(top, "The next one").await?;
+    }
+    stage.end().await
+}
+
+/// Whatever a change consists of, its line in the audit log included.
+#[tokio::test]
+async fn every_kind_of_change_is_stored_as_a_whole_or_not_at_all() -> Result<()> {
+    let (stage, wire) = stage().await?;
+    let mut writers = Writer::several(&stage).await?;
+    for (fault, expected) in [
+        (Fault::CommitLost, Fate::Undone),
+        (Fault::CommitUnanswered, Fate::Stored),
+    ] {
+        let lose = || wire.set(fault);
+        let fates = writers[0].lose_every_answer(&stage.db, lose).await?;
+        ensure!(fates.iter().all(|fate| *fate == expected), "{fates:?}");
     }
     stage.end().await
 }

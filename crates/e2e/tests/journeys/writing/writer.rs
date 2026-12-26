@@ -11,7 +11,7 @@ use zettel_api::{
     GroupInput, MovePage, Page, PageEdit, PageId, PageOrder, ParentRef, RestorePage, RestrictKeep,
     RestrictPage, SubpageCopy,
 };
-use zettel_e2e::{CallError, Member, Person, Stage, typed, until};
+use zettel_e2e::{CallError, Member, Person, Stage, refused, typed, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
@@ -84,10 +84,7 @@ impl Writer {
         answered: watch::Sender<u32>,
         is_over: watch::Receiver<bool>,
     ) -> Result<Self> {
-        let mut bytes = [0; 16];
-        // The generator does not get going from nothing but zeros.
-        bytes[..8].copy_from_slice(&(seed + 1).to_le_bytes());
-        let mut dice = TestRng::from_seed(RngAlgorithm::XorShift, &bytes);
+        let mut dice = dice(seed);
         while !*is_over.borrow() {
             let change = self.book.change(&mut dice);
             match self.send(change).await {
@@ -115,6 +112,33 @@ impl Writer {
             }
         }
         Ok(self)
+    }
+
+    /// Makes a change of every kind while `lose_answer` sees to it that the server never learns how its
+    /// `COMMIT` went. Returns what became of each.
+    pub(crate) async fn lose_every_answer(
+        &mut self,
+        db: &TestDb,
+        lose_answer: impl Fn(),
+    ) -> Result<Vec<Fate>> {
+        let mut dice = dice(0);
+        let mut fates = Vec::new();
+        for kind in 0..Book::KINDS {
+            // Until there is something that it can be done with.
+            let change = loop {
+                if let Some(change) = self.book.think_of(kind, &mut dice) {
+                    break change;
+                }
+                let other = self.book.change(&mut dice);
+                self.book = self.book.after(other, self.send(other).await?);
+            };
+            lose_answer();
+            let code = refused(self.send(change).await)?;
+            ensure!(code == ApiErrorCode::OutcomeUnknown, "{change:?}: {code:?}");
+            self.unanswered = Some((change, self.book.after(change, None)));
+            fates.extend(self.compare(db).await?);
+        }
+        Ok(fates)
     }
 
     /// Asks the server for a change. The id of the page that is new with it.
@@ -172,7 +196,7 @@ impl Writer {
     }
 
     /// Compares what is stored with the book. A change without an answer is stored as a whole or not at all,
-    /// and the book goes on with what it was.
+    /// and the book goes on with what it was. `None` if there was no such change, or nothing shows it.
     pub(crate) async fn compare(&mut self, db: &TestDb) -> Result<Option<Fate>> {
         let space = self.space.id.0.to_string();
         let stored = db.texts(PICTURE, &[&space, self.book.name()]).await?;
@@ -187,8 +211,10 @@ impl Writer {
             return Ok(None);
         };
         if stored == with_it.picture() {
+            // Somebody may move a page to where it is. Then nothing tells the two apart.
+            let shows = with_it.picture() != self.book.picture();
             self.book = with_it;
-            return Ok(Some(Fate::Stored));
+            return Ok(shows.then_some(Fate::Stored));
         }
         ensure!(
             stored == self.book.picture(),
@@ -208,6 +234,14 @@ impl Writer {
         ensure!(seen == written, "{seen} pages instead of {written}");
         Ok(())
     }
+}
+
+/// The same numbers for the same `seed`.
+fn dice(seed: u64) -> TestRng {
+    let mut bytes = [0; 16];
+    // The generator does not get going from nothing but zeros.
+    bytes[..8].copy_from_slice(&(seed + 1).to_le_bytes());
+    TestRng::from_seed(RngAlgorithm::XorShift, &bytes)
 }
 
 /// Everybody writes while `happens` happens, and stops after it. It begins after some answers, at a moment
