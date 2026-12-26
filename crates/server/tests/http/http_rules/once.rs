@@ -325,3 +325,73 @@ async fn text_is_added_once_however_often_it_is_sent() -> Result<()> {
     scene.app.stop().await;
     scene.db.close().await
 }
+
+/// The page was as asked, so the first one changes nothing. The second would take away what others have typed since.
+#[tokio::test]
+async fn a_change_of_nothing_is_done_once_as_well() -> Result<()> {
+    let mut scene = Scene::new().await?;
+    scene.app = App::with_rooms(&scene.db).await?;
+    let a = &scene.world.a;
+    let pages = PageWorld::create(&scene.db, a).await?;
+    let text = uri(a, &format!("/pages/{}/markdown", pages.restricted.0));
+    let write = |body: Value| scene.call(&a.member, Method::PUT, &text, &body);
+    let add = |line: &str| json!({ "mode": "append", "markdown": line });
+    write(add("Open")).send().await?.json::<Value>()?;
+    let key = ChangeKey::generate();
+    let same = json!({ "mode": "replace", "markdown": "Open", "expected": null });
+    let first = write(same.clone()).key(key).send().await?;
+    assert_eq!(first.status, StatusCode::OK);
+    write(add("Call Bob")).send().await?.json::<Value>()?;
+    let again = write(same).key(key).send().await?;
+    assert_eq!(again.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+    let read = scene.call(&a.member, Method::GET, &text, &Value::Null);
+    let read: Value = read.send().await?.json()?;
+    assert_eq!(read["markdown"], "Open\n\nCall Bob\n");
+    scene.app.stop().await;
+    scene.db.close().await
+}
+
+/// A server is killed while it saves, and Postgres goes on for a moment. The same request comes to the next one: the
+/// name is not there when it arrives, but it is when the page can be opened.
+#[tokio::test]
+async fn a_name_that_a_save_still_brings_is_found() -> Result<()> {
+    let mut scene = Scene::new().await?;
+    scene.app = App::with_rooms(&scene.db).await?;
+    let a = scene.world.a.clone();
+    let pages = PageWorld::create(&scene.db, &a).await?;
+    let text = uri(&a, &format!("/pages/{}/markdown", pages.restricted.0));
+    let soup = json!({ "mode": "append", "markdown": "Soup" });
+    let key = ChangeKey::generate();
+    let first = scene.call(&a.member, Method::PUT, &text, &soup);
+    assert_eq!(first.key(key).send().await?.status, StatusCode::OK);
+    scene.app.clone().stop().await;
+    scene.app = App::new(&scene.db);
+    // As if the end of that save were still to come.
+    for sql in [
+        "CREATE TABLE names_to_come AS SELECT * FROM done_changes",
+        "DELETE FROM done_changes",
+    ] {
+        scene.db.run(sql, &[]).await?;
+    }
+    scene.app = App::with_rooms(&scene.db).await?;
+    let id = pages.restricted.0.to_string();
+    let args = [id.as_str()];
+    let save = "WITH page AS MATERIALIZED (
+                  SELECT 1 FROM page_doc WHERE page_id = $1::uuid FOR NO KEY UPDATE
+                ), later AS MATERIALIZED (SELECT pg_sleep(1.5) FROM page)
+                INSERT INTO done_changes SELECT names.* FROM names_to_come names, later";
+    let save = scene.db.run(save, &args);
+    let again = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        scene
+            .call(&a.member, Method::PUT, &text, &soup)
+            .key(key)
+            .send()
+            .await
+    };
+    let (stored, again) = tokio::try_join!(save, again)?;
+    assert_eq!(stored, 1);
+    assert_eq!(again.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+    scene.app.stop().await;
+    scene.db.close().await
+}

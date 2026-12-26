@@ -1,12 +1,14 @@
 //! Changes that the server makes itself, for the API.
 
+use std::sync::Arc;
+
 use zettel_api::UserId;
 use zettel_doc::engine::DocEngine;
 
 use super::Room;
 use super::io::{EditRefused, Plan, ReloadReason};
 use super::log::{Along, NewRow};
-use crate::batch::{EditTicket, Origin};
+use crate::batch::{EditTicket, Origin, Receipt};
 use crate::document::EditFailure;
 use crate::position::LogSeq;
 
@@ -27,7 +29,7 @@ impl<E: DocEngine> Room<E> {
         let writer = document.client();
         let Plan { make, receipt, .. } = plan;
         match document.edit(|tree| make(tree, at)) {
-            Ok(updates) if updates.is_empty() => self.edited_nothing(ticket, author),
+            Ok(updates) if updates.is_empty() => self.edited_nothing(ticket, author, receipt),
             Ok(updates) => {
                 let origin = Origin { writer, peer: None };
                 let row = |update| NewRow {
@@ -56,8 +58,27 @@ impl<E: DocEngine> Room<E> {
         }
     }
 
-    /// The page was as asked already. That is certain once it is stored.
-    fn edited_nothing(&mut self, ticket: EditTicket, author: UserId) {
+    /// The page was as asked already. That is certain once it is stored. A receipt has to be stored then as well: the
+    /// same request can come again, and by then the page may be another one.
+    fn edited_nothing(
+        &mut self,
+        ticket: EditTicket,
+        author: UserId,
+        receipt: Option<Arc<Receipt>>,
+    ) {
+        if receipt
+            .as_ref()
+            .is_some_and(|receipt| receipt.is_to_store())
+        {
+            let along = Along {
+                ticket: Some(ticket),
+                receipt,
+                account: Some(author),
+                ..Along::default()
+            };
+            self.log.append(Vec::new(), along, self.now);
+            return;
+        }
         let head = self.log.head();
         self.unchanged_edits.push(ticket, head, author);
         self.answer_unchanged();
