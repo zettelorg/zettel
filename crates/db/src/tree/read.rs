@@ -9,7 +9,7 @@ use super::locate::placement;
 use super::{PageAccess, PageIds};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
-use crate::tenancy::person;
+use crate::tenancy::{person, read_all};
 use crate::{Db, DbError, Refusal, Scope};
 
 /// How many pages one part of the tree has.
@@ -58,17 +58,19 @@ struct NodeRow {
     updated_at: OffsetDateTime,
 }
 
-impl NodeRow {
-    fn node(self) -> Result<PageNode, DbError> {
-        Ok(PageNode {
-            id: PageId(self.id),
-            space_id: self.space_id.map(SpaceId),
-            placement: placement(self.parent_id, self.parent_is_readable),
-            position: self.position.map(decode).transpose()?,
-            title: decode(self.title)?,
-            icon: self.icon.map(decode).transpose()?,
-            level: decode(self.level)?,
-            updated_at: self.updated_at.into(),
+impl TryFrom<NodeRow> for PageNode {
+    type Error = DbError;
+
+    fn try_from(row: NodeRow) -> Result<Self, DbError> {
+        Ok(Self {
+            id: PageId(row.id),
+            space_id: row.space_id.map(SpaceId),
+            placement: placement(row.parent_id, row.parent_is_readable),
+            position: row.position.map(decode).transpose()?,
+            title: decode(row.title)?,
+            icon: row.icon.map(decode).transpose()?,
+            level: decode(row.level)?,
+            updated_at: row.updated_at.into(),
         })
     }
 }
@@ -83,10 +85,6 @@ struct FullRow {
     trashed_at: Option<OffsetDateTime>,
     trashed_by: Option<Uuid>,
     trasher_name: Option<String>,
-}
-
-fn nodes(rows: Vec<NodeRow>) -> Result<Vec<PageNode>, DbError> {
-    rows.into_iter().map(NodeRow::node).collect()
 }
 
 /// `page` as somebody sees it now, live or in the trash.
@@ -112,7 +110,7 @@ pub(super) async fn read_page(
         },
     };
     Ok(Page {
-        node: row.node.node()?,
+        node: row.node.try_into()?,
         state,
         created_by: person(row.created_by, row.creator_name)?,
         created_at: row.created_at.into(),
@@ -139,7 +137,7 @@ impl Db {
         let rows = as_reader::<NodeRow>(sql, scope)
             .bind(after.map(|page| page.0))
             .bind(limit);
-        let mut pages = nodes(rows.fetch_all(&self.pool).await?)?;
+        let mut pages: Vec<PageNode> = read_all(rows.fetch_all(&self.pool).await?)?;
         let is_last = pages.len() <= PART;
         pages.truncate(PART);
         let last = pages.last().map(|page| page.id);
@@ -166,7 +164,7 @@ impl Db {
         );
         let ids: Vec<Uuid> = ids.as_slice().iter().map(|page| page.0).collect();
         let rows = as_reader::<NodeRow>(sql, scope).bind(ids);
-        nodes(rows.fetch_all(&self.pool).await?)
+        read_all(rows.fetch_all(&self.pool).await?)
     }
 
     /// A page as its reader sees it now, also when it is in the trash.

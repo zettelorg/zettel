@@ -1,4 +1,4 @@
-//! Where a page goes among its siblings.
+//! Where a page goes among its siblings, or among other pages in an order of their own.
 //!
 //! Hidden pages and those in the trash are siblings too. A new position is therefore never one that a
 //! page has which the caller cannot see, and a page that comes back from the trash is where it was.
@@ -8,7 +8,7 @@ use uuid::Uuid;
 use zettel_api::{AccessListId, ApiErrorCode, PageId, PageOrder, Position};
 
 use super::announce::announce_changed;
-use super::position::{between, sequence};
+use super::position::{PositionError, between, sequence};
 use super::{Container, LivePage};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
@@ -28,80 +28,97 @@ impl Refusal {
 /// gap again and again.
 const LONGEST: usize = 64;
 
-/// A page in the place where another one goes.
+/// One of the pages in an ordered list where another one goes: its siblings, or somebody's favourites.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Sibling {
-    id: PageId,
-    position: Position,
-    is_readable: bool,
+pub(crate) struct Other {
+    pub(crate) id: PageId,
+    pub(crate) position: Position,
+    /// Whether the caller sees it there. It keeps its place in any case, but if they do not, they cannot
+    /// name it, nor find out that it exists.
+    pub(crate) is_shown: bool,
 }
 
-/// A gap in a list of siblings: the new one gets this `index`.
+/// Where a page goes in an ordered list.
 #[derive(Debug, PartialEq, Eq)]
-struct Gap<'a> {
-    index: usize,
-    before: Option<&'a Position>,
-    after: Option<&'a Position>,
+pub(crate) struct Place {
+    pub(crate) position: Position,
+    /// New positions for all the others, in the order they had, if there was no room left. Else empty.
+    pub(crate) renumbered: Vec<(PageId, Position)>,
 }
 
-/// The gap that `order` means. `None` if it names a page that is not there, as far as the caller can see.
-fn neighbours(siblings: &[Sibling], order: PageOrder) -> Option<Gap<'_>> {
+/// Finds the place that `order` means for a page among `others`, which are in order and do not include it.
+/// `unknown` is for an order that names none of those the caller sees.
+pub(crate) fn place(
+    others: &[Other],
+    order: PageOrder,
+    unknown: Refusal,
+) -> Result<Place, DbError> {
     let find = |page: PageId| {
-        siblings
+        let found = others
             .iter()
-            .position(|sibling| sibling.id == page && sibling.is_readable)
+            .position(|other| other.is_shown && other.id == page);
+        found.ok_or(unknown)
     };
+    // How many come before it.
     let index = match order {
         PageOrder::First => 0,
-        PageOrder::Last => siblings.len(),
+        PageOrder::Last => others.len(),
         PageOrder::Before { page_id } => find(page_id)?,
         PageOrder::After { page_id } => find(page_id)? + 1,
     };
-    let position = |index: usize| siblings.get(index).map(|sibling| &sibling.position);
-    Some(Gap {
-        index,
-        before: index.checked_sub(1).and_then(position),
-        after: position(index),
-    })
+    let position = |index: usize| others.get(index).map(|other| &other.position);
+    match between(index.checked_sub(1).and_then(position), position(index)) {
+        Ok(position) if position.as_str().len() <= LONGEST => Ok(Place {
+            position,
+            renumbered: Vec::new(),
+        }),
+        Ok(_) | Err(PositionError::TooLong(_)) => {
+            let mut positions = sequence(others.len() + 1)?;
+            let position = positions.remove(index);
+            let others = others.iter().map(|other| other.id);
+            Ok(Place {
+                position,
+                renumbered: others.zip(positions).collect(),
+            })
+        }
+        Err(bug @ (PositionError::NotOrdered | PositionError::Malformed)) => Err(bug.into()),
+    }
 }
 
-/// The position for a page that goes in `place`: a new one, or `moving`, which may be there already.
-/// Gives all the others new positions when there is little room left between two of them.
+/// The position for a page that goes in `container`: a new one, or `moving`, which may be there already.
+/// Gives all the others new positions if there is no room left between two of them.
 pub(super) async fn position_in(
     tx: &mut WorkspaceTx,
-    place: &Container,
+    container: &Container,
     order: PageOrder,
     moving: Option<&LivePage>,
 ) -> Result<Position, DbError> {
-    place.belongs_to(tx)?;
+    container.belongs_to(tx)?;
     moving.map_or(Ok(()), |page| page.belongs_to(tx))?;
     let moving = moving.map(LivePage::page_id);
-    let mut siblings = siblings(tx, place).await?;
+    let mut siblings = siblings(tx, container).await?;
     siblings.retain(|sibling| Some(sibling.id) != moving);
-    let gap = neighbours(&siblings, order).ok_or(Refusal::NOT_A_SIBLING)?;
-    let position = between(gap.before, gap.after)?;
-    if position.as_str().len() <= LONGEST {
-        return Ok(position);
+    let Place {
+        position,
+        mut renumbered,
+    } = place(&siblings, order, Refusal::NOT_A_SIBLING)?;
+    if !renumbered.is_empty() {
+        // If it is there already, it has a position that one of the others may get.
+        renumbered.extend(moving.map(|page| (page, position.clone())));
+        renumber(tx, container, renumbered).await?;
     }
-    let mut positions = sequence(siblings.len() + 1)?;
-    let own = positions.remove(gap.index);
-    let ids = siblings.iter().map(|sibling| sibling.id);
-    let renumbered = ids
-        .zip(positions)
-        .chain(moving.map(|page| (page, own.clone())));
-    renumber(tx, place, renumbered.collect()).await?;
-    Ok(own)
+    Ok(position)
 }
 
 #[derive(FromRow)]
 struct SiblingRow {
     id: Uuid,
     position: String,
-    is_readable: bool,
+    is_shown: bool,
 }
 
-/// Every page in `place`, in order. In two halves, so that each can use an index.
-async fn siblings(tx: &mut WorkspaceTx, place: &Container) -> Result<Vec<Sibling>, DbError> {
+/// Every page in `container`, in order. In two halves, so that each can use an index.
+async fn siblings(tx: &mut WorkspaceTx, container: &Container) -> Result<Vec<Other>, DbError> {
     let sql = concat!(
         readable_cte!(),
         ", there AS (
@@ -111,28 +128,28 @@ async fn siblings(tx: &mut WorkspaceTx, place: &Container) -> Result<Vec<Sibling
            SELECT p.id, p.position, p.access_list_id FROM pages p
             WHERE $6::uuid IS NULL AND p.workspace_id = $1 AND p.space_id = $5 AND p.parent_id IS NULL
          )
-         SELECT id, position, access_list_id IN (SELECT id FROM readable) AS is_readable
+         SELECT id, position, access_list_id IN (SELECT id FROM readable) AS is_shown
            FROM there ORDER BY position"
     );
     let rows = as_reader::<SiblingRow>(sql, tx.scope())
-        .bind(place.space_id().0)
-        .bind(place.parent_id().map(|parent| parent.0));
+        .bind(container.space_id().0)
+        .bind(container.parent_id().map(|parent| parent.0));
     let rows = rows.fetch_all(tx.conn()).await?;
     let siblings = rows.into_iter().map(|row| {
-        Ok(Sibling {
+        Ok(Other {
             id: PageId(row.id),
             position: decode(row.position)?,
-            is_readable: row.is_readable,
+            is_shown: row.is_shown,
         })
     });
     siblings.collect()
 }
 
-/// Stores new positions for pages in `place`, all at once: the key that keeps siblings apart is checked
+/// Stores new positions for pages in `container`, all at once: the key that keeps siblings apart is checked
 /// after the statement. Leaves out a page that is still somewhere else.
 async fn renumber(
     tx: &mut WorkspaceTx,
-    place: &Container,
+    container: &Container,
     positions: Vec<(PageId, Position)>,
 ) -> Result<(), DbError> {
     let (ids, positions): (Vec<Uuid>, Vec<String>) = positions
@@ -149,8 +166,8 @@ async fn renumber(
     .bind(tx.scope().workspace_id().0)
     .bind(ids)
     .bind(positions)
-    .bind(place.space_id().0)
-    .bind(place.parent_id().map(|parent| parent.0))
+    .bind(container.space_id().0)
+    .bind(container.parent_id().map(|parent| parent.0))
     .fetch_all(tx.conn())
     .await?;
     let live = changed

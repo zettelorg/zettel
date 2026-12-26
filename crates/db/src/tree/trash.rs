@@ -14,7 +14,7 @@ use super::read::read_page;
 use super::{LivePage, PageInTrash};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
-use crate::tenancy::person;
+use crate::tenancy::{person, read_all};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -165,8 +165,7 @@ impl Db {
     /// Fails if the query fails.
     pub async fn trash(&self, scope: &Scope) -> Result<Vec<TrashedPage>, DbError> {
         let rows = as_reader::<TrashRow>(TRASH, scope);
-        let rows = rows.fetch_all(&self.pool).await?;
-        rows.into_iter().map(TrashedPage::try_from).collect()
+        read_all(rows.fetch_all(&self.pool).await?)
     }
 
     /// Puts a page and everything below it in the trash.

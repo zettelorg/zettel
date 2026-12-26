@@ -20,5 +20,6 @@ mod trash;
 
 pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
+pub(crate) use order::{Other, Place, place};
 pub use page_ids::{PageIds, PageIdsError};
 pub(crate) use relabel::relabel;
