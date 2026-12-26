@@ -1,0 +1,163 @@
+//! What the tests of changes to the tree have in common.
+
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result, bail};
+use tokio::sync::broadcast::Receiver;
+use zettel_api::{
+    AccessLevel, AccessListId, ApiTokenSecret, NewPage, Page, PageId, PageOrder, PageTitle,
+    ParentRef, SpaceId, TokenScope,
+};
+use zettel_db::{
+    Channel, Committed, Db, DbError, PageSet, Refusal, Scope, SecretHash, WorkspaceSignal,
+};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{PageWorld, World};
+
+use crate::support::{scope, world};
+
+pub(super) const VIEW: AccessLevel = AccessLevel::View;
+pub(super) const EDIT: AccessLevel = AccessLevel::Edit;
+pub(super) const FULL: AccessLevel = AccessLevel::Full;
+
+/// Two workspaces with pages in the first, and the people in that one.
+pub(super) struct Stage {
+    pub(super) test_db: TestDb,
+    pub(super) world: World,
+    pub(super) db: Db,
+    pub(super) pages: PageWorld,
+    pub(super) owner: Scope,
+    pub(super) admin: Scope,
+    pub(super) member: Scope,
+    pub(super) guest: Scope,
+}
+
+impl Stage {
+    pub(super) async fn new() -> Result<Self> {
+        let (test_db, world, db) = world().await?;
+        let pages = PageWorld::create(&test_db, &world.a).await?;
+        let a = &world.a;
+        Ok(Self {
+            owner: scope(&db, &a.owner, a.id).await?,
+            admin: scope(&db, &a.admin, a.id).await?,
+            member: scope(&db, &a.member, a.id).await?,
+            guest: scope(&db, &a.guest, a.id).await?,
+            test_db,
+            world,
+            db,
+            pages,
+        })
+    }
+
+    /// A program of the member's that writes, and only goes into `space`.
+    pub(super) async fn program_for(&self, space: SpaceId) -> Result<Scope> {
+        let (a, write) = (&self.world.a, TokenScope::Write);
+        let secret = a
+            .space_token(&self.test_db, &a.member, write, space)
+            .await?;
+        let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
+        let token = self.db.principal_by_token(&secret, Channel::Rest).await?;
+        Ok(self.db.enter(&token.context("no token")?, a.id).await?)
+    }
+
+    /// The page as `reader` sees it, or `None` if they do not.
+    pub(super) async fn read(&self, reader: &Scope, page: PageId) -> Option<Page> {
+        let access = self.db.page_access(reader, page, VIEW).await.ok()?;
+        self.db.page(&access).await.ok()
+    }
+
+    pub(super) async fn create(
+        &self,
+        who: &Scope,
+        parent: ParentRef,
+        order: PageOrder,
+        title: &str,
+    ) -> Result<Page, DbError> {
+        self.db.create_page(who, &new(parent, order, title)?).await
+    }
+
+    /// The titles of all pages in `place`, in order, whether or not they are in the trash.
+    pub(super) async fn titles(&self, place: ParentRef) -> Result<Vec<String>> {
+        let (space, page) = match place {
+            ParentRef::Space { space_id } => (Some(space_id.0), None),
+            ParentRef::Page { page_id } => (None, Some(page_id.0)),
+        };
+        let titles = sqlx::query_scalar(
+            "SELECT title FROM pages
+              WHERE parent_id = $2 OR ($2 IS NULL AND parent_id IS NULL AND space_id = $1)
+              ORDER BY position",
+        );
+        let titles = titles.bind(space).bind(page);
+        Ok(titles.fetch_all(self.test_db.pool()).await?)
+    }
+
+    pub(super) async fn close(self) -> Result<()> {
+        self.test_db.close().await
+    }
+}
+
+pub(super) fn new(parent: ParentRef, order: PageOrder, title: &str) -> Result<NewPage, DbError> {
+    let title = PageTitle::try_from(title.to_owned());
+    Ok(NewPage {
+        parent,
+        order,
+        title: title.map_err(|error| DbError::Internal(error.into()))?,
+        icon: None,
+    })
+}
+
+pub(super) fn below(page_id: PageId) -> ParentRef {
+    ParentRef::Page { page_id }
+}
+
+/// All that a client is told, to see whether two refusals can be told apart.
+pub(super) fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
+    if let Err(DbError::Refused(refusal)) = result {
+        Some(refusal)
+    } else {
+        None
+    }
+}
+
+/// What the last commit announced, with the ids of pages in order. Fails if there was none.
+pub(super) fn announced(signals: &mut Receiver<Arc<Committed>>) -> Result<Vec<WorkspaceSignal>> {
+    let mut last = None;
+    while let Ok(committed) = signals.try_recv() {
+        last = Some(committed);
+    }
+    let last = last.context("nothing was announced")?;
+    let Committed::Workspace { signals, .. } = last.as_ref() else {
+        bail!("not about a workspace: {last:?}");
+    };
+    let mut signals = signals.clone();
+    for signal in &mut signals {
+        if let WorkspaceSignal::Pages(
+            PageSet::Appeared { page_ids, .. }
+            | PageSet::Disappeared { page_ids, .. }
+            | PageSet::Changed { page_ids, .. },
+        ) = signal
+        {
+            page_ids.sort();
+        }
+    }
+    Ok(signals)
+}
+
+/// Pages that keep their list and are to be read again.
+pub(super) fn same_list(list: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
+    changed(list, list, page_ids)
+}
+
+pub(super) fn changed(
+    before: AccessListId,
+    after: AccessListId,
+    page_ids: &[PageId],
+) -> WorkspaceSignal {
+    let mut page_ids = page_ids.to_vec();
+    page_ids.sort();
+    WorkspaceSignal::Pages(PageSet::Changed {
+        before,
+        after,
+        page_ids,
+    })
+}

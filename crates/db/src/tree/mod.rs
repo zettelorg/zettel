@@ -3,6 +3,7 @@
 //! This module is public for the same reason as [`crate::access`]: so that what no other module calls
 //! yet is not dead code.
 
+mod announce;
 mod create;
 mod duplicate;
 mod edit;
