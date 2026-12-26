@@ -65,6 +65,11 @@ struct Held {
     counted: TaskTrackerToken,
 }
 
+/// Nobody writes in the index that everybody searches in. Whoever wants to give its folder to another one has to
+/// show this.
+#[derive(Debug)]
+pub(super) struct Ended(());
+
 /// In what an index differs from the database.
 #[derive(Debug)]
 pub(super) struct Difference {
@@ -219,11 +224,12 @@ impl Copy {
 
     /// Drops the writer and waits until it has ended. Before that nobody may touch the folder: a writer that ends
     /// writes its lists once more, over those of whatever index is there by then.
-    pub(super) async fn end_writer(&mut self) {
+    pub(super) async fn end_writer(&mut self) -> Ended {
         if let Some(held) = self.writer.take() {
             // An error would only mean that it panicked.
             let _ = spawn_blocking(move || drop(held)).await;
         }
+        Ended(())
     }
 
     /// The next pages of the backlog, and whether to store them with all before.
@@ -267,6 +273,14 @@ impl Copy {
         closed.await.map_err(CpuPanic::from)??;
         self.settle(shared);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+impl Ended {
+    /// For a folder in which nobody ever wrote.
+    pub(super) fn never_began() -> Self {
+        Self(())
     }
 }
 

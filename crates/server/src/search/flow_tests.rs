@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use anyhow::{Result, anyhow};
 use serde_json::json;
 use zettel_api::{PageId, RestrictKeep, SearchCertainty, SearchRank};
@@ -19,6 +21,27 @@ fn row(page: PageId, score: f64) -> Row {
         how: How::AsTyped,
         marks: Arc::new(Marks::none()),
     }
+}
+
+/// A step asks the index for 200 pages at a time. Whoever goes on finds those after them as well, each once.
+#[tokio::test]
+async fn whoever_goes_on_gets_to_every_page() -> Result<()> {
+    let stage = Stage::new().await?;
+    stage.many(450, "Harbour", "The lighthouse").await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    let (mut found, mut parts) = (Vec::new(), 0);
+    let mut search = query("harbour");
+    loop {
+        let answer = stage.ask(&member, search.clone()).await;
+        let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
+        found.extend(answer.hits.iter().map(|hit| hit.page.id));
+        parts += 1;
+        let Some(next) = answer.next else { break };
+        search["after"] = serde_json::to_value(next)?;
+    }
+    let different: HashSet<_> = found.iter().collect();
+    assert_eq!((found.len(), different.len(), parts), (450, 450, 23));
+    stage.close().await
 }
 
 /// Access goes away after pages were found, and before they are shown.

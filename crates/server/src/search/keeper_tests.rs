@@ -191,12 +191,6 @@ impl Keeper {
     fn index(&self) -> &Arc<Index> {
         &self.live.as_ref().unwrap().copy.index
     }
-
-    async fn lacks(&self) -> usize {
-        let copy = &self.live.as_ref().unwrap().copy;
-        let Difference { other, new, .. } = copy.compare(&self.shared).await.unwrap();
-        other.len() + new.len()
-    }
 }
 
 async fn rename(stage: &Stage, page: PageId, to: &str) -> Result<()> {
@@ -223,9 +217,9 @@ async fn what_fails_is_done_again() -> Result<()> {
     keeper.recover(failed, 0).await;
     let back = "ALTER TABLE away RENAME TO page_projection";
     stage.test_db.run(back, &[]).await?;
-    assert_eq!(keeper.lacks().await, 1);
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 1);
     keeper.finish().await;
-    assert_eq!(keeper.lacks().await, 0);
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
 
     // An index that cannot be written stays, and after some time another one is made beside it.
     let full = || {
@@ -240,7 +234,7 @@ async fn what_fails_is_done_again() -> Result<()> {
     keeper.recover(full(), HOPELESS).await;
     keeper.finish().await;
     assert!(!Arc::ptr_eq(&index, keeper.index()));
-    assert_eq!(keeper.lacks().await, 0);
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
     // Whoever stops waits for everybody who can still write.
     drop(keeper);
     stage.close().await
@@ -275,7 +269,7 @@ async fn a_new_index_has_what_changed_while_it_was_made() -> Result<()> {
     }
     assert!(parts > 3, "it was made in one go");
     assert!(!Arc::ptr_eq(&before, keeper.index()));
-    assert_eq!(keeper.lacks().await, 0);
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
     let folder = cache.join("search");
     let folders =
         fs::read_dir(&folder)?.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
@@ -289,7 +283,29 @@ async fn a_new_index_has_what_changed_while_it_was_made() -> Result<()> {
     rename(&stage, stage.pages.diary, "Log").await?;
     keeper.hears_of(stage.pages.diary).await;
     keeper.finish().await;
-    assert_eq!(keeper.lacks().await, 0);
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
+    drop(keeper);
+    stage.close().await
+}
+
+/// What is read from the database and written at the same time has a bound, however many indexes are behind.
+#[tokio::test]
+async fn whoever_reads_waits_for_a_turn() -> Result<()> {
+    let stage = Stage::new().await?;
+    let mut keeper = by_hand(&stage);
+    keeper.finish().await;
+    rename(&stage, stage.pages.root, "Harbour").await?;
+    keeper.hears_of(stage.pages.root).await;
+    let shared = Arc::clone(&keeper.shared);
+    let turns = u32::try_from(shared.turns.available_permits())?;
+    let others = shared.turns.acquire_many(turns).await?;
+    let mut step = Box::pin(keeper.step());
+    // A slow machine only makes this less strict.
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut step).await;
+    assert!(early.is_err(), "{early:?}");
+    drop(others);
+    assert_eq!(step.await.unwrap(), After::GoOn);
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
     drop(keeper);
     stage.close().await
 }
@@ -322,7 +338,7 @@ async fn whoever_waits_for_a_writer_has_none() -> Result<()> {
     }
     assert!(has_changed);
     assert!(!Arc::ptr_eq(&before, keeper.index()));
-    assert_eq!(keeper.lacks().await, 0);
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
     drop((keeper, others));
     stage.close().await
 }

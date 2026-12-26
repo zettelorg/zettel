@@ -15,6 +15,8 @@ use anyhow::{Context as _, ensure};
 use uuid::Uuid;
 use zettel_api::WorkspaceId;
 
+use super::copy::Ended;
+
 /// Read, write and enter, for the owner.
 const PRIVATE: u32 = 0o700;
 /// Every permission of anybody else.
@@ -105,7 +107,7 @@ impl Folder {
 
 impl IndexFolder {
     /// Puts the next one in the place of the current one. No writer may have either open.
-    pub(super) fn swap(&self) -> io::Result<()> {
+    pub(super) fn swap(&self, _: &Ended) -> io::Result<()> {
         remove(&self.old)?;
         match fs::rename(&self.current, &self.old) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),

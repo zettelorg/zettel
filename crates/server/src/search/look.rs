@@ -227,8 +227,7 @@ impl Ranking<'_, '_> {
 
     /// Whether the next candidates of a step cannot matter.
     ///
-    /// The index only expects an order. So for a later part all candidates are looked at: a page that turns out
-    /// to belong before the place where the part begins would otherwise be in none.
+    /// For a later part all candidates are looked at: those that were found so far may all belong before it.
     fn has_enough(&self) -> bool {
         self.pages.look.wanted.after.is_none() && self.found.len() > SHOWN
     }

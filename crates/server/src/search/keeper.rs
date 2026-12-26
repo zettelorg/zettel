@@ -221,9 +221,7 @@ impl Keeper {
     }
 
     async fn read(&mut self, pages: Vec<PageId>) -> Result<(), Trouble> {
-        if let Some(next) = &mut self.next {
-            next.copy.backlog.extend(&pages);
-        }
+        // An index that is being made gets them at its end, when it is compared.
         if let Some(live) = &mut self.live {
             let beside = self.next.as_mut().map(|next| &mut next.copy);
             let shared = &self.shared;
@@ -311,7 +309,7 @@ impl Keeper {
             }
             return Ok(());
         }
-        // Whatever changed meanwhile was read as well, so nothing should be left.
+        // This finds what changed meanwhile. A little is left for the comparison after the change.
         let Difference { other, new, .. } = next.copy.compare(&self.shared).await?;
         if other.len() + new.len() > BATCH {
             let other = other.into_iter().map(|(page, _)| page);
@@ -323,7 +321,7 @@ impl Keeper {
 
     /// The new index takes the place of the old one. What it does not have is found by the comparison.
     async fn change_over(&mut self) -> Result<(), Trouble> {
-        let Some(mut next) = self.next.take() else {
+        let (Some(mut next), Some(live)) = (self.next.take(), &mut self.live) else {
             return Ok(());
         };
         next.copy.close_writer(&self.shared).await?;
@@ -335,10 +333,8 @@ impl Keeper {
         // Whoever has it open while it gets its name could not write in it. And the writer of the old one has to
         // have ended: it would write its lists over those of the new one.
         drop(next);
-        if let Some(live) = &mut self.live {
-            live.copy.end_writer().await;
-        }
-        let swapped = self.shared.index_work(move || folder.swap());
+        let ended = live.copy.end_writer().await;
+        let swapped = self.shared.index_work(move || folder.swap(&ended));
         let swapped = swapped.await;
         // Whichever is there now is opened as at the start. Until then everybody searches in the old one.
         self.live = None;

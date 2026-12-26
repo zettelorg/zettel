@@ -1,5 +1,6 @@
 //! What the tests of this folder have in common.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,10 +9,10 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{PageId, SearchResponse, WorkspaceId};
 use zettel_db::{ClientInfo, Db, Scope, SecretHash, SessionSecret};
+use zettel_index::Index;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Bodies, PageWorld, Tree, World, paragraph};
 
-use super::copy::{Copy, Role};
 use super::desk::{Desk, Open};
 use super::flow;
 use super::service::Search;
@@ -140,9 +141,22 @@ impl Stage {
     /// In how many pages the index differs from the database.
     pub(super) async fn lacks(&self) -> Result<usize> {
         let (_, open) = self.open().await?;
-        let copy = Copy::new(open.index, self.workspace(), Role::Nobody);
-        let difference = copy.compare(&self.search().shared).await?;
-        Ok(difference.other.len() + difference.new.len())
+        self.lacks_in(&open.index).await
+    }
+
+    /// The same for this index. It counts for itself: how a keeper compares is what is tested.
+    pub(super) async fn lacks_in(&self, index: &Index) -> Result<usize> {
+        let live = "SELECT id || ' ' || search_version FROM pages
+                     WHERE workspace_id = $1::uuid AND trashed_at IS NULL";
+        let workspace = self.workspace().0.to_string();
+        let live = self.test_db.texts(live, &[&workspace]).await?;
+        let live: HashSet<String> = live.into_iter().flatten().collect();
+        let known = index.versions()?.into_iter();
+        let known = known.map(|(page, version)| format!("{} {}", page.0, version.0));
+        let known: HashSet<String> = known.collect();
+        let pages = live.symmetric_difference(&known);
+        let pages: HashSet<_> = pages.filter_map(|row| row.split(' ').next()).collect();
+        Ok(pages.len())
     }
 
     pub(super) async fn close(self) -> Result<()> {

@@ -77,7 +77,7 @@ fn what_belongs_to_no_workspace_or_is_not_finished_goes() {
 
     let index = folder.index(here);
     fs::create_dir(&index.next).unwrap();
-    index.swap().unwrap();
+    index.swap(&Ended::never_began()).unwrap();
     assert!(!index.current.join("meta.json").exists(), "the old one");
     assert!(!index.next.exists() && !index.old.exists());
     index.clear().unwrap();
