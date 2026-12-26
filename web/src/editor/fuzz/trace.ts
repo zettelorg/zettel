@@ -17,28 +17,48 @@ export interface Trace {
   clientIds: number[];
   blocks: SeedBlock[];
   steps: Step[];
+  /** Whether some of the characters that people type have an accent. */
+  hasAccents?: boolean;
 }
 
 const FIRST_LETTER = 0x4e00;
 const FIRST_EMOJI = 0x1f300;
 
+/** An accent that is written behind its letter. Both together are one character to whoever reads it. */
+export const ACCENT = "\u0301";
+
 /**
- * Characters that are used only once, now and then an emoji, which takes two units. Those of the page
- * and those typed later never meet.
+ * Characters that are used only once, now and then an emoji, which takes two units, or one with an
+ * accent. Those of the page and those typed later never meet.
  */
-export function characters(from: "page" | "typing"): (length: number) => string {
+export function characters(
+  from: "page" | "typing",
+  { hasAccents = false } = {},
+): (length: number) => string {
   let next = from === "page" ? 0 : 1000;
   return (length) => {
-    const codes = Array.from({ length }, () => {
+    const all = Array.from({ length }, () => {
       next += 1;
-      return next + (next % 5 === 0 ? FIRST_EMOJI : FIRST_LETTER);
+      const char = String.fromCodePoint(next + (next % 5 === 0 ? FIRST_EMOJI : FIRST_LETTER));
+      return hasAccents && next % 3 === 0 ? `${char}${ACCENT}` : char;
     });
-    return String.fromCodePoint(...codes);
+    return all.join("");
   };
 }
 
 /** Everything `characters` makes. */
 export const TRACKED = /[\u4e00-\u9fff\u{1f300}-\u{1ffff}]/gu;
+
+/** The letters in a text that have lost their accent, or got one that is not theirs. */
+export function tornIn(text: string, hasAccents: boolean): string[] {
+  const all = text.matchAll(/([\u4e00-\u9fff\u{1f300}-\u{1ffff}])?(\u0301?)/gu);
+  return Array.from(all).flatMap(([whole, letter = "", accent]) => {
+    const code = letter.codePointAt(0) ?? 0;
+    const number = code - (code >= FIRST_EMOJI ? FIRST_EMOJI : FIRST_LETTER);
+    const wanted = hasAccents && letter !== "" && number > 1000 && number % 3 === 0;
+    return wanted === (accent === ACCENT) ? [] : [whole];
+  });
+}
 
 function randomBlocks(rng: Rng, mix: MixName): SeedBlock[] {
   const newText = characters("page");
@@ -111,7 +131,7 @@ function vary(trace: Trace, rng: Rng): Trace {
       ? { ...step, operation: { ...step.operation, isQuick: rng.chance(quick) } }
       : step,
   );
-  return { ...trace, blocks, steps };
+  return { ...trace, blocks, steps, hasAccents: rng.chance(0.4) };
 }
 
 /** Two or three people, `length` operations. */

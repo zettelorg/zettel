@@ -10,12 +10,16 @@ import { type Operation, perform } from "./operations";
 import { Oracle } from "./oracle";
 import { Rng } from "./rng";
 import { seedPage } from "./seed";
-import { characters, type Step, type Trace } from "./trace";
+import { characters, type Step, tornIn, type Trace } from "./trace";
 
 export type FailureClass =
   | "diverged"
   | "lost"
   | "duplicated"
+  /** Something is missing that nobody has lost. Counted, and no failure. */
+  | "excused"
+  /** An operation did to a page what it must not do. */
+  | "wrong"
   | "misplaced"
   | "invalid"
   | "livelock"
@@ -30,6 +34,10 @@ export interface Failure {
   cause: string;
   detail: string;
 }
+
+/** Yjs has no way to say that two people moved the same text, so some copies remain. */
+export const isSerious = ({ class: kind }: Pick<Failure, "class">): boolean =>
+  kind !== "duplicated" && kind !== "excused";
 
 export type MakeNetwork = (clients: readonly Client[], page: Uint8Array) => Network;
 
@@ -66,9 +74,12 @@ export class World {
   private readonly network: Network;
   private readonly keepsBlocks: boolean;
   private readonly budget = new Budget(MAX_MILLISECONDS);
-  private readonly newText = characters("typing");
+  private readonly hasAccents: boolean;
+  private readonly newText: (length: number) => string;
 
-  constructor(makeNetwork: MakeNetwork, { mix, blocks, clientIds }: Trace) {
+  constructor(makeNetwork: MakeNetwork, { mix, blocks, clientIds, hasAccents }: Trace) {
+    this.hasAccents = hasAccents === true;
+    this.newText = characters("typing", { hasAccents: this.hasAccents });
     this.keepsBlocks = mix === "arranging";
     const page = seedPage(blocks);
     this.oracle.begin(blocks.map((block) => block.text).join(""));
@@ -121,10 +132,7 @@ export class World {
     };
     const { name } = operation;
     const wrong = this.oracle.observe(client, name, () => perform(client, operation, newText));
-    // An undo may take away what somebody else moved. Whether it is lost shows in the end.
-    if (wrong.length > 0 && name !== "undo" && name !== "redo") {
-      this.fail("crash", name, `the command itself dropped ${wrong.join("")}`);
-    }
+    if (wrong.length > 0) this.fail("wrong", name, wrong.join(", "));
   }
 
   private fail(kind: FailureClass, cause: string, detail: string): void {
@@ -147,7 +155,7 @@ export class World {
     const page = canonical(first.editor);
     for (const { editor } of others) this.compare("documents differ", page, editor);
     for (const client of this.clients) this.checkClient(client);
-    const { lost, duplicated, unmarked, scrambled } = this.oracle.judge(
+    const { lost, duplicated, excused, unmarked, scrambled } = this.oracle.judge(
       first,
       this.network.excused,
     );
@@ -155,6 +163,7 @@ export class World {
     for (const pair of scrambled) this.fail("scrambled", "typed next to each other", pair);
     for (const [char, cause] of lost) this.fail("lost", cause, char);
     for (const [char, cause] of duplicated) this.fail("duplicated", cause, char);
+    for (const cause of excused) this.fail("excused", cause, "");
     const [misplaced] = this.keepsBlocks ? this.oracle.misplaced(first) : [];
     if (misplaced !== undefined) this.fail("misplaced", "typed into another block", misplaced);
     this.checkReload(page, first);
@@ -175,6 +184,11 @@ export class World {
     if (error !== undefined) this.fail("invalid", error.slice(0, 80), contentErrors.join("; "));
     const broken = /[\p{Surrogate}\ufffd]/u.exec(editor.state.doc.textContent);
     if (broken) this.fail("invalid", "half an emoji", editor.state.doc.textContent);
+    editor.state.doc.descendants((node) => {
+      const torn = node.isTextblock ? tornIn(node.textContent, this.hasAccents) : [];
+      if (torn.length > 0) this.fail("invalid", "a letter without its accent", torn.join(", "));
+      return !node.isTextblock;
+    });
     if (guard.isWaiting()) this.fail("invalid", "the document still waits", `client ${index}`);
     if (guard.held().length > 0) this.fail("lost", "held for good", JSON.stringify(guard.held()));
   }
@@ -200,7 +214,7 @@ export function runTrace(makeNetwork: MakeNetwork, trace: Trace): Failure[] {
   try {
     for (const step of trace.steps) {
       world.run(step);
-      if (world.failures.length > 0) return world.failures;
+      if (world.failures.some(isSerious)) return world.failures;
     }
     world.settle(trace.seed);
   } catch (error) {

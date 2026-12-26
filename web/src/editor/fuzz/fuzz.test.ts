@@ -8,7 +8,7 @@ import { changedByRoundTrip } from "./roundTrip";
 import { AfterCommit, type Trouble } from "./socket/afterCommit";
 import type { MixName } from "./operations";
 import { generateTrace, plainTrace, type Trace } from "./trace";
-import { type Failure, type MakeNetwork, runTrace } from "./world";
+import { type Failure, type MakeNetwork, isSerious, runTrace } from "./world";
 
 /**
  * Random edits by two or three people at once. A few traces guard every run of the tests. For many,
@@ -144,8 +144,7 @@ describe("people editing at the same time lose nothing", () => {
     const findings = await findFailures(makeNetwork, mix);
     const described = report(`${name}, ${mix}`, makeNetwork, findings);
     lines.push(...described);
-    // Yjs has no way to say that two people moved the same text, so some copies remain.
-    const serious = findings.filter(({ failure }) => failure.class !== "duplicated");
+    const serious = findings.filter(({ failure }) => isSerious(failure));
     if (serious.length > 0) expect.fail(described.join("\n"));
   });
 
@@ -172,7 +171,7 @@ describe("people editing at the same time lose nothing", () => {
     if (!makeNetwork) throw new Error(`There is no variant ${name}`);
     const length = mix === "bursts" ? 45 : 40;
     const failures = runTrace(makeNetwork, plainTrace(seed, mix, length));
-    expect(failures.filter((failure) => failure.class !== "duplicated")).toEqual([]);
+    expect(failures.filter(isSerious)).toEqual([]);
   });
 
   afterAll(() => {

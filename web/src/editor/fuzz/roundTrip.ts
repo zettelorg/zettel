@@ -33,6 +33,8 @@ export function changedByRoundTrip(makeNetwork: MakeNetwork, trace: Trace): stri
       // Others have changed what there was to undo, so nothing can be done again.
       if (undoManagerOf(client).redoStack.length !== undone + 1) continue;
       client.editor.commands.redo();
+      // With nothing left to do again, it goes on to what was undone before.
+      if (undoManagerOf(client).redoStack.length !== undone) continue;
       world.settle(trace.seed);
       const after = countCharacters(client.editor.state.doc);
       if (missing(before, after).size + missing(after, before).size === 0) continue;
