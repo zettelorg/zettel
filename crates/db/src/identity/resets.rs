@@ -118,15 +118,13 @@ impl Db {
 
 /// Uses a link up, and returns its account with the row locked.
 ///
-/// Everything that decides whether it works is locked before it is looked at: who is an admin, the
-/// account, and whoever made the link. A token names the same two people for as long as it exists.
+/// The accounts that decide whether it works are locked before it is looked at: the one it is for, and
+/// whoever made it. Whatever takes the role of an admin away locks their account. A token names the same
+/// two people for as long as it exists.
 async fn claim_link(
     conn: &mut PgConnection,
     token: &SecretHash<ResetToken>,
 ) -> Result<UserId, DbError> {
-    sqlx::query("SELECT 1 FROM instance_settings FOR SHARE")
-        .execute(&mut *conn)
-        .await?;
     // In the order of their ids, so that two resets never wait for each other.
     sqlx::query(
         "SELECT 1 FROM users

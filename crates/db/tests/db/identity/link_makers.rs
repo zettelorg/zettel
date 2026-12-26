@@ -122,14 +122,51 @@ async fn a_link_ends_with_the_rights_of_its_maker_for_good() -> Result<()> {
     Ok(())
 }
 
-/// The provider says that Eve has left the group, and nobody changed anything here.
+/// Ways to stop being an admin that leave the link where it is.
+const DEMOTIONS: [(bool, &str); 4] = [
+    // The provider says that Eve has left the group.
+    (
+        true,
+        "UPDATE identities SET admin_group = NULL WHERE user_id = $1",
+    ),
+    (true, "UPDATE users SET disabled_at = now() WHERE id = $1"),
+    (false, "UPDATE users SET disabled_at = now() WHERE id = $1"),
+    (
+        false,
+        "UPDATE users SET instance_role = 'user' WHERE id = $1",
+    ),
+];
+
 #[tokio::test]
-async fn a_link_ends_when_the_group_no_longer_makes_its_maker_an_admin() -> Result<()> {
-    let plot = Plot::new(true).await?;
-    let leave = "UPDATE identities SET admin_group = NULL WHERE user_id = $1";
-    run(plot.test_db.pool(), leave, &plot.eve).await?;
-    assert!(!plot.works().await?);
-    plot.test_db.close().await
+async fn a_link_that_is_still_there_does_not_work_without_the_rights_of_its_maker() -> Result<()> {
+    for (by_group, sql) in DEMOTIONS {
+        let plot = Plot::new(by_group).await?;
+        run(plot.test_db.pool(), sql, &plot.eve).await?;
+        assert!(!plot.works().await?, "{sql}, by group: {by_group}");
+        plot.test_db.close().await?;
+    }
+    Ok(())
+}
+
+/// The link is used while its maker is losing the role. Whoever changes that has locked the account.
+#[tokio::test]
+async fn using_a_link_waits_for_a_change_of_its_maker() -> Result<()> {
+    for (by_group, sql) in DEMOTIONS {
+        let plot = Plot::new(by_group).await?;
+        let mut demoting = plot.test_db.pool().begin().await?;
+        for sql in ["SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", sql] {
+            let query = sqlx::query(sql).bind(plot.eve.id.0);
+            query.execute(&mut *demoting).await?;
+        }
+        let mut resetting = reset(&plot.db, token(1), new_hash()?);
+        still_waits(&plot.test_db, &mut resetting, 1).await?;
+        demoting.commit().await?;
+        let refused = resetting.join_next().await.context("no task")??;
+        let refused = refused_as(refused);
+        assert_eq!(refused, Some(ApiErrorCode::LinkInvalid), "{sql}");
+        plot.test_db.close().await?;
+    }
+    Ok(())
 }
 
 #[tokio::test]
