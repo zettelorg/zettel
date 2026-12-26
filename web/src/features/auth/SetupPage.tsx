@@ -4,9 +4,10 @@ import { messageAt } from "@/api/form-problem";
 import type { SetupToken } from "@/api/types";
 import { useSession } from "@/app/session";
 import { FormError, TextField } from "@/ui";
+import { AuthPage } from "@/lib/auth-page";
 
 import { AccountFields } from "./AccountFields";
-import { AuthPage, CodeLine, howToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
+import { CodeLine, howToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
 import { linkKey, type LinkToken } from "./fragment-token";
 import { suggestSlug } from "./slug";
 import { setupLink, useSetup } from "./use-setup";

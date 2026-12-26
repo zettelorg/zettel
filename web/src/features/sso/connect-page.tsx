@@ -2,9 +2,9 @@ import { Link } from "@tanstack/react-router";
 import type { ConnectionKind, PendingConnection, ProviderName } from "@/api/types";
 import { useSession } from "@/app/session";
 import { Button, Skeleton, VisuallyHidden } from "@/ui";
+import { AuthPage, textLink } from "@/lib/auth-page";
 
-import { Standalone } from "./frame";
-import { LoadFailure, textLink } from "./parts";
+import { LoadFailure } from "./parts";
 import { useConnection, type Connection, type Refusal } from "./use-connection";
 
 /** An address in the question. It may be long, and must stay whole enough to be compared. */
@@ -162,20 +162,21 @@ const over = {
 
 /**
  * Where the provider sends somebody who is connecting an account: the question, and nothing else.
- * Outside the shell, because whoever comes with a password is not signed in yet. It is one frame
- * in every state, so that it can tell an outcome from an arrival.
+ * Outside the shell, because whoever comes with a password is not signed in yet.
  */
 export function ConnectPage() {
   const connection = useConnection();
   const { state } = connection.connection;
   return (
-    <Standalone title={titles[state]} standIn={state === "loading"}>
-      <Body {...connection} />
-      {over[state] && (
-        <p className="text-sm">
-          <StartAgain />
-        </p>
-      )}
-    </Standalone>
+    <AuthPage title={titles[state]} standIn={state === "loading"}>
+      <div className="grid gap-4 text-base text-pretty wrap-anywhere">
+        <Body {...connection} />
+        {over[state] && (
+          <p className="text-sm">
+            <StartAgain />
+          </p>
+        )}
+      </div>
+    </AuthPage>
   );
 }
