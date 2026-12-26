@@ -9,6 +9,7 @@ import {
   group,
   hit,
   inText,
+  line,
   nodes,
   openSwitcher,
   SEARCH,
@@ -118,7 +119,7 @@ test("Enter waits for the tags that a written filter names, and never searches i
   await openSwitcher(page);
   await page.keyboard.type("tag:recipes zebra");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Loading the tags…")).toBeVisible();
+  await expect(line(page, "Loading the tags…")).toBeVisible();
   expect(asked).toEqual([]);
   // The page that the search with the filter finds, and not the one that the words alone would.
   await expect(heading(page, "Annual leave")).toBeFocused();

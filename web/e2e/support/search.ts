@@ -11,6 +11,12 @@ export const box = (page: Page) => page.getByRole("combobox", { name: "Find a pa
 export const group = (page: Page, name: string) => page.getByRole("group", { name });
 export const inText = (page: Page) => group(page, "In page text").getByRole("option");
 export const selected = (page: Page) => page.getByRole("option", { selected: true });
+/**
+ * One of the lines under the list, by its words. A screen reader is told the same sentence in
+ * another place, which this does not look at.
+ */
+export const line = (page: Page, words: string) =>
+  page.getByRole("dialog", { name: "Find a page" }).locator("p").filter({ hasText: words });
 
 export async function openSwitcher(page: Page): Promise<void> {
   await page.keyboard.press("Control+k");

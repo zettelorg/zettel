@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { call, claim, expectFits, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { row, tree } from "./support/pages.ts";
-import { answer } from "./support/search.ts";
+import { answer, line } from "./support/search.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const titles = [
@@ -147,7 +147,7 @@ test("a text that finds nothing keeps the last rows, and then says so", async ({
   const option = group(page, "Pages").getByRole("option");
   await expect(option).toHaveCount(1);
   await page.keyboard.type("qqq");
-  await expect(page.getByText("Nothing found for “appleqqq”.")).toBeVisible();
+  await expect(line(page, "Nothing found for “appleqqq”.")).toBeVisible();
   // What is left is the offer to make that page.
   await expect(page.getByRole("option")).toHaveText(["New page “appleqqq” in Private"]);
   await page.keyboard.press("Control+a");

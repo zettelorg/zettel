@@ -9,6 +9,7 @@ import {
   group,
   hit,
   inText,
+  line,
   marked,
   nodes,
   openSwitcher,
@@ -177,7 +178,7 @@ test.describe("with answers that the test gives", () => {
     await openSwitcher(page);
     await page.keyboard.type("apple");
     await expect(
-      page.getByText("The server did not answer, so the text of pages was not searched."),
+      line(page, "The server did not answer, so the text of pages was not searched."),
     ).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(heading(page, "Apple pie")).toBeFocused();
@@ -302,6 +303,6 @@ test.describe("against the server's own search", () => {
     await expect(group(page, "Results").getByRole("option")).toHaveText([/^Garden/]);
     await page.keyboard.press("Control+a");
     await page.keyboard.type("walnut");
-    await expect(page.getByText("Nothing found with these filters.")).toBeVisible();
+    await expect(line(page, "Nothing found with these filters.")).toBeVisible();
   });
 });

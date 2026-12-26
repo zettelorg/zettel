@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { claim, newPerson, signIn } from "./support/app.ts";
 import { heading, makePage, ownSpace, row, titleField, tree } from "./support/pages.ts";
-import { answer } from "./support/search.ts";
+import { answer, line } from "./support/search.ts";
 import { comeToRest } from "./support/rest.ts";
 
 /**
@@ -257,7 +257,7 @@ test("a new page is offered where she is, and made by an arrow key and Enter, no
 
   await page.keyboard.press("Control+a");
   await page.keyboard.type("tile samplez");
-  await expect(page.getByText("Nothing found for “tile samplez”.")).toBeVisible();
+  await expect(line(page, "Nothing found for “tile samplez”.")).toBeVisible();
   // The row says where: inside the page she is on first, then where she keeps her own.
   await expect(offers(page)).toHaveText([
     "New page “tile samplez” in “Apple pie”",
