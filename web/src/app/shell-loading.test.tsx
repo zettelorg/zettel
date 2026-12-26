@@ -43,7 +43,7 @@ function slowServer(session: () => SessionState, invite: () => InvitePreview) {
 
 const invite = (viewer: InviteViewer): InvitePreview => ({
   workspace_name: "Work",
-  role: "member",
+  grant: { kind: "workspace", role: "member" },
   invited_by: "Bob",
   expires_at: testTime("2027-01-03T12:00:00Z"),
   viewer,
@@ -85,20 +85,21 @@ describe("what the entrance asks the server", () => {
     expect(asked()).toEqual(both);
   });
 
-  it.each(["/setup", "/reset"])(
-    "does not ask for the ways in at %s, which offers none",
-    async (path) => {
-      const { asked, answerAll } = slowServer(
-        () => ({ state: "anonymous" }),
-        () => invite({ viewer: "anonymous" }),
-      );
-      renderApp(path);
-      await waitFor(() => expect(asked()).toEqual(["GET /api/session: 1"]));
-      answerAll();
-      await screen.findByRole("heading", { level: 1 });
-      expect(asked()).toEqual(["GET /api/session: 1"]);
-    },
-  );
+  it.each([
+    // A server that is set up already says on that page how accounts are made, and asks then.
+    ["/setup", "setup_required"],
+    ["/reset", "anonymous"],
+  ] as const)("does not ask for the ways in at %s, which offers none", async (path, state) => {
+    const { asked, answerAll } = slowServer(
+      () => ({ state }),
+      () => invite({ viewer: "anonymous" }),
+    );
+    renderApp(path);
+    await waitFor(() => expect(asked()).toEqual(["GET /api/session: 1"]));
+    answerAll();
+    await screen.findByRole("heading", { level: 1 });
+    expect(asked()).toEqual(["GET /api/session: 1"]);
+  });
 
   it("is asked in one round for an invite: the invite itself as well", async () => {
     const all = [

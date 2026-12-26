@@ -1,5 +1,6 @@
 import { Outlet, type LinkProps } from "@tanstack/react-router";
 
+import type { WorkspaceRole } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
 import { leastRole, type PageName } from "./access";
@@ -9,6 +10,13 @@ import { atLeast } from "./shared/roles";
 
 interface PageEntry {
   page: PageName;
+  label: string;
+  to: LinkProps["to"];
+}
+
+/** A page of the settings that is built elsewhere, with the least role that may open it. */
+interface OtherEntry {
+  least: WorkspaceRole;
   label: string;
   to: LinkProps["to"];
 }
@@ -23,6 +31,12 @@ const pages = [
   { page: "audit", label: "Audit log", to: "/w/$slug/settings/audit" },
 ] as const satisfies readonly PageEntry[];
 
+/** Where the spaces and the pages nobody owns are looked after. Their code is the router's to load. */
+const others = [
+  { least: "guest", label: "Spaces", to: "/w/$slug/settings/spaces" },
+  { least: "admin", label: "Pages without an owner", to: "/w/$slug/settings/orphans" },
+] as const satisfies readonly OtherEntry[];
+
 /** What every settings page of a workspace sits in: the pages the person's role may open. */
 export function SettingsLayout() {
   const { name, slug, role } = useWorkspace();
@@ -33,8 +47,11 @@ export function SettingsLayout() {
       link: { to, params: { slug } },
       onIntent: () => preloadPage(page),
     }));
+  const elsewhere = others
+    .filter(({ least }) => atLeast(role, least))
+    .map(({ label, to }) => ({ label, link: { to, params: { slug } } }));
   return (
-    <SettingsFrame area={`${name} settings`} items={items}>
+    <SettingsFrame area={`${name} settings`} items={[...items, ...elsewhere]}>
       <Outlet />
     </SettingsFrame>
   );

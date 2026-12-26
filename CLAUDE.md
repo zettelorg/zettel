@@ -29,7 +29,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data),
-  `identity/` and `tenancy/` (handlers). `stub.rs` answers for routes that are not written yet.
+  `identity/` and `tenancy/` (handlers).
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   `zettel-db` and `zettel-server` and never a normal dependency. It holds the nextest setup script
   (`nextest-postgres`), `TestDb` and `fixtures::World` (two workspaces with people of every role),
@@ -137,10 +137,8 @@ membership. Take locks in this order: the workspace, then `users`.
 4. `responses(…)`: the success, `Refusals` (or `PublicRefusals`), and each status of its own as
    `(status = 409, response = ApiError)`.
 5. One `Case` in `crates/server/tests/http/sweep/cases_*.rs`. The sweep calls every operation as
-   everybody who must not get in. A stub returns `Err(not_built())` and is listed in `NOT_BUILT`; the
-   sweep fails on a listed route that answers, so take the line out when you write the handler.
-   The case sends every query parameter that the document has, ends with the documented status, and a list
-   in its answer has something in it. After `read` no row of any table has changed, and after `add` none
+   everybody who must not get in. The case sends every query parameter that the document has, ends with
+   the documented status, and a list in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
    The 403 for other sites and the 413 are added to the document by `describe_layers`.

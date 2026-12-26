@@ -3,8 +3,7 @@
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Grantee, GroupId, SpaceAccessEntry, TokenScope, UserId,
-    WorkspaceRole,
+    AccessEntry, AccessLevel, ApiErrorCode, Grantee, GroupId, TokenScope, UserId, WorkspaceRole,
 };
 use zettel_db::{Committed, Readers, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, Tree};
@@ -13,8 +12,8 @@ use super::{person, remove, sees, set, touches};
 use crate::support::{handle, scope, token_scope, world};
 use crate::tenancy::{announced, code, log};
 
-fn lines(entries: &[SpaceAccessEntry]) -> Vec<(&str, Grantee, AccessLevel)> {
-    let line = |entry: &SpaceAccessEntry| (entry.grantee, entry.level);
+fn lines(entries: &[AccessEntry]) -> Vec<(&str, Grantee, AccessLevel)> {
+    let line = |entry: &AccessEntry| (entry.grantee, entry.level);
     let named = entries
         .iter()
         .map(|entry| (entry.name.as_str(), line(entry)));
