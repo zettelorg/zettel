@@ -2,12 +2,11 @@ import { type Editor, Extension } from "@tiptap/core";
 import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView, NodeViewConstructor } from "@tiptap/pm/view";
 
-import { causedByYjs } from "../../schema/origin";
 import type { Portals } from "../blocks/portals";
 import { blockIndexOf } from "../handle/held";
+import { parsePasted } from "../paste/depth";
 import type { FilesContext } from "./context";
 import { insertFiles } from "./insert";
-import { placeAgain } from "./uploads";
 import { fileViews } from "./views";
 
 /** The mark ProseMirror puts on what it copies. Its own HTML is pasted as blocks, not as files. */
@@ -29,7 +28,7 @@ function filesIn(transfer: Transfer | null): File[] {
   const html = transfer.getData("text/html");
   if (html === "") return files;
   if (html.includes(OURS)) return [];
-  const { body } = new DOMParser().parseFromString(html, "text/html");
+  const body = parsePasted(html);
   const isPictureOnly = body.textContent.trim() === "" && body.querySelector("img") !== null;
   return isPictureOnly ? files : [];
 }
@@ -68,15 +67,11 @@ function enterBlock(view: EditorView): boolean {
   return true;
 }
 
-/** Counts the changes of others, each of which may have moved a block away from its file. */
-const key = new PluginKey<number>("fileBlocks");
+/** By this name the plugin is found, to give an open editor another one. */
+const key = new PluginKey("fileBlocks");
 
 /** What makes pictures and files work in an editor: how they are drawn, dropped, pasted and entered. */
-export function filePlugin(
-  editor: Editor,
-  context: FilesContext,
-  portals: Portals,
-): Plugin<number> {
+export function filePlugin(editor: Editor, context: FilesContext, portals: Portals): Plugin {
   const views = Object.entries(fileViews(context, portals));
   const nodeViews = Object.fromEntries(
     views.map(([name, make]): [string, NodeViewConstructor] => [
@@ -84,19 +79,8 @@ export function filePlugin(
       (node, _view, getPos) => make({ node, editor, getPos }),
     ]),
   );
-  return new Plugin<number>({
+  return new Plugin({
     key,
-    state: {
-      init: () => 0,
-      apply: (tr, count) => (tr.docChanged && causedByYjs([tr]) ? count + 1 : count),
-    },
-    view: () => ({
-      update: (view, before) => {
-        if (key.getState(view.state) === key.getState(before) || context.placed.size === 0) return;
-        // As a change of its own, after this one: only then does it reach the others.
-        queueMicrotask(() => placeAgain(editor, context));
-      },
-    }),
     props: {
       nodeViews,
       handlePaste: (_view, event) => pasted(editor, context, event.clipboardData),
@@ -111,7 +95,8 @@ export function filePlugin(
 /**
  * Pictures and files as blocks: drawn with their state, put on the page by dropping, pasting or
  * choosing them, and worked with the keyboard. Their React parts are drawn by `BlockPortals` for the
- * same `portals`.
+ * same `portals`. What is on its way to a block is kept with the document, in its `PageRecord`, and
+ * arrives whether or not this editor is still open.
  */
 export const FileBlocks = Extension.create<{
   context: FilesContext | null;

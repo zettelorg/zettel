@@ -72,7 +72,7 @@ function follow(value: OutlineState, tr: Transaction): OutlineState {
 }
 
 /** Typing replaces one block with an equal-looking one, which cannot change the outline. */
-const sameOutline = (before: Node, after: Node): boolean =>
+export const sameOutline = (before: Node, after: Node): boolean =>
   before.childCount === after.childCount &&
   after.children.every((next, index) => {
     const old = before.child(index);

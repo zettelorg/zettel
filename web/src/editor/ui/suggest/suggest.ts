@@ -60,6 +60,18 @@ const LONGEST_QUERY = 48;
 const MISSES = 3;
 /** Stands for anything in a line that is no text, such as a page link. */
 const NOT_TEXT = "\ufffc";
+/** Scripts that are written without spaces between their words. */
+const UNSPACED = ["Han", "Hiragana", "Katakana", "Bopomofo", "Thai", "Lao", "Khmer", "Myanmar"]
+  .map((script) => String.raw`\p{scx=${script}}`)
+  .join("");
+/** The wide commas, brackets and marks that such text is written with: "，", "！", "）". */
+const WIDE_MARK = String.raw`(?![\p{L}\p{N}])[\uff01-\uff65]`;
+/**
+ * The text before a sign that lets it ask: nothing, a space, or a character of text that is written
+ * without spaces, where a sign is never set apart. Behind a Latin letter or a digit the sign belongs
+ * to the word: "and/or", "1/2".
+ */
+const LETS_ASK = new RegExp(String.raw`(?:^|\s|[${UNSPACED}]|${WIDE_MARK})$`, "u");
 
 /** The caret, when it stands in text that may ask: not in code, and with nothing selected. */
 function caretIn({ selection }: EditorState) {
@@ -74,8 +86,9 @@ function queryAt(state: EditorState, source: Source, from: number): string | nul
   if (!$caret || from < $caret.start() || $caret.pos < from + source.sign.length) return null;
   const typed = state.doc.textBetween(from, $caret.pos, NOT_TEXT, NOT_TEXT);
   const query = typed.slice(source.sign.length);
-  const isQuery = typed.startsWith(source.sign) && !query.includes(NOT_TEXT);
-  return isQuery && query.length <= LONGEST_QUERY ? query : null;
+  // A space right behind the sign makes it a sign in a sentence: "1 / 2", "km / h", "rent @ home".
+  if (!typed.startsWith(source.sign) || /^\s/.test(query)) return null;
+  return !query.includes(NOT_TEXT) && query.length <= LONGEST_QUERY ? query : null;
 }
 
 const ask = (state: EditorState, source: Source, from: number, misses = 0): Open | null => {
@@ -105,9 +118,7 @@ function opened(sources: readonly Source[], tr: Transaction, state: EditorState)
   const before = $caret.parent.textBetween(0, $caret.parentOffset, NOT_TEXT, NOT_TEXT);
   for (const source of sources) {
     const start = before.length - source.sign.length;
-    // A sign in the middle of a word is that word: "and/or".
-    const isAlone = start === 0 || /\s/.test(before.charAt(start - 1));
-    if (before.endsWith(source.sign) && isAlone)
+    if (before.endsWith(source.sign) && LETS_ASK.test(before.slice(0, start)))
       return ask(state, source, $caret.pos - source.sign.length);
   }
   return null;

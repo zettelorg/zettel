@@ -1,4 +1,5 @@
 import { readCode } from "./code";
+import { parsePasted } from "./depth";
 import { readFrames } from "./frames";
 import { readInline } from "./inline";
 import { removeJunk } from "./junk";
@@ -26,7 +27,7 @@ const TABLE_PART =
 export function cleanHtml(html: string): string {
   // Cells copied out of a table come without one, and a parser would drop them.
   const whole = TABLE_PART.test(html) ? `<table>${html}</table>` : html;
-  const { body } = new DOMParser().parseFromString(whole, "text/html");
+  const body = parsePasted(whole);
   for (const step of STEPS) step(body);
   // White space around everything is nothing, and a second reading would drop it.
   return body.innerHTML.trim();

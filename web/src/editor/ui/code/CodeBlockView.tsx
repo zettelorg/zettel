@@ -44,5 +44,7 @@ export const codeBlockView =
   (portals: Portals): MakeBlockView =>
   (props) => {
     const onSelect = () => selectAll(props.editor, props.getPos);
-    return new CodeBlockView(props, portals, (part) => <CodeHead {...part} onSelect={onSelect} />);
+    return new CodeBlockView(props, portals, (part) => (
+      <CodeHead {...part} editor={props.editor} onSelect={onSelect} />
+    ));
   };

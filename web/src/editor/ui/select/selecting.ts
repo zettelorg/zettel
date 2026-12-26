@@ -1,13 +1,16 @@
+import "./select.css";
+
 import { Extension } from "@tiptap/core";
 import {
   type Command,
   type EditorState,
+  NodeSelection,
   Plugin,
   PluginKey,
   Selection,
   TextSelection,
 } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { readBlocks } from "../../flat/model";
 import { readOutline } from "../../flat/outline";
@@ -32,16 +35,77 @@ export const selectBlocks: Command = (state, dispatch) => {
   return true;
 };
 
-/** Back to writing: the caret goes to the end of the block that was chosen last. */
-export const leaveBlocks: Command = (state, dispatch) => {
+const lastChosen = (state: EditorState) => {
   const selection = chosen(state);
-  if (!selection) return false;
-  const block = readBlocks(state.doc)[selection.headIndex];
-  if (!block) return false;
-  const caret = Selection.near(state.doc.resolve(block.end - 1), -1);
-  dispatch?.(state.tr.setSelection(caret).scrollIntoView());
+  return selection ? (readBlocks(state.doc)[selection.headIndex] ?? null) : null;
+};
+
+/**
+ * Back to writing: the caret goes to the end of the block that was chosen last. A block without
+ * text, such as a picture, has no place for a caret and is selected as the arrow keys select it.
+ */
+function leaving(state: EditorState): Selection | null {
+  const block = lastChosen(state);
+  if (!block) return null;
+  if (block.node.isLeaf) return NodeSelection.create(state.doc, block.pos);
+  return Selection.near(state.doc.resolve(block.end - 1), -1);
+}
+
+export const leaveBlocks: Command = (state, dispatch) => {
+  const next = leaving(state);
+  if (!next) return false;
+  dispatch?.(state.tr.setSelection(next).scrollIntoView());
   return true;
 };
+
+/**
+ * Enter leaves the blocks. From a block without text the key goes on to whoever knows what Enter
+ * means on it, as if the arrow keys had led there: a picture takes the keyboard, a page opens.
+ */
+function enter(view: EditorView, event: KeyboardEvent): boolean {
+  const next = leaving(view.state);
+  if (!next) return false;
+  view.dispatch(view.state.tr.setSelection(next).scrollIntoView());
+  if (next instanceof NodeSelection) {
+    view.someProp("handleKeyDown", (handle) => handle(view, event));
+  }
+  return true;
+}
+
+/**
+ * An input method writes its word over whatever is selected, and cannot be stopped. So the blocks are
+ * left before the word begins: the caret goes to the end of the text of the block chosen last, or
+ * to the nearest text when that block has none.
+ */
+function leaveToWrite(view: EditorView): void {
+  const block = lastChosen(view.state);
+  if (!block) return;
+  const $end = view.state.doc.resolve(block.node.isLeaf ? block.end : block.end - 1);
+  const caret = Selection.findFrom($end, -1, true) ?? Selection.findFrom($end, 1, true);
+  if (caret) view.dispatch(view.state.tr.setSelection(caret));
+}
+
+/** A paste or a drop over chosen blocks replaces them, as it replaces marked text. */
+const REPLACES = new Set(["insertFromPaste", "insertFromDrop"]);
+
+/**
+ * Text that arrives without a key: a word of an input method, a dictated or a corrected one. What
+ * can be stopped is stopped, as a typed letter is. Tells whether it was.
+ */
+function refuseInput(view: EditorView, event: InputEvent): boolean {
+  const { inputType } = event;
+  const isText = inputType.startsWith("insert") && !REPLACES.has(inputType);
+  if (chosen(view.state) === null || !isText) return false;
+  if (!event.cancelable || inputType.includes("Composition")) {
+    leaveToWrite(view);
+    return false;
+  }
+  event.preventDefault();
+  return true;
+}
+
+const isPlain = (event: KeyboardEvent): boolean =>
+  !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
 
 /** The index of the next block in that direction that is shown. A closed toggle hides its own. */
 function neighbour(state: EditorState, from: number, by: 1 | -1): number | null {
@@ -79,7 +143,6 @@ const whileChosen =
 
 const KEYS: Record<string, Command> = {
   Escape: (state, dispatch) => leaveBlocks(state, dispatch) || selectBlocks(state, dispatch),
-  Enter: leaveBlocks,
   ArrowUp: step(-1, false),
   ArrowDown: step(1, false),
   "Shift-ArrowUp": step(-1, true),
@@ -141,8 +204,16 @@ export const BlockSelecting = Extension.create({
         // A key that is a letter would otherwise write over everything that is chosen.
         handleTextInput: (view) => chosen(view.state) !== null,
         handleKeyDown: (view, event) => {
-          const isLetter = event.key.length === 1 && !event.ctrlKey && !event.metaKey;
-          return chosen(view.state) !== null && isLetter;
+          if (chosen(view.state) === null) return false;
+          if (event.key === "Enter" && isPlain(event)) return enter(view, event);
+          return event.key.length === 1 && !event.ctrlKey && !event.metaKey;
+        },
+        handleDOMEvents: {
+          compositionstart: (view) => {
+            leaveToWrite(view);
+            return false;
+          },
+          beforeinput: refuseInput,
         },
       },
     }),

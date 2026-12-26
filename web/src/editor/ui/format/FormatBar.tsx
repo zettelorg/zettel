@@ -10,18 +10,18 @@ import {
   Strikethrough,
   Underline,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
 
-import type { BlockColor } from "@/api/types";
-import { Button, Icon, IconButton, Menu, MenuGroup, MenuItem, Tag, tagColors, Tooltip } from "@/ui";
+import { Button, Icon, IconButton, Menu, MenuGroup, MenuItem, Tag, Tooltip } from "@/ui";
 
 import { turnInto } from "../../flat/turnInto";
 import { displayKind, displayLevel } from "../../schema/kinds";
-import { boxOf, floatAt, floating, isTouch } from "../floating";
+import { floating, isTouch, useFloating, type Where } from "../floating";
 import { TEXT_CHOICES } from "../slash/catalogue";
 import { runAsStep } from "../steps";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
+import { colourName, COLOURS } from "./colours";
 import {
   type ColourPart,
   coloursOf,
@@ -29,7 +29,9 @@ import {
   SIMPLE_MARKS,
   type SimpleMark,
   toggleMark,
+  withMod,
 } from "./marks";
+import { useCanEdit } from "../useCanEdit";
 import { editLink, type FormatState, formattingOf } from "./range";
 
 const ICONS: Record<SimpleMark, LucideIcon> = {
@@ -86,16 +88,14 @@ const PARTS: readonly { part: ColourPart; label: string }[] = [
   { part: "background", label: "Background" },
 ];
 
-const named = (color: BlockColor): string => color.charAt(0).toUpperCase() + color.slice(1);
-
 function Colours({ editor }: { editor: Editor }) {
-  const now = coloursOf(editor);
+  const now = coloursOf(editor.state);
   return (
     <Menu trigger={<IconButton icon={Baseline} label="Colour" size="sm" />}>
       {PARTS.map(({ part, label }) => (
         <MenuGroup key={part} label={label}>
           <MenuItem onClick={() => paintText(editor, part, null)}>Default</MenuItem>
-          {tagColors.map((color) => (
+          {COLOURS.map((color) => (
             <MenuItem
               key={color}
               aria-current={now[part] === color || undefined}
@@ -103,7 +103,7 @@ function Colours({ editor }: { editor: Editor }) {
             >
               <span className="flex items-center gap-2">
                 <Tag color={color}>A</Tag>
-                {named(color)}
+                {colourName(color)}
               </span>
             </MenuItem>
           ))}
@@ -125,28 +125,39 @@ function onBarKey(event: KeyboardEvent<HTMLDivElement>, editor: Editor): void {
   event.preventDefault();
 }
 
+const markedText: Where = (state) => formattingOf(state).marked;
+
 /**
  * The bar over marked text: what kind of block it is, the marks, a link and the colours. Each
- * button has a key of its own, and Alt and F10 put the focus in the bar.
+ * button has a key of its own, and Alt and F10 put the focus in the bar. A page that may only be
+ * read has none.
  */
 export function FormatBar({ editor, state }: { editor: Editor; state: FormatState }) {
   const { marked } = useEditorValue(editor, formattingOf);
   const isMarking = useStore(state.isMarking);
   const editing = useStore(state.editing);
   const focusAsked = useStore(state.focusBar);
-  const bar = useRef<HTMLDivElement>(null);
-  const isShown = marked !== null && !isMarking && editing === null;
-  useLayoutEffect(() => {
-    if (!isShown || !bar.current) return;
-    floatAt(bar.current, boxOf(editor, marked.from, marked.to), isTouch() ? "below" : "above");
-  }, [editor, isShown, marked]);
+  const mayEdit = useCanEdit(editor);
+  const bar = useRef<HTMLElement | null>(null);
+  const float = useFloating(editor, markedText, isTouch() ? "below" : "above");
+  const attach = useCallback(
+    (element: HTMLElement | null) => {
+      bar.current = element;
+      const release = float(element);
+      return () => {
+        bar.current = null;
+        release?.();
+      };
+    },
+    [float],
+  );
   useEffect(() => {
     if (focusAsked > 0) bar.current?.querySelector("button")?.focus();
   }, [focusAsked]);
-  if (!isShown) return null;
+  if (marked === null || isMarking || editing !== null || !mayEdit) return null;
   return (
     <div
-      ref={bar}
+      ref={attach}
       role="toolbar"
       aria-label="Formatting"
       tabIndex={-1}
@@ -156,8 +167,8 @@ export function FormatBar({ editor, state }: { editor: Editor; state: FormatStat
     >
       <TurnInto editor={editor} />
       <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-line" />
-      {SIMPLE_MARKS.map(({ name, label, shortcut }) => (
-        <Tooltip key={name} content={label} shortcut={shortcut} side="top">
+      {SIMPLE_MARKS.map(({ name, label, keys }) => (
+        <Tooltip key={name} content={label} shortcut={withMod(keys)} side="top">
           <IconButton
             icon={ICONS[name]}
             label={label}
@@ -167,7 +178,7 @@ export function FormatBar({ editor, state }: { editor: Editor; state: FormatStat
           />
         </Tooltip>
       ))}
-      <Tooltip content="Link" shortcut="Ctrl K" side="top">
+      <Tooltip content="Link" shortcut={withMod("K")} side="top">
         <IconButton
           icon={Link}
           label="Link"
