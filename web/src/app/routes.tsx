@@ -29,6 +29,7 @@ const settings = () => import("@/features/settings");
 const admin = () => import("@/features/admin");
 const sso = () => import("@/features/sso");
 const tree = () => import("@/features/tree");
+const finder = () => import("@/features/switcher");
 const page = () => import("@/features/page");
 const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
@@ -58,7 +59,10 @@ function askEarly(pathname: string): void {
   const owner = diskOwner();
   const code = owner === null || entrance.includes(pathname) ? auth : shell;
   void code().catch(unseen);
-  if (code === shell && pathname.startsWith("/w/")) void tree().catch(unseen);
+  if (code === shell && pathname.startsWith("/w/")) {
+    void tree().catch(unseen);
+    void finder().catch(unseen);
+  }
   if (owner === null && !withoutSignIn.includes(pathname)) {
     void queryClient.query(signInMethodsQuery).catch(unseen);
   }
@@ -230,26 +234,33 @@ const pages = createRoute({
   component: lazyRouteComponent(tree, "PagesLayout"),
 });
 
-const home = createRoute({
+/** Below the pages: the quick switcher, on every screen of the workspace. */
+const found = createRoute({
   getParentRoute: () => pages,
+  id: "found",
+  component: lazyRouteComponent(finder, "FinderLayout"),
+});
+
+const home = createRoute({
+  getParentRoute: () => found,
   path: "/",
   component: lazyRouteComponent(shell, "WorkspaceHome"),
 });
 
 const pageScreen = createRoute({
-  getParentRoute: () => pages,
+  getParentRoute: () => found,
   path: "/p/$pageRef",
   component: lazyRouteComponent(page, "PageScreen"),
 });
 
 const trashed = createRoute({
-  getParentRoute: () => pages,
+  getParentRoute: () => found,
   path: "/trash",
   component: lazyRouteComponent(trash, "TrashPage"),
 });
 
 const settingsLayout = createRoute({
-  getParentRoute: () => pages,
+  getParentRoute: () => found,
   path: "/settings",
   component: lazyRouteComponent(settings, "SettingsLayout"),
 });
@@ -382,7 +393,9 @@ export const routeTree = root.addChildren([
     noWorkspace,
     framed.addChildren([
       workspace.addChildren([
-        pages.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+        pages.addChildren([
+          found.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+        ]),
       ]),
       profile,
       security,
