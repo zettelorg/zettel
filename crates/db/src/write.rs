@@ -37,6 +37,7 @@ use zettel_api::{
 };
 
 use crate::access::{open_general, welcome};
+use crate::approval::{self, Told};
 use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
@@ -355,6 +356,7 @@ impl LockedTx {
             id: TxId::next(),
             scope: Scope::newcomer(self.workspace, user, role),
             locked: self,
+            told: Told::default(),
         };
         welcome(&mut tx, general).await?;
         tx.audit(entry).await?;
@@ -375,6 +377,7 @@ impl LockedTx {
             id: TxId::next(),
             scope: Scope::newcomer(self.workspace, user, role),
             locked: self,
+            told: Told::default(),
         })
     }
 }
@@ -404,6 +407,7 @@ pub struct WorkspaceTx {
     id: TxId,
     locked: LockedTx,
     scope: Scope,
+    told: Told,
 }
 
 /// Tells the transactions of this process apart. A value that was read in one holds it, because it may
@@ -438,7 +442,14 @@ impl WorkspaceTx {
         self.signal(WorkspaceSignal::AccessChanged(readers));
     }
 
-    pub(crate) async fn commit(self) -> Result<(), DbError> {
+    /// What the functions that write in it have said about it.
+    pub(crate) fn told(&mut self) -> &mut Told {
+        &mut self.told
+    }
+
+    /// Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
+    pub(crate) async fn commit(mut self) -> Result<(), DbError> {
+        approval::conclude(&mut self).await?;
         self.locked.commit().await
     }
 
@@ -546,6 +557,7 @@ impl Db {
             id: TxId::next(),
             locked,
             scope,
+            told: Told::default(),
         })
     }
 }

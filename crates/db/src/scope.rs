@@ -1,11 +1,14 @@
 //! Membership in one workspace.
 
+use std::sync::Arc;
+
 use sqlx::PgConnection;
 use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenId, SessionId, TokenScope, UserId, WorkspaceId,
     WorkspaceRole,
 };
 
+use crate::approval::{Approver, Deed};
 use crate::audit::{VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::codec::decode;
 use crate::tenancy::ActivityLine;
@@ -28,6 +31,8 @@ pub struct Scope {
     user_id: UserId,
     role: WorkspaceRole,
     entered_with: EnteredWith,
+    /// Who has to agree to what this caller changes, before it is committed.
+    approver: Option<Arc<dyn Approver>>,
 }
 
 /// What a [`Scope`] rests on, and what has to be valid still when it writes.
@@ -129,6 +134,34 @@ impl Scope {
         }
     }
 
+    /// The same caller, whose changes `approver` has to agree to.
+    #[must_use]
+    pub fn asking(self, approver: Arc<dyn Approver>) -> Self {
+        Self {
+            approver: Some(approver),
+            ..self
+        }
+    }
+
+    pub(crate) fn needs_approval(&self) -> bool {
+        self.approver.is_some()
+    }
+
+    /// Whether a transaction that did `deed` may be committed. Without a deed nobody can agree to it.
+    pub(crate) fn approves(&self, deed: Option<&Deed>) -> Result<(), DbError> {
+        let Some(approver) = &self.approver else {
+            return Ok(());
+        };
+        let deed = deed.ok_or_else(|| {
+            DbError::Internal(anyhow::anyhow!("a change does not say what it does"))
+        })?;
+        if approver.approves(deed) {
+            Ok(())
+        } else {
+            Err(Refusal::NOT_APPROVED.into())
+        }
+    }
+
     /// The token a program came in with.
     #[must_use]
     pub fn token(&self) -> Option<ApiTokenId> {
@@ -205,6 +238,7 @@ impl Scope {
             user_id,
             role,
             entered_with: EnteredWith::Joining,
+            approver: None,
         }
     }
 
@@ -391,6 +425,7 @@ impl Db {
             user_id: principal.user_id(),
             role: decode(role.ok_or(Refusal::NO_WORKSPACE)?.as_str())?,
             entered_with,
+            approver: None,
         })
     }
 }

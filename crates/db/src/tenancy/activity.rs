@@ -23,6 +23,9 @@ use crate::{Db, DbError, Refusal, Scope};
 /// `token_activity.outcome` of a change that was made. All others are the code of an error.
 const DONE: &str = "done";
 
+const STORE_OUTCOME: &str = "UPDATE token_activity
+    SET outcome = $3, subject_id = coalesce(subject_id, $4) WHERE workspace_id = $1 AND id = $2";
+
 /// How many outcomes wait at most, with everything else that is written after an answer. Those of others
 /// stay open.
 const ROOM: usize = 1000;
@@ -158,23 +161,35 @@ impl Db {
         Ok(scope.with_activity(line))
     }
 
-    /// Writes down what became of it, and returns at once. `subject` is for a line without one: only the
-    /// answer has the id of something new. If it cannot be written, the line stays open.
-    pub fn end_activity(
-        &self,
-        line: ActivityLine,
-        outcome: Result<(), ApiErrorCode>,
-        subject: Option<Uuid>,
-    ) {
-        if self.commits.len() >= ROOM {
-            tracing::warn!("what became of some changes by programs is not written down");
-            return;
-        }
+    /// Writes down what became of it, and returns at once. If it cannot be written, the line stays open. A
+    /// change that was made has said so itself: see `note_done`.
+    pub fn end_activity(&self, line: ActivityLine, outcome: Result<(), ApiErrorCode>) {
         let word = match outcome {
             Ok(()) => DONE,
             Err(code) => code.as_str(),
         };
-        let write = store_outcome(self.pool.clone(), line, word, subject);
+        self.write_later(store_outcome(self.pool.clone(), line, word));
+    }
+
+    /// Takes a line back, for a change that was only looked at and never meant to be made, and returns at once.
+    pub fn forget_activity(&self, line: ActivityLine) {
+        let pool = self.pool.clone();
+        self.write_later(async move {
+            sqlx::query("DELETE FROM token_activity WHERE workspace_id = $1 AND id = $2")
+                .bind(line.workspace.0)
+                .bind(line.id.0)
+                .execute(&pool)
+                .await?;
+            Ok(())
+        });
+    }
+
+    /// For what is written after an answer. It has a time limit, and is given up if too much waits.
+    fn write_later(&self, write: impl Future<Output = Result<(), DbError>> + Send + 'static) {
+        if self.commits.len() >= ROOM {
+            tracing::warn!("what became of some changes by programs is not written down");
+            return;
+        }
         self.commits.spawn(async move {
             let failure = match tokio::time::timeout(LIMIT, write).await {
                 Ok(Ok(())) => return,
@@ -283,18 +298,30 @@ async fn store_outcome(
     pool: PgPool,
     line: ActivityLine,
     word: &'static str,
-    subject: Option<Uuid>,
 ) -> Result<(), DbError> {
-    sqlx::query(
-        "UPDATE token_activity SET outcome = $3, subject_id = coalesce(subject_id, $4)
-          WHERE workspace_id = $1 AND id = $2",
-    )
-    .bind(line.workspace.0)
-    .bind(line.id.0)
-    .bind(word)
-    .bind(subject)
-    .execute(&pool)
-    .await?;
+    sqlx::query(STORE_OUTCOME)
+        .bind(line.workspace.0)
+        .bind(line.id.0)
+        .bind(word)
+        .bind(None::<Uuid>)
+        .execute(&pool)
+        .await?;
+    Ok(())
+}
+
+/// Writes down that a change was made, in the transaction that makes it: so the line says so exactly if it is
+/// true, also if the program has left meanwhile and nobody hears of it. `made` is the id of something new.
+pub(crate) async fn note_done(tx: &mut WorkspaceTx, made: Option<Uuid>) -> Result<(), DbError> {
+    let Some(line) = tx.scope().activity() else {
+        return Ok(());
+    };
+    sqlx::query(STORE_OUTCOME)
+        .bind(line.workspace.0)
+        .bind(line.id.0)
+        .bind(DONE)
+        .bind(made)
+        .execute(tx.conn())
+        .await?;
     Ok(())
 }
 

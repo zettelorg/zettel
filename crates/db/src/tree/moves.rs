@@ -228,7 +228,9 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
         note_old_place(&mut tx, live.space_id(), live.parent_id()).await?;
+        let before = tx.look_at_page(page, None).await?;
         relocate(&mut tx, live, to).await?;
+        tx.tell_move(page, before).await?;
         let moved = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
         Ok(moved)

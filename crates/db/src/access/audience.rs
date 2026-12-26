@@ -7,9 +7,32 @@ use super::{as_reader, chain_cte, readable_cte};
 use crate::codec::decode;
 use crate::{Db, DbError, Refusal, Scope};
 
-/// Counts whoever is on the list of `$place`, or on one that it adds to: each person once, by whatever way
-/// they are on it. Also somebody whose account is disabled: whoever shares a page with one colleague would
-/// see that in the number. `$place` finds the `list` and the `space_id` of what the caller can read, or nothing.
+/// Whoever is on a list of `chain` (see `chain_cte`): each person once, by whatever way they are on it, and
+/// whether they are a guest. Also somebody whose account is disabled: whoever shares a page with one colleague
+/// would see that in the number.
+macro_rules! people_cte {
+    () => {
+        "given AS (
+           SELECT g.user_id, g.group_id FROM chain c
+             JOIN access_grants g ON g.workspace_id = $1 AND g.access_list_id = c.id
+         ), named AS (
+           SELECT user_id FROM given WHERE user_id IS NOT NULL
+           UNION
+           SELECT gm.user_id FROM given
+             JOIN group_members gm ON gm.workspace_id = $1 AND gm.group_id = given.group_id
+           UNION
+           SELECT m.user_id FROM memberships m
+            WHERE m.workspace_id = $1 AND m.role <> 'guest'
+              AND EXISTS (SELECT 1 FROM given WHERE user_id IS NULL AND group_id IS NULL)
+         ), people AS (
+           SELECT n.user_id, m.role = 'guest' AS is_guest FROM named n
+             JOIN memberships m ON m.workspace_id = $1 AND m.user_id = n.user_id
+         )"
+    };
+}
+pub(crate) use people_cte;
+
+/// Counts whoever is on the list of `$place`, or on one that it adds to: see `people_cte`. `$place` finds the `list` and the `space_id` of what the caller can read, or nothing.
 macro_rules! audience_of {
     ($place:literal) => {
         concat!(
@@ -18,22 +41,10 @@ macro_rules! audience_of {
             $place,
             "), ",
             chain_cte!("(SELECT list FROM place)"),
-            ", given AS (
-               SELECT g.user_id, g.group_id FROM chain c
-                 JOIN access_grants g ON g.workspace_id = $1 AND g.access_list_id = c.id
-             ), named AS (
-               SELECT user_id FROM given WHERE user_id IS NOT NULL
-               UNION
-               SELECT gm.user_id FROM given
-                 JOIN group_members gm ON gm.workspace_id = $1 AND gm.group_id = given.group_id
-               UNION
-               SELECT m.user_id FROM memberships m
-                WHERE m.workspace_id = $1 AND m.role <> 'guest'
-                  AND EXISTS (SELECT 1 FROM given WHERE user_id IS NULL AND group_id IS NULL)
-             ), counted AS (
-               SELECT count(*) AS readers, count(*) FILTER (WHERE m.role = 'guest') AS guests
-                 FROM named n
-                 JOIN memberships m ON m.workspace_id = $1 AND m.user_id = n.user_id
+            ", ",
+            people_cte!(),
+            ", counted AS (
+               SELECT count(*) AS readers, count(*) FILTER (WHERE is_guest) AS guests FROM people
              )
              SELECT (SELECT s.name FROM spaces s
                        JOIN access_lists top ON top.workspace_id = $1 AND top.space_id = s.id

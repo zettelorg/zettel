@@ -7,6 +7,7 @@
 //! query cache. The tests in `tests/` are what check the SQL.
 
 pub mod access;
+pub mod approval;
 mod audit;
 mod cleanup;
 mod codec;

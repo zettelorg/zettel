@@ -8,6 +8,7 @@ use zettel_api::{
 
 use super::{commit_people, read_all};
 use crate::access::{held, readers_of, stamp};
+use crate::approval::{Named, Turn};
 use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit};
@@ -120,6 +121,8 @@ impl Db {
             .bind(name.as_str())
             .execute(tx.conn())
             .await?;
+        tx.tell_made(group.0);
+        tx.tell_name(Named::NewGroup).await?;
         commit_people(tx, None, &WorkspaceAudit::GroupCreated { group, name }).await?;
         Ok(Group {
             id: group,
@@ -159,6 +162,7 @@ impl Db {
             .bind(name.as_str())
             .execute(tx.conn())
             .await?;
+        tx.tell_name(Named::Group(group.name.clone())).await?;
         let entry = WorkspaceAudit::GroupRenamed {
             group: id,
             to: name,
@@ -183,6 +187,7 @@ impl Db {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
         let members = readers_of(&mut tx, Grantee::Group { group_id: id }).await?;
         let before = held(&mut tx).await?;
+        tx.tell_group_gone(id, &group.name).await?;
         sqlx::query("DELETE FROM groups WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
@@ -218,6 +223,7 @@ impl Db {
         user: UserId,
     ) -> Result<(), DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
+        let person = tx.look_at_person(user).await?;
         let added = sqlx::query(
             "INSERT INTO group_members (workspace_id, group_id, user_id) VALUES ($1, $2, $3)
              ON CONFLICT (workspace_id, group_id, user_id) DO NOTHING",
@@ -230,6 +236,8 @@ impl Db {
         if added.rows_affected() == 0 {
             return Ok(());
         }
+        tx.tell_group(person, user, (id, &group.name), Turn::In)
+            .await?;
         let entry = WorkspaceAudit::GroupMemberAdded {
             user,
             group: &group.name,
@@ -259,6 +267,7 @@ impl Db {
     ) -> Result<(), DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
         let before = held(&mut tx).await?;
+        let person = tx.look_at_person(user).await?;
         let removed = sqlx::query(
             "DELETE FROM group_members WHERE workspace_id = $1 AND group_id = $2 AND user_id = $3",
         )
@@ -271,6 +280,8 @@ impl Db {
             return Ok(());
         }
         stamp(&mut tx, before, Some(user)).await?;
+        tx.tell_group(person, user, (id, &group.name), Turn::Out)
+            .await?;
         let entry = WorkspaceAudit::GroupMemberRemoved {
             user,
             group: &group.name,
