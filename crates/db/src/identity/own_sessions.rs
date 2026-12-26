@@ -77,6 +77,14 @@ impl Db {
         principal: &SessionPrincipal,
         id: SessionId,
     ) -> Result<(), DbError> {
+        retry(|| self.end_own_session_once(principal, id)).await
+    }
+
+    async fn end_own_session_once(
+        &self,
+        principal: &SessionPrincipal,
+        id: SessionId,
+    ) -> Result<(), DbError> {
         let mut tx = self.write().await?;
         lock_own_account(tx.conn(), principal).await?;
         let ended = sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2")
@@ -157,27 +165,30 @@ impl Refusal {
     );
 }
 
-/// Locks the account, and refuses a session that has ended since the request began. Every change of
-/// one's own account begins with this: a body may take a while to arrive, and whoever was signed out
-/// meanwhile must not change anything any more, least of all sign the others out.
+/// Locks the account and the session that asks, and refuses one that has ended since the request began.
+/// Every change of one's own account begins with this: a body may take a while to arrive, and whoever
+/// was signed out meanwhile must not change anything any more, least of all sign the others out.
+///
+/// Whatever ends the session either comes first, or waits until this transaction is over. So may a
+/// deletion of several sessions, each with a lock that the other wants: use [`retry`] when you delete
+/// others than this one.
 pub(super) async fn lock_own_account(
     conn: &mut PgConnection,
     principal: &SessionPrincipal,
 ) -> Result<(), DbError> {
-    // Of its own, so that the next statement sees what was committed while this one waited.
-    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE")
-        .bind(principal.user_id().0)
-        .execute(&mut *conn)
-        .await?;
-    let is_signed_in: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
-                         WHERE s.id = $1 AND u.id = $2 AND u.disabled_at IS NULL)",
+    let is_enabled: Option<bool> =
+        sqlx::query_scalar("SELECT disabled_at IS NULL FROM users WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(principal.user_id().0)
+            .fetch_optional(&mut *conn)
+            .await?;
+    // The weakest lock that a `DELETE` waits for.
+    let session: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM sessions WHERE id = $1 AND expires_at > now() FOR KEY SHARE",
     )
     .bind(principal.session_id().0)
-    .bind(principal.user_id().0)
-    .fetch_one(conn)
+    .fetch_optional(conn)
     .await?;
-    if is_signed_in {
+    if is_enabled == Some(true) && session.is_some() {
         Ok(())
     } else {
         Err(Refusal::SIGN_IN_FIRST.into())

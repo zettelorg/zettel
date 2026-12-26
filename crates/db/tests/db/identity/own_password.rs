@@ -67,7 +67,12 @@ async fn a_new_password_shuts_out_whoever_knew_the_old_one() -> Result<()> {
 }
 
 /// What happens to the account in another transaction, while a change of it waits.
-const MEANWHILE: [(&str, ApiErrorCode); 3] = [
+const MEANWHILE: [(&str, ApiErrorCode); 4] = [
+    // Whoever signs out, or is signed out by the provider, locks the session only.
+    (
+        "DELETE FROM sessions WHERE user_id = $1",
+        ApiErrorCode::Unauthenticated,
+    ),
     (
         "UPDATE users SET password_hash = NULL WHERE id = $1",
         ApiErrorCode::InvalidCredentials,
@@ -87,7 +92,8 @@ const MEANWHILE: [(&str, ApiErrorCode); 3] = [
 async fn a_password_is_not_changed_with_what_was_true_before() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let new = new_hash()?;
-    let people = [&world.a.owner, &world.a.admin, &world.a.member];
+    let a = &world.a;
+    let people = [&a.guest, &a.owner, &a.admin, &a.member];
     for (actor, (sql, code)) in people.into_iter().zip(MEANWHILE) {
         let this = signed_in(&db, actor).await?;
         let old = verified(&db, &this).await?;
