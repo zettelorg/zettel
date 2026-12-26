@@ -2,6 +2,7 @@
 //! build the exact router and OpenAPI document the `zettel` binary serves.
 
 mod app_error;
+mod audience;
 pub mod auth;
 mod compression;
 mod config;
@@ -20,7 +21,6 @@ mod spa;
 mod spaces;
 pub mod sso;
 mod state;
-mod stub;
 mod tenancy;
 
 pub use config::{Config, PublicUrl, log_filter_from_env};
@@ -29,4 +29,3 @@ pub use openapi::{document, openapi_json};
 pub use redacted::Redacted;
 pub use router::router;
 pub use state::AppState;
-pub use stub::NotBuilt;

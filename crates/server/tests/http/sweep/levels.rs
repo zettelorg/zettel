@@ -15,12 +15,12 @@ use super::world::Credential;
 use super::{Case, Promise, Sweep};
 use crate::support::Answer;
 
-/// Only for a route that is written, and says a level.
+/// Only for a route that says a level.
 pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
     let Some(needed) = promise.level else {
         return Ok(());
     };
-    let sweep = Sweep::new(case, promise, true).await?;
+    let sweep = Sweep::new(case, promise).await?;
     let checked = compare(&sweep, needed).await;
     sweep.db.close().await?;
     checked
@@ -110,14 +110,14 @@ async fn set_level(sweep: &Sweep<'_>, person: &Actor, level: Option<AccessLevel>
 #[test]
 fn what_depends_on_access_says_so() -> Result<()> {
     let areas = [
-        super::cases_spaces::area(),
-        super::cases_pages::area(),
-        super::cases_live::area(),
+        super::cases_spaces::cases(),
+        super::cases_pages::cases(),
+        super::cases_live::cases(),
     ];
     let promises = super::promises()?;
     let without: Vec<&str> = areas
         .iter()
-        .flat_map(|area| &area.cases)
+        .flatten()
         .filter(|case| promises.get(case.op).is_some_and(|p| p.level.is_none()))
         .map(|case| case.op)
         .collect();

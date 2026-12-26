@@ -3,7 +3,8 @@
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
-    ApiErrorCode, DisplayName, EmailAddress, InviteRole, InviteViewer, NewPassword, WorkspaceRole,
+    ApiErrorCode, DisplayName, EmailAddress, InvitePreviewGrant, InviteRole, InviteViewer,
+    NewPassword, SessionKind, WorkspaceRole,
 };
 use zettel_db::{
     ClientInfo, Db, DbError, Invitee, NewAccount, NewSession, PasswordHash, SecretHash,
@@ -51,6 +52,7 @@ impl Newcomer {
                 token: &self.session,
                 ip: None,
                 user_agent: Some("test"),
+                kind: SessionKind::Browser,
             },
         }
     }
@@ -69,7 +71,8 @@ async fn a_preview_says_what_the_link_is_and_who_looks_at_it() -> Result<()> {
     let token = made(&world.a.invite_token)?;
     let shown = db.preview_invite(&token, None).await?;
     assert_eq!(shown.workspace_name.as_str(), "Workspace a");
-    assert_eq!(shown.role, InviteRole::Member);
+    let role = InviteRole::Member;
+    assert_eq!(shown.grant, InvitePreviewGrant::Workspace { role });
     let by = shown.invited_by.context("nobody")?;
     assert_eq!(
         (by.as_str(), shown.viewer),

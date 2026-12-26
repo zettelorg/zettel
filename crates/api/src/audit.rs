@@ -5,7 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::words::words;
-use crate::{AuditEntryId, Person, Timestamp};
+use crate::{AuditEntryId, Person, Timestamp, TokenName};
 
 /// Everything that is logged. Sharing of single pages is not: the line itself would tell an admin
 /// that a private page exists.
@@ -96,12 +96,25 @@ words! {
     }
 }
 
+/// Through what somebody did something. The name of an API token is the one it had then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AuditVia {
+    /// Without an API token: at a browser, or on the server itself.
+    Session,
+    /// By a program.
+    Rest { token: TokenName },
+    /// By an AI client.
+    Mcp { token: TokenName },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AuditEntry {
     pub id: AuditEntryId,
     pub at: Timestamp,
     /// `null` for the command line, or once the account is deleted.
     pub actor: Option<Person>,
+    pub via: AuditVia,
     pub action: AuditAction,
     /// The id of what was changed: an account, a group, a space and so on, which is why it has no
     /// id type of its own.

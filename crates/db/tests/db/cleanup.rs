@@ -99,8 +99,8 @@ async fn a_connection_under_way_stays_until_its_time_is_up() -> Result<()> {
 async fn nothing_else_is_deleted() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let old = [
-        "INSERT INTO audit_log (workspace_id, id, action, at)
-         VALUES ($1::uuid, gen_random_uuid(), 'token_revoked', '2001-01-01')",
+        "INSERT INTO audit_log (workspace_id, id, action, at, via)
+         VALUES ($1::uuid, gen_random_uuid(), 'token_revoked', '2001-01-01', 'session')",
         "INSERT INTO instance_audit_log (id, action, at)
          VALUES ($1::uuid, 'password_reset', '2001-01-01')",
     ];
@@ -135,5 +135,27 @@ async fn many_rows_go_at_once_and_one_in_use_is_not_waited_for() -> Result<()> {
     other.rollback().await?;
     db.clean_up().await;
     assert_eq!(left(&test_db, over).await?.len(), 0);
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn one_kind_of_row_that_cannot_go_does_not_keep_the_others() -> Result<()> {
+    let (test_db, _world, db) = world().await?;
+    sqlx::raw_sql(
+        "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'no'; END $$;
+         CREATE TRIGGER refuse BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse();
+         UPDATE sessions SET expires_at = now();
+         UPDATE password_resets SET expires_at = now()",
+    )
+    .execute(test_db.pool())
+    .await?;
+    db.clean_up().await;
+    assert!(
+        !left(&test_db, "SELECT id::text FROM sessions")
+            .await?
+            .is_empty()
+    );
+    let links = left(&test_db, "SELECT user_id::text FROM password_resets").await?;
+    assert!(links.is_empty(), "{links:?}");
     test_db.close().await
 }

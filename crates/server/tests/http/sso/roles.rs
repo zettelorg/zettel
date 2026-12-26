@@ -9,9 +9,7 @@ use zettel_test_support::fixtures::{ISSUER, World};
 use crate::support::{Answer, App};
 
 fn is_forbidden(answer: &Answer) -> Result<bool> {
-    Ok(!answer.is_stub
-        && !answer.status.is_success()
-        && answer.refused_as()? == (403, ApiErrorCode::Forbidden))
+    Ok(!answer.status.is_success() && answer.refused_as()? == (403, ApiErrorCode::Forbidden))
 }
 
 /// `crates/db` has the whole table of roles and sessions. This shows that the routes ask it.

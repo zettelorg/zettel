@@ -14,19 +14,25 @@ use zettel_test_support::fixtures::{Actor, Fixture, World};
 
 use crate::support::{Answer, App};
 
-async fn world() -> Result<(TestDb, World, App)> {
+pub(crate) async fn world() -> Result<(TestDb, World, App)> {
     let db = TestDb::new().await?;
     let world = World::create(&db).await?;
     let app = App::new(&db);
     Ok((db, world, app))
 }
 
-fn uri(workspace: &Fixture, rest: &str) -> String {
+pub(crate) fn uri(workspace: &Fixture, rest: &str) -> String {
     format!("/api/workspaces/{}{rest}", workspace.id.0)
 }
 
 /// A request by somebody at a browser. `null` sends no body.
-async fn send(app: &App, actor: &Actor, method: Method, uri: &str, body: Value) -> Result<Answer> {
+pub(crate) async fn send(
+    app: &App,
+    actor: &Actor,
+    method: Method,
+    uri: &str,
+    body: Value,
+) -> Result<Answer> {
     let call = app.call(method, uri).cookie(actor);
     let call = if body.is_null() {
         call
@@ -37,7 +43,7 @@ async fn send(app: &App, actor: &Actor, method: Method, uri: &str, body: Value) 
 }
 
 /// The same by a program.
-async fn send_with_token(
+pub(crate) async fn send_with_token(
     app: &App,
     secret: &str,
     method: Method,

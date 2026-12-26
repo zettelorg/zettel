@@ -1,0 +1,233 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+
+import { useRowWindow } from "@/lib/rowWindow";
+import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
+import { cx } from "@/ui";
+
+import type { RowList } from "./drop-target";
+import type { ItemRow, Row } from "./rows";
+import { keyIntent, typeAhead, type KeyIntent } from "./tree-keys";
+
+/** Rows are taller where a finger has to hit them: the same rule as `--row-h` in the tokens. */
+export function useRowHeight(): number {
+  return useMediaQuery(`${NARROW_QUERY}, (pointer: coarse)`) ? 40 : 30;
+}
+
+/** How long letters typed one after the other count as one word. */
+const TYPING_PAUSE = 600;
+
+/** Where a row is drawn, and whether Tab stops on it. */
+export interface RowSlot {
+  style: CSSProperties;
+  tabIndex: 0 | -1;
+}
+
+/**
+ * The attributes that make an element a row of the tree. Spread them on the row's element, which
+ * needs no handlers of its own: the tree hears the clicks, the keys and the focus of all its rows.
+ */
+export function itemProps(row: ItemRow, slot: RowSlot) {
+  return {
+    role: "treeitem",
+    "data-row": row.key,
+    "aria-level": row.level,
+    "aria-posinset": row.posinset,
+    "aria-setsize": row.setsize,
+    ...(row.twist !== "none" && { "aria-expanded": row.twist === "open" }),
+    tabIndex: slot.tabIndex,
+    style: slot.style,
+  } as const;
+}
+
+export interface TreeListProps {
+  /** The name of the tree for screen readers. */
+  label: string;
+  list: RowList;
+  /** The row Tab stops on. `null`, or a row that is gone: the first one. */
+  focused: string | null;
+  onFocus: (key: string) => void;
+  onToggle: (key: string) => void;
+  /**
+   * A key asked for more than moving focus or opening a row, or a row was clicked, which is the
+   * same as Enter on it: the owner does it.
+   */
+  onIntent: (intent: Exclude<KeyIntent, { do: "focus" | "toggle" }>) => void;
+  /** A row to scroll into view whenever `token` changes, once the row is there. */
+  reveal?: { key: string; token: string } | null;
+  children: (row: Row, slot: RowSlot) => ReactNode;
+  /** What is drawn over the rows, at positions of its own. */
+  overlay?: ReactNode;
+  className?: string;
+}
+
+const isTyped = (event: KeyboardEvent) =>
+  event.key.length === 1 && event.key !== " " && !event.altKey && !event.ctrlKey && !event.metaKey;
+
+/** Whether the key was pressed in the tree itself, and not in a field or a button on a row. */
+function isOnRow(event: KeyboardEvent): boolean {
+  return event.target instanceof HTMLElement && event.target.getAttribute("role") === "treeitem";
+}
+
+/** The row a click or a focus landed on, if it was on a row. */
+function keyAt(target: EventTarget): string | null {
+  const row = target instanceof Element ? target.closest("[data-row]") : null;
+  return row?.getAttribute("data-row") ?? null;
+}
+
+/**
+ * Whether a click is left to what was clicked: a button or a field on the row, and a link that is
+ * to open somewhere else, in a new tab or window.
+ */
+function hasOwnAnswer(event: MouseEvent): boolean {
+  const own = event.target instanceof Element && event.target.closest("button, input") !== null;
+  return own || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+}
+
+function rowElement(tree: HTMLElement | null, key: string): HTMLElement | null {
+  return tree?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
+}
+
+/** Puts focus on a row, wherever it is in the document: after a dialog or a field has closed. */
+export function focusRow(key: string): void {
+  rowElement(document.body, key)?.focus({ preventScroll: true });
+}
+
+function firstItem(list: RowList): string | null {
+  for (const row of list.rows) if (row.kind !== "label") return row.key;
+  return null;
+}
+
+/**
+ * A tree of rows that all have one height, of which only those near the window are in the
+ * document: 10,000 pages cost what 50 do. Focus is on one row at a time and moves with the arrow
+ * keys, Home, End and by typing a name, as the tree pattern of the ARIA practices has it. The row
+ * with focus stays in the document when it is scrolled away, so the keys go on from there.
+ */
+export function TreeList(props: TreeListProps) {
+  const { list, onFocus, onToggle, onIntent, reveal = null } = props;
+  const rowHeight = useRowHeight();
+  const tree = useRef<HTMLDivElement>(null);
+  const focused =
+    props.focused !== null && list.index.has(props.focused) ? props.focused : firstItem(list);
+  const pinnedIndex = focused === null ? null : (list.index.get(focused) ?? null);
+  const { scrollRef, totalHeight, rows, scrollToIndex } = useRowWindow({
+    count: list.rows.length,
+    rowHeight,
+    pinnedIndex,
+  });
+
+  /** Set by a key that moves focus: the row gets it once it is drawn. */
+  const follow = useRef(false);
+  /** Whether focus is in the tree, as far as it was told. */
+  const within = useRef(false);
+  const typed = useRef({ text: "", at: 0 });
+
+  const moveTo = useCallback(
+    (key: string) => {
+      follow.current = true;
+      onFocus(key);
+      const at = list.index.get(key);
+      if (at !== undefined) scrollToIndex(at);
+    },
+    [list, onFocus, scrollToIndex],
+  );
+
+  // After the rows are drawn: a row the keys moved to takes focus, and so does the row that
+  // stands in for one that held focus and is gone, as when its page was removed by somebody else.
+  useLayoutEffect(() => {
+    const lost = within.current && document.activeElement === document.body;
+    if ((follow.current || lost) && focused !== null) {
+      rowElement(tree.current, focused)?.focus({ preventScroll: true });
+    }
+    follow.current = false;
+  });
+
+  const revealed = useRef<string | null>(null);
+  const revealAt = reveal === null ? undefined : list.index.get(reveal.key);
+  useEffect(() => {
+    if (reveal === null || revealAt === undefined || revealed.current === reveal.token) return;
+    revealed.current = reveal.token;
+    scrollToIndex(revealAt);
+  }, [reveal, revealAt, scrollToIndex]);
+
+  function onType(event: KeyboardEvent, from: string) {
+    const now = Date.now();
+    const text = now - typed.current.at > TYPING_PAUSE ? event.key : typed.current.text + event.key;
+    typed.current = { text, at: now };
+    const found = typeAhead(list, from, text);
+    if (found !== null) moveTo(found);
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (focused === null || !isOnRow(event)) return;
+    if (isTyped(event)) {
+      onType(event, focused);
+      return;
+    }
+    const intent = keyIntent(list, focused, event);
+    if (intent === null) return;
+    event.preventDefault();
+    if (intent.do === "focus") moveTo(intent.key);
+    else if (intent.do === "toggle") onToggle(intent.key);
+    else onIntent(intent);
+  }
+
+  function onClick(event: MouseEvent) {
+    const row = list.rows[list.index.get(keyAt(event.target) ?? "") ?? -1];
+    if (row === undefined || row.kind === "label" || hasOwnAnswer(event)) return;
+    // A link on the row says where it leads, for the browser's own ways of opening it. A plain
+    // click is the owner's to carry out, as Enter is.
+    event.preventDefault();
+    onIntent({ do: "activate", row });
+  }
+
+  function onFocusIn(event: FocusEvent) {
+    within.current = true;
+    const key = keyAt(event.target);
+    if (key !== null && key !== focused) onFocus(key);
+  }
+
+  return (
+    <div
+      ref={scrollRef}
+      className={cx("relative min-h-0 flex-1 overflow-y-auto overscroll-contain", props.className)}
+    >
+      <div
+        ref={tree}
+        role="tree"
+        aria-label={props.label}
+        style={{ height: totalHeight }}
+        className="relative outline-none"
+        // Tab stops on one row, never on the tree around the rows.
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        onClick={onClick}
+        onFocus={onFocusIn}
+        onBlur={(event) => {
+          // Focus that goes nowhere stays the tree's: the row that had it may just be gone.
+          if (event.relatedTarget !== null || event.target.isConnected) within.current = false;
+        }}
+      >
+        {rows.map(({ index, top }) => {
+          const row = list.rows[index];
+          if (row === undefined) return null;
+          return props.children(row, {
+            style: { top, height: rowHeight - 1 },
+            tabIndex: row.key === focused ? 0 : -1,
+          });
+        })}
+        {props.overlay}
+      </div>
+    </div>
+  );
+}

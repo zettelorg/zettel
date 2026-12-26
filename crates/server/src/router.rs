@@ -9,10 +9,10 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_swagger_ui::SwaggerUi;
 use zettel_api::ApiErrorCode;
 
-use crate::openapi::describe;
+use crate::openapi::{describe, describe_layers};
 use crate::{
-    ApiError, AppState, events, http, identity, meta, pages, personal, sharing, spa, spaces, sso,
-    tenancy,
+    ApiError, AppState, audience, events, http, identity, meta, pages, personal, sharing, spa,
+    spaces, sso, tenancy,
 };
 
 /// Builds the full application router.
@@ -31,7 +31,7 @@ pub fn router(state: AppState) -> Router {
 /// the same `routes!(..)`, which reads the path and the method from each
 /// `#[utoipa::path]`, so a route cannot be served without being documented.
 pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
-    OpenApiRouter::with_openapi(describe())
+    let (routes, mut document) = OpenApiRouter::with_openapi(describe())
         .merge(meta::routes())
         .merge(identity::routes())
         .merge(tenancy::routes())
@@ -41,16 +41,21 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(sharing::routes())
         .merge(personal::routes())
         .merge(events::routes())
-        .split_for_parts()
+        .merge(audience::routes())
+        .split_for_parts();
+    describe_layers(&mut document);
+    (routes, document)
 }
 
 /// Everything outside the API is the single-page app (or a hint that it was not
 /// embedded). An unknown API path is a typed `unknown_route`, so a typo in a
-/// client's URL is not answered with HTML.
+/// client's URL is not answered with HTML. So is what programs look up about a
+/// server under `/.well-known/`, where a page would look like an answer.
 async fn no_route(request: Request) -> Response {
     let uri = request.uri();
-    if http::is_api(uri.path()) {
-        let message = format!("no such API route: {}", uri.path());
+    let path = uri.path();
+    if http::is_api(path) || path == "/.well-known" || path.starts_with("/.well-known/") {
+        let message = format!("no such API route: {path}");
         return ApiError::new(ApiErrorCode::UnknownRoute, message).into_response();
     }
     spa::serve(uri)

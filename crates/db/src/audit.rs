@@ -3,13 +3,14 @@
 //! An entry is an enum, not free text, so nobody can write a page's title into a log that admins
 //! read. The names in it are the ones admins gave.
 
+use anyhow::anyhow;
 use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessListId, ApiTokenId, AuditAction, AuditEntry, AuditEntryId, AuditPage, GroupId, GroupName,
-    InviteId, InviteRole, SpaceId, SpaceName, TakeoverReason, TokenScope, UserId, WorkspaceId,
-    WorkspaceName, WorkspaceRole,
+    AccessListId, ApiTokenId, AuditAction, AuditEntry, AuditEntryId, AuditPage, AuditVia, GroupId,
+    GroupName, InviteId, InviteRole, SpaceId, SpaceName, TakeoverReason, TokenScope, UserId,
+    WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 
 use crate::codec::decode;
@@ -296,8 +297,8 @@ pub(crate) async fn record_invite_ended_by_reset(
 ) -> Result<(), DbError> {
     let line = WorkspaceAudit::InviteRevoked { invite }.line(workspace);
     sqlx::query(
-        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail, via)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(workspace.0)
     .bind(AuditEntryId::generate().0)
@@ -305,9 +306,27 @@ pub(crate) async fn record_invite_ended_by_reset(
     .bind(line.action.as_str())
     .bind(line.subject)
     .bind(line.detail)
+    .bind(VIA_SESSION)
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// The words of `audit_log.via`.
+pub(crate) const VIA_SESSION: &str = "session";
+pub(crate) const VIA_REST: &str = "rest";
+pub(crate) const VIA_MCP: &str = "mcp";
+
+fn via(word: &str, token: Option<String>) -> Result<AuditVia, DbError> {
+    let token = token.map(decode).transpose()?;
+    match (word, token) {
+        (VIA_SESSION, None) => Ok(AuditVia::Session),
+        (VIA_REST, Some(token)) => Ok(AuditVia::Rest { token }),
+        (VIA_MCP, Some(token)) => Ok(AuditVia::Mcp { token }),
+        (word, _) => Err(DbError::Internal(anyhow!(
+            "a line of the log came by {word:?}"
+        ))),
+    }
 }
 
 /// A line of either log, with the names of whoever did it and of what it is about.
@@ -321,6 +340,8 @@ pub(crate) struct EntryRow {
     subject_id: Option<Uuid>,
     subject_name: Option<String>,
     detail: Option<String>,
+    via: String,
+    token_name: Option<String>,
 }
 
 impl TryFrom<EntryRow> for AuditEntry {
@@ -335,6 +356,7 @@ impl TryFrom<EntryRow> for AuditEntry {
             subject: row.subject_id.map(|id| id.to_string()),
             subject_name: row.subject_name,
             detail: row.detail,
+            via: via(&row.via, row.token_name)?,
         })
     }
 }
@@ -379,7 +401,7 @@ impl Db {
         scope.require(WorkspaceRole::Admin)?;
         let rows = sqlx::query_as(
             "SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
-                    coalesce(s.display_name, g.name) AS subject_name, l.detail
+                    coalesce(s.display_name, g.name) AS subject_name, l.detail, l.via, l.token_name
                FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
                LEFT JOIN users s ON s.id = l.subject_id
                LEFT JOIN groups g ON g.workspace_id = l.workspace_id AND g.id = l.subject_id

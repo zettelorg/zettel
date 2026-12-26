@@ -5,23 +5,12 @@ use serde_json::json;
 use zettel_test_support::fixtures::PASSWORD;
 
 use super::world::Caller;
-use super::{Area, Case, before_the_end, id_of, no_body, no_params, no_query};
+use super::{Case, before_the_end, id_of, no_body, no_params, no_query};
 
 /// Whether requests from other sites are refused yet. Set it together with the rule itself.
 pub(super) const CROSS_SITE_RULE_IN_FORCE: bool = true;
 
-/// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
-/// get shorter.
-const NOT_BUILT: &[&str] = &[];
-
-pub(super) fn area() -> Area {
-    Area {
-        cases: cases(),
-        not_built: NOT_BUILT,
-    }
-}
-
-fn cases() -> Vec<Case> {
+pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
             op: "GET /api/health",
@@ -76,7 +65,7 @@ fn cases() -> Vec<Case> {
             op: "POST /api/auth/login",
             path: no_params,
             query: no_query,
-            body: |w| json!({ "email": w.a.guest.email, "password": PASSWORD }),
+            body: |w| json!({ "email": w.a.guest.email, "password": PASSWORD, "kind": "command_line" }),
             caller: Caller::Nobody,
             success: StatusCode::OK,
         },

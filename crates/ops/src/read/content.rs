@@ -1,6 +1,6 @@
 //! What a route takes and answers with.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use utoipa::openapi::path::{self, ParameterIn, ParameterStyle};
 use utoipa::openapi::schema::{ArrayItems, SchemaType, Type};
@@ -8,6 +8,7 @@ use utoipa::openapi::{Content, RefOr, Required, Response, Schema};
 
 use crate::operation::{Answer, Body, Extent, Named, Parameter, PathTemplate, Place, Shape};
 use crate::problem::Broken;
+use crate::rules;
 use crate::schema::{Kind, Schemas};
 
 /// What is sent, in one of the two ways there are.
@@ -52,6 +53,14 @@ pub(super) fn answer(
         Some(range) if is_range(&answer, range) => Ok((code, Answer::Bytes(Extent::WholeOrRange))),
         Some(_) => Err(Broken::Range),
     }
+}
+
+pub(super) fn refusals(operation: &path::Operation) -> BTreeSet<u16> {
+    let statuses = operation.responses.responses.keys();
+    let statuses = statuses.filter_map(|status| status.parse().ok());
+    statuses
+        .filter(|status| (400..=599).contains(status))
+        .collect()
 }
 
 fn is_range(answer: &Answer, range: &RefOr<Response>) -> bool {
@@ -155,7 +164,9 @@ pub(super) fn parameters<'a>(
     let mut in_path = BTreeMap::new();
     let mut in_query = Vec::new();
     for documented in documented {
-        match parameter(documented, schemas) {
+        let read = parameter(documented, schemas);
+        broken.extend(read.as_ref().ok().and_then(rules::id_type));
+        match read {
             Ok(parameter) if parameter.place == Place::Path => {
                 let before = in_path.insert(parameter.name.clone(), parameter);
                 broken.extend(before.map(|it| Broken::Twice(it.name)));

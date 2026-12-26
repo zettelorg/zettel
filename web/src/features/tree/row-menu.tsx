@@ -1,0 +1,126 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  CornerUpRight,
+  ExternalLink,
+  Link2,
+  PencilLine,
+  Plus,
+  Trash2,
+  UsersRound,
+} from "lucide-react";
+
+import { MenuItem, MenuSeparator } from "@/ui";
+
+import type { Step } from "./drop-target";
+import { canEdit } from "./names";
+import type { ItemRow, PageRow } from "./rows";
+
+/** What the menu of a row can ask for. */
+export interface MenuEvents {
+  openInTab: (row: PageRow) => void;
+  copyLink: (row: PageRow) => void;
+  share: (row: PageRow) => void;
+  add: (row: ItemRow) => void;
+  rename: (row: PageRow) => void;
+  duplicate: (row: PageRow) => void;
+  moveTo: (row: PageRow) => void;
+  step: (row: PageRow, step: Step) => void;
+  trash: (row: PageRow) => void;
+}
+
+/** Whether a row has a menu at all: a page always, a space when pages can be put into it. */
+export function hasMenu(row: ItemRow): boolean {
+  if (row.kind === "page") return true;
+  return row.self.in === "space" && row.access !== null && canEdit[row.access];
+}
+
+function PageItems({ row, on }: { row: PageRow; on: MenuEvents }) {
+  return (
+    <>
+      <MenuItem icon={Plus} onClick={() => on.add(row)}>
+        New page inside
+      </MenuItem>
+      <MenuItem
+        icon={PencilLine}
+        shortcut="F2"
+        aria-keyshortcuts="F2"
+        onClick={() => on.rename(row)}
+      >
+        Rename
+      </MenuItem>
+      <MenuItem icon={Copy} onClick={() => on.duplicate(row)}>
+        Duplicate
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem icon={CornerUpRight} onClick={() => on.moveTo(row)}>
+        Move to…
+      </MenuItem>
+      <MenuItem
+        icon={ArrowUp}
+        shortcut="Alt ↑"
+        aria-keyshortcuts="Alt+ArrowUp"
+        onClick={() => on.step(row, "up")}
+      >
+        Move up
+      </MenuItem>
+      <MenuItem
+        icon={ArrowDown}
+        shortcut="Alt ↓"
+        aria-keyshortcuts="Alt+ArrowDown"
+        onClick={() => on.step(row, "down")}
+      >
+        Move down
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem icon={Trash2} tone="danger" onClick={() => on.trash(row)}>
+        Move to trash
+      </MenuItem>
+    </>
+  );
+}
+
+export interface RowMenuProps {
+  row: ItemRow | null;
+  on: MenuEvents;
+  /** Whether the reader may see who a page is shared with: everyone but a guest. */
+  sharing: boolean;
+}
+
+/**
+ * What can be done with a row, for the right mouse button, a long press, Shift+F10 and the
+ * button on the row. A reader who may not change the page still gets its link, and who it is
+ * shared with.
+ */
+export function RowMenu({ row, on, sharing }: RowMenuProps) {
+  if (row === null) return null;
+  if (row.kind === "group") {
+    return (
+      <MenuItem icon={Plus} onClick={() => on.add(row)}>
+        New page
+      </MenuItem>
+    );
+  }
+  return (
+    <>
+      <MenuItem icon={ExternalLink} onClick={() => on.openInTab(row)}>
+        Open in new tab
+      </MenuItem>
+      <MenuItem icon={Link2} onClick={() => on.copyLink(row)}>
+        Copy link
+      </MenuItem>
+      {sharing && (
+        <MenuItem icon={UsersRound} onClick={() => on.share(row)}>
+          Share…
+        </MenuItem>
+      )}
+      {canEdit[row.node.level] && (
+        <>
+          <MenuSeparator />
+          <PageItems row={row} on={on} />
+        </>
+      )}
+    </>
+  );
+}

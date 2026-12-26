@@ -4,7 +4,7 @@ import { SignedOutNotice, SignInOptions } from "@/features/sso";
 import { Callout } from "@/ui";
 import { AuthPage } from "@/lib/auth-page";
 
-import { CodeLine, howToGetAnAccount } from "./AuthPage";
+import { CodeLine, HowToGetAnAccount } from "./AuthPage";
 import { LoginForm } from "./LoginForm";
 
 /** Nobody can reset a password or make an account by themselves, so the page says who can. */
@@ -26,9 +26,12 @@ function ForgotPassword() {
 }
 
 export function LoginPage() {
-  const { next, signed_out: signedOut } = useSearch({ from: "/login" });
+  const { next, signed_out: signedOut, sso } = useSearch({ from: "/login" });
+  // Somebody whom the provider knows and this server does not is told by the sign-in options
+  // already to ask for an invite.
+  const told = sso === "no_account";
   return (
-    <AuthPage title="Sign in" footer={howToGetAnAccount}>
+    <AuthPage title="Sign in" footer={told ? null : <HowToGetAnAccount />}>
       {signedOut === true && (
         <>
           <Callout tone="ok">You are signed out of Zettel.</Callout>

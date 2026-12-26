@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use zettel_text::title_words;
 
+use crate::best::best;
 use crate::title::Place;
 
 /// A stretch of a title, counted in UTF-16 code units, as JavaScript does.
@@ -18,10 +19,10 @@ pub(super) fn marks<'a>(title: &str, places: impl IntoIterator<Item = Place<'a>>
     let words = title_words(title).words;
     let places = places.into_iter();
     let ranges = places.filter_map(|place| Some(words.get(place.at)?.range_of(place.wanted)));
-    let mut ranges: Vec<Range<usize>> = ranges.collect();
-    ranges.sort_by_key(|range| range.start);
+    let ranges: Vec<Range<usize>> = ranges.collect();
+    let count = ranges.len();
     let mut joined: Vec<Range<usize>> = Vec::new();
-    for range in ranges {
+    for range in best(ranges, count, |range| range.start) {
         match joined.last_mut() {
             Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
             _ => joined.push(range),

@@ -12,7 +12,7 @@ use tower::ServiceExt as _;
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 use zettel_db::{Channel, Db};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
-use zettel_server::{AppState, Config, NotBuilt};
+use zettel_server::{AppState, Config};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -129,7 +129,8 @@ impl Call {
         self.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
     }
 
-    /// Sends the request. If it succeeds, both it and the answer have to be what the document says.
+    /// Sends the request. The answer has to be one that the document knows, and if it is a success, the
+    /// request as well.
     pub(crate) async fn send(self) -> Result<Answer> {
         let (path, query) = self.uri.split_once('?').unwrap_or((&self.uri, ""));
         let operation = described::operation(&self.method, path)?;
@@ -144,14 +145,11 @@ impl Call {
             .await?;
         let answer = Answer {
             status: response.status(),
-            is_stub: response.extensions().get::<NotBuilt>().is_some(),
             headers: response.headers().clone(),
             body: to_bytes(response.into_body(), usize::MAX).await?,
         };
-        let succeeds = answer.status.is_success() || answer.status.is_redirection();
-        if let Some(operation) = operation.filter(|_| succeeds) {
-            let compared = described::request(operation, &query, sent.as_bytes())
-                .and_then(|()| described::answer(operation, &answer));
+        if let Some(operation) = operation {
+            let compared = described::exchange(operation, (&query, sent.as_bytes()), &answer);
             compared.with_context(|| format!("{} {}", operation.method, operation.path))?;
         }
         Ok(answer)
@@ -161,8 +159,6 @@ impl Call {
 #[derive(Debug)]
 pub(crate) struct Answer {
     pub(crate) status: StatusCode,
-    /// Whether the handler is not written yet.
-    pub(crate) is_stub: bool,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Bytes,
 }

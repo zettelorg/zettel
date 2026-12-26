@@ -34,6 +34,25 @@ impl PageList {
         }
     }
 
+    /// The list that belongs to the page itself, if it has one.
+    #[must_use]
+    pub fn own(self) -> Option<AccessListId> {
+        match self {
+            Self::Inherited(_) => None,
+            Self::Extended { own, .. } | Self::Restricted(own) => Some(own),
+        }
+    }
+
+    /// The list that a page adds to, or that it has without one of its own. `None` for one that stands
+    /// alone.
+    #[must_use]
+    pub fn above(self) -> Option<AccessListId> {
+        match self {
+            Self::Inherited(above) | Self::Extended { parent: above, .. } => Some(above),
+            Self::Restricted(_) => None,
+        }
+    }
+
     /// How the share dialog calls it.
     #[must_use]
     pub fn mode(self) -> SharingMode {
@@ -53,7 +72,10 @@ impl PageList {
 ///
 /// [`DbError::Internal`] if `place` was found in another transaction, or is no place for a page any
 /// more: it is in the trash or in another space. Otherwise fails if the query fails.
-pub async fn list_in(tx: &mut WorkspaceTx, place: &Container) -> Result<AccessListId, DbError> {
+pub(crate) async fn list_in(
+    tx: &mut WorkspaceTx,
+    place: &Container,
+) -> Result<AccessListId, DbError> {
     place.belongs_to(tx)?;
     stored_list(tx, place.space_id(), place.parent_id()).await
 }

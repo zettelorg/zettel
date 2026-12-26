@@ -65,6 +65,12 @@ fi
 
 args+=(--tag "$image")
 
+# The version is the tag of exactly this commit (cliff.toml says what tags look like). Without one the
+# Dockerfile's own default stays.
+if version=$(git describe --tags --exact-match --match '[0-9]*.[0-9]*.[0-9]*' 2>/dev/null); then
+  args+=(--build-arg "ZETTEL_VERSION=${version}")
+fi
+
 # BuildKit has no time limit of its own for a cache that stalls. With one to read from, the build gets
 # 15 minutes. After that it starts again without, from the steps the builder has already done. The
 # builder is stopped in between (the next build starts it): it would still wait for the stalled cache,

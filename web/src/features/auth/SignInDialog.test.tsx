@@ -82,7 +82,11 @@ describe("the sign-in dialog", () => {
       expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument(),
     );
     expect(api.calls("POST /api/auth/login")).toEqual([
-      { path: null, query: {}, body: { email: "ana@example.org", password: "correct horse" } },
+      {
+        path: null,
+        query: {},
+        body: { email: "ana@example.org", password: "correct horse", kind: "browser" },
+      },
     ]);
     // Whether to try again is the person's decision: the form is as they left it.
     expect(api.calls("POST /api/workspaces")).toHaveLength(1);

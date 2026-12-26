@@ -60,6 +60,58 @@ async fn whoever_missed_commits_is_told_once() -> Result<()> {
     rig.close().await
 }
 
+/// It has to go on from what it can read now, and not from what it could read before.
+#[tokio::test]
+async fn whoever_missed_that_they_lost_access_is_told_nothing_more() -> Result<()> {
+    let rig = Rig::new().await?;
+    let mut client = rig.ready(&rig.world.a.member).await?;
+    let revoke = "DELETE FROM access_grants WHERE access_list_id = $1::uuid";
+    rig.change(revoke, &[rig.pages.restricted_list.0]).await?;
+    for _ in 0..1100 {
+        rig.announce(vec![WorkspaceSignal::WorkspaceChanged]);
+    }
+    client.hears(WorkspaceEvent::Resync).await?;
+    let on = |list| {
+        WorkspaceSignal::Pages(PageSet::Changed {
+            before: list,
+            after: list,
+            page_ids: vec![PageId::generate()],
+        })
+    };
+    rig.announce(vec![on(rig.pages.restricted_list)]);
+    rig.announce(vec![WorkspaceSignal::MembersChanged]);
+    client.hears(WorkspaceEvent::MembersChanged).await?;
+    rig.close().await
+}
+
+/// The others need the database as well: other workspaces, and every request.
+#[tokio::test]
+async fn few_sockets_ask_the_database_at_once() -> Result<()> {
+    let rig = Rig::new().await?;
+    let mut clients = Vec::new();
+    for _ in 0..8 {
+        clients.push(rig.ready(&rig.world.a.member).await?);
+    }
+    let meanwhile = async {
+        rig.announce(vec![ACCESS_CHANGED]);
+        rig.until_locks("access_lists", "false", LOADS_PER_WORKSPACE)
+            .await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asking = rig.locks("access_lists", "false").await?;
+        rig.release().await?;
+        anyhow::Ok(asking)
+    };
+    assert_eq!(
+        rig.while_locked("access_lists", meanwhile).await?,
+        LOADS_PER_WORKSPACE
+    );
+    rig.announce(vec![WorkspaceSignal::WorkspaceChanged]);
+    for client in &mut clients {
+        client.hears(WorkspaceEvent::WorkspaceChanged).await?;
+    }
+    rig.close().await
+}
+
 /// What is loaded may be newer than what was announced. A page that was renamed on a list, moved away
 /// from it, and only then the client was put on the list: they could read it at no time.
 #[tokio::test]
@@ -88,7 +140,6 @@ async fn a_client_that_is_behind_learns_no_page_that_it_never_saw() -> Result<()
     rig.announce(vec![ACCESS_CHANGED]);
     drop(busy);
 
-    client.hears(WorkspaceEvent::TreeChanged).await?;
     client.hears(WorkspaceEvent::AccessChanged).await?;
     // From here on, the list is one of theirs.
     let page_ids = page();

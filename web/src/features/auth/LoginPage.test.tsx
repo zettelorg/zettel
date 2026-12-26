@@ -42,7 +42,11 @@ describe("the sign-in page", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family"));
     expect(api.calls("POST /api/auth/login")).toEqual([
-      { path: null, query: {}, body: { email: "ana@example.org", password: "correct horse" } },
+      {
+        path: null,
+        query: {},
+        body: { email: "ana@example.org", password: "correct horse", kind: "browser" },
+      },
     ]);
     // The answer of the sign-in is who is signed in: nobody is asked a second time.
     expect(api.calls("GET /api/session")).toHaveLength(1);
@@ -75,6 +79,7 @@ describe("the sign-in page", () => {
       expect(api.calls("POST /api/auth/login")[0]?.body).toEqual({
         email: "ana@example.org",
         password: " two  spaces ",
+        kind: "browser",
       }),
     );
   });
@@ -251,6 +256,50 @@ describe("the sign-in page", () => {
     await fillIn(user);
     await user.click(signInButton());
     expect(await screen.findByRole("alert")).toHaveTextContent("This account signs in another way");
+  });
+
+  describe("for somebody without an account", () => {
+    const authentik = { key: "oidc", name: "authentik", sign_out_url: null };
+    const offering = (newAccounts: "invited" | "anyone") => ({
+      "GET /api/session": anonymous,
+      "GET /api/auth/methods": () => ({
+        password: "everyone" as const,
+        new_accounts: newAccounts,
+        providers: [authentik],
+        redirect_to: null,
+      }),
+    });
+
+    it("says that accounts come from invites where they do", async () => {
+      mockApi(offering("invited"));
+      await open();
+      expect(screen.getByText(/Accounts are made from invite links/)).toBeInTheDocument();
+    });
+
+    it("says that the provider makes one where it does, and nothing about invites", async () => {
+      mockApi(offering("anyone"));
+      await open();
+      expect(
+        screen.getByText("No account yet? Continue with authentik, and one is made for you."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/invite/i)).not.toBeInTheDocument();
+    });
+
+    it("says nothing while the server has not said which it is", async () => {
+      mockApi({
+        "GET /api/session": anonymous,
+        "GET /api/auth/methods": () => apiFailure("unavailable"),
+      });
+      await open();
+      expect(screen.queryByText(/No account yet/)).not.toBeInTheDocument();
+    });
+
+    it("is told once to ask for an invite, by what says why the provider did not let them in", async () => {
+      mockApi(offering("invited"));
+      await open("/login?sso=no_account");
+      expect(screen.getAllByText(/invite link/)).toHaveLength(1);
+      expect(screen.queryByText(/No account yet\?/)).not.toBeInTheDocument();
+    });
   });
 
   it("tells someone who just signed out that it worked", async () => {

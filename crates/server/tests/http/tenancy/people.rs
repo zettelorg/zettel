@@ -136,7 +136,8 @@ async fn the_log_is_read_page_by_page() -> Result<()> {
     let (db, world, app) = world().await?;
     let admin = &world.a.admin;
     db.run(
-        "INSERT INTO audit_log (workspace_id, id, action) SELECT $1::uuid, uuidv7(), 'member_left'
+        "INSERT INTO audit_log (workspace_id, id, action, via)
+         SELECT $1::uuid, uuidv7(), 'member_left', 'session'
            FROM generate_series(1, 101)",
         &[&world.a.id.0.to_string()],
     )

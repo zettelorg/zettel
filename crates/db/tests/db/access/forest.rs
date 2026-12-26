@@ -3,18 +3,18 @@
 
 use std::collections::HashMap;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
 use zettel_api::{
     AccessLevel, AccessListId, Grantee, GroupId, PageId, ParentRef, TokenScope, UserId,
 };
-use zettel_db::{Channel, Db, Reach, Scope, SecretHash};
+use zettel_db::{Db, Reach, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
-use crate::support::{scope, world};
+use crate::support::{program, scope, world};
 
 /// One page in a random forest. Numbers are cut to what there is.
 #[derive(Debug, Clone)]
@@ -45,24 +45,28 @@ fn sketches(count: usize) -> Result<Vec<Sketch>> {
 }
 
 #[derive(Debug, Default)]
-struct List {
-    above: Option<AccessListId>,
-    grants: HashMap<Grantee, AccessLevel>,
+pub(super) struct List {
+    pub(super) above: Option<AccessListId>,
+    pub(super) grants: HashMap<Grantee, AccessLevel>,
 }
 
 /// What the test knows about one workspace.
-struct Forest {
-    lists: HashMap<AccessListId, List>,
+pub(super) struct Forest {
+    pub(super) lists: HashMap<AccessListId, List>,
     /// The default list of each space.
     spaces: Vec<TestSpace>,
-    people: Vec<UserId>,
-    pages: Vec<(PageId, AccessListId)>,
-    members: HashMap<GroupId, Vec<UserId>>,
-    guest: UserId,
+    pub(super) people: Vec<UserId>,
+    pub(super) pages: Vec<(PageId, AccessListId)>,
+    pub(super) members: HashMap<GroupId, Vec<UserId>>,
+    pub(super) guest: UserId,
 }
 
 impl Forest {
-    async fn grow(db: &TestDb, workspace: &Fixture, second_owner: &Actor) -> Result<Self> {
+    pub(super) async fn grow(
+        db: &TestDb,
+        workspace: &Fixture,
+        second_owner: &Actor,
+    ) -> Result<Self> {
         let Fixture {
             owner,
             admin,
@@ -205,13 +209,6 @@ impl Forest {
             (true, false) => Some(level.min(AccessLevel::View)),
         }
     }
-}
-
-/// Whoever holds the API token with this secret.
-async fn program(db: &Db, workspace: &Fixture, secret: String) -> Result<Scope> {
-    let secret = SecretHash::of(&zettel_api::ApiTokenSecret::try_from(secret)?);
-    let token = db.principal_by_token(&secret, Channel::Rest).await?;
-    Ok(db.enter(&token.context("no token")?, workspace.id).await?)
 }
 
 /// `person` in `here`, against what they should see there and that they see nothing of `elsewhere`.

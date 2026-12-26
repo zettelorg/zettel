@@ -6,8 +6,9 @@ use zettel_api::{
     WorkspaceRole,
 };
 
+use crate::audit::{VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::codec::decode;
-use crate::{Credential, Db, DbError, Principal, Reach, Refusal};
+use crate::{Channel, Credential, Db, DbError, Principal, Reach, Refusal};
 
 /// How far the credential of a request goes, whatever the person behind it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,8 +37,10 @@ enum EnteredWith {
         id: ApiTokenId,
         scope: TokenScope,
         reach: Reach,
+        channel: Channel,
     },
-    /// Nothing yet: the membership is made in this very transaction. Such a scope opens no other one.
+    /// Nothing: it is good in this very transaction, for which an invite is the reason. Such a scope opens no
+    /// other one.
     Joining,
 }
 
@@ -102,6 +105,18 @@ impl Scope {
         }
     }
 
+    /// What the log says about how the caller came in, in the words of `audit_log.via`, and with which
+    /// token.
+    pub(crate) fn via(&self) -> (&'static str, Option<ApiTokenId>) {
+        match self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => (VIA_SESSION, None),
+            EnteredWith::Token { id, channel, .. } => match channel {
+                Channel::Rest => (VIA_REST, Some(id)),
+                Channel::Mcp => (VIA_MCP, Some(id)),
+            },
+        }
+    }
+
     /// The highest level the credential allows on any page.
     #[must_use]
     pub fn ceiling(&self) -> AccessLevel {
@@ -152,7 +167,8 @@ impl Scope {
         }
     }
 
-    /// Someone who becomes a member right now, at a browser. Only `LockedTx::join` may call this.
+    /// Someone who becomes a member right now, at a browser, or in whose name an invite is accepted. Only
+    /// `LockedTx::join` and `LockedTx::go_on_as` may call this.
     pub(crate) fn newcomer(
         workspace_id: WorkspaceId,
         user_id: UserId,
@@ -324,11 +340,16 @@ impl Db {
                 return Err(Refusal::NO_WORKSPACE.into());
             }
             Credential::Token {
-                id, scope, reach, ..
+                id,
+                scope,
+                reach,
+                channel,
+                ..
             } => EnteredWith::Token {
                 id: *id,
                 scope: *scope,
                 reach: *reach,
+                channel: *channel,
             },
         };
         let role: Option<String> = sqlx::query_scalar(

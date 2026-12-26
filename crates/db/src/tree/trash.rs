@@ -1,1 +1,239 @@
-//! Into the trash and back.
+//! The trash: what is in it, how pages get there, and how they come back.
+
+use sqlx::FromRow;
+use sqlx::types::time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{
+    AccessLevel, ApiErrorCode, MovePage, Page, PageId, PageOrder, RestorePage, RestorePlace,
+    TrashedPage,
+};
+
+use super::announce::{announce_gone, announce_new, with_lists};
+use super::moves::relocate;
+use super::read::read_page;
+use super::{LivePage, PageInTrash};
+use crate::access::{as_reader, readable_cte};
+use crate::codec::decode;
+use crate::tenancy::{person, read_all};
+use crate::write::{WorkspaceTx, retry};
+use crate::{Db, DbError, Refusal, Scope};
+
+impl Refusal {
+    /// For a page that cannot go back to where it was. It says no more than the list of the trash.
+    pub(crate) const PARENT_TRASHED: Self = Self::new(
+        ApiErrorCode::ParentTrashed,
+        "this page was in one that is in the trash: choose another place",
+    );
+}
+
+/// `can_go_back`: what it was in is not in the trash. The partial index on `trash_root_id` serves this, and
+/// a page has a root exactly if it is in the trash.
+const TRASH: &str = concat!(
+    readable_cte!(),
+    "SELECT p.id, p.title, p.icon, r.level, p.trashed_at, p.trashed_by,
+            trasher.display_name AS trasher_name,
+            above.trashed_at IS NULL AS can_go_back
+       FROM pages p JOIN readable r ON r.id = p.access_list_id
+       LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
+       LEFT JOIN users trasher ON trasher.id = p.trashed_by
+      WHERE p.workspace_id = $1 AND p.trash_root_id IS NOT NULL
+        AND (p.trash_root_id = p.id OR above.id IS NULL
+             OR above.access_list_id NOT IN (SELECT id FROM readable))
+      ORDER BY p.trashed_at DESC, p.id LIMIT 500"
+);
+
+#[derive(FromRow)]
+struct TrashRow {
+    id: Uuid,
+    title: String,
+    icon: Option<String>,
+    level: i16,
+    trashed_at: OffsetDateTime,
+    trashed_by: Option<Uuid>,
+    trasher_name: Option<String>,
+    can_go_back: bool,
+}
+
+impl TryFrom<TrashRow> for TrashedPage {
+    type Error = DbError;
+
+    fn try_from(row: TrashRow) -> Result<Self, DbError> {
+        let level: AccessLevel = decode(row.level)?;
+        let restore = if level < AccessLevel::Edit {
+            RestorePlace::NotAllowed
+        } else if row.can_go_back {
+            RestorePlace::Original
+        } else {
+            RestorePlace::Choose
+        };
+        Ok(Self {
+            id: PageId(row.id),
+            title: decode(row.title)?,
+            icon: row.icon.map(decode).transpose()?,
+            at: row.trashed_at.into(),
+            by: person(row.trashed_by, row.trasher_name)?,
+            level,
+            restore,
+        })
+    }
+}
+
+impl LivePage {
+    /// Puts the page in the trash, with every live page below it, also those that the caller cannot see.
+    /// Pages below that are in the trash already stay what they are: somebody put them there before.
+    pub(crate) async fn trash(self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
+        self.belongs_to(tx)?;
+        let scope = tx.scope().clone();
+        let trashed: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "WITH RECURSIVE sub AS (
+               SELECT $2::uuid AS id
+               UNION ALL
+               SELECT c.id FROM sub s
+                 JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id AND c.trashed_at IS NULL
+             )
+             UPDATE pages p SET trashed_at = now(), trash_root_id = $2, trashed_by = $3 FROM sub
+              WHERE p.workspace_id = $1 AND p.id = sub.id AND p.trashed_at IS NULL
+             RETURNING p.id, p.access_list_id",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(self.page_id().0)
+        .bind(scope.user_id().0)
+        .fetch_all(tx.conn())
+        .await?;
+        announce_gone(tx, with_lists(trashed));
+        Ok(())
+    }
+}
+
+impl PageInTrash {
+    /// Takes the page out of the trash where it is, with what went there together with it. No access list
+    /// changes, so the caller's level still holds.
+    ///
+    /// What the page is in may be in the trash itself. The caller has made sure that it is not, or moves
+    /// the page away before the commit.
+    pub(crate) async fn restore(self, tx: &mut WorkspaceTx) -> Result<LivePage, DbError> {
+        self.belongs_to(tx)?;
+        // `IS NOT DISTINCT FROM` keeps Postgres from the index on `trash_root_id`. With statistics from
+        // before the page went to the trash it expects next to nothing there, and would read everything
+        // that went with it again for each page: 50,000 pages took longer than a statement may.
+        let restored: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "WITH RECURSIVE sub AS (
+               SELECT $2::uuid AS id
+               UNION ALL
+               SELECT c.id FROM sub s
+                 JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
+                               AND c.trash_root_id IS NOT DISTINCT FROM $3
+             )
+             UPDATE pages p SET trashed_at = NULL, trash_root_id = NULL, trashed_by = NULL FROM sub
+              WHERE p.workspace_id = $1 AND p.id = sub.id
+             RETURNING p.id, p.access_list_id",
+        )
+        .bind(tx.scope().workspace_id().0)
+        .bind(self.page_id().0)
+        .bind(self.root().0)
+        .fetch_all(tx.conn())
+        .await?;
+        announce_new(tx, with_lists(restored));
+        Ok(LivePage {
+            read_in: self.read_in,
+            page_id: self.page_id,
+            space_id: self.space_id,
+            parent_id: self.parent_id,
+            list: self.list,
+            level: self.level,
+        })
+    }
+
+    /// Whether the page can go back to where it was: what it was in is not in the trash. For a page that
+    /// went there together with the one above it, it always is.
+    async fn can_go_back(&self, tx: &mut WorkspaceTx) -> Result<bool, DbError> {
+        let Some(parent) = self.parent_id() else {
+            return Ok(true);
+        };
+        let is_live = sqlx::query_scalar(
+            "SELECT trashed_at IS NULL FROM pages WHERE workspace_id = $1 AND id = $2",
+        );
+        let is_live = is_live.bind(tx.scope().workspace_id().0).bind(parent.0);
+        Ok(is_live.fetch_one(tx.conn()).await?)
+    }
+}
+
+impl Db {
+    /// What the caller can see of the trash, newest first and at most 500 pages: those that somebody put
+    /// there, and those that went along with a page that the caller cannot see.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn trash(&self, scope: &Scope) -> Result<Vec<TrashedPage>, DbError> {
+        let rows = as_reader::<TrashRow>(TRASH, scope);
+        read_all(rows.fetch_all(&self.pool).await?)
+    }
+
+    /// Puts a page and everything below it in the trash.
+    ///
+    /// # Errors
+    ///
+    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. Otherwise fails if a query fails.
+    pub async fn trash_page(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
+        retry(|| self.trash_page_once(scope, page)).await
+    }
+
+    async fn trash_page_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
+        let mut tx = self.write_in(scope).await?;
+        let live = tx.live_page(page, AccessLevel::Edit).await?;
+        live.trash(&mut tx).await?;
+        tx.commit().await
+    }
+
+    /// Takes a page out of the trash, with what went there together with it: back to where it was, or to
+    /// the end of another place. That is a move, with all that a move asks of the caller. Otherwise
+    /// somebody who may only edit a page could put it in the trash and take it out in a place of their own.
+    ///
+    /// # Errors
+    ///
+    /// As for `WorkspaceTx::page_in_trash`, where the caller needs `edit`. `parent_trashed` if the page
+    /// cannot go back to where it was. With another place, as for [`Db::move_page`]. Otherwise fails if a
+    /// query fails.
+    pub async fn restore_page(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        to: &RestorePage,
+    ) -> Result<Page, DbError> {
+        retry(|| self.restore_page_once(scope, page, to)).await
+    }
+
+    async fn restore_page_once(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        to: &RestorePage,
+    ) -> Result<Page, DbError> {
+        let mut tx = self.write_in(scope).await?;
+        let trashed = tx.page_in_trash(page, AccessLevel::Edit).await?;
+        match *to {
+            RestorePage::Original => {
+                if !trashed.can_go_back(&mut tx).await? {
+                    return Err(Refusal::PARENT_TRASHED.into());
+                }
+                trashed.restore(&mut tx).await?;
+            }
+            RestorePage::Into {
+                parent,
+                access_change,
+            } => {
+                let live = trashed.restore(&mut tx).await?;
+                let to = MovePage {
+                    parent,
+                    order: PageOrder::Last,
+                    access_change,
+                };
+                relocate(&mut tx, live, &to).await?;
+            }
+        }
+        let restored = read_page(tx.conn(), scope, page).await?;
+        tx.commit().await?;
+        Ok(restored)
+    }
+}

@@ -3,14 +3,13 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{PageId, PageSharing, RestrictPage, SetGrant, WorkspaceId};
+use zettel_api::{AccessLevel, PageId, PageSharing, RestrictPage, SetGrant, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{FullMember, FullMemberWithFull, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Tells who has access to a page, and why.
@@ -35,11 +34,13 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn get_page_access(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<PageSharing>, AppError> {
-    Err(not_built())
+    let db = state.db();
+    let access = db.page_access(&scope, page_id, AccessLevel::View).await?;
+    Ok(Json(db.page_sharing(&access).await?))
 }
 
 /// Shares a page with someone, changes their level, or stops sharing it with them.
@@ -71,12 +72,13 @@ pub(crate) async fn get_page_access(
     )
 )]
 pub(crate) async fn set_page_access(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberWithFull>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_body): Body<SetGrant>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberWithFull>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(body): Body<SetGrant>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().set_page_grant(&scope, page_id, body).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Gives a page an access list that stands alone, so that access to what is above it no longer
@@ -105,12 +107,13 @@ pub(crate) async fn set_page_access(
     )
 )]
 pub(crate) async fn restrict_page(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberWithFull>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_body): Body<RestrictPage>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberWithFull>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(body): Body<RestrictPage>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().restrict_page(&scope, page_id, body.keep).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Removes a page's own access list, so that whoever can open what is above it can open the page.
@@ -137,9 +140,10 @@ pub(crate) async fn restrict_page(
     )
 )]
 pub(crate) async fn inherit_page_access(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberWithFull>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberWithFull>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().inherit_page_access(&scope, page_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
