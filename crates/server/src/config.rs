@@ -141,7 +141,7 @@ fn text(name: &str, value: Option<OsString>) -> anyhow::Result<Option<String>> {
 /// single request, and says what goes wrong at `warn`.
 const DEFAULT_LOG: &str = "info,rmcp=warn";
 
-/// What to log, from `RUST_LOG`: [`DEFAULT_LOG`] when it is unset or empty.
+/// What to log, from `RUST_LOG`: `info,rmcp=warn` when it is unset or empty.
 ///
 /// # Errors
 ///
