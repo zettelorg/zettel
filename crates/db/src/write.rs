@@ -36,8 +36,8 @@ use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
 use crate::{
-    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
-    WorkspaceSignal,
+    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
+    WorkspaceAudit, WorkspaceSignal,
 };
 
 /// How long a `COMMIT` may take before its outcome counts as unknown. Tests do not wait that long.
@@ -263,9 +263,33 @@ impl LockedTx {
     /// Refuses someone who is a member already as [`Refusal::ALREADY_A_MEMBER`]. The caller has
     /// established that the person behind the request is `user`, or has just made that account.
     pub(crate) async fn join(
+        self,
+        user: UserId,
+        role: WorkspaceRole,
+    ) -> Result<WorkspaceTx, DbError> {
+        self.add(user, role, &WorkspaceAudit::MemberJoined { user, role })
+            .await
+    }
+
+    /// The same for somebody who is in a group of the sign-in provider, which the log says.
+    pub(crate) async fn join_by_group(
+        self,
+        user: UserId,
+        role: WorkspaceRole,
+    ) -> Result<WorkspaceTx, DbError> {
+        self.add(
+            user,
+            role,
+            &WorkspaceAudit::MemberJoinedByGroup { user, role },
+        )
+        .await
+    }
+
+    async fn add(
         mut self,
         user: UserId,
         role: WorkspaceRole,
+        entry: &WorkspaceAudit<'_>,
     ) -> Result<WorkspaceTx, DbError> {
         let added = sqlx::query(
             "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
@@ -284,10 +308,9 @@ impl LockedTx {
             scope: Scope::newcomer(self.workspace, user, role),
             locked: self,
         };
-        tx.audit(&WorkspaceAudit::MemberJoined { user, role })
-            .await?;
+        tx.audit(entry).await?;
         tx.signal(WorkspaceSignal::MembersChanged);
-        tx.signal(WorkspaceSignal::AccessChanged);
+        tx.signal(WorkspaceSignal::AccessChanged(Readers::People(vec![user])));
         Ok(tx)
     }
 }

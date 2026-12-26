@@ -29,7 +29,8 @@ const inBoth = (admin = false) => ({
 async function open(path = "/w/family", admin = false) {
   const api = mockApi(inBoth(admin));
   const app = renderApp(path);
-  await screen.findByRole("main");
+  // Not "main": the loading screen has one too, before the shell is there.
+  await screen.findByRole("link", { name: "Skip to content" });
   return { ...app, api, user: userEvent.setup() };
 }
 

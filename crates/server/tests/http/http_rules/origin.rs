@@ -58,8 +58,7 @@ async fn no_route_changes_anything_for_another_site() -> Result<()> {
                 "{method} {uri}"
             );
         }
-        let own = app.call(method.clone(), &uri).json("not json");
-        let answer = own.send().await?;
+        let answer = app.call(method.clone(), &uri).send().await?;
         let refused = answer.refused_as().ok();
         assert_ne!(
             refused,

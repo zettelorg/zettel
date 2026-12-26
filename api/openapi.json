@@ -449,6 +449,7 @@
           "sso_admin_revoked",
           "workspace_renamed",
           "member_joined",
+          "member_joined_by_group",
           "member_role_changed",
           "member_removed",
           "member_left",
@@ -596,16 +597,21 @@
         "type": "object"
       },
       "ConfirmConnection": {
-        "description": "A yes. It repeats what was shown, so that it never counts for something else.",
+        "description": "A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.",
         "properties": {
-          "provider_email": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "id": {
+            "$ref": "#/components/schemas/ConnectionId"
           }
         },
+        "required": [
+          "id"
+        ],
         "type": "object"
+      },
+      "ConnectionId": {
+        "description": "A question before an account is connected (not its secret).",
+        "format": "uuid",
+        "type": "string"
       },
       "ConnectionKind": {
         "description": "What a yes does.",
@@ -622,7 +628,7 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "url": {
-            "type": "string"
+            "$ref": "#/components/schemas/SecretUrl"
           }
         },
         "required": [
@@ -1252,24 +1258,8 @@
                 "type": "string"
               },
               "with": {
-                "description": "A new one, which is signed in afterwards.",
-                "properties": {
-                  "display_name": {
-                    "$ref": "#/components/schemas/DisplayName"
-                  },
-                  "email": {
-                    "$ref": "#/components/schemas/EmailAddress"
-                  },
-                  "password": {
-                    "$ref": "#/components/schemas/NewPassword"
-                  }
-                },
-                "required": [
-                  "email",
-                  "display_name",
-                  "password"
-                ],
-                "type": "object"
+                "$ref": "#/components/schemas/NewInvitee",
+                "description": "A new one, which is signed in afterwards."
               }
             },
             "required": [
@@ -1521,6 +1511,26 @@
           "role",
           "label",
           "lifetime"
+        ],
+        "type": "object"
+      },
+      "NewInvitee": {
+        "description": "What a new account is made of.",
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "password"
         ],
         "type": "object"
       },
@@ -2058,6 +2068,9 @@
           "account_email": {
             "$ref": "#/components/schemas/EmailAddress"
           },
+          "id": {
+            "$ref": "#/components/schemas/ConnectionId"
+          },
           "kind": {
             "$ref": "#/components/schemas/ConnectionKind"
           },
@@ -2073,6 +2086,7 @@
           }
         },
         "required": [
+          "id",
           "kind",
           "provider",
           "account_email"
@@ -2353,6 +2367,11 @@
         "format": "return-path",
         "maxLength": 500,
         "minLength": 1,
+        "type": "string"
+      },
+      "SecretUrl": {
+        "description": "An address that lets whoever opens it do something once: join a workspace, or choose a new password.\nIts secret is in the fragment.",
+        "format": "secret",
         "type": "string"
       },
       "SessionDevice": {
@@ -3544,7 +3563,7 @@
   "paths": {
     "/api/admin/audit": {
       "get": {
-        "operationId": "instance_audit",
+        "operationId": "list_instance_audit",
         "parameters": [
           {
             "description": "The `next` of the page before this one; left out for the first page",
@@ -3600,7 +3619,7 @@
     "/api/admin/sso": {
       "get": {
         "description": "Asks the provider now whether it works, so this can take a while. The settings come from the\nserver's environment and cannot be changed here. The client secret is not among them.",
-        "operationId": "overview",
+        "operationId": "get_sso_overview",
         "responses": {
           "200": {
             "content": {
@@ -3644,7 +3663,7 @@
     },
     "/api/admin/users": {
       "get": {
-        "operationId": "users",
+        "operationId": "list_accounts",
         "responses": {
           "200": {
             "content": {
@@ -3692,7 +3711,7 @@
     "/api/admin/users/{user_id}": {
       "patch": {
         "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
-        "operationId": "change_user",
+        "operationId": "change_account",
         "parameters": [
           {
             "in": "path",
@@ -3754,6 +3773,7 @@
           "admin"
         ],
         "x-audience": "instance_admin",
+        "x-effect": "share",
         "x-token": "none"
       }
     },
@@ -3809,11 +3829,13 @@
           "admin"
         ],
         "x-audience": "instance_admin",
+        "x-effect": "share",
         "x-token": "none"
       }
     },
     "/api/auth/connect": {
       "delete": {
+        "description": "Also succeeds when there is none.",
         "operationId": "drop_connection",
         "responses": {
           "204": {
@@ -3832,15 +3854,16 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Says no, and forgets the question. Also succeeds when there is none.",
+        "summary": "Says no to connecting the account that this browser is asked about, and forgets the question.",
         "tags": [
           "session"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "change"
       },
       "get": {
         "description": "`not_found`: nothing, or it took too long.",
-        "operationId": "pending_connection",
+        "operationId": "get_pending_connection",
         "responses": {
           "200": {
             "content": {
@@ -3875,7 +3898,7 @@
         "x-audience": "public"
       },
       "post": {
-        "description": "`not_found`: there is nothing to confirm, or it took too long. `unauthenticated`: the session that\nasked has ended, or this is another one. `conflict`: one of the two is connected already, or\nanother email address was shown.",
+        "description": "For `sign_in`, the browser is signed in to the account afterwards.\n\n`not_found`: there is nothing to confirm, it took too long, or another tab has asked something else\nsince. `unauthenticated`: the session that asked has ended, or this is another one. `conflict`: one\nof the two is connected already.",
         "operationId": "confirm_connection",
         "requestBody": {
           "content": {
@@ -3913,11 +3936,12 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Says yes. For `sign_in`, the browser is signed in to the account afterwards.",
+        "summary": "Says yes to connecting the account that this browser is asked about.",
         "tags": [
           "session"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "change"
       }
     },
     "/api/auth/invites/accept": {
@@ -3974,7 +3998,8 @@
         "tags": [
           "invites"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "share"
       }
     },
     "/api/auth/invites/preview": {
@@ -4022,13 +4047,14 @@
         "tags": [
           "invites"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "read"
       }
     },
     "/api/auth/login": {
       "post": {
         "description": "An unknown address, a wrong password and a disabled account give the same\nanswer, `invalid_credentials`, after the same time. `password_sign_in_off`:\nthe password is right, but the account has to sign in through the provider.",
-        "operationId": "login",
+        "operationId": "start_session",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4073,12 +4099,14 @@
         "tags": [
           "session"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "change"
       }
     },
     "/api/auth/logout": {
       "post": {
-        "operationId": "logout",
+        "description": "Also succeeds when nobody is signed in.",
+        "operationId": "end_this_session",
         "responses": {
           "204": {
             "description": "The session has ended"
@@ -4096,17 +4124,18 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Signs out. Also succeeds when nobody is signed in.",
+        "summary": "Signs out.",
         "tags": [
           "session"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "change"
       }
     },
     "/api/auth/methods": {
       "get": {
         "description": "Answers at once, also while the provider does not.",
-        "operationId": "sign_in_methods",
+        "operationId": "list_sign_in_methods",
         "responses": {
           "200": {
             "content": {
@@ -4183,13 +4212,14 @@
         "tags": [
           "session"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "share"
       }
     },
     "/api/auth/sso/{provider}/callback": {
       "get": {
         "description": "Always answers with a redirect, whatever is wrong with the request, the provider or this server:\na person must not end on a page of JSON. It leads to where the attempt was meant to go, to\n`/connect` with a question before an account is connected, or to `/login?sso=…` or\n`/account/security?sso=…` with an `SsoFailure`.",
-        "operationId": "callback",
+        "operationId": "finish_sso_sign_in",
         "parameters": [
           {
             "in": "path",
@@ -4251,7 +4281,7 @@
     "/api/auth/sso/{provider}/logout": {
       "post": {
         "description": "The provider's server calls this, not a browser. It proves itself with the signed token alone, so\ncookies are not looked at. `bad_request`: the token does not hold. `not_found`: there is no such\nprovider. `unavailable`: the provider's keys cannot be read now, so it should try again.",
-        "operationId": "provider_logout",
+        "operationId": "end_provider_sessions",
         "parameters": [
           {
             "in": "path",
@@ -4306,13 +4336,14 @@
         "tags": [
           "session"
         ],
-        "x-audience": "provider"
+        "x-audience": "provider",
+        "x-effect": "change"
       }
     },
     "/api/auth/sso/{provider}/start": {
       "post": {
-        "description": "`not_found`: there is no such provider. `unavailable`: it does not answer. `bad_request`: the\nbrowser opened this server under another address than `ZETTEL_PUBLIC_URL`, to which the provider\nsends it back.\n\n`invite`: `link_invalid`. `link`: `unauthenticated` if nobody is signed in, and `reauthenticate`\nif the session is older than 15 minutes. `password_link`: `conflict` if passwords sign everybody\nin anyway; then `rate_limited` and `invalid_credentials` as when signing in; and only after the\nright password `conflict`, if the account is connected already.",
-        "operationId": "start",
+        "description": "Its cookie belongs to this attempt, which works once and for 10 minutes.\n\n`not_found`: there is no such provider. `unavailable`: it does not answer. `bad_request`: the\nbrowser opened this server under another address than `ZETTEL_PUBLIC_URL`, to which the provider\nsends it back.\n\n`invite`: `link_invalid`. `link`: `unauthenticated` if nobody is signed in, and `reauthenticate`\nif the session is older than 15 minutes. `password_link`: `conflict` if passwords sign everybody\nin anyway; then `rate_limited` and `invalid_credentials` as when signing in; and only after the\nright password `conflict`, if the account is connected already.",
+        "operationId": "start_sso_sign_in",
         "parameters": [
           {
             "in": "path",
@@ -4372,17 +4403,18 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Begins an attempt to sign in, and says where to send the browser. Its cookie belongs to this\nattempt, which works once and for 10 minutes.",
+        "summary": "Begins an attempt to sign in, and says where to send the browser.",
         "tags": [
           "session"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "change"
       }
     },
     "/api/health": {
       "get": {
         "description": "Always 200 while the process can answer: a database outage is reported as\n`degraded`, not as a failure, so an orchestrator using this\nas a liveness check does not restart a healthy process for it.",
-        "operationId": "health",
+        "operationId": "get_health",
         "responses": {
           "200": {
             "content": {
@@ -4397,14 +4429,14 @@
         },
         "summary": "Liveness probe.",
         "tags": [
-          "meta"
+          "server"
         ],
         "x-audience": "public"
       }
     },
     "/api/info": {
       "get": {
-        "operationId": "info",
+        "operationId": "get_info",
         "responses": {
           "200": {
             "content": {
@@ -4419,14 +4451,14 @@
         },
         "summary": "Name and version of the running server.",
         "tags": [
-          "meta"
+          "server"
         ],
         "x-audience": "public"
       }
     },
     "/api/me": {
       "patch": {
-        "operationId": "update_profile",
+        "operationId": "change_profile",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4475,6 +4507,7 @@
           "me"
         ],
         "x-audience": "session",
+        "x-effect": "change",
         "x-token": "none"
       }
     },
@@ -4523,6 +4556,7 @@
           "me"
         ],
         "x-audience": "session",
+        "x-effect": "change",
         "x-token": "none"
       }
     },
@@ -4560,10 +4594,11 @@
           "me"
         ],
         "x-audience": "session",
+        "x-effect": "change",
         "x-token": "none"
       },
       "get": {
-        "operationId": "sessions",
+        "operationId": "list_sessions",
         "responses": {
           "200": {
             "content": {
@@ -4652,12 +4687,13 @@
           "me"
         ],
         "x-audience": "session",
+        "x-effect": "change",
         "x-token": "none"
       }
     },
     "/api/me/sign-in": {
       "get": {
-        "operationId": "account_sign_in",
+        "operationId": "get_sign_in",
         "responses": {
           "200": {
             "content": {
@@ -4702,7 +4738,7 @@
     "/api/me/sign-in/{provider}": {
       "delete": {
         "description": "Signs out every other session that began there. This one stays, without what the provider's\ngroup gave. `reauthenticate`: this session is older than 15 minutes. `not_found`: the account is\nnot connected. `conflict`: there would be no way in left.",
-        "operationId": "disconnect",
+        "operationId": "disconnect_provider",
         "parameters": [
           {
             "in": "path",
@@ -4747,13 +4783,14 @@
           "me"
         ],
         "x-audience": "session",
+        "x-effect": "share",
         "x-token": "none"
       }
     },
     "/api/ready": {
       "get": {
         "description": "503 while the database does not answer, so that a proxy sends requests\nelsewhere, or holds them back, until it does.",
-        "operationId": "ready",
+        "operationId": "get_readiness",
         "responses": {
           "200": {
             "content": {
@@ -4771,7 +4808,7 @@
         },
         "summary": "Readiness probe: whether requests can be served now.",
         "tags": [
-          "meta"
+          "server"
         ],
         "x-audience": "public"
       }
@@ -4779,7 +4816,7 @@
     "/api/session": {
       "get": {
         "description": "Being signed out is an answer here, not a failure. An API token does not\ncount as being signed in.",
-        "operationId": "current_session",
+        "operationId": "get_session",
         "responses": {
           "200": {
             "content": {
@@ -4853,7 +4890,8 @@
         "tags": [
           "session"
         ],
-        "x-audience": "public"
+        "x-audience": "public",
+        "x-effect": "add"
       }
     },
     "/api/workspaces": {
@@ -4906,11 +4944,12 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Creates a workspace. Whoever creates it is its owner.",
+        "summary": "Creates a workspace, whose owner is whoever creates it.",
         "tags": [
           "workspaces"
         ],
         "x-audience": "instance_admin",
+        "x-effect": "add",
         "x-token": "none"
       }
     },
@@ -4968,10 +5007,11 @@
           "workspaces"
         ],
         "x-audience": "workspace_owner",
+        "x-effect": "destroy",
         "x-token": "none"
       },
       "get": {
-        "operationId": "workspace",
+        "operationId": "get_workspace",
         "parameters": [
           {
             "in": "path",
@@ -5023,6 +5063,7 @@
         "x-token": "read"
       },
       "patch": {
+        "description": "Its address stays the same.",
         "operationId": "rename_workspace",
         "parameters": [
           {
@@ -5077,17 +5118,18 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Renames the workspace. Its address stays the same.",
+        "summary": "Renames the workspace.",
         "tags": [
           "workspaces"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "change",
         "x-token": "admin"
       }
     },
     "/api/workspaces/{workspace_id}/audit": {
       "get": {
-        "operationId": "audit",
+        "operationId": "list_audit",
         "parameters": [
           {
             "in": "path",
@@ -5259,7 +5301,7 @@
     },
     "/api/workspaces/{workspace_id}/groups": {
       "get": {
-        "operationId": "groups",
+        "operationId": "list_groups",
         "parameters": [
           {
             "in": "path",
@@ -5377,6 +5419,7 @@
           "groups"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "add",
         "x-token": "admin"
       }
     },
@@ -5432,6 +5475,7 @@
           "groups"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "destroy",
         "x-token": "admin"
       },
       "patch": {
@@ -5506,11 +5550,13 @@
           "groups"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "change",
         "x-token": "admin"
       }
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": {
       "delete": {
+        "description": "Also succeeds when they are not in it.",
         "operationId": "remove_group_member",
         "parameters": [
           {
@@ -5564,14 +5610,16 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Takes someone out of a group. Also succeeds when they are not in it.",
+        "summary": "Takes someone out of a group.",
         "tags": [
           "groups"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "share",
         "x-token": "admin"
       },
       "put": {
+        "description": "Also succeeds when they are in it.",
         "operationId": "add_group_member",
         "parameters": [
           {
@@ -5625,18 +5673,19 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Puts a member of the workspace in a group. Also succeeds when they are in\nit.",
+        "summary": "Puts a member of the workspace in a group.",
         "tags": [
           "groups"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "share",
         "x-token": "admin"
       }
     },
     "/api/workspaces/{workspace_id}/invites": {
       "get": {
-        "description": "Invites to a single page are not listed here.",
-        "operationId": "invites",
+        "description": "Those that were accepted or have expired stay in the list for 30 days.\n\nInvites to a single page are not listed here.",
+        "operationId": "list_invites",
         "parameters": [
           {
             "in": "path",
@@ -5683,7 +5732,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Invites to the workspace, newest first. Those that were accepted or\nhave expired stay in the list for 30 days.",
+        "summary": "Invites to the workspace, newest first.",
         "tags": [
           "invites"
         ],
@@ -5750,6 +5799,7 @@
           "invites"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "share",
         "x-token": "none"
       }
     },
@@ -5804,11 +5854,12 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Withdraws an invite. Its link stops working.",
+        "summary": "Withdraws an invite, so that its link stops working.",
         "tags": [
           "invites"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "share",
         "x-token": "none"
       }
     },
@@ -5875,12 +5926,13 @@
           "invites"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "share",
         "x-token": "none"
       }
     },
     "/api/workspaces/{workspace_id}/members": {
       "get": {
-        "operationId": "members",
+        "operationId": "list_members",
         "parameters": [
           {
             "in": "path",
@@ -5937,7 +5989,7 @@
     },
     "/api/workspaces/{workspace_id}/members/{user_id}": {
       "delete": {
-        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.",
+        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`): they join again at their next sign-in\nthere. Take them out of the group first, or disable the account.",
         "operationId": "remove_member",
         "parameters": [
           {
@@ -5991,11 +6043,12 @@
           "members"
         ],
         "x-audience": "member",
+        "x-effect": "share",
         "x-token": "none"
       },
       "patch": {
         "description": "Only an owner at a browser can appoint or demote an owner (`forbidden`),\nexcept that an admin may appoint one when no owner's account is enabled.\n`last_owner`: no owner would be left.",
-        "operationId": "change_role",
+        "operationId": "change_member_role",
         "parameters": [
           {
             "in": "path",
@@ -6065,6 +6118,7 @@
           "members"
         ],
         "x-audience": "workspace_admin",
+        "x-effect": "share",
         "x-token": "admin"
       }
     },
@@ -8019,7 +8073,7 @@
     },
     "/api/workspaces/{workspace_id}/tokens": {
       "get": {
-        "operationId": "api_tokens",
+        "operationId": "list_tokens",
         "parameters": [
           {
             "in": "path",
@@ -8075,7 +8129,7 @@
       },
       "post": {
         "description": "It goes to one space or to the whole workspace, which cannot be changed\nlater. `forbidden`: the `admin` scope needs an admin. `bad_request` about\n`reach`: a token for one space reads or writes and does no more.\n`not_found`: the caller cannot open that space.",
-        "operationId": "create_api_token",
+        "operationId": "create_token",
         "parameters": [
           {
             "in": "path",
@@ -8134,12 +8188,13 @@
           "tokens"
         ],
         "x-audience": "full_member",
+        "x-effect": "share",
         "x-token": "none"
       }
     },
     "/api/workspaces/{workspace_id}/tokens/{token_id}": {
       "delete": {
-        "operationId": "revoke_api_token",
+        "operationId": "revoke_token",
         "parameters": [
           {
             "in": "path",
@@ -8189,6 +8244,7 @@
           "tokens"
         ],
         "x-audience": "member",
+        "x-effect": "share",
         "x-token": "none"
       }
     },

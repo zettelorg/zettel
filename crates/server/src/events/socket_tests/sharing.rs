@@ -35,7 +35,7 @@ async fn restricting_a_page_names_it_to_those_who_lose_it_and_to_nobody_else() -
     let ids = [page.0, list.0, rig.world.a.owner.id.0];
     rig.change(restrict, &ids).await?;
     rig.announce(vec![
-        WorkspaceSignal::AccessChanged,
+        ACCESS_CHANGED,
         WorkspaceSignal::Pages(PageSet::Changed {
             before: rig.pages.team.list,
             after: list,
@@ -216,6 +216,10 @@ impl<'a> Play<'a> {
         Ok(())
     }
 
+    fn touching(&self, person: usize) -> WorkspaceSignal {
+        WorkspaceSignal::AccessChanged(Readers::People(vec![self.people[person].id]))
+    }
+
     /// Makes one change, and says what has to be announced.
     async fn change(&mut self, step: Step) -> Result<Vec<WorkspaceSignal>> {
         let workspace = self.rig.world.a.id.0.to_string();
@@ -241,7 +245,7 @@ impl<'a> Play<'a> {
                     &[&workspace, &list, &user],
                 )
                 .await?;
-                vec![WorkspaceSignal::AccessChanged]
+                vec![self.touching(person)]
             }
             Step::Join(person) => {
                 let group = self.rig.world.a.group.0.to_string();
@@ -255,10 +259,7 @@ impl<'a> Play<'a> {
                     &[&workspace, &group, &user],
                 )
                 .await?;
-                vec![
-                    WorkspaceSignal::MembersChanged,
-                    WorkspaceSignal::AccessChanged,
-                ]
+                vec![WorkspaceSignal::MembersChanged, self.touching(person)]
             }
             Step::Move(n, space) => {
                 let page = self.pages[n];

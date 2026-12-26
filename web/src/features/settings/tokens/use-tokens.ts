@@ -9,6 +9,7 @@ import { useChange } from "../shared/change";
 import { refusals, refusalsAbout } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
 import { settle } from "../shared/settle";
+import { useWhileHere } from "../shared/viewer";
 
 /** The viewer's own tokens for this workspace. Nobody sees another person's. */
 export function useTokens() {
@@ -31,6 +32,7 @@ export const scopeRefusals = refusalsAbout<string>([
 export function useCreateToken(show: (secret: Secret) => void) {
   const { id, name: workspace } = useWorkspace();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: async (token: NewApiToken) => {
       const created = await request("POST /api/workspaces/{workspace_id}/tokens", {
@@ -40,7 +42,7 @@ export function useCreateToken(show: (secret: Secret) => void) {
       show({ kind: "api_token", value: created.secret, expiresAt: created.token.expires_at });
     },
     notDone: ({ name }) => `The token “${name}” was not made.`,
-    known: () => scopeRefusals.about(workspace),
+    known: () => whileHere(scopeRefusals.about(workspace)),
     settled: (_nothing, error) => settle(client, error, keys.tokens(id)),
   });
 }
@@ -51,12 +53,14 @@ export const revokeRefusals = refusals(["not_found", "This token is gone already
 export function useRevokeToken() {
   const { id } = useWorkspace();
   const client = useQueryClient();
+  const whileHere = useWhileHere();
   return useChange({
     send: (token: ApiToken) =>
       request("DELETE /api/workspaces/{workspace_id}/tokens/{token_id}", {
         path: { workspace_id: id, token_id: token.id },
       }),
-    notDone: "said_by_dialog",
+    notDone: (token) => `“${token.name}” was not revoked.`,
+    known: () => whileHere(revokeRefusals),
     settled: (_nothing, error) => settle(client, error, keys.tokens(id)),
   });
 }

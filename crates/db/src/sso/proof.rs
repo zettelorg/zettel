@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{SessionId, UserId};
 
+use crate::identity::locks::lock_with_session;
 use crate::identity::sessions::lock_if_unchanged;
 use crate::{DbError, SessionPrincipal};
 
@@ -75,49 +76,10 @@ impl Connecting {
     /// session is there, or the password is still the one that was checked.
     pub(super) async fn still_holds(&self, conn: &mut PgConnection) -> Result<bool, DbError> {
         match &self.with {
-            Proof::Session(id) => hold_session(conn, self.user, *id).await,
+            Proof::Session(id) => lock_with_session(conn, self.user, *id).await,
             Proof::Password(checked) => lock_if_unchanged(conn, self.user, checked).await,
         }
     }
-}
-
-/// The same for whoever sent this request.
-pub(super) async fn hold_own_session(
-    conn: &mut PgConnection,
-    principal: &SessionPrincipal,
-) -> Result<bool, DbError> {
-    hold_session(conn, principal.user_id(), principal.session_id()).await
-}
-
-/// Locks the account and then the session. A `DELETE` of the session waits for the end of this
-/// transaction; noting its last use does not.
-async fn hold_session(
-    conn: &mut PgConnection,
-    user: UserId,
-    session: SessionId,
-) -> Result<bool, DbError> {
-    if !lock_enabled(conn, user).await? {
-        return Ok(false);
-    }
-    let found: Option<i32> = sqlx::query_scalar(
-        "SELECT 1 FROM sessions WHERE id = $1 AND user_id = $2 AND expires_at > now()
-            FOR KEY SHARE",
-    )
-    .bind(session.0)
-    .bind(user.0)
-    .fetch_optional(conn)
-    .await?;
-    Ok(found.is_some())
-}
-
-/// Locks the account. `false` if it is disabled or gone.
-pub(super) async fn lock_enabled(conn: &mut PgConnection, user: UserId) -> Result<bool, DbError> {
-    let enabled: Option<bool> =
-        sqlx::query_scalar("SELECT disabled_at IS NULL FROM users WHERE id = $1 FOR NO KEY UPDATE")
-            .bind(user.0)
-            .fetch_optional(conn)
-            .await?;
-    Ok(enabled.unwrap_or(false))
 }
 
 /// Whether the person has proven a moment ago who they are. See [`IS_RECENT`].

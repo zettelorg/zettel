@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { InviteToken, PasswordSignIn } from "@/api/types";
+import type { InviteToken, PasswordSignIn, ProviderName } from "@/api/types";
 import { FormError } from "@/ui";
 
 import { AskAgain, Asking, FormPlace, Or, ProviderButtons } from "./parts";
@@ -39,15 +39,28 @@ function wantsForm(standing: Standing, slow: boolean): boolean {
   }
 }
 
+/** What stands below the provider's buttons, by whose password the server takes. */
+const besides = {
+  // Two complete ways to join.
+  everyone: () => <Or />,
+  // One way. A form can be on the screen all the same, when it came up before the server said
+  // so, and then this says what the server will do with it.
+  admins: (provider) => (
+    <p className="text-sm text-pretty text-ink-muted">
+      People sign in to this server through {provider}, so that is how you join: your account here
+      is made from the one you have there. This server does not accept a new account with a
+      password.
+    </p>
+  ),
+} as const satisfies Record<PasswordSignIn, (provider: ProviderName) => ReactNode>;
+
 interface JoinProps {
   token: InviteToken;
   standing: Extract<Standing, { state: "offered" }>;
-  /** The form for a new account is on the screen as well. */
-  formShown: boolean;
 }
 
 /** Joining through a provider, above the form for a new account with a password. */
-function Join({ token, standing: { methods, first }, formShown }: JoinProps) {
+function Join({ token, standing: { methods, first } }: JoinProps) {
   const sso = useStartSso();
   // The token travels in the body of the request. No address ever holds it.
   const purpose = { purpose: "invite", token } as const;
@@ -56,14 +69,7 @@ function Join({ token, standing: { methods, first }, formShown }: JoinProps) {
       <LastUserWarning providers={methods.providers} verb="Join" cost=", and use up this invite" />
       <ProviderButtons methods={methods} sso={sso} purpose={purpose} verb="Join" />
       <FormError>{sso.failure}</FormError>
-      {formShown ? (
-        <Or />
-      ) : (
-        <p className="text-sm text-pretty text-ink-muted">
-          People sign in to this server through {first.name}, so that is how you join: your account
-          here is made from the one you have there.
-        </p>
-      )}
+      {besides[methods.password](first.name)}
     </>
   );
 }
@@ -83,9 +89,7 @@ export function InviteSignIn({ token, passwordForm }: InviteSignInProps) {
       {standing.state === "asking" && (
         <Asking formShown={form.shown}>Checking how you can join</Asking>
       )}
-      {standing.state === "offered" && (
-        <Join token={token} standing={standing} formShown={form.shown} />
-      )}
+      {standing.state === "offered" && <Join token={token} standing={standing} />}
       <FormPlace form={form}>{passwordForm}</FormPlace>
       {standing.state === "failed" && <AskAgain onAskAgain={askAgain} />}
     </div>

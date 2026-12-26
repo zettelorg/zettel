@@ -7,6 +7,7 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
+import { signedIn } from "@/test/people";
 import { passwordOnly } from "@/test/sign-in";
 
 import { aMember, anaAs, family, findToast, queryToast } from "../test-data";
@@ -151,6 +152,74 @@ describe("changing a role", () => {
     expect(screen.queryByText(/Only an owner can/)).not.toBeInTheDocument();
     // And the page is the one a member gets.
     await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
+  });
+
+  // Everything in a workspace answers "not found" to somebody who was taken out of it. That says
+  // nothing about Cy.
+  it("does not say that Cy was removed when it is the viewer who was", async () => {
+    const user = userEvent.setup();
+    let removed = false;
+    mockApi({
+      "GET /api/session": () => (removed ? signedIn({ workspaces: [] }) : anaAs("owner")),
+      "GET /api/auth/methods": passwordOnly,
+      [`GET ${W}/members`]: () => (removed ? apiFailure("not_found") : [...family]),
+      [`PATCH ${W}/members/{user_id}`]: () => {
+        removed = true;
+        return apiFailure("not_found");
+      },
+    });
+    renderApp(path);
+
+    await pick(user, "Cy", "Admin");
+
+    expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
+    expect(
+      await findToast("Cy's role was not changed. You are no longer in Family."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Cy is no longer a member/)).not.toBeInTheDocument();
+  });
+
+  it("says a refusal once, in the dialog that asked, and not above the list as well", async () => {
+    const user = userEvent.setup();
+    serve("owner", { [`PATCH ${W}/members/{user_id}`]: () => apiFailure("last_owner") });
+    renderApp(path);
+
+    await pick(user, "Ben", "Member");
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Lower role" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Ben's role was not changed. Family needs at least one owner.",
+    );
+    expect(screen.getAllByText(/^Ben's role was not changed\./)).toHaveLength(1);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.queryByText(/^Ben's role was not changed\./)).not.toBeInTheDocument();
+  });
+
+  // The dialog asks for its sentence only once the session was asked again.
+  it("tells a demoted admin in the dialog that their own role has changed", async () => {
+    const user = userEvent.setup();
+    let role: WorkspaceRole = "owner";
+    mockApi({
+      "GET /api/session": () => anaAs(role),
+      "GET /api/auth/methods": passwordOnly,
+      [`GET ${W}/members`]: () => [aMember({ role }), ...family.slice(1)],
+      [`PATCH ${W}/members/{user_id}`]: () => {
+        role = "member";
+        return apiFailure("forbidden");
+      },
+    });
+    renderApp(path);
+
+    await pick(user, "Ben", "Member");
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Lower role" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Ben's role was not changed. Your own role in Family has changed: you are member now, and only admins and owners do this.",
+    );
+    expect(dialog).not.toHaveTextContent("Only an owner can");
   });
 
   it("says it in a toast when the page was left before the server answered", async () => {

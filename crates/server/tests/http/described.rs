@@ -1,0 +1,208 @@
+//! Compares requests that the tests make, and what they get, with what the document says about the
+//! route. The command line, the MCP server and the UI know a route from the document alone: whatever is
+//! wrong there, such as a body that nobody mentioned, would break all three and no handler.
+//!
+//! [`Call::send`](crate::support::Call::send) does this for every request that succeeds.
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use anyhow::{Context as _, Result, bail, ensure};
+use axum::http::{Method, header};
+use serde_json::Value;
+use zettel_ops::{
+    Answer as Documented, Body, Catalog, Operation, Place, SchemaRef, Shape, Written,
+};
+
+use crate::support::Answer;
+
+static CATALOG: LazyLock<Result<Catalog, String>> = LazyLock::new(|| {
+    let catalog = Catalog::read(&zettel_server::document());
+    catalog.map_err(|problems| problems.to_string())
+});
+
+/// The operations of this server.
+pub(crate) fn catalog() -> Result<&'static Catalog> {
+    CATALOG
+        .as_ref()
+        .map_err(|problems| anyhow::anyhow!(problems.clone()))
+}
+
+/// The operation behind an address. `None` for what is not in the catalog: the pages of the UI, the
+/// document itself, and the route for a sign-in provider.
+pub(crate) fn operation(method: &Method, path: &str) -> Result<Option<&'static Operation>> {
+    let is_at = |operation: &&Operation| {
+        let template = operation.path.as_str();
+        operation.method.to_string() == method.as_str()
+            && template.split('/').count() == path.split('/').count()
+            && (template.split('/').zip(path.split('/')))
+                .all(|(part, given)| part.starts_with('{') || part == given)
+    };
+    Ok(catalog()?.operations().iter().find(is_at))
+}
+
+/// Compares what is sent. `query` is without its `?`, and `body` is empty for none.
+pub(crate) fn request(operation: &Operation, query: &str, body: &[u8]) -> Result<()> {
+    if operation.answer == Documented::Redirect {
+        // A browser is sent there with whatever another server chose.
+        return Ok(());
+    }
+    let sent = names(query);
+    let known = operation
+        .parameters
+        .iter()
+        .filter(|it| it.place == Place::Query);
+    for parameter in known.clone().filter(|parameter| parameter.required) {
+        let name = parameter.name.as_str();
+        ensure!(
+            sent.contains(name),
+            "the document wants {name} in the query"
+        );
+    }
+    for name in sent {
+        let is_known = known.clone().any(|parameter| parameter.name == name);
+        ensure!(is_known, "the document does not know {name} in the query");
+    }
+    match &operation.body {
+        // Some tests write "none" as `null`.
+        Body::None => ensure!(
+            matches!(body, b"" | b"null"),
+            "the document does not know the body"
+        ),
+        Body::Bytes => {}
+        Body::Json(schema) => {
+            let body = serde_json::from_slice(body).context("the document wants a body")?;
+            fits(schema, &body).context("the body is not what the document says")?;
+        }
+    }
+    Ok(())
+}
+
+/// The names before each `=`.
+pub(crate) fn names(query: &str) -> BTreeSet<&str> {
+    let pairs = query.split('&').filter(|pair| !pair.is_empty());
+    pairs
+        .map(|pair| pair.split_once('=').map_or(pair, |(name, _)| name))
+        .collect()
+}
+
+/// Compares a successful answer.
+pub(crate) fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
+    let (status, documented) = (answer.status.as_u16(), operation.status);
+    if status == 206 && matches!(operation.answer, Documented::Bytes(_)) {
+        return Ok(());
+    }
+    ensure!(
+        status == documented,
+        "it is {status}, and the document says {documented}"
+    );
+    match &operation.answer {
+        Documented::Nothing => ensure!(answer.body.is_empty(), "the document knows no answer"),
+        Documented::Redirect => ensure!(
+            answer.headers.contains_key(header::LOCATION),
+            "leads nowhere"
+        ),
+        Documented::Bytes(_) | Documented::Socket => {}
+        Documented::Json(shape) => {
+            let json = serde_json::from_slice(&answer.body).context("the document says JSON")?;
+            shown(shape, &json).context("the answer is not what the document says")?;
+        }
+    }
+    Ok(())
+}
+
+fn shown(shape: &Shape, json: &Value) -> Result<()> {
+    match shape {
+        Shape::One(schema) | Shape::Part { whole: schema, .. } => fits(schema, json),
+        Shape::List(schema) => {
+            let items = json.as_array().context("not a list")?;
+            items.iter().try_for_each(|item| fits(schema, item))
+        }
+    }
+}
+
+/// Whether there is something in an answer that is a list. An empty one fits every type.
+pub(crate) fn has_items(operation: &Operation, answer: &Answer) -> Result<bool> {
+    let list = match &operation.answer {
+        Documented::Json(Shape::List(_)) => serde_json::from_slice(&answer.body)?,
+        Documented::Json(Shape::Part { items, .. }) => {
+            serde_json::from_slice::<Value>(&answer.body)?[items].take()
+        }
+        Documented::Json(Shape::One(_))
+        | Documented::Nothing
+        | Documented::Bytes(_)
+        | Documented::Socket
+        | Documented::Redirect => return Ok(true),
+    };
+    Ok(list.as_array().is_some_and(|items| !items.is_empty()))
+}
+
+fn fits(schema: &SchemaRef, json: &Value) -> Result<()> {
+    let written = catalog()?.schemas().written_out(schema);
+    check(&written, &written.schema, json).with_context(|| schema.name().to_owned())
+}
+
+/// A small part of JSON Schema: what the types of the API use. A field that the schema does not know is
+/// an error, which is how an answer of another type is noticed.
+fn check(written: &Written, schema: &Value, json: &Value) -> Result<()> {
+    if let Some(name) = schema["$ref"].as_str() {
+        let name = name.trim_start_matches("#/$defs/");
+        let target = written.defs.get(name).context("no such type")?;
+        return check(written, target, json).with_context(|| name.to_owned());
+    }
+    if let Some(variants) = schema["oneOf"].as_array() {
+        let refusals = variants.iter().map(|variant| check(written, variant, json));
+        let refusals: Result<Vec<_>, ()> = refusals.map(|it| it.err().ok_or(())).collect();
+        return match refusals {
+            Err(()) => Ok(()),
+            Ok(refusals) => bail!("no variant fits {json}: {refusals:?}"),
+        };
+    }
+    ensure!(
+        schema["allOf"].is_null(),
+        "teach this test what `allOf` means"
+    );
+    if let Some(words) = schema["enum"].as_array() {
+        ensure!(words.contains(json), "{json} is not one of {words:?}");
+    }
+    ensure!(
+        has_type(&schema["type"], json),
+        "{json} is not {}",
+        schema["type"]
+    );
+    if let Some(items) = json.as_array() {
+        items
+            .iter()
+            .try_for_each(|item| check(written, &schema["items"], item))?;
+    }
+    match (schema["properties"].as_object(), json.as_object()) {
+        (Some(properties), Some(object)) => {
+            for name in schema["required"].as_array().into_iter().flatten() {
+                let name = name.as_str().context("a name")?;
+                ensure!(object.contains_key(name), "{name} is missing in {json}");
+            }
+            object.iter().try_for_each(|(name, value)| {
+                let property = properties.get(name);
+                let property = property.with_context(|| format!("{name} is not documented"))?;
+                check(written, property, value).with_context(|| name.clone())
+            })
+        }
+        (Some(_), None) | (None, _) => Ok(()),
+    }
+}
+
+fn has_type(types: &Value, json: &Value) -> bool {
+    let is = |name: &Value| match name.as_str() {
+        Some("null") => json.is_null(),
+        Some("string") => json.is_string(),
+        Some("boolean") => json.is_boolean(),
+        Some("integer") => json.is_i64() || json.is_u64(),
+        Some("number") => json.is_number(),
+        Some("array") => json.is_array(),
+        Some("object") => json.is_object(),
+        Some(_) | None => false,
+    };
+    types
+        .as_array()
+        .map_or_else(|| is(types), |types| types.iter().any(is))
+}

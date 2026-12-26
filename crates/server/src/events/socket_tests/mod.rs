@@ -20,7 +20,7 @@ use tokio::sync::{Semaphore, broadcast};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use zettel_api::PageId;
-use zettel_db::{AccountSignal, Committed, Db, PageSet, WorkspaceSignal};
+use zettel_db::{AccountSignal, Committed, Db, PageSet, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
 
@@ -31,6 +31,9 @@ use crate::events::limited;
 use crate::events::limits::{LOADS_PER_WORKSPACE, Turn};
 use crate::events::test_client::{self, Client, Heard};
 use crate::{AppState, Config};
+
+/// Something about access. Everybody looks again, whoever it names.
+const ACCESS_CHANGED: WorkspaceSignal = WorkspaceSignal::AccessChanged(Readers::Everyone);
 
 /// Plenty for a client that reads.
 const ROOMY: u32 = 64 * 1024;

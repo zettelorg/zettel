@@ -47,9 +47,13 @@ pub enum WorkspaceSignal {
     WorkspaceChanged,
     WorkspaceDeleted,
     MembersChanged,
-    /// Grants, lists, groups, roles or memberships changed: what somebody can read must be loaded
-    /// again.
-    AccessChanged,
+    /// Grants, lists, groups, roles or memberships changed, so what these readers can open may have. A
+    /// commit that touches several kinds has one signal for each.
+    ///
+    /// Every open socket loads its access again, whoever is named here, so a name too few lets nobody
+    /// read on. It only decides who is told of a change that was undone again before they could look:
+    /// a name too many shows them that something happened which does not concern them.
+    AccessChanged(Readers),
     /// A space changed. Holds its default list, because only those who can read that before or
     /// after are told.
     SpacesChanged(AccessListId),
@@ -57,6 +61,20 @@ pub enum WorkspaceSignal {
     FavoritesChanged(UserId),
     /// Its owner revoked it.
     TokenEnded(ApiTokenId),
+}
+
+/// Whoever may be able to open more or less than before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Readers {
+    /// These people: their role or groups changed, or they were put on a list, taken off one, or given
+    /// another level there. For a group, those who are in it: `access::readers_of` finds them.
+    People(Vec<UserId>),
+    /// What "everyone" on a list means: all members but the guests.
+    Everyone,
+    /// Whoever could read one of these lists, or can now. For a list that is deleted or stands somewhere
+    /// else in the tree: that list, or the ones above it before and after. Not enough for somebody who is
+    /// put on a list or taken off it, who may read it neither before nor after a few such changes.
+    Of(Vec<AccessListId>),
 }
 
 /// Pages that shared one access list before a change, and one after it.

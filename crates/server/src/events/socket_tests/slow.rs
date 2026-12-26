@@ -70,7 +70,7 @@ async fn a_client_that_is_behind_learns_no_page_that_it_never_saw() -> Result<()
     let page = || vec![PageId::generate()];
     let busy = rig.busy().await?;
     // It has to ask the database, and waits.
-    rig.announce(vec![WorkspaceSignal::AccessChanged]);
+    rig.announce(vec![ACCESS_CHANGED]);
     tokio::time::sleep(Duration::from_millis(100)).await;
     let page_ids = page();
     for (before, after) in [(closed, closed), (closed, never)] {
@@ -85,7 +85,7 @@ async fn a_client_that_is_behind_learns_no_page_that_it_never_saw() -> Result<()
                  VALUES ($1::uuid, $2::uuid, $3::uuid, 10)";
     let ids = [rig.world.a.id.0, closed.0, rig.world.a.member.id.0];
     rig.change(grant, &ids).await?;
-    rig.announce(vec![WorkspaceSignal::AccessChanged]);
+    rig.announce(vec![ACCESS_CHANGED]);
     drop(busy);
 
     client.hears(WorkspaceEvent::TreeChanged).await?;

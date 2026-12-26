@@ -78,7 +78,7 @@ function Question({ pending, answering, confirming, onConfirm, onCancel }: Quest
 /** Why a yes connected nothing, and what to do next. */
 const refusals = {
   taken: (provider) =>
-    `This ${provider} account already belongs to another account here, or a newer attempt took the place of this one. Start again, and ask an admin of this server if it ends here twice.`,
+    `Nothing was connected: this ${provider} account, or your account here, is connected already. Your sign-in methods show how it stands. Ask an admin of this server if it is not what you expect.`,
   signed_out: () =>
     "You are no longer signed in as the person who asked for this connection. Sign in, then start again from your sign-in methods.",
 } as const satisfies Record<Refusal, (provider: ProviderName) => string>;
@@ -103,6 +103,7 @@ const titles = {
   waiting: "Connect your account",
   unknown: "Connect your account",
   late: "This took too long",
+  closed: "This question is no longer open",
   refused: "Nothing was connected",
 } as const satisfies Record<Connection["state"], string>;
 
@@ -137,6 +138,14 @@ function Body({ connection, answering, confirming, confirm, cancel, asking, askA
           Nothing was connected.
         </p>
       );
+    case "closed":
+      return (
+        <p>
+          Either you were asked a newer one in another tab, or this one waited longer than ten
+          minutes. Nothing was connected from this page: a yes counts only for the question that is
+          open.
+        </p>
+      );
     case "refused":
       return <p>{refusals[connection.why](connection.provider)}</p>;
     case "unknown":
@@ -157,6 +166,7 @@ const over = {
   waiting: false,
   unknown: true,
   late: true,
+  closed: true,
   refused: true,
 } as const satisfies Record<Connection["state"], boolean>;
 

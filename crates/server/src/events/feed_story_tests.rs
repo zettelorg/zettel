@@ -58,7 +58,7 @@ fn play(rig: &Rig, story: &Story, pages: &mut [Watched]) -> Vec<Vec<WorkspaceSig
     for step in 0..=story.moves.len() {
         if story.access_changes_at == Some(step) {
             has_changed = true;
-            commits.push(vec![WorkspaceSignal::AccessChanged]);
+            commits.push(vec![touching(rig)]);
         }
         if let Some((n, to)) = story.moves.get(step).copied() {
             commits.extend(go(rig, &mut pages[n], to));

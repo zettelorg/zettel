@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { SessionInfo } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
@@ -210,7 +210,7 @@ describe("the devices", () => {
   });
 
   // Only the list is drawn again when a device goes, not the page around it.
-  it("gives the focus to the page's heading when the device that had it is gone", async () => {
+  it("gives the focus to the device that moved up when the one that had it is gone", async () => {
     const user = userEvent.setup();
     const { change } = serve({
       "DELETE /api/me/sessions/{session_id}": () => {
@@ -224,7 +224,31 @@ describe("the devices", () => {
     await user.click(button);
 
     await waitFor(() => expect(button).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Security" })).toHaveFocus());
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("row", { name: /^An unknown browser/ })).getByRole("button"),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("gives the focus to the heading, without scrolling to it, when no row can take it", async () => {
+    const user = userEvent.setup();
+    const { change } = serve({
+      "DELETE /api/me/sessions/{session_id}": () => {
+        change([here]);
+        return null;
+      },
+    });
+    change([here, laptop]);
+    renderApp(path);
+    const heading = await screen.findByRole("heading", { name: "Security" });
+    const focus = vi.spyOn(heading, "focus");
+
+    await user.click(within(await row("Firefox on macOS")).getByRole("button"));
+
+    await waitFor(() => expect(heading).toHaveFocus());
+    // Far down a long page, the list must not jump to its top.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it("signs all the others out at once", async () => {

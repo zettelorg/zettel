@@ -19,8 +19,9 @@ const ACCEPT: &str = "/api/auth/invites/accept";
 /// The secret in a link, which is after the `#` so that no server ever logs it.
 fn secret(link: &CopyableLink) -> Result<&str> {
     link.url
+        .expose()
         .strip_prefix("http://localhost:8080/invite#")
-        .with_context(|| format!("not a link to an invite: {}", link.url))
+        .with_context(|| format!("not a link to an invite: {:?}", link.url))
 }
 
 fn as_new(token: &str, email: &str) -> Value {

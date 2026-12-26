@@ -18,9 +18,9 @@ const DB_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(health))
-        .routes(routes!(ready))
-        .routes(routes!(info))
+        .routes(routes!(get_health))
+        .routes(routes!(get_readiness))
+        .routes(routes!(get_info))
 }
 
 /// Liveness probe.
@@ -31,11 +31,11 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 #[utoipa::path(
     get,
     path = "/api/health",
-    tag = "meta",
+    tag = "server",
     extensions(("x-audience" = json!("public"))),
     responses((status = 200, description = "The server is up; `status` says whether the database is", body = Health))
 )]
-pub(crate) async fn health(State(state): State<AppState>) -> Json<Health> {
+pub(crate) async fn get_health(State(state): State<AppState>) -> Json<Health> {
     let status = match probe(&state).await {
         Ok(()) => HealthStatus::Ok,
         Err(error) => {
@@ -53,14 +53,14 @@ pub(crate) async fn health(State(state): State<AppState>) -> Json<Health> {
 #[utoipa::path(
     get,
     path = "/api/ready",
-    tag = "meta",
+    tag = "server",
     extensions(("x-audience" = json!("public"))),
     responses(
         (status = 200, description = "The server and its database answer", body = Health),
         (status = 503, response = ApiError),
     )
 )]
-pub(crate) async fn ready(State(state): State<AppState>) -> Result<Json<Health>, AppError> {
+pub(crate) async fn get_readiness(State(state): State<AppState>) -> Result<Json<Health>, AppError> {
     probe(&state).await?;
     Ok(Json(Health {
         status: HealthStatus::Ok,
@@ -78,11 +78,11 @@ async fn probe(state: &AppState) -> Result<(), DbError> {
 #[utoipa::path(
     get,
     path = "/api/info",
-    tag = "meta",
+    tag = "server",
     extensions(("x-audience" = json!("public"))),
     responses((status = 200, description = "Build metadata", body = Info))
 )]
-pub(crate) async fn info() -> Json<Info> {
+pub(crate) async fn get_info() -> Json<Info> {
     Json(Info {
         name: "zettel".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),

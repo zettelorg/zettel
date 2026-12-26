@@ -16,7 +16,7 @@ import { daysAfter, fromNow, useNow, When } from "../shared/time";
 import { NewTokenDialog } from "./new-token";
 import { ReachCell, writesByAi } from "./reach";
 import { scopes } from "./scopes";
-import { revokeRefusals, useRevokeToken, useTokens } from "./use-tokens";
+import { useRevokeToken, useTokens } from "./use-tokens";
 
 type Asking = { kind: "nothing" } | { kind: "create" } | { kind: "revoke"; token: ApiToken };
 
@@ -49,9 +49,8 @@ function RevokeDialog({ token, onClose }: { token: ApiToken; onClose: () => void
       title={`Revoke “${token.name}”?`}
       description="Programs that use it stop working at once. This cannot be undone: they need a new token to go on."
       confirmLabel="Revoke token"
-      notDone={`“${token.name}” was not revoked.`}
-      onConfirm={() => revoke.mutateAsync(token)}
-      refusals={revokeRefusals}
+      change={revoke}
+      input={token}
       onClose={onClose}
     />
   );

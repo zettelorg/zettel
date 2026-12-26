@@ -22,14 +22,7 @@ import {
 } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
 import { When } from "../shared/time";
-import {
-  removalRefusals,
-  roleRefusals,
-  useChangeRole,
-  useMembers,
-  useProviderNames,
-  useRemoveMember,
-} from "./use-members";
+import { useChangeRole, useMembers, useProviderNames, useRemoveMember } from "./use-members";
 
 /** What the page is asking the viewer to confirm. */
 type Asking =
@@ -129,13 +122,8 @@ function RemoveDialog({ member, providers, onClose }: RemoveDialogProps) {
       title={`Remove ${person} from ${workspace.name}?`}
       description={`They lose access to every page in ${workspace.name} at once, and invite links they made stop working. Pages they wrote stay. To bring them back, send a new invite.${comesBack(providers)}`}
       confirmLabel="Remove from workspace"
-      notDone={`${person} was not removed.`}
-      onConfirm={() => remove.mutateAsync(member)}
-      refusals={removalRefusals.about({
-        person,
-        workspace: workspace.name,
-        viewer: workspace.role,
-      })}
+      change={remove}
+      input={member}
       onClose={onClose}
     />
   );
@@ -176,13 +164,6 @@ function Members() {
   const close = () => setAsking(nothing);
   // Until the list is there, nothing says that the owners are locked out.
   const owners = members.data === undefined ? "can_sign_in" : ownersOf(members.data);
-  const about = (member: Member) =>
-    roleRefusals.about({
-      person: member.display_name,
-      workspace: workspace.name,
-      viewer: workspace.role,
-    });
-
   const askFor = (member: Member, role: WorkspaceRole) => {
     const own = member.user_id === me.user_id;
     const question = loweringQuestion({ member, role, own, workspace: workspace.name });
@@ -269,9 +250,8 @@ function Members() {
       {asking.kind === "lower" && (
         <Confirm
           {...asking.question}
-          notDone={`${asking.member.display_name}'s role was not changed.`}
-          onConfirm={() => changeRole.mutateAsync({ member: asking.member, role: asking.role })}
-          refusals={about(asking.member)}
+          change={changeRole}
+          input={{ member: asking.member, role: asking.role }}
           onClose={close}
         />
       )}

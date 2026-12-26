@@ -75,7 +75,8 @@ counts as unset.
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
 | `RUST_LOG`               | `info`                      | log filter                                            |
 
-Single sign-on with an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER` is set. It needs
+**Single sign-on.** [docs/authentik.md](docs/authentik.md) is the guide for authentik, with what it does
+not do for you. Signing in through an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER` is set. It needs
 `ZETTEL_PUBLIC_URL` with `https` (or `http` on `localhost`), and the address
 `<ZETTEL_PUBLIC_URL>/api/auth/sso/oidc/callback` registered at the provider.
 
@@ -92,6 +93,10 @@ Single sign-on with an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER`
 | `ZETTEL_OIDC_SESSION_DAYS`  | `7`                    | how long a session that began at the provider lasts, 1 to 180                |
 | `ZETTEL_OIDC_AUTO_REDIRECT` | `false`                | whether the sign-in page goes to the provider by itself                      |
 | `ZETTEL_PASSWORD_SIGN_IN`   | `everyone`             | `admins`: only admins still sign in with a password                          |
+
+Groups are read only when somebody signs in through the provider. A rule in `ZETTEL_OIDC_WORKSPACES` adds
+people again whom an admin has removed, as long as they are in the group: take them out of the group
+first. With `*` only disabling the account or changing the rule keeps somebody out.
 
 If the provider's address changes, set `ZETTEL_OIDC_ISSUER` to the new one and run
 `zettel sso-move-issuer <old> <new>` before the next start: it keeps everybody connected.
@@ -154,6 +159,7 @@ crates/find-wasm     zettel-find-wasm     the same for the browser, as WebAssemb
 crates/doc           zettel-doc           page content, pure (empty so far)
 crates/oidc          zettel-oidc          the OpenID Connect client
 crates/oidc-mock     zettel-oidc-mock     a provider for tests to sign in at
+crates/ops           zettel-ops           the OpenAPI document as typed operations, and their rules
 crates/db            zettel-db            all SQL, the migrator, the `Db` handle and `DbError`
 crates/server        zettel-server        axum router, Swagger UI, SPA embedding, `gen` binary
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb
