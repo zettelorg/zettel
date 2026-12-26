@@ -29,8 +29,8 @@ fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp) -> Copyabl
     }
 }
 
-/// Invites to the workspace, newest first. Accepted ones stay in the list for
-/// 30 days.
+/// Invites to the workspace, newest first. Those that were accepted or
+/// have expired stay in the list for 30 days.
 ///
 /// Invites to a single page are not listed here.
 #[utoipa::path(
@@ -81,6 +81,8 @@ pub(crate) async fn create_invite(
 }
 
 /// Withdraws an invite. Its link stops working.
+///
+/// `conflict`: it has been accepted, and whoever used it is a member now.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/invites/{invite_id}",
@@ -93,6 +95,7 @@ pub(crate) async fn create_invite(
     responses(
         (status = 204, description = "The invite is gone"),
         Refusals,
+        (status = 409, response = ApiError),
     )
 )]
 pub(crate) async fn revoke_invite(
