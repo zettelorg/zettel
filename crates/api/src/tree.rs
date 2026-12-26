@@ -57,7 +57,7 @@ pub struct PageNode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TreePage {
     pub pages: Vec<PageNode>,
-    /// Where the next part starts; `null` on the last one.
+    /// The last id of this part, to ask for the next one with; `null` on the last part.
     pub next: Option<PageId>,
 }
 

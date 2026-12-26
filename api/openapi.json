@@ -37,13 +37,13 @@
         "type": "string"
       },
       "AccessEntry": {
-        "description": "One line of the share dialog: someone who has access.",
+        "description": "One line of the share dialog of a page: someone who has access.",
         "properties": {
           "direct": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AccessLevel",
-                "description": "What this page or space itself grants them."
+                "description": "What this page itself grants them."
               },
               {
                 "type": "null"
@@ -2517,7 +2517,8 @@
             "$ref": "#/components/schemas/SpaceName"
           },
           "position": {
-            "$ref": "#/components/schemas/Position"
+            "$ref": "#/components/schemas/Position",
+            "description": "Among the team spaces. A private space is not in that order, and its position means nothing."
           }
         },
         "required": [
@@ -2525,6 +2526,27 @@
           "kind",
           "name",
           "position",
+          "level"
+        ],
+        "type": "object"
+      },
+      "SpaceAccessEntry": {
+        "description": "One line of the share dialog of a space: someone who has access. Nothing is above a space, so\nall of it is granted here.",
+        "properties": {
+          "grantee": {
+            "$ref": "#/components/schemas/Grantee"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "name": {
+            "description": "What to call them; for everyone, the name of the workspace.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantee",
+          "name",
           "level"
         ],
         "type": "object"
@@ -2661,7 +2683,7 @@
         "type": "string"
       },
       "SpaceOrder": {
-        "description": "Where a space goes among the others.",
+        "description": "Where a team space goes among the others.",
         "oneOf": [
           {
             "properties": {
@@ -2734,7 +2756,7 @@
         "properties": {
           "entries": {
             "items": {
-              "$ref": "#/components/schemas/AccessEntry"
+              "$ref": "#/components/schemas/SpaceAccessEntry"
             },
             "type": "array"
           }
@@ -3102,7 +3124,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PageId",
-                "description": "Where the next part starts; `null` on the last one."
+                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
               },
               {
                 "type": "null"
@@ -6510,15 +6532,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PageSharing"
-                }
-              }
-            },
-            "description": "Who has access now"
+          "204": {
+            "description": "The access is changed"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -6578,15 +6593,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PageSharing"
-                }
-              }
-            },
-            "description": "Who has access now"
+          "204": {
+            "description": "The access is changed"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -6656,15 +6664,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PageSharing"
-                }
-              }
-            },
-            "description": "Who has access now"
+          "204": {
+            "description": "The access is changed"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -7575,6 +7576,7 @@
           "spaces"
         ],
         "x-audience": "member",
+        "x-level": "view",
         "x-token": "read"
       },
       "post": {
@@ -7702,7 +7704,7 @@
         "x-token": "write"
       },
       "patch": {
-        "description": "`conflict`: a private space keeps its name. `bad_request`: `before` or `after` names a space\nthe caller cannot open.",
+        "description": "`conflict`: a private space keeps its name, and has no place among the others. `bad_request`: `before` or `after` names a space\nthe caller cannot open.",
         "operationId": "change_space",
         "parameters": [
           {
@@ -7872,15 +7874,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SpaceSharing"
-                }
-              }
-            },
-            "description": "Who has access now"
+          "204": {
+            "description": "The access is changed"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -8164,7 +8159,7 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
@@ -8211,6 +8206,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-level": "view",
         "x-token": "read"
       }
     }

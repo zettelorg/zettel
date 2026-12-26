@@ -1,12 +1,14 @@
 //! `x-level`: what somebody has to be able to do with a page or a space, whatever their role.
 //!
 //! Takes every grant in workspace A away. Then nothing in it exists for the caller, who gets the answer
-//! for an id that does not exist, or an empty list. Then it gives them each level that is too low, on
+//! for an id that does not exist, or an empty list, which is not empty once they can see everything. Then
+//! it gives them each level that is too low, on
 //! every list, and expects `forbidden`.
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
-use zettel_api::{AccessLevel, ApiErrorCode, PageId};
+use serde_json::Value;
+use zettel_api::{AccessLevel, ApiErrorCode, PageId, TreePage};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
@@ -39,8 +41,14 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
     let hidden = sweep.send_as(&Credential::cookie(caller)).await?;
     if hidden.status == StatusCode::OK {
         ensure!(
-            hidden.body == "[]",
+            is_empty_list(&hidden.body),
             "it lists what is hidden from the caller: {hidden:?}"
+        );
+        set_level(sweep, caller, Some(needed)).await?;
+        let seen = sweep.send_as(&Credential::cookie(caller)).await?;
+        ensure!(
+            seen.status == StatusCode::OK && !is_empty_list(&seen.body),
+            "it lists nothing to somebody who can see everything: {seen:?}"
         );
         return Ok(());
     }
@@ -64,6 +72,16 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
         sweep.refuses(&who, ApiErrorCode::Forbidden, &what).await?;
     }
     Ok(())
+}
+
+/// Whether the body of an answer is a list without anything in it: `[]`, or a part of the tree.
+pub(super) fn is_empty_list(body: &[u8]) -> bool {
+    match serde_json::from_slice(body) {
+        Ok(Value::Array(list)) => list.is_empty(),
+        Ok(part) => serde_json::from_value::<TreePage>(part)
+            .is_ok_and(|part| part.pages.is_empty() && part.next.is_none()),
+        Err(_) => false,
+    }
 }
 
 /// The answer for a page or space that does not exist, if the path names one.
@@ -95,4 +113,47 @@ async fn set_level(sweep: &Sweep<'_>, person: &Actor, level: Option<AccessLevel>
     let added = sweep.db.run(add, &[&workspace, &person, &level]).await?;
     ensure!(added > 0, "there is no list to be on");
     Ok(())
+}
+
+/// A list without a level is not looked at above, so whoever leaves one out has to say so here.
+#[test]
+fn what_depends_on_access_says_so() -> Result<()> {
+    let areas = [
+        super::cases_spaces::area(),
+        super::cases_pages::area(),
+        super::cases_live::area(),
+    ];
+    let promises = super::promises()?;
+    let without: Vec<&str> = areas
+        .iter()
+        .flat_map(|area| &area.cases)
+        .filter(|case| promises.get(case.op).is_some_and(|p| p.level.is_none()))
+        .map(|case| case.op)
+        .collect();
+    let expected = [
+        // Those two are for admins, who need no access to the content.
+        "POST /api/workspaces/{workspace_id}/spaces",
+        "GET /api/workspaces/{workspace_id}/orphans",
+        "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover",
+        // What the socket sends has tests of its own.
+        "GET /api/workspaces/{workspace_id}/events",
+    ];
+    assert_eq!(without, expected);
+    Ok(())
+}
+
+#[test]
+fn an_empty_list_is_recognised() {
+    for (body, is_empty) in [
+        (r#"[]"#, true),
+        (r#"{"pages":[],"next":null}"#, true),
+        (r#"[{"id":"x"}]"#, false),
+        (r#"{"pages":[{"id":"x"}],"next":null}"#, false),
+        // It says that there is more.
+        (r#"{"pages":[],"next":"x"}"#, false),
+        (r#"{"id":"x"}"#, false),
+        ("", false),
+    ] {
+        assert_eq!(is_empty_list(body.as_bytes()), is_empty, "{body}");
+    }
 }
