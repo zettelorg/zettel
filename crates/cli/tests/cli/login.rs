@@ -466,3 +466,23 @@ async fn login_accepts_plain_http_only_when_told() {
     ran.failed(5);
     assert_eq!(proxy.lines(), ["GET http://192.0.2.1/api/token"]);
 }
+
+#[tokio::test]
+async fn whoami_shows_the_session_when_there_is_no_token_to_be_had() {
+    let server = server().await;
+    let home = Home::with_profile(&server.address);
+    home.keep_session(&server.address);
+    let settings = home.read(CONFIG);
+    home.write(CONFIG, &format!("{settings}token_command = [\"false\"]\n"));
+    let ran = home.run("whoami").await;
+    assert_eq!(ran.code, 3, "{ran:?}");
+    assert!(
+        ran.out.contains("session.email: ana@example.org"),
+        "{ran:?}"
+    );
+    assert!(
+        ran.err
+            .contains("the token_command of the profile home failed"),
+        "{ran:?}"
+    );
+}

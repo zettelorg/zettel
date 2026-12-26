@@ -208,3 +208,160 @@ async fn a_logout_leaves_a_newer_session() {
     assert_eq!(ran.code, 0, "{ran:?}");
     assert!(home.read("run/ztl/home").contains(NEW));
 }
+
+/// Settings that are a link to a file next to which nobody can make another one, whoever they are: the name
+/// of a new file would be too long. Other tools keep settings in places like that.
+fn settings_elsewhere(home: &Home, settings: &str) {
+    /// The longest path that the system takes, without the name of the file.
+    const ROOM: usize = 4080;
+    let mut folder = home
+        .path("")
+        .to_str()
+        .unwrap()
+        .trim_end_matches('/')
+        .to_owned();
+    while folder.len() < ROOM {
+        let left = ROOM - folder.len() - 1;
+        // No part may be longer than 255, and none may be empty at the end.
+        let part = if left > 255 { left.min(200) } else { left };
+        folder = format!("{folder}/{}", "x".repeat(part));
+    }
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = format!("{folder}/config.toml");
+    std::fs::write(&file, settings).unwrap();
+    std::fs::remove_file(home.path(CONFIG)).unwrap();
+    std::os::unix::fs::symlink(file, home.path(CONFIG)).unwrap();
+}
+
+#[tokio::test]
+async fn a_token_is_kept_beside_settings_that_nobody_can_change() {
+    let server = server().await;
+    let home = Home::with_profile(&server.address);
+    let workspace = format!("workspace = \"{ID}\"\n");
+    let settings = home.read(CONFIG).replace(&workspace, "");
+    settings_elsewhere(&home, &settings);
+    let ran = home.run_with("login --token-file -", &token()).await;
+    assert_eq!(ran.code, 0, "{ran:?}");
+    let note = "The workspace is not added to the settings: cannot write ";
+    assert!(
+        ran.err.starts_with(note) && ran.err.contains("say --workspace"),
+        "{ran:?}"
+    );
+    assert!(home.read(CREDENTIALS).contains("ztl_pat_"));
+    assert_eq!(home.read(CONFIG), settings);
+    home.run(&format!("groups list --workspace {ID}"))
+        .await
+        .printed();
+    // A profile that is not there has to be written, and without it the token has no use.
+    let line = format!(
+        "login --server {} --profile new --token-file -",
+        server.address
+    );
+    home.run_with(&line, &token()).await.failed(1);
+    assert!(!home.read(CREDENTIALS).contains("[profiles.new]"));
+}
+
+/// A server that takes the place of the session away while it opens one. What it answers to a sign-in has
+/// this body.
+async fn takes_the_place(home: &Home, body: String) -> Fake {
+    let place = home.path("run/ztl/home");
+    Fake::start(move |request, _| {
+        if request.line != "POST /api/auth/login" {
+            return answer(request);
+        }
+        let _ = std::fs::remove_file(&place);
+        std::fs::create_dir_all(&place).unwrap();
+        with_session(json(200, &body), NEW)
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_session_that_cannot_be_kept_is_ended() {
+    let home = Home::new();
+    let server = takes_the_place(&home, me()).await;
+    // With a session before and without one.
+    for before in [false, true] {
+        if before {
+            let place = home.path("run/ztl/home");
+            std::fs::remove_dir(place).unwrap();
+            home.keep_session(&server.address);
+        }
+        let seen = server.seen().len();
+        home.run_with(&sign_in(&server, "--profile home"), "x")
+            .await
+            .failed(1);
+        let seen = server.seen().split_off(seen);
+        let lines: Vec<_> = seen.iter().map(|request| request.line.as_str()).collect();
+        assert_eq!(
+            lines,
+            ["POST /api/auth/login", "POST /api/auth/logout"],
+            "{before}"
+        );
+        let cookie = format!("zettel_session={NEW}");
+        assert_eq!(seen[1].header("cookie"), Some(cookie.as_str()));
+    }
+}
+
+#[tokio::test]
+async fn a_session_with_an_answer_that_is_not_understood_is_ended() {
+    let server = Fake::start(|request, _| match request.line.as_str() {
+        "POST /api/auth/login" => with_session(json(200, r#"{"new":"form"}"#), NEW),
+        _ => answer(request),
+    })
+    .await;
+    let ran = Home::new().run_with(&sign_in(&server, ""), "x").await;
+    assert!(
+        ran.failed(1).contains("is not what this ztl expects"),
+        "{ran:?}"
+    );
+    assert_eq!(
+        server.lines(),
+        ["POST /api/auth/login", "POST /api/auth/logout"]
+    );
+}
+
+#[tokio::test]
+async fn what_stays_open_is_said_even_if_the_file_stays_too() {
+    let gone = Fake::always(200, "").await.address;
+    let home = Home::with_profile(&gone);
+    home.keep_session(&gone);
+    close(&home, "run/ztl");
+    let ran = home.run("logout --forget").await;
+    let said = ran.failed(1);
+    assert!(
+        said.contains("under Devices") && said.contains("no answer from"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_is_shown_even_if_the_session_cannot_be_kept() {
+    let home = Home::new();
+    let place = home.path("run/ztl");
+    let server = Fake::start(move |request, _| {
+        if request.line == "POST /api/auth/logout" {
+            return json(204, "");
+        }
+        let lock = place.join(".lock");
+        let _ = std::fs::remove_file(&lock);
+        let _ = std::fs::create_dir(lock);
+        with_session(json(200, r#"{"once":"only"}"#), NEW)
+    })
+    .await;
+    home.write(
+        CONFIG,
+        &format!(
+            "default = \"home\"\n[profiles.home]\nserver = \"{}\"\n",
+            server.address
+        ),
+    );
+    home.keep_session(&server.address);
+    for command in [
+        "me change-profile --display-name Ana",
+        "raw --session POST /api/new",
+    ] {
+        let ran = home.run(command).await;
+        assert_eq!((ran.code, ran.out.as_str()), (1, "once: only\n"), "{ran:?}");
+    }
+}
