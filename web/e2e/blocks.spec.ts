@@ -314,6 +314,13 @@ test("on a phone nothing is wider than the screen, and a block reads from its ow
   ]);
   // The box stands where the line begins: on the right.
   expect(check && words && check.x > words.x).toBe(true);
+  // Code that is wider than the screen scrolls in its own block, and the keyboard reaches it.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("```");
+  await page.keyboard.type(
+    "const a_long_line_of_code = that_does_not_fit_on_a_phone(at_all, in_any_way);",
+  );
   await expectFits(page);
   await expectAccessible(page);
 });

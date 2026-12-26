@@ -1,4 +1,4 @@
-import { expect, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, type Browser, type FileChooser, type Locator, type Page } from "@playwright/test";
 
 import { call, claim, fillAccount, newPerson, pathOf, read, workspaceId } from "./support/app.ts";
 
@@ -18,8 +18,25 @@ const ana = { name: "Ana", email: "ana@example.org", password: "correct horse ba
 
 let claimed = false;
 
+const pickers = new WeakMap<Page, FileChooser[]>();
+
+/**
+ * The file pickers a page has opened and no test has answered yet. They are listened for from the
+ * moment the page is opened: the browser is told to hand its pickers over only when somebody
+ * listens, and a listener that is added just before the key that opens one misses it now and then.
+ */
+function pickersOf(page: Page): FileChooser[] {
+  const known = pickers.get(page);
+  if (known) return known;
+  const opened: FileChooser[] = [];
+  pickers.set(page, opened);
+  page.on("filechooser", (picker) => opened.push(picker));
+  return opened;
+}
+
 /** Opens an empty page and puts the caret in it. `room` lets a second tab edit the same page. */
 export async function openPage(page: Page, room?: string): Promise<Locator> {
+  pickersOf(page);
   if (TEST_PAGE !== undefined) {
     await page.goto(room === undefined ? TEST_PAGE : `${TEST_PAGE}&room=${room}`);
   } else if (!claimed) {
@@ -31,7 +48,8 @@ export async function openPage(page: Page, room?: string): Promise<Locator> {
     await page.getByRole("button", { name: "New page", exact: true }).click();
   }
   const text = page.getByRole("textbox", { name: "Page text" });
-  await expect(text).toBeVisible();
+  // The part of the app that holds the editor is fetched when a page is first opened.
+  await expect(text).toBeVisible({ timeout: 20_000 });
   await text.click();
   return text;
 }
@@ -129,10 +147,11 @@ const DOT = Buffer.from(
 
 /** Asks for a picture in the line with the caret, which has to be empty, and gives it a file. */
 export async function addPicture(page: Page): Promise<Locator> {
+  const pickers = pickersOf(page);
   await page.keyboard.type("/image");
-  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
-  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
+  await expect.poll(() => pickers.length).toBeGreaterThan(0);
+  await pickers.pop()?.setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
   return page.locator('[data-block="image"]').last();
 }
 

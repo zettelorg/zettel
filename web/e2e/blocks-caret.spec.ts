@@ -361,7 +361,14 @@ test("a letter never takes the place of a picture, whatever was deleted or paste
   await paste(page, "<p>pasted</p><hr>", "pasted");
   await there();
   await expect(page.locator('[data-block="divider"]')).toHaveCount(1);
-  // Reached with the arrow keys, the picture is chosen: Shift and Enter leave it alone as well.
+  // Whole blocks are chosen with Escape: Enter with Shift is no way to delete them.
+  await blocks(page).first().locator(".blk-text").click();
+  await page.keyboard.press("Escape");
+  const before = await shown(page);
+  await page.keyboard.press("Shift+Enter");
+  expect(await shown(page)).toEqual(before);
+  await page.keyboard.press("Escape");
+  // A picture that a click chose is left alone by it as well.
   await page.keyboard.press("ControlOrMeta+End");
   await picture(page).getByRole("img").click();
   await page.keyboard.press("Shift+Enter");

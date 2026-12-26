@@ -1,6 +1,15 @@
 import { expect, test, type Locator } from "@playwright/test";
 
-import { blocks, compose, lines, menu, openPage, shown } from "./blocks-page.ts";
+import {
+  addPicture,
+  blocks,
+  compose,
+  dragBlock,
+  lines,
+  menu,
+  openPage,
+  shown,
+} from "./blocks-page.ts";
 
 /** What goes wrong easily: a slash that is no question, keys that take too much, a drag that leaves the screen. */
 
@@ -130,4 +139,77 @@ test("a word composed with an input method does not write over chosen blocks", a
   expect(texts.join(" ")).toContain("one");
   expect(texts.join(" ")).toContain("two");
   expect(texts.join(" ")).toContain("three");
+});
+
+test("undo after a control of a block is the page's own, and the browser's never runs", async ({
+  page,
+}) => {
+  await openPage(page);
+  await page.keyboard.type("```");
+  await page.keyboard.type("let a = 1;");
+  const code = page.locator('[data-block="codeBlock"] code');
+  const copy = page.getByRole("button", { name: "Copy code" });
+  // What was typed in one go is one stretch for undo: it goes whole, and comes back whole.
+  await copy.click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(code).toHaveText("");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(code).toHaveText("let a = 1;");
+  // With the keyboard on the button itself, the keys mean the same.
+  await copy.focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(code).toHaveText("");
+  await page.keyboard.press("ControlOrMeta+y");
+  await expect(code).toHaveText("let a = 1;");
+  await expect(copy).toBeFocused();
+  // The browser's own command, as its menu gives it, without a key that a page could take.
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("Input.dispatchKeyEvent", { type: "rawKeyDown", commands: ["undo"] });
+  await page.keyboard.type("!");
+  await expect(code).toHaveText("let a = 1;!");
+});
+
+test("a block is dragged straight down on a phone, and a right-to-left one keeps its depth", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page);
+  await lines(page, "one", "two", "three");
+  await dragBlock(page, 0, 2);
+  expect(await shown(page)).toEqual(["two", "one", "three"]);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await lines(page, "مرحبا", "سلام", "شكرا");
+  await dragBlock(page, 2, 1);
+  expect(await shown(page)).toEqual(["مرحبا", "شكرا", "سلام"]);
+  // Let go at the side its lines begin on, it is a line of the page and nobody's child.
+  for (const index of [0, 1, 2]) {
+    await expect(blocks(page).nth(index)).toHaveCSS("padding-right", "0px");
+  }
+});
+
+test("a picture that is copied while its file is on the way gets the file as well", async ({
+  page,
+}) => {
+  await openPage(page);
+  await page.keyboard.type("one");
+  await page.keyboard.press("Enter");
+  await addPicture(page);
+  const pictures = page.locator('[data-block="image"]');
+  await pictures.first().click();
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(pictures).toHaveCount(2);
+  await expect(pictures.first().getByRole("img")).toBeVisible();
+  await expect(pictures.last().getByRole("img")).toBeVisible();
+  // Cut and pasted, it is the same picture in another place.
+  await page.keyboard.press("ControlOrMeta+x");
+  await expect(pictures).toHaveCount(1);
+  await blocks(page).first().locator(".blk-text").click();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(pictures).toHaveCount(2);
+  await expect(pictures.last().getByRole("img")).toBeVisible();
 });
