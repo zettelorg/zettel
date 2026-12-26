@@ -1,17 +1,15 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-
 import type { ConnectionKind, PendingConnection, ProviderName } from "@/api/types";
 import { useSession } from "@/app/session";
 import { Button, Skeleton, VisuallyHidden } from "@/ui";
 
 import { Standalone } from "./frame";
 import { LoadFailure, textLink } from "./parts";
-import { useConnection, type Refusal } from "./use-connection";
+import { useConnection, type Connection, type Refusal } from "./use-connection";
 
 /** An address in the question. It may be long, and must stay whole enough to be compared. */
 function Address({ children }: { children: string }) {
-  return <strong className="font-semibold break-words text-ink">{children}</strong>;
+  return <strong className="font-semibold text-ink">{children}</strong>;
 }
 
 const confirmLabels = {
@@ -99,76 +97,85 @@ function StartAgain() {
   );
 }
 
-function Notice({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Standalone title={title}>
-      {children}
-      <p className="text-sm">
-        <StartAgain />
-      </p>
-    </Standalone>
-  );
-}
+/** The name of the page in each of its states. An ending has a name of its own. */
+const titles = {
+  loading: "Connect your account",
+  waiting: "Connect your account",
+  unknown: "Connect your account",
+  late: "This took too long",
+  refused: "Nothing was connected",
+} as const satisfies Record<Connection["state"], string>;
 
-/** The page's name while there is a question, or may be one. Each ending has a name of its own. */
-const title = "Connect your account";
+type BodyProps = ReturnType<typeof useConnection>;
 
-/**
- * Where the provider sends somebody who is connecting an account: the question, and nothing else.
- * Outside the shell, because whoever comes with a password is not signed in yet.
- */
-export function ConnectPage() {
-  const { connection, answering, confirming, confirm, cancel, asking, askAgain } = useConnection();
+function Body({ connection, answering, confirming, confirm, cancel, asking, askAgain }: BodyProps) {
   switch (connection.state) {
     case "loading":
       return (
-        <Standalone title={title}>
-          <div aria-busy="true" className="grid gap-3">
-            <VisuallyHidden>Looking for the connection that waits for your answer</VisuallyHidden>
-            <Skeleton className="w-full" />
-            <Skeleton className="w-2/3" />
-          </div>
-        </Standalone>
+        <div aria-busy="true" className="grid gap-3">
+          <VisuallyHidden>Looking for the connection that waits for your answer</VisuallyHidden>
+          <Skeleton className="w-full" />
+          <Skeleton className="w-2/3" />
+        </div>
       );
     case "waiting": {
       const { pending } = connection;
       return (
-        <Standalone title={title}>
-          <Question
-            pending={pending}
-            answering={answering}
-            confirming={confirming}
-            onConfirm={() => confirm(pending)}
-            onCancel={() => cancel(pending.kind)}
-          />
-        </Standalone>
+        <Question
+          pending={pending}
+          answering={answering}
+          confirming={confirming}
+          onConfirm={() => confirm(pending)}
+          onCancel={() => cancel(pending.kind)}
+        />
       );
     }
     case "late":
       return (
-        <Notice title="This took too long">
-          <p>
-            The question about connecting your account is kept for ten minutes, and that time is
-            over. Nothing was connected.
-          </p>
-        </Notice>
+        <p>
+          The question about connecting your account is kept for ten minutes, and that time is over.
+          Nothing was connected.
+        </p>
       );
     case "refused":
-      return (
-        <Notice title="Nothing was connected">
-          <p>{refusals[connection.why](connection.provider)}</p>
-        </Notice>
-      );
+      return <p>{refusals[connection.why](connection.provider)}</p>;
     case "unknown":
       return (
-        <Notice title={title}>
-          <LoadFailure
-            what="the connection that waits for your answer"
-            error={connection.error}
-            retrying={asking}
-            onRetry={askAgain}
-          />
-        </Notice>
+        <LoadFailure
+          what="the connection that waits for your answer"
+          error={connection.error}
+          retrying={asking}
+          onRetry={askAgain}
+        />
       );
   }
+}
+
+/** Whether the page has nothing more to ask, and so offers the way back to where it began. */
+const over = {
+  loading: false,
+  waiting: false,
+  unknown: true,
+  late: true,
+  refused: true,
+} as const satisfies Record<Connection["state"], boolean>;
+
+/**
+ * Where the provider sends somebody who is connecting an account: the question, and nothing else.
+ * Outside the shell, because whoever comes with a password is not signed in yet. It is one frame
+ * in every state, so that it can tell an outcome from an arrival.
+ */
+export function ConnectPage() {
+  const connection = useConnection();
+  const { state } = connection.connection;
+  return (
+    <Standalone title={titles[state]} standIn={state === "loading"}>
+      <Body {...connection} />
+      {over[state] && (
+        <p className="text-sm">
+          <StartAgain />
+        </p>
+      )}
+    </Standalone>
+  );
 }
