@@ -6,6 +6,7 @@ mod body;
 mod cleanup;
 mod connect;
 mod errors;
+mod files;
 mod identity;
 mod personal;
 mod principal;

@@ -1,5 +1,6 @@
 //! What the editor in the browser has to agree on with the server, as data for the tests there: the
-//! schema of a document, which addresses a link may have, and pages as the server writes them.
+//! schema of a document, which addresses a link may have, the frames of a page's socket, and pages as the
+//! server writes them.
 
 use std::collections::BTreeMap;
 
@@ -13,11 +14,16 @@ use zettel_doc::blocks::{read, write};
 use zettel_doc::engine::{ClientId, DocEngine as _, Edit, OctoEngine};
 use zettel_doc::schema::{describe, engine_config};
 
+/// Every frame on the socket of a page, in bytes and in words. The tests of `zettel-collab` keep it, and the
+/// browser's side of the socket is tested with the same.
+const FRAMES: &str = include_str!("../../../../collab/tests/frames.json");
+
 /// The files, by name.
 pub(crate) fn render() -> Result<BTreeMap<String, String>> {
     let mut files = BTreeMap::from([
         ("doc-schema.json".to_owned(), pretty(&describe())?),
         ("hrefs.json".to_owned(), pretty(&href_cases())?),
+        ("frames.json".to_owned(), FRAMES.to_owned()),
     ]);
     for (number, (name, blocks)) in example_pages().into_iter().enumerate() {
         let blocks: Vec<Block> =

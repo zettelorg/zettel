@@ -17,30 +17,36 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/find` (`zettel-find`): matching and ranking titles. The browser runs the same code:
   `crates/find-wasm` wraps it, and `mise run build:find` writes `web/src/lib/title-index/wasm/`, which
   is generated and **not** committed. Every task that compiles `web/` runs it by itself.
-- `crates/doc` (`zettel-doc`): page content. Empty so far. `crates/{text,find,doc}` are pure: no I/O
-  and no async, and `text` and `find` depend on no other app crate but each other.
+- `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
+  blocks and back), `markdown/`, `media` (what a file is, by its bytes). A change to `schema::describe()` is a
+  new `DOC_SCHEMA_VERSION`.
+- `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
+  is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a normal dependency.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
-  that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members).
+  that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
+  reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`) and `files/`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
-  Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data),
-  `identity/` and `tenancy/` (handlers). `stub.rs` answers for routes that are not written yet.
+  Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
+  `collab/` (rooms and sockets around `zettel-collab`), and one for the handlers of each area. `cpu.rs` runs what
+  takes the processor longer than a moment. `stub.rs` answers for routes that are not written yet.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   `zettel-db` and `zettel-server` and never a normal dependency. It holds the nextest setup script
-  (`nextest-postgres`), `TestDb` and `fixtures::World` (two workspaces with people of every role),
-  and uses `sqlx` directly.
+  (`nextest-postgres`), `TestDb` and `fixtures`: `World` (two workspaces with people of every role), `PageWorld`
+  (spaces and pages) and `BodyWorld` (content, files and links on those). It uses `sqlx` directly.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
   `zettel-test-support`.
 - `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in `crates/db` and in test-support.
 - `web/` (`zettel-web`): React, TanStack Router and Query. In `web/src/`: `lib`, `ui` (primitives),
-  `api`, `features/<name>`, `app` (routes, session, shell), `test` (helpers). `web/tooling/` tests the
+  `api`, `editor` (the text of a page), `features/<name>`, `app` (routes, session, shell), `test` (helpers). `web/tooling/` tests the
   lint and compiler settings, `web/e2e/` holds the browser tests, `web/scripts/` the bundle check.
-- `api/openapi.json` and `web/src/api/generated/` are **generated and committed**.
+- `api/openapi.json`, `web/src/api/generated/` and `web/src/editor/contract/generated/` (what the tests of the
+  editor compare it with) are **generated and committed**.
 
 ## Tasks
 
@@ -136,6 +142,9 @@ membership. Take locks in this order: the workspace, then `users`.
    instead of axum's own, whose errors are not typed.
 4. `responses(…)`: the success, `Refusals` (or `PublicRefusals`), and each status of its own as
    `(status = 409, response = ApiError)`.
+   A route that takes a file has a body of `application/octet-stream`, which is what lifts the limits on
+   time and size for it, and counts the bytes itself. One that takes more JSON than 1 MiB has a layer with its
+   limit in `routes()`.
 5. One `Case` in `crates/server/tests/http/sweep/cases_*.rs`. The sweep calls every operation as
    everybody who must not get in. A stub returns `Err(not_built())` and is listed in `NOT_BUILT`; the
    sweep fails on a listed route that answers, so take the line out when you write the handler.
@@ -148,7 +157,7 @@ membership. Take locks in this order: the workspace, then `users`.
 
 ## UI
 
-- **Layers:** `lib` ← `ui`, `api` ← `features` ← `app` (eslint). Import through `@/`, inside a feature
+- **Layers:** `lib` ← `ui`, `api` ← `editor` ← `features` ← `app` (eslint). Import through `@/`, inside a feature
   through `./`, and another feature only as `@/features/<name>`. Of the app, a feature may import only
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
@@ -193,8 +202,9 @@ membership. Take locks in this order: the workspace, then `users`.
 - **No detached tasks, no unbounded channels.** Spawn into a `JoinSet` or a `TaskTracker` that
   shutdown waits for, and give every channel a capacity. `clippy.toml` bans the rest.
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
-  output. Never hand-edit `api/openapi.json` or `web/src/api/generated/**`; `check:gen` fails on
-  any drift.
+  output. Never hand-edit `api/openapi.json`, `web/src/api/generated/**` or
+  `web/src/editor/contract/generated/**`; `check:gen` fails on any drift. A limit that the UI has to know is in
+  `WIRE_LIMITS`, and in `web/src/api/limits.ts`, which `tsc` compares with it.
 - **ts-rs is the only source of wire types.** Every type that crosses the HTTP boundary (bodies,
   errors, and everything they contain) lives in `crates/api`, derives serde + `ToSchema` + `TS`,
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails
@@ -206,7 +216,8 @@ membership. Take locks in this order: the workspace, then `users`.
   a new Rust variant breaks `tsc`. Configure ts-rs with attributes and `Config`, never by editing
   its output, and keep `i64`/`u64` off the wire (they become `bigint`).
 - **Ids and text are newtypes.** In `crates/api`: `wire_id! { PageId }` (`ids.rs`; make one with
-  `generate()`), `wire_name!` for a short name, `wire_text!` for text with rules of its own, and
+  `generate()`), `wire_name!` for a short name, `wire_text!` for text with rules of its own, `wire_bytes!` for
+  bytes that only the server reads, and
   `wire_secret!` for a secret, which `Debug` hides and only `expose()` reads. They validate when they are
   read, so a handler checks nothing twice. DTO fields carry no `#[ts]` or `#[schema]` overrides. Register an
   id in `WireIds` in `web/src/api/boundary.ts`. In the UI an id is a branded string: it comes from a
