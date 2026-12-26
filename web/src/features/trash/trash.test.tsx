@@ -85,6 +85,15 @@ describe("the trash", () => {
     },
   );
 
+  it("listens to the connection the sidebar keeps, and opens none of its own", async () => {
+    const { sockets, say } = serve([plan]);
+    renderApp(path);
+    await row("Plan");
+    say({ type: "ready" });
+    await screen.findByRole("tree", { name: "Pages" });
+    expect(sockets).toHaveLength(1);
+  });
+
   it("does not ask again for what changes nothing in the trash", async () => {
     const { api, say } = serve([plan]);
     renderApp(path);

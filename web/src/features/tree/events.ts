@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
 import { keys } from "@/api/keys";
-import type { PageId, WorkspaceId } from "@/api/types";
+import type { PageId, WorkspaceEvent, WorkspaceId } from "@/api/types";
 
 import { favoritesQuery, recentQuery } from "./queries";
 import type { TreeStore } from "./store";
@@ -88,14 +88,47 @@ function handlers(
   };
 }
 
-/** Listens to the workspace until the result is called. */
+/**
+ * The same handlers, and after each of them `heard`: for the other screens of the workspace,
+ * which listen to this connection instead of opening one of their own. Every event by name, so
+ * that a new one stops the build here until it is passed on too.
+ */
+function alsoTelling(own: EventHandlers, heard: (event: WorkspaceEvent) => void): EventHandlers {
+  const then =
+    <Event extends WorkspaceEvent>(first: (event: Event) => void) =>
+    (event: Event) => {
+      first(event);
+      heard(event);
+    };
+  return {
+    ready: then(own.ready),
+    resync: then(own.resync),
+    pages_changed: then(own.pages_changed),
+    pages_removed: then(own.pages_removed),
+    tree_changed: then(own.tree_changed),
+    access_changed: then(own.access_changed),
+    spaces_changed: then(own.spaces_changed),
+    members_changed: then(own.members_changed),
+    workspace_changed: then(own.workspace_changed),
+    favorites_changed: then(own.favorites_changed),
+    closed: (why) => own.closed(why),
+  };
+}
+
+/**
+ * Listens to the workspace until the result is called. `heard` gets every event after the tree
+ * has done its part: by then everything of the workspace is asked for again on `ready` and
+ * `resync`, so a listener has nothing to do for those two.
+ */
 export function watchWorkspace(
   client: QueryClient,
   workspace: WorkspaceId,
   store: TreeStore,
   onEnd: (why: WorkspaceEnd) => void,
+  heard: (event: WorkspaceEvent) => void,
 ): () => void {
-  const events = openWorkspaceEvents(workspace, handlers(client, workspace, store, onEnd));
+  const own = handlers(client, workspace, store, onEnd);
+  const events = openWorkspaceEvents(workspace, alsoTelling(own, heard));
   return () => {
     events.close();
   };
