@@ -40,16 +40,9 @@ const LIMITS: [(&str, Duration); 3] = [
     ),
 ];
 
-/// What is different where bodies are written. Whoever writes one locks the page's row, and others go on
-/// without it. So nobody waits long for such a lock, and a transaction that has lost its server gives its
-/// own up soon.
-const BODY_LIMITS: [(&str, Duration); 2] = [
-    ("lock_timeout", Duration::from_secs(1)),
-    (
-        "idle_in_transaction_session_timeout",
-        Duration::from_secs(10),
-    ),
-];
+/// Where bodies are written. Whoever writes one locks the page's row, and others go on without it, so nobody
+/// waits long for such a lock.
+const BODY_LOCK_LIMIT: (&str, &str) = ("lock_timeout", "1s");
 
 /// Connects to `database_url` and applies every pending migration.
 ///
@@ -68,6 +61,9 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
     connect_pools(options).await
 }
 
+/// `COMMIT` is answered when it is on the disk, and not before.
+pub(crate) const DURABLE: (&str, &str) = ("synchronous_commit", "on");
+
 /// The settings that every connection has. The driver takes a URL with any scheme, and would look for Postgres
 /// where a MySQL is.
 pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
@@ -78,9 +74,14 @@ pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
     let options: PgConnectOptions = database_url
         .parse()
         .context("DATABASE_URL is not a Postgres URL")?;
-    // The planner expects far more access lists than there are, and Postgres then compiles queries that
-    // take a few milliseconds. The compiling takes several hundred.
-    Ok(options.options([("jit", "off")]))
+    Ok(options.options([
+        // The planner expects far more access lists than there are, and Postgres then compiles queries that
+        // take a few milliseconds. The compiling takes several hundred.
+        ("jit", "off"),
+        // Even if the owner of the database has turned it off to have it faster: people are told "Saved",
+        // and which server may write has to be known after a crash as well.
+        DURABLE,
+    ]))
 }
 
 /// A connection of no pool and without the limits: a migration may take long. While Postgres starts, this
@@ -96,9 +97,7 @@ pub(crate) async fn connect_pools(options: PgConnectOptions) -> anyhow::Result<D
     let limit =
         |(name, limit): (&'static str, Duration)| (name, format!("{}ms", limit.as_millis()));
     let options = options.options(LIMITS.map(limit));
-    let for_bodies = options.clone().options(BODY_LIMITS.map(limit));
-    // Even if the owner of the database has turned it off to have it faster: people are told "Saved".
-    let for_bodies = for_bodies.options([("synchronous_commit", "on")]);
+    let for_bodies = options.clone().options([BODY_LOCK_LIMIT]);
     Ok(Db::from_pools(
         connect(options, POOL_SIZE).await?,
         connect(for_bodies, BODY_POOL_SIZE).await?,

@@ -30,6 +30,9 @@ pub(super) async fn open(rooms: &Rooms, handle: &Handle) -> Result<OpenRoom, Clo
 
 async fn load(rooms: &Rooms, handle: &Handle) -> Result<OpenRoom, CloseReason> {
     let workspace = handle.body.workspace_id();
+    // The room before this one may have gone in the middle of a save. The database waits too, for one that
+    // has got as far as that.
+    rooms.saver.has_ended(handle.body.page_id()).await;
     // An error would only mean that there is no limit.
     let turn = rooms.budgets.openings.line(workspace).turn().await;
     let body = read(rooms, handle).await?;

@@ -13,8 +13,11 @@ mod opening;
 mod projecting;
 #[cfg(test)]
 mod random;
+mod salvaging;
 mod saving;
 mod settling;
 mod starting_over;
+#[cfg(test)]
+mod storm;
 mod support;
 mod words;

@@ -74,6 +74,8 @@ impl<E: DocEngine> Room<E> {
         // since, somebody says so.
         let level = told.map_or(level, |told| level.min(told));
         match have {
+            // Nobody could ever join, for this room does not find out by itself before it saves something.
+            Have::Through(at) if self.log.is_passed_by(at) => self.renumber(ReloadReason::Passed),
             Have::Through(at) => match self.log.since(at) {
                 Some(rows) => self.go_live(peer, level, at, &rows),
                 None => self.gap(peer, gaps + 1, level),

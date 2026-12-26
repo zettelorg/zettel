@@ -153,8 +153,12 @@ impl Db {
             writer: epoch,
         };
         let rows: Vec<_> = batch.rows().map(|new| (new.seq.get(), row(new))).collect();
-        let is_other = |(seq, new): &(u32, Row)| self.rows.get(seq).is_some_and(|old| old != new);
-        if rows.iter().any(is_other) {
+        let there = rows.iter().filter_map(|(seq, _)| self.rows.get(seq));
+        let there: Vec<_> = there.collect();
+        // Rows that are there already came with their notes. Those may have changed since.
+        let is_repeated =
+            !there.is_empty() && there.iter().copied().eq(rows.iter().map(|(_, row)| row));
+        if !there.is_empty() && !is_repeated {
             return SaveResult::Conflict;
         }
         if let Some((first, _)) = rows.first() {
@@ -164,10 +168,6 @@ impl Db {
             let owner = *self.owners.entry(client.client).or_insert(client.account);
             assert_eq!(owner, client.account, "one id, two accounts");
         }
-        // Rows that are there already came with their notes. Those may have changed since.
-        let is_repeated = rows
-            .first()
-            .is_some_and(|(first, _)| self.rows.contains_key(first));
         for change in batch.notes().filter(|_| !is_repeated) {
             match change {
                 NoteChange::Keep(note) => self.notes.insert(note.key, note.clone()),

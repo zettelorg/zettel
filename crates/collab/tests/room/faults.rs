@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use zettel_api::{AccessLevel, EditRefusal, PageServerMessage};
-use zettel_collab::{CloseReason, Input, Output, Policy, ReloadReason, SaveResult, SettleNews};
+use zettel_collab::{
+    CloseReason, Entering, Have, Input, Output, Policy, ReloadReason, SaveResult, SettleNews,
+};
+use zettel_doc::engine::DocEngine as _;
 
 use crate::support::account;
 use crate::support::db::{Db, Row};
@@ -164,6 +167,99 @@ fn after_a_conflict_unsaved_edits_get_new_numbers() {
     assert_eq!(text, ["Ana!", "somebody else"]);
     let point = rig.room.stored();
     assert!(rig.db.has_point(point));
+}
+
+/// Entries that this room did not know of have come before its own. Text that one of the two deletes and the
+/// other has typed dies unseen, as it does when both are in one room.
+#[test]
+fn text_that_dies_unseen_in_a_conflict_is_put_back() {
+    for is_typed_here in [true, false] {
+        let mut rig = Rig::new();
+        let ana = rig.join(1, 1);
+        rig.send(&ana, ana.editor.add_block(0, "a", "first"));
+        rig.send(&ana, ana.editor.add_block(1, "b", "second"));
+        rig.save_all();
+        let mut elsewhere = crate::support::editor::Editor::new(50);
+        elsewhere.receive(&rig.db.document().diff(&[0]).unwrap());
+        let here = &ana.editor;
+        let (typed, deleted) = if is_typed_here {
+            (here.type_in(0, true, " NEW"), elsewhere.delete_block(0))
+        } else {
+            (elsewhere.type_in(0, true, " NEW"), here.delete_block(0))
+        };
+        let (ours, theirs) = if is_typed_here {
+            (typed, deleted)
+        } else {
+            (deleted, typed)
+        };
+        rig.send(&ana, ours);
+        let batch = rig.freeze();
+        let row = Row {
+            data: theirs.into(),
+            author: None,
+            writer: rig.db.epoch,
+        };
+        rig.db.rows.insert(batch.first().get(), row);
+        let result = rig.db.save(&batch, rig.db.epoch);
+        rig.input(Input::Saved(batch.ended(result)));
+        rig.save_all();
+        let notes: Vec<_> = rig.db.notes.values().collect();
+        assert_eq!(notes.len(), 1, "typed here: {is_typed_here}");
+        assert_eq!(notes[0].text.text, " NEW");
+        rig.wait(Duration::from_secs(11));
+        rig.save_all();
+        assert_eq!(rig.text(), [" NEW", "second"]);
+        assert!(rig.db.notes.is_empty());
+    }
+}
+
+/// The table has an entry that the room has not heard of, and somebody has read it. The room has nothing to save,
+/// so it would never find out, and turn away everybody who comes.
+#[test]
+fn a_room_that_was_passed_reads_the_page_again() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    rig.send(&ana, ana.editor.add_block(0, "a", "Ana"));
+    rig.save_all();
+    let other = crate::support::editor::Editor::new(50);
+    let row = Row {
+        data: other.add_block(0, "z", "somebody else").into(),
+        author: None,
+        writer: rig.db.epoch,
+    };
+    rig.db.rows.insert(2, row);
+    let bob = Tab::new(2, 2);
+    rig.reserve(&bob);
+    let have = Have::Through(rig.db.point(2));
+    let (peer, level) = (bob.peer, AccessLevel::Edit);
+    rig.input(Input::Enter(Entering { peer, level, have }));
+    for tab in [&ana, &bob] {
+        assert_eq!(rig.why_closed(tab), Some(CloseReason::Restarting));
+    }
+    assert_eq!(rig.room.stored(), rig.db.point(2));
+    let cleo = rig.join(3, 3);
+    assert_eq!(cleo.editor.blocks().len(), 2);
+}
+
+/// What the room has noted or put back already is not noted again.
+#[test]
+fn a_conflict_brings_no_text_back_twice() {
+    for is_there in [true, false] {
+        let mut rig = Rig::new();
+        let (ana, bob) = crate::unseen::apart(&mut rig);
+        if !is_there {
+            // So the server puts it back at once, in the same batch.
+            rig.input(Input::Leave(ana.peer));
+        }
+        rig.send(&bob, bob.editor.move_block(0, 1));
+        let batch = rig.freeze();
+        rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
+        rig.save_all();
+        assert_eq!(rig.db.notes.len(), usize::from(is_there));
+        rig.wait(Duration::from_secs(11));
+        rig.save_all();
+        assert_eq!(rig.text().concat().matches("UNSEEN").count(), 1);
+    }
 }
 
 /// The saver runs on its own. A batch that it took now would have numbers that are about to change.

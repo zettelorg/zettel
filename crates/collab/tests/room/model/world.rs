@@ -68,6 +68,10 @@ pub(crate) struct World {
     pub(super) saving: Option<Saving>,
     /// A batch that the saver has lost, and whose commit is still under way.
     pub(super) late: Option<Arc<Batch>>,
+    /// The batch of a room that has died, and whose commit is still under way.
+    pub(super) of_the_dead: Option<Arc<Batch>>,
+    /// Whether such a batch was stored past a room, which may then find other entries under its numbers.
+    pub(super) was_passed: bool,
     pub(super) work: VecDeque<Work>,
     /// Words that the API writes, by the ticket that is not answered yet.
     pub(super) api: BTreeMap<EditTicket, String>,
@@ -111,6 +115,8 @@ impl World {
             broken: VecDeque::new(),
             saving: None,
             late: None,
+            of_the_dead: None,
+            was_passed: false,
             work: VecDeque::new(),
             api: BTreeMap::new(),
             oracle: Oracle::default(),
@@ -353,6 +359,7 @@ impl World {
         self.saving = None;
         // The next server has another epoch, so this can never be committed.
         self.late = None;
+        self.of_the_dead = None;
         self.joining.clear();
         self.broken.clear();
         self.not_read.clear();

@@ -77,7 +77,7 @@ async fn replace(
         content: new.content.clone(),
     };
     rooms.store.capture_revision(body, revision).await?;
-    let restart = Restart::Room { reason, from };
+    let restart = Restart { reason, from };
     let begun = rooms.store.start_over(body, restart, new).await?;
     Ok(begun.map_or(StartOverResult::NotNow, |_| StartOverResult::Done))
 }

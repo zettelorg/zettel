@@ -163,6 +163,11 @@ pub(crate) enum Step {
         ms: u64,
     },
     Crash,
+    /// The room has a fault, and the batch it had handed out is still on its way. The next room opens past
+    /// it, and everybody joins that. The database does not let that happen, and this is what is left if it did.
+    RoomDies,
+    /// The batch of a room that has died is stored, or not, if its numbers are taken.
+    CommitOfTheDead,
     Outage {
         on: bool,
     },
@@ -254,6 +259,8 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         2 => (0..3_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => (5_000..80_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => Just(Step::Crash),
+        2 => Just(Step::RoomDies),
+        3 => Just(Step::CommitOfTheDead),
         1 => any::<bool>().prop_map(|on| Step::Outage { on }),
         1 => Just(Step::Compact),
         1 => Just(Step::Clean),
@@ -306,6 +313,23 @@ pub(crate) fn a_step_of_those_who_undo() -> impl Strategy<Value = Step> {
         4 => Just(Step::Save),
         2 => (1_000..12_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => a_step(),
+    ]
+}
+
+/// The room dies again and again in the middle of a save, and people type and delete in the next one before that
+/// save lands.
+pub(crate) fn a_step_of_a_dying_room() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        10 => an_edit(),
+        3 => who().prop_map(|who| Step::Flush { who }),
+        4 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Up { who, frames }),
+        3 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Down { who, frames }),
+        3 => Just(Step::RoomDies),
+        3 => Just(Step::CommitOfTheDead),
+        3 => Just(Step::Save),
+        2 => Just(Step::Work),
+        1 => (0..12_000_u64).prop_map(|ms| Step::Wait { ms }),
+        1 => who().prop_map(|who| Step::Reload { who }),
     ]
 }
 
