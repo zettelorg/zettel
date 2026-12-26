@@ -47,11 +47,20 @@ pub enum AuditAction {
     InviteCreated,
     InviteLinkRenewed,
     InviteRevoked,
+    /// Somebody invited a guest to a page. Neither the page nor the invite is said, here and in the two
+    /// after it, because an admin may not know the page.
+    PageInviteCreated,
+    PageInviteLinkRenewed,
+    PageInviteRevoked,
     TokenCreated,
     TokenRevoked,
     SpaceCreated,
+    SpaceRenamed,
     SpaceDeleted,
     SpaceAccessChanged,
+    /// Somebody who was a guest is a member again, and an admin had taken over their private space
+    /// meanwhile. It is theirs alone now.
+    PrivateSpaceReturned,
     /// An admin took over content that nobody had full access to.
     AccessTakenOver,
 }
@@ -87,11 +96,16 @@ words! {
         InviteCreated = "invite_created",
         InviteLinkRenewed = "invite_link_renewed",
         InviteRevoked = "invite_revoked",
+        PageInviteCreated = "page_invite_created",
+        PageInviteLinkRenewed = "page_invite_link_renewed",
+        PageInviteRevoked = "page_invite_revoked",
         TokenCreated = "token_created",
         TokenRevoked = "token_revoked",
         SpaceCreated = "space_created",
+        SpaceRenamed = "space_renamed",
         SpaceDeleted = "space_deleted",
         SpaceAccessChanged = "space_access_changed",
+        PrivateSpaceReturned = "private_space_returned",
         AccessTakenOver = "access_taken_over",
     }
 }
@@ -104,12 +118,13 @@ pub struct AuditEntry {
     pub actor: Option<Person>,
     pub action: AuditAction,
     /// The id of what was changed: an account, a group, a space and so on, which is why it has no
-    /// id type of its own.
+    /// id type of its own. `null` for an invite to a page, and for a space that the reader can neither
+    /// open nor has changed themselves in this entry.
     pub subject: Option<String>,
-    /// What `subject` is called now, if it is an account, also one that has left the workspace, or a
-    /// group. `null` for everything else, and once it is deleted.
+    /// What `subject` is called now, if it is an account, also one that has left the workspace, a group,
+    /// or a space that the reader can open. `null` for everything else, and once it is deleted.
     pub subject_name: Option<String>,
-    /// Never holds a page title.
+    /// Never holds a page title. `null` also for the name of a space whose `subject` is `null`.
     pub detail: Option<String>,
 }
 

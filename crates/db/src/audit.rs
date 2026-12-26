@@ -12,6 +12,7 @@ use zettel_api::{
     WorkspaceName, WorkspaceRole,
 };
 
+use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::person;
 use crate::{Db, DbError, Scope};
@@ -76,6 +77,15 @@ pub enum WorkspaceAudit<'a> {
     InviteRevoked {
         invite: InviteId,
     },
+    PageInviteCreated {
+        invite: InviteId,
+    },
+    PageInviteLinkRenewed {
+        invite: InviteId,
+    },
+    PageInviteRevoked {
+        invite: InviteId,
+    },
     TokenCreated {
         token: ApiTokenId,
         scope: TokenScope,
@@ -87,12 +97,19 @@ pub enum WorkspaceAudit<'a> {
         space: SpaceId,
         name: &'a SpaceName,
     },
+    SpaceRenamed {
+        space: SpaceId,
+        to: &'a SpaceName,
+    },
     SpaceDeleted {
         space: SpaceId,
         name: &'a SpaceName,
     },
     SpaceAccessChanged {
         space: SpaceId,
+    },
+    PrivateSpaceReturned {
+        owner: UserId,
     },
     AccessTakenOver {
         list: AccessListId,
@@ -224,13 +241,18 @@ impl WorkspaceAudit<'_> {
             }
             Self::InviteLinkRenewed { invite } => line(A::InviteLinkRenewed, invite.0),
             Self::InviteRevoked { invite } => line(A::InviteRevoked, invite.0),
+            Self::PageInviteCreated { invite } => line(A::PageInviteCreated, invite.0),
+            Self::PageInviteLinkRenewed { invite } => line(A::PageInviteLinkRenewed, invite.0),
+            Self::PageInviteRevoked { invite } => line(A::PageInviteRevoked, invite.0),
             Self::TokenCreated { token, scope } => {
                 detailed(A::TokenCreated, token.0, scope.as_str())
             }
             Self::TokenRevoked { token } => line(A::TokenRevoked, token.0),
             Self::SpaceCreated { space, name } => detailed(A::SpaceCreated, space.0, name.as_str()),
+            Self::SpaceRenamed { space, to } => detailed(A::SpaceRenamed, space.0, to.as_str()),
             Self::SpaceDeleted { space, name } => detailed(A::SpaceDeleted, space.0, name.as_str()),
             Self::SpaceAccessChanged { space } => line(A::SpaceAccessChanged, space.0),
+            Self::PrivateSpaceReturned { owner } => line(A::PrivateSpaceReturned, owner.0),
             Self::AccessTakenOver { list, reason } => {
                 detailed(A::AccessTakenOver, list.0, reason.as_str())
             }
@@ -291,10 +313,10 @@ impl InstanceAudit<'_> {
 pub(crate) async fn record_invite_ended_by_reset(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
-    invite: InviteId,
+    ended: &WorkspaceAudit<'_>,
     user: UserId,
 ) -> Result<(), DbError> {
-    let line = WorkspaceAudit::InviteRevoked { invite }.line(workspace);
+    let line = ended.line(workspace);
     sqlx::query(
         "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
          VALUES ($1, $2, $3, $4, $5, $6)",
@@ -339,6 +361,102 @@ impl TryFrom<EntryRow> for AuditEntry {
     }
 }
 
+/// A line of a workspace's log, with what decides how much of it the reader may see.
+#[derive(sqlx::FromRow)]
+struct WorkspaceRow {
+    #[sqlx(flatten)]
+    entry: EntryRow,
+    /// Whether the subject is a space or an access list that they can read now.
+    is_open: bool,
+    /// Whether they did it themselves, and so knew what it was about.
+    is_own: bool,
+}
+
+/// What a line does not tell a reader who cannot open what it is about. Being an admin opens nothing.
+enum Secret {
+    /// It says all there is.
+    Nothing,
+    /// A space, which has its name in the detail.
+    Space,
+    /// An access list. The detail is a reason, written to be read.
+    List,
+    /// An invite to a page. Which one is told to nobody here: whoever has full access to the page finds
+    /// its invites there.
+    PageInvite,
+}
+
+/// A new kind of line has to say here whether it gives something away.
+fn secret_of(action: AuditAction) -> Secret {
+    use AuditAction as A;
+    match action {
+        A::SpaceCreated | A::SpaceRenamed | A::SpaceDeleted | A::SpaceAccessChanged => {
+            Secret::Space
+        }
+        A::AccessTakenOver => Secret::List,
+        A::PageInviteCreated | A::PageInviteLinkRenewed | A::PageInviteRevoked => {
+            Secret::PageInvite
+        }
+        A::InstanceClaimed
+        | A::WorkspaceCreated
+        | A::WorkspaceDeleted
+        | A::UserDisabled
+        | A::UserEnabled
+        | A::UserMadeAdmin
+        | A::UserAdminRemoved
+        | A::ResetLinkCreated
+        | A::PasswordReset
+        | A::SsoAccountCreated
+        | A::SsoConnected
+        | A::SsoDisconnected
+        | A::SsoAdminGranted
+        | A::SsoAdminRevoked
+        | A::WorkspaceRenamed
+        | A::MemberJoined
+        | A::MemberJoinedByGroup
+        | A::MemberRoleChanged
+        | A::MemberRemoved
+        | A::MemberLeft
+        | A::OwnerRecovered
+        | A::GroupCreated
+        | A::GroupRenamed
+        | A::GroupDeleted
+        | A::GroupMemberAdded
+        | A::GroupMemberRemoved
+        | A::InviteCreated
+        | A::InviteLinkRenewed
+        | A::InviteRevoked
+        | A::TokenCreated
+        | A::TokenRevoked
+        | A::PrivateSpaceReturned => Secret::Nothing,
+    }
+}
+
+impl WorkspaceRow {
+    /// The line as the reader may see it.
+    fn for_reader(self) -> Result<EntryRow, DbError> {
+        let may_know = self.is_open || self.is_own;
+        let entry = self.entry;
+        Ok(match secret_of(decode(entry.action.as_str())?) {
+            Secret::Space if !may_know => EntryRow {
+                subject_id: None,
+                subject_name: None,
+                detail: None,
+                ..entry
+            },
+            Secret::List if !may_know => EntryRow {
+                subject_id: None,
+                ..entry
+            },
+            Secret::PageInvite => EntryRow {
+                subject_id: None,
+                detail: None,
+                ..entry
+            },
+            Secret::Nothing | Secret::Space | Secret::List => entry,
+        })
+    }
+}
+
 /// Where a page starts: the id that all of its entries are older than. Ids grow with time, so they
 /// are the order as well, and two entries of the same moment still have one.
 pub(crate) fn older_than(before: Option<AuditEntryId>) -> Uuid {
@@ -366,7 +484,8 @@ pub(crate) fn page(mut rows: Vec<EntryRow>) -> Result<AuditPage, DbError> {
 }
 
 impl Db {
-    /// One page of the workspace's log, newest first: the entries before `before`, or the latest.
+    /// One page of the workspace's log, newest first: the entries before `before`, or the latest. A space
+    /// that the caller cannot open is not named, and neither is a page.
     ///
     /// # Errors
     ///
@@ -377,19 +496,32 @@ impl Db {
         before: Option<AuditEntryId>,
     ) -> Result<AuditPage, DbError> {
         scope.require(WorkspaceRole::Admin)?;
-        let rows = sqlx::query_as(
-            "SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
-                    coalesce(s.display_name, g.name) AS subject_name, l.detail
+        let sql = concat!(
+            readable_cte!(),
+            ", open AS (
+               SELECT s.id AS subject_id, s.name FROM spaces s
+                 JOIN access_lists dl ON dl.workspace_id = $1 AND dl.space_id = s.id AND dl.page_id IS NULL
+                 JOIN readable r ON r.id = dl.id
+                WHERE s.workspace_id = $1
+               UNION ALL
+               SELECT id, NULL FROM readable
+             )
+             SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
+                    coalesce(s.display_name, g.name, open.name) AS subject_name, l.detail,
+                    open.subject_id IS NOT NULL AS is_open,
+                    l.actor_id IS NOT DISTINCT FROM $2 AS is_own
                FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
                LEFT JOIN users s ON s.id = l.subject_id
                LEFT JOIN groups g ON g.workspace_id = l.workspace_id AND g.id = l.subject_id
-              WHERE l.workspace_id = $1 AND l.id < $2 ORDER BY l.id DESC LIMIT $3",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(older_than(before))
-        .bind(i64::from(PAGE_ROWS))
-        .fetch_all(&self.pool)
-        .await?;
-        page(rows)
+               LEFT JOIN open ON open.subject_id = l.subject_id
+              WHERE l.workspace_id = $1 AND l.id < $5 ORDER BY l.id DESC LIMIT $6"
+        );
+        let rows: Vec<WorkspaceRow> = as_reader(sql, scope)
+            .bind(older_than(before))
+            .bind(i64::from(PAGE_ROWS))
+            .fetch_all(&self.pool)
+            .await?;
+        let rows = rows.into_iter().map(WorkspaceRow::for_reader);
+        page(rows.collect::<Result<_, _>>()?)
     }
 }

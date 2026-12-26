@@ -80,7 +80,7 @@ async fn whoever_has_full_access_to_a_page_invites_guests_to_it() -> Result<()> 
     assert_eq!(listed.len(), 2);
     assert_eq!((&listed[0], listed[1].id), (&made, pages.page_invite));
     // Nothing in it says to which page.
-    assert_eq!(log(&test_db, world.a.id).await?, ["invite_created guest"]);
+    assert_eq!(log(&test_db, world.a.id).await?, ["page_invite_created"]);
 
     let shown = db.preview_invite(&link(1), None).await?;
     assert_eq!(
@@ -105,9 +105,9 @@ async fn whoever_has_full_access_to_a_page_invites_guests_to_it() -> Result<()> 
     assert_eq!(
         log,
         [
-            "invite_created guest",
-            "invite_link_renewed",
-            "invite_revoked"
+            "page_invite_created",
+            "page_invite_link_renewed",
+            "page_invite_revoked"
         ]
     );
     test_db.close().await
@@ -221,7 +221,7 @@ async fn an_invited_guest_sees_the_page_and_what_goes_with_it_and_nothing_else()
         "nobody else gains or loses"
     );
     let log = log(&test_db, world.a.id).await?;
-    assert_eq!(log, ["invite_created guest", "member_joined guest"]);
+    assert_eq!(log, ["page_invite_created", "member_joined guest"]);
 
     let listed = page_invites(&db, &member, pages.restricted).await?;
     let InviteStatus::Accepted { by: Some(by), .. } = &listed[0].status else {
