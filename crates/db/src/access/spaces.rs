@@ -20,7 +20,12 @@ use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit, WorkspaceSigna
 
 const PRIVATE: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
-    "a private space cannot be renamed, ordered, shared or deleted",
+    "a private space cannot be renamed, ordered or shared",
+);
+
+const SOMEBODYS: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "a private space cannot be deleted while its owner is in the workspace",
 );
 
 const HAS_PAGES: Refusal = Refusal::new(
@@ -154,6 +159,15 @@ fn team_only(space: &LockedSpace) -> Result<(), Refusal> {
     }
 }
 
+/// Refuses to delete what belongs to somebody. A private space whose owner has left is only there because
+/// of its pages, and whoever took it over may clear it away.
+fn nobodys(space: &LockedSpace) -> Result<(), Refusal> {
+    match space.kind() {
+        SpaceKind::Team | SpaceKind::Private { owner: None } => Ok(()),
+        SpaceKind::Private { owner: Some(_) } => Err(SOMEBODYS),
+    }
+}
+
 impl Db {
     /// The spaces that the caller can open, team spaces first, in their order.
     ///
@@ -245,12 +259,13 @@ impl Db {
         Ok(changed)
     }
 
-    /// Deletes a team space without pages, and ends the API tokens that may only go into it.
+    /// Deletes a space without pages, and ends the API tokens that may only go into it.
     ///
     /// # Errors
     ///
     /// [`Refusal::NO_SPACE`] or [`Refusal::LEVEL_TOO_LOW`] below full access, `conflict` for a private
-    /// space and for one that has pages, those in the trash and those the caller cannot see included.
+    /// space whose owner is still in the workspace and for one that has pages, those in the trash and those
+    /// the caller cannot see included.
     /// Otherwise fails if a query fails.
     pub async fn delete_space(&self, scope: &Scope, space: SpaceId) -> Result<(), DbError> {
         retry(|| self.delete_space_once(scope, space)).await
@@ -259,7 +274,7 @@ impl Db {
     async fn delete_space_once(&self, scope: &Scope, space: SpaceId) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let space = tx.space(space, AccessLevel::Full).await?;
-        team_only(&space)?;
+        nobodys(&space)?;
         if has_pages(&mut tx, space.space_id()).await? {
             return Err(HAS_PAGES.into());
         }
