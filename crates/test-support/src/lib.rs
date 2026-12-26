@@ -20,6 +20,7 @@
 
 pub mod container;
 mod db_name;
+pub mod fixtures;
 mod template;
 mod test_db;
 

@@ -1,11 +1,16 @@
 //! Why a database operation failed, in terms a caller can act on.
 
+use std::borrow::Cow;
+
+use zettel_api::ApiErrorCode;
+
 /// A failed database operation. The underlying errors are opaque causes for
 /// the log; no variant's message contains text from Postgres.
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
     /// The database could not be reached in time (pool timeout, connection
-    /// refused, connection lost). Retrying later can succeed.
+    /// refused, connection lost), or it gave up waiting for a lock. Retrying
+    /// later can succeed.
     #[error("database unavailable")]
     Unavailable(#[source] anyhow::Error),
     /// The data broke a rule the schema enforces.
@@ -19,10 +24,35 @@ pub enum DbError {
         #[source]
         cause: anyhow::Error,
     },
+    /// The request is well formed, but the current state or the caller's
+    /// rights do not allow it.
+    #[error("{}", .0.message)]
+    Refused(Refusal),
     /// Any other failure: a query error, a row that violates an invariant, or
     /// a violated constraint that [`Constraint`] does not list.
     #[error("database operation failed")]
     Internal(#[source] anyhow::Error),
+}
+
+/// A refusal, as the client gets to see it. The message is fixed text, so it
+/// cannot tell the caller anything the code does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: ApiErrorCode,
+    pub message: &'static str,
+}
+
+impl Refusal {
+    #[must_use]
+    pub const fn new(code: ApiErrorCode, message: &'static str) -> Self {
+        Self { code, message }
+    }
+}
+
+impl From<Refusal> for DbError {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
 }
 
 /// A constraint in the schema that a caller's data can violate.
@@ -31,18 +61,111 @@ pub enum DbError {
 /// out on purpose, so they surface as [`DbError::Internal`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Constraint {
-    /// `items.name` is trimmed and 1 to 200 characters long.
-    ItemName,
+    /// `users.email` is unique.
+    EmailTaken,
+    /// `workspaces.slug` is unique.
+    SlugTaken,
+    /// Two groups of a workspace may not differ in case only.
+    GroupNameTaken,
+    /// Only members of the workspace can be in its groups.
+    GroupMemberUnknown,
+    /// The group was deleted, or belongs to another workspace.
+    GroupUnknown,
+    /// Pages are shared with members of the workspace only.
+    GranteeUnknown,
+    /// Pages are shared with groups of the workspace only.
+    GranteeGroupUnknown,
+    /// The page was deleted for good, or belongs to another workspace.
+    PageUnknown,
+    /// Only members of the workspace have favourites and recent pages in it.
+    MemberUnknown,
 }
 
 impl Constraint {
-    /// Looks a constraint up by its table and its name in the Postgres
-    /// catalog. The name alone is not enough: Postgres keeps the names of
-    /// check and foreign-key constraints unique per table only.
+    /// Every constraint that is listed: its table, its name in the Postgres catalog, and the
+    /// variant. The name alone is not enough: Postgres keeps the names of check and foreign-key
+    /// constraints unique per table only.
+    ///
+    /// `tests/catalog.rs` looks each of them up, so renaming one in a migration fails a test
+    /// instead of turning a clear refusal into a 500.
+    pub const KNOWN: [(&str, &str, Self); 11] = [
+        ("users", "users_email_key", Self::EmailTaken),
+        ("workspaces", "workspaces_slug_key", Self::SlugTaken),
+        ("groups", "groups_name_key", Self::GroupNameTaken),
+        (
+            "group_members",
+            "group_members_member_fkey",
+            Self::GroupMemberUnknown,
+        ),
+        (
+            "group_members",
+            "group_members_group_fkey",
+            Self::GroupUnknown,
+        ),
+        (
+            "access_grants",
+            "access_grants_member_fkey",
+            Self::GranteeUnknown,
+        ),
+        (
+            "access_grants",
+            "access_grants_group_fkey",
+            Self::GranteeGroupUnknown,
+        ),
+        (
+            "page_favorites",
+            "page_favorites_page_fkey",
+            Self::PageUnknown,
+        ),
+        (
+            "page_favorites",
+            "page_favorites_member_fkey",
+            Self::MemberUnknown,
+        ),
+        ("page_visits", "page_visits_page_fkey", Self::PageUnknown),
+        (
+            "page_visits",
+            "page_visits_member_fkey",
+            Self::MemberUnknown,
+        ),
+    ];
+
     fn from_catalog(table: &str, name: &str) -> Option<Self> {
-        match (table, name) {
-            ("items", "items_name_check") => Some(Self::ItemName),
-            _ => None,
+        Self::KNOWN
+            .into_iter()
+            .find(|(known_table, known_name, _)| (*known_table, *known_name) == (table, name))
+            .map(|(_, _, constraint)| constraint)
+    }
+
+    /// The field of the request that has to change, where there is one.
+    #[must_use]
+    pub fn field(self) -> Option<&'static str> {
+        match self {
+            Self::EmailTaken => Some("email"),
+            Self::SlugTaken => Some("slug"),
+            Self::GroupNameTaken => Some("name"),
+            Self::GroupMemberUnknown
+            | Self::GroupUnknown
+            | Self::GranteeUnknown
+            | Self::GranteeGroupUnknown
+            | Self::PageUnknown
+            | Self::MemberUnknown => None,
+        }
+    }
+
+    /// What a client is told about a violation.
+    #[must_use]
+    pub fn code(self) -> ApiErrorCode {
+        match self {
+            Self::EmailTaken => ApiErrorCode::EmailTaken,
+            Self::SlugTaken => ApiErrorCode::SlugTaken,
+            Self::GroupNameTaken => ApiErrorCode::Conflict,
+            Self::GroupMemberUnknown
+            | Self::GroupUnknown
+            | Self::GranteeUnknown
+            | Self::GranteeGroupUnknown
+            | Self::PageUnknown
+            | Self::MemberUnknown => ApiErrorCode::NotFound,
         }
     }
 
@@ -50,7 +173,14 @@ impl Constraint {
     #[must_use]
     pub fn message(self) -> &'static str {
         match self {
-            Self::ItemName => "item name must be 1 to 200 characters, without spaces at either end",
+            Self::EmailTaken => "an account with this email already exists",
+            Self::SlugTaken => "this workspace address is taken",
+            Self::GroupNameTaken => "a group with this name already exists",
+            Self::GroupMemberUnknown | Self::GranteeUnknown | Self::MemberUnknown => {
+                "no such member"
+            }
+            Self::PageUnknown => "no such page",
+            Self::GroupUnknown | Self::GranteeGroupUnknown => "no such group",
         }
     }
 }
@@ -73,10 +203,50 @@ impl From<sqlx::Error> for DbError {
     }
 }
 
-/// Connection-level failures, as opposed to errors returned by a query.
+impl DbError {
+    /// Whether Postgres undid the transaction only because of what others were doing at the same
+    /// time, so that the same work can succeed at once.
+    pub(crate) fn is_retryable(&self) -> bool {
+        match self {
+            Self::Unavailable(cause) => cause
+                .downcast_ref()
+                .and_then(sql_state)
+                .is_some_and(|state| RETRYABLE.contains(&state.as_ref())),
+            Self::Constraint { .. } | Self::Refused(_) | Self::Internal(_) => false,
+        }
+    }
+}
+
+/// `deadlock_detected` and `serialization_failure`.
+const RETRYABLE: [&str; 2] = ["40P01", "40001"];
+
+/// Answers of a server that is alive but could not do the work now: a full connection table,
+/// `lock_not_available`, `query_canceled` (the statement timeout), an idle transaction that was
+/// ended, and a server that is starting or stopping.
+const TEMPORARY: [&str; 7] = [
+    "53300", "55P03", "57014", "25P03", "57P01", "57P02", "57P03",
+];
+
+fn sql_state(error: &sqlx::Error) -> Option<Cow<'_, str>> {
+    error.as_database_error().and_then(|db| db.code())
+}
+
+/// Failures of the connection or of the moment, as opposed to errors in a query.
 fn is_unavailable(error: &sqlx::Error) -> bool {
-    matches!(
-        error,
-        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_)
-    )
+    match sql_state(error) {
+        Some(state) => {
+            // Class 08 is `connection_exception`.
+            state.starts_with("08")
+                || TEMPORARY.contains(&state.as_ref())
+                || RETRYABLE.contains(&state.as_ref())
+        }
+        None => matches!(
+            error,
+            sqlx::Error::PoolTimedOut
+                | sqlx::Error::PoolClosed
+                | sqlx::Error::Io(_)
+                | sqlx::Error::Protocol(_)
+                | sqlx::Error::WorkerCrashed
+        ),
+    }
 }

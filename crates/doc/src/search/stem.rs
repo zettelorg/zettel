@@ -7,12 +7,16 @@ use rust_stemmers::{Algorithm, Stemmer};
 /// Shorter words carry no inflection worth removing.
 const MIN_CHARS: usize = 3;
 
-/// The scripts that have a stemmer.
+/// The scripts whose words are stemmed.
+///
+/// Greek is not one of them. The Greek stemmer of `rust-stemmers` 1.2.0 panics on some words, such
+/// as `ισαισα`, because it reuses the end of a slice after changing the text. When that happens
+/// depends on many earlier steps and cannot be told from the word. The stemmers used here do not
+/// contain that operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Script {
     Latin,
     Cyrillic,
-    Greek,
     Arabic,
 }
 
@@ -22,7 +26,6 @@ impl Script {
         match c {
             'a'..='z' => Some(Self::Latin),
             '\u{0430}'..='\u{04FF}' => Some(Self::Cyrillic),
-            '\u{03B1}'..='\u{03C9}' => Some(Self::Greek),
             '\u{0620}'..='\u{064A}' => Some(Self::Arabic),
             _ => None,
         }
@@ -32,7 +35,6 @@ impl Script {
         Stemmer::create(match self {
             Self::Latin => Algorithm::English,
             Self::Cyrillic => Algorithm::Russian,
-            Self::Greek => Algorithm::Greek,
             Self::Arabic => Algorithm::Arabic,
         })
     }
@@ -41,9 +43,8 @@ impl Script {
 /// The stem of a folded word, or `None` if such words are not stemmed. Words that mix scripts, or
 /// letters and digits, are codes and names, and are left alone.
 ///
-/// The stemmer panics on a few Greek words, such as `ισαισα`. No text may bring down the caller, so
-/// a word it fails on counts as one without a stem. That is the same for pages and queries, which
-/// therefore still find each other.
+/// No panic is known for these stemmers. If one happens all the same, the word counts as having no
+/// stem, for pages and queries alike, so that no text can bring down the caller.
 pub(super) fn stem(word: &str) -> Option<String> {
     let script = Script::of(word.chars().next()?)?;
     let is_long_enough = word.chars().nth(MIN_CHARS - 1).is_some();
@@ -60,7 +61,7 @@ pub(super) fn stem_initial(word: &str) -> Option<char> {
     let first = word.chars().next()?;
     match Script::of(first)? {
         Script::Latin | Script::Cyrillic => Some(first),
-        Script::Greek | Script::Arabic => None,
+        Script::Arabic => None,
     }
 }
 
@@ -77,7 +78,6 @@ mod tests {
             ("notes", "note"),
             ("книгами", "книг"),
             ("книга", "книг"),
-            ("οδοσ", "οδ"),
         ] {
             assert_eq!(stem(word).as_deref(), Some(expected), "{word}");
         }
@@ -86,17 +86,18 @@ mod tests {
 
     #[test]
     fn leaves_codes_short_words_and_other_scripts_alone() {
-        for word in ["as", "abc123s", "aбвs", "שלום", "हिन्दी", ""] {
+        for word in [
+            "as",
+            "abc123s",
+            "aбвs",
+            "שלום",
+            "οδοσ",
+            "ισαισα",
+            "हिन्दी",
+            "",
+        ] {
             assert_eq!(stem(word), None, "{word}");
         }
-    }
-
-    #[test]
-    fn words_the_stemmer_fails_on_have_no_stem() {
-        for word in ["ισαισα", "ισαισε", "αβραινετε"] {
-            assert_eq!(stem(word), None, "{word}");
-        }
-        assert_eq!(stem("παιρνετε").as_deref(), Some("παιρν"));
     }
 
     proptest! {
@@ -104,7 +105,7 @@ mod tests {
 
         #[test]
         fn stemmers_never_panic(
-            word in "[a-z]{0,20}|[а-яёіїєґ]{0,20}|[α-ω]{0,20}|[\u{620}-\u{64A}]{0,20}",
+            word in "[a-z]{0,20}|[а-яёіїєґ]{0,20}|[\u{620}-\u{64A}]{0,20}",
         ) {
             let _ = stem(&word);
         }

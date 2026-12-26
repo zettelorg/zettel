@@ -5,10 +5,12 @@ import type { ReactElement, ReactNode } from "react";
 
 import { cx } from "./cx";
 import { Icon } from "./Icon";
+import { rootOpenProps, type OpenState } from "./open";
 import {
   menuLabel,
   menuRow,
   menuSeparator,
+  overlayLayer,
   popupMotion,
   popupSurface,
   type PopupAlign,
@@ -18,20 +20,18 @@ import {
 export const menuPopup = cx(
   popupSurface,
   popupMotion,
-  "max-h-(--available-height) min-w-44 overflow-y-auto p-1",
+  // Never wider than the room beside the anchor: a long title is cut with an ellipsis.
+  "max-h-(--available-height) max-w-[min(24rem,var(--available-width))] min-w-44 overflow-y-auto p-1",
 );
 
-export interface MenuProps {
+export type MenuProps = OpenState & {
   /** The element that opens the menu, usually a `Button` or an `IconButton`. */
   trigger: ReactElement;
   /** `MenuItem`, `MenuSub`, `MenuGroup`, `MenuSeparator`, `MenuCheckboxItem`. */
   children: ReactNode;
   side?: PopupSide;
   align?: PopupAlign;
-  open?: boolean;
-  defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}
+};
 
 /**
  * A list of actions behind a button. Arrow keys move, typing a letter jumps to an item, Enter
@@ -47,14 +47,15 @@ export function Menu({
   onOpenChange,
 }: MenuProps) {
   return (
-    <BaseMenu.Root
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={(next) => onOpenChange?.(next)}
-    >
+    <BaseMenu.Root {...rootOpenProps({ open, defaultOpen, onOpenChange })}>
       <BaseMenu.Trigger render={trigger} />
       <BaseMenu.Portal>
-        <BaseMenu.Positioner side={side} align={align} sideOffset={4} className="z-50 outline-none">
+        <BaseMenu.Positioner
+          side={side}
+          align={align}
+          sideOffset={4}
+          className={cx(overlayLayer, "outline-none")}
+        >
           <BaseMenu.Popup className={menuPopup}>{children}</BaseMenu.Popup>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>
@@ -158,7 +159,11 @@ export function MenuSub({ label, icon, disabled = false, children }: MenuSubProp
         <Icon icon={ChevronRight} size="sm" className="text-ink-muted" />
       </BaseMenu.SubmenuTrigger>
       <BaseMenu.Portal>
-        <BaseMenu.Positioner sideOffset={-2} alignOffset={-5} className="z-50 outline-none">
+        <BaseMenu.Positioner
+          sideOffset={-2}
+          alignOffset={-5}
+          className={cx(overlayLayer, "outline-none")}
+        >
           <BaseMenu.Popup className={menuPopup}>{children}</BaseMenu.Popup>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>

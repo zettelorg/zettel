@@ -9,3 +9,6 @@ coverage/
 package-lock.json
 npm-shrinkwrap.json
 yarn.lock
+
+# What the browser tests leave behind when they fail (screenshots, traces).
+test-results/

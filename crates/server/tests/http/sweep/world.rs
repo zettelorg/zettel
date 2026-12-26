@@ -1,0 +1,149 @@
+//! Who calls, and how they prove it.
+
+use anyhow::{Result, bail, ensure};
+use axum::http::header;
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, Fixture, World};
+
+use crate::support::Call;
+
+/// Who a case is called by when it should succeed. In workspace A.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Caller {
+    Nobody,
+    InstanceAdmin,
+    Owner,
+    Admin,
+    Member,
+    Guest,
+}
+
+impl Caller {
+    pub(super) fn actor(self, world: &World) -> Option<&Actor> {
+        match self {
+            Self::Nobody => None,
+            Self::InstanceAdmin => Some(&world.instance_admin),
+            Self::Owner => Some(&world.a.owner),
+            Self::Admin => Some(&world.a.admin),
+            Self::Member => Some(&world.a.member),
+            Self::Guest => Some(&world.a.guest),
+        }
+    }
+}
+
+/// `x-audience`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Audience {
+    Public,
+    Session,
+    InstanceAdmin,
+    Member,
+    FullMember,
+    WorkspaceAdmin,
+    WorkspaceOwner,
+}
+
+impl Audience {
+    pub(super) fn read(word: &str) -> Result<Self> {
+        Ok(match word {
+            "public" => Self::Public,
+            "session" => Self::Session,
+            "instance_admin" => Self::InstanceAdmin,
+            "member" => Self::Member,
+            "full_member" => Self::FullMember,
+            "workspace_admin" => Self::WorkspaceAdmin,
+            "workspace_owner" => Self::WorkspaceOwner,
+            _ => bail!("unknown x-audience {word:?}"),
+        })
+    }
+
+    /// One person of every kind that may use the route.
+    pub(super) fn inside(self, world: &World) -> Vec<&Actor> {
+        let Fixture {
+            owner,
+            admin,
+            member,
+            guest,
+            ..
+        } = &world.a;
+        match self {
+            Self::Public => Vec::new(),
+            Self::Session => vec![&world.outsider, guest],
+            Self::InstanceAdmin => vec![&world.instance_admin],
+            Self::Member => vec![guest, member, admin, owner],
+            Self::FullMember => vec![member, admin, owner],
+            Self::WorkspaceAdmin => vec![admin, owner],
+            Self::WorkspaceOwner => vec![owner],
+        }
+    }
+
+    /// People who are signed in, and who may know about the route, but may not use it.
+    pub(super) fn outside(self, world: &World) -> Vec<&Actor> {
+        let Fixture {
+            admin,
+            member,
+            guest,
+            ..
+        } = &world.a;
+        match self {
+            Self::Public | Self::Session | Self::Member => Vec::new(),
+            Self::InstanceAdmin => vec![&world.outsider, &world.a.owner],
+            Self::FullMember => vec![guest],
+            Self::WorkspaceAdmin => vec![guest, member],
+            Self::WorkspaceOwner => vec![guest, member, admin],
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum Credential {
+    None,
+    /// The `Cookie` header of a session.
+    Cookie(String),
+    /// The secret of an API token.
+    Token(String),
+}
+
+impl Credential {
+    pub(super) fn cookie(actor: &Actor) -> Self {
+        Self::Cookie(actor.cookie())
+    }
+
+    pub(super) fn add_to(&self, call: Call) -> Call {
+        match self {
+            Self::None => call,
+            Self::Cookie(cookie) => call.header(header::COOKIE, cookie),
+            Self::Token(secret) => call.header(header::AUTHORIZATION, format!("Bearer {secret}")),
+        }
+    }
+}
+
+/// The same world with A and B exchanged, to ask a case for ids in B.
+pub(super) fn swapped(world: &World) -> World {
+    World {
+        a: world.b.clone(),
+        b: world.a.clone(),
+        ..world.clone()
+    }
+}
+
+/// Every row of a workspace, to see whether something changed. The tables come from the catalog, so
+/// a new one is looked at too. Only `last_used_at` is left out: using a token may change it.
+///
+/// Postgres puts the statement for each table together, because one from here has to be a literal.
+pub(super) async fn tenant_rows(db: &TestDb, workspace: &Fixture) -> Result<Vec<Option<String>>> {
+    let rows = db
+        .texts(
+            "SELECT c.relname || ' ' || query_to_xml(format(
+                      'SELECT to_jsonb(t) - ''last_used_at'' AS r FROM %I t WHERE %I = %L ORDER BY 1',
+                      c.relname, a.attname, $1), true, true, '')::text
+               FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+                AND a.attname = CASE c.relname WHEN 'workspaces' THEN 'id' ELSE 'workspace_id' END
+              ORDER BY c.relname",
+            &[&workspace.id.0.to_string()],
+        )
+        .await?;
+    ensure!(rows.len() > 6, "the catalog lists too few tables: {rows:?}");
+    Ok(rows)
+}

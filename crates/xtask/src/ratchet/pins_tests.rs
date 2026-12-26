@@ -1,3 +1,4 @@
+use super::super::pin_parsers::*;
 use super::*;
 
 fn good() -> Pins {
@@ -18,6 +19,10 @@ fn good() -> Pins {
             on_fail: Some("error".into()),
         },
         docker_pnpm: vec!["11.22.0".into()],
+        npm_playwright: "1.60.0".into(),
+        docker_playwright: vec!["1.60.0".into()],
+        test_postgres: "18-alpine".into(),
+        mise_postgres: vec!["18-alpine".into()],
         renovate_ages: vec!["3 days".into(), "3 days".into()],
         pnpm_min_age: "4320".into(),
     }
@@ -97,6 +102,21 @@ fn docker_args_cases() {
 }
 
 #[test]
+fn playwright_images_cases() {
+    let text = "# FROM mcr.microsoft.com/playwright:v0.0.0-noble\n\
+                FROM mcr.microsoft.com/playwright:v1.60.0-noble AS browsers\nFROM node:24\n\
+                from --platform=linux/amd64 mcr.microsoft.com/playwright:v1.61.0\n\
+                FROM mcr.microsoft.com/playwright/python:v1.59.0\n\
+                FROM mcr.microsoft.com/playwright:v1.62.0-noble@sha256:abc\n\
+                FROM mcr.microsoft.com/playwright:latest\n";
+    assert_eq!(
+        playwright_images(text),
+        vec!["1.60.0", "1.61.0", "1.62.0", "latest"]
+    );
+    assert!(playwright_images("FROM node:24\n").is_empty());
+}
+
+#[test]
 fn yaml_top_scalar_cases() {
     let text = "packages:\n  - .\n  minimumReleaseAge: 1\nminimumReleaseAge: 4320 # 3 days\n";
     assert_eq!(
@@ -128,8 +148,10 @@ fn renovate_ages_cases() {
 fn package_json_cases() {
     let dev =
         r#""devEngines":{"packageManager":{"name":"pnpm","version":"11.22.0","onFail":"error"}}"#;
-    let text =
-        format!(r#"{{"packageManager":"pnpm@11.22.0","engines":{{"node":">=24.19.0"}},{dev}}}"#);
+    let tests = r#""devDependencies":{"@playwright/test":"1.60.0"}"#;
+    let text = format!(
+        r#"{{"packageManager":"pnpm@11.22.0","engines":{{"node":">=24.19.0"}},{dev},{tests}}}"#
+    );
     let parsed = package_json(&text).ok();
     assert_eq!(
         parsed,
@@ -141,10 +163,12 @@ fn package_json_cases() {
                 version: "11.22.0".to_owned(),
                 on_fail: Some("error".to_owned()),
             },
+            playwright: "1.60.0".to_owned(),
         })
     );
     let no_on_fail = r#"{"packageManager":"pnpm@1","engines":{"node":">=1"},
-        "devEngines":{"packageManager":{"name":"pnpm","version":"1"}}}"#;
+        "devEngines":{"packageManager":{"name":"pnpm","version":"1"}},
+        "devDependencies":{"@playwright/test":"1"}}"#;
     assert_eq!(
         package_json(no_on_fail).ok().map(|p| p.dev_engines.on_fail),
         Some(None)
@@ -171,6 +195,10 @@ fn package_json_cases() {
                 .to_owned(),
             "\"version\"",
         ),
+        (
+            format!(r#"{{"packageManager":"pnpm@1","engines":{{"node":">=1"}},{dev}}}"#),
+            "@playwright/test",
+        ),
     ];
     for (text, want) in errors {
         let err = package_json(text).err().map(|e| format!("{e:#}"));
@@ -179,6 +207,19 @@ fn package_json_cases() {
             "{text}: {err:?}"
         );
     }
+}
+
+#[test]
+fn postgres_tags_are_read_from_code_and_from_tasks() {
+    let code =
+        "/// Not `POSTGRES_TAG: &str = \"1\"`.\npub const POSTGRES_TAG: &str = \"18-alpine\";\n";
+    assert_eq!(postgres_tag(code).ok().as_deref(), Some("18-alpine"));
+    assert!(postgres_tag("pub const OTHER: &str = \"18\";").is_err());
+
+    let tasks = "# docker run postgres:1\n\
+                 run = \"docker run -e A=postgres://a:b@c/postgres postgres:18-alpine\"\n\
+                 run = 'docker run postgres:17'\n";
+    assert_eq!(postgres_images(tasks), ["18-alpine", "17"]);
 }
 
 #[test]
@@ -234,6 +275,13 @@ fn every_mismatch_is_reported() {
         ("pnpm pin", |p| p.dev_engines.version = "10.0.0".into()),
         ("pnpm pin", |p| p.dev_engines.name = "npm".into()),
         ("pnpm pin", |p| p.docker_pnpm.push("10.0.0".into())),
+        ("playwright pin", |p| p.npm_playwright = "1.61.0".into()),
+        ("playwright pin", |p| p.npm_playwright = "^1.60.0".into()),
+        ("playwright pin", |p| {
+            p.docker_playwright.push("1.59.0".into());
+        }),
+        ("postgres pin", |p| p.test_postgres = "19-alpine".into()),
+        ("postgres pin", |p| p.mise_postgres.push("18".into())),
         ("npm guard", |p| p.dev_engines.on_fail = None),
         ("npm guard", |p| p.dev_engines.on_fail = Some("warn".into())),
         ("soak", |p| p.pnpm_min_age = "1440".into()),

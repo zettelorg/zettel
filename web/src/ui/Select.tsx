@@ -4,7 +4,8 @@ import type { Ref } from "react";
 
 import { cx } from "./cx";
 import { Icon } from "./Icon";
-import { fieldLabel, menuRow, popupMotion, popupSurface } from "./recipes";
+import { menuRow, overlayLayer, popupMotion, popupSurface } from "./recipes";
+import { FieldFrame, takeChrome, type FieldChromeProps } from "./TextField";
 
 export interface SelectOption<Value extends string> {
   value: Value;
@@ -19,41 +20,42 @@ const triggers: Record<SelectVariant, string> = {
   ghost: "border border-line text-ink hover:bg-hover",
 };
 
-export interface SelectProps<Value extends string> {
-  label: string;
-  hideLabel?: boolean;
-  options: readonly SelectOption<Value>[];
-  value?: Value | null;
-  defaultValue?: Value;
-  onValueChange?: (value: Value) => void;
-  placeholder?: string;
-  variant?: SelectVariant;
-  disabled?: boolean;
-  /** Set to send the value with a form. */
-  name?: string;
-  defaultOpen?: boolean;
-  className?: string;
-  ref?: Ref<HTMLButtonElement>;
-}
+/** Its owner holds the value, and then must take the changes, or it holds its own. */
+type SelectValue<Value extends string> =
+  | { value: Value | null; onValueChange: (value: Value) => void; defaultValue?: undefined }
+  | { value?: undefined; defaultValue?: Value; onValueChange?: (value: Value) => void };
 
-/** Picks one of a short list. Type a letter while it is open or focused to jump to an option. */
+export type SelectProps<Value extends string> = FieldChromeProps &
+  SelectValue<Value> & {
+    options: readonly SelectOption<Value>[];
+    placeholder?: string;
+    variant?: SelectVariant;
+    /** Set to send the value with a form. */
+    name?: string;
+    defaultOpen?: boolean;
+    ref?: Ref<HTMLButtonElement>;
+  };
+
+/**
+ * Picks one of a short list. Type a letter while it is open or focused to jump to an option. It
+ * takes `label`, `description` and `error` as the text fields do.
+ */
 export function Select<Value extends string>({
-  label,
-  hideLabel = false,
   options,
   value,
   defaultValue,
   onValueChange,
   placeholder = "Select",
   variant = "outline",
-  disabled = false,
   name,
   defaultOpen = false,
-  className,
   ref,
+  ...props
 }: SelectProps<Value>) {
+  const { chrome } = takeChrome(props);
+  const disabled = chrome.disabled ?? false;
   return (
-    <div className={cx("flex min-w-0 flex-col gap-1.5", className)}>
+    <FieldFrame {...chrome} labelFor="button">
       <BaseSelect.Root<Value>
         items={options}
         {...(value !== undefined && { value })}
@@ -65,17 +67,17 @@ export function Select<Value extends string>({
         disabled={disabled}
         defaultOpen={defaultOpen}
       >
-        <BaseSelect.Label className={hideLabel ? "sr-only" : fieldLabel}>{label}</BaseSelect.Label>
         <BaseSelect.Trigger
           ref={ref}
           className={cx(
-            "flex h-control min-w-0 items-center justify-between gap-1.5 rounded-sm pr-1.5 pl-2.5 text-sm text-ink transition-colors select-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-popup-open:bg-hover",
+            "flex h-control min-w-0 items-center justify-between gap-1.5 rounded-sm pr-1.5 pl-2.5 text-sm text-ink transition-colors select-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-invalid:border-danger data-popup-open:bg-hover",
             triggers[variant],
           )}
         >
+          {/* Muted, not faint: the trigger takes a hover fill, and may sit on a raised surface. */}
           <BaseSelect.Value
             placeholder={placeholder}
-            className="truncate data-placeholder:text-ink-faint"
+            className="min-w-0 truncate data-placeholder:text-ink-muted"
           />
           <BaseSelect.Icon className="text-ink-muted">
             <Icon icon={ChevronDown} size="sm" />
@@ -85,9 +87,15 @@ export function Select<Value extends string>({
           <BaseSelect.Positioner
             sideOffset={4}
             alignItemWithTrigger={false}
-            className="z-50 outline-none"
+            className={cx(overlayLayer, "outline-none")}
           >
-            <BaseSelect.Popup className={cx(popupSurface, popupMotion, "min-w-(--anchor-width)")}>
+            <BaseSelect.Popup
+              className={cx(
+                popupSurface,
+                popupMotion,
+                "max-w-(--available-width) min-w-(--anchor-width)",
+              )}
+            >
               <BaseSelect.List className="max-h-[min(20rem,var(--available-height))] overflow-y-auto p-1">
                 {options.map((option) => (
                   <BaseSelect.Item
@@ -99,7 +107,7 @@ export function Select<Value extends string>({
                     <BaseSelect.ItemText className="min-w-0 flex-1 truncate">
                       {option.label}
                     </BaseSelect.ItemText>
-                    <BaseSelect.ItemIndicator className="text-accent-text">
+                    <BaseSelect.ItemIndicator className="shrink-0 text-accent-text">
                       <Icon icon={Check} size="sm" />
                     </BaseSelect.ItemIndicator>
                   </BaseSelect.Item>
@@ -109,6 +117,6 @@ export function Select<Value extends string>({
           </BaseSelect.Positioner>
         </BaseSelect.Portal>
       </BaseSelect.Root>
-    </div>
+    </FieldFrame>
   );
 }

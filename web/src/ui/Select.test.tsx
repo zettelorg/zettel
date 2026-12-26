@@ -119,6 +119,37 @@ describe("Select", () => {
     expect(trigger()).toHaveTextContent("Can edit");
   });
 
+  it("reads its description and its error like a text field", () => {
+    const { container, rerender } = render(
+      <Select label="Role" options={levels} description="For people added later." />,
+    );
+    const role = screen.getByRole("combobox", { name: "Role" });
+    expect(role).toHaveAccessibleDescription("For people added later.");
+    expect(role).not.toHaveAttribute("aria-invalid", "true");
+
+    rerender(
+      <Select
+        label="Role"
+        options={levels}
+        description="For people added later."
+        error="Choose a role."
+      />,
+    );
+
+    expect(role).toHaveAttribute("aria-invalid", "true");
+    expect(role).toHaveAccessibleDescription("For people added later. Choose a role.");
+    expect(container.querySelector("[aria-live='polite']")).toHaveTextContent("Choose a role.");
+  });
+
+  it("does not open when its label is clicked, as a text field's label would focus it", async () => {
+    const user = userEvent.setup();
+    render(<AccessSelect />);
+
+    await user.click(screen.getByText("Access"));
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
   it("does not open when disabled", async () => {
     const user = userEvent.setup();
     render(<AccessSelect disabled />);

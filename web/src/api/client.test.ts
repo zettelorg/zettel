@@ -1,59 +1,125 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
-import { ApiError, getJson } from "./client";
-import type { GetPath } from "./routes";
-import type { ApiErrorBody } from "./types";
+import { createRequest } from "./client";
+import { ApiError } from "./errors";
+import type { ApiErrorBody, Health, Info } from "./types";
 
-function respondWith(response: Response) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.resolve(response)),
-  );
+/** A route table of this test's own, with one route per kind of input and answer. */
+interface Rename {
+  name: string;
+}
+interface Routes {
+  "GET /api/info": { path: null; query: null; body: null; response: Info };
+  "GET /api/things": {
+    path: null;
+    query: { ids: string[]; after: string | null };
+    body: null;
+    response: Health[];
+  };
+  "PATCH /api/things/{thing_id}": {
+    path: { thing_id: string };
+    query: null;
+    body: Rename;
+    response: Info;
+  };
+  "DELETE /api/things/{thing_id}": {
+    path: { thing_id: string };
+    query: null;
+    body: null;
+    response: null;
+  };
 }
 
-async function failure(path: GetPath): Promise<ApiError> {
-  const error: unknown = await getJson(path).catch((e: unknown) => e);
+const request = createRequest<Routes>();
+
+function answer(response: Response) {
+  const fetchMock = vi.fn((_url: string, _init: RequestInit) => Promise.resolve(response));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+async function failure(response: Response): Promise<ApiError> {
+  answer(response);
+  const error: unknown = await request("GET /api/info", {}).catch((e: unknown) => e);
   if (!(error instanceof ApiError)) throw new Error(`expected ApiError, got ${String(error)}`);
   return error;
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+describe("request", () => {
+  it("asks for JSON and answers with the route's own type", async () => {
+    const info: Info = { name: "zettel", version: "1.2.3" };
+    const fetchMock = answer(Response.json(info));
 
-describe("getJson", () => {
-  it("keeps the caller's headers and asks for JSON", async () => {
-    const fetchMock = vi.fn((_input: string, _init: RequestInit) =>
-      Promise.resolve(Response.json({ status: "ok" })),
-    );
-    vi.stubGlobal("fetch", fetchMock);
+    const got = await request("GET /api/info", {});
 
-    await getJson("/api/health", { headers: new Headers({ "X-Trace": "1" }) });
-
-    const headers = new Headers(fetchMock.mock.calls[0]?.[1].headers);
-    expect(headers.get("X-Trace")).toBe("1");
+    expect(got).toEqual(info);
+    expectTypeOf(got).toEqualTypeOf<Info>();
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/api/info");
+    expect(init?.method).toBe("GET");
+    expect(init?.body).toBeUndefined();
+    const headers = new Headers(init?.headers);
     expect(headers.get("Accept")).toBe("application/json");
+    expect(headers.has("Content-Type")).toBe(false);
+  });
+
+  it("puts the parts of the input where they belong", async () => {
+    const fetchMock = answer(Response.json({}));
+
+    await request("PATCH /api/things/{thing_id}", {
+      path: { thing_id: "a b" },
+      body: { name: "x" },
+    });
+    await request("GET /api/things", { query: { ids: ["1", "2"], after: null } }).catch(() => null);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/api/things/a%20b");
+    expect(init?.method).toBe("PATCH");
+    expect(init?.body).toBe('{"name":"x"}');
+    expect(new Headers(init?.headers).get("Content-Type")).toBe("application/json");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/things?ids=1,2");
+  });
+
+  it("gives null for a 204", async () => {
+    answer(new Response(null, { status: 204 }));
+    const got = await request("DELETE /api/things/{thing_id}", { path: { thing_id: "1" } });
+    expect(got).toBeNull();
+    expectTypeOf(got).toEqualTypeOf<null>();
+  });
+
+  it("can be cancelled", async () => {
+    const fetchMock = answer(Response.json({}));
+    const { signal } = new AbortController();
+    await request("GET /api/info", {}, signal);
+    expect(fetchMock.mock.calls[0]?.[1].signal).toBe(signal);
   });
 });
 
-describe("getJson errors", () => {
+describe("request errors", () => {
   it("parses a typed ApiErrorBody", async () => {
-    const body: ApiErrorBody = { code: "not_found", message: "no such API route: /api/info" };
-    respondWith(Response.json(body, { status: 404 }));
-
-    const error = await failure("/api/info");
+    const body: ApiErrorBody = {
+      code: "not_found",
+      message: "no such API route: /api/info",
+      field: null,
+    };
+    const error = await failure(Response.json(body, { status: 404 }));
     expect(error.status).toBe(404);
     expect(error.body).toEqual(body);
     expect(error.code).toBe("not_found");
     expect(error.message).toBe("GET /api/info failed: 404 not_found: no such API route: /api/info");
   });
 
+  it("names the path that was asked for, without its query", async () => {
+    answer(Response.json({}, { status: 500, statusText: "Oops" }));
+    await expect(
+      request("GET /api/things", { query: { ids: ["1"], after: "secret" } }),
+    ).rejects.toThrow(/^GET \/api\/things failed: 500 Oops$/);
+  });
+
   it("tolerates a non-JSON body", async () => {
-    respondWith(
+    const error = await failure(
       new Response("<html>bad gateway</html>", { status: 502, statusText: "Bad Gateway" }),
     );
-
-    const error = await failure("/api/info");
     expect(error.status).toBe(502);
     expect(error.body).toBeNull();
     expect(error.code).toBeNull();
@@ -61,10 +127,22 @@ describe("getJson errors", () => {
   });
 
   it("does not trust JSON that is not an ApiErrorBody", async () => {
-    respondWith(Response.json({ code: "teapot", message: "short and stout" }, { status: 418 }));
-
-    const error = await failure("/api/info");
+    const error = await failure(
+      Response.json({ code: "teapot", message: "short and stout", field: null }, { status: 418 }),
+    );
     expect(error.body).toBeNull();
     expect(error.code).toBeNull();
+  });
+
+  it.each([
+    ["30", 30],
+    ["0", 0],
+    [null, null],
+    ["Fri, 25 Dec 2026 10:00:00 GMT", null],
+    ["-1", null],
+  ])("reads Retry-After %j as %j seconds", async (header, seconds) => {
+    const headers = new Headers(header === null ? {} : { "Retry-After": header });
+    const error = await failure(new Response("", { status: 429, headers }));
+    expect(error.retryAfter).toBe(seconds);
   });
 });

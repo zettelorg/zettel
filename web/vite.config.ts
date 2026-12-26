@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -14,6 +16,8 @@ const apiTarget = process.env["ZETTEL_API_URL"] ?? "http://127.0.0.1:8080";
 export default defineConfig({
   base: "/",
   plugins: [react(), tailwindcss()],
+  // The same alias as `paths` in tsconfig.app.json.
+  resolve: { alias: { "@": fileURLToPath(new URL("src", import.meta.url)) } },
   server: {
     proxy: {
       // `ws` forwards WebSocket upgrades. `changeOrigin: false` keeps the browser's `Host`, so
@@ -25,6 +29,10 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: false,
+    // `dist/.vite/manifest.json` says which chunk imports which, for checks on the bundle's size.
+    manifest: true,
+    // No `data:` URLs: the server's Content-Security-Policy refuses them for fonts.
+    assetsInlineLimit: 0,
   },
   test: {
     projects: [
@@ -39,12 +47,12 @@ export default defineConfig({
         },
       },
       {
-        // Tests of the lint and compiler configuration, and of files outside web/.
+        // Tests of the lint and compiler configuration, of build scripts and of files outside web/.
         extends: true,
         test: {
           name: "tooling",
           environment: "node",
-          include: ["tooling/**/*.test.ts"],
+          include: ["{tooling,scripts}/**/*.test.ts"],
           // Each case type-checks a module; the first one also loads the project.
           testTimeout: 30_000,
         },

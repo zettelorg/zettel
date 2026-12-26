@@ -1,47 +1,50 @@
 import { Switch as BaseSwitch } from "@base-ui/react/switch";
-import { useId, type ReactNode } from "react";
 
+import {
+  ChoiceLabel,
+  choiceTarget,
+  type ChoiceChromeProps,
+  type ChoiceState,
+  type ChoiceStateKeys,
+} from "./choice";
 import { cx } from "./cx";
 
-export interface SwitchProps extends Omit<BaseSwitch.Root.Props, "className" | "children"> {
-  label: ReactNode;
-  /** A second line under the label, read as the switch's description. */
-  description?: ReactNode;
-  hideLabel?: boolean;
-  className?: string | undefined;
-}
+export type SwitchProps = ChoiceChromeProps &
+  ChoiceState &
+  Omit<BaseSwitch.Root.Props, "className" | "children" | ChoiceStateKeys>;
 
 /** An on/off setting that takes effect at once. The label sits before the switch. */
 export function Switch({
   label,
   description,
-  hideLabel = false,
+  hideLabel,
   className,
+  onCheckedChange,
   ...props
 }: SwitchProps) {
-  const descriptionId = useId();
   return (
-    <label
-      className={cx(
-        "flex min-h-6 items-center gap-3 text-sm text-ink has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50 pointer-coarse:min-h-10",
-        className,
-      )}
+    <ChoiceLabel
+      label={label}
+      description={description}
+      hideLabel={hideLabel}
+      className={cx("flex items-center gap-3", className)}
+      text="before"
+      textClassName="min-w-0 flex-1"
+      labelClassName="block font-medium"
     >
-      <span className={hideLabel ? "sr-only" : "min-w-0 flex-1"}>
-        <span className="block font-medium">{label}</span>
-        {description != null && (
-          <span id={descriptionId} className="block text-xs text-ink-muted">
-            {description}
-          </span>
-        )}
-      </span>
-      <BaseSwitch.Root
-        {...props}
-        aria-describedby={description == null ? undefined : descriptionId}
-        className="relative h-5 w-8.5 shrink-0 rounded-full bg-ink-faint transition-colors after:absolute after:-inset-2 data-checked:bg-accent"
-      >
-        <BaseSwitch.Thumb className="block size-3.5 translate-x-0.75 translate-y-0.75 rounded-full bg-canvas transition-transform data-checked:translate-x-4.25 data-checked:bg-on-accent" />
-      </BaseSwitch.Root>
-    </label>
+      {(naming) => (
+        <BaseSwitch.Root
+          {...props}
+          {...naming}
+          onCheckedChange={(checked) => onCheckedChange?.(checked)}
+          className={cx(
+            choiceTarget,
+            "h-5 w-8.5 shrink-0 rounded-full bg-ink-faint transition-colors data-checked:bg-accent",
+          )}
+        >
+          <BaseSwitch.Thumb className="block size-3.5 translate-x-0.75 translate-y-0.75 rounded-full bg-canvas transition-transform data-checked:translate-x-4.25 data-checked:bg-on-accent" />
+        </BaseSwitch.Root>
+      )}
+    </ChoiceLabel>
   );
 }

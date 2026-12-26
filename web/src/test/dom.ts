@@ -32,7 +32,36 @@ export function setMediaQuery(query: string, matches: boolean): void {
   for (const target of queryLists.get(query) ?? []) target.dispatchEvent(new Event("change"));
 }
 
+const channels = new Set<BroadcastChannelStub>();
+
+/**
+ * Tabs of one browser, all in this window: another `new BroadcastChannel(name)` is another tab.
+ * Node's own reaches across test files that run at the same time.
+ */
+class BroadcastChannelStub extends EventTarget {
+  readonly name: string;
+
+  constructor(name: string) {
+    super();
+    this.name = name;
+    channels.add(this);
+  }
+
+  postMessage(data: unknown): void {
+    for (const other of channels) {
+      if (other !== this && other.name === this.name) {
+        other.dispatchEvent(new MessageEvent("message", { data }));
+      }
+    }
+  }
+
+  close(): void {
+    channels.delete(this);
+  }
+}
+
 export function resetDom(): void {
+  channels.clear();
   matching.clear();
   queryLists.clear();
   resizeCallbacks.clear();
@@ -66,6 +95,27 @@ export function setClientHeight(element: Element, height: number): void {
   for (const notify of resizeCallbacks) notify();
 }
 
+/**
+ * Makes an element scroll as a browser does: `scrollTop` cannot pass the end of its content,
+ * which is as tall as its first child's `style.height` says. jsdom keeps any number it is given,
+ * and so hides what happens when the content gets shorter under the scroll position.
+ */
+export function emulateScrolling(element: HTMLElement): void {
+  let wanted = 0;
+  const end = () => {
+    const content = element.firstElementChild;
+    const height = content instanceof HTMLElement ? Number.parseFloat(content.style.height) : 0;
+    return Math.max(0, (Number.isFinite(height) ? height : 0) - element.clientHeight);
+  };
+  Object.defineProperty(element, "scrollTop", {
+    configurable: true,
+    get: () => Math.min(wanted, end()),
+    set: (top: number) => {
+      wanted = Math.max(0, top);
+    },
+  });
+}
+
 function scrollTo(this: Element, options: ScrollToOptions): void {
   this.scrollTop = options.top ?? this.scrollTop;
   this.dispatchEvent(new Event("scroll"));
@@ -77,7 +127,10 @@ export function installDom(): void {
   };
   define(window, "matchMedia", mediaQueryList);
   define(globalThis, "ResizeObserver", ResizeObserverStub);
+  define(globalThis, "BroadcastChannel", BroadcastChannelStub);
   define(Element.prototype, "scrollTo", scrollTo);
+  // The router scrolls to the top after a navigation.
+  define(window, "scrollTo", () => undefined);
   define(Element.prototype, "setPointerCapture", () => undefined);
   define(Element.prototype, "releasePointerCapture", () => undefined);
   define(Element.prototype, "hasPointerCapture", () => false);

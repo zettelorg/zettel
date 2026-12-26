@@ -1,17 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { createAppRouter } from "./app/router";
 import "./index.css";
-import { shouldRetryQuery } from "./query-retry";
 import { startThemeSync } from "./ui/theme";
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { retry: shouldRetryQuery, refetchOnWindowFocus: false },
-  },
-});
 
 startThemeSync();
 
@@ -34,9 +27,7 @@ createRoot(container).render(
         <Gallery />
       </Suspense>
     ) : (
-      <QueryClientProvider client={queryClient}>
-        <App />
-      </QueryClientProvider>
+      <App router={createAppRouter()} />
     )}
   </StrictMode>,
 );

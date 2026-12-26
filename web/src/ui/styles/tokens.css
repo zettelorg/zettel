@@ -121,16 +121,21 @@
   --control-h: 30px;
   --db-row-h: 38px;
   --topbar-h: 46px;
-  --sidebar-w: 264px;
   --panel-w: 340px;
   --indent: 16px;
   --easing: cubic-bezier(0.16, 1, 0.3, 1);
+  /* The layers, lowest first. Everything that floats over the page shares one layer, so the one
+     opened last is on top: a dialog opened from a popover covers it, and a select inside a dialog
+     opens above the dialog. */
+  --layer-overlay: 100;
+  --layer-toast: 200;
+  --layer-skip-link: 300;
   --dur-fast: 120ms;
   --dur-base: 200ms;
 }
 
 /* Narrow screens and touch: taller rows and controls, so every target is at least 40px. */
-@media (max-width: 759.98px), (pointer: coarse) {
+@media (width < 760px), (pointer: coarse) {
   :root {
     --row-h: 40px;
     --control-h: 40px;
@@ -138,14 +143,11 @@
   }
 }
 
-@media (max-width: 759.98px) {
+/* The widths here and the breakpoints in theme.css are in px, like NARROW_QUERY in
+   lib/useMediaQuery.ts, so CSS and JavaScript switch at the same window width whatever the
+   reader's font size. tooling/theme.test.ts keeps the three in step. */
+@media (width < 760px) {
   :root {
     --page-gutter: 1.5rem;
-  }
-}
-
-@media (max-width: 999.98px) {
-  :root {
-    --panel-w: 300px;
   }
 }

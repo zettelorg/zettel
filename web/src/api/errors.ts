@@ -1,0 +1,93 @@
+import type { ApiErrorBody, ApiErrorCode } from "./types";
+
+/**
+ * Who shows an error.
+ *
+ * - `sign_in`: the session is over. The sign-in dialog opens above the current page.
+ * - `toast`: a message at the edge of the window. The page needs to do nothing.
+ * - `inline`: the form or control that asked shows it, next to the field it is about.
+ * - `page`: the screen shows "not found" instead of its content.
+ */
+export type ErrorBehaviour = "sign_in" | "inline" | "toast" | "page";
+
+/** What the UI does with each code. `tsc` fails here on a code without an entry and on a stale one. */
+export const errorBehaviour = {
+  bad_request: "inline",
+  unauthenticated: "sign_in",
+  invalid_credentials: "inline",
+  forbidden: "toast",
+  cross_origin: "toast",
+  not_found: "page",
+  method_not_allowed: "toast",
+  conflict: "toast",
+  email_taken: "inline",
+  slug_taken: "inline",
+  last_owner: "toast",
+  last_admin: "toast",
+  last_full_access: "inline",
+  inherited_access_is_wider: "inline",
+  access_would_change: "inline",
+  page_trashed: "toast",
+  parent_trashed: "inline",
+  link_invalid: "inline",
+  payload_too_large: "toast",
+  rate_limited: "inline",
+  internal: "toast",
+  unavailable: "toast",
+} as const satisfies Record<ApiErrorCode, ErrorBehaviour>;
+
+/**
+ * An answer from the API that is not 2xx. `body` is the server's typed error when the answer
+ * carried one, and `null` when it did not (a proxy's error page, a gateway timeout).
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: ApiErrorBody | null;
+  /** Seconds to wait before trying again, from `Retry-After`. The server sends it with a 429. */
+  readonly retryAfter: number | null;
+
+  constructor(
+    status: number,
+    message: string,
+    body: ApiErrorBody | null = null,
+    retryAfter: number | null = null,
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+    this.retryAfter = retryAfter;
+  }
+
+  /** The server's error code, if the answer carried an `ApiErrorBody`. */
+  get code(): ApiErrorCode | null {
+    return this.body?.code ?? null;
+  }
+}
+
+/** The server's code for `error`, or `null` when it is not an answer that carried one. */
+export function errorCode(error: unknown): ApiErrorCode | null {
+  return error instanceof ApiError ? error.code : null;
+}
+
+/** Who shows `error`. One that carries no code has no field to stand next to, so it is a toast. */
+export function behaviourOf(error: unknown): ErrorBehaviour {
+  const code = errorCode(error);
+  return code === null ? "toast" : errorBehaviour[code];
+}
+
+/** One sentence about `error` for the person at the screen. Never a status, a URL or a stack. */
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.body === null || error.status >= 500 || error.code === "internal") {
+      return "Something went wrong on the server. Try again.";
+    }
+    const { message } = error.body;
+    return message.charAt(0).toUpperCase() + message.slice(1);
+  }
+  // `fetch` rejects with a TypeError when no answer came at all.
+  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) {
+    return "Could not reach the server. Check your connection and try again.";
+  }
+  return "Something went wrong. Try again.";
+}

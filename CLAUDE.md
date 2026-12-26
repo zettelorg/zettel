@@ -6,27 +6,32 @@ Tools and tasks all come from mise (`.mise/config.toml`).
 ## Definition of done
 
 **`mise run ci` passes.** It runs exactly the gates CI runs (`ci:parity` enforces this). Do not
-call a change done while any of them is red. Run a single gate with `mise run <task>`.
+call a change done while any of them is red. Run a single gate with `mise run <task>`. Two gates are
+not in that list yet, so run them by hand after a change to the UI: `check:bundle` and `test:e2e`.
 
 ## Layout
 
-- `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs).
+- `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs), one
+  module per area.
 - `crates/doc` (`zettel-doc`): page content. Pure: no I/O and no async. So far it holds `search`, the
   text analyzer, whose output is stored: bump `ANALYZER_VERSION` with any change to that output.
-- `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` pool handle and `DbError`. It is the
-  only app crate that uses `sqlx`.
+- `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
+  workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
+  that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members).
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
-  the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL:
-  `router(AppState)` takes the state (the `Db`), and a `DbError` becomes an `app_error::AppError`,
-  the error every handler returns (one `IntoResponse`).
+  the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
+  Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data),
+  `identity/` and `tenancy/` (handlers). `stub.rs` answers for routes that are not written yet.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   `zettel-db` and `zettel-server` and never a normal dependency. It holds the nextest setup script
-  (`nextest-postgres`) and `TestDb`, and uses `sqlx` directly.
+  (`nextest-postgres`), `TestDb` and `fixtures::World` (two workspaces with people of every role),
+  and uses `sqlx` directly.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
   `zettel-test-support`.
 - `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in `crates/db` and in test-support.
-- `web/` (`zettel-web`): React + TanStack Query. `web/src/api/` is the only code that talks to the
-  server. `web/tooling/` tests the lint and compiler settings.
+- `web/` (`zettel-web`): React, TanStack Router and Query. In `web/src/`: `lib`, `ui` (primitives),
+  `api`, `features/<name>`, `app` (routes, session, shell), `test` (helpers). `web/tooling/` tests the
+  lint and compiler settings, `web/e2e/` holds the browser tests, `web/scripts/` the bundle check.
 - `api/openapi.json` and `web/src/api/generated/` are **generated and committed**.
 
 ## Tasks
@@ -38,7 +43,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                        |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift |
 | `check:docs`                                                            | rustdoc without warnings, doc examples         |
+| `check:bundle`                                                          | gzipped size caps of the built UI              |
 | `test`, `test:rust`, `test:ui`                                          | nextest / vitest                               |
+| `test:e2e`                                                              | Playwright against the container image         |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
@@ -49,9 +56,13 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 ## Database and tests
 
 - The server needs `DATABASE_URL` (Postgres) at startup and applies pending migrations then.
-  `dev:server` defaults it to the `dev:db` container. `gen` and `ApiDoc` never touch a database.
-- SQL goes in `crates/db`, with a test in `crates/db/tests`. A test elsewhere gets its handle with
-  `Db::from_pool(db.pool().clone())`.
+  `dev:server` defaults it to the `dev:db` container, and `ZETTEL_PUBLIC_URL` to the Vite address.
+  `gen` never touches a database. A variable the server cannot read stops it at startup.
+- SQL goes in `crates/db`, with a test in the one test binary `crates/db/tests/db/`. A test in a
+  crate without `sqlx` uses `TestDb::run` and `TestDb::texts`.
+- `crates/db/tests/catalog.rs` checks the schema itself: a new table has to be listed there by kind,
+  and a tenant table needs `workspace_id` in its keys. A constraint that a client can violate goes in
+  `Constraint::KNOWN`.
 - Use sqlx's runtime API (`sqlx::query`, `query_as`, `query_scalar`), never the `query!` macros:
   no build may need a database or a `.sqlx` cache. SQL is a string literal and every value is
   bound: `ratchet:sql` allows `AssertSqlSafe` in listed files only, and clippy bans
@@ -80,21 +91,86 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `scripts/ci/lib.sh`. A new prefix in the bucket needs a line in its clean-up policy (docs/ci.md).
 - The runners' docker daemon is remote: no bind mounts and no host networking.
 
+## Writing in a workspace
+
+Copy `crates/db/src/tenancy/workspaces.rs`. A public function takes the caller's `Scope` and runs a
+private `…_once` through `retry` (deadlocks). That one does, in this order:
+
+1. `let mut tx = self.write_in(scope).await?` takes the lock on the workspace's row and reads the
+   caller's role again. All writers of a workspace wait for each other there, so decide only from what
+   you read after it, on `tx.conn()`. It refuses a token that can only read.
+2. `tx.require(WorkspaceRole::Admin)?`. Compare with `acting_role()`, which takes an API token's scope
+   into account. `shown_role()` is for answers only.
+3. The statements, then `tx.audit(&WorkspaceAudit::…)`, then `tx.signal(WorkspaceSignal::…)`.
+4. `tx.commit()`. It stores, and only then announces. Never announce by another way.
+
+`Db::write()` is for accounts and sessions, outside any workspace. Only `LockedTx::join` adds a
+membership. Take locks in this order: the workspace, then `users`.
+
+## Adding a route
+
+1. Types in `crates/api`, then the handler with `#[utoipa::path]`, and one `routes!(…)` line in the
+   `routes()` of its folder, with all methods of a path in one `routes!`. Path and method are read from
+   the attribute; clippy bans `OpenApiRouter::route`.
+2. `extensions(("x-audience" = json!("full_member")), ("x-token" = json!("read")))` says who may call:
+   `public`, `session`, `instance_admin`, `member` (guests included), `full_member`,
+   `workspace_admin`, `workspace_owner`; and the least token scope, or `none`. The code that enforces it
+   is the extractor, and the sweep compares the two.
+3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400):
+   `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
+   `AsInstanceAdmin` or `MaybeSession`; then `PathParams`, `Query`, `Client`; and `Body` last. Use these
+   instead of axum's own, whose errors are not typed.
+4. `responses(…)`: the success, `Refusals` (or `PublicRefusals`), and each status of its own as
+   `(status = 409, response = ApiError)`.
+5. One `Case` in `crates/server/tests/http/sweep/cases_*.rs`. The sweep calls every operation as
+   everybody who must not get in. A stub returns `Err(not_built())` and is listed in `NOT_BUILT`; the
+   sweep fails on a listed route that answers, so take the line out when you write the handler.
+6. `mise run gen`, and add a new type to `web/src/api/types.ts`.
+
+## UI
+
+- **Layers:** `lib` ← `ui`, `api` ← `features` ← `app` (eslint). Import through `@/`, inside a feature
+  through `./`, and another feature only as `@/features/<name>`. Of the app, a feature may import only
+  `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
+  from the build unless it is CSS.
+- **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
+  by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`.
+- **Errors:** `errorBehaviour` in `api/errors.ts` says who shows each code: `sign_in`, `toast`, `page`,
+  or `inline`, which the form shows itself with `errorCode`, `errorMessage` and `error.body.field`. Put
+  `meta: { handles: ["conflict"] }` on a mutation that explains a `toast` code itself.
+- **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
+  `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
+- **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request
+  without a handler fails the test. `apiFailure("slug_taken")`, `testId("PageId", 3)`, `mockSockets()`.
+- **Browser tests:** `web/e2e/<name>.spec.ts`; each file gets a server and an empty database of its own.
+  `claim`, `signIn`, `newPerson` in `support/app.ts`, `expectAccessible` in `support/axe.ts`. After
+  `build:image`, `bash scripts/ci/e2e.sh <name>` runs one file. A skipped test fails the run.
+- Run `oxfmt` from the root (`mise run fmt`): elsewhere it does not see `.prettierignore` and rewrites
+  the generated files.
+
 ## Principles
 
 - **Ratchets only tighten.** Never raise a cap. Never add an exception entry to get a red gate
   through. Bring the code under the cap instead: split the file, extract a function, or move code
   to a sibling module. When a frozen number improves, lower it in the same commit, because slack
   fails the gate. Complexity is measured by arborist (tree-sitter, SonarSource cognitive
-  complexity), not clippy. The limits are 15 per function and, per file, a **sum** of 150 (Rust) or
-  100 (TypeScript) and 600 lines (Rust) or 400 (the rest). A file over the file cap needs code moved
-  to another module; a helper in the same file does not help. `docs/ratchets.md` has the details
-  and, for both languages, the list of practices the tooling enforces.
+  complexity), not clippy. There is a cap per function, a
+  cap on the **sum** per file, and a cap on lines per file. A file over the file cap needs code moved
+  to another module; a helper in the same file does not help. `docs/ratchets.md` has the numbers,
+  the details and, for both languages, the list of practices the tooling enforces.
 - **Strong types.** Model states with enums and newtypes, not strings and bools. The workspace
   lints deny `unwrap`/`expect`/`panic!` outside tests, and everywhere wildcard enum arms, integer
   `as` casts that can lose data (use `try_from`), `map_err(|_| …)`, `unreachable!` and `todo!`.
   `dbg!` and `print*!` are for tests only (write to `std::io::stdout()` explicitly). Do not add
   `#[allow]` to silence a lint. Fix the code.
+- **As async as possible, never at the cost of correctness.** Before the answer: permission checks,
+  validation, the transaction with its audit line, and ending sessions and sockets when access is taken
+  away. Everything else (indexing, notifications, clean-up) is tracked background work that can be
+  repeated and has a stored marker, so a crash delays it and never loses it. Never block a runtime
+  thread: hashing and parsing go to `spawn_blocking` behind a semaphore. Never hold a database
+  connection while waiting for something else. Independent reads run together (`try_join!`), and one
+  query beats several. A queue is bounded and says what happens when it is full. The UI shows a change
+  at once and undoes it visibly if the server refuses, but says "saved" only after the commit.
 - **No detached tasks, no unbounded channels.** Spawn into a `JoinSet` or a `TaskTracker` that
   shutdown waits for, and give every channel a capacity. `clippy.toml` bans the rest.
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
@@ -104,29 +180,34 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   errors, and everything they contain) lives in `crates/api`, derives serde + `ToSchema` + `TS`,
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails
   if the OpenAPI schemas and the ts-rs exports differ in either direction; a type no route mentions
-  goes in `components(schemas(..))` on `ApiDoc`. The UI imports wire types only from
+  goes in `components(schemas(..))` in `crates/server/src/openapi.rs`. The UI imports wire types only from
   `web/src/api/types.ts` (eslint forbids importing `generated/` elsewhere; `types.test.ts` fails if
   a generated type is missing from it) and never declares API JSON shapes itself. Branch on
   generated unions exhaustively (`Record<HealthStatus, …>`, `satisfies Record<ApiErrorCode, …>`) so
   a new Rust variant breaks `tsc`. Configure ts-rs with attributes and `Config`, never by editing
   its output, and keep `i64`/`u64` off the wire (they become `bigint`).
-- **Ids and names are newtypes.** Declare an id with `wire_id! { PageId }` and a short text
-  with `wire_name!` (`crates/api/src/newtypes.rs`), register the id in `WireIds` in
-  `web/src/api/boundary.ts`, and use the types in DTO fields without `#[ts]` or `#[schema]`
-  overrides. In the UI an id
-  is a branded string: it comes from a response, or from a URL through `parseId("PageId", raw)`.
-- **The UI reaches the server through `web/src/api/client.ts` only.** A new GET route is one line in
-  `routes.ts`, checked against `api/openapi.json`. `boundary.ts` is the only module that may use a
-  type assertion other than `as const`. eslint ignores comments that change its rules.
+- **Ids and text are newtypes.** In `crates/api`: `wire_id! { PageId }` (`ids.rs`; make one with
+  `generate()`), `wire_name!` for a short name, `wire_text!` for text with rules of its own, and
+  `wire_secret!` for a secret, which `Debug` hides and only `expose()` reads. They validate when they are
+  read, so a handler checks nothing twice. DTO fields carry no `#[ts]` or `#[schema]` overrides. Register an
+  id in `WireIds` in `web/src/api/boundary.ts`. In the UI an id is a branded string: it comes from a
+  response, or from a URL through `parseId("PageId", raw)`; link tokens and workspace addresses
+  through `parseText("InviteToken", raw)`.
+- **The UI reaches the server through `web/src/api/` only**, and in there only `client.ts` uses the
+  network. `boundary.ts` is the only module that may use a type assertion other than `as const`.
+  eslint ignores comments that change its rules.
 - **Errors are typed.** Handlers fail with `AppError`, which becomes a `zettel_server::ApiError` and
-  renders `ApiErrorBody` (`{ code, message }`, `code` an `ApiErrorCode` enum) with the status the
-  code maps to. No database text reaches a client: a constraint that client input can violate gets
+  renders `ApiErrorBody` (`{ code, message, field }`, `code` an `ApiErrorCode` enum, `field` the part of
+  the request to change) with the status the code maps to. A wrong method, an unknown path under `/api`
+  and a body over 1 MiB are typed the same way. No database text reaches a client: a constraint that client input can violate gets
   a variant and a fixed message in `zettel_db::Constraint`, looked up by table and constraint name.
   Any other database error is a logged 500 (or 503 when the database is unreachable).
-  Add a code in `crates/api` and its status in `ApiError::status`; document failing routes with
+  Add a code in `crates/api`, its status in `crates/server/src/error.rs`, and what the UI does with it in
+  `web/src/api/errors.ts` (and the mock's table in `web/src/test/error-statuses.ts`); document failing routes with
   `(status = 4xx, response = ApiError)`, never with `body = ApiErrorBody` (a test checks this).
-- **Pins move together.** rust, node and pnpm are each pinned in several files (see
-  `ratchet:pins`). Change every copy in one commit.
+- **Pins move together.** rust, node, pnpm, Playwright and Postgres are each pinned in several files
+  (see `ratchet:pins`). Change every copy in one commit. Another value that has to be written down
+  twice gets a test that compares the copies.
 - Task bodies run under POSIX `sh`, not bash. Anything longer goes in a bash script under
   `scripts/` that the task calls (`lint:shell` shellchecks them).
 
@@ -134,6 +215,6 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 Crates are `zettel-*` (Rust paths `zettel_*`), the server binary is `zettel`, the UI package is
 `zettel-web`, and the local image is `zettel:dev`. The project's own environment variables start
-with `ZETTEL_` (`ZETTEL_BIND`, `ZETTEL_IMAGE`, `ZETTEL_API_URL`, `ZETTEL_TEST_DATABASE_URL`);
-`DATABASE_URL` and `RUST_LOG` keep their conventional names. The first migration still says
-`app_api` in a comment, because editing a shipped migration changes its checksum.
+with `ZETTEL_` (`ZETTEL_BIND`, `ZETTEL_PUBLIC_URL`, `ZETTEL_TRUSTED_PROXIES`, `ZETTEL_IMAGE`,
+`ZETTEL_API_URL`, `ZETTEL_TEST_DATABASE_URL`); `DATABASE_URL` and `RUST_LOG` keep their conventional
+names.
