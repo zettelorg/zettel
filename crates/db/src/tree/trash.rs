@@ -113,12 +113,16 @@ impl PageInTrash {
     /// the page away before the commit.
     pub(crate) async fn restore(self, tx: &mut WorkspaceTx) -> Result<LivePage, DbError> {
         self.belongs_to(tx)?;
+        // `IS NOT DISTINCT FROM` keeps Postgres from the index on `trash_root_id`. With statistics from
+        // before the page went to the trash it expects next to nothing there, and would read everything
+        // that went with it again for each page: 50,000 pages took longer than a statement may.
         let restored: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "WITH RECURSIVE sub AS (
                SELECT $2::uuid AS id
                UNION ALL
                SELECT c.id FROM sub s
-                 JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id AND c.trash_root_id = $3
+                 JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
+                               AND c.trash_root_id IS NOT DISTINCT FROM $3
              )
              UPDATE pages p SET trashed_at = NULL, trash_root_id = NULL, trashed_by = NULL FROM sub
               WHERE p.workspace_id = $1 AND p.id = sub.id
