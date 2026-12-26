@@ -1,8 +1,10 @@
+import { PageHeading } from "@/lib/page-heading";
+
 /** These stand outside the shell, so each brings its own landmark and heading. */
 function Placeholder({ title }: { title: string }) {
   return (
     <main className="flex min-h-full flex-col items-center justify-center p-6 text-center">
-      <h1 className="text-h2 leading-tight font-bold tracking-title">{title}</h1>
+      <PageHeading title={title} />
       <p className="mt-2 text-sm text-ink-muted">This page is not built yet.</p>
     </main>
   );

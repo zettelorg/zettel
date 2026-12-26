@@ -1,9 +1,9 @@
-import { EmptyState } from "@/ui";
+import { PageHeading } from "@/lib/page-heading";
 
 export function ProfilePage() {
-  return <EmptyState title="Profile" description="This page is not built yet." />;
+  return <PageHeading title="Profile" />;
 }
 
 export function SecurityPage() {
-  return <EmptyState title="Security" description="This page is not built yet." />;
+  return <PageHeading title="Security" />;
 }

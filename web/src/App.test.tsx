@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { keys } from "./api/keys";
+import { completeSignIn, signOut } from "./app/session";
 import { signInPrompt } from "./app/sign-in-prompt";
 import { leaveFor } from "./lib/leave";
 import { apiFailure, mockApi } from "./test/api-mock";
 import { testId } from "./test/ids";
-import { aWorkspace, signedIn } from "./test/people";
+import { aPerson, aWorkspace, signedIn } from "./test/people";
 import { renderApp } from "./test/render-app";
 
 vi.mock("./lib/leave", () => ({ leaveFor: vi.fn() }));
@@ -89,6 +90,20 @@ describe("where a path leads", () => {
     expect(await screen.findByText("Members")).toBeInTheDocument();
   });
 
+  // A provider that is asked by itself would sign the person straight in again.
+  it("keeps saying that this tab was signed out, as on the way Back, until someone signs in", async () => {
+    mockApi({ "GET /api/session": anonymous, "POST /api/auth/logout": () => null });
+    await signOut();
+    const { router, unmount } = renderApp("/w/family");
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ next: "/w/family", signed_out: true }),
+    );
+    await completeSignIn(aPerson());
+    unmount();
+    const later = renderApp("/w/family");
+    await waitFor(() => expect(later.router.state.location.search).toEqual({ next: "/w/family" }));
+  });
+
   it("does not follow a `next` to another site", async () => {
     mockApi({ "GET /api/session": () => signedIn() });
     const { router } = renderApp("/login?next=//evil.example");
@@ -106,6 +121,40 @@ describe("not found", () => {
       expect(screen.getByRole("heading", { name: "Not found" })).toBeInTheDocument();
     },
   );
+});
+
+describe("a workspace that was just made", () => {
+  it("is found, although no screen was watching the session", async () => {
+    const api = mockApi({ "GET /api/session": () => signedIn({ workspaces: [] }) });
+    const { router, queryClient } = renderApp("/no-workspace");
+    await screen.findByText("You are in no workspace yet");
+
+    api.mock({ "GET /api/session": () => signedIn() });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: keys.session });
+      await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
+    });
+
+    expect(await screen.findByRole("heading", { name: "Family" })).toBeInTheDocument();
+  });
+});
+
+describe("moving to another screen", () => {
+  it("names it in the title and moves focus to its heading, but not on arrival", async () => {
+    mockApi({ "GET /api/session": () => signedIn() });
+    const { router } = renderApp("/w/family");
+    await screen.findByRole("heading", { name: "Family" });
+    await waitFor(() => expect(document.title).toBe("Family · Zettel"));
+    expect(document.body).toHaveFocus();
+
+    await act(() => router.navigate({ to: "/account/profile" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Profile" })).toHaveFocus());
+    expect(document.title).toBe("Profile · Zettel");
+
+    await act(() => router.navigate({ to: "/w/$slug", params: { slug: "nope" } }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Not found" })).toHaveFocus());
+    expect(document.title).toBe("Not found · Zettel");
+  });
 });
 
 describe("a workspace the person is removed from", () => {

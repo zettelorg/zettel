@@ -1,15 +1,54 @@
-import { useQueryErrorResetBoundary } from "@tanstack/react-query";
+import { CancelledError, useQueryClient, useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { Link, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
+import { keys } from "@/api/keys";
 import { behaviourOf, errorMessage } from "@/api/errors";
+import { PageHeading } from "@/lib/page-heading";
 import { Button, Spinner } from "@/ui";
 
+/**
+ * Loads what this screen stands in for once more: when asked to, and by itself when someone leaves
+ * and comes back. A query that failed stays in the cache, and would fail again without asking.
+ */
+function useAnotherTry() {
+  const router = useRouter();
+  const client = useQueryClient();
+  const { reset } = useQueryErrorResetBoundary();
+
+  useEffect(
+    () => () => {
+      client.removeQueries({
+        type: "inactive",
+        predicate: ({ state }) => state.status === "error" && state.data === undefined,
+      });
+    },
+    [client],
+  );
+
+  return async () => {
+    reset();
+    // A workspace is missing or there because of the session.
+    await client.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
+    await router.invalidate();
+  };
+}
+
 function Notice({ title, children }: { title: string; children: ReactNode }) {
+  const tryAgain = useAnotherTry();
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-6 py-16 text-center">
-      <h1 className="text-h2 leading-tight font-bold tracking-title">{title}</h1>
+      <PageHeading title={title} />
       {children}
+      <div className="mt-5 flex items-center gap-4">
+        <Button onClick={() => void tryAgain()}>Try again</Button>
+        <Link
+          to="/"
+          className="rounded-xs text-sm font-medium text-accent-text underline underline-offset-[3px]"
+        >
+          Go to the start page
+        </Link>
+      </div>
     </div>
   );
 }
@@ -24,35 +63,20 @@ export function NotFoundScreen() {
   return (
     <Notice title="Not found">
       <p className={text}>This page does not exist, or you may not see it.</p>
-      <Link
-        to="/"
-        className="mt-5 rounded-xs text-sm font-medium text-accent-text underline underline-offset-[3px]"
-      >
-        Go to the start page
-      </Link>
     </Notice>
   );
 }
 
 /** Stands in for a screen that threw, or whose data could not be loaded. */
 export function ErrorScreen({ error }: ErrorComponentProps) {
-  const router = useRouter();
-  const { reset } = useQueryErrorResetBoundary();
+  // The cache was emptied under a request, because the page is about to be left.
+  if (error instanceof CancelledError) return <PendingScreen />;
   if (behaviourOf(error) === "page") return <NotFoundScreen />;
   return (
     <Notice title="Something went wrong">
       <p role="alert" className={text}>
         {errorMessage(error)}
       </p>
-      <Button
-        className="mt-5"
-        onClick={() => {
-          reset();
-          void router.invalidate();
-        }}
-      >
-        Try again
-      </Button>
     </Notice>
   );
 }
