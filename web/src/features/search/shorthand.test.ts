@@ -25,12 +25,14 @@ const lookup: Lookup = {
 
 const read = (text: string) => {
   const { text: left, chips, open } = parseShorthand(text, lookup);
-  return [left, chips.map(({ label }) => label), open] as const;
+  const typing = open === null ? null : { kind: open.kind, typed: open.typed };
+  return [left, chips.map(({ label }) => label), typing] as const;
 };
-const none: OpenFilter | null = null;
+type Typing = Pick<OpenFilter, "kind" | "typed"> | null;
+const none: Typing = null;
 
 describe("filters written into the text", () => {
-  it.each<[string, string, string[], OpenFilter | null]>([
+  it.each<[string, string, string[], Typing]>([
     // Each name, followed by something that says the value is finished.
     ["tag:recipes soup", "soup", ["Tag: recipes"], none],
     ["soup tag:recipes ", "soup ", ["Tag: recipes"], none],
@@ -104,5 +106,15 @@ describe("filters written into the text", () => {
       { filter: "space", space_id: testId("SpaceId", 2) },
       { filter: "edited", within: { range: "last_days", days: 3 } },
     ]);
+  });
+});
+
+describe("a filter that is still being typed", () => {
+  it.each([
+    ["soup tag:rec", "tag:rec"],
+    ['in:"Project X', 'in:"Project X'],
+    ["EDITED:", "EDITED:"],
+  ])("in %o is the piece %o, as it was typed", (text, raw) => {
+    expect(parseShorthand(text, lookup).open?.raw).toBe(raw);
   });
 });

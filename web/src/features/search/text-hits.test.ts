@@ -6,8 +6,8 @@ import type { SearchFilter, SearchRequest, SearchResponse } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aNode } from "@/test/pages";
+import { aHit, found } from "@/test/search";
 
-import { aHit, found } from "./testing";
 import { ASK_AFTER_MS, questionKey, TextHits, worthAsking } from "./text-hits";
 
 const SEARCH = "POST /api/workspaces/{workspace_id}/search";

@@ -1,4 +1,4 @@
-import type { PageNode, SearchHit, SearchResponse, TextPart } from "@/api/types";
+import type { PageNode, SearchHit, SearchResponse, TextPart } from "../api/types";
 
 /** What the tests of search share: answers of the server, written short. */
 

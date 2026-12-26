@@ -27,6 +27,8 @@ export interface Lookup {
 export interface OpenFilter {
   kind: PickerKind;
   typed: string;
+  /** The piece of the text it is, as it was typed. */
+  raw: string;
 }
 
 export interface Shorthand {
@@ -77,6 +79,24 @@ function unquoted(value: string): { value: string; closed: boolean } {
   return { value: value.slice(1, closed ? -1 : undefined), closed };
 }
 
+/** What a piece of the text is: words to look for, a filter, or one that is being typed. */
+type Piece =
+  | { is: "text" }
+  /** A filter, and what of the piece stays text: after `title:` its value does. */
+  | { is: "chip"; chip: Chip; left: string }
+  | { is: "open"; open: OpenFilter };
+
+/** Reads one piece. `last` says that nothing follows it, so it may still be typed. */
+function readFilter(piece: string, last: boolean, lookup: Lookup): Piece {
+  const read = readPiece(piece);
+  if (read === null) return { is: "text" };
+  if (read.name === "title") return { is: "chip", chip: chips.titleOnly(), left: read.value };
+  const { value, closed } = unquoted(read.value);
+  if (last && !closed) return { is: "open", open: { kind: read.name, typed: value, raw: piece } };
+  const chip = chipFor(read.name, value, lookup);
+  return chip === null ? { is: "text" } : { is: "chip", chip, left: "" };
+}
+
 /**
  * Reads the filters out of what somebody typed.
  *
@@ -97,33 +117,21 @@ export function parseShorthand(text: string, lookup: Lookup): Shorthand {
   let taken = false;
 
   pieces.forEach((piece, at) => {
-    if (piece.trim() === "") {
-      if (!taken) kept.push(piece);
+    const space = piece.trim() === "";
+    if (!(space && taken)) taken = false;
+    else {
       taken = false;
       return;
     }
-    taken = false;
-    const read = readPiece(piece);
-    if (read === null) {
-      kept.push(piece);
-      return;
-    }
-    if (read.name === "title") {
-      found.push(chips.titleOnly());
-      if (read.value === "") taken = true;
-      else kept.push(read.value);
-      return;
-    }
-    const { value, closed } = unquoted(read.value);
-    if (at === pieces.length - 1 && !closed) {
-      open = { kind: read.name, typed: value };
-      return;
-    }
-    const chip = chipFor(read.name, value, lookup);
-    if (chip === null) kept.push(piece);
+    const read: Piece = space
+      ? { is: "text" }
+      : readFilter(piece, at === pieces.length - 1, lookup);
+    if (read.is === "text") kept.push(piece);
+    else if (read.is === "open") open = read.open;
     else {
-      found.push(chip);
-      taken = true;
+      found.push(read.chip);
+      kept.push(read.left);
+      taken = read.left === "";
     }
   });
 
