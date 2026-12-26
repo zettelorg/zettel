@@ -16,6 +16,7 @@ mod files;
 mod generated;
 mod leftover;
 mod lists;
+mod lock;
 mod output;
 mod path;
 mod problem;

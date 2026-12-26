@@ -8,7 +8,9 @@ use clap::ArgMatches;
 use serde::Deserialize;
 use toml_edit::{DocumentMut, Item, Table, table, value};
 
-use crate::files::{self, Guard, Lock, variable};
+use crate::files::{self, Guard, variable};
+use crate::lock::{self, Lock};
+use crate::output::note;
 use crate::problem::Problem;
 use crate::server::Server;
 use crate::terminal;
@@ -260,9 +262,32 @@ fn parsed(address: &str) -> Result<Server, Problem> {
     Server::parse(address).map_err(|error| Problem::usage(error.to_string()))
 }
 
+/// Gets ready to write a profile into the settings, if there is anything to write. Settings that cannot be
+/// changed, because something else writes them, are fine for a profile that is there: then only its
+/// workspace is not added.
+pub(crate) fn lock_for(profile: &Profile) -> Result<Option<Lock>, Problem> {
+    let there = ConfigFile::read()?.profile(profile.name.as_str())?;
+    let there = there.filter(|there| there.plain_http == profile.plain_http);
+    match (there, || lock::to_write(&config_path()?)) {
+        (Some(there), _) if there.workspace.is_some() => Ok(None),
+        (Some(_), lock) => match lock() {
+            Ok(lock) => Ok(Some(lock)),
+            Err(problem) => {
+                note(&format!(
+                    "The workspace is not added to the settings: {problem}."
+                ));
+                Ok(None)
+            }
+        },
+        (None, lock) => lock().map(Some),
+    }
+}
+
 /// Writes a profile into the settings, and leaves everything else there as it is. The first profile is the
 /// default one.
-pub(crate) fn keep(lock: &Lock, profile: &Profile) -> Result<(), Problem> {
+///
+/// Without a lock (see [`lock_for`]) nothing is written.
+pub(crate) fn keep(lock: Option<&Lock>, profile: &Profile) -> Result<(), Problem> {
     let path = config_path()?;
     // Another `ztl` may have made one of this name since this one looked.
     if let Some(there) = ConfigFile::read()?.profile(profile.name.as_str())? {
@@ -286,7 +311,7 @@ pub(crate) fn keep(lock: &Lock, profile: &Profile) -> Result<(), Problem> {
     if after == before {
         return Ok(());
     }
-    files::replace(lock, &path, &after)
+    lock.map_or(Ok(()), |lock| files::replace(lock, &path, &after))
 }
 
 /// The settings with this profile in them. `None` if something else is where profiles belong.

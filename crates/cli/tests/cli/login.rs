@@ -223,27 +223,106 @@ async fn a_session_has_nowhere_to_stay_without_a_runtime_folder() {
     assert_eq!(server.seen().len(), 0);
 }
 
+/// Makes a folder in which nobody can lock or write anything, whoever they are.
+fn close(home: &Home, folder: &str) {
+    let lock = home.path(folder).join(".lock");
+    // It may be there from before.
+    let _ = std::fs::remove_file(&lock);
+    std::fs::create_dir(lock).unwrap();
+}
+
 #[tokio::test]
-async fn a_session_that_cannot_be_kept_is_ended() {
+async fn a_session_without_a_place_is_not_opened() {
     let server = server().await;
-    // Nobody can make a folder there, whoever they are.
+    let line = sign_in(&server, "");
+    // Neither the settings nor the session, and the one before goes on.
     let home = Home::new().set("XDG_CONFIG_HOME", "/proc/nowhere");
-    let line = format!(
-        "login --password --server {} --email a@example.org --password-file -",
-        server.address
-    );
     let ran = home.run_with(&line, "x").await;
     assert!(
         ran.failed(1).contains("cannot write /proc/nowhere"),
         "{ran:?}"
     );
-    assert_eq!(
-        server.lines(),
-        ["POST /api/auth/login", "POST /api/auth/logout"]
+    let home = Home::with_profile(&server.address);
+    home.keep_session(&server.address);
+    close(&home, "run/ztl");
+    let ran = home.run_with(&line, "x").await;
+    assert!(ran.failed(1).contains("cannot write"), "{ran:?}");
+    let home = Home::new();
+    close(&home, "config/ztl");
+    home.run_with(&line, "x").await.failed(1);
+    assert_eq!(server.lines(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn settings_that_nobody_can_change_do_not_keep_anybody_out() {
+    let server = server().await;
+    let home = Home::with_profile(&server.address);
+    close(&home, "config/ztl");
+    home.run_with(&sign_in(&server, ""), "x").await.printed();
+    // Without a workspace there is something to add, but nothing that is needed.
+    let settings = home
+        .read(CONFIG)
+        .replace(&format!("workspace = \"{ID}\"\n"), "");
+    home.write(CONFIG, &settings);
+    let ran = home.run_with(&sign_in(&server, ""), "x").await;
+    assert_eq!(ran.code, 0, "{ran:?}");
+    assert!(
+        ran.err
+            .contains("The workspace is not added to the settings"),
+        "{ran:?}"
     );
-    let cookie = format!("zettel_session={SESSION}");
-    assert_eq!(server.seen()[1].header("cookie"), Some(cookie.as_str()));
-    assert!(!home.path("run/ztl/home").exists());
+    assert_eq!(home.read(CONFIG), settings);
+}
+
+#[tokio::test]
+async fn logout_ends_the_session_whatever_cannot_be_written() {
+    let server = server().await;
+    for line in ["logout", "logout --forget"] {
+        for (folder, still_here) in [
+            ("config/ztl", "The API token is still kept here."),
+            ("run/ztl", "The session has ended on the server."),
+        ] {
+            let home = Home::with_profile(&server.address);
+            home.keep_token(&server.address);
+            home.keep_session(&server.address);
+            close(&home, folder);
+            let before = server.changes().len();
+            let ran = home.run(line).await;
+            assert!(ran.failed(1).contains(still_here), "{ran:?}");
+            assert_eq!(server.changes().len(), before + 1);
+            // The other one is forgotten.
+            assert_eq!(home.path("run/ztl/home").exists(), folder == "run/ztl");
+            assert_eq!(
+                home.read(CREDENTIALS).contains("ztl_pat_"),
+                folder == "config/ztl"
+            );
+        }
+    }
+    // Without a token there is nothing to write in the settings.
+    let home = Home::with_profile(&server.address);
+    home.keep_session(&server.address);
+    close(&home, "config/ztl");
+    home.run("logout").await.printed();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_waits_for_another_ztl_knows_it() {
+    let server = server().await;
+    let home = Arc::new(Home::with_profile(&server.address));
+    let held = std::fs::File::create(home.path("config/ztl/.lock")).unwrap();
+    held.lock().unwrap();
+    let waiting = Arc::clone(&home);
+    let mut work = JoinSet::new();
+    work.spawn(async move { waiting.run_with("login --token-file -", &token()).await });
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!home.path(CREDENTIALS).exists());
+    drop(held);
+    let ran = work.join_next().await.unwrap().unwrap();
+    assert_eq!(ran.code, 0, "{ran:?}");
+    assert!(
+        ran.err.contains("Another ztl is changing ") && home.path(CREDENTIALS).exists(),
+        "{ran:?}"
+    );
 }
 
 #[tokio::test]
