@@ -1,6 +1,6 @@
 //! Pages and spaces to change: found with the workspace's lock held, and good for that transaction.
 //!
-//! Each type here is the proof of it. They cannot be cloned, and nothing but [`WorkspaceTx`] makes one.
+//! Each type here is the proof of it. They cannot be cloned, and only [`WorkspaceTx`] and this folder make one.
 
 use sqlx::FromRow;
 use uuid::Uuid;
