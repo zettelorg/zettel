@@ -59,15 +59,13 @@ pub struct SaveSlot {
 }
 
 impl SaveSlot {
-    pub(crate) fn new(body: BodyId, notes: &[Note], policy: &Policy) -> Self {
+    /// It knows no notes yet: see [`SaveSlot::reload_notes`].
+    pub(crate) fn new(body: BodyId, policy: &Policy) -> Self {
         Self {
             body,
             batch_bytes: policy.batch_bytes,
             batch_rows: policy.batch_rows,
-            content: Mutex::new(Content {
-                notes: NoteBook::new(notes),
-                ..Content::default()
-            }),
+            content: Mutex::default(),
         }
     }
 

@@ -50,12 +50,6 @@ pub(crate) enum NoteStep {
 }
 
 impl NoteStep {
-    fn key(&self) -> NoteKey {
-        match self {
-            Self::New(key, _) | Self::Less(key, _) | Self::Gone(key) => *key,
-        }
-    }
-
     /// The memory that it takes.
     pub(crate) fn bytes(&self) -> usize {
         size_of::<Self>()
@@ -82,22 +76,25 @@ impl NoteBook {
         )
     }
 
-    /// Goes on by these steps. Those that it has done before do nothing.
+    /// Goes on by these steps. Those that it has done before do nothing, and neither does one for a note
+    /// that is not in here: nothing is ever said about a text that is not known.
     pub(crate) fn follow<'a>(&mut self, steps: impl Iterator<Item = &'a NoteStep>) -> NotesAfter {
         let mut touched = BTreeSet::new();
         for step in steps {
-            touched.insert(step.key());
             match step {
                 NoteStep::New(key, text) => {
                     self.0.insert(*key, text.clone());
+                    touched.insert(*key);
                 }
                 NoteStep::Less(key, clocks) => {
                     if let Some(text) = self.0.get_mut(key) {
                         text.take_out(clocks);
+                        touched.insert(*key);
                     }
                 }
                 NoteStep::Gone(key) => {
                     self.0.remove(key);
+                    touched.insert(*key);
                 }
             }
         }

@@ -109,10 +109,11 @@ impl Notes {
         })
     }
 
-    /// The memory that all of them take.
+    /// The memory that all of them take besides their texts, which the save slot has as well and counts.
     pub(crate) fn held(&self) -> usize {
-        let room = (self.0.capacity() - self.0.len()) * size_of::<OpenNote>();
-        room + self.0.iter().map(OpenNote::held).sum::<usize>()
+        let gone = |open: &OpenNote| open.text.bytes() - open.text.original().bytes();
+        let list = self.0.capacity() * size_of::<OpenNote>();
+        list + self.0.iter().map(gone).sum::<usize>()
     }
 
     pub(crate) fn is_empty(&self) -> bool {

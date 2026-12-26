@@ -26,7 +26,7 @@ fn with_batches_of(batch_bytes: usize) -> SaveSlot {
         batch_rows: 5,
         ..Policy::default()
     };
-    SaveSlot::new(body, &[], &policy)
+    SaveSlot::new(body, &policy)
 }
 
 /// A group of rows with these numbers, of so many bytes each.
@@ -316,6 +316,14 @@ fn notes_are_the_same_whether_the_batch_was_stored_or_not() {
         let notes: Vec<_> = notes.map(|(_, text)| text.text().text).collect();
         assert_eq!(notes, ["te"]);
     }
+}
+
+/// The room says nothing of a note that it does not know, or the text would be forgotten.
+#[test]
+fn nothing_is_said_about_a_note_that_is_not_known() {
+    let slot = slot();
+    slot.push(with(1, vec![less(&note(1, "text"), 1)]));
+    assert_eq!(changes(&slot), []);
 }
 
 #[test]

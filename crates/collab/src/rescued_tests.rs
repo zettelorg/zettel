@@ -146,8 +146,12 @@ fn what_stands_together_is_found_before_letters_are_passed_over() {
     assert_eq!(left(&texts, &[(1, 3), (7, 2), (30, 3)], &page), ["", ""]);
     // Passing over two where one is enough would leave too few for the other text.
     let texts = [unseen(&[(1, "ab")]), unseen(&[(7, "cd")])];
-    let page = [(50, "a--b"), (60, "a-b"), (70, "c--d")];
-    assert_eq!(left(&texts, &[(1, 2), (7, 2), (30, 3)], &page), ["", ""]);
+    for page in [
+        [(50, "a--b"), (60, "a-b"), (70, "c--d")],
+        [(50, "a-b"), (60, "a--b"), (70, "c--d")],
+    ] {
+        assert_eq!(left(&texts, &[(1, 2), (7, 2), (30, 3)], &page), ["", ""]);
+    }
 }
 
 /// A browser named two words and sent one, and its author typed another that has the same letters.

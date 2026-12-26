@@ -100,7 +100,7 @@ impl Log {
             base: Position::new(body.body.generation, last),
             stored: Stored(last.seq),
             head: last.seq,
-            slot: Arc::new(SaveSlot::new(body.body, &body.notes, policy)),
+            slot: Arc::new(SaveSlot::new(body.body, policy)),
             tail: Tail::default(),
         }
     }
