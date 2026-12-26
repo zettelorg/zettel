@@ -22,7 +22,7 @@ const FILLER_WORDS: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LastWord {
     /// Search as you type: a last word that touches the end of the input also matches longer
-    /// words. A single letter there is ignored while other words are present.
+    /// words. A single letter there is ignored next to other words.
     InProgress,
     /// The query was submitted: match it as written.
     Complete,
@@ -189,8 +189,8 @@ impl Draft {
         })
     }
 
-    /// Ignores an unfinished word of one letter unless it is all there is. Matching it as a word
-    /// would make the results vanish at the start of every new word.
+    /// Ignores an unfinished word of one letter, because matching it as a word would make the
+    /// results vanish at the start of every new word. If it is all there is, it is a beginning.
     fn drop_single_letter(&mut self) {
         if self.ending != Some(Ending::SingleLetter) {
             return;
@@ -201,6 +201,8 @@ impl Draft {
                 phrase.steps.pop();
             } else if phrases > 1 {
                 self.required.pop();
+            } else if let Some(letter) = phrase.steps.last_mut() {
+                letter.extend(phrase.spelling);
             }
         }
     }

@@ -79,7 +79,8 @@ fn an_unfinished_single_letter_is_ignored_next_to_other_words() {
     assert_eq!(typing("11 n"), "(11)");
     assert_eq!(typing("\"11 n"), "(11)");
     assert_eq!(typing("11_n"), "((11n* | +11n*) | (11))");
-    assert_eq!(typing("n"), "(n)");
+    assert_eq!(typing("n"), "(n*)");
+    assert_eq!(typing("n "), "(n)");
     assert_eq!(submitted("11 n"), "(11) & (n)");
 }
 
