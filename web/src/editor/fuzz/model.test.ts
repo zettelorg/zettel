@@ -18,10 +18,6 @@ closeClientsAfterEach();
  *   VITE_MODEL_STEPS=6 VITE_MODEL_PARTS=8 VITE_MODEL_PART=0 pnpm vitest run src/editor/fuzz/model \
  *     --silent=false
  *
- * Of all sequences of six steps two show something else with equal lines. Each of the two people deletes
- * one of these, joins the other one to the line above, and turns that into code. Their lines have one
- * name and say the same then, so one stays.
- *
  * VITE_MODEL_SYNCS  `each`: everybody hears of everything at once. `anywhere`: between any two steps,
  *                   and it counts for none. Without it a sync is a step like any other.
  */
