@@ -21,6 +21,7 @@ export const errorStatuses = {
   inherited_access_is_wider: 409,
   access_would_change: 409,
   page_trashed: 409,
+  title_changed: 409,
   parent_trashed: 409,
   link_invalid: 410,
   payload_too_large: 413,

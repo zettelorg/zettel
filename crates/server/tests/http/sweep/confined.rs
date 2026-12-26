@@ -6,7 +6,8 @@
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
-use zettel_api::{AccessLevel, ApiErrorCode, PageId, TokenScope};
+use zettel_api::{AccessLevel, ApiErrorCode, PageId, ParentRef, TokenScope};
+use zettel_test_support::fixtures::Tree;
 
 use super::world::{Credential, World};
 use super::{Case, Promise, Sweep, cases_pages, levels, promises};
@@ -63,8 +64,12 @@ async fn stays_inside(sweep: &Sweep<'_>) -> Result<()> {
     }
 
     let answer = send(sweep, &token, sweep.params(), &sweep.world).await?;
-    let succeeds = answer.status == sweep.case.success;
-    ensure!(succeeds, "it fails: {answer:?}");
+    // Below the page of this case is a restricted one, which would go along: see the test below.
+    let expected = match sweep.case.op {
+        TRASH => StatusCode::FORBIDDEN,
+        _ => sweep.case.success,
+    };
+    ensure!(answer.status == expected, "not {expected}: {answer:?}");
     let body = String::from_utf8_lossy(&answer.body);
     for marker in markers(sweep).await? {
         ensure!(
@@ -164,7 +169,7 @@ async fn rows_outside(sweep: &Sweep<'_>) -> Result<Vec<Option<String>>> {
         .texts(
             "WITH seen AS (SELECT unnest(ARRAY[$1::uuid, $2::uuid]) AS list),
                   hidden AS (SELECT * FROM pages WHERE access_list_id NOT IN (SELECT list FROM seen))
-             SELECT (to_jsonb(p) - string_to_array($4, ' '))::text FROM hidden p
+             SELECT to_jsonb(p)::text FROM hidden p
              UNION ALL SELECT to_jsonb(s)::text FROM spaces s WHERE id <> $3::uuid
              UNION ALL SELECT to_jsonb(l)::text FROM access_lists l
               WHERE id NOT IN (SELECT list FROM seen)
@@ -179,20 +184,45 @@ async fn rows_outside(sweep: &Sweep<'_>) -> Result<Vec<Option<String>>> {
                 &pages.team.list.0.to_string(),
                 &pages.extended_list.0.to_string(),
                 &pages.team.id.0.to_string(),
-                may_differ(sweep.case.op),
             ],
         )
         .await
 }
 
-/// The columns of a hidden page that `op` may change. A page goes into the trash with everything below
-/// it, also what whoever does it cannot see, and so says no more about those pages than that.
-fn may_differ(op: &str) -> &'static str {
-    if op == "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash" {
-        "trashed_at trashed_by trash_root_id search_version"
-    } else {
-        ""
+const TRASH: &str = "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash";
+
+/// Everything below a page goes into the trash with it. So such a token can do that only where it sees all
+/// of it.
+#[tokio::test]
+async fn a_page_goes_into_the_trash_unless_something_hidden_goes_along() -> Result<()> {
+    let promises = promises()?;
+    let cases = cases_pages::cases();
+    let case = cases.iter().find(|case| case.op == TRASH);
+    let case = case.context("no such case")?;
+    let sweep = Sweep::new(case, &promises[TRASH]).await?;
+    let token = confined(&sweep).await?;
+    let tree = Tree::new(&sweep.db, &sweep.world.a);
+    let (parent, team) = (sweep.world.pages.child, sweep.world.pages.team.list);
+    let page = tree
+        .page(ParentRef::Page { page_id: parent }, "Leaf")
+        .await?;
+    tree.page(ParentRef::Page { page_id: page }, "Below")
+        .await?;
+    let before = rows_outside(&sweep).await?;
+    for (page, expected) in [(parent, StatusCode::FORBIDDEN), (page, case.success)] {
+        let world = with_page(&sweep.world, page);
+        let answer = send(&sweep, &token, (case.path)(&world), &world).await?;
+        assert_eq!(answer.status, expected, "{answer:?}");
     }
+    assert_eq!(rows_outside(&sweep).await?, before);
+    let trashed =
+        "SELECT title FROM pages WHERE access_list_id = $1::uuid AND trashed_at IS NOT NULL
+                    AND title IN ('Leaf', 'Below')";
+    assert_eq!(
+        sweep.db.texts(trashed, &[&team.0.to_string()]).await?.len(),
+        2
+    );
+    sweep.db.close().await
 }
 
 /// `move` and `restore` are for tokens that write, but not where other people read the page then.

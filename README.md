@@ -49,13 +49,10 @@ Open http://localhost:5173, not the address of the API: `dev:server` sets `ZETTE
 Skipped `mise install`? With `mise activate` in your shell, entering the repo installs the git
 hooks anyway. Without it (shims only), run `mise x -- lefthook install` once.
 
-Before you push, run the same gates CI runs, and after a change to the UI the two that are not in that
-list yet:
+Before you push, run the same gates CI runs:
 
 ```sh
 mise run ci
-mise run check:bundle
-mise run test:e2e
 ```
 
 `mise tasks` lists every task. `mise run build` produces a release binary with the UI embedded, and
@@ -73,7 +70,10 @@ counts as unset.
 | `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                       |
 | `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port  |
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
+| `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
 | `RUST_LOG`               | `info`                      | log filter                                            |
+
+**AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).
 
 **Single sign-on.** [docs/authentik.md](docs/authentik.md) is the guide for authentik, with what it does
 not do for you. Signing in through an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER` is set. It needs
@@ -129,7 +129,8 @@ SQL. `GET /api/health` reports `degraded` (still 200) when the database does not
 
 `crates/db/tests` checks the SQL and the schema. In `crates/server/tests`, `http/` drives the router in
 process, `http/sweep/` tries every route as everybody who must not get in,
-and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. Plain `cargo test` does not
+and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. `crates/e2e` starts the real
+programs and treats them badly. [docs/testing.md](docs/testing.md) says what is tested where. Plain `cargo test` does not
 run nextest setup scripts, so the database tests fail there with a message that says so.
 
 **CI and other environments.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long

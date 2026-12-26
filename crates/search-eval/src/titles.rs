@@ -8,12 +8,16 @@ use crate::corpus::{Corpus, Page, ana_can_read};
 use crate::data::{self, Kind, Query};
 use crate::random::whole_part;
 
-/// The pages Ana can read in the judged workspace, in order.
-pub fn readable(corpus: &Corpus) -> impl Iterator<Item = Page> {
+/// The pages of the judged workspace, in order.
+pub fn all(corpus: &Corpus) -> impl Iterator<Item = Page> {
     (0..corpus.size())
         .filter(|number| corpus.workspace_of(*number) == 0)
         .map(|number| corpus.page(number))
-        .filter(|page| ana_can_read(page.list))
+}
+
+/// Those that Ana can read.
+pub fn readable(corpus: &Corpus) -> impl Iterator<Item = Page> {
+    all(corpus).filter(|page| ana_can_read(page.list))
 }
 
 /// An index of these pages by title, as Ana's browser has it. The rows have the pages' numbers.

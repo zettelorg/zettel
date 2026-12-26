@@ -1,7 +1,8 @@
+import { fitted, onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
 import type { Space, UserId } from "@/api/types";
 import { useMe } from "@/app/session";
 
-import { canEdit, isOwnSpace, LONGEST_TITLE } from "./names";
+import { canEdit, isOwnSpace } from "./names";
 import { useSpaces } from "./places";
 import { useTreeActions } from "./use-tree-actions";
 
@@ -21,6 +22,8 @@ export function useNewPage(): ((title?: string) => void) | null {
   if (home === undefined) return null;
   const parent = { in: "space", space_id: home.id } as const;
   return (title) => {
-    create.mutate({ parent, order: { to: "last" }, title: title?.trim().slice(0, LONGEST_TITLE) });
+    // As the server takes a title: on one line, and no longer than it allows.
+    const named = title === undefined ? undefined : fitted(onOneLine(title).trim(), PAGE_TITLE_MAX);
+    create.mutate({ parent, order: { to: "last" }, title: named?.text });
   };
 }

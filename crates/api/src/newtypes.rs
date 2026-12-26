@@ -31,7 +31,8 @@ pub(crate) fn is_forbidden(c: char) -> bool {
 /// Characters that show nothing by themselves: white space, the blank Braille cell, and Unicode's
 /// `Default_Ignorable_Code_Point`. Allowed next to visible ones, since emoji and several scripts
 /// need joiners and variation selectors.
-pub(crate) fn is_invisible(c: char) -> bool {
+#[must_use]
+pub fn is_invisible(c: char) -> bool {
     c.is_whitespace()
         || matches!(
             c,

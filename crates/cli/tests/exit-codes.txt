@@ -19,6 +19,7 @@
 6 page_trashed
 6 parent_trashed
 6 slug_taken
+6 title_changed
 7 rate_limited
 8 outcome_unknown
 8 unavailable

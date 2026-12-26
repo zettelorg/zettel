@@ -9,10 +9,10 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_swagger_ui::SwaggerUi;
 use zettel_api::ApiErrorCode;
 
-use crate::openapi::{describe, describe_layers};
+use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
-    ApiError, AppState, audience, events, http, identity, meta, pages, personal, sharing, spa,
-    spaces, sso, tenancy,
+    ApiError, AppState, Mcp, activity, audience, events, http, identity, mcp, meta, pages,
+    personal, sharing, spa, spaces, sso, tenancy,
 };
 
 /// Builds the full application router.
@@ -24,7 +24,11 @@ pub fn router(state: AppState) -> Router {
         .method_not_allowed_fallback(wrong_method)
         .fallback(no_route)
         .with_state(state.clone());
-    http::layers(app, state)
+    let app = http::layers(app, state.clone());
+    match state.config().mcp {
+        Mcp::On => mcp::around(app, &state),
+        Mcp::Off => app,
+    }
 }
 
 /// Every route of the API, and the document that describes them. Both come from
@@ -42,8 +46,10 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(personal::routes())
         .merge(events::routes())
         .merge(audience::routes())
+        .merge(activity::routes())
         .split_for_parts();
     describe_layers(&mut document);
+    describe_single_lines(&mut document);
     (routes, document)
 }
 
@@ -61,7 +67,7 @@ async fn no_route(request: Request) -> Response {
     spa::serve(uri)
 }
 
-async fn wrong_method(method: Method, uri: Uri) -> ApiError {
+pub(crate) async fn wrong_method(method: Method, uri: Uri) -> ApiError {
     ApiError::new(
         ApiErrorCode::MethodNotAllowed,
         format!("{method} is not possible on {}", uri.path()),

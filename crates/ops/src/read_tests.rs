@@ -327,6 +327,11 @@ fn how_a_route_is_a_tool_follows_from_it() {
         (json!({ "x-effect": "add" }), Exposure::Listed),
         (json!({ "x-effect": "share" }), Exposure::ByName),
         (json!({ "x-effect": "destroy" }), Exposure::ByName),
+        (json!({ "x-token": "full" }), Exposure::ByName),
+        (
+            json!({ "x-token": "admin", "x-effect": "add" }),
+            Exposure::ByName,
+        ),
         (json!({ "x-token": "none" }), off(Reason::RefusesTokens)),
         (
             json!({ "x-token": null, "x-audience": "public" }),

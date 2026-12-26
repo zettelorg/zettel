@@ -40,6 +40,10 @@ fn flags_make_the_body_that_the_route_takes() {
             json!({ "edit": "set_title", "title": "Money" }),
         ),
         (
+            "pages change ID --edit set_title --title Money --expected Budget --expected=",
+            json!({ "edit": "set_title", "title": "Money", "expected": ["Budget", ""] }),
+        ),
+        (
             "pages move ID --parent.in space --parent.space-id ID --order.to first --access-change ask",
             json!({ "parent": { "in": "space", "space_id": ID }, "order": { "to": "first" }, "access_change": "ask" }),
         ),

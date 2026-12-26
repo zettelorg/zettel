@@ -11,20 +11,16 @@ import {
   workspaceId,
 } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
+import { menuOf, row } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
 
 const W = "/api/workspaces/{workspace_id}";
 
-/** The row of a page in the sidebar's tree. */
-const row = (page: Page, name: string) =>
-  page.getByRole("tree", { name: "Pages" }).getByRole("treeitem", { name, exact: true });
-
 /** Opens the share dialog of a page from the menu of its row in the tree. */
 async function shareFromTree(page: Page, name: string) {
-  await row(page, name).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Share…" }).click();
+  await menuOf(page, name, "Share…");
   return page.getByRole("dialog", { name: `Share “${name}”` });
 }
 

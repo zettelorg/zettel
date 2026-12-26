@@ -1,5 +1,6 @@
 //! The order and the structure of pages.
 
+mod approval;
 mod create;
 mod deadlock;
 mod duplicate;
@@ -14,5 +15,6 @@ mod read;
 mod search_version;
 mod steps;
 mod support;
+mod titles;
 mod trash;
 mod worlds;

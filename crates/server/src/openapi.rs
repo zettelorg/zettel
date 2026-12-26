@@ -5,10 +5,10 @@ use std::sync::LazyLock;
 use axum::http;
 use serde_json::{Map, Value};
 use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
-use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Schema};
+use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Schema, SchemaFormat};
 use utoipa::{OpenApi, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
-use zettel_ops::{Catalog, Effect, Problems};
+use zettel_ops::{Catalog, Operation, Problems};
 
 use crate::ApiError;
 use crate::app_error::AppError;
@@ -46,6 +46,21 @@ pub(crate) fn describe() -> Document {
         codes.extensions = Some(statuses());
     }
     document
+}
+
+/// Adds the `pattern` of every text that is one line, once the routes have brought their types:
+/// which characters it may hold, so that whoever reads the document can put a text right before
+/// sending it.
+pub(crate) fn describe_single_lines(document: &mut Document) {
+    let single_line = SchemaFormat::Custom(zettel_api::SINGLE_LINE.to_owned());
+    let schemas = document.components.iter_mut();
+    for schema in schemas.flat_map(|components| components.schemas.values_mut()) {
+        if let RefOr::T(Schema::Object(text)) = schema
+            && text.format.as_ref() == Some(&single_line)
+        {
+            text.pattern = Some(zettel_api::SINGLE_LINE_PATTERN.to_owned());
+        }
+    }
 }
 
 /// `x-status` on `ApiErrorCode`: the HTTP status of every code, so that nobody
@@ -99,18 +114,30 @@ pub fn document() -> Document {
 /// The document as operations, which is read once.
 static CATALOG: LazyLock<Result<Catalog, Problems>> = LazyLock::new(|| Catalog::read(&document()));
 
-/// What `method` on `route`, the path that axum matched, does to things. `None` for what is not in the
-/// document.
+/// Every operation of this server.
 ///
 /// # Errors
 ///
 /// If the document breaks a rule, which `gen` and the tests do not let pass.
-pub(crate) fn effect(method: &http::Method, route: &str) -> Result<Option<Effect>, AppError> {
-    let catalog = CATALOG.as_ref();
-    let catalog = catalog.map_err(|problems| AppError::Internal(problems.clone().into()))?;
-    let method = zettel_ops::Method::from_name(method.as_str());
-    let operation = method.and_then(|method| catalog.at(&method, route));
-    Ok(operation.map(|operation| operation.effect))
+pub(crate) fn catalog() -> Result<&'static Catalog, &'static Problems> {
+    CATALOG.as_ref()
+}
+
+/// The operation of `method` on `route`, the path that axum matched. `None` for what is not in the document.
+///
+/// # Errors
+///
+/// As for [`catalog`].
+pub(crate) fn operation(
+    method: &http::Method,
+    route: &str,
+) -> Result<Option<&'static Operation>, AppError> {
+    let catalog = catalog().map_err(|problems| AppError::Internal(problems.clone().into()))?;
+    // axum answers it with the handler for GET.
+    let is_head = *method == http::Method::HEAD;
+    let method = if is_head { "GET" } else { method.as_str() };
+    let method = zettel_ops::Method::from_name(method);
+    Ok(method.and_then(|method| catalog.at(&method, route)))
 }
 
 /// Renders the OpenAPI document exactly as it is committed to

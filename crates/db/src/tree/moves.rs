@@ -13,6 +13,7 @@ use super::read::read_page;
 use super::relabel::{Goes, Relisted, relist};
 use super::{Container, LivePage};
 use crate::access::{PageList, list_in, prune_invites_below};
+use crate::tenancy::note_old_place;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
 
@@ -226,7 +227,10 @@ impl Db {
     ) -> Result<Page, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
+        note_old_place(&mut tx, live.space_id(), live.parent_id()).await?;
+        let before = tx.look_at_page(page, None).await?;
         relocate(&mut tx, live, to).await?;
+        tx.tell_move(page, before).await?;
         let moved = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
         Ok(moved)

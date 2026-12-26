@@ -19,8 +19,6 @@ import type {
   WorkspaceId,
 } from "@/api/types";
 
-import { patiently } from "@/lib/patience";
-
 import { subtreeOf } from "./model";
 import { placeholder, type PendingOp } from "./pending";
 import type { TreeStore } from "./store";
@@ -129,9 +127,9 @@ function runChange<Output>(
       // From here on, whatever is heard about these pages is newer than the answer may be.
       const ticket = store.ticket();
       try {
-        // A write has a time limit too. Without one, a change that gets no answer would be
-        // shown as on its way for ever, with everything that waits for it.
-        const output = await patiently(() => change.send());
+        // Every request has a time limit, a write too: a change that gets no answer is given up
+        // and taken back, and does not stay on its way with everything that waits for it.
+        const output = await change.send();
         const { changed, removed } = change.landed(output);
         store.settle(op, ticket, changed, removed);
         return output;

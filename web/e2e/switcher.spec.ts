@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { call, claim, expectFits, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
+import { row, tree } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const titles = [
@@ -16,7 +17,6 @@ const titles = [
 
 const box = (page: Page) => page.getByRole("combobox", { name: "Find a page" });
 const group = (page: Page, name: string) => page.getByRole("group", { name });
-const tree = (page: Page) => page.getByRole("tree", { name: "Pages" });
 
 /** Every request to the API from now on, as `METHOD /path`. */
 function requests(page: Page): string[] {
@@ -114,7 +114,7 @@ test("opening it asks the server nothing, and it lists where she was", async ({ 
   await expect(tree(page)).toBeVisible();
   // Two pages opened one after the other, from the tree.
   for (const title of ["Apple pie", "Budget 2026"]) {
-    await tree(page).getByRole("treeitem", { name: title, exact: true }).click();
+    await row(page, title).click();
     await expect(page).toHaveURL(/\/p\//);
     await expect(tree(page).locator('[aria-current="page"]')).toHaveAccessibleName(title);
   }
@@ -275,7 +275,7 @@ test("the next visit starts from this browser's copy, also without the server", 
     .toContainEqual(expect.stringMatching(/:family:tree$/));
   await page.route("**/api/**", (route) => route.abort());
   await page.reload();
-  await expect(tree(page).getByRole("treeitem", { name: "Apple pie", exact: true })).toBeVisible();
+  await expect(row(page, "Apple pie")).toBeVisible();
   await openSwitcher(page);
   await page.keyboard.type("pie");
   await expect(group(page, "Pages").getByRole("option")).toHaveText(/^Apple pie/);

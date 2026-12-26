@@ -26,11 +26,20 @@ command = "bash scripts/ci/nextest-postgres.sh"
 # The first run compiles the script and may pull the Postgres image.
 slow-timeout = { period = "60s", terminate-after = 10 }
 
+# The programs that crates/e2e starts.
+[scripts.setup.programs]
+command = "bash scripts/ci/nextest-programs.sh"
+slow-timeout = { period = "60s", terminate-after = 20 }
+
 # Databases per test run in parallel against one server. Each test holds a pool of up to 4
 # connections plus a short-lived admin connection; 16 concurrent tests stay well inside the
 # default `max_connections = 100` of an external server (the container raises it to 300).
+#
+# One of crates/e2e has a server or two as well, each a process with up to 20 connections. A few at a time,
+# so that they are done in time on a small machine too.
 [test-groups]
 postgres = { max-threads = 16 }
+e2e = { max-threads = 4 }
 
 [profile.default]
 # No retries: a test that only passes on retry is a bug, not flakiness.
@@ -40,30 +49,55 @@ slow-timeout = { period = "30s", terminate-after = 2 }
 status-level = "fail"
 final-status-level = "slow"
 
-# Everything that depends on the test harness needs Postgres. The harness's own unit tests do not, and of
-# the command line only what talks to the real server does.
+# Everything that depends on the test harness needs Postgres. The harness's own unit tests do not, nor does
+# the command line, which uses another part of it.
 [[profile.default.scripts]]
-filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
+filter = "rdeps(zettel-test-support) - package(zettel-test-support) - package(zettel-cli)"
 setup = "postgres"
 
+[[profile.default.scripts]]
+filter = "package(zettel-e2e)"
+setup = "programs"
+
 [[profile.default.overrides]]
-filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
+filter = "package(zettel-e2e)"
+test-group = "e2e"
+
+[[profile.default.overrides]]
+filter = "rdeps(zettel-test-support) - package(zettel-test-support) - package(zettel-cli)"
 test-group = "postgres"
+
+# For `mise run test:rust:e2e` and `mise run test:leaks`, where ZETTEL_E2E_ROUNDS and ZETTEL_LEAK_WORLDS may make a
+# test take as long as somebody wants.
+[profile.journeys]
+slow-timeout = { period = "60s" }
+status-level = "pass"
 
 [profile.ci]
 retries = 0
 fail-fast = false
+# A runner is several times slower than a developer's machine, and other jobs share its node. The tests
+# with random changes and the sweeps over every route need minutes there.
+slow-timeout = { period = "60s", terminate-after = 6 }
 # Print failures as they happen and again in the summary: CI logs are read
 # once, after the fact.
 failure-output = "immediate-final"
 status-level = "fail"
 
 [[profile.ci.scripts]]
-filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
+filter = "rdeps(zettel-test-support) - package(zettel-test-support) - package(zettel-cli)"
 setup = "postgres"
 
+[[profile.ci.scripts]]
+filter = "package(zettel-e2e)"
+setup = "programs"
+
 [[profile.ci.overrides]]
-filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
+filter = "package(zettel-e2e)"
+test-group = "e2e"
+
+[[profile.ci.overrides]]
+filter = "rdeps(zettel-test-support) - package(zettel-test-support) - package(zettel-cli)"
 test-group = "postgres"
 
 [profile.ci.junit]

@@ -80,7 +80,7 @@
         "type": "object"
       },
       "AccessLevel": {
-        "description": "What someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level\nincludes the ones before it. `full` also shares, restricts and deletes for good.",
+        "description": "What someone may do with a page, from least to most. Each level includes the ones before it, and `full`\nalso shares, restricts and deletes for good.",
         "enum": [
           "view",
           "comment",
@@ -309,6 +309,58 @@
           }
         ]
       },
+      "ActivityOutcome": {
+        "description": "What became of a change that a program asked for.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "done"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ApiErrorCode"
+              },
+              "kind": {
+                "enum": [
+                  "refused"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It was begun. The program left before it had its answer, or the server stopped, so it may have been\ndone or not.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unknown"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "AdminUser": {
         "description": "An account as an instance admin sees it.",
         "properties": {
@@ -397,6 +449,7 @@
           "inherited_access_is_wider",
           "access_would_change",
           "page_trashed",
+          "title_changed",
           "parent_trashed",
           "link_invalid",
           "payload_too_large",
@@ -430,6 +483,7 @@
           "rate_limited": 429,
           "reauthenticate": 403,
           "slug_taken": 409,
+          "title_changed": 409,
           "unauthenticated": 401,
           "unavailable": 503,
           "unknown_route": 404
@@ -852,6 +906,11 @@
         ],
         "type": "object"
       },
+      "Day": {
+        "description": "A day in UTC, such as `2026-12-25`.",
+        "format": "date",
+        "type": "string"
+      },
       "DirectGrant": {
         "description": "What a page or a space itself gives to somebody, and what happens when that is taken away.",
         "properties": {
@@ -1259,6 +1318,7 @@
         "format": "single-line",
         "maxLength": 100,
         "minLength": 0,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "InviteLifetime": {
@@ -1526,6 +1586,14 @@
             "type": "object"
           }
         ]
+      },
+      "KnownTitles": {
+        "description": "At most 20 titles.",
+        "items": {
+          "$ref": "#/components/schemas/PageTitle"
+        },
+        "maxItems": 20,
+        "type": "array"
       },
       "LinkState": {
         "description": "Whether an account is connected to a provider.",
@@ -1996,6 +2064,10 @@
                 ],
                 "type": "string"
               },
+              "expected": {
+                "$ref": "#/components/schemas/KnownTitles",
+                "description": "The titles that this may replace. If the page has another one by now, nothing is changed, and the\nanswer is `title_changed`. Left out, the last change wins."
+              },
               "title": {
                 "$ref": "#/components/schemas/PageTitle"
               }
@@ -2252,6 +2324,7 @@
         "format": "single-line",
         "maxLength": 500,
         "minLength": 0,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "ParentRef": {
@@ -3365,6 +3438,93 @@
         "format": "date-time",
         "type": "string"
       },
+      "TokenActivity": {
+        "description": "Something that a program changed, or tried to.",
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TokenActivityId"
+          },
+          "moved_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ParentRef",
+                "description": "Where a page was before it was moved; `null` for everything else, and for a place that is gone or\nthat the reader cannot see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operation": {
+            "description": "The operation, as it is called in the description of the API: `move_page`.",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ActivityOutcome"
+          },
+          "subject": {
+            "description": "The id of what it is about: a page, a group, an account and so on, which is why it has no id type\nof its own.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_id": {
+            "$ref": "#/components/schemas/ApiTokenId"
+          },
+          "token_name": {
+            "$ref": "#/components/schemas/TokenName",
+            "description": "What the token was called then. It may be gone."
+          },
+          "via": {
+            "$ref": "#/components/schemas/TokenVia"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "token_id",
+          "token_name",
+          "via",
+          "operation",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "TokenActivityId": {
+        "description": "An entry in the list of what programs changed.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "TokenActivityPage": {
+        "description": "Up to 100 entries, newest first. They are kept for 90 days.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TokenActivity"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TokenActivityId",
+                "description": "Where the next page starts; `null` on the last one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
       "TokenLifetime": {
         "description": "How long a token stays valid. Every token expires.",
         "enum": [
@@ -3425,6 +3585,40 @@
           }
         ]
       },
+      "TokenReads": {
+        "description": "How much one token read on one day.",
+        "properties": {
+          "day": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "pages": {
+            "description": "How often it got the text of a page or a file. The same page twice counts twice.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "searches": {
+            "description": "How often it searched.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "token_id": {
+            "$ref": "#/components/schemas/ApiTokenId"
+          },
+          "token_name": {
+            "$ref": "#/components/schemas/TokenName"
+          }
+        },
+        "required": [
+          "token_id",
+          "token_name",
+          "day",
+          "pages",
+          "searches"
+        ],
+        "type": "object"
+      },
       "TokenScope": {
         "description": "What a token may do, from least to most, within what its owner may do.",
         "enum": [
@@ -3432,6 +3626,14 @@
           "write",
           "full",
           "admin"
+        ],
+        "type": "string"
+      },
+      "TokenVia": {
+        "description": "How a program reached the server: `rest` for a script or the command line, `mcp` for an AI client.",
+        "enum": [
+          "rest",
+          "mcp"
         ],
         "type": "string"
       },
@@ -5356,6 +5558,7 @@
         ],
         "x-audience": "token",
         "x-in-space": true,
+        "x-mcp": "core",
         "x-token": "read"
       }
     },
@@ -6951,6 +7154,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -7080,10 +7284,11 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       },
       "patch": {
-        "description": "`page_trashed`: the page is in the trash.",
+        "description": "`title_changed`: the page has a title that is not among the `expected` ones.\n`page_trashed`: the page is in the trash.",
         "operationId": "change_page",
         "parameters": [
           {
@@ -7163,6 +7368,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -8040,7 +8246,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: with `ask` it answers `access_would_change` and moves\nnothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
+        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -8120,6 +8326,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -8270,6 +8477,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -8393,6 +8601,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       }
     },
@@ -8455,6 +8664,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       },
       "post": {
@@ -8882,6 +9092,134 @@
         "x-token": "read"
       }
     },
+    "/api/workspaces/{workspace_id}/token-activity": {
+      "get": {
+        "description": "Also what they tried and were refused. Nobody sees the entries of somebody else. They are kept for 90\ndays.",
+        "operationId": "list_token_activity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "The `next` of the page before this one; left out for the first page",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TokenActivityId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenActivityPage"
+                }
+              }
+            },
+            "description": "One page of the entries"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What the caller's own API tokens changed in this workspace, newest first, 100 at a time.",
+        "tags": [
+          "tokens"
+        ],
+        "x-audience": "member",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/token-reads": {
+      "get": {
+        "description": "Only the text of pages, files and searches are counted, and not what they were. The newest numbers can be\nsome seconds old.",
+        "operationId": "list_token_reads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TokenReads"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "One line for each token and day"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "How much the caller's own API tokens read in this workspace on each of the last 90 days, the latest first.",
+        "tags": [
+          "tokens"
+        ],
+        "x-audience": "member",
+        "x-token": "none"
+      }
+    },
     "/api/workspaces/{workspace_id}/tokens": {
       "get": {
         "operationId": "list_tokens",
@@ -9205,6 +9543,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       }
     }

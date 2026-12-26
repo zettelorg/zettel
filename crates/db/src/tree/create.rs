@@ -68,6 +68,8 @@ impl Db {
         };
         let made = insert(&mut tx, &place, draft).await?;
         announce_new(&mut tx, [made]);
+        tx.tell_made(made.0.0);
+        tx.tell_writing(place.space_id(), place.parent_id()).await?;
         let page = read_page(tx.conn(), scope, made.0).await?;
         tx.commit().await?;
         Ok(page)
