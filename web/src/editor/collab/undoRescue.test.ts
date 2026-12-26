@@ -280,9 +280,6 @@ it("a redo brings text back that was put back before the undo", () => {
   expect(pair.merged()).toBe("one |  four");
   pair.b.editor.commands.undo();
   expect(pair.merged()).toContain("three four");
-  // Ana tidies up the empty block that this has left.
-  runAt(pair.a, 1, 0, deleteBlocks);
-  pair.sync();
   pair.b.editor.commands.redo();
   expect(pair.merged()).toContain(" four");
 });

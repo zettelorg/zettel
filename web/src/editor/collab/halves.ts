@@ -1,0 +1,69 @@
+import type * as Y from "yjs";
+
+import { contentOf, deletedItems, wasThereBefore } from "./changes";
+import type { Lineage } from "./lineage";
+import type { DeleteSet, LostRun } from "./lostContent";
+import { type Span, SpanSet, spansOf } from "./spans";
+import { amongOf, notAmong, rootsOf, runsOf } from "./undone";
+
+/** The text and the inline nodes that a transaction took from the page. */
+function takenBy(transaction: Y.Transaction): Span[] {
+  const items = deletedItems(transaction, transaction.deleteSet);
+  return contentOf(items.filter((item) => wasThereBefore(transaction, item)));
+}
+
+/**
+ * Two people who see a text twice can each take one away at the same moment. Neither of them has meant
+ * the text to go, but nothing is left of it. So whoever takes away one of several copies remembers that
+ * until it is stored. If the last copy goes before that, whoever took it did not know, and it is put
+ * back. The other one's change is stored already then, so only one of the two does this. What others
+ * do later they do knowing that it is the last copy.
+ */
+export class Halves {
+  private readonly body: Y.XmlFragment;
+  private readonly lineage: Lineage;
+  /** What the text was first typed as. */
+  private taken = new SpanSet([]);
+
+  constructor(body: Y.XmlFragment, lineage: Lineage) {
+    this.body = body;
+    this.lineage = lineage;
+  }
+
+  /** All changes of this client so far are stored. */
+  forget(): void {
+    this.taken = new SpanSet([]);
+  }
+
+  /** An undo or a redo has taken text away. What it was to take is not missed. */
+  noteUndo(transaction: Y.Transaction, meant: readonly Span[]): void {
+    const roots = new SpanSet(rootsOf(this.lineage, meant));
+    const parts = takenBy(transaction).flatMap((span) => [...this.lineage.rootsOf(span)]);
+    this.note(notAmong(parts, roots));
+  }
+
+  /** This client has taken text away in an edit. */
+  note(spans: readonly Span[]): void {
+    const gone = new SpanSet(this.lineage.missingOf(spans).map(({ root }) => root));
+    for (const root of rootsOf(this.lineage, spans)) {
+      for (const part of gone.without(root)) this.taken.add(part);
+    }
+  }
+
+  /**
+   * What of that is gone altogether with a change of others, which they have `named`. What they have
+   * not is lost with the block it was in, and its author puts it back.
+   */
+  lostIn(transaction: Y.Transaction, named: DeleteSet): LostRun[] {
+    if (this.taken.isEmpty) return [];
+    const explicit = new SpanSet(spansOf(named));
+    const gone = takenBy(transaction).flatMap((span) => [...explicit.within(span)]);
+    const lost = amongOf(this.lineage.missingOf(gone), this.taken);
+    // The server knows nothing of this.
+    const runs = runsOf(transaction, this.body, lost).map((run) => ({ ...run, client: null }));
+    const back = new SpanSet(rootsOf(this.lineage, lost));
+    const { taken } = this;
+    this.taken = new SpanSet(taken.spans().flatMap((span) => [...back.without(span)]));
+    return runs;
+  }
+}

@@ -3,7 +3,15 @@ import * as Y from "yjs";
 import { hasAllOf } from "./inlineContent";
 import { type Attributes, lastAttributes, setAttributes } from "./inlinePieces";
 import { liveBlockBefore } from "./lostContent";
-import { blockId, blocksOf, copyId, insertBelow, removeBlock, rescuedBy } from "./blocks";
+import {
+  blockId,
+  blocksOf,
+  copyId,
+  insertBelow,
+  originalId,
+  removeBlock,
+  rescuedBy,
+} from "./blocks";
 
 /** A copy this client deleted because another one had everything it held. */
 interface Yielded {
@@ -69,6 +77,11 @@ export class Copies {
   /** The deletions so far are stored. */
   forget(): void {
     this.yielded = [];
+  }
+
+  /** Somebody has taken these blocks away, by the names they were made with. */
+  drop(names: ReadonlySet<string>): void {
+    this.yielded = this.yielded.filter(({ id }) => !names.has(originalId(id)));
   }
 
   /** Leaves one block for each id, and at least one for each id that had several. */

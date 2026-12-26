@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
+import { deleteBlocks, moveDown } from "../flat/moving";
+import { stopCapturing } from "../fuzz/client";
+import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
+import { block } from "../fuzz/seed";
 import { setAttributes } from "./inlinePieces";
 import { bodyOf } from "./body";
 import { MergeGuard } from "./mergeGuard";
+
+closeClientsAfterEach();
 
 const textOf = (block: Y.XmlElement): string =>
   block
@@ -187,5 +193,37 @@ describe("the block that an author's page made for lost text, and the server's o
       .toArray()
       .flatMap((one) => (one instanceof Y.XmlElement ? [textOf(one)] : []));
     expect(texts.toSorted()).toEqual(["ab", "abc"]);
+  });
+});
+
+describe("a line that two people moved at once, before all of that is stored", () => {
+  it("stays away when somebody deletes it and something else changes", () => {
+    const pair = new Pair(
+      ["First", "Milk", "Eggs", "End"].map((text, at) => block(`b${at}`, text)),
+    );
+    runAt(pair.a, 1, 0, moveDown);
+    runAt(pair.b, 1, 0, moveDown);
+    expect(pair.merged()).toBe("First | Eggs | Milk | End");
+    pair.b.guard.allStored();
+    runAt(pair.a, 2, 0, deleteBlocks);
+    pair.sync();
+    runAt(pair.b, 2, 0, deleteBlocks);
+    expect(pair.merged()).toBe("First | Eggs");
+  });
+
+  it("stays away when whoever wrote it undoes that", () => {
+    const pair = new Pair([block("w", "First"), block("z", "End")]);
+    const content = [{ type: "text", text: "Milk" }];
+    pair.a.editor.commands.insertContentAt(7, { type: "textBlock", content });
+    stopCapturing(pair.a);
+    pair.sync();
+    runAt(pair.a, 1, 0, moveDown);
+    runAt(pair.b, 1, 0, moveDown);
+    expect(pair.merged()).toBe("First | End | Milk");
+    pair.b.guard.allStored();
+    for (let step = 0; step < 2; step++) pair.a.editor.commands.undo();
+    expect(outline(pair.a)).toBe("First | End");
+    runAt(pair.b, 0, 0, deleteBlocks);
+    expect(pair.merged()).toBe("End");
   });
 });

@@ -1,37 +1,56 @@
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
-import { elementIn } from "./blocks";
-import { addedBlocks, deletedItems, hasChanged, isAlive, spansIn, wasThereBefore } from "./changes";
+import { elementIn, rescuedBy } from "./blocks";
+import { charactersOf, sizeOf } from "./characters";
+import {
+  addedBlocks,
+  deletedItems,
+  hasChanged,
+  isAddedBy,
+  isAlive,
+  spansIn,
+  wasThereBefore,
+} from "./changes";
 import { everythingIn, inCode, lastAttributes, nameOf, nodeUnit } from "./inlinePieces";
-import type { Lineage } from "./lineage";
-import { type Span, SpanSet } from "./spans";
+import type { Copied, Lineage } from "./lineage";
+import { containerOf, type DeleteSet } from "./lostContent";
+import { addedByOthers, blockAround, restOf, restoredBy, type Run, runsIn, runsOf } from "./runs";
+import { linksTo, type Span, SpanSet, spansOf } from "./spans";
 
-/** A unit of text, or an inline node, as itself or as a part of the address that stands for it. */
-interface Unit {
+/** A whole character, or an inline node, as itself or as a part of the address that stands for it. */
+interface Letter {
   text: string;
-  span: Span;
+  spans: Span[];
 }
 
-/** What a block says, without the dead characters that were not in `said`. */
-function unitsOf(block: Y.XmlElement, isCode: boolean, said: SpanSet): Unit[] {
-  const units = [...everythingIn(block)].flatMap(({ item, ...written }): Unit[] => {
+/** What a block says, without what `counts` leaves out. */
+function lettersOf(block: Y.XmlElement, isCode: boolean, counts: SpanSet): Letter[] {
+  const units = [...everythingIn(block)].flatMap(({ item, ...written }): Letter[] => {
     const { client, clock } = item.id;
     if (written.node === null) {
       const units = written.text.split("");
-      return units.map((text, at) => ({ text, span: { client, clock: clock + at, len: 1 } }));
+      return units.map((text, at) => ({ text, spans: [{ client, clock: clock + at, len: 1 }] }));
     }
     const unit = nodeUnit(written.node.nodeName, lastAttributes(written.node));
     const parts = isCode ? inCode([unit]) : [unit];
-    return parts.map((text) => ({ text, span: { client, clock, len: 1 } }));
+    return parts.map((text) => ({ text, spans: [{ client, clock, len: 1 }] }));
   });
-  return units.filter(({ span }) => said.has(span));
+  const counted = units.filter(({ spans }) => spans.every((span) => counts.has(span)));
+  let next = 0;
+  return charactersOf(counted.map(({ text }) => text)).map((text) => {
+    const own = counted.slice(next, (next += sizeOf([text])));
+    return { text, spans: own.flatMap(({ spans }) => spans) };
+  });
 }
 
+const isInCode = (one: Y.XmlElement, other: Y.XmlElement): boolean =>
+  [one, other].some(({ nodeName }) => nodeName === "codeBlock");
+
 /** What both begin with, and what both end with behind that. */
-function inBoth(old: readonly Unit[], now: readonly Unit[]): [Unit, Unit][] {
-  const pairs: [Unit, Unit][] = [];
+function inBoth(old: readonly Letter[], now: readonly Letter[]): [Letter, Letter][] {
+  const pairs: [Letter, Letter][] = [];
   const most = Math.min(old.length, now.length);
-  const add = (one: Unit | undefined, other: Unit | undefined): boolean => {
+  const add = (one: Letter | undefined, other: Letter | undefined): boolean => {
     if (one === undefined || other === undefined) return false;
     if (one.text === other.text) pairs.push([one, other]);
     return one.text === other.text;
@@ -43,6 +62,11 @@ function inBoth(old: readonly Unit[], now: readonly Unit[]): [Unit, Unit][] {
   return pairs;
 }
 
+const partOf = ({ client, clock }: Y.ID): Span => ({ client, clock, len: 1 });
+
+const isCopy = ({ span, root }: Copied): boolean =>
+  span.client !== root.client || span.clock !== root.clock;
+
 /** A block that is gone, and what was in it at the end. */
 interface Gone {
   block: Y.XmlElement;
@@ -50,42 +74,175 @@ interface Gone {
 }
 
 /**
- * Finds out which blocks of others are copies of ones that were there. Whoever moves a block, turns it
- * into code or brings it back writes a new one with its name. The update does not say which character
- * is which, but both have the same text, apart from what else was done to it at the same time.
+ * Finds out which text of others is a copy of what was there. Nothing in Yjs says so, but the update names
+ * what they deleted with the same change, and the text is the same. Whoever moves a block or turns it
+ * into code writes a new one with its name, and their update names all that they saw in the old one. It
+ * does not say which character is which, but both have the same text, apart from what else was done to
+ * it at the same time. When they bring a block back they name nothing, and then all of it has to agree.
+ *
+ * A copy that is not recognised is taken for new text. That costs nothing but a text that is there
+ * twice, and a wrong match would cost a text. So where in doubt, it is none.
  */
 export class Received {
   private readonly body: Y.XmlFragment;
   private readonly lineage: Lineage;
-  /** By name, the last block that went. */
-  private readonly gone = new Map<string, Gone>();
+  /** By name, in the order in which they went. */
+  private readonly gone = new Map<string, Gone[]>();
+  /** All that others have deleted so far. */
+  private readonly deleted = new SpanSet([]);
 
   constructor(body: Y.XmlFragment, lineage: Lineage) {
     this.body = body;
     this.lineage = lineage;
   }
 
-  /** Must be called in `afterTransaction` for every change, before anybody repairs it. */
-  observe(transaction: Y.Transaction): void {
-    if (!hasChanged(transaction, this.body)) return;
-    const wasThere = (item: Y.Item) => wasThereBefore(transaction, item);
-    for (const item of deletedItems(transaction, transaction.deleteSet).filter(wasThere)) {
-      const block = item.parent === this.body ? elementIn(item) : null;
-      const name = block && nameOf(block);
-      if (block && name)
-        this.gone.set(name, { block, said: new SpanSet(spansIn(block, wasThere)) });
-    }
+  /**
+   * Must be called in `afterTransaction` for every change, before anybody repairs it. `named` is what
+   * the updates of others delete.
+   */
+  observe(transaction: Y.Transaction, named: DeleteSet): void {
+    if (hasChanged(transaction, this.body)) this.noteGone(transaction);
     if (transaction.local) return;
-    for (const block of addedBlocks(transaction, this.body)) this.learn(block);
+    const seen = new SpanSet(spansOf(named));
+    // It can be gone here already, with a move or an undo, or because of somebody else.
+    const isTheirs = this.isEverything(seen) ? this.isNews : () => true;
+    const taken = deletedItems(transaction, named).filter(
+      (item) => !isAddedBy(transaction, item.id) && isTheirs(item),
+    );
+    // What they had in a block can be less than what was there.
+    this.note(taken, () => seen);
+    this.learnRestored(transaction);
+    // First what is gone again already, as the rest can be a copy of that.
+    this.learnMoves(transaction, taken, (item) => item.deleted);
+    for (const block of addedBlocks(transaction, this.body)) this.learn(block, seen);
+    this.learnMoves(transaction, taken, isAlive);
+    for (const span of spansOf(named)) this.deleted.add(span);
   }
 
-  private learn(copy: Y.XmlElement): void {
-    const old = this.gone.get(nameOf(copy) ?? "");
-    if (!old) return;
-    const isCode = [old.block, copy].some(({ nodeName }) => nodeName === "codeBlock");
-    const now = unitsOf(copy, isCode, new SpanSet(spansIn(copy, isAlive)));
-    for (const [from, to] of inBoth(unitsOf(old.block, isCode, old.said), now)) {
-      this.lineage.add(from.span, to.span);
+  /** Whoever was away gets the whole page, and that names whatever anybody has ever deleted. */
+  private isEverything(seen: SpanSet): boolean {
+    return this.deleted.spans().every((span) => seen.without(span).next().done === true);
+  }
+
+  private readonly isNews = ({ id }: Y.Item): boolean => !this.deleted.has(partOf(id));
+
+  private noteGone(transaction: Y.Transaction): void {
+    const wasThere = (item: Y.Item) => wasThereBefore(transaction, item);
+    const gone = deletedItems(transaction, transaction.deleteSet).filter(wasThere);
+    this.note(gone, (block) => new SpanSet(spansIn(block, wasThere)));
+  }
+
+  private note(items: readonly Y.Item[], said: (block: Y.XmlElement) => SpanSet): void {
+    for (const item of items) {
+      const block = item.parent === this.body ? elementIn(item) : null;
+      const name = block && nameOf(block);
+      if (!block || !name) continue;
+      this.gone.set(name, [...(this.gone.get(name) ?? []), { block, said: said(block) }]);
     }
+  }
+
+  /**
+   * Whoever splits or joins blocks, puts a page link into one, or cuts words and pastes them, deletes
+   * some text and writes the same somewhere else. Only the whole of it counts: a letter is everywhere.
+   */
+  private learnMoves(
+    transaction: Y.Transaction,
+    items: readonly Y.Item[],
+    counts: (item: Y.Item) => boolean,
+  ): void {
+    const isNew = (item: Y.Item) => isAddedBy(transaction, item.id) && counts(item);
+    const known = new Set(items);
+    const runs = runsOf(items, (item) => known.has(item));
+    const taken = new Map<string, Span[][]>();
+    // Of two that say the same, first the one that is nowhere else.
+    const isElsewhere = ({ spans }: Run) => Number(this.lineage.missingOf(spans).length === 0);
+    for (const { text, spans } of runs.toSorted((a, b) => isElsewhere(a) - isElsewhere(b)))
+      taken.set(text, [...(taken.get(text) ?? []), spans]);
+    for (const { text, spans, holder } of runsOf(addedByOthers(transaction), isNew)) {
+      // It must not use up what another one is a copy of.
+      if (this.isKnown(spans)) continue;
+      const from =
+        taken.get(text)?.shift() ?? this.lostWith(holder, text, spans) ?? restOf(runs, text);
+      if (from) this.add(from, spans);
+    }
+  }
+
+  /**
+   * The same text of the same person that was lost with a block of that name. Nobody had deleted it, so
+   * its author has put it back.
+   */
+  private lostWith(holder: Y.XmlElement, text: string, spans: readonly Span[]): Span[] | undefined {
+    const author = spans[0]?.client;
+    const isLost = ({ id, deleted }: Y.Item) =>
+      deleted && id.client === author && !this.deleted.has(partOf(id));
+    const gone = this.gone.get(nameOf(blockAround(holder)) ?? "") ?? [];
+    const runs = gone.flatMap(({ block }) => runsIn(block, isLost));
+    // It can be gone itself when it comes.
+    const isOther = (run: Run) => run.spans[0]?.clock !== spans[0]?.clock;
+    return runs.find((run) => run.text === text && isOther(run))?.spans;
+  }
+
+  /**
+   * An undo of others writes a text again right in front of the one that they had deleted. Somebody can
+   * also type something there, so it has to be all of what was deleted.
+   */
+  private learnRestored(transaction: Y.Transaction): void {
+    for (const { text, spans, before } of restoredBy(addedByOthers(transaction))) {
+      const { id, length, content } = Y.getItem(transaction.doc.store, before);
+      const isAll = content instanceof Y.ContentString && content.str === text;
+      const from = { client: id.client, clock: id.clock, len: length };
+      if (isAll && id.clock === before.clock) this.add([from], spans);
+    }
+  }
+
+  /** The name of a block that was made for lost text says whose that was, and where it began. */
+  private learnPutBack(copy: Y.XmlElement): void {
+    const [first, store] = [rescuedBy(nameOf(copy) ?? ""), copy.doc?.store];
+    if (!first || !store || first.clock >= Y.getState(store, first.client)) return;
+    const item = Y.getItem(store, Y.createID(first.client, first.clock));
+    const old = item instanceof Y.Item ? containerOf(item) : null;
+    if (!old) return;
+    const isCode = isInCode(old, copy);
+    const own = new SpanSet(spansIn(old, ({ id }) => id.client === first.client));
+    const isFirst = ({ spans }: Letter) => spans.some(({ clock }) => clock === first.clock);
+    const all = lettersOf(old, isCode, own);
+    const from = all.findIndex(isFirst);
+    const before = from === -1 ? [] : all.slice(from);
+    const now = lettersOf(copy, isCode, new SpanSet(spansIn(copy, isAlive)));
+    const other = before.findIndex(({ text }, at) => text !== now[at]?.text);
+    this.link(before.slice(0, other === -1 ? before.length : other), now);
+  }
+
+  /** The letters of one text and those of the other, as many as there are of both. */
+  private link(before: readonly Letter[], now: readonly Letter[]): void {
+    for (const [index, { spans }] of before.entries()) this.add(spans, now[index]?.spans ?? []);
+  }
+
+  private isKnown(spans: readonly Span[]): boolean {
+    return spans.some((span) => [...this.lineage.rootsOf(span)].some(isCopy));
+  }
+
+  private add(old: readonly Span[], now: readonly Span[]): void {
+    for (const { from, to } of linksTo(old, now)) this.lineage.add(from, to);
+  }
+
+  private learn(copy: Y.XmlElement, seen: SpanSet): void {
+    const known = this.gone.get(nameOf(copy) ?? "") ?? [];
+    if (known.length === 0) this.learnPutBack(copy);
+    const pairsWith = ({ block, said }: Gone) => {
+      const isCode = isInCode(block, copy);
+      const before = lettersOf(block, isCode, said);
+      const now = lettersOf(copy, isCode, new SpanSet(spansIn(copy, isAlive)));
+      return { pairs: inBoth(before, now), most: Math.max(before.length, now.length) };
+    };
+    const sees = ({ block }: Gone) => spansIn(block, () => true).some((span) => seen.has(span));
+    const source = known.findLast(sees);
+    const found = source
+      ? pairsWith({ ...source, said: seen })
+      : known.map(pairsWith).findLast(({ pairs, most }) => pairs.length === most);
+    this.link(
+      (found?.pairs ?? []).map(([from]) => from),
+      (found?.pairs ?? []).map(([, to]) => to),
+    );
   }
 }

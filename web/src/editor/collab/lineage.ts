@@ -109,6 +109,18 @@ export class Lineage {
     return alive;
   }
 
+  /** The parts of these spans of which the page has nothing, not even a copy. */
+  missingOf(spans: readonly Span[], isThere = isAlive): Copied[] {
+    return spans.flatMap((span) =>
+      [...this.rootsOf(span)].flatMap((copy) =>
+        [...this.aliveOf(copy.root, isThere).without(copy.root)].map((root) => ({
+          span: ofRoot(copy, root),
+          root,
+        })),
+      ),
+    );
+  }
+
   private forget(root: Span, dead: ReadonlySet<Copied>): void {
     for (const key of stepsOf(root)) {
       const left = this.copies.get(key)?.filter((copy) => !dead.has(copy));
