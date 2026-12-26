@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use sqlx::postgres::{PgDatabaseError, PgSeverity};
 use zettel_api::ApiErrorCode;
 
 /// A failed database operation. The underlying errors are opaque causes for
@@ -234,6 +235,32 @@ const TEMPORARY: [&str; 7] = [
     "53300", "55P03", "57014", "25P03", "57P01", "57P02", "57P03",
 ];
 
+/// What Postgres says when it has undone a transaction in its `COMMIT`, by class: a value or a constraint that
+/// was checked only then, a function of a trigger that failed, a deadlock, and no room on the disk or in the
+/// memory for the work before the end.
+const UNDOING: [&str; 6] = ["22", "23", "40", "42", "53", "P0"];
+
+/// `statement_completion_unknown`, which is of class 40 and says the opposite.
+const NOT_KNOWN: &str = "40003";
+
+/// Whether this answer to a `COMMIT` is certain to mean that nothing was stored.
+///
+/// Whatever is not known to say so is open, above all an error of the disk: Postgres starts again after it,
+/// and if the record of the commit got there all the same, it counts. The same goes for every error that ends
+/// the session or the server, whatever its code.
+pub(crate) fn is_undone(error: &sqlx::Error) -> bool {
+    let Some(error) = error.as_database_error() else {
+        return false;
+    };
+    let ends_more = error
+        .try_downcast_ref::<PgDatabaseError>()
+        .is_none_or(|error| error.severity() != PgSeverity::Error);
+    let says_so = |state: Cow<'_, str>| {
+        state != NOT_KNOWN && UNDOING.iter().any(|class| state.starts_with(class))
+    };
+    !ends_more && error.code().is_some_and(says_so)
+}
+
 fn sql_state(error: &sqlx::Error) -> Option<Cow<'_, str>> {
     error.as_database_error().and_then(|db| db.code())
 }
@@ -255,5 +282,61 @@ fn is_unavailable(error: &sqlx::Error) -> bool {
                 | sqlx::Error::Protocol(_)
                 | sqlx::Error::WorkerCrashed
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::{Context as _, Result};
+    use zettel_test_support::TestDb;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn only_an_error_that_says_so_means_that_nothing_was_stored() -> Result<()> {
+        let db = TestDb::new().await?;
+        for (state, certain) in [
+            ("23503", true),
+            ("40001", true),
+            ("40P01", true),
+            ("53100", true), // disk_full
+            ("P0001", true),
+            ("40003", false),
+            ("57014", false), // query_canceled: it may come after the commit
+            ("58030", false), // io_error
+            ("57P02", false), // crash_shutdown
+            ("08006", false),
+            ("XX000", false),
+        ] {
+            let raise = "DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = current_setting('test.state'); END $$";
+            let mut conn = db.pool().acquire().await?;
+            sqlx::query("SELECT set_config('test.state', $1, false)")
+                .bind(state)
+                .execute(&mut *conn)
+                .await?;
+            let error = sqlx::query(raise).execute(&mut *conn).await.err();
+            let error = error.context("it did not fail")?;
+            assert_eq!(sql_state(&error).as_deref(), Some(state));
+            assert_eq!(is_undone(&error), certain, "{state}");
+        }
+        assert!(!is_undone(&sqlx::Error::WorkerCrashed));
+        db.close().await
+    }
+
+    /// The code alone would be certain. But the session has ended, and with it perhaps the server.
+    #[tokio::test]
+    async fn an_error_that_ends_the_session_is_open_whatever_its_code() -> Result<()> {
+        let db = TestDb::new().await?;
+        let mut conn = db.pool().acquire().await?;
+        sqlx::raw_sql("SET exit_on_error = on")
+            .execute(&mut *conn)
+            .await?;
+        let raise = "DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = 'disk_full'; END $$";
+        let error = sqlx::query(raise).execute(&mut *conn).await.err();
+        let error = error.context("it did not fail")?;
+        assert_eq!(sql_state(&error).as_deref(), Some("53100"));
+        assert!(!is_undone(&error), "{error:?}");
+        drop(conn);
+        db.close().await
     }
 }

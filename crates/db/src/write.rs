@@ -42,6 +42,7 @@ use crate::access::{open_general, welcome};
 use crate::approval::{self, Told};
 use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
+use crate::error::is_undone;
 use crate::queue::Turn;
 use crate::{
     AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
@@ -107,17 +108,18 @@ impl Open {
         } = self;
         let mut commit = Box::pin(tx.commit());
         let answer = tokio::time::timeout(COMMIT_LIMIT, &mut commit).await;
-        let answer = answer.map(|answer| answer.map_err(DbError::from));
         // Whether the connection has answered, if only that it is lost.
         let (outcome, answered) = match answer {
-            Ok(Err(lost)) if is_open(&lost) => (lost.into(), true),
-            Ok(known) => {
-                if known.is_ok() {
-                    db.hub.announce(committed);
-                }
-                let _ = tell.send(known);
+            Ok(Ok(())) => {
+                db.hub.announce(committed);
+                let _ = tell.send(Ok(()));
                 return;
             }
+            Ok(Err(error)) if is_undone(&error) => {
+                let _ = tell.send(Err(error.into()));
+                return;
+            }
+            Ok(Err(lost)) => (lost.into(), true),
             Err(elapsed) => {
                 let error = anyhow::Error::from(elapsed).context("COMMIT does not answer");
                 (error, false)
@@ -162,11 +164,6 @@ impl Open {
             }
         }
     }
-}
-
-/// Whether a `COMMIT` that failed like this may have been stored all the same.
-fn is_open(failure: &DbError) -> bool {
-    matches!(failure, DbError::Unavailable(_)) && !failure.is_retryable()
 }
 
 /// Tells the caller how the commit went. They may be gone.
