@@ -6,6 +6,8 @@ export const errorStatuses = {
   unauthenticated: 401,
   invalid_credentials: 401,
   forbidden: 403,
+  reauthenticate: 403,
+  password_sign_in_off: 403,
   cross_origin: 403,
   not_found: 404,
   method_not_allowed: 405,

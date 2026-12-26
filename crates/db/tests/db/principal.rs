@@ -1,15 +1,17 @@
 //! Which credentials let somebody in, and into what.
 
 use std::net::IpAddr;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use sqlx::PgPool;
 use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId, WorkspaceName,
     WorkspaceRole,
 };
 use zettel_db::{Authority, ClientInfo, Credential, Db, Principal, Refusal, SecretHash};
 
-use crate::support::{principal, refused_as, run, scope, session, session_hash, world};
+use crate::support::{eventually, principal, refused_as, run, scope, session, session_hash, world};
 
 async fn token(db: &Db, secret: &str) -> Result<Option<Principal>> {
     let secret = ApiTokenSecret::try_from(secret.to_owned())?;
@@ -72,17 +74,18 @@ async fn the_last_use_of_a_session_is_written_once_in_five_minutes() -> Result<(
     let (test_db, world, db) = world().await?;
     let owner = &world.a.owner;
     let secret = session_hash(owner)?;
-    let seen = || async {
+    let read = async |pool: &PgPool| {
         let row: (bool, Option<String>, Option<String>, i64) = sqlx::query_as(
             "SELECT last_seen_at > now() - interval '1 minute', host(ip), user_agent,
                     xmin::text::bigint
                FROM sessions WHERE id = $1",
         )
         .bind(owner.session.0)
-        .fetch_one(test_db.pool())
+        .fetch_one(pool)
         .await?;
         anyhow::Ok(row)
     };
+    let seen = || read(test_db.pool());
     let from = |ip: &str, user_agent: &'static str| {
         let ip: Option<IpAddr> = ip.parse().ok();
         ClientInfo {
@@ -107,6 +110,7 @@ async fn the_last_use_of_a_session_is_written_once_in_five_minutes() -> Result<(
             .await?
             .is_some()
     );
+    eventually(async || Ok(seen().await?.0)).await?;
     let used = seen().await?;
     assert_eq!(
         (used.0, used.1.as_deref(), used.2.as_deref()),
@@ -114,7 +118,105 @@ async fn the_last_use_of_a_session_is_written_once_in_five_minutes() -> Result<(
     );
     db.principal_by_session(&secret, from("192.0.2.3", "three"))
         .await?;
-    assert_eq!(seen().await?, used, "it was written again");
+    // Whatever is still being written is written before this returns.
+    db.close().await;
+    let pool = PgPool::connect(&test_db.url()).await?;
+    assert_eq!(read(&pool).await?, used, "it was written again");
+    pool.close().await;
+    test_db.close().await
+}
+
+/// Whoever is waiting for an answer does not wait for this note, whatever keeps it.
+#[tokio::test]
+async fn a_lookup_answers_while_its_last_use_cannot_be_written() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pool = test_db.pool();
+    let secret = world
+        .a
+        .api_token(&test_db, &world.a.owner, TokenScope::Read)
+        .await?;
+    let stale = "UPDATE sessions SET last_seen_at = now() - interval '1 hour'";
+    test_db.run(stale, &[]).await?;
+
+    let mut lock = pool.begin().await?;
+    sqlx::raw_sql("LOCK TABLE sessions, api_tokens IN SHARE MODE")
+        .execute(&mut *lock)
+        .await?;
+    let lookups = async {
+        for _ in 0..20 {
+            for actor in [&world.a.owner, &world.a.member, &world.a.guest, &world.both] {
+                assert!(session(&db, actor).await?.is_some());
+            }
+            assert!(token(&db, &secret).await?.is_some());
+        }
+        anyhow::Ok(())
+    };
+    tokio::time::timeout(Duration::from_secs(4), lookups).await??;
+    lock.rollback().await?;
+
+    let fresh = "SELECT id::text FROM sessions WHERE last_seen_at > now() - interval '1 minute'";
+    eventually(async || Ok(test_db.texts(fresh, &[]).await?.len() == 4)).await?;
+    let used = "SELECT id::text FROM api_tokens WHERE last_used_at IS NOT NULL";
+    eventually(async || Ok(test_db.texts(used, &[]).await?.len() == 1)).await?;
+    test_db.close().await
+}
+
+/// The note waits for the transaction in which the credential ends, and then finds nothing to write
+/// to. A session that was not used for 30 days would even come back to life.
+#[tokio::test]
+async fn a_late_note_does_not_touch_a_credential_that_has_ended() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = &world.a;
+    let secret = a.api_token(&test_db, &a.owner, TokenScope::Read).await?;
+    let stale = "UPDATE sessions SET last_seen_at = now() - interval '1 hour'";
+    test_db.run(stale, &[]).await?;
+
+    let mut ending = test_db.pool().begin().await?;
+    for (actor, end) in [
+        (
+            &a.admin,
+            "UPDATE sessions SET last_seen_at = now() - interval '30 days' WHERE user_id = $1",
+        ),
+        (
+            &a.member,
+            "UPDATE sessions SET expires_at = now() WHERE user_id = $1",
+        ),
+        (
+            &a.guest,
+            "UPDATE users SET disabled_at = now() WHERE id = $1",
+        ),
+        (
+            &a.owner,
+            "UPDATE api_tokens SET expires_at = now() WHERE user_id = $1",
+        ),
+    ] {
+        sqlx::query(end)
+            .bind(actor.id.0)
+            .execute(&mut *ending)
+            .await?;
+    }
+    sqlx::raw_sql("LOCK TABLE sessions, api_tokens IN SHARE MODE")
+        .execute(&mut *ending)
+        .await?;
+    for actor in [&a.admin, &a.member, &a.guest] {
+        assert!(session(&db, actor).await?.is_some(), "not ended yet");
+    }
+    assert!(token(&db, &secret).await?.is_some(), "not ended yet");
+    ending.commit().await?;
+
+    // Waits until the last note is written, or found to have no place.
+    db.close().await;
+    let pool = PgPool::connect(&test_db.url()).await?;
+    let touched: Vec<String> = sqlx::query_scalar(
+        "SELECT 'session' FROM sessions WHERE last_seen_at > now() - interval '1 minute'
+            AND user_id = ANY($1)
+         UNION ALL SELECT 'token' FROM api_tokens WHERE last_used_at IS NOT NULL",
+    )
+    .bind([a.admin.id.0, a.member.id.0, a.guest.id.0].as_slice())
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(touched, [""; 0]);
+    pool.close().await;
     test_db.close().await
 }
 
@@ -134,12 +236,8 @@ async fn a_token_is_valid_until_it_expires_or_its_owner_cannot_use_it() -> Resul
         anyhow::bail!("not a token: {found:?}");
     };
     assert_eq!((*workspace_id, *scope), (a.id, TokenScope::Write));
-    let used: bool =
-        sqlx::query_scalar("SELECT last_used_at IS NOT NULL FROM api_tokens WHERE user_id = $1")
-            .bind(a.owner.id.0)
-            .fetch_one(pool)
-            .await?;
-    assert!(used);
+    let used = "SELECT id::text FROM api_tokens WHERE last_used_at IS NOT NULL";
+    eventually(async || Ok(test_db.texts(used, &[]).await?.len() == 1)).await?;
     assert!(db.revalidate(&found).await?.is_some());
 
     let unknown = ApiTokenSecret::from_bytes(&[0; 32]);

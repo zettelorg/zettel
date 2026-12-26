@@ -29,6 +29,10 @@ wire_name! {
     /// Why an admin took over content that nobody had full access to: a single line.
     TakeoverReason, "reason", max = 500
 }
+wire_name! {
+    /// What people call a sign-in provider, as in "Continue with …": a single line.
+    ProviderName, "provider name", max = 40
+}
 
 /// Why text was refused. It never repeats the text, which may be a password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -200,6 +204,39 @@ wire_text! {
 }
 
 wire_text! {
+    /// A sign-in provider in an address: a lower-case ASCII letter, then letters, digits and
+    /// hyphens.
+    #[derive(Debug)]
+    ProviderKey {
+        what: "provider",
+        rule: "lower-case letters, digits and hyphens, with a letter first",
+        format: "provider-key",
+        chars: 1..=32,
+        normalize: |raw| raw,
+        accept: is_provider_key,
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+
+wire_text! {
+    /// Where a sign-in through a provider leads: `/`, or a path under `/w/`, `/account/` or
+    /// `/admin/`, written the way a browser sends it. Without `//`, a backslash or a dot segment,
+    /// so no browser can read it as an address elsewhere.
+    #[derive(Debug)]
+    ReturnPath {
+        what: "return address",
+        rule: "characters: a path of this app such as /w/family, without // or ..",
+        format: "return-path",
+        chars: 1..=500,
+        normalize: |raw| raw,
+        accept: is_return_path,
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+
+wire_text! {
     /// A password somebody chose, taken exactly as typed.
     NewPassword {
         what: "password",
@@ -256,6 +293,30 @@ fn is_slug(text: &str) -> bool {
         && !text.ends_with('-')
 }
 
+fn is_provider_key(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+}
+
+fn is_return_path(text: &str) -> bool {
+    let is_known = text == "/"
+        || ["/w/", "/account/", "/admin/"]
+            .iter()
+            .any(|start| text.starts_with(start));
+    is_known
+        && text.bytes().all(|b| b.is_ascii_graphic() && b != b'\\')
+        && !text.contains("//")
+        && !text.split(['/', '?', '#']).any(is_dot_segment)
+}
+
+/// Browsers walk up at these, also when the dots are escaped.
+fn is_dot_segment(segment: &str) -> bool {
+    let segment = segment.to_ascii_lowercase().replace("%2e", ".");
+    matches!(segment.as_str(), "." | "..")
+}
+
 /// No white space, and something to see that is not plain ASCII text.
 fn is_icon(text: &str) -> bool {
     is_single_line(text)
@@ -293,6 +354,9 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     TokenName::export_all(config)?;
     SpaceName::export_all(config)?;
     TakeoverReason::export_all(config)?;
+    ProviderName::export_all(config)?;
+    ProviderKey::export_all(config)?;
+    ReturnPath::export_all(config)?;
     EmailAddress::export_all(config)?;
     WorkspaceSlug::export_all(config)?;
     PageTitle::export_all(config)?;

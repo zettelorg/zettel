@@ -8,20 +8,13 @@ use super::world::Caller;
 use super::{Area, Case, id_of, no_body, no_params, no_query};
 
 /// Whether requests from other sites are refused yet. Set it together with the rule itself.
-pub(super) const CROSS_SITE_RULE_IN_FORCE: bool = false;
+pub(super) const CROSS_SITE_RULE_IN_FORCE: bool = true;
 
 /// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
 /// get shorter.
 const NOT_BUILT: &[&str] = &[
-    "POST /api/setup",
-    "POST /api/auth/login",
-    "POST /api/auth/logout",
     "POST /api/auth/password-reset",
-    "PATCH /api/me",
     "PUT /api/me/password",
-    "GET /api/me/sessions",
-    "DELETE /api/me/sessions",
-    "DELETE /api/me/sessions/{session_id}",
     "GET /api/admin/users",
     "PATCH /api/admin/users/{user_id}",
     "POST /api/admin/users/{user_id}/reset-link",
