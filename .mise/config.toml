@@ -352,7 +352,7 @@ depends = ["build:ui"]
 run = "cargo build --locked --release -p zettel-server --features embed-ui"
 
 [tasks."build:image"]
-description = "Build the container image (docker buildx build --load, never pushed) and smoke-test it (CI gate). Needs Docker"
+description = "Build the container image into docker and smoke-test it (CI gate). Needs Docker"
 # ZETTEL_IMAGE names the result (default zettel:dev). The smoke test runs the image against a throwaway
 # Postgres on a private docker network, with no published port and no mount, so it works against a
 # remote Docker-in-Docker daemon too.
@@ -447,10 +447,29 @@ run = "bash scripts/ci/web-cache.sh save"
 description = "CI: point DOCKER_CONFIG at a writable copy of the runner's read-only one"
 run = "bash scripts/ci/docker-config.sh"
 
+[tasks."ci:image:push"]
+description = "CI: put the tested image into the registry, without a name yet, when this run publishes"
+run = "bash scripts/ci/image-push.sh"
+
+[tasks."ci:image:cache"]
+description = "CI: write main's layer cache after an image that was built without one"
+run = "bash scripts/ci/image-build.sh cache"
+
+# ── Publishing (docs/ci.md, "What is published") ──────────────────────────────────────────────
+# Only for a job that needs the `ci` job and runs on a push: `ci:parity` checks that (PUBLISH_TASKS).
+
+[tasks."publish:image"]
+description = "CI: give the tested image its public names"
+run = "bash scripts/ci/publish-image.sh"
+
+[tasks."publish:chart"]
+description = "CI: package the Helm chart for that image, and push it"
+run = "bash scripts/ci/publish-chart.sh"
+
 # ── The gate list ─────────────────────────────────────────────────────────────────────────────
 
 [tasks."ci:parity"]
-description = "Fail if ci.yaml's `mise run` steps and [tasks.ci].depends differ, a job is outside the ci job's needs or its result loop, a step may fail, or a workflow is left in .github/workflows (CI gate)"
+description = "Fail if ci.yaml's `mise run` steps and [tasks.ci].depends differ, a job is outside the ci job's needs or its result loop, a step may fail, something is published before CI has passed, or a workflow is left in .github/workflows (CI gate)"
 run = "cargo xtask ci-parity"
 
 [tasks.ci]
