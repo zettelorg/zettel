@@ -1,13 +1,13 @@
 import { useRouter } from "@tanstack/react-router";
-import { useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 
 import { useWorkspace } from "@/app/session";
 import { copyPageLink, pagePath, pageRef } from "@/features/tree";
 import { modKey } from "@/lib/platform";
-import { Kbd, Palette, type PaletteTarget } from "@/ui";
+import { Kbd, Palette } from "@/ui";
 
 import { readText } from "./actions";
-import { described, type Note, type SwitcherModel } from "./model";
+import { described, type Note, type SwitcherModel, type Target } from "./model";
 import { RowView } from "./row-view";
 import { groupsOf, type PageRow, type Row } from "./rows";
 
@@ -66,21 +66,27 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
     model.close();
   };
 
-  const choose = (row: Row, target: PaletteTarget) => {
+  const choose = (row: Row, target: Target) => {
     close();
     if (row.kind === "action") row.action.run();
     else if (target === "new_tab") window.open(hrefOf(row), "_blank", "noopener");
-    else
+    else {
       void router.navigate({
         to: "/w/$slug/p/$pageRef",
         params: { slug, pageRef: pageRef(row.page) },
       });
+    }
   };
+  // The model says which row Enter opens, and when: an Enter may wait for its answer.
+  useEffect(() => {
+    model.onChosen(choose);
+  });
 
-  const key = (event: KeyboardEvent<HTMLInputElement>, row: Row | null) => {
+  const key = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key.toLowerCase() !== "l" || !(event.metaKey || event.ctrlKey)) return;
     // Also without a row, so that the browser does not take the key for its address bar.
     event.preventDefault();
+    const row = view.rows.find((one) => one.key === view.selected);
     if (row?.kind === "page") void copyPageLink(slug, row.page);
   };
 
@@ -99,7 +105,11 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
       rowHref={(row) => (row.kind === "page" ? hrefOf(row) : undefined)}
       renderRow={(row) => <RowView row={row} now={since} />}
       dimmed={view.dimmed}
-      onChoose={choose}
+      selected={view.selected}
+      onSelect={(row) => model.select(row.key)}
+      onMove={(by) => model.move(by)}
+      onEnter={(target) => model.enter(target)}
+      onChoose={(row) => choose(row, "here")}
       onKey={key}
       note={view.note === null ? null : notes[view.note](readText(view.text).words)}
       announcement={view.announcement}

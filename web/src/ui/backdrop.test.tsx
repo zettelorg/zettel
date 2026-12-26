@@ -58,6 +58,10 @@ describe("a dialog on a screen of the shell", () => {
         groups={[]}
         rowKey={(row: string) => row}
         renderRow={(row) => row}
+        selected={null}
+        onSelect={() => undefined}
+        onMove={() => undefined}
+        onEnter={() => undefined}
         onChoose={() => undefined}
       />,
     );
