@@ -99,7 +99,7 @@ pub use invite::{
     NewInvite, NewInvitee,
 };
 pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
-pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
+pub use newtypes::{Branded, NameError, SecretError, is_hex_secret, is_invisible};
 pub use page::{
     AccessChangeConsent, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit,
     PageState, RestorePage, RestorePlace, SubpageCopy, TrashCursor, TrashCursorError, TrashPart,

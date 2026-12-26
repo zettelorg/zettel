@@ -80,7 +80,7 @@
         "type": "object"
       },
       "AccessLevel": {
-        "description": "What someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level\nincludes the ones before it. `full` also shares, restricts and deletes for good.",
+        "description": "What someone may do with a page, from least to most. Each level includes the ones before it, and `full`\nalso shares, restricts and deletes for good.",
         "enum": [
           "view",
           "comment",
