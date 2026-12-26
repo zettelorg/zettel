@@ -69,3 +69,27 @@ it("does not take what one has joined to a line for what another one has typed t
   };
   expect(found(pair, both, typed.slice(0, 1))).toEqual([0]);
 });
+
+it("leaves a line that was moved out of it when a word is cut that says the same", () => {
+  const lines = ["abcd", "abcd", "one", "two"].map((text, index) => block(`b${index}`, text));
+  const pair = new Pair(lines);
+  const third = openClient(Y.encodeStateAsUpdate(pair.b.doc), { index: 2, clientId: 300 });
+  const own: Uint8Array[] = [];
+  onLocalUpdate(third, (update) => own.push(update));
+  const text = textOf(pair, 1);
+  const both = (bob: Client) => {
+    // The second line is somewhere else already, of which Bob does not know.
+    runAt(third, 1, 0, moveBlock(1, { before: 4, indent: 0 }));
+    pair.a.receive([Y.mergeUpdates(own)]);
+    runAt(bob, 0, 0, moveBlock(0, { before: 3, indent: 0 }));
+    select(bob, 0, 0, 4);
+    bob.editor.commands.deleteSelection();
+    type(bob, 3, 3, "abcd");
+    pair.sync({ asOne: true });
+    const moved = blocksOf(bodyOf(pair.a.doc)).findIndex(
+      ({ _item: item }) => item?.id.client === 300,
+    );
+    runAt(pair.a, moved, 0, deleteBlocks);
+  };
+  expect(found(pair, both, text)).toEqual([4]);
+});
