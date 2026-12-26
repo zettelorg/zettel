@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use anyhow::Result;
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, BlockColor, Tag, TagEdit, TagId, TokenScope};
-use zettel_db::{Constraint, DbError, WorkspaceSignal};
+use zettel_db::{Constraint, DbError, Intent, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
 use super::{name, new, rename, tagged, told_of_a_tag, touched};
@@ -66,6 +66,20 @@ async fn a_tag_is_made_changed_and_deleted() -> Result<()> {
     assert!(signals.try_recv().is_err());
     let gone = db.edit_tag(member, soup.id, &rename("Soup")?).await;
     assert_eq!(refused_as(gone), Some(ApiErrorCode::NotFound));
+    stage.close().await
+}
+
+/// Otherwise nobody could find out later which one it was.
+#[tokio::test]
+async fn what_is_written_down_about_a_program_names_the_tag_that_it_made() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, a) = (&stage.db, &stage.world.a);
+    let program = token_scope(&stage.test_db, db, a, &a.member, TokenScope::Write).await?;
+    let program = db.begin_activity(program, "create_tag", None, Intent::ToChange);
+    let made = db.create_tag(&program.await?, &new("Soup")?).await?;
+    let about = "SELECT subject_id::text FROM token_activity WHERE operation = 'create_tag'";
+    let about = stage.test_db.texts(about, &[]).await?;
+    assert_eq!(about, [Some(made.id.0.to_string())]);
     stage.close().await
 }
 
