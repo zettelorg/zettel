@@ -40,6 +40,22 @@ function sent(count: number) {
 }
 
 describe("collecting", () => {
+  it("says how many changes are not stored, however few updates they go in", () => {
+    const { type } = typist();
+    const list = new Unsettled();
+    for (const [at, word] of ["a", "b", "c"].entries()) list.edit(type(word), at);
+    list.seal(3);
+    list.edit(type("d"), 4);
+    list.seal(100);
+    list.edit(type("e"), 101);
+    expect(list.take()).toHaveLength(2);
+    expect(list.changes).toBe(5);
+    list.received(1);
+    expect(list.changes).toBe(2);
+    list.received(2);
+    expect(list.changes).toBe(1);
+  });
+
   it("lets the first change after a pause go at once", () => {
     const { type } = typist();
     const list = new Unsettled();

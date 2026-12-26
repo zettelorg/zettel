@@ -150,8 +150,8 @@ export class Oracle {
     this.tally.observe(page, now, mayTake);
     if (name === "typeAgain") {
       const { $from } = client.editor.state.selection;
-      const line = idOf($from.node(1)) ?? "";
-      this.tally.typed(page, now, client.index, originalId(line));
+      const line = $from.depth > 0 ? idOf($from.node(1)) : null;
+      this.tally.typed(page, now, client.index, originalId(line ?? ""));
     }
     for (const [char, image] of imagesByAlt(client.doc)) {
       const old = images.get(char);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
 import { moveUp } from "../flat/moving";
@@ -42,6 +42,23 @@ describe("a session", () => {
     await server.quiet();
     expect(ana.save()).toEqual({ is: "saved" });
     expect(server.text()).toEqual(["first!", "second"]);
+  });
+
+  it("tells the guard which of its changes are stored, also when somebody types on", async () => {
+    const { server, ana } = await opened({ autosave: false });
+    const { body } = ana.session.view;
+    if (!body) throw new Error("There is a page");
+    const stored = vi.spyOn(body.guard, "stored");
+    ana.type(0, 5, "!");
+    await server.quiet();
+    server.save();
+    ana.type(0, 6, "?");
+    await server.quiet(false);
+    expect(stored).toHaveBeenLastCalledWith({ except: 1 });
+    await server.quiet();
+    server.save();
+    await server.quiet();
+    expect(stored).toHaveBeenLastCalledWith({ except: 0 });
   });
 
   it("shows what somebody else typed once it is stored", async () => {
