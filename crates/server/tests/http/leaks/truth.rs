@@ -38,6 +38,8 @@ const STATE: &str = "SELECT json_build_object(
   'sessions', (SELECT coalesce(json_agg(json_build_array(id, user_id) ORDER BY id), '[]') FROM sessions),
   'log', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'actor', actor_id, 'subject', subject_id, 'detail', detail) ORDER BY id), '[]') FROM audit_log),
+  'programs_did', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
+      'user', user_id, 'token', token_id, 'subject', subject_id) ORDER BY id), '[]') FROM token_activity),
   'server_log', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM instance_audit_log),
   'accounts', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM users))::text";
 
@@ -110,6 +112,16 @@ struct LogLine {
     detail: Option<String>,
 }
 
+/// What a program asked for, also if it was refused.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Asked {
+    workspace: Uuid,
+    id: Uuid,
+    user: Uuid,
+    token: Uuid,
+    subject: Option<Uuid>,
+}
+
 /// What is stored, at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(super) struct Truth {
@@ -124,6 +136,7 @@ pub(super) struct Truth {
     tokens: Vec<Token>,
     sessions: Vec<(Uuid, Uuid)>,
     log: Vec<LogLine>,
+    programs_did: Vec<Asked>,
     server_log: Vec<Uuid>,
     accounts: Vec<Uuid>,
     /// Everybody who was ever in a workspace. What they made still names them.
@@ -162,6 +175,16 @@ impl Truth {
         let mut truth = Self::read(db).await?;
         truth.ever.extend(&self.ever);
         Ok(truth)
+    }
+
+    /// Whether nothing else is stored than in `other`, but for the note that a program asked for something.
+    pub(super) fn is_unchanged_in(&self, other: &Self) -> bool {
+        let programs_did = self.programs_did.clone();
+        *self
+            == Self {
+                programs_did,
+                ..other.clone()
+            }
     }
 
     pub(super) fn role(&self, workspace: Uuid, user: Uuid) -> Option<&str> {
@@ -334,6 +357,13 @@ impl Truth {
                 known.ids.insert(space.id);
                 known.marks.extend(marks(&space.name));
             }
+        }
+        // What their own programs named, whatever they may do with it now. But where a page was before
+        // is only for those who can see that place.
+        let own = self.programs_did.iter();
+        for asked in own.filter(|it| it.workspace == workspace && it.user == caller.user) {
+            known.ids.extend([asked.id, asked.token]);
+            known.ids.extend(asked.subject);
         }
         if role != "guest" {
             let groups = self.groups.iter().filter(|it| it.0 == workspace);

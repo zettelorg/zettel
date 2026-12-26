@@ -79,7 +79,10 @@ async fn take(
     let twin = about_nothing(step, before, steps.workspace, caller);
     if !answer.status.is_success() {
         *refused += 1;
-        ensure!(*before == after, "it was refused and changed something");
+        ensure!(
+            before.is_unchanged_in(&after),
+            "it was refused and changed something"
+        );
         names_only(&Known::default(), &answer)?;
         if let Some(twin) = twin {
             let nothing = send(stage, caller, &twin).await?;
@@ -88,7 +91,7 @@ async fn take(
                 "what is hidden can be told from nothing: {answer:?} and {nothing:?}"
             );
         }
-        return Ok(after);
+        return before.next(&stage.db).await;
     }
     *made += 1;
     ensure!(twin.is_none(), "it was done with something hidden");
