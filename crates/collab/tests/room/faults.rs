@@ -5,7 +5,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use zettel_api::{AccessLevel, EditRefusal, PageServerMessage};
 use zettel_collab::{
-    CloseReason, Entering, Have, Input, Output, Policy, ReloadReason, SaveResult, SettleNews,
+    CloseReason, Entering, Have, Input, NoteChange, Output, Policy, ReloadReason, SaveResult,
+    SettleNews,
 };
 use zettel_doc::engine::DocEngine as _;
 
@@ -221,24 +222,52 @@ fn a_room_that_was_passed_reads_the_page_again() {
     let ana = rig.join(1, 1);
     rig.send(&ana, ana.editor.add_block(0, "a", "Ana"));
     rig.save_all();
-    let other = crate::support::editor::Editor::new(50);
-    let row = Row {
-        data: other.add_block(0, "z", "somebody else").into(),
-        author: None,
-        writer: rig.db.epoch,
-    };
-    rig.db.rows.insert(2, row);
-    let bob = Tab::new(2, 2);
-    rig.reserve(&bob);
-    let have = Have::Through(rig.db.point(2));
-    let (peer, level) = (bob.peer, AccessLevel::Edit);
-    rig.input(Input::Enter(Entering { peer, level, have }));
+    let bob = passed(&mut rig, 2);
     for tab in [&ana, &bob] {
         assert_eq!(rig.why_closed(tab), Some(CloseReason::Restarting));
     }
     assert_eq!(rig.room.stored(), rig.db.point(2));
     let cleo = rig.join(3, 3);
     assert_eq!(cleo.editor.blocks().len(), 2);
+}
+
+/// The numbers of a batch that is out stay as they are, so the room waits until it has ended.
+#[test]
+fn a_room_that_was_passed_in_a_save_reads_the_page_again_after_it() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    rig.send(&ana, ana.editor.add_block(0, "a", "Ana"));
+    let batch = rig.freeze();
+    store_unheard(&mut rig, 1);
+    let bob = passed(&mut rig, 2);
+    assert_eq!(rig.why_closed(&bob), Some(CloseReason::Restarting));
+    assert_eq!(rig.why_closed(&ana), None);
+    rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
+    rig.save_all();
+    let cleo = rig.join(3, 3);
+    assert_eq!(cleo.editor.blocks().len(), 3);
+}
+
+/// Stores an entry that the room does not know.
+fn store_unheard(rig: &mut Rig, seq: u32) {
+    let other = crate::support::editor::Editor::new(50 + u64::from(seq));
+    let row = Row {
+        data: other.add_block(0, "z", "somebody else").into(),
+        author: None,
+        writer: rig.db.epoch,
+    };
+    rig.db.rows.insert(seq, row);
+}
+
+/// Stores one, and lets somebody join who has it.
+fn passed(rig: &mut Rig, seq: u32) -> Tab {
+    store_unheard(rig, seq);
+    let bob = Tab::new(2, 2);
+    rig.reserve(&bob);
+    let have = Have::Through(rig.db.point(seq));
+    let (peer, level) = (bob.peer, AccessLevel::Edit);
+    rig.input(Input::Enter(Entering { peer, level, have }));
+    bob
 }
 
 /// What the room has noted or put back already is not noted again.
@@ -260,6 +289,32 @@ fn a_conflict_brings_no_text_back_twice() {
         rig.save_all();
         assert_eq!(rig.text().concat().matches("UNSEEN").count(), 1);
     }
+}
+
+/// A room that has died saved a note of the end of the same text. No letter is put back for both.
+#[test]
+fn a_letter_that_two_notes_have_comes_back_once() {
+    let mut rig = Rig::new();
+    let (_ana, bob) = crate::unseen::apart(&mut rig);
+    rig.send(&bob, bob.editor.move_block(0, 1));
+    let batch = rig.freeze();
+    let mut end = batch
+        .notes()
+        .find_map(|note| match note {
+            NoteChange::Keep(note) => Some(note.clone()),
+            NoteChange::Forget(_) => None,
+        })
+        .unwrap();
+    end.text.take_out(&[0..end.key.clock + 3]);
+    end.key.clock += 3;
+    assert_eq!(end.text.text, "SEEN");
+    rig.db.notes.insert(end.key, end);
+    rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
+    rig.save_all();
+    rig.wait(Duration::from_secs(11));
+    rig.save_all();
+    assert_eq!(rig.text().concat().matches("SEEN").count(), 1);
+    assert!(rig.db.notes.is_empty());
 }
 
 /// The saver runs on its own. A batch that it took now would have numbers that are about to change.

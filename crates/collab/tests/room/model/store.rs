@@ -164,7 +164,8 @@ impl World {
     }
 
     pub(super) fn start_over(&mut self, from: BodyPoint) -> Checked {
-        if self.was_passed && self.db.point(self.db.last()) != from {
+        let has_moved_on = self.was_passed && self.db.point(self.db.last()) != from;
+        if has_moved_on || !self.db.notes.is_empty() {
             return self.input(Input::StartedOver(StartOverResult::NotNow));
         }
         self.forget_the_room();

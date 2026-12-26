@@ -208,9 +208,10 @@ impl Db {
         self.cleaned.extend(std::mem::replace(&mut self.rows, kept));
     }
 
-    /// Gives the page a new document. `false` when it has moved on since `from`.
+    /// Gives the page a new document. `false` when it has moved on since `from`, or when there is text to put
+    /// back.
     pub(crate) fn start_over(&mut self, from: BodyPoint, snapshot: Snapshot) -> bool {
-        if self.point(self.last()) != from {
+        if self.point(self.last()) != from || !self.notes.is_empty() {
             return false;
         }
         *self = Self {

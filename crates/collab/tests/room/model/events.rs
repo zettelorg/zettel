@@ -7,7 +7,7 @@ use bytes::Bytes;
 use zettel_api::{AccessLevel, BodyPoint, PageServerMessage};
 use zettel_collab::frames::{ClientFrame, ServerFrame};
 use zettel_collab::{
-    EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
+    CloseReason, EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
 };
 use zettel_doc::engine::{DocEngine, Edit, Element, MessageLimits, NodePath, TextRun};
 
@@ -140,6 +140,13 @@ impl World {
     pub(crate) fn down(&mut self, who: usize) -> Checked {
         let Some(down) = self.browsers[who].down.pop_front() else {
             return Ok(());
+        };
+        let down = match down {
+            // The room was opened before the rows were stored that say whose the id is.
+            Down::Close(CloseReason::ClientIdTaken) if self.was_passed => {
+                Down::Close(CloseReason::StartedOver)
+            }
+            Down::Close(_) | Down::Frame(_) => down,
         };
         let fresh = self.fresh_client();
         let was_joining = matches!(self.browsers[who].link, Link::Joining(_));
@@ -451,15 +458,17 @@ impl World {
         bytes + notes.sum::<usize>() < self.document_bytes
     }
 
+    /// Whether the room was passed and has not noticed yet.
+    fn is_behind(&self) -> bool {
+        let stored = self.room.as_ref().map(|room| room.stored());
+        self.was_passed && stored.is_some_and(|stored| stored != self.db.point(self.db.last()))
+    }
+
     /// Everything works again, and everybody stays until nothing is left to do.
     pub(crate) fn finish(&mut self) -> Checked {
         self.set_down(false);
         self.allow_everybody()?;
         self.commit_of_the_dead()?;
-        if self.was_passed {
-            // A room that was passed finds out with the next edit, whoever makes it.
-            self.api(0, true)?;
-        }
         for _ in 0..200 {
             for who in 0..self.browsers.len() {
                 self.join(who)?;
@@ -470,7 +479,10 @@ impl World {
             self.save()?;
             while self.work()? {}
             self.notice()?;
-            if self.is_quiet() {
+            if self.is_behind() {
+                // It finds out with the next edit, whoever makes it.
+                self.api(0, true)?;
+            } else if self.is_quiet() {
                 return self.check_end();
             }
             self.wait(Duration::from_secs(1))?;
