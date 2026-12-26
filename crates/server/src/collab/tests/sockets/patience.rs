@@ -50,12 +50,13 @@ async fn whoever_never_says_who_they_are_is_told_to_come_again() -> Result<()> {
     rig.stop().await
 }
 
-/// Their machine sleeps, or the network is gone. Somebody who answers pings and says nothing else stays.
+/// Their machine sleeps, or the network is gone. How long that is, and that a pong is enough to stay, is tested in
+/// `socket/wire_tests.rs`, where no machine is too slow for it.
 #[tokio::test]
 async fn whoever_answers_no_ping_is_gone() -> Result<()> {
     let open = Pace {
-        ping: ms(100),
-        silence: ms(3_000),
+        ping: ms(50),
+        silence: ms(300),
         ..Pace::default()
     };
     let rig = rig(PagePace {
@@ -63,24 +64,23 @@ async fn whoever_answers_no_ping_is_gone() -> Result<()> {
         ..PagePace::default()
     })
     .await?;
-    let page = rig.pages.root;
-    let mut awake = rig.open(page, &rig.world.a.owner, 1).await?;
-    let asleep = rig.open(page, &rig.world.a.member, 2).await?;
+    let mut asleep = PageClient::join(
+        rig.at(rig.pages.root),
+        &rig.world.a.member,
+        Browser::new(2)?,
+    )
+    .await?;
     let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
-    // This reads, and so it answers.
-    while rooms.watchers.count() > 1 {
-        awake.listen(ms(50)).await?;
-        assert_eq!(awake.gone, None);
+    while rooms.watchers.count() > 0 {
+        tokio::time::sleep(ms(20)).await;
     }
-    // Nothing was said to him: nobody is there to hear it.
-    let mut rest = asleep.stream;
-    let mut last = None;
-    while let Some(Ok(message)) = rest.next().await {
-        last = Some(message);
+    // He was asked, and nothing was said to him in the end: nobody is there to hear it.
+    let mut heard = Vec::new();
+    while let Some(Ok(message)) = asleep.stream.next().await {
+        heard.push(message);
     }
-    assert!(!last.is_some_and(|last| last.is_close()));
-    awake.write("still here").await?;
-    awake.saved().await?;
+    assert!(heard.iter().any(|message| message.is_ping()));
+    assert!(!heard.iter().any(|message| message.is_close()));
     rig.stop().await
 }
 

@@ -6,9 +6,9 @@ use zettel_collab::{BodyId, CloseReason, OpenBody, Room, SaveSlot};
 use zettel_db::body::Opened;
 use zettel_doc::engine::{ClientId, OctoEngine};
 
-use super::footprint::Footprint;
+use super::footprint::{Footprint, Shares};
 use crate::collab::damage::mark_unreadable;
-use crate::collab::memory::{Load, Payer, Purpose, ROOM};
+use crate::collab::memory::{Load, Party, Purpose, ROOM};
 use crate::collab::registry::Handle;
 use crate::collab::{Rooms, USUALLY, now, stored_bytes, weigh, weigh_stored};
 use crate::{CpuPanic, Lane};
@@ -39,21 +39,36 @@ async fn load(rooms: &Rooms, handle: &Arc<Handle>) -> Result<OpenRoom, CloseReas
     // The room before this one may have gone in the middle of a save. The database waits too, for one that
     // has got as far as that.
     rooms.saver.has_ended(handle.body.page_id()).await;
-    let payer = Payer {
+    // Whoever waits for it shares it, and there can be more of them while it is read.
+    let party = || Party {
         workspace: handle.body.workspace_id(),
-        account: handle.opener,
+        accounts: handle.people(),
     };
     // An error would only mean that there is no limit.
-    let turn = rooms.budgets.openings.line(payer.workspace).turn().await;
+    let turn = rooms.budgets.openings.line(party().workspace).turn().await;
     let stored = rooms.store.body_bytes(handle.body).await;
     drop(turn);
-    let mut expected = stored.map_err(|error| cannot_open(handle, error))? * USUALLY;
+    let stored = stored.map_err(|error| cannot_open(handle, error))?;
+    let most = rooms.pools.open.most().saturating_sub(ROOM);
+    // Only the reading shows whether it is really too large.
+    let mut expected = (stored * USUALLY).min(most);
     let Read { body, load, weight } = loop {
-        let load = rooms.claim(payer, Purpose::Have, ROOM + expected).await?;
-        match read(rooms, handle, payer, load).await? {
+        let bytes = ROOM + expected;
+        let load = rooms.claim_among(party, Purpose::Have, bytes).await?;
+        // Said at once. While nobody knows whose it is, whoever has the most seems to have nothing that could go, and
+        // somebody with less would lose a page instead.
+        *handle.shares() = Shares::among(&party().accounts, bytes);
+        match read(rooms, handle, load).await? {
             Ok(read) => break read,
+            Err(weight) if weight > most => {
+                tracing::error!(page = ?handle.body.page_id().0, weight, most, "a page is too large for this server");
+                return Err(CloseReason::TooLargeHere);
+            }
             // Once more, when there is enough for it. So nobody holds a page while they wait for memory.
-            Err(weight) => expected = weight.max(expected),
+            Err(weight) => {
+                *handle.shares() = Shares::default();
+                expected = weight.max(expected);
+            }
         }
     };
     let id = body.body;
@@ -83,11 +98,11 @@ async fn load(rooms: &Rooms, handle: &Arc<Handle>) -> Result<OpenRoom, CloseReas
 async fn read(
     rooms: &Rooms,
     handle: &Handle,
-    payer: Payer,
     mut load: Load,
 ) -> Result<Result<Read, usize>, CloseReason> {
     // An error would only mean that there is no limit.
-    let turn = rooms.budgets.openings.line(payer.workspace).turn().await;
+    let workspace = handle.body.workspace_id();
+    let turn = rooms.budgets.openings.line(workspace).turn().await;
     let opened = rooms.store.open_body(handle.body).await;
     drop(turn);
     let body = match opened {
@@ -104,12 +119,9 @@ async fn read(
         CloseReason::Restarting
     })?;
     let takes = ROOM + weight;
-    if let Some(more) = takes.checked_sub(load.amount()) {
-        // At once or not at all: this has a whole page in its hands, which others wait for.
-        match rooms.pools.open.take(payer, Purpose::Have, more) {
-            Ok(more) => load.merge(more),
-            Err(_shortage) => return Ok(Err(weight)),
-        }
+    // At once or not at all: this has a whole page in its hands, which others wait for.
+    if takes > load.amount() && !load.grow_to(workspace, takes) {
+        return Ok(Err(weight));
     }
     load.set(takes);
     Ok(Ok(Read { body, load, weight }))

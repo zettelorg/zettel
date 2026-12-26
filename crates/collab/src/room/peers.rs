@@ -22,6 +22,8 @@ pub(crate) struct Waiting {
     pub(crate) history: History,
     pub(crate) state_vector: StateVector,
     pub(crate) update: Difference,
+    /// It is the whole document, and good for everybody who has nothing.
+    pub(crate) is_whole: bool,
 }
 
 /// Somebody who is caught up and may send.

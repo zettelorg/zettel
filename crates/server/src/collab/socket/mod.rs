@@ -64,7 +64,8 @@ impl FromRequestParts<AppState> for Since {
 /// read any more, 4404 when it is gone, 4400 and 4413 for a frame that it does not take, 4409 for a
 /// client id that is somebody else's, 4410 when the page cannot be read, 4412 when it has a new document,
 /// 4426 for another version of the schema, 4429 when the account has so much open that there is no memory
-/// for more, and 1001, 1012 or 1013 when it is worth connecting again.
+/// for more, 4507 when the page takes more memory than this server has for one, and 1001, 1012 or 1013
+/// when it is worth connecting again.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/socket",
@@ -229,6 +230,12 @@ impl Visit {
         let end = match seat {
             Ok(seat) => self.talk(&mut socket, seat).await,
             Err(why) => End::Closed(why),
+        };
+        let end = match end {
+            End::Closed(why) => {
+                End::Closed(self.rooms.as_told_to(self.payer().account, self.body, why))
+            }
+            End::Left => End::Left,
         };
         tracing::debug!(?end, "the socket of a page ends");
         // It is on no list any more while it says goodbye, and somebody else can have its place.

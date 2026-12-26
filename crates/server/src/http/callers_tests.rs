@@ -9,6 +9,7 @@ use anyhow::{Context as _, Result, ensure};
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::middleware::from_fn_with_state;
+use axum::response::IntoResponse as _;
 use axum::routing::get;
 use axum::{Extension, Router};
 use hyper::body::Frame;
@@ -283,6 +284,11 @@ async fn new_secrets_wait_for_those_of_their_own_address_only() -> Result<()> {
     let next = tokio::time::timeout(a_moment, callers.stranger(&busy));
     assert!(next.await.is_err(), "it did not wait");
     tokio::time::timeout(a_moment, callers.stranger(&other)).await??;
+    // They have waited as long as anybody does, because the database is slow and not because they ask too often.
+    tokio::time::pause();
+    let missed = callers.stranger(&busy).await.err().context("a turn")?;
+    let missed = missed.into_response();
+    assert_eq!(missed.status(), StatusCode::SERVICE_UNAVAILABLE);
     Ok(())
 }
 

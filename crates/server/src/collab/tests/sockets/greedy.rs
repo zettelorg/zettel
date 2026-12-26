@@ -14,14 +14,16 @@ use zettel_test_support::page_client::{Gone, PageClient, connect};
 use super::{Rig, ms, patient};
 use crate::Memory;
 use crate::collab::Setup;
-use crate::collab::memory::Owner;
+use crate::collab::memory::{Owner, Payer, Purpose};
 
 const MIB: usize = 1 << 20;
 
-/// Somebody with a slow line asks for a page, and reads nothing of it for now.
+/// Somebody with a slow line asks for a page, and reads nothing of it for now. They have typed something already, so
+/// what each of them gets is made for them, and is in memory for nobody else.
 async fn slow(rig: &Rig, actor: &Actor, client: u32) -> Result<PageClient> {
     let opened = connect(rig.at(rig.pages.root), actor, 4 << 10).await?;
     let mut browser = Browser::new(client)?;
+    browser.type_line("not sent yet")?;
     let join = browser.join()?;
     let mut tab = PageClient {
         browser,
@@ -32,9 +34,10 @@ async fn slow(rig: &Rig, actor: &Actor, client: u32) -> Result<PageClient> {
     Ok(tab)
 }
 
-async fn large_page(rig: &Rig) -> Result<PageClient> {
+/// A page with so many MiB of text.
+async fn large_page(rig: &Rig, mib: usize) -> Result<PageClient> {
     let mut ana = rig.open(rig.pages.root, &rig.world.a.owner, 100).await?;
-    for _ in 0..3 {
+    for _ in 0..mib {
         ana.write(&"x".repeat(MIB)).await?;
         ana.saved().await?;
     }
@@ -47,7 +50,7 @@ async fn large_page(rig: &Rig) -> Result<PageClient> {
 async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
     let rig = Rig::new().await?;
     let a = &rig.world.a;
-    let _ana = large_page(&rig).await?;
+    let _ana = large_page(&rig, 3).await?;
     let coming = (1..=8).map(|client| slow(&rig, &a.member, client));
     let mut his = try_join_all(coming).await?;
     // They all are at the point at which they wait for something, and the server would wait an hour for them.
@@ -58,7 +61,7 @@ async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
     rig.open(rig.pages.child, &a.admin, 1).await?;
     // And when he reads, he gets it too.
     until_ready(&mut his[7]).await?;
-    assert_eq!(his[7].lines().len(), 3);
+    assert_eq!(his[7].lines().len(), 4);
     rig.stop().await
 }
 
@@ -103,7 +106,7 @@ async fn whoever_reads_too_slowly_is_cut_off_when_others_need_the_memory() -> Re
     })
     .await?;
     let a = &rig.world.a;
-    let ana = large_page(&rig).await?;
+    let ana = large_page(&rig, 3).await?;
     let mut people = Vec::new();
     for number in 0..4 {
         let name = format!("Slow {number}");
@@ -142,7 +145,7 @@ async fn nobody_loses_a_tab_to_another_one_of_their_own() -> Result<()> {
     })
     .await?;
     let a = &rig.world.a;
-    let _ana = large_page(&rig).await?;
+    let _ana = large_page(&rig, 3).await?;
     let coming = (1..=8).map(|client| slow(&rig, &a.member, client));
     let mut tabs = try_join_all(coming).await?;
     // Longer than others would wait for them.
@@ -165,8 +168,13 @@ async fn whoever_types_waits_for_one_document_and_not_for_all() -> Result<()> {
     let making = rooms.budgets.documents_of_page.line(page).turn().await?;
     let coming = (1..=6).map(|client| come(&rig, &a.member, client));
     let mut tabs = try_join_all(coming).await?;
+    // Each has claimed the memory for its document when it waits for its turn.
+    let moving = &rooms.pools.moving;
     let typing = async {
-        for number in 0..100 {
+        while moving.taken(Owner::All) < 6 * MIB {
+            tokio::time::sleep(ms(5)).await;
+        }
+        for number in 0..10 {
             ana.browser.type_line(&format!("in between {number}"))?;
             ana.send_all().await?;
             ana.saved().await?;
@@ -196,6 +204,121 @@ async fn until_ready(tab: &mut PageClient) -> Result<()> {
         anyhow::ensure!(tab.gone.is_none(), "it is gone: {:?}", tab.gone);
     }
     Ok(())
+}
+
+/// A server that has moved to a much smaller machine. It could keep the page open, and has no room to send it to
+/// anybody, however long they wait.
+#[tokio::test]
+async fn a_page_that_can_be_sent_to_nobody_says_so_at_once() -> Result<()> {
+    let rig = Rig::new().await?;
+    drop(large_page(&rig, 13).await?);
+    let small = Setup {
+        memory: Memory::from_mib(256),
+        ..patient()
+    };
+    let rig = rig.restart_with(small).await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = PageClient::join(rig.at(page), &a.member, Browser::new(1)?).await?;
+    assert_eq!(ben.end().await?, Gone::Closed(4507));
+    rig.open(rig.pages.child, &a.member, 1).await?;
+    rig.stop().await
+}
+
+/// The log is read in parts, and there is memory for a part before it is read.
+#[tokio::test]
+async fn a_part_of_the_log_waits_until_there_is_memory_for_it() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    ben.write("known").await?;
+    ben.saved().await?;
+    let away = ben.browser;
+    drop(ben.stream);
+    let mut ana = rig.open(page, &a.owner, 2).await?;
+    for _ in 0..1_200 {
+        ana.browser.type_into_first("x")?;
+    }
+    ana.send_all().await?;
+    ana.saved().await?;
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    let ledger = &rooms.pools.moving;
+    let payer = |account| Payer {
+        workspace: a.id,
+        account: Some(account),
+    };
+    // Enough for what somebody types, and not for a part.
+    let others = (0..)
+        .step_by(100_000)
+        .take_while(|bytes| ledger.has_room(payer(a.member.id), Purpose::Have, bytes + 200_000));
+    let left = others.last().context("nothing is left")?;
+    let owners = payer(a.admin.id).owners(Purpose::Have);
+    let others = ledger.weigh(owners, left);
+    let mut ben = PageClient::join(rig.at(page), &a.member, away).await?;
+    ben.listen(ms(700)).await?;
+    assert_eq!((ben.browser.entries, ben.gone), (0, None));
+    drop(others);
+    until_ready(&mut ben).await?;
+    assert_eq!(ben.lines(), ana.lines());
+    rig.stop().await
+}
+
+/// Everybody has one tab, and there is no place for one more. That is no reason to take it from somebody.
+#[tokio::test]
+async fn nobody_with_one_tab_loses_it_to_somebody_new() -> Result<()> {
+    let sockets = 4;
+    let setup = Setup {
+        sockets,
+        ..patient()
+    };
+    let rig = Rig::with(setup).await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut there = Vec::new();
+    for (person, client) in [&a.owner, &a.admin, &a.member].into_iter().zip(1..) {
+        there.push(rig.open(page, person, client).await?);
+    }
+    let cleo = a.person(&rig.test_db, "Cleo", WorkspaceRole::Member);
+    let cleo = cleo.await?;
+    let mut late = PageClient::join(rig.at(page), &cleo, Browser::new(9)?).await?;
+    assert_eq!(late.end().await?, Gone::Closed(1013));
+    for tab in &mut there {
+        tab.write("still here").await?;
+        tab.saved().await?;
+    }
+    rig.stop().await
+}
+
+/// The page is closed because of what the member has. Only he is told that he has too much open, and only if there is
+/// something else that he could close.
+#[tokio::test]
+async fn only_whoever_has_more_open_is_told_to_close_something() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    let room = || {
+        let payer = Payer {
+            workspace: a.id,
+            account: None,
+        };
+        let open = rooms.registry.occupied(payer).into_iter();
+        let mut open = open.map(|page| page.who);
+        open.find(|room| room.body.page_id() == page)
+    };
+    for (other, code) in [(None, 1013), (Some(rig.pages.child), 4429)] {
+        let mut his = rig.open(page, &a.member, 1).await?;
+        let mut hers = rig.open(page, &a.owner, 2).await?;
+        let _other = match other {
+            Some(other) => Some(rig.open(other, &a.member, 3).await?),
+            None => None,
+        };
+        let closes = room().context("no room")?;
+        rooms.registry.close_page(&closes, a.member.id);
+        assert_eq!(his.end().await?, Gone::Closed(code));
+        assert_eq!(hers.end().await?, Gone::Closed(1013));
+        while room().is_some() {
+            tokio::time::sleep(ms(5)).await;
+        }
+    }
+    rig.stop().await
 }
 
 /// He opens as many tabs as he can, and then his friends do.
