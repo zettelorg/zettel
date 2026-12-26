@@ -46,13 +46,11 @@ function dimmedAt<Row>(state: LastRows<Row>, at: number): LastRows<Row> {
 export function lastRows<Row>(state: LastRows<Row>, event: RowsEvent<Row>): LastRows<Row> {
   switch (event.type) {
     case "typed":
-      // The sentence goes with the key. The rows stay as they are until there is an answer.
-      return {
-        ...state,
-        typedAt: event.at,
-        nothing: false,
-        wakeAt: state.dimmed ? event.at + REST_MS : null,
-      };
+      // After the sentence the old rows are gone for good: shown again for the moment until the
+      // next answer, they would only flash.
+      if (state.nothing) return { ...initialRows(), typedAt: event.at };
+      // The rows stay as they are until there is an answer.
+      return { ...state, typedAt: event.at, wakeAt: state.dimmed ? event.at + REST_MS : null };
     case "found":
       return { ...state, rows: event.rows, dimmed: false, nothing: false, wakeAt: null };
     case "none":

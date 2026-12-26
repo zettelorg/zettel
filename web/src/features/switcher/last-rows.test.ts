@@ -61,15 +61,16 @@ describe("the rows on screen while somebody types", () => {
     expect(state.nothing).toBe(true);
   });
 
-  it("takes the sentence away with the next key, and the dimming with the next rows", () => {
+  it("takes the sentence and the old rows away with the next key, and shows the next rows plain", () => {
     const nothing = run([
       { type: "found", rows: ["a"] },
       { type: "typed", at: 1000 },
       { type: "none", at: 1004 },
       { type: "tick", at: 2000 },
     ]);
+    // The old rows do not come back for the moment until the answer: they would only flash.
     const typing = lastRows(nothing, { type: "typed", at: 2100 });
-    expect(typing).toMatchObject({ rows: ["a"], dimmed: true, nothing: false });
+    expect(typing).toMatchObject({ rows: [], dimmed: false, nothing: false });
     const found = lastRows(typing, { type: "found", rows: ["c"] });
     expect(found).toMatchObject({ rows: ["c"], dimmed: false, nothing: false });
   });

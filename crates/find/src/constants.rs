@@ -171,6 +171,9 @@ pub const PLACES: usize = 32;
 pub const TITLES_SCORED: usize = 1_000;
 /// The most titles that the browser finds.
 pub const TITLES_FOUND: usize = 50;
+/// How many pages above a page are looked at when two pages are equal. A tree is never that deep, so
+/// this only ends a chain that leads back to itself.
+pub const PAGES_ABOVE: usize = 32;
 /// A word on this many pages or fewer is rare, whatever the size of the workspace.
 pub const RARE_PAGES: u32 = 5;
 /// A word on fewer than one page in so many is rare.

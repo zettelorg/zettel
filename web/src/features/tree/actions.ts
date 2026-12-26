@@ -36,6 +36,8 @@ export interface TreeAction<Input, Output> {
 export interface CreateInput {
   parent: ParentRef;
   order: PageOrder;
+  /** What the page is called from the start. Without it the page has no title yet. */
+  title?: PageTitle | undefined;
 }
 
 export interface MoveInput {
@@ -202,8 +204,8 @@ export function treeActions(context: ActionContext): TreeActions {
       },
     );
 
-  const create = async ({ parent, order }: CreateInput) => {
-    const node = placeholder(store.view().tree, parent, "");
+  const create = async ({ parent, order, title = "" }: CreateInput) => {
+    const node = placeholder(store.view().tree, parent, title);
     const page = await run(
       {
         name: "create",

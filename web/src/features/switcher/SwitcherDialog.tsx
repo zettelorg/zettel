@@ -1,15 +1,16 @@
 import { useRouter } from "@tanstack/react-router";
-import { useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 
 import { useWorkspace } from "@/app/session";
 import { copyPageLink, pagePath, pageRef } from "@/features/tree";
 import { modKey } from "@/lib/platform";
-import { Kbd, Palette, type PaletteTarget } from "@/ui";
+import { Kbd, Palette } from "@/ui";
 
 import { readText } from "./actions";
-import { described, type Note, type SwitcherModel } from "./model";
+import type { Note, SwitcherModel, Target } from "./model";
+import { takeTypedEarly } from "./open-store";
 import { RowView } from "./row-view";
-import { groupsOf, type PageRow, type Row } from "./rows";
+import { described, groupsOf, type PageRow, type Row } from "./rows";
 
 const notes = {
   nothing: (words) => `Nothing found for “${words}”.`,
@@ -66,21 +67,35 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
     model.close();
   };
 
-  const choose = (row: Row, target: PaletteTarget) => {
+  const choose = (row: Row, target: Target) => {
     close();
     if (row.kind === "action") row.action.run();
     else if (target === "new_tab") window.open(hrefOf(row), "_blank", "noopener");
-    else
+    else {
       void router.navigate({
         to: "/w/$slug/p/$pageRef",
         params: { slug, pageRef: pageRef(row.page) },
       });
+    }
   };
+  // The model says which row Enter opens, and when: an Enter may wait for its answer.
+  useLayoutEffect(() => {
+    model.onChosen(choose);
+  });
+  // What was typed before the box was there, as on a first visit, while this code was loading:
+  // it is in the box from the start, and an Enter after it waits for its answer like any other.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const { text, enter } = takeTypedEarly();
+    if (text !== "") model.type(text);
+    if (enter) model.enter("here");
+  }, [open, model]);
 
-  const key = (event: KeyboardEvent<HTMLInputElement>, row: Row | null) => {
+  const key = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key.toLowerCase() !== "l" || !(event.metaKey || event.ctrlKey)) return;
     // Also without a row, so that the browser does not take the key for its address bar.
     event.preventDefault();
+    const row = view.rows.find((one) => one.key === view.selected);
     if (row?.kind === "page") void copyPageLink(slug, row.page);
   };
 
@@ -99,7 +114,11 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
       rowHref={(row) => (row.kind === "page" ? hrefOf(row) : undefined)}
       renderRow={(row) => <RowView row={row} now={since} />}
       dimmed={view.dimmed}
-      onChoose={choose}
+      selected={view.selected}
+      onSelect={(row) => model.select(row.key)}
+      onMove={(by) => model.move(by)}
+      onEnter={(target) => model.enter(target)}
+      onChoose={(row) => choose(row, "here")}
       onKey={key}
       note={view.note === null ? null : notes[view.note](readText(view.text).words)}
       announcement={view.announcement}
