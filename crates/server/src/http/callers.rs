@@ -3,11 +3,13 @@
 //! over a limit costs nothing and holds up nobody.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use axum::extract::{Request, State};
+use axum::extract::{FromRequestParts, Request, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
 use zettel_api::{ApiTokenId, UserId};
@@ -147,7 +149,40 @@ impl Callers {
     }
 }
 
-/// Lets a request in when it is its turn, and holds the turn until there is an answer. A WebSocket has its
+/// The place that a request has among those of its account.
+///
+/// It has it until there is an answer. That is soon, but for a handler that takes in a file: for that one it is
+/// when the last byte has come, and a few people with a slow connection could use up what they have. Such a
+/// handler takes this in, and gives the place back once it has checked who calls and what they may do. How
+/// many of them there are then has to have a limit of its own, for which it waits **after** that.
+///
+/// An answer that takes long has begun, and a WebSocket is open, so neither holds a place.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Place(Arc<Mutex<Option<Turn<Lane>>>>);
+
+impl Place {
+    fn new(turn: Turn<Lane>) -> Self {
+        Self(Arc::new(Mutex::new(Some(turn))))
+    }
+
+    /// Lets the next request of the account in. What this one does from now on counts for nobody.
+    pub(crate) fn give_back(&self) {
+        let turn = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(turn);
+    }
+}
+
+impl<S: Sync> FromRequestParts<S> for Place {
+    type Rejection = Infallible;
+
+    /// Of a request that holds no turn, as from inside the server, it is empty.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(parts.extensions.get().cloned().unwrap_or_default())
+    }
+}
+
+/// Lets a request in when it is its turn, and holds the turn until there is an answer, or the handler gives
+/// it back (see [`Place`]). A WebSocket has its
 /// answer once it is open, and is counted elsewhere (`events/limits.rs`).
 ///
 /// For the application, and for whatever is around it and asks for credentials itself. A request that comes
@@ -156,7 +191,7 @@ impl Callers {
 pub(crate) async fn admit(
     State(state): State<AppState>,
     client: Client,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
     let is_from_inside = request.extensions().get() == Some(&Channel::Mcp);
@@ -167,9 +202,10 @@ pub(crate) async fn admit(
     let Some(hash) = shown.hash() else {
         return Ok(next.run(request).await);
     };
-    let turn = turn(&state, &client, &shown, hash).await?;
+    let place = Place::new(turn(&state, &client, &shown, hash).await?);
+    request.extensions_mut().insert(place.clone());
     let response = next.run(request).await;
-    drop(turn);
+    place.give_back();
     if response.status() == StatusCode::UNAUTHORIZED {
         state.limits().callers.known.forget(&hash);
     }

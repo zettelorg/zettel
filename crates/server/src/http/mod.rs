@@ -15,7 +15,7 @@ mod shares;
 mod turns;
 mod upgrade;
 
-pub(crate) use callers::admit;
+pub(crate) use callers::{Place, admit};
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{After, Before, Body, Client, PathParams, Query};
 pub(crate) use file_bytes::FileBytes;

@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -19,12 +20,17 @@ use zettel_test_support::fixtures::{Actor, World};
 use super::*;
 use crate::Config;
 
-/// A server whose only route does not answer before it is told to.
+/// A server whose routes do not answer before they are told to, but for the download.
 #[derive(Clone)]
 struct Slow {
     app: Router,
     entered: Arc<AtomicUsize>,
     leave: Arc<Semaphore>,
+}
+
+/// An answer that never ends.
+async fn endless() -> Body {
+    Body::from_stream(futures_util::stream::pending::<Result<Vec<u8>, Infallible>>())
 }
 
 impl Slow {
@@ -39,8 +45,17 @@ impl Slow {
                 format!("{}", left.is_ok())
             }
         };
+        let upload = {
+            let handler = handler.clone();
+            async move |place: Place| {
+                place.give_back();
+                handler().await
+            }
+        };
         let app = Router::new()
             .route("/api/slow", get(handler))
+            .route("/api/upload", get(upload))
+            .route("/api/download", get(endless))
             .layer(from_fn_with_state(state.clone(), admit));
         Self {
             app,
@@ -103,6 +118,37 @@ async fn server() -> Result<(TestDb, World, AppState)> {
     let world = World::create(&db).await?;
     let state = AppState::new(Db::from_pool(db.pool().clone()), Config::for_tests());
     Ok((db, world, state))
+}
+
+/// What takes minutes for a person with a slow connection. The answer to a download has begun, and an upload
+/// gives its place back itself. `tests/events.rs` has the same for sockets.
+#[tokio::test]
+async fn an_upload_and_a_download_take_no_place_for_long() -> Result<()> {
+    let (db, world, state) = server().await?;
+    let slow = Slow::new(&state);
+    let app = slow.app.clone();
+    let member = Shown::cookie(&world.a.member);
+    // More than there are places, and all of them go on.
+    let mut going_on = JoinSet::new();
+    for _ in 0..2 * PER_ACCOUNT.running {
+        let (app, request) = (app.clone(), member.get("/api/upload"));
+        going_on.spawn(async move { app.oneshot(request).await.map(|_| ()) });
+    }
+    slow.has(2 * PER_ACCOUNT.running).await?;
+    let mut answers = Vec::new();
+    for _ in 0..2 * PER_ACCOUNT.running {
+        let answer = app.clone().oneshot(member.get("/api/download")).await?;
+        ensure!(answer.status() == StatusCode::OK, "{answer:?}");
+        answers.push(answer);
+    }
+    ensure!(going_on.try_join_next().is_none(), "an upload has ended");
+    // Somebody who gives nothing back has the usual places, and no more.
+    let mut sent = JoinSet::new();
+    for _ in 0..2 * PER_ACCOUNT.running {
+        slow.send(&mut sent, &member);
+    }
+    slow.has(3 * PER_ACCOUNT.running).await?;
+    db.close().await
 }
 
 /// A second token or a cookie does not get more, and nobody else gets less.

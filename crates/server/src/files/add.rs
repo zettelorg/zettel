@@ -5,12 +5,12 @@ use axum::body::Body as Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{CopiedFile, CopyFiles, FileName, PageId, StoredFile, WorkspaceId};
+use zettel_api::{AccessLevel, CopiedFile, CopyFiles, FileName, PageId, StoredFile, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Body, FileBytes, PathParams, Query};
+use crate::http::{Body, FileBytes, PathParams, Place, Query};
 use crate::pages::PagePath;
 use crate::stub::not_built;
 use crate::{ApiError, AppState};
@@ -51,12 +51,17 @@ pub(crate) struct Named {
     )
 )]
 pub(crate) async fn upload_file(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
     Query(Named { name: _name }): Query<Named>,
+    place: Place,
     _file: Bytes,
 ) -> Result<(StatusCode, Json<StoredFile>), AppError> {
+    let access = state.db().page_access(&scope, page_id, AccessLevel::Edit);
+    access.await?;
+    // The file may take minutes.
+    place.give_back();
     Err(not_built())
 }
 
