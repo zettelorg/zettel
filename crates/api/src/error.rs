@@ -88,6 +88,8 @@ pub enum ApiErrorCode {
     PayloadTooLarge,
     /// 413: the workspace has no room for the file.
     QuotaExceeded,
+    /// 422: the search matches too much to look through. Add a word or a filter.
+    SearchTooBroad,
     /// 429: too many attempts. `Retry-After` says how many seconds to wait.
     RateLimited,
     /// 429: the page is saving other changes, or is being read again. Nothing was changed: send the same again
@@ -133,6 +135,7 @@ words! {
         LinkInvalid = "link_invalid",
         PayloadTooLarge = "payload_too_large",
         QuotaExceeded = "quota_exceeded",
+        SearchTooBroad = "search_too_broad",
         RateLimited = "rate_limited",
         PageBusy = "page_busy",
         Internal = "internal",

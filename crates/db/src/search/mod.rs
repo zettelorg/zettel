@@ -9,6 +9,7 @@ mod check;
 mod feed;
 mod moves;
 mod reader;
+mod rebuild;
 mod shown;
 
 use uuid::Uuid;

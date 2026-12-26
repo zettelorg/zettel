@@ -134,6 +134,8 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         | ApiErrorCode::RateLimited
         | ApiErrorCode::PageBusy => Some("Try again later"),
         ApiErrorCode::BadRequest
+        // Its own words say what to do.
+        | ApiErrorCode::SearchTooBroad
         | ApiErrorCode::InvalidCredentials
         | ApiErrorCode::UnknownRoute
         | ApiErrorCode::MethodNotAllowed

@@ -178,6 +178,8 @@ export type { RestorePlace } from "./generated/RestorePlace";
 export type { RestrictKeep } from "./generated/RestrictKeep";
 export type { RestrictPage } from "./generated/RestrictPage";
 export type { ReturnPath } from "./generated/ReturnPath";
+export type { SearchCertainty } from "./generated/SearchCertainty";
+export type { SearchCoverage } from "./generated/SearchCoverage";
 export type { SearchCursor } from "./generated/SearchCursor";
 export type { SearchFilter } from "./generated/SearchFilter";
 export type { SearchHit } from "./generated/SearchHit";

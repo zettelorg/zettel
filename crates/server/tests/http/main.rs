@@ -17,6 +17,7 @@ mod operations;
 mod pages;
 mod personal;
 mod refusals;
+mod search;
 mod session;
 mod sharing;
 mod spaces;

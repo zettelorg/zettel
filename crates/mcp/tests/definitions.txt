@@ -2018,7 +2018,8 @@ Searches the titles and the text of the pages that the caller can see, 20 at a t
 
 Without any text, it lists the newest pages that the filters leave. A filter that names something the
 caller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the
-same search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters.
+same search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters, or
+`after` is from another search. `search_too_broad`: it matches too much to look through.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -2041,6 +2042,7 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
           "type": "object"
         },
         {
+          "description": "Today and the days before it, so many in all.",
           "properties": {
             "days": {
               "format": "int32",
@@ -2094,8 +2096,8 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
   "properties": {
     "after": {
       "description": "The `next` of the part before this one; `null` for the first part.\nA place in the results of a search. Send back what `next` says, with the same search.",
-      "maxLength": 48,
-      "minLength": 48,
+      "maxLength": 66,
+      "minLength": 66,
       "type": "string"
     },
     "filters": {

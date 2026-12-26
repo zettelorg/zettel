@@ -469,6 +469,7 @@
           "link_invalid",
           "payload_too_large",
           "quota_exceeded",
+          "search_too_broad",
           "rate_limited",
           "page_busy",
           "internal",
@@ -505,6 +506,7 @@
           "quota_exceeded": 413,
           "rate_limited": 429,
           "reauthenticate": 403,
+          "search_too_broad": 422,
           "slug_taken": 409,
           "title_changed": 409,
           "unauthenticated": 401,
@@ -1440,6 +1442,7 @@
             "type": "object"
           },
           {
+            "description": "Today and the days before it, so many in all.",
             "properties": {
               "days": {
                 "format": "int32",
@@ -2460,7 +2463,7 @@
             "type": "object"
           },
           {
-            "description": "Not every page can be found yet.",
+            "description": "Not every page that the reader can open can be found yet: the index is being made, or is behind.",
             "properties": {
               "index": {
                 "enum": [
@@ -4429,7 +4432,7 @@
             "type": "object"
           },
           {
-            "description": "Something that the reader cannot open.",
+            "description": "Something that the reader cannot open, one or several.",
             "properties": {
               "step": {
                 "enum": [
@@ -4814,11 +4817,27 @@
         "minLength": 1,
         "type": "string"
       },
+      "SearchCertainty": {
+        "description": "Whether a page has all that was typed. All `complete` ones come before the first `guessed` one.",
+        "enum": [
+          "complete",
+          "guessed"
+        ],
+        "type": "string"
+      },
+      "SearchCoverage": {
+        "description": "How much of a page can be searched. `in_part`: it is very long, and only what comes first is found.",
+        "enum": [
+          "whole",
+          "in_part"
+        ],
+        "type": "string"
+      },
       "SearchCursor": {
         "description": "A place in the results of a search. Send back what `next` says, with the same search.",
-        "maxLength": 48,
-        "minLength": 48,
-        "pattern": "^[0-9a-f]{48}$",
+        "maxLength": 66,
+        "minLength": 66,
+        "pattern": "^[0-9a-f]{66}$",
         "type": "string"
       },
       "SearchFilter": {
@@ -4953,6 +4972,12 @@
       "SearchHit": {
         "description": "A page that was found.",
         "properties": {
+          "certainty": {
+            "$ref": "#/components/schemas/SearchCertainty"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/SearchCoverage"
+          },
           "name": {
             "description": "The other name of the page that fits better than its title; `null` if none does.",
             "items": {
@@ -4992,13 +5017,20 @@
               "$ref": "#/components/schemas/TextPart"
             },
             "type": "array"
+          },
+          "url": {
+            "description": "Where a browser opens the page.",
+            "type": "string"
           }
         },
         "required": [
           "page",
           "title",
           "path",
-          "reason"
+          "reason",
+          "certainty",
+          "coverage",
+          "url"
         ],
         "type": "object"
       },
@@ -5007,6 +5039,12 @@
         "properties": {
           "pages": {
             "description": "How many pages are in it.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pages_in_part": {
+            "description": "How many of these are so long that only what comes first in them can be found.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -5034,6 +5072,7 @@
         "required": [
           "state",
           "pages",
+          "pages_in_part",
           "size_kib"
         ],
         "type": "object"
@@ -13818,7 +13857,7 @@
     },
     "/api/workspaces/{workspace_id}/search": {
       "post": {
-        "description": "Without any text, it lists the newest pages that the filters leave. A filter that names something the\ncaller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the\nsame search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters.",
+        "description": "Without any text, it lists the newest pages that the filters leave. A filter that names something the\ncaller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the\nsame search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters, or\n`after` is from another search. `search_too_broad`: it matches too much to look through.",
         "operationId": "search_pages",
         "parameters": [
           {
@@ -13876,6 +13915,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {

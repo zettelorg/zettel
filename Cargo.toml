@@ -236,8 +236,8 @@ clap_complete = "4.6.12"
 toml = "1.2.3"
 # Changes a file that a person wrote and keeps their comments.
 toml_edit = { version = "0.25.22", features = ["serde"] }
-# Typing a password without showing it.
-rustix = { version = "1.1.6", features = ["termios"] }
+# Typing a password without showing it, and the number of files that a process may have open.
+rustix = { version = "1.1.6", features = ["process", "termios"] }
 # How wide a title is in a terminal: an emoji takes two columns.
 unicode-width = "0.2.3"
 

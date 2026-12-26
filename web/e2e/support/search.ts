@@ -48,6 +48,9 @@ export const hit = (node: unknown, more: object = {}) => ({
   path: [{ step: "space", name: "General" }],
   snippet: null,
   reason: { why: "as_typed" },
+  certainty: "complete",
+  coverage: "whole",
+  url: "https://notes.example.org/",
   ...more,
 });
 

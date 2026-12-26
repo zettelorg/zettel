@@ -140,6 +140,14 @@ impl Db {
         })
     }
 
+    /// Whether [`Db::moved`] knows them.
+    #[must_use]
+    pub fn knows_moves(&self, workspace: WorkspaceId) -> bool {
+        let noted = self.hub.moves.noted();
+        let known = noted.workspaces.get(&workspace);
+        known.is_some_and(|it| it.unknown.is_none())
+    }
+
     /// Now. Whoever reads the database after this reads everything that was announced before.
     #[must_use]
     pub fn mark(&self) -> Mark {

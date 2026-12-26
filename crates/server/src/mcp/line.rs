@@ -201,6 +201,9 @@ fn line(deed: &Deed) -> String {
             pages(*opens),
             returned.map(no_longer_in).unwrap_or_default()
         ),
+        Deed::RebuildSearch => {
+            "Make the search index of the whole workspace anew. No page is changed".to_owned()
+        }
         Deed::RenameTag { tag, seen_by } => format!(
             "Rename a tag. The name is seen by {}. Now: {}",
             count(*seen_by),

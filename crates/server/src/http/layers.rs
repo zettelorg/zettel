@@ -10,10 +10,11 @@ use axum::response::{IntoResponse as _, Response};
 use tracing::Span;
 use uuid::Uuid;
 use zettel_api::ApiErrorCode;
+use zettel_ops::Effect;
 
 use crate::ApiError;
 use crate::app_error::AppError;
-use crate::openapi::takes_a_file;
+use crate::openapi::{operation, takes_a_file};
 
 /// How long a request may take until its answer begins. Whatever it holds is given back then: a
 /// database connection, a turn in a workspace. An open WebSocket has been answered long ago, and so has
@@ -62,7 +63,9 @@ pub(crate) async fn limit_time(
     if takes_a_file(request.method(), route)? {
         return Ok(next.run(request).await);
     }
-    let only_reads = matches!(*request.method(), Method::GET | Method::HEAD);
+    // So does a search, which is a `POST`.
+    let only_reads = matches!(*request.method(), Method::GET | Method::HEAD)
+        || operation(request.method(), route)?.is_some_and(|it| it.effect == Effect::Read);
     let answer = tokio::time::timeout(limit, next.run(request))
         .await
         .unwrap_or_else(|_elapsed| {
@@ -129,6 +132,7 @@ mod tests {
         ]
     }
 
+    const SEARCH: &str = "/api/workspaces/{workspace_id}/search";
     const FILES: &str = "/api/workspaces/{workspace_id}/pages/{page_id}/files";
 
     /// Routes that behave badly, with everything around them that the real ones have.
@@ -140,6 +144,7 @@ mod tests {
             .route("/api/fail", get(fail))
             .route("/api/own", get(describe_itself))
             .route(FILES, get(never).post(upload))
+            .route(SEARCH, post(never))
             .route("/api/docs/x", get(|| async {}))
             .route("/api/setup", post(|| async {}))
             .route("/", get(|| async {}));
@@ -222,6 +227,9 @@ mod tests {
         // Reading changes nothing, whether or not there is a body.
         let head = call_with(Method::HEAD, "/api/never").await;
         assert_eq!(head.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let search = call_with(Method::POST, "/api/workspaces/w/search").await;
+        let (status, _, code) = failure_of(search).await;
+        assert_eq!((status.as_u16(), code), (503, ApiErrorCode::Unavailable));
     }
 
     #[tokio::test]

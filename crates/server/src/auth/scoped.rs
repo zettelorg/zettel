@@ -178,6 +178,7 @@ async fn not_let_in(
         )
         | AppError::BadRequest { .. }
         | AppError::PageBusy
+        | AppError::SearchUnavailable(_)
         | AppError::Within { .. }
         | AppError::Internal(_) => return error,
     };

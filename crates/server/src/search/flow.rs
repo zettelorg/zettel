@@ -1,0 +1,276 @@
+//! One search, from the request to the answer.
+//!
+//! 1. What this person can read, and what they opened and marked, is read from the database.
+//! 2. The index says what fits, and the database which of that they may see (`look.rs`).
+//! 3. What is shown is read once more for this person, in one statement: whoever has lost a page by now does not
+//!    get it. Then the texts are cut (`hits.rs`).
+//!
+//! Nothing here gives up after a time. How long a search takes depends a little on pages that its reader cannot
+//! see, so that would tell something about them. A search ends early when nobody waits for it any more, and when
+//! the index has counted too much work on pages that this person can read.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use time::OffsetDateTime;
+use zettel_api::{
+    ApiErrorCode, IndexState, SearchCursor, SearchPlace, SearchRequest, SearchResponse,
+};
+use zettel_db::Scope;
+use zettel_db::search::{FoundPage, Searcher};
+use zettel_find::{Favourite, Visits};
+use zettel_index::{Asker, Broken, OwnPage, People, ReadableLists};
+
+use super::desk::{Open, Standing};
+use super::hits::{self, Page};
+use super::look::{Look, Results, Stop, days_since, look};
+use super::wanted::Wanted;
+use crate::app_error::AppError;
+use crate::{AppState, Lane};
+
+/// How often to begin again with another index, or because all that was found is gone.
+const TRIES: usize = 3;
+/// How long somebody waits in the line. Longer than any request may take, so it is not this that ends one.
+const PATIENCE: Duration = Duration::from_secs(60);
+/// A search that takes longer than this is written down.
+const SLOW: Duration = Duration::from_millis(500);
+
+/// Why a try has come to nothing, if it can be tried again.
+enum Again {
+    /// The index is damaged, and another one is being made.
+    Index(Broken),
+    /// Somebody took away all that would have been shown, and there is more.
+    NothingLeft,
+}
+
+pub(super) async fn search(
+    state: &AppState,
+    scope: &Scope,
+    request: SearchRequest,
+) -> Result<SearchResponse, AppError> {
+    let wanted = Arc::new(Wanted::read(request, OffsetDateTime::now_utc())?);
+    let line = &state.search().shared.line;
+    let _turn = line.turn(scope.user_id(), PATIENCE).await?;
+    let mut broken = None;
+    for _ in 0..TRIES {
+        match once(state, scope, &wanted).await? {
+            Ok(answer) => return Ok(answer),
+            Err(Again::Index(cause)) => broken = Some(cause),
+            Err(Again::NothingLeft) => {}
+        }
+    }
+    match broken {
+        Some(cause) => Err(AppError::SearchUnavailable(cause.into())),
+        // Whoever goes on finds whatever is left.
+        None => Ok(SearchResponse {
+            hits: Vec::new(),
+            read_as: Vec::new(),
+            index: IndexState::Ready,
+            next: None,
+        }),
+    }
+}
+
+async fn once(
+    state: &AppState,
+    scope: &Scope,
+    wanted: &Arc<Wanted>,
+) -> Result<Result<SearchResponse, Again>, AppError> {
+    let began = Instant::now();
+    let db = state.db();
+    // Before the index is taken: see `Desk::open`.
+    let (searcher, below) = tokio::try_join!(db.searcher(scope), async {
+        match wanted.filters.below.as_slice() {
+            [] => Ok(Vec::new()),
+            roots => db.pages_below(scope, roots).await,
+        }
+    })?;
+    let search = state.search();
+    let (desk, open) = search.open(scope.workspace_id()).await?;
+    let Open {
+        index,
+        moved,
+        standing,
+    } = open;
+    let lists = searcher.lists.iter().count();
+    let asked = Look {
+        wanted: Arc::clone(wanted),
+        lists: ReadableLists::new(searcher.lists.iter()),
+        moved,
+        people: People::new(
+            searcher
+                .people
+                .iter()
+                .map(|(user, name)| (*user, name.as_str())),
+        ),
+        filters: wanted.for_index(below),
+        asker: asker(scope, &searcher, wanted.now),
+    };
+    let looked_in = Arc::clone(&index);
+    let results = search.shared.cpu.converse(
+        Lane::Search,
+        move |database| look(&looked_in, &asked, database),
+        |pages| {
+            let (db, wanted) = (db.clone(), Arc::clone(wanted));
+            async move {
+                let confirmed = db.confirm(scope, &wanted.filters, &pages).await;
+                confirmed.map_err(AppError::from)
+            }
+        },
+    );
+    let results: Result<Results, Stop> = results.await?;
+    let results = match results {
+        Ok(results) => results,
+        Err(Stop::Index(broken)) => return failed(broken, || desk.is_damaged(&index)),
+        Err(Stop::InVain) => return Err(gone()),
+    };
+    let took = began.elapsed();
+    if took > SLOW {
+        // Without the text: what somebody looks for is nobody's business.
+        let (words, effort) = (wanted.text.split_whitespace().count(), results.effort);
+        tracing::info!(
+            ?took,
+            lists,
+            readable = results.readable,
+            words,
+            effort,
+            "a slow search"
+        );
+    }
+    let readable = results.readable;
+    let answer = show(state, scope, wanted, results).await?;
+    let Some((hits, read_as, next)) = answer else {
+        return Ok(Err(Again::NothingLeft));
+    };
+    Ok(Ok(SearchResponse {
+        hits,
+        read_as,
+        index: index_state(state, scope, standing, readable).await?,
+        next,
+    }))
+}
+
+fn asker(scope: &Scope, searcher: &Searcher, now: OffsetDateTime) -> Asker {
+    let own = searcher.own.iter().map(|own| {
+        let visits = own
+            .visits
+            .map(|(score, at)| Visits::new(f64::from(score), days_since(at, now)));
+        let favourite = if own.is_favorite {
+            Favourite::Yes
+        } else {
+            Favourite::No
+        };
+        (own.page, OwnPage { visits, favourite })
+    });
+    Asker {
+        user: scope.user_id(),
+        now: now.into(),
+        own: own.collect(),
+    }
+}
+
+fn failed(
+    broken: Broken,
+    is_damaged: impl FnOnce(),
+) -> Result<Result<SearchResponse, Again>, AppError> {
+    match broken {
+        Broken::TooMuch => Err(AppError::refused(
+            ApiErrorCode::SearchTooBroad,
+            "this search matches too much to look through: add a word or a filter",
+        )),
+        Broken::Damaged(_) => {
+            is_damaged();
+            Ok(Err(Again::Index(broken)))
+        }
+        Broken::NotWritten(_) => Err(AppError::SearchUnavailable(broken.into())),
+    }
+}
+
+/// Nobody gets this.
+fn gone() -> AppError {
+    AppError::SearchUnavailable(anyhow::anyhow!("nobody waits for this search any more"))
+}
+
+type Shown = (
+    Vec<zettel_api::SearchHit>,
+    Vec<zettel_api::ReadAs>,
+    Option<SearchCursor>,
+);
+
+/// Reads what is shown of the results, and cuts it. `None` if there were results and all are gone.
+async fn show(
+    state: &AppState,
+    scope: &Scope,
+    wanted: &Arc<Wanted>,
+    results: Results,
+) -> Result<Option<Shown>, AppError> {
+    let Results { rows, has_more, .. } = results;
+    if rows.is_empty() {
+        return Ok(Some((Vec::new(), Vec::new(), None)));
+    }
+    let db = state.db();
+    let ids: Vec<_> = rows.iter().map(|row| row.page).collect();
+    let found = db.found_pages(scope, &ids).await?;
+    let mut found: HashMap<_, FoundPage> = found.into_iter().map(|it| (it.node.id, it)).collect();
+    let pages = rows.into_iter().filter_map(|row| {
+        let found = found.remove(&row.page)?;
+        Some(Page { row, found })
+    });
+    let mut pages: Vec<Page> = pages.collect();
+    // Made of a page that is sent, and so of one that its reader knows.
+    let Some(last) = pages.last() else {
+        return Ok((!has_more).then(Default::default));
+    };
+    let next = SearchPlace {
+        as_of: wanted.now.unix_timestamp(),
+        rank: last.row.rank,
+        page_id: last.row.page,
+    };
+    let next = has_more.then(|| SearchCursor::from(next));
+    let url = state.config().public_url.link("");
+    let wanted = Arc::clone(wanted);
+    let cpu = &state.search().shared.cpu;
+    let mut cut = cpu
+        .run(Lane::Search, move || {
+            let snippets = pages.iter().map(Page::snippet).collect::<Vec<_>>();
+            (pages, snippets)
+        })
+        .await?;
+    hits::look_further(state, scope, &mut cut).await?;
+    let (cut_pages, snippets) = cut;
+    pages = cut_pages;
+    let read_as = hits::read_as(&pages, &wanted.text);
+    let hits = pages.into_iter().zip(snippets);
+    let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text, &url));
+    Ok(Some((hits.collect(), read_as, next)))
+}
+
+/// Whether every page that this person can read can be found. It says nothing about others: a member must not
+/// see that somebody imports ten thousand pages elsewhere.
+async fn index_state(
+    state: &AppState,
+    scope: &Scope,
+    standing: Standing,
+    found: u32,
+) -> Result<IndexState, AppError> {
+    match standing {
+        Standing::Whole => Ok(IndexState::Ready),
+        Standing::Behind(_) => {
+            let all = state.db().count_readable(scope).await?;
+            Ok(if found >= all {
+                IndexState::Ready
+            } else {
+                IndexState::Building {
+                    percent: percent(found, all),
+                }
+            })
+        }
+    }
+}
+
+/// Never all of it.
+pub(super) fn percent(done: u32, all: u32) -> u32 {
+    let percent = u64::from(done) * 100 / u64::from(all.max(1));
+    u32::try_from(percent.min(99)).unwrap_or(99)
+}

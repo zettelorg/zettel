@@ -9,7 +9,11 @@ export type SearchIndexInfo = { state: IndexState,
 /**
  * How many pages are in it.
  */
-pages: number, size_kib: number, 
+pages: number, 
+/**
+ * How many of these are so long that only what comes first in them can be found.
+ */
+pages_in_part: number, size_kib: number, 
 /**
  * When something was last written to it; `null` if nothing was since the server started.
  */

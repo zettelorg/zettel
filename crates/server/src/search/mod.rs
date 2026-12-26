@@ -1,18 +1,40 @@
 //! Finding pages by what is on them, and the index that does it.
 
+mod copy;
+mod desk;
+mod flow;
+mod hits;
+mod judge;
+mod keeper;
+mod listen;
+mod look;
+mod marks;
+mod place;
+mod service;
+mod shared;
+mod wanted;
+mod writers;
+
+pub use service::Search;
+
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use zettel_api::{SearchIndexInfo, SearchRequest, SearchResponse, WorkspaceId};
+use zettel_api::{
+    ApiErrorCode, IndexState, SearchIndexInfo, SearchRequest, SearchResponse, WorkspaceId,
+};
+use zettel_db::Scope;
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMemberAsking, PageScoped, Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
 use crate::http::Body;
-use crate::stub::not_built;
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, Lane};
+use desk::{Progress, Rebuild, Report, Standing};
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -25,7 +47,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 ///
 /// Without any text, it lists the newest pages that the filters leave. A filter that names something the
 /// caller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the
-/// same search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters.
+/// same search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters, or
+/// `after` is from another search. `search_too_broad`: it matches too much to look through.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/search",
@@ -44,14 +67,15 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     responses(
         (status = 200, description = "One part of the results", body = SearchResponse),
         Refusals,
+        (status = 422, response = ApiError),
     )
 )]
 pub(crate) async fn search_pages(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMemberAsking>,
-    Body(_search): Body<SearchRequest>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMemberAsking>,
+    Body(search): Body<SearchRequest>,
 ) -> Result<Json<SearchResponse>, AppError> {
-    Err(not_built())
+    Ok(Json(flow::search(&state, &scope, search).await?))
 }
 
 /// Shows the state of the search index of the workspace.
@@ -69,10 +93,10 @@ pub(crate) async fn search_pages(
     )
 )]
 pub(crate) async fn get_search_state(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
 ) -> Result<Json<SearchIndexInfo>, AppError> {
-    Err(not_built())
+    Ok(Json(info(&state, &scope).await?))
 }
 
 /// Makes the search index of the workspace anew, in the background.
@@ -97,8 +121,58 @@ pub(crate) async fn get_search_state(
     )
 )]
 pub(crate) async fn rebuild_search(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
 ) -> Result<(StatusCode, Json<SearchIndexInfo>), AppError> {
-    Err(not_built())
+    let search = state.search();
+    // There has to be one that answers until then.
+    if search.report(scope.workspace_id()).await?.rebuild != Rebuild::No {
+        return Err(AppError::refused(
+            ApiErrorCode::Conflict,
+            "the index is being made already",
+        ));
+    }
+    state.db().ask_for_new_index(&scope).await?;
+    // If somebody else was faster, that one is as good.
+    search.desk(scope.workspace_id()).ask_for_rebuild();
+    Ok((StatusCode::ACCEPTED, Json(info(&state, &scope).await?)))
+}
+
+async fn info(state: &AppState, scope: &Scope) -> Result<SearchIndexInfo, AppError> {
+    let search = state.search();
+    let Report {
+        index,
+        standing,
+        rebuild,
+        written,
+    } = search.report(scope.workspace_id()).await?;
+    let looked_at = Arc::clone(&index);
+    let size = search
+        .shared
+        .cpu
+        .run(Lane::Search, move || looked_at.size());
+    let size = size
+        .await?
+        .map_err(|broken| AppError::SearchUnavailable(broken.into()))?;
+    // Far more than any index has.
+    let number = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
+    let building = |Progress { done, all }: Progress| {
+        let number = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
+        IndexState::Building {
+            percent: flow::percent(number(done), number(all)),
+        }
+    };
+    Ok(SearchIndexInfo {
+        state: match (rebuild, standing) {
+            (Rebuild::Running(progress), _) | (Rebuild::No, Standing::Behind(progress)) => {
+                building(progress)
+            }
+            (Rebuild::Wanted, _) => building(Progress { done: 0, all: 1 }),
+            (Rebuild::No, Standing::Whole) => IndexState::Ready,
+        },
+        pages: number(size.pages),
+        pages_in_part: number(size.in_part),
+        size_kib: number(size.bytes / 1024),
+        written_at: written,
+    })
 }

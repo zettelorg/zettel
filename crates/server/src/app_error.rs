@@ -39,6 +39,9 @@ pub(crate) enum AppError {
     /// A page takes no change at this moment. Always 429, and nothing was changed.
     #[error("the page is busy")]
     PageBusy,
+    /// There is no index to search in. Always 503.
+    #[error("search is not available")]
+    SearchUnavailable(#[source] anyhow::Error),
     /// A failure of something that was a part of the request, called `parent`
     /// there. See [`AppError::within`].
     #[error("{error}")]
@@ -85,7 +88,8 @@ impl AppError {
             )
             | Self::BadRequest { .. }
             | Self::RateLimited { .. }
-            | Self::PageBusy => false,
+            | Self::PageBusy
+            | Self::SearchUnavailable(_) => false,
         }
     }
 
@@ -172,6 +176,13 @@ impl From<AppError> for ApiError {
             AppError::BadRequest { message, field } => Self::bad_request(message).about(field),
             AppError::RateLimited { wait } => Self::rate_limited(wait),
             AppError::PageBusy => Self::page_busy(),
+            AppError::SearchUnavailable(cause) => {
+                tracing::error!(error = ?cause, "a search has no answer");
+                Self::new(
+                    ApiErrorCode::Unavailable,
+                    "search is not available, try again",
+                )
+            }
             AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");

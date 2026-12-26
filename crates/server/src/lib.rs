@@ -42,4 +42,5 @@ pub use files::Files;
 pub use openapi::{document, openapi_json};
 pub use redacted::Redacted;
 pub use router::router;
+pub use search::Search;
 pub use state::AppState;

@@ -138,9 +138,9 @@ pub use page::{
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use search::{
-    DateRange, Edge, Emphasis, IndexState, PathStep, ReadAs, SearchCursor, SearchFilter, SearchHit,
-    SearchIndexInfo, SearchReason, SearchRequest, SearchResponse, SearchSnippet, SearchSort,
-    SearchText, TextPart, Typing,
+    DateRange, Edge, Emphasis, IndexState, PathStep, ReadAs, SearchCertainty, SearchCoverage,
+    SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchPlace, SearchRank, SearchReason,
+    SearchRequest, SearchResponse, SearchSnippet, SearchSort, SearchText, TextPart, Typing,
 };
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};
 pub use sharing::{

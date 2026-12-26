@@ -308,7 +308,9 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
             Told::Refused(_) => true,
             // Deleting what is not there succeeds, and so does listing nothing.
             Told::Done(answer) => {
-                *answer == json!({ "done": true }) || answer["items"] == json!([])
+                *answer == json!({ "done": true })
+                    || answer["items"] == json!([])
+                    || answer["hits"] == json!([])
             }
         };
         ensure!(is_harmless, "{who}: {told:?}");

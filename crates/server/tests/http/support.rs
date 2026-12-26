@@ -18,7 +18,7 @@ use zettel_db::body::{ServerLock, Started};
 use zettel_db::{Channel, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::collab::WriterDb;
-use zettel_server::{AppState, Collab, Config, Cpu};
+use zettel_server::{AppState, Collab, Config, Cpu, Search};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -46,6 +46,13 @@ struct Rooms {
 impl App {
     pub(crate) fn new(db: &TestDb) -> Self {
         Self::with_config(db, Config::for_tests())
+    }
+
+    /// One of several that have their search indexes in common.
+    pub(crate) fn with_search(db: &TestDb, search: &Search) -> Self {
+        let db = Db::from_pool(db.pool().clone());
+        let state = AppState::new(db, Config::for_tests());
+        Self::with_state(state.with_search(search.clone()))
     }
 
     pub(crate) fn with_config(db: &TestDb, config: Config) -> Self {

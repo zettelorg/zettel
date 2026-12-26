@@ -1,0 +1,158 @@
+//! What everybody has who works on the indexes of this server.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use tokio::sync::{OnceCell, Semaphore};
+use tokio::task::spawn_blocking;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use zettel_api::{UserId, WorkspaceId};
+use zettel_db::Db;
+
+use super::desk::Desk;
+use super::keeper;
+use super::place::Folder;
+use super::writers::Writers;
+use crate::Cpu;
+use crate::http::fair::{FairLine, Size};
+use crate::http::turns::Room;
+
+/// How many workspaces are read at the same time, one batch each.
+const TURNS: usize = 2;
+/// How many writers there are at most.
+const WRITERS: usize = 8;
+/// More indexes than this are not kept open when nobody uses them.
+const OPEN: usize = 64;
+
+/// How long things are kept that nobody uses.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Patience {
+    /// A writer that has nothing to write.
+    pub(super) writer: Duration,
+    /// An index that nobody searches or changes.
+    pub(super) index: Duration,
+    /// The same when there are too many.
+    pub(super) crowded: Duration,
+}
+
+const PATIENCE: Patience = Patience {
+    writer: Duration::from_secs(30),
+    index: Duration::from_mins(10),
+    crowded: Duration::from_secs(5),
+};
+
+/// How many search at the same time, for everybody and for each. Whoever has more under way than fit in the line
+/// is told to come back.
+const LINE: Size = Size {
+    in_all: Room {
+        running: 16,
+        waiting: 200,
+    },
+    for_each: Room {
+        running: 4,
+        waiting: 16,
+    },
+    crowd: 200,
+};
+
+#[derive(Debug)]
+pub(super) struct Shared {
+    pub(super) db: Db,
+    pub(super) cpu: Cpu,
+    pub(super) turns: Semaphore,
+    pub(super) writers: Writers,
+    pub(super) patience: Patience,
+    pub(super) line: FairLine<UserId>,
+    /// Where the folder should be. `None`: indexes live in memory, and are gone with the server.
+    cache: Option<PathBuf>,
+    /// The folder, once somebody has taken it or found that it cannot be had.
+    folder: OnceCell<Option<Folder>>,
+    desks: Mutex<HashMap<WorkspaceId, Arc<Desk>>>,
+    pub(super) tasks: TaskTracker,
+    pub(super) stop: CancellationToken,
+}
+
+impl Shared {
+    pub(super) fn new(db: Db, cpu: Cpu, cache: Option<PathBuf>) -> Self {
+        Self {
+            db,
+            cpu,
+            turns: Semaphore::new(TURNS),
+            writers: Writers::new(WRITERS),
+            patience: PATIENCE,
+            line: FairLine::new(LINE),
+            cache,
+            folder: OnceCell::new(),
+            desks: Mutex::default(),
+            tasks: TaskTracker::new(),
+            stop: CancellationToken::new(),
+        }
+    }
+
+    /// The folder of the indexes. `None` if they live in memory. Waits for a server that still has it.
+    pub(super) async fn folder(&self) -> Option<&Folder> {
+        let folder = self.folder.get_or_init(async || {
+            let taken = self.take_folder(self.cache.clone()?).await;
+            taken
+                .inspect_err(|error| {
+                    tracing::error!(
+                        ?error,
+                        "the search indexes live in memory, and are made anew at each start: the folder for \
+                         them cannot be used"
+                    );
+                })
+                .ok()
+        });
+        folder.await.as_ref()
+    }
+
+    /// Takes the folder, and removes what nobody needs. Nobody has an index in there open yet.
+    async fn take_folder(&self, cache: PathBuf) -> anyhow::Result<Folder> {
+        let folder = Folder::take(cache).await?;
+        // Afterwards: a workspace that is new then gets its folder later.
+        let workspaces = self.db.all_workspaces().await?;
+        spawn_blocking(move || {
+            folder.tidy(&workspaces)?;
+            Ok(folder)
+        })
+        .await?
+    }
+
+    /// Nothing that holds the lock can leave the map half changed, so a panic does not spoil it.
+    pub(super) fn desks(&self) -> MutexGuard<'_, HashMap<WorkspaceId, Arc<Desk>>> {
+        self.desks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The desk of a workspace. If there is none, its index is opened.
+    pub(super) fn desk(self: &Arc<Self>, workspace: WorkspaceId) -> Arc<Desk> {
+        let mut desks = self.desks();
+        if let Some(desk) = desks.get(&workspace).filter(|desk| !desk.is_closed()) {
+            return Arc::clone(desk);
+        }
+        let desk = Arc::new(Desk::new(workspace));
+        desks.insert(workspace, Arc::clone(&desk));
+        drop(desks);
+        let kept = keeper::keep(Arc::clone(self), Arc::clone(&desk));
+        self.tasks.spawn(kept);
+        desk
+    }
+
+    /// Whether indexes that nobody uses have to go sooner.
+    pub(super) fn is_crowded(&self) -> bool {
+        self.desks().len() > OPEN
+    }
+
+    /// Forgets a desk that is closed, unless there is another one by now.
+    pub(super) fn forget(&self, desk: &Arc<Desk>) {
+        let mut desks = self.desks();
+        if desks
+            .get(&desk.workspace)
+            .is_some_and(|it| Arc::ptr_eq(it, desk))
+        {
+            desks.remove(&desk.workspace);
+        }
+    }
+}

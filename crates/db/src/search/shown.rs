@@ -1,7 +1,7 @@
 //! What a result shows.
 
 use sqlx::FromRow;
-use zettel_api::{PageId, PageNode, PathStep};
+use zettel_api::{PageId, PageNode, PathStep, WorkspaceSlug};
 use zettel_doc::blocks::SearchText;
 
 use super::uuids;
@@ -19,6 +19,8 @@ pub struct FoundPage {
     pub path: Vec<PathStep>,
     /// How its text begins: see [`FoundPage::TEXT_CHARS`].
     pub text: SearchText,
+    /// How the workspace is called in addresses.
+    pub workspace: WorkspaceSlug,
 }
 
 impl FoundPage {
@@ -35,6 +37,7 @@ struct Row {
     /// From the top down. `None` for a page that the reader cannot open.
     above: Vec<Option<String>>,
     text: String,
+    workspace: String,
 }
 
 impl TryFrom<Row> for FoundPage {
@@ -45,6 +48,7 @@ impl TryFrom<Row> for FoundPage {
             path: path(row.space_name, row.above)?,
             node: row.node.try_into()?,
             text: SearchText::from_stored(row.text),
+            workspace: decode(row.workspace)?,
         })
     }
 }
@@ -72,7 +76,8 @@ fn path(space: Option<String>, above: Vec<Option<String>>) -> Result<Vec<PathSte
 
 const SHOWN: &str = nodes!(
     ", path.above, CASE WHEN top.id IN (SELECT id FROM readable) THEN space.name END AS space_name,
-       coalesce(left(body.search_text, $6), '') AS text",
+       coalesce(left(body.search_text, $6), '') AS text,
+       (SELECT slug FROM workspaces WHERE id = $1) AS workspace",
     "LEFT JOIN spaces space ON space.workspace_id = $1 AND space.id = p.space_id
      LEFT JOIN page_projection body ON body.workspace_id = $1 AND body.page_id = p.id
      CROSS JOIN LATERAL (

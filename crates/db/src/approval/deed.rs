@@ -309,6 +309,8 @@ pub enum Deed {
         opens: Opens,
         returned: Option<Returned>,
     },
+    /// The search index of the workspace is made anew. Nobody can do or see more or less.
+    RebuildSearch,
     /// These people see the new name.
     RenameTag {
         /// With the name that it has had.
