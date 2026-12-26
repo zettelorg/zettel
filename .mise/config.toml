@@ -220,6 +220,12 @@ depends = ["web:dist:ensure"]
 # The two nextest runs are in the script. In CI it runs the binaries the `build` job compiled.
 run = "bash scripts/ci/nextest-run.sh"
 
+[tasks."test:rust:e2e"]
+description = "Only the journeys of crates/e2e, which test:rust runs too: the real programs, driven from outside. Needs Docker, or ZETTEL_TEST_DATABASE_URL"
+depends = ["web:dist:ensure"]
+# ZETTEL_E2E_ROUNDS=500 kills the server 500 times instead of 12, and so on: see docs/testing.md.
+run = "bash scripts/ci/nextest-run.sh journeys"
+
 [tasks."test:ui"]
 description = "vitest for the web UI (CI gate)"
 depends = ["web:install", "build:find"]

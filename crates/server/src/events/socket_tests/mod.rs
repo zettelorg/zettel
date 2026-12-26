@@ -19,11 +19,11 @@ use zettel_api::PageId;
 use zettel_db::{AccountSignal, Committed, PageSet, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
+use zettel_test_support::socket::{self, Client, Heard};
 
 use super::*;
 use crate::events::EventSockets;
 use crate::events::limits::{LOADS_PER_WORKSPACE, Turn};
-use crate::events::test_client::{self, Client, Heard};
 use crate::{AppState, Config};
 
 /// Something about access. Everybody looks again, whoever it names.
@@ -123,7 +123,7 @@ impl Rig {
         // What a browser says of a page of this server.
         let headers = [header, (SEC_FETCH_SITE, "same-origin")];
         let (server, workspace) = (self.address, self.world.a.id);
-        test_client::open(server, workspace, &headers, receive_buffer)
+        socket::open(server, workspace, &headers, receive_buffer)
             .await?
             .ok()
             .context("it was refused")
@@ -225,18 +225,5 @@ impl Rig {
         self.state.shutdown().cancel();
         self.state.db().close().await;
         self.test_db.close().await
-    }
-}
-
-impl Client {
-    async fn hears(&mut self, expected: WorkspaceEvent) -> Result<()> {
-        assert_eq!(self.next().await?, Heard::Event(expected));
-        Ok(())
-    }
-
-    /// Fails if there is an event before the end.
-    async fn ends_with(&mut self, code: u16) -> Result<()> {
-        assert_eq!(self.next().await?, Heard::Closed(code));
-        Ok(())
     }
 }

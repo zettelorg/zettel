@@ -20,7 +20,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/doc` (`zettel-doc`): page content. Empty so far. `crates/{text,find,doc}` are pure: no I/O
   and no async, and `text` and `find` depend on no other app crate but each other.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
-  tests sign in at, never a normal dependency.
+  tests sign in at, never a dependency of an app crate but for tests.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
@@ -40,9 +40,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `identity/` and `tenancy/` (handlers), `mcp/` (what is around the endpoint), `activity/` (what programs
   changed and how much they read, for whoever made their tokens).
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
-  `zettel-db` and `zettel-server` and never a normal dependency. It holds the nextest setup script
-  (`nextest-postgres`), `TestDb` and `fixtures::World` (two workspaces with people of every role),
-  and uses `sqlx` directly.
+  app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
+  `fixtures::World` (two workspaces with people of every role), and what tests of several crates share:
+  the client of an event socket, a shell for `ztl`, a browser's cookies. It uses `sqlx` directly.
+- `crates/e2e` (`zettel-e2e`): tests only. It starts the real programs and drives them from outside, and
+  knows nothing of what they are made of but `zettel-api` and `zettel-ops`. No app crate depends on it.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
   `zettel-test-support`.
 - `migrations/`: sqlx migrations, embedded by `sqlx::migrate!` in `crates/db` and in test-support.
@@ -62,6 +64,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `check:docs`                                                            | rustdoc without warnings, doc examples         |
 | `check:bundle`                                                          | gzipped size caps of the built UI              |
 | `test`, `test:rust`, `test:ui`                                          | nextest / vitest                               |
+| `test:rust:e2e`                                                         | only the journeys of `crates/e2e`              |
 | `test:e2e`                                                              | Playwright against the container image         |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
@@ -94,7 +97,18 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   clone, so tests never share rows. Plain `cargo test` cannot run these tests.
 - The setup script runs for tests matching
   `rdeps(zettel-test-support) - package(zettel-test-support)` in `.config/nextest.toml`, which
-  also puts them in the `postgres` test group (16 at a time). Of `zettel-cli` only `real::` does.
+  also puts them in the `postgres` test group (16 at a time). `zettel-cli` is not among them.
+- `docs/testing.md` says what is tested on which level.
+- **Journeys** (`crates/e2e/tests/journeys/`, run by `test:rust`, by themselves with `test:rust:e2e`) start
+  `zettel` and `ztl` as processes: from the setup link to a full workspace, stopping, SIGKILL in the middle
+  of writes, Postgres gone, a broken network, upgrades, settings, single sign-on. Begin with
+  `Stage::new()`, call routes by operation id with `member.call("trash_page", &[&page])`, wait with
+  `until(…)`, and end with `stage.end()`.
+- A feature with a new way in, or with something new that is stored, adds its journey. Whatever is stored
+  also becomes a `Change` of `Writer` (`journeys/writing/`), so that it is written while the server is
+  killed. A new variable needs a wrong value in `journeys/settings.rs`.
+- Once a release is out, `scripts/dev/ship-migrations.sh release` keeps the checksums of its migrations and
+  data to upgrade from (`crates/e2e/shipped/`).
 - In CI the tests come prebuilt from another job (`scripts/ci/nextest-run.sh`). The selection of
   packages and features is the same as locally, and is written down in that script and in
   `scripts/ci/nextest-archive.sh`: change both together.

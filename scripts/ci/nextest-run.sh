@@ -6,6 +6,9 @@
 #      plus a filter, not `-p`: cargo then resolves the same dependency features and rebuilds only
 #      the server.
 #
+# With `journeys` as its argument (`mise run test:rust:e2e`), only the end-to-end tests of crates/e2e, which
+# are in the first run as well.
+#
 # In CI the binaries come from the `build` job when ZETTEL_TEST_ARCHIVES names a directory
 # (scripts/ci/nextest-fetch.sh). Everywhere else they are compiled here, from the same selections.
 set -euo pipefail
@@ -16,6 +19,10 @@ nextest() {
   mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest "$@"
 }
 
+if [[ "${1:-}" == journeys ]]; then
+  nextest run --workspace --all-features --locked --exclude xtask --profile journeys -E 'package(zettel-e2e)'
+  exit 0
+fi
 if [[ -n "${ZETTEL_TEST_ARCHIVES:-}" ]]; then
   # Unpacked into the checkout, as target/: a test that starts a binary has its path from compile time
   # (`env!("CARGO_BIN_EXE_zettel")`), and the archive's key makes sure that the checkout is where it was.
