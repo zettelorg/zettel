@@ -1,7 +1,9 @@
 //! How much a change is about.
 
 use proptest::prelude::*;
-use zettel_api::{Block, BlockContent, Inline, LinkHref, Mark, ThreadId};
+use zettel_api::{
+    Block, BlockContent, FileId, Inline, LinkHref, Mark, ThreadId, TodoState, UserId,
+};
 use zettel_doc::blocks::Extent;
 
 use crate::generate::any_blocks;
@@ -69,10 +71,18 @@ fn an_indent_and_a_link_are_changes_without_letters() {
         changed: 1,
         ..Extent::default()
     };
-    assert_eq!(Extent::between(&have, &want), changed);
+    let without_the_link = Extent {
+        things_gone: 1,
+        ..changed
+    };
+    assert_eq!(Extent::between(&have, &want), without_the_link);
     let mut deeper = have.clone();
     deeper[1] = block("b", 1, have[1].content.clone());
-    assert_eq!(Extent::between(&have, &deeper), changed);
+    let formatted = Extent {
+        formatted: 1,
+        ..changed
+    };
+    assert_eq!(Extent::between(&have, &deeper), formatted);
 }
 
 /// The words stay in all of these, and somebody has to be told all the same.
@@ -112,10 +122,18 @@ fn a_comment_that_goes_and_a_link_that_leads_elsewhere_are_said() {
         comments_gone: 1,
         ..changed
     };
-    assert_eq!(Extent::between(&have, &bold), uncommented);
+    let expected = Extent {
+        formatted: 1,
+        ..uncommented
+    };
+    assert_eq!(Extent::between(&have, &bold), expected);
     // A link that only comes or goes leads nobody astray.
     let plain = marked(vec![]);
-    assert_eq!(Extent::between(&have, &plain), uncommented);
+    let expected = Extent {
+        things_gone: 1,
+        ..uncommented
+    };
+    assert_eq!(Extent::between(&have, &plain), expected);
     assert_eq!(Extent::between(&plain, &evil).led_elsewhere, 0);
     let page = |id| vec![block("a", 0, BlockContent::PageLink { page_id: id })];
     let other = zettel_api::PageId(uuid::Uuid::now_v7());
@@ -143,6 +161,155 @@ fn all_letters_count_however_long_the_text() {
     };
     let have = vec![block("a", 0, image)];
     assert_eq!(Extent::between(&have, &[]).letters_gone, 5);
+}
+
+fn linked(text: &str, href: &str) -> Inline {
+    let href = LinkHref::try_from(href.to_owned()).unwrap();
+    let (text, marks) = (text.to_owned(), vec![Mark::Link { href }]);
+    Inline::Text { text, marks }
+}
+
+fn plain(text: &str) -> Inline {
+    let (text, marks) = (text.to_owned(), Vec::new());
+    Inline::Text { text, marks }
+}
+
+/// Whoever approves a change sees only this. So whatever is not said has to mean that there is only more text.
+#[test]
+fn everything_that_is_no_text_is_said() {
+    let line = |text: Vec<Inline>| BlockContent::Paragraph { text };
+    let mention = |user: u128| Inline::Mention {
+        id: None,
+        user_id: UserId(uuid::Uuid::from_u128(user)),
+    };
+    let file = |file: u128| Some(FileId(uuid::Uuid::from_u128(file)));
+    let image = |id| BlockContent::Image {
+        file_id: file(id),
+        alt: "A cat".to_owned(),
+        width: None,
+    };
+    let todo = |state| BlockContent::Todo {
+        text: vec![plain("paid")],
+        state,
+    };
+    let struck = Inline::Text {
+        text: "do this".to_owned(),
+        marks: vec![Mark::Strike],
+    };
+    let (a, b) = ("https://a.example", "https://b.example");
+    let changed = Extent {
+        blocks: 1,
+        changed: 1,
+        ..Extent::default()
+    };
+    let formatted = Extent {
+        formatted: 1,
+        ..changed
+    };
+    for (what, have, want, expected) in [
+        (
+            "more text",
+            line(vec![plain("one")]),
+            line(vec![plain("one two")]),
+            changed,
+        ),
+        (
+            "a link on words that were there",
+            line(vec![plain("here")]),
+            line(vec![linked("here", a)]),
+            Extent {
+                links_new: 1,
+                ..changed
+            },
+        ),
+        (
+            "two links that change places",
+            line(vec![linked("one", a), plain(" "), linked("two", b)]),
+            line(vec![linked("one", b), plain(" "), linked("two", a)]),
+            Extent {
+                led_elsewhere: 1,
+                ..changed
+            },
+        ),
+        (
+            "a link that goes",
+            line(vec![linked("here", a)]),
+            line(vec![plain("here")]),
+            Extent {
+                things_gone: 1,
+                ..changed
+            },
+        ),
+        (
+            "another person",
+            line(vec![mention(1), plain(" pays")]),
+            line(vec![mention(2), plain(" pays")]),
+            Extent {
+                others_named: 1,
+                ..changed
+            },
+        ),
+        (
+            "a person who goes",
+            line(vec![mention(1), plain(" pays")]),
+            line(vec![plain(" pays")]),
+            Extent {
+                things_gone: 1,
+                ..changed
+            },
+        ),
+        (
+            "another picture",
+            image(1),
+            image(2),
+            Extent {
+                files_exchanged: 1,
+                ..changed
+            },
+        ),
+        (
+            "a tick",
+            todo(TodoState::Open),
+            todo(TodoState::Done),
+            formatted,
+        ),
+        (
+            "struck out",
+            line(vec![plain("do this")]),
+            line(vec![struck.clone()]),
+            formatted,
+        ),
+        (
+            "struck out no more, with more text",
+            line(vec![struck]),
+            line(vec![plain("do this now")]),
+            formatted,
+        ),
+        (
+            "another kind",
+            line(vec![plain("one")]),
+            BlockContent::Quote {
+                text: vec![plain("one")],
+            },
+            formatted,
+        ),
+    ] {
+        let (have, want) = ([block("a", 0, have)], [block("a", 0, want)]);
+        assert_eq!(Extent::between(&have, &want), expected, "{what}");
+    }
+    // What goes with a whole block, and what comes with one.
+    let have = vec![
+        block("a", 0, line(vec![mention(1), mention(2)])),
+        block("b", 0, image(1)),
+        block("c", 0, paragraph("x")),
+    ];
+    let gone = Extent::between(&have, &have[2..]);
+    assert_eq!((gone.gone, gone.things_gone), (2, 3));
+    let come = Extent::between(
+        &have[2..],
+        &[have[2].clone(), block("d", 0, line(vec![linked("x", a)]))],
+    );
+    assert_eq!((come.new, come.links_new), (1, 1));
 }
 
 fn letters(blocks: &[Block]) -> usize {

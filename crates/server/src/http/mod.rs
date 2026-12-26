@@ -17,10 +17,11 @@ mod shares;
 mod stream_body;
 pub(crate) mod turns;
 mod upgrade;
+mod values;
 
 pub(crate) use callers::{Place, admit};
 pub(crate) use client_ip::client_info;
-pub(crate) use extract::{After, Before, Body, Client, PathParams, Query};
+pub(crate) use extract::{After, Before, Body, Client, PathParams, Query, is_json, parse};
 pub(crate) use file_bytes::FileBytes;
 pub(crate) use layers::TIME_LIMIT;
 pub(crate) use once::Named;
@@ -29,6 +30,7 @@ pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
 pub(crate) use stream_body::{Chunks, announced};
 pub(crate) use upgrade::{Pace, last_word, upgrade_required};
+pub(crate) use values::{check_values, weigh_request};
 
 use std::time::Duration;
 
@@ -40,9 +42,9 @@ use tower_http::trace::TraceLayer;
 
 use crate::{AppState, activity, compression};
 
-/// The largest request body, in bytes. A larger one is `payload_too_large`. A route that takes more has a
-/// layer of its own with its limit, and one that takes a file counts itself.
-const BODY_LIMIT: usize = 1024 * 1024;
+/// The largest request body, in bytes. A larger one is `payload_too_large`. Only the text of a page may be larger,
+/// see `content::PageText`, and a route that takes a file counts itself.
+pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
 
 /// Whether `path` belongs to the API, whether or not a route has it. Everything else is the UI's.
 pub(crate) fn is_api(path: &str) -> bool {

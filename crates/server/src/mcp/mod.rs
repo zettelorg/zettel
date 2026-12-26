@@ -11,7 +11,8 @@ pub(crate) use line::asking;
 
 use std::time::Duration;
 
-use axum::extract::{Request, State};
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, FromRequest as _, Request, State};
 use axum::http::{HeaderValue, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -21,6 +22,7 @@ use zettel_api::ApiErrorCode;
 use zettel_db::Channel;
 use zettel_mcp::Options;
 
+use crate::app_error::AppError;
 use crate::meta::VERSION;
 use crate::openapi::catalog;
 use crate::router::wrong_method;
@@ -78,7 +80,13 @@ async fn admitted(state: &AppState, request: Request) -> Result<Request, ApiErro
     let options = options.map_err(|problem| ApiError::bad_request(problem.to_string()))?;
     parts.extensions.insert(caller);
     parts.extensions.insert(options);
-    Ok(Request::from_parts(parts, body))
+    // What reads it next makes a tree of it, and has no limit but the length.
+    let mut whole = Request::new(body);
+    DefaultBodyLimit::max(http::BODY_LIMIT).apply(&mut whole);
+    let bytes = Bytes::from_request(whole, state).await;
+    let bytes = bytes.map_err(AppError::from)?;
+    http::check_values(&bytes)?;
+    Ok(Request::from_parts(parts, Body::from(bytes)))
 }
 
 /// Clients need the header to know that they have to send a token.
@@ -94,7 +102,7 @@ fn refused(refusal: ApiError) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use axum::body::{Body, to_bytes};
+    use axum::body::to_bytes;
     use axum::http::StatusCode;
     use axum::routing::get;
     use serde_json::{Value, json};

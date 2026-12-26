@@ -7,12 +7,12 @@ use zettel_api::{
     WrittenBody,
 };
 use zettel_collab::StoredBody;
+use zettel_db::Refusal;
 use zettel_db::body::{Beginning, NewBody, NewRevision, PageContent, Recovery, RevisionCause};
-use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{SeedError, read, seed_again};
 use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
-use super::memory::{Size, Work, claim, whose};
+use super::memory::{Size, Work, claim, recovering, whose};
 use super::refused::cannot_write;
 use super::stored::{self, Found};
 use crate::app_error::AppError;
@@ -25,8 +25,8 @@ use crate::{ApiError, AppState, Lane};
 
 /// Gets the last content of a damaged page that can still be read.
 ///
-/// `conflict`: the page is not damaged. `not_found`: also when nothing readable is left, and the page can
-/// only start empty.
+/// `conflict`: the page is not damaged. `not_found`: also when nothing readable is left. Then the page can only
+/// begin again without text, by `null` as `from` in `recover`.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/recovery",
@@ -54,19 +54,24 @@ pub(crate) async fn get_page_recovery(
 ) -> Result<Json<LastGoodBody>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
     let page = page.await?;
-    match stored::look(&state, &page).await? {
-        Found::Whole(_) => Err(NOT_DAMAGED.into()),
-        Found::Damaged(_) => {
-            let offered = state.db().last_good(&page.body()).await?;
-            Ok(Json(offered.ok_or(NOTHING_LEFT)?))
-        }
+    let _turn = recovering(&state, scope.user_id()).await?;
+    let damaged = match stored::look(&state, &page).await? {
+        Found::Whole(_) => return Err(NOT_DAMAGED.into()),
+        Found::Damaged(damaged) => damaged,
+    };
+    // Or people would go on typing on it, and the version that is offered here would not be the last one.
+    if let Some(store) = state.collab().store() {
+        store.mark_damaged(page.body(), damaged).await?;
     }
+    let offered = state.db().last_good(&page.body()).await?;
+    Ok(Json(offered.ok_or(NOTHING_LEFT)?))
 }
 
 /// Starts a damaged page again with the content that was offered, or empty.
 ///
-/// What could not be read is kept in the database, and what could is a version of the page, also if it begins empty. `conflict`: the page is not damaged, or another version
-/// is offered by now. `page_trashed`: the page is in the trash.
+/// Whatever it begins with, the bytes that could not be read stay stored, and so does the text that could. There is
+/// no way to look at either here yet. `conflict`: the page is not damaged, or another version is offered by now.
+/// `page_trashed`: the page is in the trash.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/body/recover",
@@ -96,19 +101,17 @@ pub(crate) async fn recover_page(
 ) -> Result<Json<WrittenBody>, AppError> {
     let page = state.db().text_to_change(&scope, page_id).await?;
     let body = page.body();
+    let _turn = recovering(&state, scope.user_id()).await?;
     let damaged = match stored::look(&state, &page).await? {
         Found::Whole(_) => return Err(NOT_DAMAGED.into()),
         Found::Damaged(damaged) => damaged,
     };
     let store = state.collab().store().ok_or_else(cannot_write)?;
-    let offered = match (state.db().last_good(&body).await, from) {
-        // There is something that this version cannot read. Then beginning without it is the only way out.
-        (Err(DbError::Internal(error)), None) => {
-            tracing::warn!(?error, page = ?page_id.0, "nothing is kept of a page that begins empty");
-            None
-        }
-        (offered, _) => offered?,
-    };
+    // First of all, so that nothing is saved any more that is not in what is kept. Nobody may have seen it before.
+    if !store.mark_damaged(body, damaged).await? {
+        return Err(NOT_DAMAGED.into());
+    }
+    let offered = state.db().last_good(&body).await?;
     let kept = offered.as_ref().map(|good| NewRevision {
         at: good.version.on(page_id).into(),
         cause: RevisionCause::BeforeRestart,
@@ -132,8 +135,6 @@ pub(crate) async fn recover_page(
         let error = anyhow::Error::from(error);
         AppError::Internal(error.context("what was offered makes no page"))
     })?;
-    // Nobody may have seen it before.
-    store.mark_damaged(body, damaged).await?;
     let recovery = Recovery {
         damaged: damaged.generation,
         with: beginning,
@@ -149,7 +150,7 @@ const NOT_DAMAGED: Refusal = Refusal::new(ApiErrorCode::Conflict, "this page is 
 
 const NOTHING_LEFT: Refusal = Refusal::new(
     ApiErrorCode::NotFound,
-    "nothing of this page can be read any more, it can only begin again without text",
+    "nothing of this page can be read any more: recover it with `from`: `null`, and it begins again without text",
 );
 
 const OTHER_VERSION: Refusal = Refusal::new(

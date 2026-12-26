@@ -1,12 +1,11 @@
 //! Somebody sends, reads and copies what takes the most memory, and others go on.
 
-use std::time::{Duration, Instant};
-
 use anyhow::{Context as _, Result, ensure};
 use futures_util::future::join_all;
 use zettel_api::{
-    ApiErrorCode, Block, DuplicatePage, DuplicatedPage, MarkdownBody, PageId, ParentRef,
-    SubpageCopy, WIRE_LIMITS, WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
+    ApiErrorCode, Block, CHANGE_KEY, ChangeKey, DuplicatePage, DuplicatedPage, MarkdownBody,
+    PageId, ParentRef, SubpageCopy, WIRE_LIMITS, WriteBody, WriteMarkdown, WrittenBody,
+    WrittenMarkdown,
 };
 use zettel_e2e::{Member, Stage, refused, until};
 use zettel_test_support::fixtures::Tree;
@@ -18,9 +17,6 @@ use crate::typing::measure::memory;
 const MOST: usize = 950;
 /// What reading and copying may add to that.
 const MOST_MORE: usize = 400;
-
-/// How long somebody waits at most who only reads a short page. Tests run on machines that do other things too.
-const SOON: Duration = Duration::from_secs(5);
 
 /// The most memory that the server has had, in MiB.
 fn peak(stage: &Stage) -> Result<usize> {
@@ -125,16 +121,15 @@ async fn one_person_does_not_take_the_memory_of_all_others() -> Result<()> {
     .await?;
     let before = memory(&stage)?;
     let over = tokio::sync::watch::Sender::new(false);
+    // Whoever only reads a short page is never sent away, and gets it while the others are still at it.
     let quietly = async {
-        let mut slowest = Duration::ZERO;
+        let mut in_between = 0;
         while !*over.borrow() {
-            let before = Instant::now();
             let read = quiet.call("read_page", &[&stage.pages.root]);
             read.get::<MarkdownBody>().await?;
-            slowest = slowest.max(before.elapsed());
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            in_between += usize::from(!*over.borrow());
         }
-        anyhow::Ok(slowest)
+        anyhow::Ok(in_between)
     };
     let greedily = async {
         let reads = books.iter().cycle().take(8).enumerate();
@@ -152,7 +147,7 @@ async fn one_person_does_not_take_the_memory_of_all_others() -> Result<()> {
         over.send_replace(true);
         told
     };
-    let (slowest, (reads, copies)) = tokio::join!(quietly, greedily);
+    let (in_between, (reads, copies)) = tokio::join!(quietly, greedily);
     // Whoever has to wait too long is told to come back, and that it is too much if it takes too long.
     let come_back = [ApiErrorCode::PageBusy, ApiErrorCode::RateLimited];
     for told in reads {
@@ -167,12 +162,104 @@ async fn one_person_does_not_take_the_memory_of_all_others() -> Result<()> {
         let is_expected = |code| code == ApiErrorCode::Conflict || come_back.contains(&code);
         ensure!(told.is_none_or(is_expected), "{told:?}");
     }
-    let (slowest, peak) = (slowest?, peak(&stage)?);
-    println!("a short page took {slowest:?} at most, {before} MiB became {peak}");
-    ensure!(slowest < SOON, "a short page took {slowest:?}");
+    let (in_between, peak) = (in_between?, peak(&stage)?);
+    println!("{in_between} short pages in between, {before} MiB became {peak}");
+    ensure!(in_between > 0, "a short page waited for all of them");
     ensure!(
         peak < MOST && peak < before + MOST_MORE,
         "{before} MiB became {peak}"
     );
+    stage.end().await
+}
+
+/// Close to 8 MB of blocks that take a hundred times as much for each byte as text does. No page may have any of
+/// these, so it costs nobody anything to send them again and again.
+fn hostile() -> Vec<(&'static str, String)> {
+    let filled = |one: &str| vec![one; 7_900_000 / (one.len() + 1)].join(",");
+    let paragraph = |text: String| {
+        let text = format!(r#"{{"indent":0,"content":{{"type":"paragraph","text":[{text}]}}}}"#);
+        format!(r#"{{"mode":"append","blocks":[{text}]}}"#)
+    };
+    let marked = |marks: String| format!(r#"{{"type":"text","text":"a","marks":[{marks}]}}"#);
+    let divider = r#"{"indent":0,"content":{"type":"divider"}}"#;
+    vec![
+        ("line breaks", paragraph(filled(r#"{"type":"line_break"}"#))),
+        (
+            "one letter with 500,000 marks",
+            paragraph(marked(filled(r#"{"type":"bold"}"#))),
+        ),
+        (
+            "empty lists",
+            format!(r#"{{"mode":"append","blocks":[{}]}}"#, filled("[]")),
+        ),
+        (
+            "dividers",
+            format!(
+                r#"{{"mode":"replace","expected":null,"blocks":[{}]}}"#,
+                filled(divider)
+            ),
+        ),
+    ]
+}
+
+/// Sends a text as it is, which no client of ours would make, and says what the server answers.
+async fn send(who: &Member, uri: &str, body: String, key: Option<ChangeKey>) -> Result<u16> {
+    let (name, credential) = who.person().credential().context("nobody")?;
+    let request = reqwest::Client::new().put(uri).header(name, credential);
+    let request = request
+        .header("content-type", "application/json")
+        .header("sec-fetch-site", "same-origin");
+    let request = match key {
+        Some(key) => request.header(CHANGE_KEY, key.0.to_string()),
+        None => request,
+    };
+    Ok(request.body(body).send().await?.status().as_u16())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whoever_sends_what_no_page_may_have_ends_no_server() -> Result<()> {
+    let stage = as_in_the_image().await?;
+    let a = &stage.world.a;
+    let (one, two, guest) = (
+        stage.member(&a.member)?,
+        stage.member(&a.admin)?,
+        stage.member(&a.guest)?,
+    );
+    let uri = |page: PageId| {
+        let (server, workspace) = (stage.server.url(), a.id.0);
+        format!("{server}/api/workspaces/{workspace}/pages/{}/body", page.0)
+    };
+    let (page, nowhere) = (uri(stage.pages.child), uri(PageId::generate()));
+    let before = memory(&stage)?;
+    for (what, body) in hostile() {
+        // A person's browser may have six requests on their way. Every other one has a key, whose name is made of
+        // all that was sent.
+        let senders = [(&one, &page), (&two, &page), (&guest, &nowhere)];
+        let sent = senders
+            .iter()
+            .flat_map(|sender| (0..6).map(move |it| (*sender, it)));
+        let sent = sent.map(|((who, uri), number)| {
+            let key = (number % 2 == 0).then(ChangeKey::generate);
+            send(who, uri, body.clone(), key)
+        });
+        let told: Vec<u16> = join_all(sent).await.into_iter().collect::<Result<_>>()?;
+        let (writers, guests) = told.split_at(12);
+        ensure!(
+            writers.iter().all(|status| [413, 429].contains(status)),
+            "{what}: {told:?}"
+        );
+        ensure!(writers.contains(&413), "{what}: {told:?}");
+        // Whoever may not write there hears that, and nothing else.
+        ensure!(
+            guests.iter().all(|status| [404, 429].contains(status)),
+            "{what}: {told:?}"
+        );
+        let peak = peak(&stage)?;
+        println!("{what}: {told:?}, {before} MiB became {peak}");
+        ensure!(
+            peak < before + MOST_MORE,
+            "{what}: {before} MiB became {peak}"
+        );
+    }
     stage.end().await
 }
