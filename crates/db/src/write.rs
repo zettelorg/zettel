@@ -3,7 +3,16 @@
 //! Every function that writes inside a workspace takes a [`Scope`], opens [`Db::write_in`], decides
 //! what is allowed from what it reads there, and commits. Those writers wait for each other, first in
 //! this process and then by the lock on the workspace's row, so nothing a decision rests on can
-//! change under it.
+//! change under it. Nor can what the request was sent with: see [`Scope::hold`].
+//!
+//! Every transaction takes its locks in this order, and skips those it does not need:
+//!
+//! 1. `instance_settings`, for whoever claims the server or changes who is an admin,
+//! 2. the workspace,
+//! 3. `users`,
+//! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
+//!    statement of its own, so that it sees a token that a session made while the reset waited,
+//! 5. everything else.
 
 use std::pin::pin;
 use std::time::Duration;
@@ -14,7 +23,6 @@ use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole
 
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
-use crate::scope::role_in;
 use crate::{
     AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
     WorkspaceSignal,
@@ -32,6 +40,16 @@ struct Open {
     db: Db,
     /// The turn in the workspace that this writes in. It ends when the change is announced.
     turn: Option<Turn>,
+    row: Row,
+}
+
+/// Whether others can see the row of the workspace that a transaction writes in.
+#[derive(Debug, Clone, Copy)]
+enum Row {
+    /// It holds the row's lock, if it writes in a workspace at all.
+    Shared,
+    /// The transaction made it. Until it is committed, asking for the lock finds nothing.
+    New,
 }
 
 impl Open {
@@ -50,7 +68,7 @@ impl Open {
             let _ = tell.send(Err(undone));
             return;
         }
-        let Self { tx, db, turn } = self;
+        let Self { tx, db, turn, row } = self;
         let mut commit = Box::pin(tx.commit());
         let answer = tokio::time::timeout(COMMIT_LIMIT, &mut commit).await;
         let answer = answer.map(|answer| answer.map_err(DbError::from));
@@ -73,7 +91,11 @@ impl Open {
         db.hub.announce(Committed::Resync);
         drop(turn);
         let _ = tell.send(Err(outcome));
-        let over = settle(&db, committed.workspace_id());
+        let locked = match row {
+            Row::Shared => committed.workspace_id(),
+            Row::New => None,
+        };
+        let over = settle(&db, locked);
         if answered {
             over.await;
         } else {
@@ -119,9 +141,10 @@ async fn answer_or_over(
     }
 }
 
-/// Waits until a commit that did not answer is over, one way or the other.
-async fn settle(db: &Db, workspace_id: Option<WorkspaceId>) {
-    let Some(workspace_id) = workspace_id else {
+/// Waits until a commit that did not answer is over, one way or the other. `locked` is the workspace
+/// whose lock it holds.
+async fn settle(db: &Db, locked: Option<WorkspaceId>) {
+    let Some(workspace_id) = locked else {
         // There is no lock to ask for. It is over at the latest when Postgres stops the statement,
         // and most likely much sooner, so tell everyone once more on the way.
         let soon = STATEMENT_LIMIT / 6;
@@ -185,6 +208,7 @@ impl WriteTx {
             .await?;
         // Nobody else knows the id yet, so this does not wait.
         self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
+        self.open.row = Row::New;
         let entry = InstanceAudit::WorkspaceCreated { workspace, name };
         entry.record(self.conn(), Actor::Account(creator)).await?;
         Ok(LockedTx {
@@ -313,6 +337,7 @@ impl Db {
             tx: self.pool.begin().await?,
             db: self.clone(),
             turn,
+            row: Row::Shared,
         })
     }
 
@@ -348,15 +373,13 @@ impl Db {
     }
 
     /// A transaction for a member. Someone who has left since `scope` was made is refused like a
-    /// stranger, and an API token that can only read is refused at once.
+    /// stranger, someone whose session or token has ended like someone who is not signed in, and an
+    /// API token that can only read is refused at once.
     pub(crate) async fn write_in(&self, scope: &Scope) -> Result<WorkspaceTx, DbError> {
         scope.may_write()?;
         let mut locked = self.write_as_invitee(scope.workspace_id()).await?;
-        let role = role_in(locked.conn(), scope.workspace_id(), scope.user_id()).await?;
-        Ok(WorkspaceTx {
-            locked,
-            scope: scope.clone().with_role(role),
-        })
+        let scope = scope.hold(locked.conn()).await?;
+        Ok(WorkspaceTx { locked, scope })
     }
 }
 

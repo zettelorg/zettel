@@ -21,8 +21,8 @@
 #   lint    linters, ratchets, clippy, codegen drift, docs, cargo-deny
 #   build   compiles every Rust test binary once, into the cache
 #   test    runs them against a Postgres container
-#   web     formatting, eslint, tsc, vitest, vite build, the Renovate config
-#   image   docker only: the Dockerfile built, then smoke-tested (never pushed)
+#   web     formatting, eslint, tsc, vitest, vite build and its size, the Renovate config
+#   image   docker only: the Dockerfile built, smoke-tested and driven by a browser (never pushed)
 #   ci      one stable name to mark as the required status check in branch protection
 #
 # The cache only makes jobs faster: without the secrets (a fork's pull request) or with the server
@@ -227,6 +227,7 @@ jobs:
       - run: mise run check:types
       - run: mise run test:ui
       - run: mise run build:ui
+      - run: mise run check:bundle
       # Here and not in `lint`: it runs Renovate and its dependencies from npm.
       - run: mise run lint:renovate
 
@@ -234,7 +235,7 @@ jobs:
   # at release time. The toolchains live in the image's build stages; the job itself needs only docker
   # and bash, so mise installs no tools here.
   image:
-    name: Container image (build + smoke test, no push)
+    name: Container image (build, smoke test and browser tests, no push)
     runs-on: duck-runner-big
     timeout-minutes: 45
     env:
@@ -265,6 +266,9 @@ jobs:
           ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # Asks for the image again, which the builder still has. Without the credentials: a browser test
+      # needs none.
+      - run: mise run test:e2e
 
   # The single required status check. `if: always()` so it reports (red) even when a dependency
   # failed or was cancelled — a skipped required check reads as "pending" forever on some forges,
