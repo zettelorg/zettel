@@ -15,12 +15,21 @@ vi.mock("./pages", async (original) => ({
   preloadPage: vi.fn(),
 }));
 
-const everyPage = ["General", "Members", "Groups", "Invites", "API tokens", "Audit log"];
+const everyPage = [
+  "General",
+  "Members",
+  "Groups",
+  "Invites",
+  "API tokens",
+  "Audit log",
+  "Spaces",
+  "Pages without an owner",
+];
 
 describe("the pages of a workspace's settings", () => {
   it.each<[WorkspaceRole, string[]]>([
-    ["guest", ["General", "API tokens"]],
-    ["member", ["General", "Members", "Groups", "API tokens"]],
+    ["guest", ["General", "API tokens", "Spaces"]],
+    ["member", ["General", "Members", "Groups", "API tokens", "Spaces"]],
     ["admin", everyPage],
     ["owner", everyPage],
   ])("offer a %s what they may open", async (role, pages) => {

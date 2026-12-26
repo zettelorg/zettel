@@ -17,6 +17,7 @@ export type { Column } from "./shared/data-table";
 export { Failures } from "./shared/failures";
 export { FormDialog, type FormDialogProps } from "./shared/form-dialog";
 export { Section, SettingsFrame, SettingsPage, type FrameItem } from "./shared/frame";
+export { lifetimeOptions } from "./shared/lifetimes";
 export { ListSection } from "./shared/list";
 export { NameForm } from "./shared/name-form";
 export { onSingleClick } from "./shared/once";
