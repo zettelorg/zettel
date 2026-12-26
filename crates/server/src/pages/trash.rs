@@ -10,7 +10,6 @@ use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Lists what the caller can see of the trash, newest first, at most 500 pages.
@@ -33,10 +32,10 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn list_trashed_pages(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<Vec<TrashedPage>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().trash(&scope).await?))
 }
 
 /// Puts a page and everything below it in the trash.
@@ -64,11 +63,12 @@ pub(crate) async fn list_trashed_pages(
     )
 )]
 pub(crate) async fn trash_page(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().trash_page(&scope, page_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Takes a page out of the trash, with the pages that went there together with it.
@@ -99,12 +99,12 @@ pub(crate) async fn trash_page(
     )
 )]
 pub(crate) async fn restore_page(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_body): Body<RestorePage>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(to): Body<RestorePage>,
 ) -> Result<Json<Page>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().restore_page(&scope, page_id, &to).await?))
 }
 
 /// Deletes a page in the trash for good, with the pages below it.
@@ -132,9 +132,10 @@ pub(crate) async fn restore_page(
     )
 )]
 pub(crate) async fn delete_page(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberWithFull>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().delete_page(&scope, page_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

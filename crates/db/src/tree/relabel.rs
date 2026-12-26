@@ -27,7 +27,7 @@ use crate::write::WorkspaceTx;
 /// # Errors
 ///
 /// Fails if a query fails, or if `root` was read in another transaction.
-pub async fn relabel(
+pub(crate) async fn relabel(
     tx: &mut WorkspaceTx,
     root: &mut LivePage,
     to: SharingMode,

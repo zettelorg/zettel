@@ -12,7 +12,6 @@ use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Makes a page in a space or below another page.
@@ -41,11 +40,12 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn create_page(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    Body(_body): Body<NewPage>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Body(new): Body<NewPage>,
 ) -> Result<(StatusCode, Json<Page>), AppError> {
-    Err(not_built())
+    let page = state.db().create_page(&scope, &new).await?;
+    Ok((StatusCode::CREATED, Json(page)))
 }
 
 /// Changes the title or the icon of a page.
@@ -74,12 +74,12 @@ pub(crate) async fn create_page(
     )
 )]
 pub(crate) async fn change_page(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_body): Body<PageEdit>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(edit): Body<PageEdit>,
 ) -> Result<Json<Page>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().edit_page(&scope, page_id, &edit).await?))
 }
 
 /// Moves a page, and everything below it, to another place.
@@ -111,12 +111,12 @@ pub(crate) async fn change_page(
     )
 )]
 pub(crate) async fn move_page(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_body): Body<MovePage>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(to): Body<MovePage>,
 ) -> Result<Json<Page>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().move_page(&scope, page_id, &to).await?))
 }
 
 /// Copies a page next to the original, with or without the pages below it.
@@ -148,10 +148,11 @@ pub(crate) async fn move_page(
     )
 )]
 pub(crate) async fn duplicate_page(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_body): Body<DuplicatePage>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(DuplicatePage { subpages }): Body<DuplicatePage>,
 ) -> Result<(StatusCode, Json<DuplicatedPage>), AppError> {
-    Err(not_built())
+    let copied = state.db().duplicate_page(&scope, page_id, subpages).await?;
+    Ok((StatusCode::CREATED, Json(copied)))
 }
