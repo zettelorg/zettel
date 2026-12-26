@@ -173,20 +173,29 @@ describe("patchTree", () => {
   });
 });
 
-describe("speed", () => {
-  it("builds 10,000 pages, and patches one of them, quickly", () => {
-    const nodes = manyNodes(10_000);
-    const tree = buildTree(nodes);
-    const one = nodes[5000];
+describe("work", () => {
+  // Without a clock, which other work on the machine would upset. The time that a person waits is measured in
+  // `e2e/perf.spec.ts`.
+  it("puts a page into its list without sorting the 10,000 that are in it", () => {
+    let looks = 0;
+    const siblings = manyNodes(10_000).map((node, at) => {
+      const position = String(at).padStart(5, "0");
+      return {
+        ...node,
+        placement: { at: "root" as const },
+        get position() {
+          looks += 1;
+          return position;
+        },
+      };
+    });
+    const tree = buildTree(siblings);
+    const one = siblings[5000];
     if (one === undefined) throw new Error("no page");
-    const times: number[] = [];
-    for (let round = 0; round < 20; round += 1) {
-      const started = performance.now();
-      patchTree(tree, [{ ...one, title: `Round ${round}` }], []);
-      times.push(performance.now() - started);
-    }
-    // One patch copies the index of all pages and sorts nothing: well under a frame. The best of
-    // many, because the machine does other things too.
-    expect(Math.min(...times)).toBeLessThan(8);
+    looks = 0;
+    const next = patchTree(tree, [{ ...one, title: "Another", position: "07000" }], []);
+    // Looking for the place in the middle, and the middle of that, takes 14 comparisons.
+    expect(looks).toBeLessThan(100);
+    expect(next.byId.get(one.id)?.title).toBe("Another");
   });
 });
