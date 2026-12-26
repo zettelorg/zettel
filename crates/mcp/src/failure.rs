@@ -3,6 +3,8 @@
 use serde_json::{Map, Value, json};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 
+use crate::reply::Reply;
+
 /// The body of a failed call: that of a failed request to the API, perhaps with more fields.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Failure(Map<String, Value>);
@@ -74,10 +76,6 @@ impl Failure {
         self
     }
 
-    pub(crate) fn into_body(self) -> Value {
-        Value::Object(self.0)
-    }
-
     pub(crate) fn code(&self) -> &str {
         let code = self.0.get("code").and_then(Value::as_str);
         code.unwrap_or_default()
@@ -86,6 +84,17 @@ impl Failure {
     #[cfg(test)]
     pub(crate) fn field(&self) -> Option<&str> {
         self.0["field"].as_str()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn into_body(self) -> Value {
+        Value::Object(self.0)
+    }
+}
+
+impl From<Failure> for Reply {
+    fn from(failure: Failure) -> Self {
+        failure.0.into()
     }
 }
 

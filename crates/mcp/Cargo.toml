@@ -17,7 +17,8 @@ axum = { workspace = true }
 futures-util = { workspace = true, features = ["std"] }
 rmcp = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+# `raw_value`: what a route answers is passed on, and not made into a tree.
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tower = { workspace = true, features = ["util"] }
@@ -29,6 +30,9 @@ zettel-api = { workspace = true }
 zettel-ops = { workspace = true }
 
 [dev-dependencies]
+# How much memory an answer takes on its way.
+allocation-counter = { workspace = true }
+proptest = { workspace = true }
 # `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["sync", "test-util", "time"] }
 utoipa = { workspace = true }

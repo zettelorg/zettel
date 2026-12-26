@@ -14,6 +14,7 @@ use zettel_ops::Effect;
 use crate::Caller;
 use crate::api::Api;
 use crate::failure::{Failure, ToolProblem};
+use crate::reply::Reply;
 use crate::text::capped;
 use crate::tools::{Reached, Tool, Tools, hints};
 
@@ -110,7 +111,7 @@ impl Finder {
         mut arguments: JsonObject,
         tools: &Tools,
         api: &Api<'_>,
-    ) -> Result<Value, Failure> {
+    ) -> Result<Reply, Failure> {
         let known: &[&str] = match self {
             Self::Find => &["query"],
             Self::Run(_) => &["name", "arguments"],
@@ -130,7 +131,9 @@ impl Finder {
                     let message = format!("`query` has at most {QUERY_CHARS} characters");
                     return Err(Failure::bad_request(message, "query"));
                 }
-                Ok(json!({ "tools": find(query, tools, api.caller) }))
+                let mut found = Reply::default();
+                found.insert("tools", find(query, tools, api.caller));
+                Ok(found)
             }
             Self::Run(runs) => {
                 let Some(Value::Object(inner)) = arguments.remove("arguments") else {

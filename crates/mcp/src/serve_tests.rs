@@ -5,7 +5,7 @@ use axum::Extension;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::get;
-use serde_json::json;
+use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use zettel_api::TokenScope;
 
@@ -16,7 +16,7 @@ use crate::testing::{caller, catalog_of_the_api};
 /// How a client speaks: since 2026-07-28 every request stands for itself, and before that it began with
 /// `initialize`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Era {
+pub(super) enum Era {
     New,
     Old(&'static str),
 }
@@ -29,7 +29,7 @@ const ERAS: [Era; 4] = [
     Era::Old("2025-03-26"),
 ];
 
-fn request(era: Era, method: &str, mut params: Value) -> Request<Body> {
+pub(super) fn request(era: Era, method: &str, mut params: Value) -> Request<Body> {
     let mut request = Request::post("/api/mcp")
         .header("host", "notes.example.org")
         .header("content-type", "application/json")
@@ -62,7 +62,7 @@ fn call(era: Era, tool: &str) -> Request<Body> {
     request(era, "tools/call", json!({ "name": tool, "arguments": {} }))
 }
 
-fn endpoint(api: Router, caller: Caller) -> Router {
+pub(super) fn endpoint(api: Router, caller: Caller) -> Router {
     let service = service(api, &catalog_of_the_api(), "1.2.3").unwrap();
     Router::new()
         .route("/api/mcp", service)
@@ -136,6 +136,60 @@ async fn both_eras_get_the_same_tools_and_answers() {
         let text = answer["content"][0]["text"].as_str().unwrap();
         assert_eq!(serde_json::from_str::<Value>(text).unwrap(), expected);
     }
+}
+
+/// A client may compare two answers, or keep them, and a model reads them as they are. So every byte is what it
+/// would be if `rmcp` had written the answer itself, with the fields of every object by their names.
+#[tokio::test]
+async fn an_answer_is_written_as_it_always_was() {
+    let list =
+        r#"[{"icon":"‹U+E0041›","id":1,"name":"a \"b\" \\ ä","tags":[{"a":{},"b":null},[]]}]"#;
+    let app = endpoint(
+        api(|| async {
+            json!([{ "name": "a \"b\" \\ ä", "id": 1, "tags": [{ "b": null, "a": {} }, []], "icon": "\u{e0041}" }])
+        }),
+        caller(TokenScope::Read),
+    );
+    let sorted = format!(r#"{{"items":{list}}}"#);
+    let refusal = r#"{"code":"bad_request","field":"x","message":"`x` is not known here"}"#;
+    for (arguments, answer, is_error) in [
+        (json!({}), sorted.as_str(), false),
+        (json!({ "x": 1 }), refusal, true),
+    ] {
+        for era in ERAS {
+            let call = json!({ "name": "list_groups", "arguments": arguments });
+            let response = app.clone().oneshot(request(era, "tools/call", call));
+            let (parts, body) = response.await.unwrap().into_parts();
+            let body = to_bytes(body, usize::MAX).await.unwrap();
+            let begins = match era {
+                Era::New => r#""resultType":"complete","#,
+                Era::Old(_) => "",
+            };
+            let text = Value::from(answer);
+            let expected = format!(
+                r#"{{"jsonrpc":"2.0","id":7,"result":{{{begins}"content":[{{"type":"text","text":{text}}}],"structuredContent":{answer},"isError":{is_error}}}}}"#
+            );
+            assert_eq!(std::str::from_utf8(&body).unwrap(), expected, "{era:?}");
+            let length = parts.headers["content-length"].to_str().unwrap();
+            assert_eq!(length.parse(), Ok(expected.len()));
+        }
+    }
+}
+
+/// `rmcp` writes what a client sends as the name of its request into the answer.
+#[tokio::test]
+async fn nothing_that_a_client_sends_is_taken_for_the_place_of_the_answer() {
+    let app = endpoint(plain(), caller(TokenScope::Read));
+    let mark = "01a2b3be-781e-76d5-bc9a-45261f736352";
+    let id = format!("{{\"{mark}\":true}}");
+    let body = json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                       "params": { "name": "list_groups", "arguments": {} } });
+    let mut request = call(Era::Old("2025-11-25"), "list_groups");
+    *request.body_mut() = body.to_string().into();
+    let (status, _, body) = send(&app, request).await;
+    assert_eq!((status.as_u16(), &body["id"]), (200, &json!(id)));
+    let items = &body["result"]["structuredContent"]["items"];
+    assert_eq!(items.as_array().map(Vec::len), Some(1));
 }
 
 #[tokio::test]

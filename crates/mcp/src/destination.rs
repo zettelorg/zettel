@@ -63,17 +63,14 @@ async fn path_to(page: Uuid, api: &Api<'_>) -> Result<Path, Failure> {
 /// Asks the API as the caller, so the line says nothing that they could not find out.
 async fn get<T: DeserializeOwned>(path: String, api: &Api<'_>) -> Result<T, Failure> {
     let workspace = api.caller.workspace_id.0;
-    let answer = api.send(Call {
+    api.get(Call {
         method: Method::Get,
         uri: format!("/api/workspaces/{workspace}/{path}"),
         body: None,
         page: None,
         approval: None,
-    });
-    serde_json::from_value(answer.await?).map_err(|error| {
-        tracing::error!(%error, "a route does not answer with its type");
-        Failure::internal()
     })
+    .await
 }
 
 #[cfg(test)]
