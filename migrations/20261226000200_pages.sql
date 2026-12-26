@@ -25,6 +25,8 @@ CREATE TABLE spaces (
         REFERENCES memberships ON DELETE SET NULL (owner_id)
 );
 CREATE UNIQUE INDEX spaces_one_private_per_member ON spaces (workspace_id, owner_id) WHERE kind = 'private';
+-- Only team spaces are ordered. An index cannot be deferred, so give all of them new positions beyond the last one.
+CREATE UNIQUE INDEX spaces_team_position_key ON spaces (workspace_id, position) WHERE kind = 'team';
 
 CREATE TABLE pages (
     workspace_id UUID NOT NULL REFERENCES workspaces ON DELETE CASCADE,
