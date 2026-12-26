@@ -1,7 +1,8 @@
 import type * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
-import { blocksOf } from "../collab/blocks";
+import { blocksOf, originalId } from "../collab/blocks";
+import { idOf } from "../flat/model";
 import type { Client } from "./client";
 import { type Allowed, countCharacters, Entries } from "./entries";
 import type { OperationName } from "./operations";
@@ -145,7 +146,13 @@ export class Oracle {
     // An image goes with one Backspace, and is not text.
     const mayTake = (char: string) =>
       allowed ? allowed.takes.has(char) : DELETING.has(name) || this.alts.has(char);
-    this.tally.observe(page, countCharacters(client.editor.state.doc), mayTake);
+    const now = countCharacters(client.editor.state.doc);
+    this.tally.observe(page, now, mayTake);
+    if (name === "typeAgain") {
+      const { $from } = client.editor.state.selection;
+      const line = idOf($from.node(1)) ?? "";
+      this.tally.typed(page, now, client.index, originalId(line));
+    }
     for (const [char, image] of imagesByAlt(client.doc)) {
       const old = images.get(char);
       if (old && old !== image) this.loose.delete(char);
@@ -302,7 +309,7 @@ export class Oracle {
 
   judge(client: Client, known: Excused): Verdict {
     const view = readView(client.editor.state.doc);
-    const lost = new Map(this.tally.lost(client).map((char) => [char, "one of equal lines"]));
+    const lost = this.tally.lost(client);
     const duplicated = new Map<string, string>();
     const excused = [...this.tornLinks].map(() => "page link of which a part was deleted");
     for (const char of this.author.keys()) {

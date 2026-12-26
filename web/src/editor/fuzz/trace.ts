@@ -115,22 +115,29 @@ function* burstSteps(rng: Rng, length: number): Generator<Step> {
 }
 
 /**
- * Lines that say the same, as in a checklist, and operations so close to each other that they are
- * undone together.
+ * Lines that say the same, as in a checklist, and people who type a text once more that is there.
+ * Operations so close to each other that they are undone together, and such that are done wherever the
+ * caret has got to.
  */
 function vary(trace: Trace, rng: Rng): Trace {
   const quick = rng.pick([0, 0, 0.3, 0.6]);
-  const hasEqualLines = rng.chance(0.4);
+  const isCopying = trace.mix === "copying";
+  const hasEqualLines = rng.chance(0.4) || isCopying;
+  const more = new Rng(trace.seed ^ 0x3c6ef372);
+  const here = more.pick([0, 0.3, 0.7]);
   const blocks = trace.blocks.map((block) => {
-    if (!hasEqualLines || rng.chance(0.3)) return block;
+    if (!hasEqualLines || (rng.chance(0.3) && !isCopying)) return block;
     const line = rng.pick(EQUAL_LINES);
     return { ...block, text: block.table === true ? line.repeat(2).slice(0, 4) : line };
   });
-  const steps = trace.steps.map((step) =>
-    step.type === "operation"
-      ? { ...step, operation: { ...step.operation, isQuick: rng.chance(quick) } }
-      : step,
-  );
+  const steps = trace.steps.map((step): Step => {
+    if (step.type !== "operation") return step;
+    const { operation } = step;
+    const isAgain = operation.name === "type" && hasEqualLines && more.chance(0.4);
+    const name = isAgain ? "typeAgain" : operation.name;
+    const isHere = more.chance(here);
+    return { ...step, operation: { ...operation, name, isHere, isQuick: rng.chance(quick) } };
+  });
   return { ...trace, blocks, steps, hasAccents: rng.chance(0.4) };
 }
 

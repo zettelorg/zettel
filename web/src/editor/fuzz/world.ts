@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
-import { caretPlace, misplacedCaret } from "./caret";
+import { caretPlace, isInsideCharacter, misplacedCaret } from "./caret";
 import { Client, type ClientOptions, onLocalUpdate } from "./client";
 import { Budget, LoopError } from "./limits";
 import type { Network } from "./network";
@@ -100,6 +100,7 @@ export class World {
       this.oracle.look(client, () => receive(updates));
       const wrong = caret && misplacedCaret(caret, client.editor.state);
       if (wrong) this.fail("caret", "it left its text", `client ${client.index}: ${wrong}`);
+      this.checkCaret(client);
     };
     return client;
   }
@@ -122,6 +123,11 @@ export class World {
     }
   }
 
+  private checkCaret({ editor, index }: Client): void {
+    if (!isInsideCharacter(editor.state)) return;
+    this.fail("caret", "it is inside a character", `client ${index}`);
+  }
+
   private operate(index: number, operation: Operation): void {
     const client = this.clients[index];
     if (!client) return;
@@ -133,6 +139,7 @@ export class World {
     const { name } = operation;
     const wrong = this.oracle.observe(client, name, () => perform(client, operation, newText));
     if (wrong.length > 0) this.fail("wrong", name, wrong.join(", "));
+    this.checkCaret(client);
   }
 
   private fail(kind: FailureClass, cause: string, detail: string): void {

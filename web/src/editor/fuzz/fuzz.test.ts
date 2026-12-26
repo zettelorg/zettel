@@ -59,6 +59,7 @@ const MIXES: readonly MixName[] = [
   "undoing",
   "bursts",
   "holding",
+  "copying",
 ];
 
 /** Every mix in a long run. In a short one only for the variant with the most trouble. */
