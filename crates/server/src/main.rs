@@ -1,5 +1,8 @@
 //! The `zettel` binary: reads config from the environment and serves the router.
 //!
+//! `zettel reset-link <email>` prints a link to choose a new password with, and does not start a
+//! server. It is the way back in for an admin who is locked out.
+//!
 //! - `DATABASE_URL` — Postgres connection URL (required), e.g.
 //!   `postgres://zettel:secret@localhost:5432/zettel`. Pending migrations are applied
 //!   on startup.
@@ -16,21 +19,96 @@
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
+use std::ffi::OsString;
+use std::io::Write as _;
 use std::net::SocketAddr;
 
-use anyhow::Context as _;
-use zettel_server::{AppState, Config, log_filter_from_env};
+use anyhow::{Context as _, bail};
+use zettel_api::{EmailAddress, ResetToken, SetupToken};
+use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
+use zettel_server::auth::random_bytes;
+use zettel_server::{AppState, Config, PublicUrl, log_filter_from_env};
+
+const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>";
+
+/// What the binary is asked to do.
+enum Command {
+    Serve,
+    ResetLink(EmailAddress),
+}
+
+impl Command {
+    /// Reads the arguments, without the name of the binary.
+    fn read(arguments: impl Iterator<Item = OsString>) -> anyhow::Result<Self> {
+        let arguments: Vec<String> = arguments
+            .map(|argument| argument.into_string().ok().context(USAGE))
+            .collect::<Result<_, _>>()?;
+        match &arguments[..] {
+            [] => Ok(Self::Serve),
+            [command, email] if command == "reset-link" => {
+                Ok(Self::ResetLink(email.clone().try_into()?))
+            }
+            _ => bail!(USAGE),
+        }
+    }
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(log_filter_from_env()?)
-        .init();
+    let command = Command::read(std::env::args_os().skip(1))?;
+    let log = tracing_subscriber::fmt().with_env_filter(log_filter_from_env()?);
+    match command {
+        Command::Serve => {
+            log.init();
+            serve().await
+        }
+        Command::ResetLink(email) => {
+            // Only the link goes to stdout.
+            log.with_writer(std::io::stderr).init();
+            print_reset_link(&email).await
+        }
+    }
+}
 
-    let config = Config::from_env()?;
-    let addr = config.bind;
+async fn connect(config: &Config) -> anyhow::Result<Db> {
     let db = zettel_db::connect_and_migrate(config.database_url.expose()).await?;
     tracing::info!("database connected and migrated");
+    Ok(db)
+}
+
+async fn print_reset_link(email: &EmailAddress) -> anyhow::Result<()> {
+    let config = Config::from_env()?;
+    let db = connect(&config).await?;
+    let token = ResetToken::from_bytes(&random_bytes()?);
+    let by = ResetIssuer::CommandLine(email);
+    db.create_reset(by, &SecretHash::of(&token)).await?;
+    db.close().await;
+    let link = config
+        .public_url
+        .link(&format!("/reset#{}", token.expose()));
+    writeln!(std::io::stdout(), "{link}")?;
+    Ok(())
+}
+
+/// Shows the first visitor's link while nobody has claimed the server. Not through the log, where
+/// `RUST_LOG` could hide it.
+async fn print_setup_link(db: &Db, public_url: &PublicUrl) -> anyhow::Result<()> {
+    let token = SetupToken::from_bytes(&random_bytes()?);
+    match db.replace_setup_token(&SecretHash::of(&token)).await? {
+        SetupState::Claimed => {}
+        SetupState::Unclaimed => {
+            let link = public_url.link(&format!("/setup#{}", token.expose()));
+            writeln!(std::io::stderr(), "Set up Zettel: {link}")?;
+        }
+    }
+    Ok(())
+}
+
+async fn serve() -> anyhow::Result<()> {
+    let config = Config::from_env()?;
+    let addr = config.bind;
+    let db = connect(&config).await?;
+    print_setup_link(&db, &config.public_url).await?;
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
