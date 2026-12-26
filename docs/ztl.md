@@ -5,14 +5,12 @@
 
 ## 1. Install
 
-- **From a release,** for Linux: take `ztl-<version>-<system>.tar.gz` and `SHA256SUMS` from the release that your server has, check the file with
-  `sha256sum --check --ignore-missing SHA256SUMS`, and put `ztl` into a folder in your `PATH`, such as `~/.local/bin`.
-- **From source**, with [mise](https://mise.jdx.dev), in a copy of this repository:
+With [mise](https://mise.jdx.dev), in a copy of this repository:
 
-  ```sh
-  mise trust && mise install
-  mise x -- cargo install --locked --path crates/cli
-  ```
+```sh
+mise trust && mise install
+mise x -- cargo install --locked --path crates/cli
+```
 
 `ztl --version` says what you have. A `ztl` that is a little older or newer than the server works. A command that the server does not know yet
 says so, with both versions.
