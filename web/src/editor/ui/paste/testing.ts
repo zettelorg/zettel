@@ -1,15 +1,23 @@
 import { act } from "@testing-library/react";
 
 import { pasteHtml, pasteText } from "../../fuzz/client";
+import { sharedFiles } from "../files/lazy";
 import type { FileStore } from "../files/store";
 import { caretAt, openPage, type OpenPage } from "../testing";
 import { pastePlugin } from "./paste";
 
-/** A page that pastes as a page of the app does, with the caret at the start of its first block. */
-export function openForPaste(lines: readonly string[] = [""], files: FileStore | null = null) {
+/**
+ * A page that pastes as a page of the app does, with the caret at the start of its first block.
+ * `lazy`: how it fetches what copies files, when the test is about that.
+ */
+export function openForPaste(
+  lines: readonly string[] = [""],
+  files: FileStore | null = null,
+  lazy = sharedFiles,
+) {
   const page = openPage(lines);
   act(() => {
-    page.editor.registerPlugin(pastePlugin(page.editor, files));
+    page.editor.registerPlugin(pastePlugin(page.editor, files, lazy));
   });
   caretAt(page, [0, 0]);
   return page;

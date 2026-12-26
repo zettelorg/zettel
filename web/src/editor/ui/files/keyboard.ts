@@ -1,3 +1,7 @@
+import type { Editor } from "@tiptap/core";
+
+import { backToText } from "./controls";
+
 /** Whether the keyboard is on nothing: the next key would start from the top of the page. */
 const isFree = (): boolean => {
   const active = document.activeElement;
@@ -12,7 +16,8 @@ const isFree = (): boolean => {
  * hands the keyboard on once more if the block still had it.
  */
 export function keepKeyboard(mount: HTMLElement, handOn: (byPointer: boolean) => void): () => void {
-  let held: Element | null = null;
+  // The keyboard may be in the block already: on "Try again", which fetched what follows it here.
+  let held: Element | null = mount.contains(document.activeElement) ? document.activeElement : null;
   let byPointer = false;
   const lost = () => {
     const had = held;
@@ -52,4 +57,29 @@ export function keepKeyboard(mount: HTMLElement, handOn: (byPointer: boolean) =>
     // After whatever takes the block away has been drawn.
     queueMicrotask(lost);
   };
+}
+
+/** A block that holds a file, as its element in the text knows it. */
+export interface Attended {
+  editor: Editor;
+  /** Where its controls are drawn. */
+  mount: HTMLElement;
+  getPos: () => number | undefined;
+}
+
+/**
+ * Keeps the keyboard in a block whose control goes away. Whoever worked it by the keyboard goes on
+ * with the button that stands in the block now, or with the block itself, chosen in the text;
+ * whoever pressed it with the mouse goes on writing. A block that is gone leaves the keyboard to the
+ * text. Returns how to stop.
+ */
+export function attend({ editor, mount, getPos }: Attended): () => void {
+  return keepKeyboard(mount, (byPointer) => {
+    if (editor.isDestroyed) return;
+    const stays = mount.isConnected && !byPointer;
+    const next = stays ? mount.querySelector<HTMLElement>("button:not(:disabled)") : null;
+    if (next) next.focus();
+    else if (stays) backToText({ editor, getPos });
+    else editor.view.focus();
+  });
 }

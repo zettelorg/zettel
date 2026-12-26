@@ -1,18 +1,8 @@
 import type { KeyboardEvent, PointerEvent, RefObject } from "react";
 import { useState } from "react";
 
-import { clamp } from "@/lib/clamp";
-
 import type { FilePartProps } from "./pieces";
-
-export const WIDTH = { min: 10, max: 100, step: 5 };
-
-/** A whole number of percent that a picture may be as wide as. */
-const within = (width: number): number => clamp(Math.round(width), WIDTH.min, WIDTH.max);
-
-/** The width a picture is stored with, in percent of the text. Without one it fills the line. */
-export const widthOf = (stored: unknown): number =>
-  typeof stored === "number" ? within(stored) : WIDTH.max;
+import { WIDTH, widthOf, within } from "./shape";
 
 /** Which way an arrow key changes the width. Left makes a picture wider where text runs leftwards. */
 function byKey(key: string, isRtl: boolean): number {

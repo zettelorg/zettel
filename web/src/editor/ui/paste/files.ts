@@ -6,29 +6,16 @@ import type { FileId, PageId } from "@/api/types";
 
 import { pageFilesOf } from "../files/context";
 import { copyHere } from "../files/copies";
-import { fileIdOf, holdsFile } from "../files/known";
+import { fileIdOf, holdsFile } from "../files/kinds";
 import { idForCopy } from "../files/origins";
 import type { PageRecord } from "../files/record";
 import type { FileStore } from "../files/store";
 import { canEdit } from "../steps";
 import { parsePasted } from "./depth";
+import { FROM_PAGE } from "./paste";
 
 /** Which page each file in the pasted HTML was copied from. */
 export type Sources = ReadonlyMap<FileId, PageId>;
-
-const FROM_PAGE = "data-from-page";
-
-/**
- * Says on every block with a file which page it is copied from: this one, or for a file that still
- * waits for its copy here, the page it came from.
- */
-export function markSource(copied: ParentNode, page: PageId, record: PageRecord | null): void {
-  for (const block of copied.querySelectorAll<HTMLElement>("[data-file-id]")) {
-    const file = fileIdOf(block.dataset["fileId"]);
-    const copy = file === null ? undefined : record?.copies.get().get(file);
-    block.setAttribute(FROM_PAGE, copy?.from ?? page);
-  }
-}
 
 /** Reads what `markSource` wrote, from HTML that is about to be pasted. */
 export function readSources(html: string): Sources {

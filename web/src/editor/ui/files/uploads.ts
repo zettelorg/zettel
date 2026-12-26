@@ -31,6 +31,20 @@ function waitAfter(error: unknown, tries: number): number | null {
   return error instanceof TypeError ? wait : null;
 }
 
+/**
+ * How large a picture is, asked of the file itself: its block is told with the file's id, also when
+ * no editor has drawn it by then. A file that is no picture the browser can read has no size.
+ */
+function measure(record: PageRecord, { file, preview }: Running): void {
+  if (preview === null || typeof createImageBitmap !== "function") return;
+  createImageBitmap(file).then(
+    ({ width, height }) => {
+      if (width > 0 && height > 0) record.shapes.set(preview, { width, height });
+    },
+    () => undefined,
+  );
+}
+
 const previewOf = (file: File): string | null =>
   file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
 
@@ -107,6 +121,7 @@ export function upload(doc: Y.Doc, files: FileStore, block: string, file: File):
     },
   };
   record.uploads.set(new Map(record.uploads.get()).set(key, running));
+  measure(record, running);
   const progress = (sent: number) => tell(record, key, { ...running, sent });
   const send = (tries: number) => {
     files.upload(file, { progress }, stopper.signal).then(

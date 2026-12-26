@@ -6,15 +6,14 @@ import { Icon } from "@/ui";
 
 import { useCanEdit } from "../useCanEdit";
 import type { PageFiles } from "./context";
-import { fileIdOf } from "./known";
+import { backToText, leaveOnEscape } from "./controls";
+import { fileIdOf } from "./kinds";
 import { rememberShape, usePictureLoad } from "./loading";
 import {
   AGAIN_SOON,
-  backToText,
   Empty,
   Failed,
   type FilePartProps,
-  leaveOnEscape,
   Missing,
   pageOf,
   Unsure,
@@ -23,8 +22,9 @@ import {
   Waiting,
 } from "./pieces";
 import type { Upload } from "./record";
+import { storedShape, WIDTH } from "./shape";
 import { COPYING, UNCHECKED, UNCOPIED } from "./standing";
-import { useWidth, WIDTH } from "./width";
+import { useWidth } from "./width";
 
 const altOf = (part: FilePartProps): string => {
   const alt: unknown = part.node.attrs["alt"];
@@ -114,8 +114,9 @@ function WidthHandle({ part, width, handle }: { part: FilePartProps } & HandlePr
 
 /**
  * The picture at its width. Whoever may change the page gets the handle that changes it. It is
- * loaded when it comes near what is seen, and its room is kept until then: as large as it was when
- * it was last seen, or in the shape of a photograph for one that nobody has seen yet.
+ * loaded when it comes near what is seen, and its room is kept until then: as large as its block
+ * says it is, or as it was when it was last seen, or in the shape of a photograph for one that
+ * nobody has seen yet.
  */
 function Picture({ part, src, known, onBroken, children }: PictureProps) {
   const room = useRef<HTMLDivElement>(null);
@@ -123,7 +124,7 @@ function Picture({ part, src, known, onBroken, children }: PictureProps) {
   const mayEdit = useCanEdit(part.editor);
   const shapes = pageOf(part)?.record.shapes;
   const [isLoaded, setLoaded] = useState(false);
-  const shape = shapes?.get(known);
+  const shape = storedShape(part.node) ?? shapes?.get(known);
   return (
     <div ref={room} className="blk-figure-room">
       <figure

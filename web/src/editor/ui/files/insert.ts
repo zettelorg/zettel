@@ -9,9 +9,8 @@ import { createRandomId } from "../../schema/ids";
 import { insertBeside } from "../slash/insert";
 import { belowFamily, blockWithId, canEdit, runAsStep } from "../steps";
 import { type FilesContext, pageFilesOf } from "./context";
+import type { FileBlockKind } from "./kinds";
 import { upload } from "./uploads";
-
-export type FileBlockKind = "image" | "file";
 
 const kindOf = (file: File): FileBlockKind => (file.type.startsWith("image/") ? "image" : "file");
 

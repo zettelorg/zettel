@@ -120,6 +120,8 @@ fn own_attributes(kind: NodeKind) -> Attributes {
             null(attribute::FILE_ID),
             null(attribute::ALT),
             null(attribute::WIDTH),
+            null(attribute::NATURAL_WIDTH),
+            null(attribute::NATURAL_HEIGHT),
         ],
         NodeKind::File => vec![null(attribute::FILE_ID), null(attribute::NAME)],
         NodeKind::PageBlock | NodeKind::PageLink => vec![null(attribute::PAGE_ID)],
@@ -173,10 +175,17 @@ mod tests {
 
     /// The hash of the description of each version. **Never change a row that has shipped**: a
     /// changed description is a new version, with a new row.
-    const FROZEN: [(u32, &str); 1] = [(
-        1,
-        "2743ee528cc06ed855c887c1fb60ce6d4ef11ce8208ddb8d1479c49e028c35c8",
-    )];
+    const FROZEN: [(u32, &str); 2] = [
+        (
+            1,
+            "2743ee528cc06ed855c887c1fb60ce6d4ef11ce8208ddb8d1479c49e028c35c8",
+        ),
+        // A picture says how large it is, so that its place is kept before it has loaded.
+        (
+            2,
+            "9a07e8b730d596d8a66321029a346a40ac10de4fec55c13ecaeaa3678c55ff29",
+        ),
+    ];
 
     #[test]
     fn a_changed_schema_has_a_new_version() {
@@ -192,7 +201,7 @@ mod tests {
     #[test]
     fn the_description_reads_like_a_prosemirror_schema() {
         let json = serde_json::to_value(describe()).unwrap();
-        assert_eq!(json["version"], 1);
+        assert_eq!(json["version"], 2);
         assert_eq!(
             json["nodes"]["textBlock"],
             json!({

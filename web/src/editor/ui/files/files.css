@@ -1,56 +1,6 @@
-/* Pictures and files, in the design "Still": a quiet sunken fill, and a dashed edge only for what is
-   still to be chosen. Lengths that depend on the side text begins on are logical. */
+/* What is in the blocks of pictures and files once they are worked: the handle for the width, the
+   description, an upload and its progress. `room.css` has their sizes. */
 @layer components {
-  .blk[data-block="image"] > .blk-part,
-  .blk[data-block="file"] > .blk-part {
-    flex: 1;
-    min-width: 0;
-    font-size: 0.8125rem;
-    line-height: 1.4;
-  }
-
-  /* The picture is as wide as its share of the line says, and begins where the text does. */
-  .blk-figure-room {
-    display: flex;
-  }
-
-  .blk-figure {
-    position: relative;
-    min-inline-size: 3rem;
-    max-inline-size: 100%;
-    margin: 0;
-  }
-
-  /* A picture is as large as it is, and no wider than the line, until somebody gives it a width. */
-  .blk-figure:not([data-sized]) {
-    inline-size: fit-content;
-  }
-
-  .blk-picture {
-    display: block;
-    max-inline-size: 100%;
-    block-size: auto;
-    border-radius: var(--radius-md);
-    background: var(--sunken);
-  }
-
-  .blk-figure[data-sized] > .blk-picture {
-    inline-size: 100%;
-  }
-
-  /* A picture that nobody has seen yet has no shape to keep room for. It gets that of a photograph
-     as wide as the line or as its own width says, so that it is loaded only near what is seen, and
-     the text below it moves once at most. One that was seen before keeps its own shape, from the
-     width and height written on it. */
-  .blk-figure[data-unshaped]:not([data-sized]) {
-    inline-size: 100%;
-  }
-
-  .blk-figure[data-unshaped] > .blk-picture {
-    inline-size: 100%;
-    aspect-ratio: 3 / 2;
-  }
-
   /* The handle for the width: a bar at the far side of the picture, 40px wide for a finger. */
   .blk-resize {
     position: absolute;
@@ -126,39 +76,8 @@
     margin-block-start: 0.375rem;
   }
 
-  /* A file, an upload, and what stands for a file that is not there: one row each. */
-  .blk-file,
-  .blk-file-missing,
-  .blk-file-empty,
-  .blk-upload {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    inline-size: 100%;
-    min-block-size: 2.5rem;
-    padding: 0.25rem 0.75rem;
-    border-radius: var(--radius-md);
-    background: var(--sunken);
-    color: var(--ink);
-  }
-
   .blk-upload {
     flex-wrap: wrap;
-  }
-
-  .blk-file-empty {
-    justify-content: flex-start;
-    border: 1px dashed var(--line-strong);
-    color: var(--ink-muted);
-    font: inherit;
-    text-align: start;
-    transition: background-color var(--dur-fast) var(--easing);
-  }
-
-  .blk[data-block="image"] .blk-file-empty {
-    flex-direction: column;
-    justify-content: center;
-    min-block-size: 7rem;
   }
 
   .blk-file-empty:hover {
@@ -166,38 +85,8 @@
     color: var(--ink);
   }
 
-  .blk-file-missing {
-    color: var(--ink-muted);
-  }
-
-  /* What can be done about a file that could not be asked for stands at the far side. */
-  .blk-file-again {
-    margin-inline-start: auto;
-  }
-
   .blk-file-icon {
     color: var(--ink-muted);
-  }
-
-  .blk-file-name,
-  .blk-upload-name {
-    min-inline-size: 0;
-    overflow: hidden;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .blk-file-name {
-    flex: 0 1 auto;
-  }
-
-  .blk-file-note,
-  .blk-upload-percent {
-    flex: none;
-    color: var(--ink-muted);
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
   }
 
   .blk-upload-why {

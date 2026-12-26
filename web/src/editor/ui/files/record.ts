@@ -6,6 +6,7 @@ import type { FileId, PageId, StoredFile } from "@/api/types";
 
 import { blockId, blocksOf } from "../../collab/blocks";
 import { bodyOf } from "../../collab/body";
+import { setAttributes } from "../../collab/inlinePieces";
 import { createStore, type Store } from "../store";
 import { createKnown, fileIdOf, holdsFile, type KnownFiles } from "./known";
 import { originOf } from "./origins";
@@ -82,6 +83,20 @@ interface Owed {
   named: boolean;
 }
 
+/**
+ * What a block is told of a file that has arrived for it: which one it is, and for a picture how
+ * large it is, if anybody has seen it, so that whoever opens the page keeps its place before it has
+ * loaded.
+ */
+function give(record: PageRecord, block: Y.XmlElement, { file, named }: Owed): void {
+  block.setAttribute("fileId", file.id);
+  if (named) block.setAttribute("name", file.name);
+  const shape = block.nodeName === "image" ? record.shapes.get(file.id) : undefined;
+  if (!shape) return;
+  // Numbers, as the document stores them.
+  setAttributes(block, { naturalWidth: shape.width, naturalHeight: shape.height });
+}
+
 /** The file a block is to name according to the record, when it does not name it yet. */
 function owedTo(record: PageRecord, block: Y.XmlElement): Owed | null {
   if (!holdsFile(block.nodeName)) return null;
@@ -108,10 +123,7 @@ export function settle(doc: Y.Doc): void {
   });
   if (owing.length === 0) return;
   doc.transact(() => {
-    for (const { block, owed } of owing) {
-      block.setAttribute("fileId", owed.file.id);
-      if (owed.named) block.setAttribute("name", owed.file.name);
-    }
+    for (const { block, owed } of owing) give(record, block, owed);
   }, filesOrigin);
 }
 

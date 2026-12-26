@@ -15,13 +15,13 @@ import { Icon } from "@/ui";
 
 import { useCanEdit } from "../useCanEdit";
 import type { PageFiles } from "./context";
-import { fileIdOf } from "./known";
+import { leaveOnEscape } from "./controls";
+import { fileIdOf } from "./kinds";
 import { plainName } from "./names";
 import {
   Empty,
   Failed,
   type FilePartProps,
-  leaveOnEscape,
   Missing,
   Name,
   pageOf,

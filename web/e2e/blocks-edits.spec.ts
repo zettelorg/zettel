@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
   addPicture,
@@ -10,6 +10,7 @@ import {
   openPage,
   shown,
 } from "./blocks-page.ts";
+import { comeToRest } from "./support/rest.ts";
 
 /** What goes wrong easily: a slash that is no question, keys that take too much, a drag that leaves the screen. */
 
@@ -92,31 +93,40 @@ test("a block is dragged past the edge of the screen, and the handle is there ag
   await expect(grip.locator("..")).toHaveCSS("opacity", "1");
 });
 
+/**
+ * How far the menu of blocks stands from the last line, both read in one look at the page: read one
+ * after the other, a page that is still scrolling gives each from another moment.
+ */
+const GAP = `(() => {
+  const menu = document.querySelector('[role="listbox"][aria-label="Blocks"]');
+  const line = [...document.querySelectorAll(".ProseMirror > .blk")].at(-1);
+  if (!menu || !line) return null;
+  return Math.round(menu.getBoundingClientRect().top - line.getBoundingClientRect().top);
+})()`;
+
 test("a menu and a bar stay with their text when the page scrolls", async ({ page }) => {
   await openPage(page);
   await lines(page, ...Array.from({ length: 45 }, (_, index) => `line ${index}`));
   await page.keyboard.press("Enter");
   await page.keyboard.type("/");
-  const gap = async (floating: Locator) => {
-    const [text, box] = await Promise.all([
-      blocks(page).last().boundingBox(),
-      floating.boundingBox(),
-    ]);
-    if (!text || !box) throw new Error("Not drawn");
-    return Math.round(box.y - text.y);
-  };
-  const before = await gap(menu(page));
-  // A little further down, where the line stays in view: one that leaves it takes its menu along.
-  // The pointer is over the text, so that it is the page that the wheel turns.
+  await expect(menu(page)).toBeVisible();
+  const gap = (): Promise<unknown> => page.evaluate(GAP);
+  // Measured once the page has come to rest after the typing, which scrolled it.
+  await comeToRest(page);
+  const before = await gap();
+  // The pointer is over the text and beside the menu, at the far end of the lines: over the menu the
+  // wheel turns its list and never the page, and the menu stands above or below its line as there
+  // is room. The line is the last of the page, which is scrolled to its end: there is room to
+  // scroll up, and none to scroll down.
   const line = await blocks(page).last().boundingBox();
   if (!line) throw new Error("Not drawn");
-  await page.mouse.move(line.x + line.width / 2, line.y - 40);
+  await page.mouse.move(line.x + line.width - 8, line.y - 40);
   const scrolled = () => page.evaluate("document.querySelector('main')?.scrollTop ?? 0");
   const from = await scrolled();
-  await page.mouse.wheel(0, 60);
-  await expect.poll(scrolled).toBeGreaterThan(Number(from));
+  await page.mouse.wheel(0, -60);
+  await expect.poll(scrolled).toBeLessThan(Number(from));
   await expect(menu(page)).toBeVisible();
-  await expect.poll(() => gap(menu(page))).toBe(before);
+  await expect.poll(gap).toBe(before);
   // Scrolled out of view, the text takes its menu along: nothing floats over other lines.
   await page.mouse.wheel(0, -4000);
   await expect(menu(page)).toBeHidden();

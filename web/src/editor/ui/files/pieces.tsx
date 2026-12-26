@@ -1,7 +1,6 @@
 import type { Editor } from "@tiptap/core";
-import { NodeSelection } from "@tiptap/pm/state";
 import { RefreshCw, X } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { Button, Icon } from "@/ui";
 
@@ -11,7 +10,9 @@ import { createStore, useStore } from "../store";
 import { changeBlock } from "../steps";
 import { useCanEdit } from "../useCanEdit";
 import { type FilesContext, type PageFiles, pageFilesOf } from "./context";
-import { type FileBlockKind, pickInto } from "./insert";
+import { leaveOnEscape } from "./controls";
+import { pickInto } from "./insert";
+import type { FileBlockKind } from "./kinds";
 import { plainName } from "./names";
 import { originOf } from "./origins";
 import type { Upload } from "./record";
@@ -24,9 +25,6 @@ export interface FilePartProps extends BlockPartProps {
 }
 
 export const NOT_HERE = "This file is not on this page";
-
-/** What in such a block is worked by itself: a button, a field, a link, the handle for the width. */
-export const CONTROLS = 'button, input, a, [role="slider"]';
 
 /** The files of the page this block is on, or `null` for a page that has none. */
 export const pageOf = ({ editor, context }: FilePartProps): PageFiles | null =>
@@ -41,21 +39,6 @@ export function useUpload(part: FilePartProps): Upload | null {
   const id = idOf(part.node);
   return (record && id !== null ? uploads.get(originOf(record, id)) : null) ?? null;
 }
-
-/** Gives the keyboard back to the text, with the block chosen as it was when its controls were entered. */
-export function backToText({ editor, getPos }: Pick<FilePartProps, "editor" | "getPos">): void {
-  const pos = getPos();
-  const { state, view } = editor;
-  if (pos !== undefined) view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos)));
-  view.focus();
-}
-
-/** Escape in a control of the block leaves the block. */
-export const leaveOnEscape = (props: FilePartProps) => (event: KeyboardEvent) => {
-  if (event.key !== "Escape") return;
-  event.stopPropagation();
-  backToText(props);
-};
 
 /** Takes the block away, wherever it is by now, as a step of its own. */
 function removeBlock({ editor, node }: FilePartProps): void {

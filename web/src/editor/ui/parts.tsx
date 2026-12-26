@@ -9,9 +9,9 @@ import { BlockViews } from "./blocks/views";
 import { codeBlockView } from "./code/CodeBlockView";
 import { CodeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
-import { createFiles } from "./files/context";
-import { FileBlocks } from "./files/fileBlocks";
-import { pickFiles } from "./files/insert";
+import type { FilesContext } from "./files/context";
+import { FileBlocks, pickLater } from "./files/fileBlocks";
+import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
 import type { FileStore } from "./files/store";
 import { FormatBar } from "./format/FormatBar";
 import { LinkEditor } from "./format/LinkEditor";
@@ -40,24 +40,33 @@ export interface BlockUiOptions {
   pages?: PageDirectory | null;
   /** The files of the page. Without it, pictures and files show their text and none can be added. */
   files?: FileStore | null;
+  /**
+   * Fetches what draws pictures and files and puts them on the page. It is a file of its own, which
+   * a page without pictures and files never asks for. Without it, the one every page fetches.
+   */
+  loadFiles?: LoadFiles;
 }
 
 type Part = LayerPart["Part"];
 
 /** Every extension of this folder, and what each of them draws over the page. */
-export function assemble({ pages = null, files = null }: BlockUiOptions = {}): AnyExtension[] {
-  const uploads = createFiles(files);
+export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
+  const { pages = null, files = null, loadFiles } = options;
+  const uploads: FilesContext = { files };
+  const lazy = loadFiles ? lazyFiles(loadFiles) : sharedFiles;
   const makers: BlockMakers = {
     ...(files && {
-      image: (editor: Editor) => pickFiles(editor, uploads, "image"),
-      file: (editor: Editor) => pickFiles(editor, uploads, "file"),
+      image: (editor: Editor) => pickLater(lazy, editor, uploads, "image"),
+      file: (editor: Editor) => pickLater(lazy, editor, uploads, "file"),
     }),
     ...(pages && {
       pageLink: askForPage,
       subpage: (editor: Editor) => void addSubpage(editor, pages),
     }),
   };
-  const sources: readonly Source[] = [slashSource(makers), ...(pages ? pageSources(pages) : [])];
+  // The menu of blocks begins to fetch what its entries for pictures and files open.
+  const blocks = slashSource(makers, { image: lazy.want, file: lazy.want });
+  const sources: readonly Source[] = [blocks, ...(pages ? pageSources(pages) : [])];
   const handle = createHandleState();
   const portals = createPortals();
   const format = createFormatState();
@@ -84,8 +93,8 @@ export function assemble({ pages = null, files = null }: BlockUiOptions = {}): A
     TypedLinks,
     SelectText,
     BlockSelecting,
-    FileBlocks.configure({ context: uploads, portals }),
-    PasteCleaning.configure({ files }),
+    FileBlocks.configure({ context: uploads, portals, lazy }),
+    PasteCleaning.configure({ files, lazy }),
     HandleHover.configure({ state: handle }),
     Formatting.configure({ state: format }),
     Suggest.configure({ sources }),

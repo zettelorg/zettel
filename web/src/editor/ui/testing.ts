@@ -9,7 +9,12 @@ import type { MergeGuard } from "../collab/mergeGuard";
 import { readBlocks } from "../flat/model";
 import { shownPage } from "../fuzz/page";
 import { storedPage } from "../fuzz/seed";
+import { fetched } from "./files/lazy";
 import { blockUi } from "./index";
+
+// A test finds pictures and files fetched, as a page does a moment after it has opened. One that
+// is about that moment gives its page a way of its own to fetch them.
+await fetched();
 
 /** `">>todo:text"`: a level per `>`, the kind unless it is a paragraph, the text. */
 export function blockOf(line: string, index: number): JSONContent {

@@ -1,16 +1,10 @@
-import { parseId } from "@/api/boundary";
 import { ApiError } from "@/api/errors";
 import type { FileId, StoredFile } from "@/api/types";
 
 import { createStore, type Store } from "../store";
 import type { FileStore } from "./store";
 
-/** The id in a block's attribute, if it is one. A document may hold anything there. */
-export const fileIdOf = (stored: unknown): FileId | null =>
-  typeof stored === "string" ? parseId("FileId", stored) : null;
-
-/** Whether blocks of that name hold a file. */
-export const holdsFile = (name: string): boolean => name === "image" || name === "file";
+export { fileIdOf, holdsFile } from "./kinds";
 
 /** The files of a page as far as they are known, and how the last asking for them ended. */
 export interface Known {
