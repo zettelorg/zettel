@@ -1,11 +1,13 @@
 import * as Y from "yjs";
 
+import { type Context, contextAt } from "./context";
 import {
   inlineNodeIn,
   type InlinePiece,
   itemsOf,
   lastAttribute,
   lastAttributes,
+  nodeUnit,
   textItems,
 } from "./inlinePieces";
 
@@ -17,20 +19,27 @@ interface Placed {
   _item: Y.Item | null;
 }
 
+/** Lost text that was typed in one go, or a lost inline node, with the Yjs clock it begins at. */
+export interface LostPiece {
+  clock: number;
+  piece: InlinePiece;
+}
+
 /** Text that a change deleted without its author having seen it. Holds in any copy of the page. */
 export interface LostText {
   /**
-   * The id of the block that is made for it if it has nowhere else to go. It comes from the first
-   * character, so whoever puts the text back, this browser or the server, makes the same block. `null`
-   * lets the block have any id.
+   * The Yjs client it was typed under. The server knows it by that name and may put it back as well.
+   * `null` when only this browser knows that it is lost.
    */
-  rescueId: string | null;
+  client: number | null;
+  pieces: LostPiece[];
+  /** What this client had deleted itself at the same place before: a clock and a length each. */
+  erased: [number, number][];
   /** The block it was in. A copy of that block has the same id. */
   blockId: string | null;
   indent: number;
-  /** Inline units before it which that author did see. */
-  offset: number;
-  pieces: InlinePiece[];
+  /** Where it was in what that author did see. */
+  context: Context;
 }
 
 /** The same in the document where it was lost. */
@@ -62,7 +71,7 @@ export function liveBlockBefore(
 }
 
 /** What is known of it before its place is. */
-type Loose = Pick<LostText, "rescueId" | "offset" | "pieces">;
+type Loose = Omit<LostText, "blockId" | "indent">;
 
 export function lostFrom(container: Y.XmlElement, fragment: Y.XmlFragment, text: Loose): LostRun {
   const id = lastAttribute(container, "id");
@@ -113,53 +122,89 @@ function fateOf({ transaction, explicit, isOurs }: Loss, item: Y.Item, id: Y.ID)
 
 /** Collects the lost content of one block in runs, each at the offset its deleter would give it. */
 class Runs {
-  readonly runs: Loose[] = [];
-  private offset = 0;
-  /** Who wrote the run that is open. A run has one author, and is named after the first character. */
-  private author: number | null = null;
+  private readonly runs: (Omit<Loose, "context"> & { offset: number })[] = [];
+  /** What the deleter saw. */
+  private readonly seen: string[] = [];
+  /** The run that is open. A run has one author, and ends at what the deleter saw. */
+  private open: (typeof this.runs)[number] | null = null;
+  /** What its author had deleted at this place, before a run was open. */
+  private erased: [number, number][] = [];
 
   add(fate: Fate, { client, clock }: Y.ID, piece: InlinePiece): void {
     if (fate === "gone") return;
     if (fate === "seen") {
-      this.offset += 1;
-      this.author = null;
+      this.seen.push(piece.type === "text" ? piece.text : nodeUnit(piece.name, piece.attributes));
+      this.open = null;
+      this.erased = [];
       return;
     }
-    if (this.author !== client) {
-      this.runs.push({ rescueId: `r${client}-${clock}`, offset: this.offset, pieces: [] });
+    if (this.open?.client !== client) {
+      this.open = { client, pieces: [], erased: this.erased, offset: this.seen.length };
+      this.runs.push(this.open);
+      this.erased = [];
     }
-    this.author = client;
-    const pieces = this.runs.at(-1)?.pieces ?? [];
-    const last = pieces.at(-1);
-    if (piece.type === "text" && last?.type === "text" && last.marks === piece.marks) {
-      last.text += piece.text;
-    } else pieces.push(piece);
+    const last = this.open.pieces.at(-1);
+    if (last && continues(last, clock, piece)) last.piece = joined(last.piece, piece);
+    else this.open.pieces.push({ clock, piece });
+  }
+
+  finish(): Loose[] {
+    return this.runs.map(({ offset, ...run }) => ({
+      ...run,
+      context: contextAt(this.seen, offset),
+    }));
+  }
+
+  /** The author deleted this earlier. The server may not know that yet. */
+  skip({ clock }: Y.ID, length: number): void {
+    (this.open?.erased ?? this.erased).push([clock, length]);
+  }
+}
+
+const continues = ({ clock, piece }: LostPiece, next: number, other: InlinePiece): boolean =>
+  piece.type === "text" &&
+  other.type === "text" &&
+  piece.marks === other.marks &&
+  clock + piece.text.length === next;
+
+const joined = (piece: InlinePiece, more: InlinePiece): InlinePiece =>
+  piece.type === "text" && more.type === "text"
+    ? { ...piece, text: piece.text + more.text }
+    : piece;
+
+/** Reads the text of one `Y.XmlText`, dead or alive. */
+function readText(loss: Loss, text: Y.XmlText, runs: Runs): void {
+  const { transaction } = loss;
+  // The marks its author saw. A format can be somebody else's, whatever became of it now.
+  const counts = ({ id, deleted }: Y.Item) =>
+    id.clock < (transaction.beforeState.get(id.client) ?? 0) &&
+    (!deleted || Y.isDeleted(transaction.deleteSet, id));
+  for (const { item, text: units, marks } of textItems(text, counts)) {
+    if (units === null) {
+      if (loss.isOurs(item.id.client)) runs.skip(item.id, item.length);
+      continue;
+    }
+    for (const [at, unit] of units.split("").entries()) {
+      const id = Y.createID(item.id.client, item.id.clock + at);
+      const fate = fateOf(loss, item, id);
+      const wasErased = fate === "gone" && item.deleted && loss.isOurs(id.client);
+      if (wasErased) runs.skip(id, 1);
+      else runs.add(fate, id, { type: "text", text: unit, marks });
+    }
   }
 }
 
 function readContainer(loss: Loss, container: Y.XmlElement): Loose[] {
   const runs = new Runs();
-  const counts = (format: Y.Item) => fateOf(loss, format, format.id) !== "gone";
   for (const child of itemsOf(container)) {
-    const node = inlineNodeIn(child);
-    if (node) {
-      const attributes = lastAttributes(node);
-      runs.add(fateOf(loss, child, child.id), child.id, {
-        type: "node",
-        name: node.nodeName,
-        attributes,
-      });
-    }
     const type = child.content instanceof Y.ContentType ? child.content.type : null;
-    if (!(type instanceof Y.XmlText)) continue;
-    for (const { item, text, marks } of textItems(type, counts)) {
-      for (const [at, unit] of text.split("").entries()) {
-        const id = Y.createID(item.id.client, item.id.clock + at);
-        runs.add(fateOf(loss, item, id), id, { type: "text", text: unit, marks });
-      }
-    }
+    if (type instanceof Y.XmlText) readText(loss, type, runs);
+    const node = inlineNodeIn(child);
+    if (!node) continue;
+    const piece = { type: "node" as const, name: node.nodeName, attributes: lastAttributes(node) };
+    runs.add(fateOf(loss, child, child.id), child.id, piece);
   }
-  return runs.runs;
+  return runs.finish();
 }
 
 /**

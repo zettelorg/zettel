@@ -1,0 +1,139 @@
+import { Extension } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
+import type * as Y from "yjs";
+
+import { type Context, contextAt } from "./context";
+import { placeIn, units } from "./inlineContent";
+import type { MergeGuard } from "./mergeGuard";
+import { blockId, originalId } from "./rescue";
+import { holdersOf } from "./textSlots";
+
+/** A block or a cell with text: its element, and the position where its content begins. */
+interface Holder {
+  element: Y.XmlElement;
+  node: Node;
+  start: number;
+}
+
+/** Both sides list them in the order of the page. */
+function holdersIn(doc: Node, body: Y.XmlFragment): Holder[] {
+  const elements = holdersOf(body);
+  const holders: Holder[] = [];
+  doc.descendants((node, pos) => {
+    const element = node.isTextblock ? elements[holders.length] : undefined;
+    if (element) holders.push({ element, node, start: pos + 1 });
+    return !node.isTextblock;
+  });
+  return holders;
+}
+
+const originalOf = (element: Y.XmlElement): string | null => {
+  const id = blockId(element);
+  return id === null ? null : originalId(id);
+};
+
+/** Where one end of a selection was. */
+interface End {
+  holder: Holder;
+  /** Counts the holders of the page. */
+  index: number;
+  original: string | null;
+  context: Context;
+}
+
+function endAt(holders: readonly Holder[], pos: number): End | null {
+  const index = holders.findLastIndex(({ start }) => start <= pos);
+  const holder = holders[index];
+  if (!holder || pos > holder.start + holder.node.content.size) return null;
+  const context = contextAt(units(holder.element), pos - holder.start);
+  return { holder, index, original: originalOf(holder.element), context };
+}
+
+/** The units next to a place that make up a character, or are a whole inline node. */
+function neighbours({ before, after }: Context): [string | undefined, string | undefined] {
+  const isWhole = (unit = "") => !/^[\ud800-\udfff]$/.test(unit);
+  const left = isWhole(before.at(-1)) ? before.at(-1) : before.slice(-2).join("");
+  return [left, isWhole(after[0]) ? after[0] : after.slice(0, 2).join("")];
+}
+
+/** Whether the end is in the same text as before, next to a character it was next to. */
+function isInPlace(end: End, now: End | null): boolean {
+  if (now?.holder.element !== end.holder.element) return false;
+  const [left, right] = neighbours(end.context);
+  const [nowLeft, nowRight] = neighbours(now.context);
+  if (left === undefined && right === undefined) return now.context.offset === 0;
+  return (left !== undefined && left === nowLeft) || (right !== undefined && right === nowRight);
+}
+
+/** So much more has to agree in a block that has nothing to do with the end. */
+const ENOUGH = 3;
+
+/**
+ * Where the end belongs after a change: in its block or the live copy of it, or in another block that
+ * has the text around it now, as after a split or a join. Else at the end of the block above.
+ */
+function follow(end: End, before: readonly Holder[], after: readonly Holder[]): number | null {
+  const known = new Set(before.map(({ node }) => node));
+  const matches = after.flatMap(({ element, node, start }) => {
+    const isCopy = end.original !== null && originalOf(element) === end.original;
+    if (!isCopy && known.has(node)) return [];
+    const content = units(element);
+    const { at, agreement } = placeIn(element, end.context);
+    if (!isCopy && agreement === 0) return [];
+    // A block with nothing else in it was split off.
+    const isKin = agreement === content.length || (isCopy && agreement > 0);
+    return [{ pos: start + at, agreement, score: agreement + (isKin ? ENOUGH : 0) }];
+  });
+  const [best] = matches.toSorted((a, b) => b.score - a.score || b.agreement - a.agreement);
+  if (best) return best.pos;
+  const above = after[Math.min(end.index, after.length) - 1] ?? after[0];
+  return above ? above.start + above.node.content.size : null;
+}
+
+/** Remembers the selection, and gives back what puts it where its text went. */
+function keep(view: EditorView, body: Y.XmlFragment): () => void {
+  const { selection, doc } = view.state;
+  if (!(selection instanceof TextSelection)) return () => undefined;
+  const before = holdersIn(doc, body);
+  const ends = [selection.anchor, selection.head].map((pos) => endAt(before, pos));
+  return () => {
+    const { state } = view;
+    if (state.doc === doc) return;
+    const after = holdersIn(state.doc, body);
+    const [anchor = null, head = null] = [state.selection.anchor, state.selection.head].map(
+      (pos, index) => {
+        const end = ends[index];
+        // The binding follows a place in text that is still there, and does that best.
+        return !end || isInPlace(end, endAt(after, pos)) ? pos : follow(end, before, after);
+      },
+    );
+    if (anchor === null || head === null) return;
+    const range = TextSelection.between(state.doc.resolve(anchor), state.doc.resolve(head));
+    if (!range.eq(state.selection)) view.dispatch(state.tr.setSelection(range));
+  };
+}
+
+/**
+ * The binding loses the caret when somebody moves the block it is in, splits or joins it, or turns it
+ * into code, because the text with it is deleted. Whoever is typing there would go on in another block.
+ */
+export const CaretKeeper = Extension.create<{
+  guard: MergeGuard | null;
+  body: Y.XmlFragment | null;
+}>({
+  name: "caretKeeper",
+  addOptions: () => ({ guard: null, body: null }),
+  addProseMirrorPlugins() {
+    const { guard, body } = this.options;
+    return [
+      new Plugin({
+        view: (view) => {
+          if (!guard || !body) throw new Error("CaretKeeper needs a guard and its body");
+          return { destroy: guard.aroundChanges(() => keep(view, body)) };
+        },
+      }),
+    ];
+  },
+});

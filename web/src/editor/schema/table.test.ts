@@ -54,6 +54,23 @@ describe("a command on a table with a missing cell", () => {
     expect(shape(a)).toEqual([3, 2, 3]);
   });
 
+  it("tears no text apart, wherever the padding is", () => {
+    const pair = new Pair([table]);
+    select(pair.a, 0, 0);
+    pair.a.editor.commands.addRowAfter();
+    select(pair.b, 0, 0);
+    pair.b.editor.commands.addColumnAfter();
+    pair.merged();
+    for (const act of ["addColumnAfter", "addRowBefore", "toggleHeaderRow"] as const) {
+      select(pair.a, 0, 1);
+      expect(pair.a.editor.commands[act]()).toBe(true);
+    }
+    const texts = outline(pair.a)
+      .split(" | ")
+      .filter((line) => !line.endsWith(":"));
+    expect(texts.map((line) => line.replace(/^\w+:/, ""))).toEqual(["a", "b", "c", "d"]);
+  });
+
   it("leaves other tables as they are", () => {
     const pair = new Pair([table, { ...table, id: "u" }]);
     for (const [client, act] of [

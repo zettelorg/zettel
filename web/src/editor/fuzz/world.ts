@@ -2,7 +2,8 @@ import type { Editor } from "@tiptap/core";
 import * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
-import { type Client, createClient, destroyClient, onLocalUpdate } from "./client";
+import { caretPlace, misplacedCaret } from "./caret";
+import { Client, type ClientOptions, onLocalUpdate } from "./client";
 import { Budget, LoopError } from "./limits";
 import type { Network } from "./network";
 import { type Operation, perform } from "./operations";
@@ -18,7 +19,10 @@ export type FailureClass =
   | "misplaced"
   | "invalid"
   | "livelock"
-  | "crash";
+  | "crash"
+  | "unmarked"
+  | "scrambled"
+  | "caret";
 
 export interface Failure {
   class: FailureClass;
@@ -67,12 +71,26 @@ export class World {
     this.keepsBlocks = mix === "arranging";
     const page = seedPage(blocks);
     this.oracle.add(blocks.map((block) => block.text).join(""), -1);
-    this.clients = clientIds.map((clientId, index) => createClient(page, { index, clientId }));
+    this.clients = clientIds.map((clientId, index) => this.openClient(page, { index, clientId }));
     this.network = makeNetwork(this.clients, page);
     for (const client of this.clients) {
-      this.budget.watch(client.doc);
+      client.onOpen((doc) => this.budget.watch(doc));
       onLocalUpdate(client, (update) => this.network.send(client.index, update));
     }
+  }
+
+  /** Somebody whose page is looked at whenever something arrives. */
+  private openClient(page: Uint8Array, options: ClientOptions): Client {
+    const client = new Client(page, options);
+    const receive = client.receive.bind(client);
+    client.receive = (updates) => {
+      const caret = caretPlace(client.editor.state);
+      receive(updates);
+      this.oracle.look(client);
+      const wrong = caret && misplacedCaret(caret, client.editor.state);
+      if (wrong) this.fail("caret", "it left its text", `client ${client.index}: ${wrong}`);
+    };
+    return client;
   }
 
   run(step: Step): void {
@@ -129,7 +147,12 @@ export class World {
     const page = canonical(first.editor);
     for (const { editor } of others) this.compare("documents differ", page, editor);
     for (const client of this.clients) this.checkClient(client);
-    const { lost, duplicated } = this.oracle.judge(first, this.network.leftOut);
+    const { lost, duplicated, unmarked, scrambled } = this.oracle.judge(
+      first,
+      this.network.excused,
+    );
+    for (const char of unmarked) this.fail("unmarked", "typed in italics", char);
+    for (const pair of scrambled) this.fail("scrambled", "typed next to each other", pair);
     for (const [char, cause] of lost) this.fail("lost", cause, char);
     for (const [char, cause] of duplicated) this.fail("duplicated", cause, char);
     const [misplaced] = this.keepsBlocks ? this.oracle.misplaced(first) : [];
@@ -150,22 +173,24 @@ export class World {
     }
     const [error] = contentErrors;
     if (error !== undefined) this.fail("invalid", error.slice(0, 80), contentErrors.join("; "));
+    const broken = /[\p{Surrogate}\ufffd]/u.exec(editor.state.doc.textContent);
+    if (broken) this.fail("invalid", "half an emoji", editor.state.doc.textContent);
     if (guard.isWaiting()) this.fail("invalid", "the document still waits", `client ${index}`);
     if (guard.held().length > 0) this.fail("lost", "held for good", JSON.stringify(guard.held()));
   }
 
   /** Somebody who opens the page now must see the same and write nothing. */
   private checkReload(page: string, { doc }: Client): void {
-    const fresh = createClient(Y.encodeStateAsUpdate(doc), { index: 99, clientId: 9 });
+    const fresh = new Client(Y.encodeStateAsUpdate(doc), { index: 99, clientId: 9 });
     let writes = 0;
     fresh.doc.on("update", () => writes++);
     this.compare("a fresh client differs", page, fresh.editor);
-    destroyClient(fresh);
+    fresh.close();
     if (writes > 0) this.fail("invalid", "opening the page rewrites it", bodyOf(doc).toJSON());
   }
 
   destroy(): void {
-    this.clients.forEach(destroyClient);
+    this.clients.forEach((client) => client.close());
   }
 }
 

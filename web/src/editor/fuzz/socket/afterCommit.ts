@@ -1,5 +1,7 @@
+import type { ClockRange } from "../../collab/rescue";
 import type { Client } from "../client";
 import type { Network } from "../network";
+import type { Excused } from "../oracle";
 import { Rng } from "../rng";
 import { Browser } from "./browser";
 import type { ToBrowser, ToServer } from "./messages";
@@ -19,6 +21,8 @@ export interface Trouble {
 interface Link {
   browser: Browser;
   peer: Peer | null;
+  /** What the browser said about its next update. */
+  putBack: readonly ClockRange[];
   up: ToServer[];
   down: ToBrowser[];
   connected: boolean;
@@ -41,6 +45,7 @@ export class AfterCommit implements Network {
     this.links = clients.map((client) => ({
       browser: new Browser(client),
       peer: null,
+      putBack: [],
       up: [],
       down: [],
       connected: false,
@@ -63,9 +68,10 @@ export class AfterCommit implements Network {
     if (this.step(rng)) return true;
     // Nothing is on its way any more, so whatever still waits, waits for this.
     this.outage = 0;
-    this.room.endPatience();
+    this.room.helpTheAbsent();
     this.room.save();
     if (this.step(rng)) return true;
+    if (this.room.isWaiting) throw new Error("A page did not put back the text of its person");
     if (this.links.some(({ connected, browser }) => connected && !browser.isSaved)) {
       throw new Error("A browser has unsaved edits, and nothing is on its way");
     }
@@ -76,6 +82,7 @@ export class AfterCommit implements Network {
     if (this.outage > 0) this.outage -= 1;
     else if (rng.chance(0.3)) this.room.save();
     else if (this.trouble.outages && rng.chance(0.08)) this.outage = OUTAGE_STEPS;
+    if (rng.chance(0.01)) this.room.endPatience();
     if (this.trouble.crashes && rng.chance(0.015)) this.crash();
     if (this.trouble.reloads && rng.chance(0.1)) this.reload(rng.pick(this.links));
   }
@@ -95,8 +102,14 @@ export class AfterCommit implements Network {
     const message = link.up.shift();
     if (message?.type === "join") {
       link.peer = this.room.join(message, (answer) => link.down.push(answer));
-    } else if (message && link.peer && !this.room.receive(link.peer, message.update)) {
-      throw new Error("An honest update was refused");
+    } else if (message?.type === "putBack") {
+      link.putBack = message.clocks;
+    } else if (message && link.peer) {
+      const { putBack } = link;
+      link.putBack = [];
+      if (!this.room.receive(link.peer, message.update, putBack)) {
+        throw new Error("An honest update was refused");
+      }
     }
   }
 
@@ -119,13 +132,14 @@ export class AfterCommit implements Network {
     link.browser.flush();
     if (!isIdle || !link.browser.isSaved) return;
     this.disconnect(link);
+    this.room.retire(link.browser.clientId);
     link.browser.reload(this.newClient);
     this.newClient += 1;
     this.connect(link);
   }
 
-  get leftOut(): string {
-    return this.room.leftOut;
+  get excused(): Excused {
+    return this.room.excused;
   }
 
   private connect(link: Link): void {
@@ -137,7 +151,7 @@ export class AfterCommit implements Network {
 
   private disconnect(link: Link): void {
     if (link.peer) this.room.leave(link.peer);
-    Object.assign(link, { peer: null, connected: false });
+    Object.assign(link, { peer: null, putBack: [], connected: false });
     link.up.length = 0;
     link.down.length = 0;
     link.browser.disconnect();

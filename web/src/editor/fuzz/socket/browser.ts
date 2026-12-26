@@ -1,15 +1,24 @@
 import * as Y from "yjs";
 
+import type { ClockRange } from "../../collab/rescue";
 import type { Client } from "../client";
 import type { Join, Point, ToBrowser, ToServer } from "./messages";
+
+interface Unsettled {
+  update: Uint8Array;
+  putBack: readonly ClockRange[];
+  /** On this socket. */
+  number: number | null;
+}
 
 /** The browser's side of the socket: what it still has to send, and when it may. */
 export class Browser {
   private readonly client: Client;
-  /** Edits of the last moments, not merged yet. */
+  /** Edits of the last moments, not merged yet, and what they put back. */
   private recent: Uint8Array[] = [];
-  /** Own updates that are not stored yet, in order, with their number on this socket. */
-  private unsettled: { update: Uint8Array; number: number | null }[] = [];
+  private putBack: ClockRange[] = [];
+  /** Own updates that are not stored yet, in order. */
+  private unsettled: Unsettled[] = [];
   private point: Point | null = { seq: 0, epoch: 0 };
   private sent = 0;
   private send: ((message: ToServer) => void) | null = null;
@@ -19,6 +28,15 @@ export class Browser {
 
   constructor(client: Client) {
     this.client = client;
+    client.onOpen(() => {
+      client.guard.onPutBack((putBack) => {
+        this.putBack.push(...putBack.flatMap(({ clocks }) => clocks));
+      });
+    });
+  }
+
+  get clientId(): number {
+    return this.client.doc.clientID;
   }
 
   get isSaved(): boolean {
@@ -32,8 +50,10 @@ export class Browser {
   /** Merges the edits of a short while into one update, and sends it if it can. */
   flush(): void {
     if (this.recent.length === 0) return;
-    this.unsettled.push({ update: Y.mergeUpdates(this.recent), number: null });
+    const update = Y.mergeUpdates(this.recent);
+    this.unsettled.push({ update, putBack: this.putBack, number: null });
     this.recent = [];
+    this.putBack = [];
     this.sendUnsettled();
   }
 
@@ -53,7 +73,7 @@ export class Browser {
     this.send = null;
     this.isReady = false;
     this.sent = 0;
-    this.unsettled = this.unsettled.map(({ update }) => ({ update, number: null }));
+    this.unsettled = this.unsettled.map((own) => ({ ...own, number: null }));
   }
 
   /**
@@ -62,7 +82,7 @@ export class Browser {
    */
   reload(clientId: number): void {
     if (!this.isSaved) throw new Error("Unsaved edits would be gone");
-    this.client.doc.clientID = clientId;
+    this.client.reload(clientId);
     this.point = null;
   }
 
@@ -72,6 +92,7 @@ export class Browser {
       if (own.number !== null) continue;
       this.sent += 1;
       own.number = this.sent;
+      if (own.putBack.length > 0) this.send({ type: "putBack", clocks: own.putBack });
       this.send({ type: "update", update: own.update });
     }
   }

@@ -1,0 +1,58 @@
+import { type EditorState, TextSelection } from "@tiptap/pm/state";
+
+import { TRACKED } from "./trace";
+import { onlyPlace, readView, type View } from "./view";
+
+/** The characters around a caret, nearest first on both sides. */
+interface Around {
+  before: string[];
+  after: string[];
+}
+
+function charactersAround({ selection }: EditorState): Around | null {
+  if (!(selection instanceof TextSelection) || !selection.empty) return null;
+  const { parent, parentOffset } = selection.$from;
+  const around: Around = { before: [], after: [] };
+  parent.forEach((node, offset) => {
+    const link: unknown = node.attrs["pageId"];
+    const text = node.text ?? (typeof link === "string" ? link : "");
+    for (const { 0: char, index } of text.matchAll(TRACKED)) {
+      const at = offset + (node.isText ? index : 0);
+      if (at < parentOffset) around.before.unshift(char);
+      else around.after.push(char);
+    }
+  });
+  return around;
+}
+
+/** Where somebody was about to type. */
+export interface CaretPlace {
+  around: Around;
+  view: View;
+}
+
+export function caretPlace(state: EditorState): CaretPlace | null {
+  const around = charactersAround(state);
+  return around && { around, view: readView(state.doc) };
+}
+
+/**
+ * What is wrong with the caret after somebody else's change, or null. It has to stay next to the
+ * character on one side of it, wherever that went. Only text it has not seen may come in between.
+ */
+export function misplacedCaret({ around, view }: CaretPlace, state: EditorState): string | null {
+  const now = charactersAround(state);
+  if (!now) return null;
+  const present = readView(state.doc);
+  const sides = [
+    [around.before[0], now.before],
+    [around.after[0], now.after],
+  ] as const;
+  // Of two copies the caret may have been in the one that is gone.
+  const known = sides.filter(
+    ([char]) => char !== undefined && present.has(char) && onlyPlace(view, char),
+  );
+  if (known.length === 0) return null;
+  const isNextTo = known.some(([char, side]) => side.find((other) => view.has(other)) === char);
+  return isNextTo ? null : `${around.before[0] ?? ""}|${around.after[0] ?? ""}`;
+}

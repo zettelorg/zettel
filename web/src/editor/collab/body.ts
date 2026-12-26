@@ -5,6 +5,7 @@ import * as Y from "yjs";
 import { blockEditing } from "../flat/editing";
 import { createRandomId, type CreateId } from "../schema/ids";
 import { BlockIdentity } from "./blockIdentity";
+import { CaretKeeper } from "./caretKeeper";
 import { InlineIdentity } from "./inlineIdentity";
 import { MergeGuard } from "./mergeGuard";
 import { TEXT_HOLDERS, TextSlots } from "./textSlots";
@@ -44,11 +45,16 @@ export function openBody(doc: Y.Doc, createId: CreateId = createRandomId): PageB
   const guard = new MergeGuard(bodyOf(doc), { createId });
   const extensions = [
     ...blockEditing(createId),
-    Collaboration.configure({ document: doc, field: BODY_FIELD, yUndoOptions: { protectedNodes } }),
+    Collaboration.configure({
+      document: doc,
+      field: BODY_FIELD,
+      yUndoOptions: { protectedNodes },
+    }),
     BlockIdentity,
     InlineIdentity,
     TextSlots,
     UndoRescue.configure({ guard }),
+    CaretKeeper.configure({ guard, body: bodyOf(doc) }),
   ];
   return { guard, extensions };
 }

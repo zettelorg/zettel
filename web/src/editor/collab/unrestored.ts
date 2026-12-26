@@ -1,36 +1,12 @@
 import * as Y from "yjs";
 
-import { inlineNodeIn, type InlinePiece, lastAttributes } from "./inlinePieces";
-import { containerOf, type DeleteSet, lostFrom, type LostRun } from "./lostContent";
+import { inlineNodeIn, type InlinePiece, itemsOf, lastAttributes, textItems } from "./inlinePieces";
+import { containerOf, type DeleteSet, lostFrom, type LostPiece, type LostRun } from "./lostContent";
 
 /** What one undo reverts. */
 export interface Undone {
   insertions: DeleteSet;
   deletions: DeleteSet;
-}
-
-/** Text, or an inline node, that is deleted now. */
-interface Dead {
-  item: Y.Item;
-  piece: InlinePiece;
-}
-
-function pieceIn(item: Y.Item): InlinePiece | null {
-  if (item.content instanceof Y.ContentString) {
-    return { type: "text", text: item.content.str, marks: {} };
-  }
-  const node = inlineNodeIn(item);
-  return node && { type: "node", name: node.nodeName, attributes: lastAttributes(node) };
-}
-
-function deadIn(transaction: Y.Transaction, set: DeleteSet): Dead[] {
-  const dead: Dead[] = [];
-  Y.iterateDeletedStructs(transaction, set, (item) => {
-    if (!(item instanceof Y.Item) || !item.deleted || item.redone !== null) return;
-    const piece = pieceIn(item);
-    if (piece) dead.push({ item, piece });
-  });
-  return dead;
 }
 
 const textOf = (piece: InlinePiece): string => (piece.type === "text" ? piece.text : "");
@@ -47,6 +23,44 @@ function removedPart(piece: InlinePiece, copies: readonly InlinePiece[]): Inline
   return text === "" ? null : { ...piece, text };
 }
 
+/** Text or an inline node that is deleted, with the marks it had. */
+interface Dead {
+  item: Y.Item;
+  piece: InlinePiece;
+}
+
+/** What a set names of the inline content of a block that is gone or was undone, in its order. */
+function deadIn(container: Y.XmlElement, set: DeleteSet): Dead[] {
+  const isDead = ({ id, deleted, redone }: Y.Item) =>
+    deleted && redone === null && Y.isDeleted(set, id);
+  const dead: Dead[] = [];
+  for (const child of itemsOf(container)) {
+    const node = inlineNodeIn(child);
+    if (node && isDead(child)) {
+      const attributes = lastAttributes(node);
+      dead.push({ item: child, piece: { type: "node", name: node.nodeName, attributes } });
+    }
+    const type = child.content instanceof Y.ContentType ? child.content.type : null;
+    if (!(type instanceof Y.XmlText)) continue;
+    for (const { item, text, marks } of textItems(type, isDead)) {
+      if (text !== null && isDead(item)) dead.push({ item, piece: { type: "text", text, marks } });
+    }
+  }
+  return dead;
+}
+
+/** The blocks and cells whose content a set deletes from. */
+function containersIn(transaction: Y.Transaction, set: DeleteSet): Set<Y.XmlElement> {
+  const containers = new Set<Y.XmlElement>();
+  Y.iterateDeletedStructs(transaction, set, (item) => {
+    if (!(item instanceof Y.Item)) return;
+    const container = item.content instanceof Y.ContentString || inlineNodeIn(item);
+    const found = container ? containerOf(item) : null;
+    if (found) containers.add(found);
+  });
+  return containers;
+}
+
 /**
  * Undoing a split deletes the second half and restores that text in the first. When somebody deleted
  * the first half meanwhile, only the deletion happens and the text is gone. This finds what the undo
@@ -57,14 +71,18 @@ export function collectUnrestored(
   body: Y.XmlFragment,
   { insertions, deletions }: Undone,
 ): LostRun[] {
-  const copies = deadIn(transaction, insertions).map(({ piece }) => piece);
-  const lost = new Map<Y.XmlElement, InlinePiece[]>();
-  for (const { item, piece } of deadIn(transaction, deletions)) {
-    const container = containerOf(item);
-    const part = container?._item?.deleted ? removedPart(piece, copies) : null;
-    if (container && part) lost.set(container, [...(lost.get(container) ?? []), part]);
-  }
-  return Array.from(lost, ([container, pieces]) =>
-    lostFrom(container, body, { offset: Infinity, pieces, rescueId: null }),
+  const copies = [...containersIn(transaction, insertions)].flatMap((container) =>
+    deadIn(container, insertions).map(({ piece }) => piece),
   );
+  return [...containersIn(transaction, deletions)].flatMap((container) => {
+    if (!container._item?.deleted) return [];
+    const pieces = deadIn(container, deletions).flatMap(({ item, piece }): LostPiece[] => {
+      const part = removedPart(piece, copies);
+      return part ? [{ clock: item.id.clock, piece: part }] : [];
+    });
+    if (pieces.length === 0) return [];
+    // What was around it is no longer known. It goes to the end of its block.
+    const context = { before: [], after: [], offset: Infinity };
+    return [lostFrom(container, body, { client: null, pieces, erased: [], context })];
+  });
 }

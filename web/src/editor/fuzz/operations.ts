@@ -1,7 +1,9 @@
+import { getMarkType } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
 import { type Command, TextSelection } from "@tiptap/pm/state";
 
 import { addFirstBlock } from "../flat/keepOneBlock";
-import { indexAt } from "../flat/model";
+import { type FlatBlock, indexAt, readBlocks } from "../flat/model";
 import { deleteBlocks, moveBlock, moveDown, moveUp } from "../flat/moving";
 import { indent, outdent } from "../flat/nesting";
 import { joinWithAbove, splitBlock } from "../flat/text";
@@ -10,7 +12,10 @@ import { type Client, linesOf, pasteText, run, stopCapturing } from "./client";
 
 const EVERYTHING = [
   ["type", 30],
+  ["typeItalic", 4],
   ["link", 3],
+  ["describeImage", 3],
+  ["moveImage", 3],
   ["split", 10],
   ["join", 7],
   ["indent", 10],
@@ -90,12 +95,19 @@ interface Context {
   newText: (length: number) => string;
 }
 
+/** The position, or the one before when it is in the middle of an emoji. No caret can be there. */
+function wholePosition(doc: Node, pos: number): number {
+  const { parent, parentOffset } = doc.resolve(pos);
+  const isInside = /^\p{Surrogate}/u.test(parent.textBetween(parentOffset, parent.content.size));
+  return isInside && parentOffset > 0 ? pos - 1 : pos;
+}
+
 function placeCaret({ editor }: Client, { line, offset }: Operation): boolean {
   const { doc, tr } = editor.state;
   const lines = linesOf(doc);
   const target = lines[Math.floor(line * lines.length)];
   if (!target) return false;
-  const pos = target.start + Math.floor(offset * (target.size + 1));
+  const pos = wholePosition(doc, target.start + Math.floor(offset * (target.size + 1)));
   editor.view.dispatch(tr.setSelection(TextSelection.create(doc, pos)));
   return true;
 }
@@ -104,7 +116,7 @@ function placeCaret({ editor }: Client, { line, offset }: Operation): boolean {
 function extendSelection({ client: { editor }, extra }: Context): boolean {
   const { doc, selection, tr } = editor.state;
   const head = Math.min(selection.from + 1 + Math.floor(extra * 12), doc.content.size);
-  const range = TextSelection.between(selection.$from, doc.resolve(head));
+  const range = TextSelection.between(selection.$from, doc.resolve(wholePosition(doc, head)));
   editor.view.dispatch(tr.setSelection(range));
   return !range.empty;
 }
@@ -132,6 +144,11 @@ const MARKS: readonly [[string, object], ...[string, object][]] = [
   ["comment", { threadId: "t2" }],
 ];
 
+const chooseImage = ({ client: { editor }, extra }: Context): FlatBlock | undefined => {
+  const images = readBlocks(editor.state.doc).filter(({ node }) => node.type.name === "image");
+  return images[Math.floor(extra * images.length)];
+};
+
 type Runner = (context: Context) => void;
 
 /** Runs the command that fits the page at that moment. */
@@ -144,6 +161,27 @@ const running =
 const RUNNERS: Record<OperationName, Runner> = {
   type: ({ client: { editor }, extra, newText }) => {
     editor.view.dispatch(editor.state.tr.insertText(newText(1 + Math.floor(extra * 3))));
+  },
+  typeItalic: ({ client: { editor }, newText }) => {
+    const { schema, selection, tr } = editor.state;
+    const type = getMarkType("italic", schema);
+    const marks = selection.$from.parent.type.allowsMarkType(type) ? [type.create()] : [];
+    editor.view.dispatch(tr.replaceSelectionWith(schema.text(newText(2), marks), false));
+  },
+  describeImage: (context) => {
+    const { view } = context.client.editor;
+    const image = chooseImage(context);
+    const alt = context.newText(1);
+    const { schema, selection, tr } = view.state;
+    if (image) view.dispatch(tr.setNodeAttribute(image.pos, "alt", alt));
+    else view.dispatch(tr.insert(selection.$from.after(1), schema.node("image", { alt })));
+  },
+  moveImage: (context) => {
+    const { doc } = context.client.editor.state;
+    const image = chooseImage(context);
+    if (!image) return;
+    const before = image.index < doc.childCount / 2 ? doc.childCount : 0;
+    run(context.client, moveBlock(image.index, { before, indent: 0 }));
   },
   link: ({ client: { editor }, newText }) => {
     editor.commands.insertContent({ type: "pageLink", attrs: { pageId: newText(1) } });

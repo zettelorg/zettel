@@ -1,8 +1,12 @@
 import * as Y from "yjs";
 
+import type { DeleteSet } from "../../collab/lostContent";
+import type { ClockRange } from "../../collab/rescue";
+import type { Excused } from "../oracle";
+import { TRACKED } from "../trace";
 import type { Join, Point, ToBrowser } from "./messages";
 import { Notes } from "./notes";
-import { applyWatching, putBack, type Unseen } from "./unseen";
+import { applyWatching, putBack, textOf, type Unseen } from "./unseen";
 
 interface Entry {
   update: Uint8Array;
@@ -24,22 +28,29 @@ export interface Peer {
   unconfirmed: { number: number; needs: number }[];
   /** A difference that waits until everything in it is stored. */
   document: Document | null;
+  /** The last entry it got in a document, and not as its author sent it. */
+  logFrom: number;
 }
 
 const FIRST_SERVER_CLIENT = 900_000;
 
-/** The text an update adds that was not in the document before. */
-function newText(update: Uint8Array, stateVector: Uint8Array): string {
+/**
+ * The text that an update adds and the server did not have, and the page links in it that are on the
+ * page afterwards.
+ */
+function newContent(update: Uint8Array, stateVector: Uint8Array, deleted: DeleteSet) {
   const known = Y.decodeStateVector(stateVector);
-  return Y.decodeUpdate(update)
-    .structs.map((struct) =>
-      struct instanceof Y.Item &&
-      struct.content instanceof Y.ContentString &&
-      struct.id.clock >= (known.get(struct.id.client) ?? 0)
-        ? struct.content.str
-        : "",
-    )
-    .join("");
+  let text = "";
+  const values: unknown[] = [];
+  for (const struct of Y.decodeUpdate(update).structs) {
+    if (!(struct instanceof Y.Item)) continue;
+    const { id, content } = struct;
+    const from = Math.max((known.get(id.client) ?? 0) - id.clock, 0);
+    if (content instanceof Y.ContentString) text += content.str.slice(from);
+    const isOnPage = from === 0 && !Y.isDeleted(deleted, id);
+    if (content instanceof Y.ContentAny && isOnPage) values.push(content.arr);
+  }
+  return { text, links: JSON.stringify(values) };
 }
 
 /** The server's side of one page: nobody hears of an edit before it is stored. */
@@ -53,8 +64,12 @@ export class Room {
   /** Entries up to here were cleaned away. The last of them is still known by its number. */
   private floor = 0;
   private epoch = 1;
-  /** Page links in text that only the browser of its author would put back with them. */
-  leftOut = "";
+  /** Page links that only the page of their author would put back, until it does. */
+  private links: { client: number; char: string; since: number }[] = [];
+  /** Client ids of pages that will never come back. */
+  private readonly retired = new Set<number>();
+  /** Text that was put back here, without its marks. */
+  private plain = "";
 
   constructor(page: Uint8Array) {
     this.page = page;
@@ -91,6 +106,7 @@ export class Room {
       taken: 0,
       unconfirmed: [],
       document: null,
+      logFrom: 0,
     };
     this.peers.add(peer);
     if (point && history === "known") {
@@ -111,21 +127,33 @@ export class Room {
 
   leave(peer: Peer): void {
     this.peers.delete(peer);
-    this.takeOver((client) => client === peer.clientId);
+    this.takeOver(({ client }) => client === peer.clientId);
   }
 
-  /** False when the update is refused: it holds content under somebody else's client id. */
-  receive(peer: Peer, update: Uint8Array): boolean {
+  /**
+   * `putBack` is what the browser said before the update. False when that is refused: it holds content
+   * under somebody else's client id.
+   */
+  receive(peer: Peer, update: Uint8Array, putBack: readonly ClockRange[]): boolean {
     const { structs } = Y.decodeUpdate(update);
     if (structs.some(({ id }) => id.client !== peer.clientId)) return false;
-    const added = newText(update, Y.encodeStateVector(this.doc));
-    const unseen = this.recording(peer, () => applyWatching(this.doc, update), update);
+    const before = Y.encodeStateVector(this.doc);
+    const { ds } = Y.decodeUpdate(update);
+    const { unseen, deleted } = this.recording(peer, () => applyWatching(this.doc, update), update);
     const { pendingStructs, pendingDs } = this.doc.store;
     if (pendingStructs || pendingDs) throw new Error("An honest update waits for another one");
-    this.notes.settle(peer.clientId, added, this.log.length);
     this.notes.passTime();
-    for (const text of unseen) this.handle(text);
-    this.takeOver((_client, patience) => patience <= 0);
+    for (const one of unseen) this.handle(one);
+    const { text, links } = newContent(update, before, deleted);
+    this.notes.erase(
+      (client, clock) => Y.isDeleted(ds, Y.createID(client, clock)),
+      this.log.length,
+    );
+    this.notes.settle(peer.clientId, putBack, text, this.log.length);
+    this.links = this.links.filter(
+      ({ client, char }) => client !== peer.clientId || !links.includes(char),
+    );
+    this.takeOver(({ patience }) => patience <= 0);
     peer.taken += 1;
     // What brings nothing new repeats something that may itself not be stored yet.
     peer.unconfirmed.push({ number: peer.taken, needs: this.log.length });
@@ -149,25 +177,58 @@ export class Room {
     return result;
   }
 
-  private handle(text: Unseen): void {
-    this.leftOut += text.leftOut;
-    if (text.text === "") return;
-    const isOpen = [...this.peers].some(({ clientId }) => clientId === text.client);
-    if (isOpen) this.notes.add(text, this.log.length);
-    else this.putBack([text]);
+  private handle(unseen: Unseen): void {
+    for (const [char] of unseen.links.matchAll(TRACKED)) {
+      this.links.push({ client: unseen.client, char, since: this.log.length });
+    }
+    if (unseen.units.length === 0) return;
+    const isOpen = [...this.peers].some(({ clientId }) => clientId === unseen.client);
+    if (isOpen) this.notes.add(unseen, this.log.length);
+    else this.putBack([unseen]);
+  }
+
+  /** A page was closed for good. */
+  retire(client: number): void {
+    this.retired.add(client);
+  }
+
+  get excused(): Excused {
+    const links = this.links.filter(
+      ({ client, since }) => this.retired.has(client) || since <= this.logFrom(client),
+    );
+    return { links: links.map(({ char }) => char).join(""), plain: this.plain };
+  }
+
+  /** Whether text still waits for the page of its author. */
+  get isWaiting(): boolean {
+    return !this.notes.isEmpty();
   }
 
   private takeOver(when: Parameters<Notes["takeOver"]>[1]): void {
     this.putBack(this.notes.takeOver(this.log.length + 1, when));
   }
 
-  /** The browsers had their time. */
+  /** The pages had their time. */
   endPatience(): void {
     this.takeOver(() => true);
   }
 
+  /**
+   * Puts back what waits for pages that are not there, or that heard of the deletion only through a
+   * document: that does not tell what its author had seen.
+   */
+  helpTheAbsent(): void {
+    this.takeOver(({ client, since }) => since <= this.logFrom(client));
+  }
+
+  /** The last entry that the client did not get as its author sent it. */
+  private logFrom(client: number): number {
+    return [...this.peers].find(({ clientId }) => clientId === client)?.logFrom ?? Infinity;
+  }
+
   private putBack(texts: readonly Unseen[]): void {
     for (const text of texts) {
+      this.plain += textOf(text);
       this.recording(null, () => this.doc.transact(() => putBack(this.doc, text)));
     }
   }
@@ -177,6 +238,7 @@ export class Room {
     if (!document || document.point.seq > this.stored) return;
     peer.document = null;
     peer.heard = document.point.seq;
+    peer.logFrom = peer.heard;
     peer.send({ ...document, point: this.pointAt(document.point.seq) });
     peer.send({ type: "ready" });
   }

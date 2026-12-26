@@ -1,5 +1,4 @@
 import {
-  createChainableState,
   Extension,
   type AnyExtension,
   type Attributes,
@@ -52,16 +51,28 @@ function squareUp(tr: Transaction): void {
 
 type TableCommand = (props: CommandProps) => boolean;
 
-/** Tiptap's table commands throw on a ragged table. */
+/** Does to `tr` what was done to a transaction that began where `tr` is now. */
+function repeat(tr: Transaction, done: Transaction): void {
+  for (const step of done.steps) tr.step(step);
+  tr.setSelection(done.selection.getBookmark().resolve(tr.doc));
+}
+
+/**
+ * Tiptap's table commands throw on a ragged table. They also expect to be the first to change their
+ * transaction: after the padding they would insert cells in the middle of other cells' text.
+ */
 const onSquareTable =
   (command: () => TableCommand): (() => TableCommand) =>
   () =>
   (props) => {
-    const { tr, editor } = props;
+    const { tr, dispatch } = props;
     squareUp(tr);
-    // The state Tiptap passes still shows the page before the padding.
-    const state = createChainableState({ state: editor.state, transaction: tr });
-    return command()({ ...props, state });
+    const state = EditorState.create({ doc: tr.doc, selection: tr.selection });
+    return command()({
+      ...props,
+      state,
+      dispatch: dispatch && ((done: Transaction) => repeat(tr, done)),
+    });
   };
 
 const STRUCTURE_COMMANDS = [

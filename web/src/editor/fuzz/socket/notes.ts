@@ -1,40 +1,101 @@
+import type { ClockRange } from "../../collab/rescue";
 import type { Unseen } from "./unseen";
 
-/** Steps the author's browser has to put its text back itself. */
+/** Updates the page of the author has to put the text back itself. */
 const PATIENCE = 40;
 
+/** One unit of the text, and the entry of the log with which it was dealt with. */
+interface Waiting {
+  clock: number;
+  unit: string;
+  done: number | null;
+}
+
 interface Note {
-  text: Unseen;
+  /** What to write if the page does not. */
+  unseen: Unseen;
+  waiting: Waiting[];
   patience: number;
   /** The entry of the log whose author deleted the text. */
   since: number;
-  /** The entry that brought it back. */
-  settled: number | null;
 }
 
-/** Text the server left to the browser of its author, which puts it back in a better way. */
+/** What decides whether the server has waited long enough. */
+export interface Due {
+  client: number;
+  patience: number;
+  since: number;
+}
+
+const isOpen = ({ waiting }: Note): boolean => waiting.some(({ done }) => done === null);
+
+/** Whether all of it is there. In any order: a page puts several parts back from the end. */
+function holds(text: string, wanted: readonly string[]): boolean {
+  const left = text.split("");
+  return wanted.every((unit) => {
+    const at = left.indexOf(unit);
+    if (at !== -1) left.splice(at, 1);
+    return at !== -1;
+  });
+}
+
+/** Text the server left to the page of its author, which puts it back in a better way. */
 export class Notes {
   private notes: Note[] = [];
 
-  add(text: Unseen, since: number): void {
-    this.notes.push({ text, patience: PATIENCE, since, settled: null });
+  add(unseen: Unseen, since: number): void {
+    const waiting = unseen.units.map((unit) => ({ ...unit, done: null }));
+    this.notes.push({ unseen, waiting, patience: PATIENCE, since });
   }
 
-  /** An update of that client added these characters, in the entry `at`. */
-  settle(client: number, added: string, at: number): void {
-    for (const note of this.notes) {
-      const isBack = note.text.client === client && added.includes(note.text.text);
-      if (note.settled === null && isBack) note.settled = at;
+  /**
+   * The page says that it put back what it typed at these clocks, with the entry `at`, which added
+   * `text`. Nobody can take back more than there is.
+   */
+  settle(client: number, clocks: readonly ClockRange[], text: string, at: number): void {
+    const isNamed = (clock: number) =>
+      clocks.some(([start, length]) => clock >= start && clock < start + length);
+    for (const { unseen, waiting } of this.notes) {
+      if (unseen.client !== client) continue;
+      const named = waiting.filter(({ clock, done }) => done === null && isNamed(clock));
+      if (
+        !holds(
+          text,
+          named.map(({ unit }) => unit),
+        )
+      )
+        continue;
+      for (const one of named) one.done = at;
     }
   }
 
-  /** Those the server has to put back itself, in the entry `at`. */
-  takeOver(at: number, when: (client: number, patience: number) => boolean): Unseen[] {
-    const due = this.notes.filter(
-      ({ text, patience, settled }) => settled === null && when(text.client, patience),
-    );
-    for (const note of due) note.settled = at;
-    return due.map(({ text }) => text);
+  /**
+   * Somebody who saw it deleted some of it, or moved it on, so that does not have to come back. The
+   * page of its author hears of both changes at once and will not put it back either.
+   */
+  erase(isErased: (client: number, clock: number) => boolean, at: number): void {
+    for (const { unseen, waiting } of this.notes) {
+      for (const one of waiting) {
+        if (one.done === null && isErased(unseen.client, one.clock)) one.done = at;
+      }
+    }
+  }
+
+  /** What the server has to put back itself, with the entry `at`. */
+  takeOver(at: number, when: (note: Readonly<Due>) => boolean): Unseen[] {
+    const due = this.notes.filter((note) => {
+      const { unseen, patience, since } = note;
+      return isOpen(note) && when({ client: unseen.client, patience, since });
+    });
+    return due.map(({ unseen, waiting }) => {
+      const units = waiting.filter(({ done }) => done === null);
+      for (const one of units) one.done = at;
+      return { ...unseen, units };
+    });
+  }
+
+  isEmpty(): boolean {
+    return !this.notes.some(isOpen);
   }
 
   passTime(): void {
@@ -48,7 +109,10 @@ export class Notes {
       .map((note) => ({
         ...note,
         patience: PATIENCE,
-        settled: note.settled !== null && note.settled <= stored ? note.settled : null,
+        waiting: note.waiting.map((one) => ({
+          ...one,
+          done: one.done !== null && one.done <= stored ? one.done : null,
+        })),
       }));
   }
 }

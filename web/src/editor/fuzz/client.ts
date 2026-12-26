@@ -15,6 +15,7 @@ import { LoopLimit } from "./limits";
  */
 export type Part =
   | "blockIdentity"
+  | "caretKeeper"
   | "contentCheck"
   | "inlineIdentity"
   | "keymapOff"
@@ -29,53 +30,73 @@ export interface ClientOptions {
   without?: readonly Part[];
 }
 
-export interface Client {
-  index: number;
-  doc: Y.Doc;
-  editor: Editor;
-  /** Applies what another client sent. */
-  receive: (updates: readonly Uint8Array[]) => void;
-  guard: MergeGuard;
-  contentErrors: string[];
-}
-
 export const REMOTE = { name: "remote" };
 
-export function createClient(
-  page: Uint8Array,
-  { index = 0, clientId = 100, without = [] }: ClientOptions = {},
-): Client {
-  const doc = new Y.Doc();
-  doc.clientID = clientId;
-  Y.applyUpdate(doc, page);
-  let created = 0;
-  const createId = () => `c${index}-${created++}`;
-  const contentErrors: string[] = [];
-  const left = new Set<string>(without);
-  const { guard, extensions } = openBody(doc, createId);
-  const editor = new Editor({
-    element: document.createElement("div"),
-    enableCoreExtensions: left.has("keymapOff") || pageBodyOptions.enableCoreExtensions,
-    enableContentCheck: !left.has("contentCheck"),
-    onContentError: ({ error }) => contentErrors.push(error.message),
-    extensions: [...extensions.filter(({ name }) => !left.has(name)), LoopLimit],
-  });
-  const receive = (updates: readonly Uint8Array[]) => {
-    if (!left.has("mergeGuard")) guard.applyBatch(updates, REMOTE);
-    else for (const update of updates) Y.applyUpdate(doc, update, REMOTE);
-  };
-  return { index, doc, editor, receive, guard, contentErrors };
-}
+/** Somebody with a page open. */
+export class Client {
+  readonly index: number;
+  readonly contentErrors: string[] = [];
+  doc: Y.Doc;
+  editor: Editor;
+  guard: MergeGuard;
+  private readonly without: ReadonlySet<string>;
+  private readonly openers: ((doc: Y.Doc) => void)[] = [];
+  private created = 0;
 
-export function destroyClient({ editor, doc }: Client): void {
-  editor.destroy();
-  doc.destroy();
+  constructor(page: Uint8Array, { index = 0, clientId = 100, without = [] }: ClientOptions = {}) {
+    this.index = index;
+    this.without = new Set(without);
+    ({ doc: this.doc, editor: this.editor, guard: this.guard } = this.open(page, clientId));
+  }
+
+  private open(page: Uint8Array, clientId: number) {
+    const doc = new Y.Doc();
+    doc.clientID = clientId;
+    Y.applyUpdate(doc, page);
+    const { guard, extensions } = openBody(doc, () => `c${this.index}-${this.created++}`);
+    const left = this.without;
+    const editor = new Editor({
+      element: document.createElement("div"),
+      enableCoreExtensions: left.has("keymapOff") || pageBodyOptions.enableCoreExtensions,
+      enableContentCheck: !left.has("contentCheck"),
+      onContentError: ({ error }) => this.contentErrors.push(error.message),
+      extensions: [...extensions.filter(({ name }) => !left.has(name)), LoopLimit],
+    });
+    return { doc, editor, guard };
+  }
+
+  /** Calls back with the document, and with the next one when the page is loaded again. */
+  onOpen(opened: (doc: Y.Doc) => void): void {
+    this.openers.push(opened);
+    opened(this.doc);
+  }
+
+  /** Loads the page again: another client id, no undo, and no former text that counts as own. */
+  reload(clientId: number): void {
+    const page = Y.encodeStateAsUpdate(this.doc);
+    this.close();
+    Object.assign(this, this.open(page, clientId));
+    for (const opened of this.openers) opened(this.doc);
+  }
+
+  /** Applies what others sent. */
+  receive(updates: readonly Uint8Array[]): void {
+    if (!this.without.has("mergeGuard")) this.guard.applyBatch(updates, REMOTE);
+    else for (const update of updates) Y.applyUpdate(this.doc, update, REMOTE);
+  }
+
+  close(): void {
+    this.editor.destroy();
+    this.doc.destroy();
+  }
 }
 
 /** Calls back with every change this client made itself, repairs included. */
-export function onLocalUpdate({ doc }: Client, send: (update: Uint8Array) => void): void {
-  doc.on("update", (bytes: Uint8Array, _origin: unknown, _doc: Y.Doc, tr: Y.Transaction) => {
-    if (tr.local) send(bytes);
+export function onLocalUpdate(client: Client, send: (update: Uint8Array) => void): void {
+  client.onOpen((opened) => {
+    opened.on("update", (bytes: Uint8Array, _origin: unknown, _doc: Y.Doc, tr: Y.Transaction) => {
+      if (tr.local) send(bytes);
+    });
   });
 }
 

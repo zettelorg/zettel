@@ -1,32 +1,77 @@
 import * as Y from "yjs";
 
-import { inlineNodeAsText } from "../schema/inline";
-import { type InlinePiece, setAttributes, sizeOfAll, textItems } from "./inlinePieces";
+import { inlineNodeAsText, isInlineNode } from "../schema/inline";
+import { type Context, findPlace, type Match } from "./context";
+import {
+  inCode,
+  type InlinePiece,
+  lastAttributes,
+  nodeUnit,
+  setAttributes,
+  sizeOfAll,
+  textItems,
+} from "./inlinePieces";
 
 export const holdsInlineContent = (element: Y.XmlElement): boolean =>
   element.nodeName === "textBlock" || element.nodeName === "codeBlock";
 
 const isAlive = (item: Y.Item): boolean => !item.deleted;
 
-/** What a block shows, one entry per inline unit or, in a table, per row. Copies can be compared. */
-function units(element: Y.XmlElement): string[] {
-  return element.toArray().flatMap((child) => {
-    if (child instanceof Y.XmlElement) return [child.toJSON()];
-    if (!(child instanceof Y.XmlText)) return [];
-    const alive = [...textItems(child, isAlive)].filter(({ item }) => isAlive(item));
-    return alive.flatMap(({ text }) => text.split(""));
+/** The strings a text shows, with their marks. */
+const liveText = (text: Y.XmlText): { text: string; marks: Record<string, unknown> }[] =>
+  [...textItems(text, isAlive)].flatMap(({ item, text: string, marks }) =>
+    isAlive(item) && string !== null ? [{ text: string, marks }] : [],
+  );
+
+/** One inline unit of a block, or a row of a table. */
+interface Unit {
+  unit: string;
+  marks: Record<string, unknown>;
+}
+
+function unitsWithMarks(element: Y.XmlElement): Unit[] {
+  return element.toArray().flatMap((child): Unit[] => {
+    if (child instanceof Y.XmlText) {
+      return liveText(child).flatMap(({ text, marks }) =>
+        text.split("").map((unit) => ({ unit, marks })),
+      );
+    }
+    if (!(child instanceof Y.XmlElement)) return [];
+    const { nodeName } = child;
+    const unit = isInlineNode(nodeName)
+      ? nodeUnit(nodeName, lastAttributes(child))
+      : child.toJSON();
+    return [{ unit, marks: {} }];
   });
 }
 
-/** True when everything in `copy` is in `keep` too, in the same order. */
-export function addsNothing(copy: Y.XmlElement, keep: Y.XmlElement): boolean {
-  const kept = units(keep);
+/** What a block shows, one entry per inline unit or, in a table, per row. */
+export const units = (element: Y.XmlElement): string[] =>
+  unitsWithMarks(element).map(({ unit }) => unit);
+
+/** True when all the text in `copy` is in `keep` too, in the same order and with its marks. */
+export function hasAllOf(keep: Y.XmlElement, copy: Y.XmlElement): boolean {
+  const kept = unitsWithMarks(keep);
+  const holds = (own: Unit, wanted: Unit) =>
+    own.unit === wanted.unit &&
+    Object.entries(wanted.marks).every(
+      ([name, value]) => JSON.stringify(own.marks[name]) === JSON.stringify(value),
+    );
   let next = 0;
-  for (const unit of units(copy)) {
-    next = kept.indexOf(unit, next) + 1;
-    if (next === 0) return false;
+  for (const wanted of unitsWithMarks(copy)) {
+    while (next < kept.length && !holds(kept[next] ?? { unit: "", marks: {} }, wanted)) next += 1;
+    if (next === kept.length) return false;
+    next += 1;
   }
   return true;
+}
+
+/** The place in a block, or in a copy of it, that the context describes. */
+export function placeIn(element: Y.XmlElement, context: Context): Match {
+  const { before, after, offset } = context;
+  const isCode = element.nodeName === "codeBlock";
+  const own = isCode ? { before: inCode(before), after: inCode(after), offset } : context;
+  return findPlace(units(element), own);
 }
 
 /** Code holds text without marks. The binding stops on a block that breaks that rule. */
@@ -89,8 +134,7 @@ function insertPiece(element: Y.XmlElement, offset: number, piece: InlinePiece):
 function splitText(element: Y.XmlElement, index: number, text: Y.XmlText, at: number): void {
   const tail: { text: string; marks: Record<string, unknown> }[] = [];
   let position = 0;
-  for (const { item, text: run, marks } of textItems(text, isAlive)) {
-    if (!isAlive(item)) continue;
+  for (const { text: run, marks } of liveText(text)) {
     if (position + run.length > at)
       tail.push({ text: run.slice(Math.max(at - position, 0)), marks });
     position += run.length;

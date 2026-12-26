@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 
-import { isInlineNode } from "../schema/inline";
+import { inlineNodeAsText, isInlineNode } from "../schema/inline";
 
 /** Marks by the name Yjs stores them under. */
 type Marks = Record<string, unknown>;
@@ -19,13 +19,28 @@ const sizeOf = (piece: InlinePiece): number => (piece.type === "text" ? piece.te
 export const sizeOfAll = (pieces: readonly InlinePiece[]): number =>
   pieces.reduce((sum, piece) => sum + sizeOf(piece), 0);
 
+/** Unicode's stand-in for an object in a text. */
+const OBJECT = "\ufffc";
+
+/**
+ * An inline node as one unit of a block, for comparing blocks. Text has a unit per UTF-16 unit. What
+ * is shown for the node in code follows, so that it can be found there.
+ */
+export const nodeUnit = (name: string, attributes: Attributes): string =>
+  `${OBJECT}${inlineNodeAsText(name, attributes)}`;
+
+/** The same as units of a code block. */
+export const inCode = (units: readonly string[]): string[] =>
+  units.flatMap((unit) => (unit.startsWith(OBJECT) ? unit.slice(OBJECT.length).split("") : [unit]));
+
 export function* itemsOf(type: Y.XmlFragment | Y.XmlText): Generator<Y.Item> {
   for (let item = type._start; item; item = item.right) yield item;
 }
 
 export interface TextItem {
   item: Y.Item;
-  text: string;
+  /** `null` when it was deleted long enough ago that Yjs has dropped it. */
+  text: string | null;
   marks: Marks;
 }
 
@@ -38,6 +53,7 @@ export function* textItems(
   for (const item of itemsOf(text)) {
     const { content } = item;
     if (content instanceof Y.ContentString) yield { item, text: content.str, marks };
+    else if (content instanceof Y.ContentDeleted) yield { item, text: null, marks };
     else if (content instanceof Y.ContentFormat && count(item)) {
       const { [content.key]: _replaced, ...others } = marks;
       const value: unknown = content.value;

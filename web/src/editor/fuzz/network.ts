@@ -1,4 +1,5 @@
 import type { Client } from "./client";
+import type { Excused } from "./oracle";
 
 /** How changes get from one client to the others. */
 export interface Network {
@@ -8,8 +9,8 @@ export interface Network {
   /** Interrupts the connection of a client, or takes it up again. */
   toggleConnection: (client: number) => void;
   reconnectAll: () => void;
-  /** What the server could not put back, and nobody is to blame for. */
-  readonly leftOut: string;
+  /** What the server could not put back as it was, and nobody is to blame for. */
+  readonly excused: Excused;
 }
 
 /**
@@ -17,7 +18,7 @@ export interface Network {
  * change that is still on its way. No server does this. It is here for what the guard does then.
  */
 export class Shuffle implements Network {
-  readonly leftOut = "";
+  readonly excused = { links: "", plain: "" };
   private readonly queue: { to: Client; update: Uint8Array }[] = [];
   private readonly clients: readonly Client[];
 

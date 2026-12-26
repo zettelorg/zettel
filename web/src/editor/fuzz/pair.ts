@@ -2,26 +2,18 @@ import type { Command } from "@tiptap/pm/state";
 import { afterEach, expect } from "vitest";
 
 import { displayKind } from "../schema/kinds";
-import {
-  type Client,
-  type ClientOptions,
-  createClient,
-  destroyClient,
-  onLocalUpdate,
-  run,
-  select,
-} from "./client";
+import { Client, type ClientOptions, onLocalUpdate, run, select } from "./client";
 import { type SeedBlock, seedPage } from "./seed";
 
 const open: Client[] = [];
 
 /** Closes everything `openClient` and `Pair` opened, after each test of the file that calls it. */
 export function closeClientsAfterEach(): void {
-  afterEach(() => open.splice(0).forEach(destroyClient));
+  afterEach(() => open.splice(0).forEach((client) => client.close()));
 }
 
 export function openClient(page: Uint8Array, options?: ClientOptions): Client {
-  const client = createClient(page, options);
+  const client = new Client(page, options);
   open.push(client);
   return client;
 }

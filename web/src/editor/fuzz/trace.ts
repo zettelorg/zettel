@@ -18,16 +18,26 @@ export interface Trace {
   steps: Step[];
 }
 
-const FIRST_CHAR = 0x4e00;
+const FIRST_LETTER = 0x4e00;
+const FIRST_EMOJI = 0x1f300;
 
-/** Characters that are used only once. Those of the page and those typed later never meet. */
+/**
+ * Characters that are used only once, now and then an emoji, which takes two units. Those of the page
+ * and those typed later never meet.
+ */
 export function characters(from: "page" | "typing"): (length: number) => string {
-  let next = FIRST_CHAR + (from === "page" ? 0 : 1000);
+  let next = from === "page" ? 0 : 1000;
   return (length) => {
-    next += length;
-    return String.fromCharCode(...Array.from({ length }, (_, index) => next - length + index));
+    const codes = Array.from({ length }, () => {
+      next += 1;
+      return next + (next % 5 === 0 ? FIRST_EMOJI : FIRST_LETTER);
+    });
+    return String.fromCodePoint(...codes);
   };
 }
+
+/** Everything `characters` makes. */
+export const TRACKED = /[\u4e00-\u9fff\u{1f300}-\u{1ffff}]/gu;
 
 function randomBlocks(rng: Rng, mix: MixName): SeedBlock[] {
   const newText = characters("page");

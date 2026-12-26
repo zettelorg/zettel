@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
 import { moveUp } from "../../flat/moving";
+import type { ClockRange } from "../../collab/rescue";
 import { type Client, onLocalUpdate, type } from "../client";
 import { closeClientsAfterEach, openClient, outline, runAt } from "../pair";
 import { block, seedPage } from "../seed";
@@ -20,6 +21,7 @@ class Person {
   readonly refused: Uint8Array[] = [];
   private readonly inbox: ToBrowser[] = [];
   private peer: Peer | null = null;
+  private putBack: readonly ClockRange[] = [];
   private readonly room: Room;
 
   constructor(room: Room, clientId: number) {
@@ -44,7 +46,9 @@ class Person {
   toServer(message: ToServer): void {
     if (message.type === "join") {
       this.peer = this.room.join(message, (answer) => this.inbox.push(answer));
-    } else if (this.peer && !this.room.receive(this.peer, message.update)) {
+    } else if (message.type === "putBack") {
+      this.putBack = message.clocks;
+    } else if (this.peer && !this.room.receive(this.peer, message.update, this.putBack)) {
       this.refused.push(message.update);
     }
   }

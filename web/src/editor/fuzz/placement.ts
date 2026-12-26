@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 
 import { textItems } from "../collab/inlinePieces";
+import { TRACKED } from "./trace";
 
 /** Where a character lives in the shared document: its own Yjs id and its block's. */
 interface Placement {
@@ -20,9 +21,9 @@ function placements(
     if (child instanceof Y.XmlElement) placements(child, into);
     if (!(child instanceof Y.XmlText)) continue;
     for (const { item, text } of textItems(child, () => false)) {
-      if (item.deleted) continue;
-      for (const [at, char] of text.split("").entries()) {
-        into.set(char, { item: key(item.id, at), container });
+      if (item.deleted || text === null) continue;
+      for (const { 0: char, index } of text.matchAll(TRACKED)) {
+        into.set(char, { item: key(item.id, index), container });
       }
     }
   }
@@ -38,6 +39,7 @@ export class History {
   private readonly copiedBy = new Map<string, string[]>();
   /** Operations that deleted the block a character was in. */
   private readonly blockDeletedBy = new Map<string, Set<string>>();
+  private readonly known = new Set<string>();
   private readonly homes = new Map<string, string>();
 
   record(fragment: Y.XmlFragment, operation: string, act: () => void): void {
@@ -46,18 +48,27 @@ export class History {
     const after = placements(fragment);
     const containers = new Set(Array.from(after.values(), ({ container }) => container));
     for (const [char, { item, container }] of before) {
+      this.known.add(char);
       const now = after.get(char);
-      if (now && now.item !== item) {
-        this.copiedBy.set(char, [...(this.copiedBy.get(char) ?? []), operation]);
-      }
+      if (now && now.item !== item) this.copied(char, operation);
       if (!containers.has(container)) {
         const deleters = this.blockDeletedBy.get(container) ?? new Set();
         this.blockDeletedBy.set(container, deleters.add(operation));
       }
     }
     for (const [char, { container }] of after) {
+      if (!before.has(char) && this.known.has(char)) this.copied(char, operation);
+      this.known.add(char);
       if (before.get(char)?.container !== container) this.homes.set(char, container);
     }
+  }
+
+  private copied(char: string, operation: string): void {
+    this.copiedBy.set(char, [...(this.copiedBy.get(char) ?? []), operation]);
+  }
+
+  wasCopiedBy(char: string, operation: string): boolean {
+    return this.copiedBy.get(char)?.includes(operation) ?? false;
   }
 
   whyLost(char: string): string {

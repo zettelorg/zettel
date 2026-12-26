@@ -23,9 +23,10 @@ const cell = (text: string): JSONContent => ({ type: "tableCell", content: textN
 function toNode({ id, text, indent, table }: SeedBlock): JSONContent {
   const attrs = { id, indent };
   if (!table) return { type: "textBlock", attrs, content: textNodes(text) };
-  const content = Array.from({ length: Math.ceil(text.length / 2) }, (_, row) => ({
+  const chars = Array.from(text);
+  const content = Array.from({ length: Math.ceil(chars.length / 2) }, (_, row) => ({
     type: "tableRow",
-    content: [cell(text.charAt(row * 2)), cell(text.charAt(row * 2 + 1))],
+    content: [cell(chars[row * 2] ?? ""), cell(chars[row * 2 + 1] ?? "")],
   }));
   return { type: "table", attrs, content };
 }

@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 
-import { addsNothing } from "./inlineContent";
+import { hasAllOf } from "./inlineContent";
+import { type Attributes, lastAttributes, setAttributes } from "./inlinePieces";
 import { liveBlockBefore } from "./lostContent";
 import { blockId, blocksOf, copyId, insertBelow } from "./rescue";
 
@@ -20,9 +21,36 @@ function compareAge(a: Y.XmlElement, b: Y.XmlElement): number {
   return x.client - y.client || x.clock - y.clock;
 }
 
+/** Attributes that somebody wrote or chose, where the others are how a block looks. */
+const CONTENT = ["alt", "name", "fileId", "pageId"];
+/** What a merge says about these two is as good as anything. */
+const PLACE = ["id", "indent"];
+const DEFAULTS: Record<string, unknown> = { kind: "paragraph" };
+
+/** What the copy says where the other block says nothing. */
+function news(copy: Y.XmlElement, keep: Y.XmlElement): Attributes {
+  const own = lastAttributes(keep);
+  return Object.fromEntries(
+    Object.entries(lastAttributes(copy)).filter(([name]) => {
+      const isSilent = own[name] === undefined || own[name] === DEFAULTS[name];
+      return isSilent && !PLACE.includes(name);
+    }),
+  );
+}
+
+/** Whether all that is in the copy is in the other block, or can be written there. */
+function addsNothing(copy: Y.XmlElement, keep: Y.XmlElement): boolean {
+  const [own, others] = [lastAttributes(keep), lastAttributes(copy)];
+  const isTorn = CONTENT.some(
+    (name) => own[name] !== undefined && others[name] !== undefined && own[name] !== others[name],
+  );
+  return !isTorn && hasAllOf(keep, copy);
+}
+
 /**
  * Two people who move a block, or turn it into code, leave two blocks with one id. A copy that adds
- * nothing to the oldest one is deleted. Every client picks the same, and deleting twice is harmless.
+ * nothing to the oldest one is deleted, and what only the copy says about the block, such as that it
+ * is done, is written into the other. Every client does the same, and doing it twice is harmless.
  *
  * One client may delete copy 1 because of copy 2 while another deletes copy 2 because of copy 3, and
  * somebody moves copy 3. So whoever deleted a copy keeps what was in it until the deletion is stored,
@@ -58,6 +86,7 @@ export class Copies {
     if (!keep) return;
     for (const copy of rest) {
       if (addsNothing(copy, keep)) {
+        setAttributes(keep, news(copy, keep));
         this.yielded.push({ id, content: copy.clone(), element: copy });
         this.body.delete(this.body.toArray().indexOf(copy), 1);
       } else {

@@ -1,5 +1,7 @@
 /** What the page socket carries, without its encoding. */
 
+import type { ClockRange } from "../../collab/rescue";
+
 /** An entry of a page's log, and the server start that wrote it. */
 export interface Point {
   seq: number;
@@ -14,7 +16,11 @@ export interface Join {
   stateVector: Uint8Array;
 }
 
-export type ToServer = Join | { type: "update"; update: Uint8Array };
+export type ToServer =
+  | Join
+  /** The next update puts back these characters, which this client typed before and somebody deleted. */
+  | { type: "putBack"; clocks: readonly ClockRange[] }
+  | { type: "update"; update: Uint8Array };
 
 export type ToBrowser =
   | {

@@ -2,45 +2,71 @@ import * as Y from "yjs";
 
 import { bodyOf } from "../../collab/body";
 import { setAttributes } from "../../collab/inlinePieces";
-import { collectLostContent } from "../../collab/lostContent";
-import { blockId, blocksOf, type HeldText, insertBelow, toHeldText } from "../../collab/rescue";
+import { collectLostContent, type DeleteSet, type LostRun } from "../../collab/lostContent";
+import { blockId, blocksOf, insertBelow, rescueId, toHeldText } from "../../collab/rescue";
 
 /** Text somebody deleted without having seen it, as the server knows it. */
-export interface Unseen extends HeldText {
+export interface Unseen {
+  /** The block that is made for it. Never changes, whatever becomes of the text. */
   id: string;
   /** Who wrote it. */
   client: number;
-  text: string;
-  /** Characters of page links in it, which the server leaves out. */
-  leftOut: string;
+  /** In reading order, one UTF-16 unit each. */
+  units: { clock: number; unit: string }[];
+  /** Page links among it. The server cannot put them back. */
+  links: string;
+  blockId: string | null;
+  after: string | null;
+  indent: number;
 }
 
-/** Applies an update, and tells what it deleted that its author did not name. */
-export function applyWatching(doc: Y.Doc, update: Uint8Array): Unseen[] {
+export const textOf = ({ units }: Unseen): string => units.map(({ unit }) => unit).join("");
+
+function toUnseen(run: LostRun): Unseen {
+  const { client, pieces, blockId: from, after, indent } = toHeldText(run);
+  return {
+    id: rescueId(run) ?? "",
+    client: client ?? 0,
+    units: pieces.flatMap(({ clock, piece }) =>
+      piece.type === "text"
+        ? piece.text.split("").map((unit, at) => ({ clock: clock + at, unit }))
+        : [],
+    ),
+    links: JSON.stringify(pieces.filter(({ piece }) => piece.type === "node")),
+    blockId: from,
+    after,
+    indent,
+  };
+}
+
+export interface Outcome {
+  /** What the update deleted that its author did not name. */
+  unseen: Unseen[];
+  deleted: DeleteSet;
+}
+
+export function applyWatching(doc: Y.Doc, update: Uint8Array): Outcome {
   const unseen: Unseen[] = [];
+  let deleted = Y.createDeleteSet();
   const { ds: explicit } = Y.decodeUpdate(update);
   const look = (transaction: Y.Transaction) => {
     if (transaction.local) return;
     const loss = { transaction, explicit, fragment: bodyOf(doc), isOurs: () => true };
-    for (const run of collectLostContent(loss)) {
-      const held = toHeldText(run);
-      const id = held.rescueId ?? "";
-      const text = held.pieces.map((piece) => (piece.type === "text" ? piece.text : "")).join("");
-      const leftOut = JSON.stringify(held.pieces.filter(({ type }) => type === "node"));
-      unseen.push({ ...held, id, client: Number(/\d+/.exec(id)?.[0]), text, leftOut });
-    }
+    deleted = transaction.deleteSet;
+    unseen.push(...collectLostContent(loss).map(toUnseen));
   };
   doc.on("afterTransaction", look);
   Y.applyUpdate(doc, update);
   doc.off("afterTransaction", look);
-  return unseen;
+  return { unseen, deleted };
 }
 
 /**
  * Writes the text into a plain block of its own: below the live copy of its block, else where that
  * was, else at the end of the page. Does nothing when a block of that name is there already.
  */
-export function putBack(doc: Y.Doc, { id, text, blockId: from, after, indent }: Unseen): void {
+export function putBack(doc: Y.Doc, unseen: Unseen): void {
+  const { id, blockId: from, after, indent } = unseen;
   const body = bodyOf(doc);
   const blocks = blocksOf(body);
   const named = (name: string | null) =>
@@ -52,5 +78,5 @@ export function putBack(doc: Y.Doc, { id, text, blockId: from, after, indent }: 
   setAttributes(block, { id, kind: "paragraph", indent });
   const content = new Y.XmlText();
   block.insert(0, [content]);
-  content.insert(0, text);
+  content.insert(0, textOf(unseen));
 }

@@ -3,7 +3,15 @@ import * as Y from "yjs";
 import { createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
-import { blockId, blocksOf, fromHeldText, type HeldText, placeRuns, toHeldText } from "./rescue";
+import {
+  blockId,
+  blocksOf,
+  fromHeldText,
+  type HeldText,
+  placeRuns,
+  type PutBack,
+  toHeldText,
+} from "./rescue";
 import { collectUnrestored, type Undone } from "./unrestored";
 
 /** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
@@ -33,6 +41,8 @@ export class MergeGuard {
   private readonly createId: CreateId;
   private lost: LostRun[] = [];
   private blocksChanged = false;
+  private readonly listeners = new Set<(putBack: readonly PutBack[]) => void>();
+  private readonly watchers = new Set<() => () => void>();
   private readonly copies: Copies;
 
   constructor(fragment: Y.XmlFragment, { createId = createRandomId }: MergeGuardOptions = {}) {
@@ -48,8 +58,28 @@ export class MergeGuard {
     this.applyBatch([update], origin);
   }
 
+  /**
+   * Tells what this client typed and the guard has put back. The server keeps the text until it hears
+   * that, and puts back itself what is not named. Called before the document reports the update that
+   * brings the text. Returns how to stop.
+   */
+  onPutBack(tell: (putBack: readonly PutBack[]) => void): () => void {
+    this.listeners.add(tell);
+    return () => this.listeners.delete(tell);
+  }
+
+  /**
+   * `watch` is called before every change from outside, and what it returns after the change and its
+   * repairs. Returns how to stop that.
+   */
+  aroundChanges(watch: () => () => void): () => void {
+    this.watchers.add(watch);
+    return () => this.watchers.delete(watch);
+  }
+
   /** Several updates in one transaction: a replay is drawn once and costs one repair. */
   applyBatch(updates: readonly Uint8Array[], origin: unknown): void {
+    const finish = Array.from(this.watchers, (watch) => watch());
     const deletions = updates.map((update) => Y.decodeUpdate(update).ds);
     const inspect = (transaction: Y.Transaction) => this.inspect(transaction, deletions);
     this.doc.on("afterTransaction", inspect);
@@ -60,6 +90,7 @@ export class MergeGuard {
       this.doc.off("afterTransaction", inspect);
     }
     this.repair();
+    for (const done of finish) done();
   }
 
   /** Whether the document holds back a change because another one it needs has not arrived. */
@@ -120,12 +151,24 @@ export class MergeGuard {
     );
   }
 
+  private rescue(runs: readonly LostRun[]): void {
+    const isOwn = ({ client }: LostRun) => client === this.doc.clientID;
+    // Text of a document that this one replaced has clocks of another client.
+    placeRuns(
+      this.fragment,
+      runs.filter((run) => !isOwn(run)),
+      this.createId,
+    );
+    const putBack = placeRuns(this.fragment, runs.filter(isOwn), this.createId);
+    if (putBack.length > 0) for (const tell of this.listeners) tell(putBack);
+  }
+
   private repair(): void {
     // While a change is held back only half of a move is visible: the original may be gone with the
     // copy still to come, or the copy there with the original not deleted yet.
     if (this.isWaiting() || (this.lost.length === 0 && !this.blocksChanged)) return;
     this.doc.transact(() => {
-      placeRuns(this.fragment, this.lost, this.createId);
+      this.rescue(this.lost);
       this.copies.resolve();
     }, mergeGuardOrigin);
     this.lost = [];

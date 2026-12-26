@@ -7,6 +7,13 @@ export const TEXT_HOLDERS = ["textBlock", "codeBlock", "tableCell", "tableHeader
 
 const HOLDERS: ReadonlySet<string> = new Set(TEXT_HOLDERS);
 
+/** Every holder in `parent`, in the order of the page. */
+export const holdersOf = (parent: Y.XmlFragment): Y.XmlElement[] =>
+  parent.toArray().flatMap((child) => {
+    if (!(child instanceof Y.XmlElement)) return [];
+    return HOLDERS.has(child.nodeName) ? [child] : holdersOf(child);
+  });
+
 /** Gives every empty holder in `parent` an empty `Y.XmlText`. */
 export function fillTextSlots(parent: Y.XmlFragment): void {
   if (parent instanceof Y.XmlElement && HOLDERS.has(parent.nodeName)) {
