@@ -2,6 +2,7 @@
 
 mod accounts;
 mod admin;
+mod open_invites;
 mod own_password;
 mod reset_links;
 mod resets;

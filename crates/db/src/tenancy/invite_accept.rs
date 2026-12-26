@@ -86,13 +86,15 @@ impl OpenInvite {
     /// Uses the invite up and makes `user` a member, in the transaction it was opened in.
     ///
     /// Refuses a member as [`Refusal::ALREADY_A_MEMBER`]. The transaction is gone then, so the invite
-    /// stays open.
+    /// stays open. Refuses as [`Refusal::LINK_INVALID`] an invite that is gone: a password reset of
+    /// whoever made it deletes it without the lock of the workspace, and [`CLAIM`] waits for that reset,
+    /// but still sees the invite as it was before.
     pub(crate) async fn accept(
         self,
         mut tx: LockedTx,
         user: UserId,
     ) -> Result<WorkspaceTx, DbError> {
-        sqlx::query(
+        let used = sqlx::query(
             "UPDATE invites SET accepted_at = now(), accepted_by = $3
               WHERE workspace_id = $1 AND id = $2",
         )
@@ -101,6 +103,9 @@ impl OpenInvite {
         .bind(user.0)
         .execute(tx.conn())
         .await?;
+        if used.rows_affected() == 0 {
+            return Err(Refusal::LINK_INVALID.into());
+        }
         tx.join(user, self.role.into()).await
     }
 }

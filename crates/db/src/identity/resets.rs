@@ -4,7 +4,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{ApiTokenId, EmailAddress, ResetToken, UserId};
 
+use crate::audit::record_invite_ended_by_reset;
 use crate::sso::accounts::forget_identities;
+use crate::tenancy::end_all_invites_of;
 use crate::write::retry;
 use crate::{
     AccountSignal, Actor, Db, DbError, InstanceAdmin, InstanceAudit, PasswordHash, Refusal,
@@ -23,8 +25,8 @@ impl Db {
     /// Sets a new password with a reset link, which works once.
     ///
     /// This is how somebody takes their account back, so nothing that let anybody in before still
-    /// does: every session ends, the account's API tokens are deleted, and it is disconnected from
-    /// its providers.
+    /// does: every session ends, the account's API tokens and the open invites it made are deleted, and
+    /// it is disconnected from its providers.
     ///
     /// # Errors
     ///
@@ -58,6 +60,9 @@ impl Db {
                 .bind(user.0)
                 .fetch_all(tx.conn())
                 .await?;
+        for (workspace, invite) in end_all_invites_of(tx.conn(), user).await? {
+            record_invite_ended_by_reset(tx.conn(), workspace, invite, user).await?;
+        }
         InstanceAudit::PasswordReset { user }
             .record(tx.conn(), Actor::Account(user))
             .await?;
