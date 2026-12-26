@@ -3,7 +3,7 @@
 use zettel_search_eval::corpus::Corpus;
 use zettel_search_eval::judge::{Outcome, judge};
 use zettel_search_eval::score::Tally;
-use zettel_search_eval::titles::{independent_queries, index, queries, readable};
+use zettel_search_eval::titles::{expected_hits, independent_queries, index, queries, readable};
 
 /// Pages of all workspaces, of which Ana reads 14,231. The example `titles` measures larger ones, which
 /// take too long to make in a debug build. The same floor holds at 125,000.
@@ -51,5 +51,17 @@ fn titles_are_found_and_no_hidden_one_is() {
         "{}, not found: {:?}",
         line("own", &found),
         own.misses
+    );
+}
+
+/// `web/tooling/find.test.ts` finds the same with the file that the browser gets.
+#[test]
+fn the_expected_hits_are_what_is_found() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/expected-hits.tsv");
+    let expected = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(
+        expected_hits(2_000).unwrap() == expected,
+        "the hits or the workspace have changed. If that is meant, write them anew:\n\
+         cargo run -p zettel-search-eval --example expected_hits > {path}"
     );
 }
