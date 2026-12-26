@@ -20,6 +20,7 @@ describe("what the top bar says about the changes on a page", () => {
     [{ is: "stopped", why: "refused", unsent }, "These edits were not saved"],
     [{ is: "stopped", why: "invalid", unsent }, "These edits were not saved"],
     [{ is: "signed_out" }, "You are signed out"],
+    [{ is: "cut_off" }, "No connection: you may not see what others write"],
   ] as const satisfies readonly (readonly [SaveState, string])[])("%o: %s", (state, full) => {
     expect(saveWords(state)?.full).toBe(full);
   });
@@ -30,6 +31,8 @@ describe("what the top bar says about the changes on a page", () => {
     expect(tone({ is: "saving" })).toBe("quiet");
     expect(tone({ is: "unsaved", since: 0, why: "slow" })).toBe("warn");
     expect(tone({ is: "stopped", why: "refused", unsent })).toBe("danger");
+    // No alarm: nothing of the person's is at risk. But it is said, which `quiet` never is.
+    expect(tone({ is: "cut_off" })).toBe("note");
   });
 
   it("never says Saved for a page that has stopped", () => {
@@ -45,10 +48,27 @@ describe("what the top bar says about the changes on a page", () => {
       "refused",
     ];
     for (const why of reasons) {
-      // With everything stored, the page says why above its text, and the top bar says nothing.
-      expect(saveWords({ is: "stopped", why, unsent: null })).toBeNull();
-      expect(saveWords({ is: "stopped", why, unsent })?.full).toBe("These edits were not saved");
+      expect(saveWords({ is: "stopped", why, unsent: null })?.full).not.toBe("Saved");
+      expect(saveWords({ is: "stopped", why, unsent })?.tone).toBe("danger");
     }
+  });
+
+  it("says of a page that has stopped only what became of the person's edits", () => {
+    // With everything stored, the page says why above its text, and the top bar says nothing.
+    expect(saveWords({ is: "stopped", why: "invalid", unsent: null })).toBeNull();
+    expect(saveWords({ is: "stopped", why: "invalid", unsent })?.full).toBe(
+      "These edits were not saved",
+    );
+  });
+
+  it("says of a page that cannot be read that it cannot, and of edits only when some are unsaved", () => {
+    expect(saveWords({ is: "stopped", why: "unreadable", unsent: null })).toMatchObject({
+      full: "This page cannot be read",
+      tone: "warn",
+    });
+    expect(saveWords({ is: "stopped", why: "unreadable", unsent })?.full).toBe(
+      "This page cannot be read, and your last edits were not saved",
+    );
   });
 
   it("says that the person is signed out, and not that the connection is gone", () => {

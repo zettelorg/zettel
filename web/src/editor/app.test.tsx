@@ -69,6 +69,32 @@ describe("a page in the app", () => {
     );
   });
 
+  it("with nothing to save, says that others may not be seen while the connection is gone, and Saved after", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    app.server.isUp = false;
+    app.server.closeAll(1006);
+    await settle(app);
+    // Not at once: a connection that is back within two seconds is nobody's business.
+    expect(saveState()).toBe("Saved");
+    const words = "No connection: you may not see what others write";
+    await waitFor(() => expect(saveState()).toBe(words), { timeout: 4000 });
+    const spoken = () => screen.getAllByRole("status").map((status) => status.textContent);
+    await waitFor(() => expect(spoken()).toContain(words));
+
+    // Somebody else has written meanwhile. The page says Saved again when it has that too.
+    app.server.isUp = true;
+    const other = openView(app.server, { who: ben });
+    await settle(app);
+    other.type(1, 6, " by Ben");
+    await settle(app);
+    window.dispatchEvent(new Event("online"));
+    await waitFor(() => expect(saveState()).toBe("Saved"), { timeout: 4000 });
+    expect(await pageText()).toHaveTextContent("firstsecond by Ben");
+    await waitFor(() => expect(spoken()).toContain("Saved"));
+  });
+
   it("lets a reader read and not type", async () => {
     const app = await openApp({ level: "view" });
     const text = await pageText();

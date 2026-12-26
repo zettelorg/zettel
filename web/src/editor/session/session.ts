@@ -240,6 +240,7 @@ export class Session {
       shown: this.bodies.hasText,
       signedOut: this.isSignedOut,
       since: this.outbox.since,
+      apart: this.outbox.apart,
       storage: this.storage,
       now: elapsed(),
       unsent: () => this.unsent,
@@ -253,6 +254,7 @@ export class Session {
     const { state, effects } = step(this.state, event, { unsent: this.hasUnsent });
     this.state = state;
     for (const effect of effects) this.run(effect);
+    this.outbox.linked();
     this.changed();
   }
 

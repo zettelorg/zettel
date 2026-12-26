@@ -206,7 +206,28 @@ test("7. a clock of the day that goes back an hour holds nothing up", async () =
   expect((await settled(here())).join()).toContain("back-in-time");
 });
 
-test("8. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
+test("8. a page without a connection and with nothing unsent says that others may not be seen, and Saved once it has their words", async () => {
+  const { anas, bobs, anasLine } = here();
+  await settled(here());
+  await anasLine.break();
+  // After two seconds, and without alarm: nothing of hers is at risk.
+  await expect(said(anas)).toHaveAttribute(
+    "title",
+    "No connection: you may not see what others write",
+  );
+  await expect(said(anas)).toHaveAttribute("data-save-state", "note");
+  await expect(anas.getByRole("status").filter({ hasText: "No connection" })).toHaveCount(1);
+  await caretAtEndOf(bobs, 2);
+  await bobs.keyboard.type(" unseen");
+  await expectSaved(bobs);
+  await expect(block(anas, 2)).not.toHaveText(/ unseen$/);
+  await anasLine.mend();
+  await expectSaved(anas);
+  await expect(block(anas, 2)).toHaveText(/ unseen$/);
+  await settled(here());
+});
+
+test("9. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
   const { anas, bobs, anasLine } = here();
   await settled(here());
   const second = await anas.context().newPage();

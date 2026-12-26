@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DOUBT_MS, KEEP_ALIVE_MS } from "./link";
+import { UNSAVED_AFTER } from "./save-state";
 import { ben, FakeServer } from "./testing/fake-server";
 import { openView } from "./testing/view";
 import { COLLECT_MS } from "./unsettled";
@@ -114,5 +115,69 @@ describe("a word that is composed for long", () => {
     expect(ana.save()).toEqual({ is: "saving" });
     vi.advanceTimersByTime(200);
     expect(ana.save()).toMatchObject({ is: "unsaved" });
+  });
+});
+
+describe("a page without a connection and without changes of its own", () => {
+  /** Ana with everything stored, on a clock that the test moves, and what her page said. */
+  async function reading() {
+    vi.useFakeTimers();
+    const server = new FakeServer();
+    const ana = openView(server);
+    await server.quiet(false);
+    const said: string[] = [];
+    ana.session.subscribe(() => {
+      const { is } = ana.save();
+      if (said.at(-1) !== is) said.push(is);
+    });
+    return { server, ana, said };
+  }
+
+  it("says after two seconds that it is cut off, by itself, and Saved again once it has caught up", async () => {
+    const { server, ana, said } = await reading();
+    server.isUp = false;
+    server.closeAll(1006);
+    await server.quiet(false);
+    expect(ana.save()).toEqual({ is: "saved" });
+    await vi.advanceTimersByTimeAsync(UNSAVED_AFTER - 100);
+    expect(ana.save()).toEqual({ is: "saved" });
+    await vi.advanceTimersByTimeAsync(100);
+    // Nobody had to ask: the page was told to look again.
+    expect(said).toEqual(["saved", "cut_off"]);
+
+    server.isUp = true;
+    const other = openView(server, { who: ben });
+    await server.quiet(false);
+    other.type(1, 6, " by Ben");
+    await vi.advanceTimersByTimeAsync(COLLECT_MS + 1);
+    ana.session.wake();
+    await server.quiet(false);
+    expect(ana.lines()).toEqual(["first", "second by Ben"]);
+    expect(said).toEqual(["saved", "cut_off", "saved"]);
+  });
+
+  it("says nothing when the connection is back within two seconds", async () => {
+    const { server, ana, said } = await reading();
+    server.closeAll(1012);
+    await server.quiet(false);
+    await vi.advanceTimersByTimeAsync(UNSAVED_AFTER - 500);
+    ana.session.wake();
+    await server.quiet(false);
+    await vi.advanceTimersByTimeAsync(UNSAVED_AFTER);
+    expect(ana.save()).toEqual({ is: "saved" });
+    expect(said.filter((is) => is === "cut_off")).toEqual([]);
+  });
+
+  it("says that her own words are not saved rather than this, when she types meanwhile", async () => {
+    const { server, ana } = await reading();
+    server.isUp = false;
+    server.closeAll(1006);
+    await server.quiet(false);
+    await vi.advanceTimersByTimeAsync(UNSAVED_AFTER);
+    expect(ana.save()).toEqual({ is: "cut_off" });
+    ana.type(0, 5, "!");
+    expect(ana.save()).toEqual({ is: "saving" });
+    await vi.advanceTimersByTimeAsync(UNSAVED_AFTER);
+    expect(ana.save()).toMatchObject({ is: "unsaved", why: "offline" });
   });
 });

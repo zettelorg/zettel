@@ -31,6 +31,7 @@ export class Outbox {
   /** Whether what was collected waits for the end of a composed word. */
   private isAtGate = false;
   private gateOpenedAt = 0;
+  private apartSince: number | null = null;
 
   constructor(host: OutboxHost) {
     this.host = host;
@@ -45,6 +46,21 @@ export class Outbox {
     const { since } = this.list;
     if (since === null) return null;
     return this.isAtGate ? elapsed() : Math.max(since, this.gateOpenedAt);
+  }
+
+  /**
+   * Since when no socket takes changes, or `null` while one does. For as long, nothing that others
+   * write arrives either.
+   */
+  get apart(): number | null {
+    return this.apartSince;
+  }
+
+  /** The connection may have come or gone. */
+  linked(): void {
+    if (this.host.socket() !== null) this.apartSince = null;
+    else this.apartSince ??= elapsed();
+    this.watch();
   }
 
   get hasUnsent(): boolean {
@@ -110,9 +126,12 @@ export class Outbox {
     this.watch();
   }
 
-  /** Says again what the page shows about its changes when the oldest of them has waited too long. */
+  /**
+   * Says again what the page shows when the oldest of its changes has waited too long, or, with
+   * none, the connection.
+   */
   private watch(): void {
-    const { since } = this;
+    const since = this.since ?? this.apartSince;
     if (since === null || this.unsavedTimer !== undefined) return;
     const wait = since + UNSAVED_AFTER - elapsed();
     if (wait <= 0) return;

@@ -48,7 +48,8 @@ export function PagePresence({ page }: { page: PageId }) {
   );
 }
 
-type Tone = "quiet" | "warn" | "danger";
+/** `note`: as faint as `quiet`, and said aloud once, since it is news. */
+type Tone = "quiet" | "note" | "warn" | "danger";
 
 interface Words {
   /** All of it, for the tooltip and for a screen reader. */
@@ -65,6 +66,22 @@ const unsaved = {
   slow: NOT_SAVED,
 } as const satisfies Record<Extract<SaveState, { is: "unsaved" }>["why"], string>;
 
+const NOT_READ = "This page cannot be read";
+
+/**
+ * A page that has stopped says why in its own place, above the text. The bar says what became of the
+ * person's changes, and nothing when all of them are stored. A page that cannot be read says so here
+ * too: what is on screen is all that this tab has of it, and "not saved" is said only of what is.
+ */
+function stoppedWords({ why, unsent }: Extract<SaveState, { is: "stopped" }>): Words | null {
+  const isRead = why !== "unreadable";
+  if (unsent === null) return isRead ? null : { full: NOT_READ, icon: TriangleAlert, tone: "warn" };
+  const full = isRead
+    ? "These edits were not saved"
+    : `${NOT_READ}, and your last edits were not saved`;
+  return { full, icon: TriangleAlert, tone: "danger" };
+}
+
 /** What the page says about its changes, or `null` when it has nothing to say. */
 export function saveWords(state: SaveState): Words | null {
   switch (state.is) {
@@ -74,23 +91,25 @@ export function saveWords(state: SaveState): Words | null {
       return { full: "Saved", icon: Check, tone: "quiet" };
     case "saving":
       return { full: "Saving…", icon: LoaderCircle, tone: "quiet" };
+    case "cut_off":
+      // Nothing of the person's is at risk. They only need to know why the page stands still.
+      return {
+        full: "No connection: you may not see what others write",
+        icon: CloudOff,
+        tone: "note",
+      };
     case "signed_out":
       return { full: "You are signed out", icon: LogOut, tone: "warn" };
     case "unsaved":
       return { full: unsaved[state.why], icon: CloudOff, tone: "warn" };
     case "stopped":
-      // A page that has stopped with everything stored says why in its own place, above the text.
-      if (state.unsent === null) return null;
-      return {
-        full: "These edits were not saved",
-        icon: TriangleAlert,
-        tone: "danger",
-      };
+      return stoppedWords(state);
   }
 }
 
 const tones: Record<Tone, string> = {
   quiet: "text-ink-faint",
+  note: "text-ink-faint",
   warn: "text-warn",
   danger: "text-danger",
 };

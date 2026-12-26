@@ -12,6 +12,7 @@ const say = (changes: Partial<Saving>) =>
     shown: true,
     signedOut: false,
     since: null,
+    apart: null,
     storage: "ok",
     now: 10_000,
     unsent: () => unsent,
@@ -23,11 +24,20 @@ describe("what a page says about its changes", () => {
     expect(say({ shown: false, phase: { is: "joining" } })).toEqual({ is: "opening" });
   });
 
-  it("is Saved only while no change waits, with or without a connection", () => {
+  it("is Saved only while no change waits", () => {
     expect(say({})).toEqual({ is: "saved" });
-    expect(say({ phase: { is: "offline", waiting: "retry" } })).toEqual({ is: "saved" });
     expect(say({ since: 9999 }).is).not.toBe("saved");
     expect(say({ since: 0 }).is).not.toBe("saved");
+  });
+
+  it("with nothing to save, says after two seconds without a connection that others may not be seen", () => {
+    const offline: Phase = { is: "offline", waiting: "retry" };
+    const lost = 10_000 - UNSAVED_AFTER;
+    expect(say({ phase: offline, apart: lost + 1 })).toEqual({ is: "saved" });
+    expect(say({ phase: offline, apart: lost })).toEqual({ is: "cut_off" });
+    // Its own words come first: they are what could be lost.
+    expect(say({ phase: offline, apart: lost, since: 9999 })).toEqual({ is: "saving" });
+    expect(say({ phase: offline, apart: 0, since: 0 })).toMatchObject({ why: "offline" });
   });
 
   it("is Saving for two seconds, and Not saved from then on", () => {
