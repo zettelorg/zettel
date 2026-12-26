@@ -373,19 +373,25 @@ async fn waiting_for_a_save_ends_and_says_to_ask_again() -> Result<()> {
     let first = std::slice::from_ref(&typed.batches[0]);
     let again = async {
         typed.during_commit(A_COMMIT).await?;
-        let opening = futures_util::future::join_all((0..40).map(|_| typed.open(stuck)));
+        let opening = async {
+            let all = (0..40).map(|_| typed.open(stuck));
+            (futures_util::future::join_all(all).await, Instant::now())
+        };
         let used = async {
             tokio::time::sleep(Duration::from_millis(300)).await;
-            timeout(Duration::from_millis(500), typed.started.db.ping()).await
+            typed.started.db.ping().await.map(|()| Instant::now())
         };
-        let (opened, used) = tokio::join!(opening, used);
-        used??;
+        let ((opened, ended), used) = tokio::join!(opening, used);
+        assert!(used? < ended, "whoever waits has kept the connections");
         typed.unstick().await?;
         anyhow::Ok(opened)
     };
     let (_, opened) = tokio::join!(typed.save(first), again);
     for opened in opened? {
-        assert!(matches!(opened, Err(DbError::Unavailable(_))), "{opened:?}");
+        let Err(DbError::Unavailable(why)) = opened else {
+            panic!("{opened:?}");
+        };
+        assert!(why.to_string().contains("still being saved"), "{why:?}");
     }
     for batch in &typed.batches {
         typed.save_until_it_is(batch).await?;
