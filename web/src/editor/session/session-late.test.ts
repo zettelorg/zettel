@@ -1,41 +1,40 @@
+import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
 
-import { HOLD_MS, type Key } from "./late";
+import { moveUp } from "../flat/moving";
+import { select } from "../fuzz/client";
+import { HOLD_MS } from "./late";
 import { FakeServer } from "./testing/fake-server";
 import { openView } from "./testing/view";
 
 afterEach(() => vi.useRealTimers());
 
-const key = (letter: string): Key => ({ key: letter, code: "", shiftKey: false, altKey: false });
-
 /** Ana's page has started over, and the server takes its time with the new document. */
-async function givenUp() {
+async function givenUp(options: ConstructorParameters<typeof FakeServer>[0] = {}) {
   vi.useFakeTimers();
-  const server = new FakeServer();
+  const server = new FakeServer(options);
   const ana = openView(server);
   await server.quiet(false);
+  const first = ana.session.document.clientID;
   server.isAnswering = false;
   server.startOver();
   await server.quiet(false);
-  const { late } = ana.session;
-  /** Types into the document on screen, as the browser does after telling of the key. */
-  const press = (letter: string) => {
-    late.key(key(letter));
-    ana.type(0, 5, letter);
-  };
   const answer = async () => {
     server.answer();
     await server.quiet(false);
   };
-  return { server, ana, late, press, answer };
+  /** What is on offer of the document that was given up first, as the board has it: the last word. */
+  const offered = () => ana.offers.findLast(({ document }) => document === first);
+  return { server, ana, late: ana.session.late, answer, offered };
 }
 
 describe("a document that was given up a moment ago", () => {
   it("takes typing, which counts as words that are not saved", async () => {
-    const { ana, late, press } = await givenUp();
+    const { ana, late } = await givenUp();
     expect(ana.session.view.typing).toBe("held");
     expect(late.unsent).toBeNull();
-    press("x");
+    ana.type(0, 5, "x");
     expect(ana.lines()).toEqual(["firstx", "second"]);
     expect(late.unsent).toEqual({ text: "x", others: 0 });
     // Nothing of it is sent: this document has no server any more.
@@ -43,61 +42,38 @@ describe("a document that was given up a moment ago", () => {
     expect(ana.offers).toEqual([]);
   });
 
-  it("gives its keys to the next document, and shows nothing when that reads the same after them", async () => {
-    const { ana, late, press, answer } = await givenUp();
-    press("x");
+  it("puts what was typed on offer when the next document has its text, and types nothing again", async () => {
+    const { server, ana, late, answer, offered } = await givenUp();
+    ana.type(0, 5, "x");
     await answer();
     expect(ana.session.view.typing).toBe("open");
-    expect(late.take()?.map((pressed) => pressed.key)).toEqual(["x"]);
-    // Still not anywhere that is safe.
-    expect(late.unsent).toEqual({ text: "x", others: 0 });
-    ana.type(0, 5, "x");
-    late.typed();
+    expect(offered()).toMatchObject({ why: "started_over", text: "x", others: 0 });
     expect(late.unsent).toBeNull();
-    expect(late.take()).toBeNull();
+    // Where the words belong in this document, only the person knows.
+    expect(ana.lines()).toEqual(["first", "second"]);
+    expect(server.text()).toEqual(["first", "second"]);
+    expect(ana.save()).toEqual({ is: "saved" });
+  });
+
+  it("offers nothing when nothing was typed", async () => {
+    const { ana, answer } = await givenUp();
+    await answer();
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
     expect(ana.offers).toEqual([]);
   });
 
-  it("shows the words for copying when the next document does not read the same after the keys", async () => {
-    const { ana, late, press, answer } = await givenUp();
-    press("x");
-    await answer();
-    ana.type(0, 5, "y");
-    late.typed();
-    expect(ana.offers.map(({ why, text }) => [why, text])).toEqual([["started_over", "x"]]);
-  });
-
-  it("shows the words when nobody types the keys again in time", async () => {
-    const { ana, press, answer } = await givenUp();
-    press("x");
-    await answer();
-    await vi.advanceTimersByTimeAsync(HOLD_MS);
-    expect(ana.offers.map(({ text }) => text)).toEqual(["x"]);
-    expect(ana.session.late.unsent).toBeNull();
-  });
-
   it("takes typing for a second, and then shows what it took", async () => {
-    const { ana, late, press } = await givenUp();
-    press("x");
+    const { ana, late, offered } = await givenUp();
+    ana.type(0, 5, "x");
     await vi.advanceTimersByTimeAsync(HOLD_MS - 1);
     expect(ana.session.view.typing).toBe("held");
     await vi.advanceTimersByTimeAsync(1);
     expect(ana.session.view.typing).toBe("closed");
-    expect(ana.offers.map(({ why, text }) => [why, text])).toEqual([["started_over", "x"]]);
+    expect(offered()).toMatchObject({ why: "started_over", text: "x" });
     expect(late.unsent).toBeNull();
   });
 
-  it("shows the words, and gives no keys on, after something that cannot be typed again", async () => {
-    const { ana, late, press, answer } = await givenUp();
-    press("x");
-    late.unclear();
-    press("y");
-    await answer();
-    expect(late.take()).toBeNull();
-    expect(ana.offers.map(({ text }) => text)).toEqual(["yx"]);
-  });
-
-  it("shows what is typed late together with what was on offer of it before", async () => {
+  it("shows what is typed late in one offer with what was unsent before, under its reason", async () => {
     vi.useFakeTimers();
     const server = new FakeServer({ autosave: false });
     const ana = openView(server);
@@ -105,17 +81,104 @@ describe("a document that was given up a moment ago", () => {
     ana.type(1, 6, " before");
     await server.quiet(false);
     server.isAnswering = false;
-    server.startOver();
+    server.claimsNext = true;
+    server.closeAll(4409);
     await server.quiet(false);
-    expect(ana.offers.map(({ text }) => text)).toEqual([" before"]);
+    expect(ana.offers.map(({ why, text }) => [why, text])).toEqual([["id_taken", " before"]]);
     ana.type(0, 5, " after");
     await vi.advanceTimersByTimeAsync(HOLD_MS);
-    expect(ana.offers.at(-1)).toMatchObject({ why: "started_over", text: " after\n before" });
+    expect(ana.offers).toHaveLength(2);
+    expect(ana.offers.at(-1)).toMatchObject({ why: "id_taken", text: " after\n before" });
+    expect(ana.offers.at(-1)?.document).toBe(ana.offers[0]?.document);
+  });
+
+  /** What can happen to the page in that second, after the words were typed. */
+  const ENDS: Record<string, (server: FakeServer) => void> = {
+    "the page starts over once more (4412)": (server) => server.startOver(),
+    "its client id is somebody else's (4409)": (server) => server.closeAll(4409),
+    "the page may not be read any more (4403)": (server) => server.closeAll(4403),
+    "the page is gone (4404)": (server) => server.closeAll(4404),
+    "the session ends (4401)": (server) => server.closeAll(4401),
+    "the page stops (4400)": (server) => server.closeAll(4400),
+    "the text cannot be read (4410)": (server) => server.closeAll(4410),
+    "the page is full (4413)": (server) => server.closeAll(4413),
+    "the app is too old (4426)": (server) => server.closeAll(4426),
+    "there is no room (4429)": (server) => server.closeAll(4429),
+    "the connection breaks (1006)": (server) => server.closeAll(1006),
+    "the server restarts (1012)": (server) => server.closeAll(1012),
+  };
+
+  it.each(Object.entries(ENDS))("%s: the offer has the words", async (_name, end) => {
+    const { server, ana, offered } = await givenUp();
+    ana.type(0, 5, " important words");
+    end(server);
+    await server.quiet(false);
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    expect(offered()?.text).toBe(" important words");
+    expect(ana.session.late.unsent).toBeNull();
+  });
+
+  it.each(Object.entries(ENDS))("%s, twice: the offer has the words", async (_name, end) => {
+    const { server, ana, offered } = await givenUp();
+    ana.type(0, 5, " important words");
+    end(server);
+    await server.quiet(false);
+    end(server);
+    ana.session.wake();
+    await server.quiet(false);
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    expect(offered()?.text).toBe(" important words");
+  });
+
+  it("offers no words of a block that was only moved: its text is on the page", async () => {
+    const { ana, late, answer, offered } = await givenUp();
+    act(() => {
+      select({ editor: ana.editor }, 1, 3);
+      moveUp(ana.editor.state, (tr) => ana.editor.view.dispatch(tr));
+    });
+    expect(ana.lines()).toEqual(["second", "first"]);
+    expect(late.unsent?.text).toBe("");
+    await answer();
+    // That it was moved is a change, and that is said. There is nothing to copy.
+    expect(offered()?.text).toBe("");
+    expect(offered()?.others).toBeGreaterThan(0);
+  });
+
+  it("names a file and a picture that were put in late: they are gone with the document", async () => {
+    const { ana, answer, offered } = await givenUp();
+    act(() => {
+      ana.editor.commands.insertContentAt(0, [
+        { type: "file", attrs: { id: "f1", fileId: "1", name: "plan.pdf" } },
+        { type: "image", attrs: { id: "i1", fileId: "2", alt: "The plot in December" } },
+        { type: "image", attrs: { id: "i2", fileId: "3" } },
+      ]);
+    });
+    await answer();
+    expect(offered()?.text).toBe("File: plan.pdf\nPicture: The plot in December\nA picture");
+  });
+
+  it("keeps to its own document, whatever else is given up while it lasts", async () => {
+    const { ana, late, offered } = await givenUp();
+    ana.type(0, 5, " important words");
+    // A document that nobody has seen, with a reason of its own.
+    late.begin(new Y.Doc(), "restored", []);
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    expect(offered()).toMatchObject({ why: "started_over", text: " important words" });
+  });
+
+  it("is over at once when the session ends: the words are on offer before anybody is asked to sign in", async () => {
+    const { server, ana, offered } = await givenUp();
+    ana.type(0, 5, " important words");
+    server.closeAll(4401);
+    await server.quiet(false);
+    // Not a moment later, behind the question.
+    expect(offered()?.text).toBe(" important words");
+    expect(ana.session.view.typing).toBe("closed");
   });
 
   it("is still the one on screen when the page starts over a second time", async () => {
-    const { server, ana, late, press } = await givenUp();
-    press("x");
+    const { server, ana, late } = await givenUp();
+    ana.type(0, 5, "x");
     server.isAnswering = true;
     server.startOver();
     server.isAnswering = false;

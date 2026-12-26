@@ -54,7 +54,9 @@ function ask(
       const { uploads } = workOf(here);
       // A tab that does not answer may wake up and save: that is worth a wait as well.
       const waits = mayStillSave(here) || !isClear(there);
-      board.setLeaving({ way, unsent: unsentOf(here), uploads, elsewhere: there, waits, decide });
+      // Somebody who signs in is told that there is something, never what: it is not theirs to read.
+      const unsent = way === "sign_in" ? [] : unsentOf(here);
+      board.setLeaving({ way, unsent, uploads, elsewhere: there, waits, decide });
       timer = setTimeout(() => void look(), LOOK_AGAIN_MS);
     };
     const look = async () => {

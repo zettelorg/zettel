@@ -27,7 +27,26 @@ export const pagesClosed = (): Promise<boolean> => wentOn(closeAllBodies(askTabs
  * there before, or the person, told of it, goes on. The other tabs drop it when they hear who is
  * signed in now.
  */
-export const othersLetGo = (): Promise<boolean> => wentOn(askBeforeTakingOver(askTabs));
+export async function othersLetGo(): Promise<boolean> {
+  takingOver = true;
+  try {
+    const went = await wentOn(askBeforeTakingOver(askTabs));
+    // Not going on ends in a page that is loaded anew. Until then nothing else takes what is here.
+    takingOver = !went;
+    return went;
+  } catch (error) {
+    takingOver = false;
+    throw error;
+  }
+}
+
+let takingOver = false;
+
+/**
+ * Whether somebody is being asked here about what the person before them left unsaved. Their answer
+ * decides what becomes of this page: news that the browser is somebody else's waits for it.
+ */
+export const isTakingOver = (): boolean => takingOver;
 
 /**
  * The person did not go on when asked: the session they have just got is ended again, and the page

@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 
+import { Button } from "@/ui";
+
 import { type BlockPart, type Portals, ReactBlockView } from "../blocks/portals";
 import { type BlockViewProps, control } from "../blocks/view";
 import type { MakeBlockView } from "../blocks/views";
@@ -19,6 +21,8 @@ const SCROLLS: Record<string, number> = {
   Home: -Infinity,
   End: Infinity,
 };
+
+export const NO_HEAD = "The language and the button to copy could not be loaded";
 
 const SCROLLED = "Code. The arrow keys scroll it.";
 const ENTERED = "Code. The arrow keys scroll it, and Enter puts the caret in it.";
@@ -74,15 +78,32 @@ class CodeBlockView extends ReactBlockView {
 
 /**
  * The head of a code block, once what draws it has been fetched: it comes with the bar for marked
- * text, since it answers no key in the code. Until then its room is kept, so that the code does not
- * move when it comes.
+ * text, since it answers no key in the code. Until then its room is kept, as high as the head will
+ * be, so that the code does not move when it comes. If it could not be fetched, the room says so,
+ * with a way to try again.
  */
 function Head({ lazy, ...head }: CodeHeadProps & { lazy: LazyFormat }) {
   const fetched = useStore(lazy.state);
   useEffect(() => lazy.want(), [lazy]);
-  if (fetched.is !== "here") return <div aria-hidden="true" className="h-control pt-1.5" />;
-  const { CodeHead } = fetched.parts;
-  return <CodeHead {...head} />;
+  if (fetched.is === "here") {
+    const { CodeHead } = fetched.parts;
+    return <CodeHead {...head} />;
+  }
+  return (
+    <div className="flex items-center gap-2 pt-1.5 pr-2 pl-2 font-sans text-xs text-ink-muted">
+      <div className="h-control" aria-hidden="true" />
+      {fetched.is === "failed" && (
+        <>
+          <span role="status" className="mr-auto">
+            {NO_HEAD}
+          </span>
+          <Button size="sm" variant="ghost" onClick={lazy.demand}>
+            Try again
+          </Button>
+        </>
+      )}
+    </div>
+  );
 }
 
 /** Makes the element of a code block, whose head is drawn with the editor's other React parts. */

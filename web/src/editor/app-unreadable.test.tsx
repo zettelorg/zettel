@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { workspace_id } from "@/test/sharing";
 
-import { reopenBody } from "./index";
+import { putAwayUnsent, reopenBody } from "./index";
 import { openApp, pageText, plan, saveState, settle, typeAt } from "./testing/app";
 
 const LAST = { name: "What was on your screen" };
@@ -76,6 +76,41 @@ describe("a page whose text cannot be read on the server", () => {
     await settle(app);
     expect(await pageText()).toHaveTextContent("first minesecond");
     expect(app.server.sockets).toHaveLength(1);
+  });
+
+  it("is opened anew once the person has dealt with those words, and the browser asks no more", async () => {
+    const app = await damaged({ typed: true });
+    await screen.findByRole("region", LAST);
+    const leaving = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leaving()).toBe(true);
+    act(() => putAwayUnsent(plan.node.id));
+    expect(leaving()).toBe(false);
+    expect(
+      screen.queryByRole("region", { name: "Text that was not saved" }),
+    ).not.toBeInTheDocument();
+    expect(reopenBody(workspace_id, plan.node.id)).toBe(true);
+    // The server had taken the words before it stopped the page. It stores them now.
+    app.server.save();
+    await settle(app);
+    expect(await pageText()).toHaveTextContent("first minesecond");
+    await waitFor(() => expect(saveState()).toBe("Saved"));
+  });
+
+  it("puts nothing away of a page that has not stopped", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    app.server.refuseNext("paused");
+    await typeAt(0, 5, " mine");
+    await settle(app);
+    const offer = await screen.findByRole("region", { name: "Text that was not saved" });
+    act(() => putAwayUnsent(plan.node.id));
+    expect(offer).toBeInTheDocument();
+    expect(within(offer).getByRole("textbox")).toHaveValue(" mine");
   });
 
   it("opens nothing anew that has not stopped", async () => {

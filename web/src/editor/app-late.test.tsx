@@ -55,29 +55,44 @@ const asksBeforeLeaving = (): boolean => {
 const offered = () => screen.queryByRole("region", { name: "These edits were not saved" });
 
 describe("a document that takes the place of another while somebody types", () => {
-  it("has the caret where it was, the focus, and what was typed into the old one meanwhile", async () => {
+  it("keeps the focus in the text, shows what was typed, and puts it on offer: nothing is typed again", async () => {
     const { app, first } = await startedOver();
     // The text keeps the focus, and takes what is typed where the person sees it.
     expect(first.view.dom).toHaveAttribute("contenteditable", "true");
     expect(document.activeElement).toBe(first.view.dom);
-    for (const key of ["x", "y", "Shift", "Enter", "z"]) press(first, key);
-    expect(linesOf(first)).toEqual(["first", "secxy", "zond"]);
-    // It is in no document that sends yet: the browser asks before the tab goes.
+    for (const key of ["x", "y"]) press(first, key);
+    expect(linesOf(first)).toEqual(["first", "secxyond"]);
+    // It is in no document that sends: the browser asks before the tab goes.
     expect(asksBeforeLeaving()).toBe(true);
 
     const next = await answered(app, first);
-    expect(linesOf(next)).toEqual(["first", "secxy", "zond"]);
-    expect(document.activeElement).toBe(next.view.dom);
-    expect(next.state.selection.$head.parentOffset).toBe(1);
+    // The next document is as the server has it. What was typed is for the person to put in.
+    expect(linesOf(next)).toEqual(["first", "second"]);
+    const panel = await screen.findByRole("region", { name: "These edits were not saved" });
+    expect(within(panel).getByRole("textbox")).toHaveValue("xy");
     await waitFor(() => expect(saveState()).toBe("Saved"));
-    expect(app.server.text()).toEqual(["first", "secxy", "zond"]);
-    expect(offered()).not.toBeInTheDocument();
-    expect(asksBeforeLeaving()).toBe(false);
+    expect(app.server.text()).toEqual(["first", "second"]);
+    expect(asksBeforeLeaving()).toBe(true);
+    // The caret is at the start of the block it was in, by the block's name.
+    expect(document.activeElement).toBe(next.view.dom);
+    const { $head } = next.state.selection;
+    expect([$head.index(0), $head.parentOffset]).toEqual([1, 0]);
+  });
+
+  it("leaves the focus nowhere when the block of the caret is not in the next document", async () => {
+    const { app, first } = await startedOver();
+    // A new line, which only the document that was given up has.
+    for (const key of ["x", "Enter", "z"]) press(first, key);
+    expect(linesOf(first)).toEqual(["first", "secx", "zond"]);
+    const next = await answered(app, first);
+    expect(linesOf(next)).toEqual(["first", "second"]);
+    expect(document.activeElement).not.toBe(next.view.dom);
+    const panel = await screen.findByRole("region", { name: "These edits were not saved" });
+    expect(within(panel).getByRole("textbox")).toHaveValue("x\nzond");
   });
 
   it("takes no key that is pressed anywhere else, and prevents none", async () => {
     const { app, first } = await startedOver();
-    press(first, "x");
     const field = document.createElement("input");
     document.body.append(field);
     field.focus();
@@ -87,14 +102,14 @@ describe("a document that takes the place of another while somebody types", () =
     );
     expect(went).not.toContain(false);
     expect(fireEvent.keyDown(first.view.dom, { key: "r", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(first.view.dom, { key: "F5" })).toBe(true);
     const next = await answered(app, first);
-    // What was typed in the text is the page's, and nothing else.
-    expect(linesOf(next)).toEqual(["first", "secxond"]);
+    expect(linesOf(next)).toEqual(["first", "second"]);
     // The person went elsewhere: the focus does not come back by itself.
     expect(document.activeElement).toBe(field);
     field.remove();
-    await waitFor(() => expect(saveState()).toBe("Saved"));
-    expect(app.server.text()).toEqual(["first", "secxond"]);
+    expect(offered()).not.toBeInTheDocument();
+    expect(app.server.text()).toEqual(["first", "second"]);
   });
 
   it("takes typing for a second and no longer, and then shows what was typed for copying", async () => {
@@ -122,7 +137,7 @@ describe("a document that takes the place of another while somebody types", () =
     expect(linesOf(next)).toEqual(["first", "second"]);
   });
 
-  it("gives the focus and the caret back after that second to somebody who stayed", async () => {
+  it("gives the focus back after that second to somebody who stayed, at the start of their block", async () => {
     const { app, first } = await startedOver();
     await waitFor(() => expect(first.view.dom).toHaveAttribute("contenteditable", "false"), {
       timeout: HOLD_MS + 1000,
@@ -132,18 +147,8 @@ describe("a document that takes the place of another while somebody types", () =
     expect(document.activeElement).toBe(document.body);
     const next = await answered(app, first);
     expect(document.activeElement).toBe(next.view.dom);
-    expect(next.state.selection.$head.parentOffset).toBe(3);
-  });
-
-  it("types nothing again after a key that moves the caret, and shows the words instead", async () => {
-    const { app, first } = await startedOver();
-    press(first, "x");
-    press(first, "ArrowLeft");
-    press(first, "y");
-    const next = await answered(app, first);
-    expect(linesOf(next)).toEqual(["first", "second"]);
-    const panel = await screen.findByRole("region", { name: "These edits were not saved" });
-    expect(within(panel).getByRole("textbox")).toHaveValue("xy");
+    const { $head } = next.state.selection;
+    expect([$head.index(0), $head.parentOffset]).toEqual([1, 0]);
   });
 
   it("leaves the focus where it is when the text did not have it", async () => {
@@ -155,5 +160,27 @@ describe("a document that takes the place of another while somebody types", () =
     await settle(app);
     await waitFor(async () => expect(await shownEditor()).not.toBe(first));
     expect(document.activeElement).not.toBe((await shownEditor()).view.dom);
+  });
+});
+
+describe("a text that takes no typing for a while, in the same document", () => {
+  it("has its caret where it was when it takes typing again", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    const editor = await shownEditor();
+    act(() => {
+      select({ editor }, 1, 3);
+      editor.view.focus();
+    });
+    act(() => app.server.setLevel("view"));
+    await settle(app);
+    expect(editor.view.dom).toHaveAttribute("contenteditable", "false");
+    act(() => editor.view.dom.blur());
+    act(() => app.server.setLevel("edit"));
+    await settle(app);
+    await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
+    const { $head } = editor.state.selection;
+    expect([$head.index(0), $head.parentOffset]).toEqual([1, 3]);
   });
 });

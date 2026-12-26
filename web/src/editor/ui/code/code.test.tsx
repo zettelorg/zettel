@@ -305,6 +305,30 @@ describe("the head of a code block", () => {
     expect(shown(page)).toEqual(["abc", "codeBlock:let x = 1;"]);
   });
 
+  it("leaves the caret alone when the refusal comes after the caret was moved", async () => {
+    const page = openCodePage(["a", "codeBlock:let x = 1;"]);
+    caretAt(page, [0, 0]);
+    const { head, refuse } = await refusedLate(page);
+    caretAt(page, [0, 1]);
+    await refuse();
+    await waitFor(() => expect(head.getByRole("status")).toHaveTextContent("Not copied"));
+    expect(page.editor.state.selection.empty).toBe(true);
+    typeText(page, "b");
+    expect(shown(page)).toEqual(["ab", "codeBlock:let x = 1;"]);
+  });
+
+  it("marks the code when the refusal comes late and nothing has happened, though the focus is back in the text", async () => {
+    const page = openCodePage(["a", "codeBlock:let x = 1;"]);
+    caretAt(page, [0, 1]);
+    const { head, refuse } = await refusedLate(page);
+    // The text takes the focus back by itself after a click on a control of a block.
+    act(() => page.editor.view.focus());
+    await refuse();
+    await waitFor(() => expect(head.getByRole("status")).toHaveTextContent(/Press Ctrl\+C/));
+    const { from, to } = page.editor.state.selection;
+    expect(page.editor.state.doc.textBetween(from, to)).toBe("let x = 1;");
+  });
+
   it("leaves the focus alone when the refusal comes after the person has gone elsewhere", async () => {
     const page = openCodePage(["a", "codeBlock:let x = 1;"]);
     const { head, refuse } = await refusedLate(page);

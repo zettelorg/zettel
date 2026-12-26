@@ -96,12 +96,7 @@ export class Session {
       revision: () => this.outbox.revision,
       offer: hooks.offer,
     });
-    this.late = new Late({
-      offerOf: (late) => this.offering.withLate(late),
-      show: hooks.offer,
-      unsent: () => this.unsent?.text ?? "",
-      changed: () => this.changed(),
-    });
+    this.late = new Late({ page, offer: hooks.offer, changed: () => this.changed() });
     this.stopWatching = sessionOver.subscribe(() => this.sessionChanged());
     this.run({ do: "connect" });
   }
@@ -139,8 +134,9 @@ export class Session {
   /** After the session has ended the page is to read and copy: what is typed could never be saved. */
   private get typing(): Typing {
     const may = mayWrite(this.level) && !this.isSignedOut && this.state.phase.is !== "stopped";
-    if (!may || !(this.bodies.hasText || this.late.isOpen)) return "closed";
-    return this.bodies.hasText ? "open" : "held";
+    if (may && this.bodies.hasText) return "open";
+    // A document that was given up and is still on screen takes typing for a moment more.
+    return may && this.late.isOpen && this.bodies.isRenewing ? "held" : "closed";
   }
 
   /** Whether it has changes that the server has not stored. */
@@ -219,12 +215,12 @@ export class Session {
    */
   private giveUp(): void {
     if (this.hasUnsent && !this.offering.isKept) this.offering.make("started_over");
-    this.offering.givenUp();
-    const [took, { doc }] = [this.typing === "open", this.body];
+    const [took, { doc }, before] = [this.typing === "open", this.body, this.outbox.list.updates()];
+    const why = this.offering.givenUp();
     this.outbox.list.clear();
     this.outbox.settled();
     this.bodies.renew();
-    if (took && this.bodies.isRenewing) this.late.begin(doc);
+    if (took && this.bodies.isRenewing) this.late.begin(doc, why, before);
     this.point = null;
     this.caught = [];
     this.stray = 0;
@@ -309,6 +305,8 @@ export class Session {
   }
 
   private changed(): void {
+    // What was typed late is on offer before anything else is said, such as that the session is over.
+    if (this.late.isOpen && this.typing === "closed") this.late.end();
     this.offering.follow();
     this.snapshot = null;
     for (const listener of this.listeners) listener();
@@ -382,7 +380,7 @@ export class Session {
     const caught = this.caught;
     this.caught = [];
     this.take(caught);
-    this.late.ready();
+    this.late.end();
     this.bodies.ready();
     this.handle({ type: "ready" });
     this.bodies.announce();

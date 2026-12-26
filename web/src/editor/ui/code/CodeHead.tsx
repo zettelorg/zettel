@@ -61,8 +61,29 @@ interface CopyCodeProps {
   onSelect: () => void;
 }
 
-/** Where the person is: what the page reads, and what has the focus. */
-const placeOf = (editor: Editor) => ({ doc: editor.state.doc, focus: document.activeElement });
+/** Where the person is: what the page reads, what is marked in it, and what has the focus. */
+function placeOf(editor: Editor) {
+  const { doc, selection } = editor.state;
+  return { doc, selection, focus: document.activeElement };
+}
+
+type Place = ReturnType<typeof placeOf>;
+
+/**
+ * Whether the person is where they were at the click: the page reads the same and the same is
+ * marked in it. The focus says little: after the click it goes back to the text by itself. Only in
+ * a field outside the text is it somebody's new place of work.
+ */
+function isStill(editor: Editor, before: Place): boolean {
+  const now = placeOf(editor);
+  const { focus } = now;
+  const isElsewhere =
+    focus !== null &&
+    focus !== before.focus &&
+    focus !== document.body &&
+    !editor.view.dom.contains(focus);
+  return now.doc === before.doc && now.selection.eq(before.selection) && !isElsewhere;
+}
 
 function CopyCode({ editor, code, onSelect }: CopyCodeProps) {
   const [outcome, setOutcome] = useState<Outcome>("none");
@@ -77,10 +98,9 @@ function CopyCode({ editor, code, onSelect }: CopyCodeProps) {
       setOutcome("copied");
       return;
     }
-    // The refusal can come late. Somebody who has typed on, or gone elsewhere, keeps their caret:
-    // code that is marked under it would be replaced by the next letter.
-    const now = placeOf(editor);
-    const isStillThere = now.doc === before.doc && now.focus === before.focus;
+    // The refusal can come late. Somebody who has typed on, moved the caret or gone elsewhere keeps
+    // their place: code that is marked under them would be replaced by the next letter.
+    const isStillThere = isStill(editor, before);
     if (isStillThere) onSelect();
     setOutcome(isStillThere ? "selected" : "refused");
   };

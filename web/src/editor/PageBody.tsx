@@ -1,28 +1,19 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Editor } from "@tiptap/core";
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
-} from "react";
+import { Selection, TextSelection } from "@tiptap/pm/state";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { keys } from "@/api/keys";
 import type { AccessLevel, PageId, WorkspaceId } from "@/api/types";
 import { reload } from "@/lib/leave";
 import { Button, Callout, Skeleton } from "@/ui";
 
-import { type Caret, caretOf, putCaret, readKey, replay } from "./carry";
 import { pageEditorOptions, pageExtensions } from "./extensions";
 import { bodyOf } from "./collab/body";
 import { askPage } from "./session/ask";
 import { wholeText } from "./session/copy-offer";
 import { copiedWords, useCopying } from "./session/copying";
 import { mayWrite } from "./session/document";
-import type { Late } from "./session/late";
 import type { StopReason, Waiting } from "./session/machine";
 import { pool } from "./session/pages";
 import type { Body, Session, View } from "./session/session";
@@ -30,6 +21,7 @@ import type { Typing } from "./session/view";
 import "./session/session.css";
 import type { FileStore, PageDirectory } from "./ui";
 import { pageFiles } from "./ui/files/pageFiles";
+import { blockWithId, idAt } from "./ui/steps";
 
 export interface PageBodyProps {
   workspace: WorkspaceId;
@@ -145,55 +137,51 @@ function Stopped({ why, hasText }: { why: StopReason; hasText: boolean }) {
 interface TextProps {
   body: Body;
   typing: Typing;
-  late: Late;
   pages: PageDirectory;
   files: FileStore;
 }
 
-/** What the editor of the next document takes over from the one before it. */
-interface Carried {
-  /** Where the caret was when the document was given up: what was typed into it since begins there. */
-  from: Caret | null;
-  /** Where the caret was when the text had the focus and lost it by no doing of the person. */
-  focus: Caret | null;
+/** Where the caret was when the text had the focus and lost it by no doing of the person. */
+interface Left {
+  body: Body;
+  anchor: number;
+  head: number;
+  /** The id of the block that the caret was in. */
+  block: string | null;
 }
 
-const NOTHING: Carried = { from: null, focus: null };
+function leftAt(editor: Editor, body: Body): Left {
+  const { anchor, head, $head } = editor.state.selection;
+  return { body, anchor, head, block: idAt(editor, $head.index(0)) };
+}
 
 /**
- * While the document on screen was given up and still takes typing, tells what is done in its text:
- * the keys that write, and whatever cannot be typed again. Only the text is listened to, so a key
- * that is pressed anywhere else is nobody's business here, and none is ever prevented.
+ * Gives the text its focus back. In the same document the caret is where it was. In the document
+ * that took its place it is at the start of the same block, if that is still there: what else
+ * stands in the block now, nobody knows. Without the block, the focus goes nowhere.
  */
-function useLateKeys(place: RefObject<HTMLElement | null>, typing: Typing, late: Late) {
-  useEffect(() => {
-    const text = place.current;
-    if (text === null || typing !== "held") return undefined;
-    const stop = new AbortController();
-    const { signal } = stop;
-    const pressed = (event: KeyboardEvent) => {
-      const key = readKey(event);
-      if (key === "other") late.unclear();
-      else if (key !== null) late.key(key);
-    };
-    text.addEventListener("keydown", pressed, { signal });
-    for (const other of ["compositionstart", "paste", "cut", "drop", "pointerdown"]) {
-      text.addEventListener(other, () => late.unclear(), { signal });
-    }
-    return () => stop.abort();
-  }, [place, typing, late]);
+function comeBack(editor: Editor, body: Body, left: Left): void {
+  const { doc, tr } = editor.state;
+  const block = left.body === body ? null : blockWithId(editor, left.block);
+  if (left.body !== body && block === null) return;
+  const size = doc.content.size;
+  const selection = block
+    ? Selection.near(doc.resolve(block.pos + 1))
+    : TextSelection.create(doc, Math.min(left.anchor, size), Math.min(left.head, size));
+  editor.view.dispatch(tr.setSelection(selection));
+  editor.view.focus();
 }
 
 /**
  * The editor on a document. It is made when the document has its text and not before: an editor on
- * an empty document would write a first line into it, and send that to everybody. When a document
- * takes the place of another, the caret is where it was, and what was typed in between is typed.
+ * an empty document would write a first line into it, and send that to everybody. A document that
+ * was given up takes typing for a moment more, so the focus stays in the text, and no key is caught
+ * anywhere. Nothing of that is typed again in the next document: it is put on offer.
  */
-function Text({ body, typing, late, pages, files }: TextProps) {
+function Text({ body, typing, pages, files }: TextProps) {
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
-  const carried = useRef<Carried>(NOTHING);
-  useLateKeys(place, typing, late);
+  const left = useRef<Left | null>(null);
   useEffect(() => {
     if (place.current === null) return undefined;
     const made = new Editor({
@@ -205,7 +193,7 @@ function Text({ body, typing, late, pages, files }: TextProps) {
     editor.current = made;
     return () => {
       // The text goes with the focus in it: the next one has it.
-      if (made.view.hasFocus()) carried.current = { ...carried.current, focus: caretOf(made) };
+      if (made.view.hasFocus()) left.current = leftAt(made, body);
       editor.current = null;
       made.destroy();
     };
@@ -214,46 +202,23 @@ function Text({ body, typing, late, pages, files }: TextProps) {
     const [now, text] = [editor.current, place.current];
     if (now === null || text === null) return undefined;
     const editable = typing !== "closed";
-    if (typing === "held" && carried.current.from === null) {
-      carried.current = { ...carried.current, from: caretOf(now) };
-    }
     // The browser takes the focus from a text that takes no typing. That is not the person's doing.
-    if (!editable && now.isEditable && now.view.hasFocus()) {
-      carried.current = { ...carried.current, focus: caretOf(now) };
-    }
+    if (!editable && now.isEditable && now.view.hasFocus()) left.current = leftAt(now, body);
     if (now.isEditable !== editable) now.setEditable(editable);
-    if (typing === "open") {
-      takeOver(now, carried.current, late);
-      carried.current = NOTHING;
+    if (typing === "open" && left.current !== null) {
+      comeBack(now, body, left.current);
+      left.current = null;
     }
     // Once the person has gone elsewhere, the focus does not come back by itself.
     const elsewhere = ({ target }: FocusEvent) => {
-      const isElsewhere = target instanceof Node && !text.contains(target);
-      if (isElsewhere) carried.current = { ...carried.current, focus: null };
+      if (target instanceof Node && !text.contains(target)) left.current = null;
     };
     document.addEventListener("focusin", elsewhere);
     return () => document.removeEventListener("focusin", elsewhere);
-  }, [typing, late, body, pages, files]);
+  }, [typing, body, pages, files]);
   // No ancestor of the text may have a transform: what is drawn around the blocks is placed by the
   // window's own coordinates.
   return <div ref={place} className="mt-6" />;
-}
-
-/**
- * The document takes typing. What was typed late into the one before it is typed here, where the
- * caret was then. And if that one had the focus when it went, this one has it now.
- */
-function takeOver(editor: Editor, { from, focus }: Carried, late: Late): void {
-  const keys = late.take();
-  if (keys === null) {
-    if (focus !== null) putCaret(editor, focus);
-  } else {
-    if (from !== null) putCaret(editor, from);
-    replay(editor, from === null ? [] : keys);
-    // Says whether the words are here now. If they are not, they are put on offer.
-    late.typed();
-  }
-  if (focus !== null) editor.view.focus();
 }
 
 /**
@@ -355,7 +320,6 @@ function Open({ session, workspace, page, level, pages }: OpenProps) {
           <Text
             body={view.body}
             typing={mayWrite(level) ? view.typing : "closed"}
-            late={session.late}
             pages={pages}
             files={files}
           />

@@ -138,6 +138,15 @@ export function reopenBody(workspace: WorkspaceId, page: PageId): boolean {
   return loaded?.pool.reopen(workspace, page) ?? false;
 }
 
+/**
+ * The person has dealt with what a stopped page holds unsaved: copied it, or said that they do not
+ * need it. Its offer is put away, so that `reopenBody` opens the page anew, and the browser asks
+ * no more before the tab goes. It does nothing for a page that has not stopped.
+ */
+export function putAwayUnsent(page: PageId): void {
+  loaded?.pool.putAway(page);
+}
+
 /** The same person has signed in again: every page that waited for that goes on. */
 export function resumeBodies(): void {
   loaded?.pool.resume();

@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +7,8 @@ import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
 import { keys } from "@/api/keys";
 import { BodyQuestions, closeAllBodies, prefetchBody } from "@/editor";
 import { aPerson, aWorkspace, signedIn } from "@/test/people";
+import { leaveFor, reload } from "@/lib/leave";
+import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { freshQueryClient } from "@/test/render-app";
 import { pause, whenTestEnds } from "@/test/rest";
@@ -13,7 +16,7 @@ import { mockSockets } from "@/test/socket-mock";
 
 import { claimBrowser } from "./erase";
 import { queryClient } from "./query-client";
-import { completeSignIn, watchPerson } from "./session";
+import { completeSignIn, sessionQuery, watchPerson } from "./session";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
@@ -123,6 +126,44 @@ describe("somebody signs in on a page that knows nobody, while another tab has u
     expect(queryClient.getQueryData(keys.session)).toEqual(signedIn());
     // The tab with her words hears that she is back, and saves them.
     await waitFor(() => expect(told).toContainEqual({ person: aPerson().user_id }));
+    stop();
+  });
+
+  it("keeps what is here while that question is open, whatever another tab says about who is signed in", async () => {
+    vi.mocked(leaveFor).mockReset();
+    vi.mocked(reload).mockReset();
+    const eve = aPerson({ user_id: testId("UserId", 2), display_name: "Eve" });
+    const api = mockApi({
+      "POST /api/auth/logout": () => null,
+      "GET /api/session": () => signedIn(eve),
+    });
+    const stop = watchPerson();
+    const tab = tabWithWork();
+    // Ana's page, with her words, and Eve signs in through the dialog on it.
+    queryClient.setQueryData(keys.session, signedIn());
+    render(createElement(BodyQuestions));
+    await pause(20);
+    void completeSignIn(eve);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Changes of somebody else are not saved",
+    });
+    // A tab that was opened meanwhile says that the browser is Eve's.
+    tab.postMessage({ person: eve.user_id });
+    await pause(50);
+    expect(leaveFor).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(keys.session)).toEqual(signedIn());
+    // The same when this page asks the server who is signed in, and hears that it is Eve.
+    void queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
+    await pause(50);
+    expect(api.calls("GET /api/session")).toHaveLength(1);
+    expect(leaveFor).not.toHaveBeenCalled();
+    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
+    // Also after the answer, until the page is loaded anew.
+    tab.postMessage({ person: eve.user_id });
+    await pause(50);
+    expect(leaveFor).not.toHaveBeenCalled();
     stop();
   });
 

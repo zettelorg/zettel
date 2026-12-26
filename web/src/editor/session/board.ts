@@ -50,7 +50,10 @@ export type WayOut = "sign_out" | "sign_in";
  */
 export interface Leaving {
   way: WayOut;
-  /** What of this tab is not saved, for copying: changes of open pages, and texts on offer. */
+  /**
+   * What of this tab is not saved, for copying: changes of open pages, and texts on offer. Nothing
+   * for somebody who is about to sign in: it may be another person's.
+   */
   unsent: readonly UnsentPage[];
   /** Files of this tab that are on their way. */
   uploads: number;
@@ -175,6 +178,11 @@ export const board = {
       return isKept(one.offer) ? [] : [{ is: "put_away", offer: one.offer }];
     });
     show(closed);
+  },
+
+  /** Closes every offer of a page, as the person does one by one. */
+  closeOffersOf: (page: PageId): void => {
+    for (const { id } of offers.filter((offer) => offer.page === page)) board.closeOffer(id);
   },
 
   /** The reason of the offer for this document that the person has put away, or `null`. */

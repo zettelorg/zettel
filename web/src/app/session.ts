@@ -13,7 +13,7 @@ import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { settleSignOut, startSettlingSignOut } from "./owed-sign-out";
-import { othersLetGo, pagesClosed, undoSignIn } from "./pages-closed";
+import { isTakingOver, othersLetGo, pagesClosed, undoSignIn } from "./pages-closed";
 import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
 import { announcePerson, joinTabs } from "./tabs";
@@ -112,7 +112,8 @@ async function loadSession(signal: AbortSignal): Promise<SessionState> {
 
   const before = currentPerson();
   if (comparePerson(idOf(before), idOf(person)) === "replaced") {
-    void startAgain("/");
+    // Unless the person is being asked about just that: then their answer decides.
+    if (!isTakingOver()) void startAgain("/");
     return never();
   }
   if (person !== null) {
@@ -344,7 +345,7 @@ function followOtherTab(person: string | null): void {
       void startAgain(signedOut);
       break;
     case "replaced":
-      void startAgain("/");
+      if (!isTakingOver()) void startAgain("/");
       break;
   }
 }

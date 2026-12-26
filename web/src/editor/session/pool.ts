@@ -133,6 +133,15 @@ export class Pool {
     return true;
   }
 
+  /**
+   * The person has dealt with what a stopped page holds unsaved: its offers are put away, and the
+   * page holds no work any more. Nothing is done for a page that has not stopped.
+   */
+  putAway(page: PageId): void {
+    if (this.entries.get(page)?.session.view.phase.is !== "stopped") return;
+    board.closeOffersOf(page);
+  }
+
   /** Somebody points at a link to the page. One such page at a time, and not for long. */
   prefetch(workspace: WorkspaceId, page: PageId): void {
     if (this.entries.has(page)) return;
@@ -248,6 +257,8 @@ export class Pool {
    * of unsent text has been closed by whoever sits there, or `null` when there is none.
    */
   beforeSignIn(): Promise<void> | null {
+    // What was typed into a document that is given up is shown first, like everything else.
+    this.each((session) => session.late.end());
     const open = () => board.offers().length > 0;
     if (!open()) return null;
     return new Promise((resolve) => {

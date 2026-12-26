@@ -72,7 +72,7 @@ test("2. on a phone, with two others on the page and words unsaved, nothing in t
   await settled(here());
 });
 
-test("3. the page starts over in the middle of a word: every letter is on the page or on offer, and the caret stays", async () => {
+test("3. the page starts over in the middle of a word: every letter is on the page or on offer, and the caret is back in its block", async () => {
   const { anas, anasLine } = here();
   const before = await settled(here());
   await caretAtEndOf(anas, 1);
@@ -95,17 +95,19 @@ test("3. the page starts over in the middle of a word: every letter is on the pa
   );
   expect(missing).toEqual([]);
   expect(after).toHaveLength(before.length);
-  // She is still typing in the text, and what she types now is saved.
+  // What she typed into the document that was given up is on offer: nothing was typed again for her.
+  expect(onOffer).not.toBe("");
+  // She is still typing in the text, at the start of the block she was in, and that is saved.
   await expect(text(anas)).toBeFocused();
   await anas.keyboard.type("!");
-  expect((await settled(here())).join()).toContain("!");
+  expect((await settled(here()))[1]).toMatch(/^0\|!/);
   // Away for longer than the text goes on taking typing: the caret is back when the page goes on.
   await anasLine.break(4412);
   await expect(text(anas)).toHaveAttribute("contenteditable", "false");
   await anasLine.mend();
   await expect(text(anas)).toBeFocused();
   await anas.keyboard.type("#");
-  expect((await settled(here())).join()).toContain("!#");
+  expect((await settled(here()))[1]).toMatch(/^0\|#/);
   const panel = anas.getByRole("region", { name: "Text that was not saved" });
   if (await panel.isVisible()) {
     await panel.getByRole("button", { name: "Close, and drop this text" }).click();
