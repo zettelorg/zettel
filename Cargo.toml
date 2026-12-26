@@ -118,9 +118,6 @@ rust-stemmers = "=1.2.0"
 # works around known faults of this one (its tests pin each). `serde_json` stays off: that feature
 # cuts integers to 32 bits. `random` draws the engine's client ids and hash seeds.
 y-octo = { version = "=0.5.0", default-features = false, features = ["random"] }
-# The names y-tiptap gives overlapping marks.
-sha2 = "0.11.3"
-base64 = "0.23.1"
 
 # --- database ---
 # Runtime queries only (`sqlx::query`/`query_as`), never the compile-time-checked `query!`
