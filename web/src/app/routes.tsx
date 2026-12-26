@@ -30,12 +30,14 @@ const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
 
 /**
- * A browser that belongs to someone is about to show the shell, so its code is asked for next to
- * the question of who is signed in, and nobody waits for the two in turn. The sign-in page never
- * asks for it. A load that fails is reported by the route that needs the code.
+ * A browser that belongs to someone is about to show the shell, and one that belongs to nobody a
+ * page of the entrance. Either code is asked for next to the question of who is signed in, so
+ * nobody waits for the two in turn, and the sign-in page never loads the shell. A load that fails
+ * is reported by the route that needs the code.
  */
-function loadShellEarly(): void {
-  if (diskOwner() !== null) void shell().catch(() => undefined);
+function loadFirstScreenEarly(): void {
+  const code = diskOwner() === null ? auth : shell;
+  void code().catch(() => undefined);
 }
 
 /**
@@ -87,7 +89,7 @@ const root = createRootRoute({
     // Before anything is asked or loaded, so that the secret of a link is gone from the address
     // even when the server does not answer.
     takeLinkFragment(location);
-    loadShellEarly();
+    loadFirstScreenEarly();
     // From the cache, or from the server once it was invalidated.
     return { session: await queryClient.query(sessionQuery) };
   },

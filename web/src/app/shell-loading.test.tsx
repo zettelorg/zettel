@@ -7,18 +7,33 @@ import { deferred } from "@/test/deferred";
 import { aPerson, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
-/** How often the code of the shell was asked for. A module is loaded once, so it only grows. */
-const asked = vi.hoisted(() => ({ times: 0 }));
+/** How often each piece of code was asked for. A module is loaded once, so these only grow. */
+const asked = vi.hoisted(() => ({ times: 0, entrance: 0 }));
 vi.mock("./shell", async (load) => {
   asked.times += 1;
+  return load();
+});
+vi.mock("@/features/auth", async (load) => {
+  asked.entrance += 1;
   return load();
 });
 
 // In this order: once loaded, the code is there for the rest of the file.
 describe("the code of the shell", () => {
-  it("is not asked for by a browser that belongs to nobody", async () => {
-    mockApi({ "GET /api/session": () => ({ state: "anonymous" }) });
+  it("is not asked for by a browser that belongs to nobody, which gets the entrance early instead", async () => {
+    const answer = deferred();
+    mockApi({
+      "GET /api/session": async () => {
+        await answer.promise;
+        return { state: "anonymous" };
+      },
+    });
     renderApp("/");
+    // The pages before the app, next to the question of who is signed in and not after it.
+    await waitFor(() => expect(asked.entrance).toBe(1));
+    expect(screen.queryByRole("main")).not.toBeInTheDocument();
+
+    answer.resolve();
     await screen.findByRole("heading", { name: "Sign in" });
     expect(asked.times).toBe(0);
   });

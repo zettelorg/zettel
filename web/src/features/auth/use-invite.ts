@@ -6,7 +6,7 @@ import { parseText } from "@/api/boundary";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { ApiErrorCode, InviteeAccount, InviteToken, WorkspaceSummary } from "@/api/types";
-import { addWorkspace, completeSignIn } from "@/app/session";
+import { addWorkspace, completeSignIn, useSession } from "@/app/session";
 
 import { accountProblem, readAccount } from "./AccountFields";
 import { linkToken } from "./fragment-token";
@@ -17,11 +17,14 @@ export const inviteLink = linkToken("/invite", (raw) => parseText("InviteToken",
 
 /**
  * What the invite is for, and who the server takes the person at this browser for. `serial` stands
- * for the token in the key, where a secret must not be.
+ * for the token in the key, where a secret must not be, next to who is signed in.
  */
 export function useInvitePreview(token: InviteToken, serial: number) {
+  const session = useSession();
+  // What the invite offers depends on who asks, so it is asked again for another person.
+  const person = session.state === "authenticated" ? session.me.user_id : null;
   return useQuery({
-    queryKey: [...keys.invitePreview, serial],
+    queryKey: [...keys.invitePreview, serial, person],
     queryFn: ({ signal }) => request("POST /api/auth/invites/preview", { body: { token } }, signal),
     staleTime: Infinity,
     gcTime: 0,

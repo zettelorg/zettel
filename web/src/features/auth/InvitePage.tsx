@@ -51,7 +51,7 @@ function Invite({ token, serial }: { token: InviteToken; serial: number }) {
   }
   if (preview.error === null) {
     return (
-      <AuthPage title="Join a workspace">
+      <AuthPage title="Join a workspace" standIn>
         <div className="grid gap-2.5" aria-busy="true">
           <Skeleton className="h-4 w-4/5" />
           <Skeleton className="h-4 w-3/5" />

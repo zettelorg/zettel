@@ -1,9 +1,11 @@
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import { messageAt } from "@/api/form-problem";
 import type { InvitePreview, InviteRole, InviteToken } from "@/api/types";
+import { signOut } from "@/app/session";
 import { InviteSignIn } from "@/features/sso";
-import { FormError } from "@/ui";
+import { Button, FormError } from "@/ui";
 
 import { AccountFields } from "./AccountFields";
 import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
@@ -66,13 +68,34 @@ function JoinAsNew({ invite, token, accept }: InviteOfferProps) {
   );
 }
 
+/** For somebody else at this browser, and for whoever does not want to join now. */
+function OtherWays({ name }: { name: string }) {
+  // A sign-out that fails says so in a toast, and the person is still signed in.
+  const leave = useMutation({ mutationFn: signOut });
+  return (
+    <>
+      <p>
+        Not {name}? Sign out, then open the invite link again: signing out forgets it here.{" "}
+        <Button variant="ghost" size="sm" loading={leave.isPending} onClick={() => leave.mutate()}>
+          Sign out
+        </Button>
+      </p>
+      <p>
+        <Link to="/" className={textLink}>
+          Open Zettel without joining
+        </Link>
+      </p>
+    </>
+  );
+}
+
 function JoinAsCurrent({ invite, accept, name }: InviteOfferProps & { name: string }) {
   const { joinAsCurrent, problem, pending, waiting } = accept;
   return (
     <AuthPage
       title={`Join ${invite.workspace_name}`}
       lead={<Terms invite={invite} />}
-      footer={<p>Not {name}? Sign out first, then open the invite link again.</p>}
+      footer={<OtherWays name={name} />}
     >
       <FormError>{messageAt(problem, "form")}</FormError>
       <SubmitButton pending={pending} waiting={waiting} onClick={joinAsCurrent}>

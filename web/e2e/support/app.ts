@@ -68,15 +68,14 @@ async function toAnswer(answer: APIResponse): Promise<Answer> {
   return { status: answer.status(), body };
 }
 
-/** Everything the API said to each page's browser, for the checks that nothing leaked. */
+/** Where each page's answers are kept, for the checks that nothing leaked. */
 const heard = new WeakMap<Page, string[]>();
 
 /**
- * Starts to keep what the server answers this page with, in the app and through `call`. Ask for
- * it with `everythingHeard`.
+ * Starts to keep in `answers` what the server answers this page with: in the app, through `call`
+ * and through `fetchAs`. One list can take the pages of all the browsers of one person.
  */
-export function listen(page: Page): void {
-  const answers: string[] = [];
+export function listen(page: Page, answers: string[]): void {
   heard.set(page, answers);
   page.on("response", (response) => {
     if (!new URL(response.url()).pathname.startsWith("/api/")) return;
@@ -88,8 +87,34 @@ export function listen(page: Page): void {
   });
 }
 
-export function everythingHeard(page: Page): string {
-  return (heard.get(page) ?? []).join("\n");
+/** Keeps an answer that came some other way, as to a request with an API token. */
+export async function keep(answers: string[], answer: APIResponse): Promise<APIResponse> {
+  answers.push(`${answer.url()}\n${await answer.text()}`);
+  return answer;
+}
+
+/** A plain GET as the person of this page, for an address that is not one of the typed routes. */
+export async function fetchAs(page: Page, address: string): Promise<APIResponse> {
+  const answer = await page.request.get(address, { headers: { origin: ORIGIN } });
+  const answers = heard.get(page);
+  return answers === undefined ? answer : keep(answers, answer);
+}
+
+/**
+ * Run in the page, as text, because these tests are compiled without the browser's types: how many
+ * pixels the page, and each thing that scrolls in it, is wider than its box.
+ */
+const overflowOfThePage =
+  "[document.documentElement, ...document.querySelectorAll('main')].map((box) => box.scrollWidth - box.clientWidth)";
+
+/** Fails when the page, or what scrolls in it, is wider than the window. */
+export async function expectFits(page: Page): Promise<void> {
+  const measured: unknown = await page.evaluate(overflowOfThePage);
+  const overflow = (Array.isArray(measured) ? measured : []).filter(
+    (pixels) => typeof pixels === "number",
+  );
+  expect(overflow.length, "boxes measured").toBeGreaterThan(0);
+  expect(Math.max(...overflow), "pixels that do not fit the width").toBeLessThanOrEqual(0);
 }
 
 /**

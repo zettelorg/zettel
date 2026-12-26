@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   call,
+  expectFits,
   fillAccount,
   fillSignIn,
   newPerson,
@@ -50,7 +51,9 @@ test("Ana sets the server up, signs out, and signs in again", async ({ page }) =
 
   await fillSignIn(page, ana);
   await expect(page).toHaveURL(/\/w\/family\/settings\/members$/);
-  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("heading", { level: 1, name: "Members" }),
+  ).toBeVisible();
 });
 
 test("the setup link stops working once the server is set up", async ({ page }) => {
@@ -68,7 +71,9 @@ test("a reset link sets a new password once, and ends the sessions that were ope
   browser,
 }) => {
   await signIn(page, ana);
-  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("heading", { level: 1, name: "Family" }),
+  ).toBeVisible();
   const { id } = await whoAmI(page);
   const made = await call(page, "POST /api/admin/users/{user_id}/reset-link", {
     path: { user_id: id },
@@ -134,4 +139,34 @@ test("a reset link sets a new password once, and ends the sessions that were ope
   await expect(
     page.getByRole("main").getByRole("heading", { level: 1, name: "Garden" }),
   ).toBeVisible();
+});
+
+test("a name that is one long word fits a narrow screen", async ({ page, browser }) => {
+  const long = "W".repeat(60);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await signIn(page, { ...ana, password: newPassword });
+  const made = await call(page, "POST /api/workspaces", { body: { name: long, slug: "wide" } });
+  expect(made.status).toBe(201);
+  const invited = await call(page, "POST /api/workspaces/{workspace_id}/invites", {
+    path: { workspace_id: read(made.body, "id") },
+    body: { role: "member", label: "", lifetime: "day" },
+  });
+  expect(invited.status).toBe(201);
+  const invite = pathOf(read(invited.body, "link", "url"));
+
+  await page.goto("/w/wide");
+  await expect(page.getByRole("main").getByRole("heading", { level: 1, name: long })).toBeVisible();
+  await expectFits(page);
+
+  // To a member: the page that names the workspace twice, once on its button.
+  await page.goto(invite);
+  await expect(page.getByRole("link", { name: `Open ${long}` })).toBeVisible();
+  await expectFits(page);
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  const stranger = await context.newPage();
+  await stranger.goto(invite);
+  await expect(stranger.getByRole("heading", { level: 1, name: `Join ${long}` })).toBeVisible();
+  await expect(stranger.getByRole("button", { name: "Create account and join" })).toBeInViewport();
+  await expectFits(stranger);
 });

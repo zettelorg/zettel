@@ -1,8 +1,10 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { InvitePreview, InviteViewer, SessionState } from "@/api/types";
+import { completeSignIn } from "@/app/session";
+import { leaveFor } from "@/lib/leave";
 import { readStored } from "@/lib/storage";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
@@ -11,6 +13,8 @@ import { aPerson, aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
 import { inviteLink } from "./use-invite";
+
+vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
 const token = "1f".repeat(32);
 
@@ -216,6 +220,41 @@ describe("an invite opened by someone who is signed in", () => {
     expect(api.calls("GET /api/session")).toHaveLength(1);
   });
 
+  it("has a way out for somebody else at this browser, and one for not joining now", async () => {
+    const api = mockApi({
+      "GET /api/session": () => signedIn(),
+      "POST /api/auth/invites/preview": toAna,
+      "POST /api/auth/logout": () => null,
+    });
+    const { user } = await open();
+    expect(screen.getByText(/Not Ana\?/)).toBeInTheDocument();
+    // Signing out forgets the link, which the page says before anybody does it.
+    expect(screen.getByText(/open the invite link again/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Zettel without joining" })).toHaveAttribute(
+      "href",
+      "/",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/login?signed_out"));
+    expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
+    expect(api.calls("POST /api/auth/invites/accept")).toEqual([]);
+  });
+
+  it("asks about the invite again as whoever signs in meanwhile", async () => {
+    const api = mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/invites/preview": toAnyone,
+    });
+    await open();
+    expect(createButton()).toBeInTheDocument();
+
+    api.mock({ "POST /api/auth/invites/preview": toAna });
+    await act(() => completeSignIn(aPerson()));
+    expect(await screen.findByRole("button", { name: "Join as Ana" })).toBeInTheDocument();
+    expect(api.calls("POST /api/auth/invites/preview")).toHaveLength(2);
+  });
+
   it("asks to sign in again when the session ended meanwhile, and joins nothing by itself", async () => {
     const api = mockApi({
       "GET /api/session": () => signedIn(),
@@ -280,6 +319,23 @@ describe("an invite that cannot be used", () => {
     expect(heading()).toHaveTextContent("This invite no longer works");
     expect(screen.getByText(/Ask the person who sent it for a new one/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+  });
+
+  it("leaves focus alone while the invite is opened, and moves it to what a refusal says", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/invites/preview": toAnyone,
+      "POST /api/auth/invites/accept": () => apiFailure("link_invalid"),
+    });
+    const { user } = await open();
+    expect(document.body).toHaveFocus();
+    await fillIn(user);
+    await user.click(createButton());
+    const result = await screen.findByRole("heading", {
+      level: 1,
+      name: "This invite no longer works",
+    });
+    await waitFor(() => expect(result).toHaveFocus());
   });
 
   it("says the same when the server stops taking it at the last moment", async () => {

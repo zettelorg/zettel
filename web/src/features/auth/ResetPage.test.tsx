@@ -55,13 +55,22 @@ describe("choosing a new password", () => {
     // What else it did, which nobody would guess.
     expect(screen.getByText(/signed out everywhere/)).toBeInTheDocument();
     expect(screen.getByText(/API tokens were deleted too/)).toBeInTheDocument();
+    expect(screen.getByText(/invites you had made .* were cancelled/)).toBeInTheDocument();
+    // The form is gone, so focus goes to what replaced it, which is then read out.
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
   });
 
   it("warns about what it does before it is done", async () => {
     mockApi({ "GET /api/session": anonymous });
     await open();
-    expect(screen.getByText(/signs you out everywhere and deletes your API tokens/)).toBeVisible();
+    expect(
+      screen.getByText(
+        /signs you out everywhere, deletes your API tokens and cancels the invites you made/,
+      ),
+    ).toBeVisible();
+    // Nothing happened yet: focus stays where the browser put it.
+    expect(document.body).toHaveFocus();
   });
 
   it("takes the token out of the address, and offers to make a password", async () => {

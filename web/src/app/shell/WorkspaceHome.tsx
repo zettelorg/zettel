@@ -49,7 +49,7 @@ export function WorkspaceHome() {
   const { name, slug, role } = useWorkspace();
   return (
     <div className="mx-auto max-w-measure px-gutter py-10 shell:py-14">
-      <PageHeading title={name} />
+      <PageHeading title={name} className="wrap-anywhere" />
       <p className="mt-2 text-base text-ink-muted">{roles[role]}</p>
       <nav aria-label="In this workspace" className="mt-8 grid gap-2">
         {mayInvite.includes(role) && (

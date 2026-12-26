@@ -4,10 +4,11 @@ import {
   at,
   call,
   entriesOf,
-  everythingHeard,
   expectWorkspaces,
+  fetchAs,
   fillAccount,
   fillSignIn,
+  keep,
   listen,
   newPerson,
   ORIGIN,
@@ -36,6 +37,16 @@ const notFound = /does not exist, or you may not see it/;
 
 /** What the tests learn on the way and need later. They run in order, on one server. */
 const known = { family: "", other: "", bob: "", invite: "" };
+
+/** Every answer the server gave Bob, in any of his browsers and to his token, from his first page on. */
+const bobHeard: string[] = [];
+
+function expectNothingOfTheOther(): void {
+  const all = bobHeard.join("\n");
+  expect(all).toContain("Family");
+  expect(all).not.toContain(other.name);
+  expect(all).not.toContain(other.slug);
+}
 
 async function expectNotFound(page: Page, path: string): Promise<string> {
   await page.goto(path);
@@ -99,7 +110,7 @@ test("2. Ana makes a second workspace, and an invite for Bob whose link is shown
 test("3 to 5. Bob joins Family by the invite, and learns nothing of the other workspace", async ({
   page,
 }) => {
-  listen(page);
+  listen(page, bobHeard);
   await page.goto(known.invite);
   await expect(page.getByRole("heading", { level: 1, name: "Join Family" })).toBeVisible();
   await expect(page.getByText(/Ana invited you as a member/)).toBeVisible();
@@ -140,15 +151,10 @@ test("3 to 5. Bob joins Family by the invite, and learns nothing of the other wo
   const someId = "01900000-0000-7000-8000-000000000001";
   for (const path of reads) {
     const address = path.replace("{workspace_id}", known.other).replace(/\{\w+\}/g, someId);
-    const answer = await page.request.get(address, { headers: { origin: ORIGIN } });
+    const answer = await fetchAs(page, address);
     expect(answer.status(), `GET ${path}`).toBe(404);
-    expect(await answer.text(), `GET ${path}`).not.toContain(other.slug);
   }
-
-  const heard = everythingHeard(page);
-  expect(heard).toContain("Family");
-  expect(heard).not.toContain(other.name);
-  expect(heard).not.toContain(other.slug);
+  expectNothingOfTheOther();
 });
 
 test("6. Bob becomes an admin and then an owner, and only then can Ana leave", async ({
@@ -159,6 +165,7 @@ test("6. Bob becomes an admin and then an owner, and only then can Ana leave", a
   const anaAccount = await whoAmI(page);
   const family = { workspace_id: known.family };
   const bobs = await newPerson(browser);
+  listen(bobs, bobHeard);
   await signIn(bobs, bob);
   await expect(bobs.getByRole("link", { name: /^Your account/ })).toBeVisible();
   await expect(bobs.getByRole("link", { name: /^Invite people/ })).toBeHidden();
@@ -198,14 +205,17 @@ test("6. Bob becomes an admin and then an owner, and only then can Ana leave", a
   await page.goto("/");
   await expect(page).toHaveURL(new RegExp(`/w/${other.slug}$`));
   await expectWorkspaces(page, [other.name]);
+  expectNothingOfTheOther();
 });
 
 test("7. A new password signs Bob's other browser out, and a reset link every browser", async ({
   page,
   browser,
 }) => {
+  listen(page, bobHeard);
   await signIn(page, bob);
   const second = await newPerson(browser);
+  listen(second, bobHeard);
   await signIn(second, bob);
   await expect(
     second.getByRole("main").getByRole("heading", { level: 1, name: "Family" }),
@@ -232,6 +242,7 @@ test("7. A new password signs Bob's other browser out, and a reset link every br
 
   const reset = async (password: string) => {
     const fresh = await newPerson(browser);
+    listen(fresh, bobHeard);
     await fresh.goto(link);
     await fresh.getByLabel("New password").fill(password);
     await fresh.getByRole("button", { name: "Change password" }).click();
@@ -252,6 +263,7 @@ test("7. A new password signs Bob's other browser out, and a reset link every br
   await expect(page.getByRole("alert")).toContainText("do not match");
   await fillSignIn(page, { ...bob, password: bobsLastPassword });
   await expect(page).toHaveURL(/\/w\/family$/);
+  expectNothingOfTheOther();
 });
 
 test("8. Bob's read token reads Family and nothing else, until his account is disabled", async ({
@@ -259,6 +271,7 @@ test("8. Bob's read token reads Family and nothing else, until his account is di
   browser,
   playwright,
 }) => {
+  listen(page, bobHeard);
   await signIn(page, { ...bob, password: bobsLastPassword });
   const family = { workspace_id: known.family };
   const made = await call(page, `POST ${W}/tokens`, {
@@ -272,12 +285,13 @@ test("8. Bob's read token reads Family and nothing else, until his account is di
   });
   const familyAddress = `/api/workspaces/${known.family}`;
 
-  const readable = await withToken.get(familyAddress);
+  const readable = await keep(bobHeard, await withToken.get(familyAddress));
   expect(readable.status()).toBe(200);
   expect(await readable.text()).toContain("Family");
   const group = await withToken.post(`${familyAddress}/groups`, { data: { name: "Parents" } });
-  expect(group.status()).toBe(403);
-  expect((await withToken.get(`/api/workspaces/${known.other}`)).status()).toBe(404);
+  expect((await keep(bobHeard, group)).status()).toBe(403);
+  const hidden = await keep(bobHeard, await withToken.get(`/api/workspaces/${known.other}`));
+  expect(hidden.status()).toBe(404);
 
   const admin = await newPerson(browser);
   await signIn(admin, ana);
@@ -286,6 +300,7 @@ test("8. Bob's read token reads Family and nothing else, until his account is di
     body: { change: "disable" },
   });
   expect(disabled.status).toBe(200);
-  expect((await withToken.get(familyAddress)).status()).toBe(401);
+  expect((await keep(bobHeard, await withToken.get(familyAddress))).status()).toBe(401);
+  expectNothingOfTheOther();
   await withToken.dispose();
 });

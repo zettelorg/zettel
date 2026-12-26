@@ -203,6 +203,7 @@ describe("a setup link that cannot be used", () => {
       await screen.findByRole("heading", { level: 1, name: "This setup link no longer works" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Restart the server/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
   });
 

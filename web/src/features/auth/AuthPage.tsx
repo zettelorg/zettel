@@ -1,5 +1,5 @@
-import { createLink } from "@tanstack/react-router";
-import type { ComponentProps, ReactNode } from "react";
+import { createLink, useLocation } from "@tanstack/react-router";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { useSession } from "@/app/session";
 import { PageHeading } from "@/lib/page-heading";
@@ -13,6 +13,8 @@ export const textLink =
 export interface AuthPageProps {
   /** The one heading of the page, and the title of the window. */
   title: string;
+  /** For a page that only stands in until its content is there. What follows it is no outcome. */
+  standIn?: boolean;
   /** A sentence or two under the heading: what this page is for, or what happened. */
   lead?: ReactNode;
   /** The form, or the way on. */
@@ -21,11 +23,33 @@ export interface AuthPageProps {
   footer?: ReactNode;
 }
 
+/** The heading that an entrance page last showed, and for which visit. */
+let shown: { visit: string; title: string } | null = null;
+
+/**
+ * When the page of one visit becomes another one, as a form does that is replaced by what came of
+ * it, focus goes to the new heading: the control that had it is gone, and a screen reader says
+ * what happened. On arrival focus stays put, and a move to another address is the router's. A
+ * visit is one entry of the browser's history, so coming back later is an arrival again.
+ */
+function useOutcomeFocus(title: string, standIn: boolean) {
+  const visit = useLocation({ select: ({ state, href }) => state.__TSR_key ?? href });
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (standIn) return;
+    const outcome = shown !== null && shown.visit === visit && shown.title !== title;
+    shown = { visit, title };
+    if (outcome) panel.current?.querySelector("h1")?.focus();
+  }, [visit, title, standIn]);
+  return panel;
+}
+
 /**
  * The frame of every page that comes before the app: setup, sign-in, reset, invite. They stand
  * outside the shell, so each brings its own landmark and heading.
  */
-export function AuthPage({ title, lead, children, footer }: AuthPageProps) {
+export function AuthPage({ title, standIn = false, lead, children, footer }: AuthPageProps) {
+  const panel = useOutcomeFocus(title, standIn);
   return (
     <main className="flex min-h-full flex-col items-center bg-sidebar px-4 pt-10 pb-12 shell:pt-[13vh]">
       <div className="w-full max-w-[25rem]">
@@ -38,20 +62,31 @@ export function AuthPage({ title, lead, children, footer }: AuthPageProps) {
           </span>
           Zettel
         </p>
-        <div className="rounded-lg bg-surface px-5 py-6 shadow-sm shell:px-7 shell:py-7">
-          <PageHeading title={title} className="text-balance" />
+        <div
+          ref={panel}
+          className="rounded-lg bg-surface px-5 py-6 shadow-sm shell:px-7 shell:py-7"
+        >
+          {/* A name can be one long word, which then breaks where the line ends. */}
+          <PageHeading title={title} className="text-balance wrap-anywhere" />
           {lead != null && (
-            <div className="mt-2 grid gap-2 text-base text-pretty text-ink-muted">{lead}</div>
+            <div className="mt-2 grid gap-2 text-base text-pretty wrap-anywhere text-ink-muted">
+              {lead}
+            </div>
           )}
           {children != null && <div className="mt-5 grid gap-4">{children}</div>}
         </div>
         {footer != null && (
-          <div className="mt-4 grid gap-1.5 px-1 text-sm text-pretty text-ink-muted">{footer}</div>
+          <div className="mt-4 grid gap-1.5 px-1 text-sm text-pretty wrap-anywhere text-ink-muted">
+            {footer}
+          </div>
         )}
       </div>
     </main>
   );
 }
+
+/** A button says its name on one line, and cuts a name that is too long for it. */
+const oneLine = "min-w-0 truncate";
 
 export interface SubmitButtonProps {
   /** The request is on its way. */
@@ -73,10 +108,10 @@ export function SubmitButton({ pending, waiting = false, onClick, children }: Su
       loading={pending}
       disabled={waiting}
       focusableWhenDisabled
-      className="w-full"
+      className="w-full min-w-0"
       {...(onClick !== undefined && { onClick })}
     >
-      {children}
+      <span className={oneLine}>{children}</span>
     </Button>
   );
 }
@@ -88,11 +123,11 @@ function ActionAnchor({ className, children, ...props }: ComponentProps<"a">) {
       className={cx(
         buttonBase,
         buttonVariants.primary,
-        "h-control-lg w-full px-3.5 text-base",
+        "h-control-lg w-full min-w-0 px-3.5 text-base",
         className,
       )}
     >
-      {children}
+      <span className={oneLine}>{children}</span>
     </a>
   );
 }

@@ -23,7 +23,12 @@ function ResetForm({ attach, submit, problem, pending, waiting }: Reset) {
   return (
     <AuthPage
       title="Choose a new password"
-      lead={<p>Changing it signs you out everywhere and deletes your API tokens.</p>}
+      lead={
+        <p>
+          Changing it signs you out everywhere, deletes your API tokens and cancels the invites you
+          made that are still open.
+        </p>
+      }
       footer={backToSignIn}
     >
       <form ref={attach} onSubmit={submit} noValidate className="grid gap-4">
@@ -49,8 +54,9 @@ function Changed() {
       title="Your password is changed"
       lead={
         <p>
-          You were signed out everywhere, and your API tokens were deleted too. Sign in with the new
-          password, and make new tokens where you need them.
+          You were signed out everywhere, your API tokens were deleted too, and the invites you had
+          made that were still open were cancelled. Sign in with the new password, and make new
+          tokens and invites where you need them.
         </p>
       }
     >
