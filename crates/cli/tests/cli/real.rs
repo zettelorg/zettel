@@ -224,6 +224,10 @@ async fn a_page_is_made_moved_trashed_restored_and_shared() -> Result<()> {
     json(&admin, &moved).await;
     let title = format!("pages change {soup} --edit set_title --title Broth");
     assert_eq!(json(&admin, &title).await["node"]["title"], "Broth");
+    // Somebody who last saw it as "Soup" does not replace that unseen.
+    let late = format!("pages change {soup} --edit set_title --title Stew --expected Soup");
+    let late = admin.run(&late).await;
+    assert!(late.failed(6).contains("ztl pages get"), "{late:?}");
 
     admin.run(&format!("pages trash {soup}")).await.printed();
     assert!(

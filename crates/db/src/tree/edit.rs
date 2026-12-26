@@ -116,3 +116,46 @@ impl Db {
         Ok(edited)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use anyhow::{Context as _, Result};
+    use tokio::task::JoinSet;
+    use zettel_test_support::fixtures::PageWorld;
+
+    use super::*;
+    use crate::write::tests::{A_MOMENT, code, scope, world};
+
+    /// The older request arrives while the newer one is being stored, and waits. What it compares with is the
+    /// title after that, and not the one that was there when it arrived.
+    #[tokio::test]
+    async fn a_title_is_compared_with_the_one_after_the_wait() -> Result<()> {
+        let (test_db, world, db) = world().await?;
+        let page = PageWorld::create(&test_db, &world.a).await?.child;
+        let member = scope(&db, &world.a.member, world.a.id).await?;
+        let title = |text: &str| PageTitle::try_from(text.to_owned());
+        let change = |new: &str, known: &str| {
+            anyhow::Ok(PageEdit::SetTitle {
+                title: title(new)?,
+                expected: Some(KnownTitles::try_from(vec![title(known)?])?),
+            })
+        };
+        // Another server, so that only the row in Postgres makes it wait.
+        let elsewhere = Db::from_pool(test_db.pool().clone());
+        let mut newer = elsewhere.write_in(&member).await?;
+        let live = newer.live_page(page, AccessLevel::Edit).await?;
+        store(&mut newer, &live, &change("Fish", "Budget")?).await?;
+        let mut older = JoinSet::new();
+        older.spawn({
+            let edit = change("Fi", "Budget")?;
+            async move { db.edit_page(&member, page, &edit).await }
+        });
+        tokio::time::sleep(A_MOMENT).await;
+        assert!(older.try_join_next().is_none(), "it did not wait");
+        newer.commit().await?;
+        let refused = older.join_next().await.context("no task")??;
+        let refused = refused.err().context("it is stored")?;
+        assert_eq!(code(&refused), Some(ApiErrorCode::TitleChanged));
+        test_db.close().await
+    }
+}

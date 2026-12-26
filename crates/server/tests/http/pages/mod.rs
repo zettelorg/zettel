@@ -238,7 +238,7 @@ async fn a_program_for_one_space_finds_only_that_in_the_trash() -> Result<()> {
 
 /// A form puts the message next to the field that is named.
 #[tokio::test]
-async fn a_bad_title_or_icon_of_a_page_is_named() -> Result<()> {
+async fn a_bad_part_of_a_change_to_a_page_is_named() -> Result<()> {
     let stage = Stage::new().await?;
     let one = path(stage.pages.child, "");
     for (field, edit) in [
@@ -247,11 +247,61 @@ async fn a_bad_title_or_icon_of_a_page_is_named() -> Result<()> {
             json!({ "edit": "set_title", "title": "x".repeat(501) }),
         ),
         ("icon", json!({ "edit": "set_icon", "icon": "x" })),
+        (
+            "expected",
+            json!({ "edit": "set_title", "title": "x", "expected": vec!["x"; 21] }),
+        ),
+        (
+            "expected",
+            json!({ "edit": "set_title", "title": "x", "expected": null }),
+        ),
     ] {
         let refused = stage.send(&stage.world.a.owner, Method::PATCH, &one, edit);
         let refused = refused.await?;
         assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
         assert_eq!(refused.error()?.field.as_deref(), Some(field));
+    }
+    stage.db.close().await
+}
+
+/// What a browser sends when somebody types on and closes the tab: both are on their way, in any order.
+#[tokio::test]
+async fn an_older_title_that_comes_late_is_refused() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (member, one) = (&stage.world.a.member, path(stage.pages.child, ""));
+    let set = |title: &str, expected: &[&str]| {
+        let body = json!({ "edit": "set_title", "title": title, "expected": expected });
+        stage.send(member, Method::PATCH, &one, body)
+    };
+    let newer = set("Fish", &["Budget", "Fi"]).await?;
+    assert_eq!(newer.json::<Page>()?.node.title.as_str(), "Fish");
+    let older = set("Fi", &["Budget"]).await?;
+    assert_eq!(older.refused_as()?, (409, ApiErrorCode::TitleChanged));
+    // The caller has to read the page, which asks what they may see now.
+    let said = String::from_utf8(older.body.to_vec())?;
+    assert!(!said.contains("Fish") && !said.contains("Budget"), "{said}");
+
+    let mut there = "Fish".to_owned();
+    for round in 0..10 {
+        let (first, second) = (format!("Ca {round}"), format!("Carp {round}"));
+        let known = [there.as_str(), first.as_str()];
+        let older = set(&first, &known[..1]);
+        let newer = set(&second, &known);
+        let (older, newer) = if round % 2 == 0 {
+            tokio::join!(older, newer)
+        } else {
+            let (newer, older) = tokio::join!(newer, older);
+            (older, newer)
+        };
+        assert_eq!(newer?.status, StatusCode::OK, "round {round}");
+        let status = older?.status;
+        assert!(
+            matches!(status, StatusCode::OK | StatusCode::CONFLICT),
+            "{status}"
+        );
+        let page: Page = stage.get(member, &one).await?.json()?;
+        assert_eq!(page.node.title.as_str(), second, "round {round}");
+        there = second;
     }
     stage.db.close().await
 }
