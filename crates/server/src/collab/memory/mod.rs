@@ -1,15 +1,16 @@
 //! What open pages take in memory, and who makes way when there is not enough.
 //!
 //! Everything is counted as what it takes, and not as the bytes that are stored, which can be a twentieth of that.
-//! The memory that the process may use is divided like this:
+//! Of every five bytes that the process may use, two are left out: when pages go, the memory between what stays
+//! cannot be given back at once, and is of use only for the next pages. The rest is divided like this:
 //!
-//! - **half** is for what is there for as long as a page is open: its document, and the room around it.
-//! - **a tenth** is for what is on its way: edits that are not saved, and frames for clients that have not read
+//! - **Half** is for what is there for as long as a page is open: its document, and the room around it.
+//! - **A quarter** is for jobs, which load a page a second time to make something from it.
+//! - **A tenth** is for what is on its way: edits that are not saved, and frames for clients that have not read
 //!   them.
-//! - **a fifth** is for jobs, which load a page a second time to make something from it.
-//! - The rest is for everything else, such as connections.
+//! - What is left is for everything else, such as connections.
 //!
-//! In each of the first two, nobody gets more than what is left for everybody else: see `ledger.rs`. If something
+//! For pages, and for what is on its way, nobody gets more than what is left for everybody else: see `ledger.rs`. If something
 //! is missing for a page, those that nobody has open any more go first, and at once. After that, whoever has far
 //! more than the one who asks loses one: see `claim.rs`.
 
@@ -40,12 +41,12 @@ pub(super) struct Pools {
 
 impl Pools {
     pub(super) fn new(memory: Memory) -> Self {
-        let all = memory.bytes();
+        let all = memory.bytes() / 5 * 3;
         Self {
             open: Ledger::with_reserve(all / 2),
             moving: Ledger::new(all / 10),
             slow: SlowReaders::default(),
-            jobs: Jobs::new(all / 5),
+            jobs: Jobs::new(all / 4),
         }
     }
 

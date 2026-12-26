@@ -10,9 +10,9 @@ use tokio::task::{JoinError, JoinSet};
 use zettel_api::{BodyPoint, StorageState, UserId};
 use zettel_collab::{
     Allowance, BatchOutcome, CloseReason, EditRefused, EditTicket, Generation, Input, Output,
-    PeerId, Room,
+    PeerId, Plan, Room,
 };
-use zettel_doc::engine::{ClientId, OctoEngine, UpdateWeight};
+use zettel_doc::engine::{ClientId, EditRefusal, OctoEngine, UpdateWeight};
 
 use super::accounts::Accounts;
 use super::footprint::Footprint;
@@ -286,16 +286,7 @@ impl Live {
                 loads,
                 reply,
             } => {
-                let ticket = EditTicket(self.tickets);
-                self.tickets += 1;
-                self.answers.insert(ticket, reply);
-                let edit = Input::Edit {
-                    plan,
-                    author,
-                    ticket,
-                };
-                self.input(edit).await?;
-                self.grow(Some(author));
+                self.edit(plan, author, reply).await?;
                 self.weigh();
                 drop(loads);
                 Ok(())
@@ -316,6 +307,28 @@ impl Live {
                 Ok(())
             }
         }
+    }
+
+    /// A change by the server.
+    async fn edit(&mut self, plan: Plan, author: UserId, reply: Answer) -> Result<(), End> {
+        let max = self.rooms.pools.most_of_page();
+        if self.footprint.document() + plan.bytes() > max {
+            let why = EditRefusal::DocumentTooLarge { max };
+            // Whoever asked may have stopped waiting.
+            let _ = reply.send(Err(EditRefused::Refused(why)));
+            return Ok(());
+        }
+        let ticket = EditTicket(self.tickets);
+        self.tickets += 1;
+        self.answers.insert(ticket, reply);
+        let edit = Input::Edit {
+            plan,
+            author,
+            ticket,
+        };
+        self.input(edit).await?;
+        self.grow(Some(author));
+        Ok(())
     }
 
     async fn frame(

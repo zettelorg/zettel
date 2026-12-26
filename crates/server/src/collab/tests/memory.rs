@@ -16,7 +16,7 @@ use crate::collab::memory::{Ledger, Owner, Payer, Purpose};
 
 const MIB: usize = 1 << 20;
 /// Then 128 MiB are for open pages, 16 of these for what is written, and 25 for what is on its way.
-const SMALL: Memory = Memory::from_mib(256);
+const SMALL: Memory = Memory::from_mib(427);
 
 fn open(rig: &Rig) -> &Ledger {
     &rig.rooms().pools.open
@@ -375,5 +375,25 @@ async fn what_rooms_take_is_counted_and_comes_back() -> Result<()> {
     tokio::time::sleep(Duration::from_secs(120)).await;
     let taken = [open(&rig), moving(&rig)].map(|ledger| ledger.taken(Owner::All));
     assert_eq!(taken, [0, 0]);
+    Ok(())
+}
+
+/// The same for a program that writes through the API.
+#[tokio::test]
+async fn a_change_by_the_server_has_the_same_limit() -> Result<()> {
+    use zettel_collab::{EditRefused, Plan};
+    use zettel_doc::engine::EditRefusal;
+
+    let rig = Rig::with_memory(1, SMALL).await?;
+    let mut ana = rig.open(0, 1).await?;
+    fill(&mut ana, 1).await?;
+    let max = rig.rooms().pools.most_of_page();
+    let large = Plan::new(max, |_, _| Ok(Vec::new()));
+    let answer = rig.collab.edit(rig.bodies[0], ana.account, large).await;
+    let why = EditRefusal::DocumentTooLarge { max };
+    assert_eq!(answer, Err(EditRefused::Refused(why)));
+    let small = Plan::new(100, |_, _| Ok(Vec::new()));
+    let answer = rig.collab.edit(rig.bodies[0], ana.account, small).await;
+    assert!(answer.is_ok(), "{answer:?}");
     Ok(())
 }

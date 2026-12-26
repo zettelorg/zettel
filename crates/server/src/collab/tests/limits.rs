@@ -134,3 +134,28 @@ async fn whoever_repeats_too_much_is_closed_on_that_page() -> Result<()> {
     assert_eq!(mallory.end().await?, CloseReason::Busy);
     Ok(())
 }
+
+/// He deletes a block of which he does not know how much others have written into it. All of that is stored a second
+/// time when it is put back, and he has sent a few bytes.
+#[tokio::test]
+async fn text_that_is_put_back_counts_for_whoever_had_deleted_it() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ana = rig.open(0, 1).await?;
+    ana.write("known to both").await?;
+    ana.saved().await?;
+    let mallory = UserId::generate();
+    let away = rig.join(0, mallory, Browser::new(66)?).await?;
+    let mut browser = away.browser;
+    ana.browser.type_into_first(&"only hers ".repeat(100_000))?;
+    ana.send_all().await?;
+    ana.saved().await?;
+    browser.delete_first()?;
+    let budgets = &rig.rooms().budgets;
+    assert!(budgets.log(mallory, (256 << 10) - 20, crate::collab::now()));
+    let mut back = rig.join(0, mallory, browser).await?;
+    assert_eq!(back.end().await?, CloseReason::Busy);
+    ana.until(|ana| ana.lines().iter().any(|line| line.contains("only hers")))
+        .await?;
+    ana.write("unaffected").await?;
+    ana.saved().await
+}

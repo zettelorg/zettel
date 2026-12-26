@@ -231,9 +231,10 @@ impl Collab {
             workspace: body.workspace_id(),
             account: Some(author),
         };
-        let bytes = plan.bytes();
-        let on_the_way = rooms.claim_moving(payer, bytes, FOR_SAVES).await;
-        let in_page = rooms.claim(payer, Purpose::Write, bytes * USUALLY).await;
+        let on_the_way = rooms.claim_moving(payer, plan.bytes(), FOR_SAVES).await;
+        // If that is more than a page may have, the room refuses it.
+        let bytes = (plan.bytes() * USUALLY).min(rooms.pools.most_of_page());
+        let in_page = rooms.claim(payer, Purpose::Write, bytes).await;
         let (Ok(on_the_way), Ok(in_page)) = (on_the_way, in_page) else {
             return Err(EditRefused::Busy);
         };

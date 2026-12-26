@@ -67,6 +67,13 @@ others of that kind as often:
 ZETTEL_E2E_ROUNDS=500 mise run test:rust:e2e
 ```
 
+**A small server.** `memory.rs` has a few accounts take all that they can while others write. Every run does that for some
+seconds. For longer, with up to 40 such accounts, and a server that the system kills when it takes more than 1 GiB:
+
+```sh
+ZETTEL_MEMORY_SECONDS=300 mise run test:memory
+```
+
 ## Upgrades
 
 `crates/e2e/shipped/` has the checksum of every migration that has shipped, and the data of a small server for the

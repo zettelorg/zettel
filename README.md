@@ -76,7 +76,8 @@ counts as unset.
 
 **Memory.** Open pages take up to half of the memory that the server may use, and it stays below the rest. It finds
 out by itself what the limit of its container is, or else what the machine has. Set `ZETTEL_MEMORY` if other programs
-need part of that, such as Postgres on the same machine. 1 GiB is enough for a small team. When there is no room for
+need part of that, such as Postgres on the same machine. Without the container image, also set `MALLOC_ARENA_MAX=2`, as
+the image does. 1 GiB is enough for a small team. When there is no room for
 another page, those that nobody has open any more are closed first.
 
 **AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).

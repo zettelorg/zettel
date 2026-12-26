@@ -68,7 +68,7 @@ async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
 /// The same with a server so small that what they have not read is all that there is.
 #[tokio::test]
 async fn whoever_reads_too_slowly_is_cut_off_when_others_need_the_memory() -> Result<()> {
-    let setup = Setup::new(Memory::from_mib(256));
+    let setup = Setup::new(Memory::from_mib(427));
     let rig = Rig::with(setup).await?;
     let a = &rig.world.a;
     let ana = large_page(&rig).await?;

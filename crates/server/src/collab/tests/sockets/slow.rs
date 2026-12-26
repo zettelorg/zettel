@@ -96,7 +96,7 @@ async fn whoever_has_too_much_unsaved_elsewhere_is_told_to_wait() -> Result<()> 
         account: Some(a.member.id),
     };
     let owners = payer.owners(Purpose::Have);
-    let elsewhere = rooms.pools.moving.weigh(owners, 60 << 20);
+    let elsewhere = rooms.pools.moving.weigh(owners, 30 << 20);
     ben.write("one letter more").await?;
     assert_eq!(ben.end().await?, Gone::Closed(1013));
     ana.write("no problem").await?;

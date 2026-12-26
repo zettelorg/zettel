@@ -8,6 +8,7 @@ mod family;
 mod files;
 mod harness;
 mod mcp;
+mod memory;
 mod new_server;
 mod operator;
 mod pages;
