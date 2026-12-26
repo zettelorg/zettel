@@ -56,7 +56,7 @@ impl ApiError {
         Self::new(ApiErrorCode::BadRequest, message)
     }
 
-    /// 404: no such route or resource.
+    /// 404: no such resource.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(ApiErrorCode::NotFound, message)
     }
@@ -108,7 +108,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         | ApiErrorCode::Reauthenticate
         | ApiErrorCode::PasswordSignInOff
         | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
-        ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ApiErrorCode::NotFound | ApiErrorCode::UnknownRoute => StatusCode::NOT_FOUND,
         ApiErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
         ApiErrorCode::Conflict
         | ApiErrorCode::EmailTaken

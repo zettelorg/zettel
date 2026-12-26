@@ -14,6 +14,7 @@ import { RowTitle } from "../shared/row";
 import { SecretDialog, type Secret } from "../shared/secret";
 import { daysAfter, fromNow, useNow, When } from "../shared/time";
 import { NewTokenDialog } from "./new-token";
+import { ReachCell, writesByAi } from "./reach";
 import { scopes } from "./scopes";
 import { revokeRefusals, useRevokeToken, useTokens } from "./use-tokens";
 
@@ -94,9 +95,20 @@ export function TokensPage() {
               <span className="font-mono">{token.last_four}</span>
             </>
           }
-          badges={<ExpiryBadge token={token} now={now} />}
+          badges={
+            <>
+              <ExpiryBadge token={token} now={now} />
+              {writesByAi(token.reach) && <Badge tone="warn">AI may write</Badge>}
+            </>
+          }
         />
       ),
+    },
+    {
+      id: "where",
+      header: "Where",
+      show: "wide",
+      cell: (token) => <ReachCell reach={token.reach} />,
     },
     {
       id: "used",

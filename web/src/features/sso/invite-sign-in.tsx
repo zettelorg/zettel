@@ -4,6 +4,7 @@ import type { InviteToken, PasswordSignIn, ProviderName, SignInMethods } from "@
 import { FormError } from "@/ui";
 
 import { Checking, Or, ProviderButtons } from "./parts";
+import { LastUserWarning } from "./signed-out-notice";
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
 
 export interface InviteSignInProps {
@@ -46,6 +47,7 @@ function Join({ token, methods, ...rest }: JoinProps) {
   const purpose = { purpose: "invite", token } as const;
   return (
     <div className="grid gap-4">
+      <LastUserWarning providers={methods.providers} verb="Join" cost=", and use up this invite" />
       <ProviderButtons methods={methods} sso={sso} purpose={purpose} verb="Join" />
       <FormError>{sso.failure}</FormError>
       <Besides {...rest} />

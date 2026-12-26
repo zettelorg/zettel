@@ -2,18 +2,20 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, ApiTokenId, ApiTokenSecret, NewApiToken, TokenLifetime, TokenName, TokenScope,
-    WorkspaceRole,
+    ApiErrorCode, ApiTokenId, ApiTokenSecret, McpWrites, NewApiToken, SpaceId, TokenLifetime,
+    TokenName, TokenReach, TokenScope, WorkspaceRole,
 };
-use zettel_db::{Committed, Credential, SecretHash, WorkspaceSignal};
+use zettel_db::{Channel, Committed, Credential, SecretHash, WorkspaceSignal};
+use zettel_test_support::fixtures::PageWorld;
 
-use super::{DISABLE, ENABLE, announced, code, log};
+use super::{DISABLE, ENABLE, EVERYWHERE, announced, code, log};
 use crate::support::{run, scope, world};
 
 fn new(name: &str, scope: TokenScope) -> Result<NewApiToken> {
     Ok(NewApiToken {
         name: TokenName::try_from(name.to_owned())?,
         scope,
+        reach: EVERYWHERE,
         lifetime: TokenLifetime::Week,
     })
 }
@@ -51,12 +53,16 @@ async fn a_token_works_until_its_owner_revokes_it() -> Result<()> {
     assert_eq!(days, 7);
 
     let hash = SecretHash::of(&secret(1));
-    let program = db.principal_by_token(&hash).await?.context("not valid")?;
+    let program = db
+        .principal_by_token(&hash, Channel::Rest)
+        .await?
+        .context("not valid")?;
     assert_eq!(program.user_id(), world.a.member.id);
     let Credential::Token {
         id,
         workspace_id,
         scope,
+        ..
     } = program.credential()
     else {
         anyhow::bail!("not a token");
@@ -68,7 +74,7 @@ async fn a_token_works_until_its_owner_revokes_it() -> Result<()> {
 
     let mut signals = db.signals();
     db.revoke_api_token(&member, made.id).await?;
-    assert!(db.principal_by_token(&hash).await?.is_none());
+    assert!(db.principal_by_token(&hash, Channel::Rest).await?.is_none());
     let ended = Committed::Workspace {
         id: world.a.id,
         signals: vec![WorkspaceSignal::TokenEnded(made.id)],
@@ -132,9 +138,15 @@ async fn a_token_is_worth_what_its_owner_is() -> Result<()> {
     let hash = SecretHash::of(&secret(1));
 
     run(test_db.pool(), DISABLE, &world.a.admin).await?;
-    assert!(db.principal_by_token(&hash).await?.is_none(), "disabled");
+    assert!(
+        db.principal_by_token(&hash, Channel::Rest).await?.is_none(),
+        "disabled"
+    );
     run(test_db.pool(), ENABLE, &world.a.admin).await?;
-    let program = db.principal_by_token(&hash).await?.context("enabled")?;
+    let program = db
+        .principal_by_token(&hash, Channel::Rest)
+        .await?
+        .context("enabled")?;
 
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let role = WorkspaceRole::Member;
@@ -144,6 +156,103 @@ async fn a_token_is_worth_what_its_owner_is() -> Result<()> {
     assert_eq!(code(refused), Some(ApiErrorCode::Forbidden), "demoted");
 
     db.remove_member(&owner, world.a.admin.id).await?;
-    assert!(db.principal_by_token(&hash).await?.is_none(), "removed");
+    assert!(
+        db.principal_by_token(&hash, Channel::Rest).await?.is_none(),
+        "removed"
+    );
+    test_db.close().await
+}
+
+fn with_reach(name: &str, scope: TokenScope, reach: TokenReach) -> Result<NewApiToken> {
+    Ok(NewApiToken {
+        reach,
+        ..new(name, scope)?
+    })
+}
+
+#[tokio::test]
+async fn a_token_goes_as_far_as_was_asked_for_and_no_other_pair_exists() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let space_id = pages.team.id;
+    let mut made = Vec::new();
+    for reach in [
+        TokenReach::Space { space_id },
+        TokenReach::Workspace {
+            mcp: McpWrites::Allowed,
+        },
+        EVERYWHERE,
+    ] {
+        for scope in TokenScope::ALL {
+            let n = u8::try_from(made.len())?;
+            let new = with_reach("Script", *scope, reach)?;
+            let token = db.create_api_token(&owner, &new, &secret(n)).await;
+            if !reach.fits(*scope) {
+                assert_eq!(code(token), Some(ApiErrorCode::BadRequest), "{new:?}");
+                continue;
+            }
+            let token = token?;
+            assert_eq!((token.scope, token.reach), (*scope, reach));
+            made.insert(0, token);
+        }
+    }
+    assert_eq!(made.len(), 9);
+    assert_eq!(db.api_tokens(&owner).await?, made, "newest first");
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_token_is_made_only_for_a_space_that_its_owner_can_open() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = PageWorld::create(&test_db, &world.a).await?;
+    let b = PageWorld::create(&test_db, &world.b).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let both = scope(&db, &world.both, world.a.id).await?;
+    // The member opens a page in `closed`, but not the space.
+    for (who, space_id) in [
+        (&member, a.closed.id),
+        (&member, a.empty.id),
+        (&member, b.team.id),
+        (&both, b.team.id),
+        (&both, a.private.id),
+        (&member, SpaceId::generate()),
+    ] {
+        let new = with_reach("Script", TokenScope::Read, TokenReach::Space { space_id })?;
+        let refused = db.create_api_token(who, &new, &secret(1)).await;
+        let message = refused.as_ref().err().map(ToString::to_string);
+        assert_eq!(message.as_deref(), Some("no such space"));
+        assert_eq!(code(refused), Some(ApiErrorCode::NotFound));
+    }
+    assert!(log(&test_db, world.a.id).await?.is_empty());
+    let space_id = a.private.id;
+    let new = with_reach("Script", TokenScope::Write, TokenReach::Space { space_id })?;
+    db.create_api_token(&member, &new, &secret(1)).await?;
+    // Admins read the log, and the name of a private space is not for them.
+    let lines = log(&test_db, world.a.id).await?;
+    assert_eq!(lines, ["token_created write"]);
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_token_ends_with_its_space_and_never_becomes_one_for_everything() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    for (n, space_id) in [(1, pages.empty.id), (2, pages.team.id)] {
+        let new = with_reach("Script", TokenScope::Read, TokenReach::Space { space_id })?;
+        db.create_api_token(&owner, &new, &secret(n)).await?;
+    }
+    db.create_api_token(&owner, &new("All", TokenScope::Read)?, &secret(3))
+        .await?;
+    sqlx::query("DELETE FROM spaces WHERE id = $1")
+        .bind(pages.empty.id.0)
+        .execute(test_db.pool())
+        .await?;
+    for (n, lives) in [(1, false), (2, true), (3, true)] {
+        let hash = SecretHash::of(&secret(n));
+        let found = db.principal_by_token(&hash, Channel::Rest).await?;
+        assert_eq!(found.is_some(), lives, "token {n}");
+    }
     test_db.close().await
 }

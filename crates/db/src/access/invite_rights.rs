@@ -28,7 +28,7 @@ pub async fn can_be_accepted(
         "SELECT p.id FROM pages p
            JOIN readable r ON r.id = p.access_list_id
            JOIN users u ON u.id = $2 AND u.disabled_at IS NULL
-          WHERE p.workspace_id = $1 AND p.id = $4 AND p.trashed_at IS NULL AND r.level = 40"
+          WHERE p.workspace_id = $1 AND p.id = $5 AND p.trashed_at IS NULL AND r.level = 40"
     );
     let good: Option<(Uuid,)> = as_person(sql, workspace, creator, AccessLevel::Full)
         .bind(page.0)

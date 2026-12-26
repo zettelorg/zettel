@@ -6,6 +6,8 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { leaveForProvider } from "./leave";
+import { freshQueryClient } from "@/test/render-app";
+
 import { authorize, hookWrapper, inviteToken } from "./testing";
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
 
@@ -106,6 +108,26 @@ describe("starting a sign-in at the provider", () => {
     expect(result.current.failure).toBeNull();
   });
 
+  it("says a failure nobody foresaw next to the button as well, and leaves a session that ended to the dialog", async () => {
+    const api = mockApi({ [START]: () => apiFailure("internal") });
+    const { result } = startHook();
+    act(() => result.current.start({ ...link, how: "assign" }));
+    await waitFor(() =>
+      expect(result.current.failure).toBe("Something went wrong on the server. Try again."),
+    );
+
+    api.mock({ [START]: () => apiFailure("rate_limited", { retryAfter: 30 }) });
+    act(() => result.current.start({ ...link, how: "assign" }));
+    await waitFor(() =>
+      expect(result.current.failure).toBe("Too many attempts. Wait 30 seconds, then try again."),
+    );
+
+    api.mock({ [START]: () => apiFailure("reauthenticate") });
+    act(() => result.current.start({ ...link, how: "assign" }));
+    await waitFor(() => expect(result.current.refusal).toBe("reauthenticate"));
+    expect(result.current.failure).toBeNull();
+  });
+
   it("does not leave once the person has said to stay", async () => {
     const answer = deferred();
     const api = mockApi({
@@ -139,6 +161,36 @@ describe("starting a sign-in at the provider", () => {
     act(() => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
 
     await waitFor(() => expect(busy(result)).toBe(false));
+  });
+
+  it("keeps a typed password out of the cache of requests, while it asks and afterwards", async () => {
+    const answer = deferred();
+    mockApi({
+      [START]: async () => {
+        await answer.promise;
+        return { url: authorize };
+      },
+    });
+    const wrapper = hookWrapper();
+    const cache = freshQueryClient().getMutationCache();
+    const kept = () => JSON.stringify(cache.getAll().map(({ state }) => state));
+    const { result } = renderHook(() => useStartSso(), { wrapper });
+    const purpose = {
+      purpose: "password_link",
+      email: "ana@home.example",
+      password: "hunter2 hunter2",
+    } as const;
+
+    act(() => result.current.start({ ...link, purpose, how: "assign" }));
+    await waitFor(() => expect(busy(result)).toBe(true));
+    expect(kept()).not.toContain("hunter2");
+
+    answer.resolve();
+    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
+    expect(kept()).not.toContain("hunter2");
+    // Nothing of the request outlives it.
+    await waitFor(() => expect(cache.getAll()).toEqual([]));
+    expect(busy(result)).toBe(true);
   });
 
   it("runs what has to be forgotten just before the page is left", async () => {

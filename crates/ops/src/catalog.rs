@@ -2,7 +2,7 @@
 
 use utoipa::openapi::OpenApi;
 
-use crate::not_yet::NOT_YET;
+use crate::not_yet::{NOT_YET, excuses};
 use crate::operation::{Method, Operation};
 use crate::problem::Problems;
 use crate::read::{Reading, read};
@@ -28,10 +28,7 @@ impl Catalog {
             schemas,
             mut problems,
         } = read(document);
-        problems.retain(|problem| {
-            let mut listed = NOT_YET.iter();
-            !listed.any(|entry| entry.excuses(&problem.about, &problem.broken))
-        });
+        problems.retain(|problem| !excuses(&problem.about, &problem.broken));
         if problems.is_empty() {
             Ok(Self {
                 operations,
@@ -70,12 +67,10 @@ impl Catalog {
 #[must_use]
 pub fn outdated(document: &OpenApi) -> Vec<&'static str> {
     let problems = read(document).problems;
-    NOT_YET
-        .iter()
-        .filter(|entry| {
-            let mut problems = problems.iter();
-            !problems.any(|problem| entry.excuses(&problem.about, &problem.broken))
-        })
-        .map(|entry| entry.route)
-        .collect()
+    let is_excused = |route: &str| {
+        let mut own = problems.iter().filter(|problem| problem.about == route);
+        own.any(|problem| excuses(route, &problem.broken))
+    };
+    let listed = NOT_YET.iter().map(|(route, _)| *route);
+    listed.filter(|route| !is_excused(route)).collect()
 }

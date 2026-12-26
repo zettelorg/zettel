@@ -175,6 +175,8 @@ describe("answering yes", () => {
       "href",
       "/account/security",
     );
+    // The button that had focus is gone. The heading that says what came of it gets it.
+    expect(screen.getByRole("heading", { level: 1, name: "Nothing was connected" })).toHaveFocus();
   });
 
   it("says that the person who asked is no longer signed in, without a dialog that cannot help", async () => {
@@ -237,6 +239,8 @@ describe("with nothing waiting", () => {
       "/account/security",
     );
     expect(screen.queryByRole("button", { name: /Connect/ })).not.toBeInTheDocument();
+    // On arrival focus stays where the browser put it.
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
   });
 
   it("leads somebody who is not signed in back to the sign-in page", async () => {

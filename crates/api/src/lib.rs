@@ -119,7 +119,9 @@ pub use text::{
     TokenName, WorkspaceName, WorkspaceSlug,
 };
 pub use time::Timestamp;
-pub use token::{ApiToken, CreatedApiToken, NewApiToken, TokenLifetime, TokenScope};
+pub use token::{
+    ApiToken, CreatedApiToken, McpWrites, NewApiToken, TokenLifetime, TokenReach, TokenScope,
+};
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};

@@ -8,7 +8,7 @@ use zettel_api::WorkspaceId;
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, Scoped};
+use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::stub::not_built;
 
@@ -27,7 +27,11 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     get,
     path = "/api/workspaces/{workspace_id}/events",
     tag = "events",
-    extensions(("x-audience" = json!("member")), ("x-token" = json!("read"))),
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
+        ("x-in-space" = json!(true)),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -38,7 +42,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 )]
 pub(crate) async fn watch_events(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
 ) -> Result<Response, AppError> {
     Err(not_built())
 }

@@ -1,4 +1,7 @@
+import { useState } from "react";
+
 import type { SsoProvider } from "@/api/types";
+import { signedOutHere } from "@/lib/signed-out";
 import { Callout } from "@/ui";
 
 import { textLink } from "./parts";
@@ -33,6 +36,55 @@ export function SignedOutNotice() {
             <a href={page} rel="noreferrer" className={textLink}>
               Sign out of {name} too
             </a>
+          )}
+        </p>
+      </Callout>
+    );
+  });
+}
+
+/** What a provider's button does to whoever is known there: its verb, and what comes of it. */
+const outcomes = {
+  Continue: "sign in",
+  Join: "join",
+} as const;
+
+export interface LastUserWarningProps {
+  providers: readonly SsoProvider[];
+  /** The verb on the buttons this stands above. */
+  verb: keyof typeof outcomes;
+  /** What else pressing the button costs, as the end of a sentence: ", and use up this invite". */
+  cost?: string;
+}
+
+/**
+ * For whoever comes to a browser that somebody signed out of: the other side of
+ * `SignedOutNotice`. While the provider still knows the person before, its button acts as them.
+ * On a shared computer that is how one person joins by another's invite, or opens another's
+ * notes, without anybody typing a password. It shows until somebody signs in here again.
+ */
+export function LastUserWarning({ providers, verb, cost = "" }: LastUserWarningProps) {
+  // Read when the buttons are first drawn: a sign-out in another tab reloads this one anyway.
+  const [signedOut] = useState(signedOutHere);
+  if (!signedOut) return null;
+  return providers.map((provider) => {
+    const page = signOutPage(provider);
+    const { key, name } = provider;
+    return (
+      <Callout key={key} tone="warn">
+        <p className="text-pretty">
+          Somebody signed out of Zettel in this browser, and it may still be signed in to {name}. “
+          {verb} with {name}” would then {outcomes[verb]} as whoever used {name} here last{cost}. If
+          that was not you,{" "}
+          {page === null ? (
+            `sign out on ${name}’s own page first.`
+          ) : (
+            <>
+              <a href={page} rel="noreferrer" className={textLink}>
+                sign out of {name}
+              </a>{" "}
+              first.
+            </>
           )}
         </p>
       </Callout>

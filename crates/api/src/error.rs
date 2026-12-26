@@ -41,6 +41,8 @@ pub enum ApiErrorCode {
     CrossOrigin,
     /// 404: it does not exist, or the caller may not know that it does.
     NotFound,
+    /// 404: no route of this server has this address. A client that knows the route is newer.
+    UnknownRoute,
     /// 405: the address exists, but not for this method. `Allow` lists the ones it has.
     MethodNotAllowed,
     /// 409: it clashes with the current state.
@@ -89,6 +91,7 @@ words! {
         PasswordSignInOff = "password_sign_in_off",
         CrossOrigin = "cross_origin",
         NotFound = "not_found",
+        UnknownRoute = "unknown_route",
         MethodNotAllowed = "method_not_allowed",
         Conflict = "conflict",
         EmailTaken = "email_taken",

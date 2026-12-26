@@ -133,7 +133,7 @@ fn cases() -> Vec<Case> {
                 vec![
                     ("workspace_id", w.a.id.0.to_string()),
                     ("group_id", w.a.group.0.to_string()),
-                    ("user_id", id_of(&w.a.member)),
+                    ("user_id", id_of(&w.a.guest)),
                 ]
             },
             query: no_query,
@@ -237,7 +237,7 @@ fn cases() -> Vec<Case> {
             op: "POST /api/workspaces/{workspace_id}/tokens",
             path: |w| vec![("workspace_id", w.a.id.0.to_string())],
             query: no_query,
-            body: |_| json!({ "name": "Script", "scope": "read", "lifetime": "month" }),
+            body: |_| json!({ "name": "Script", "scope": "read", "reach": { "kind": "workspace", "mcp": "refused" }, "lifetime": "month" }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
