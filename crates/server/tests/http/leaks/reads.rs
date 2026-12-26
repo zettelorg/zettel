@@ -57,9 +57,24 @@ fn has_secret(text: &str) -> bool {
         .any(|word| word.iter().all(is_digit))
 }
 
+/// A version of Markdown is as long as a secret, and is none.
+pub(super) fn without_version(text: &str) -> String {
+    const VERSION: &str = "\"version\":\"";
+    let mut text = text.to_owned();
+    if let Some(at) = text.find(VERSION) {
+        let start = at + VERSION.len();
+        let end = text[start..].find('"').map_or(start, |end| start + end);
+        text.replace_range(start..end, "");
+    }
+    text
+}
+
 /// Fails if an answer names something that is not in `known`.
 pub(super) fn names_only(known: &Known, answer: &Answer) -> Result<()> {
-    let text = std::str::from_utf8(&answer.body)?;
+    names_only_text(known, std::str::from_utf8(&answer.body)?)
+}
+
+pub(super) fn names_only_text(known: &Known, text: &str) -> Result<()> {
     let (marks, ids) = (marks(text), ids_in(text));
     let titles: Vec<_> = marks.difference(&known.marks).collect();
     ensure!(titles.is_empty(), "it has the titles {titles:?}: {text}");
@@ -109,7 +124,10 @@ impl Reading<'_> {
         };
         names_only(&known, &answer)?;
         let text = std::str::from_utf8(&answer.body)?;
-        ensure!(!has_secret(text), "it has a secret: {text}");
+        ensure!(
+            !has_secret(&without_version(text)),
+            "it has a secret: {text}"
+        );
         self.tally.answers += 1;
         self.tally.refusals += usize::from(refused);
         let route = self.tally.shown.entry(operation.path.as_str().to_owned());
@@ -481,7 +499,10 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/access",
         "/pages/{page_id}/audience",
         "/pages/{page_id}/backlinks",
+        "/pages/{page_id}/body",
         "/pages/{page_id}/files",
+        "/pages/{page_id}/markdown",
+        "/pages/{page_id}/recovery",
         "/search",
         "/spaces",
         "/spaces/{space_id}/audience",

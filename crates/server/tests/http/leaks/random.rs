@@ -115,6 +115,7 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
     super::furnish(&stage.db, &stage.world.b).await?;
     stage.add_programs(pages.team.id).await?;
     super::mark(&stage).await?;
+    stage.open_rooms().await?;
     let mut steps = Steps {
         chance: Chance::new(seed),
         workspace: stage.world.a.id.0,
@@ -124,11 +125,12 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
     let mut truth = Truth::read(&stage.db).await?;
     let mut tally = Tally::default();
     for number in 0..count {
-        let kind = steps.chance.of(&[0, 0, 0, 1, 1, 2, 3]).copied();
+        let kind = steps.chance.of(&[0, 0, 0, 1, 1, 2, 3, 4]).copied();
         let next = match kind {
             Some(0) => steps.on_pages(&truth, &stage.callers),
             Some(1) => steps.on_access(&truth, &stage.callers),
             Some(3) => steps.on_tags(&truth, &stage.callers),
+            Some(4) => steps.on_texts(&truth, &stage.callers),
             Some(_) | None => steps.on_people(&truth, &stage.callers),
         };
         // Nothing to do it with, such as a page in the trash.
@@ -149,6 +151,7 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
             read.with_context(|| format!("world {seed}, after step {number}"))?;
         }
     }
+    stage.app.stop().await;
     stage.db.close().await?;
     Ok(tally)
 }
