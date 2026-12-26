@@ -10,11 +10,11 @@ use tokio::time::{sleep, timeout};
 use zettel_collab::{Batch, Output, SaveResult};
 use zettel_db::Db;
 use zettel_db::body::BodyRef;
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, docker};
 
 use super::known::Page;
 use super::trace::Trace;
-use super::work::{Ended, Work, docker, is_a_fault, save};
+use super::work::{Ended, Work, is_a_fault, save};
 use super::{Dice, Mix, ROUNDS, Server, again};
 
 /// Half of the sessions that have done something, but that of the lock.

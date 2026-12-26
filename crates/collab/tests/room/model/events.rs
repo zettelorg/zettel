@@ -489,7 +489,7 @@ impl World {
         self.set_down(false);
         self.allow_everybody()?;
         self.commit_of_the_dead()?;
-        for _ in 0..200 {
+        for round in 0..200 {
             for who in 0..self.browsers.len() {
                 self.join(who)?;
                 self.sync(who)?;
@@ -499,11 +499,12 @@ impl World {
             self.save()?;
             while self.work()? {}
             self.notice()?;
-            if self.is_behind() {
-                // It finds out with the next edit, whoever makes it.
-                self.api(0, true)?;
-            } else if self.is_quiet() {
+            if self.is_quiet() && !self.is_behind() {
                 return self.check_end();
+            }
+            if self.is_behind() && round % 10 == 9 {
+                // It finds out when somebody comes who has read more than it knows, and that takes a few rounds.
+                self.everybody_leaves()?;
             }
             self.wait(Duration::from_secs(1))?;
         }

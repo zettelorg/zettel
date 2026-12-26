@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use zettel_collab::{Batch, LogSeq, SaveResult, StartOverReason};
 use zettel_db::body::{
     BodyRef, NewBody, NewRevision, NewSnapshot, PageContent, Projection, ReadBody, Restart,
@@ -166,19 +166,4 @@ const WRONG: &str = "a projection has another text than its version:";
 /// Whether this is no failure of the moment.
 pub(super) fn is_a_fault(error: &anyhow::Error) -> bool {
     error.to_string().starts_with(WRONG)
-}
-
-pub(super) async fn docker(arguments: &[&str]) -> Result<()> {
-    let arguments: Vec<_> = arguments.iter().map(|&it| it.to_owned()).collect();
-    let run = move || {
-        let mut docker = std::process::Command::new("docker");
-        docker.args(arguments).output()
-    };
-    let output = tokio::task::spawn_blocking(run).await??;
-    let said = String::from_utf8_lossy(&output.stderr);
-    output
-        .status
-        .success()
-        .then_some(())
-        .context(said.into_owned())
 }

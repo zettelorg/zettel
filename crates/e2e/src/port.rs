@@ -12,7 +12,11 @@ const FIRST: u16 = 20_000;
 const COUNT: u16 = 10_000;
 
 /// An address on this machine where nobody listens. Each call returns another one.
-pub(crate) fn free_address() -> Result<SocketAddr> {
+///
+/// # Errors
+///
+/// Fails if there is none.
+pub fn free_address() -> Result<SocketAddr> {
     static NEXT: AtomicU16 = AtomicU16::new(0);
     // Every test is a process of its own, and those that run at the same time begin far apart.
     let begin = u16::try_from(std::process::id().wrapping_mul(37) % u32::from(COUNT))?;
