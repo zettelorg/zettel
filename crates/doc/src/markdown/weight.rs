@@ -2,7 +2,7 @@
 
 /// For each character that can begin or end something, with the text beside it. The parser makes a tree of all of
 /// the text before it says anything, and a test measures how large.
-const PER_SIGN: usize = 360;
+const PER_SIGN: usize = 500;
 
 /// The memory that [`parse()`](super::parse()) takes for a while. It can be a hundred times the length of the
 /// text, so ask before you read what somebody has sent.
