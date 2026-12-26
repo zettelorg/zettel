@@ -60,6 +60,12 @@ impl Db {
     /// Only sessions that began before `issued_at`, give or take a minute: a token may arrive late, and
     /// authentik keeps the name of a session after its end.
     ///
+    /// It leaves the reset links alone that somebody made for others as an admin through the provider's
+    /// group, and that is on purpose: a provider sends the same for an ordinary sign-out as for somebody it
+    /// has thrown out. An admin who makes a link and signs out in the evening would void it, and whoever
+    /// got it would never learn why. A link ends when an admin takes the role away or disables the account,
+    /// and after 24 hours.
+    ///
     /// # Errors
     ///
     /// Fails if a query fails.

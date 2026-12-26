@@ -40,6 +40,8 @@ pub(crate) async fn users(
 
 /// Disables or enables an account, or changes whether it is an admin.
 ///
+/// Neither a role that ends nor a disabled account disconnects it from its
+/// sign-in provider: after a break-in, only a password reset does, or the person.
 /// Disabling signs it out everywhere and stops its API tokens. A change of the
 /// role also takes back what the provider's group gave, until the next sign-in
 /// there. `last_admin`: no enabled admin would be left, not counting those who are
