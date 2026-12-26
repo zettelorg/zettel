@@ -8,6 +8,7 @@ import {
   closePagesAfterEach,
   openPage,
   openPair,
+  press,
   run,
   shown,
   typeText,
@@ -75,6 +76,20 @@ describe("a to-do", () => {
     }
     act(() => box?.click());
     expect(a.editor.state.doc.firstChild?.attrs["checked"]).toBeNull();
+  });
+
+  it("is ticked with Ctrl and Enter, as are all the to-dos that are marked", () => {
+    const page = openPage(["todo:a", "todo:b", "c"]);
+    const ticked = () =>
+      page.editor.state.doc.children.map((node): unknown => node.attrs["checked"]);
+    caretAt(page, [0, 1]);
+    expect(press(page, "Mod-Enter")).toBe(true);
+    expect(ticked()).toEqual([true, null, null]);
+    caretAt(page, [0, 0], [2, 1]);
+    press(page, "Mod-Enter");
+    expect(ticked()).toEqual([true, true, null]);
+    press(page, "Mod-Enter");
+    expect(ticked()).toEqual([null, null, null]);
   });
 
   it("is no tab stop and keeps the caret where it is", () => {
