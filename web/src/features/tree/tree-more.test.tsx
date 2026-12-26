@@ -144,3 +144,16 @@ describe("on a narrow screen", () => {
     expect(row("Plan")).toHaveAttribute("tabindex", "0");
   });
 });
+
+describe("when the workspace is over for the person", () => {
+  it.each([
+    [4403, "You are no longer a member of Family."],
+    [4404, "Family was deleted."],
+  ])("says so on %i, and asks the server where they belong now", async (code, words) => {
+    const { socket, api } = await openTree({ pages: family });
+    const asked = api.calls("GET /api/session").length;
+    act(() => socket.drop(code));
+    expect(await screen.findByRole("heading", { name: words, hidden: true })).toBeInTheDocument();
+    await waitFor(() => expect(api.calls("GET /api/session").length).toBeGreaterThan(asked));
+  });
+});
