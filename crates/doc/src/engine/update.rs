@@ -20,7 +20,7 @@ pub(super) const ROOT: &str = "default";
 const MAX_VALUE_DEPTH: usize = 32;
 
 /// One clock of one client: the name of a character, an element or anything else that was added.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Id {
     pub(super) client: u64,
     pub(super) clock: u64,
@@ -144,23 +144,66 @@ impl UpdateScan<'_> {
     }
 }
 
+/// What takes note of the parts of an update, in their order.
+pub(super) trait Notes<'a> {
+    /// The structs of `client` begin, with this clock.
+    fn section(&mut self, client: u64, start: u64);
+    /// The next struct of that client.
+    fn step(&mut self, step: Step<'a>);
+    fn deletion(&mut self, deletion: Deletion);
+}
+
+impl<'a> Notes<'a> for UpdateScan<'a> {
+    fn section(&mut self, client: u64, start: u64) {
+        let steps = Vec::new();
+        self.sections.push(Section {
+            client,
+            start,
+            steps,
+        });
+    }
+
+    fn step(&mut self, step: Step<'a>) {
+        self.structs += 1;
+        if let Some(section) = self.sections.last_mut() {
+            section.steps.push(step);
+        }
+    }
+
+    fn deletion(&mut self, deletion: Deletion) {
+        self.deleted.push(deletion);
+    }
+}
+
 /// Walks through `bytes`, which hold at most `max_structs` structs and as many deleted ranges.
 pub(super) fn scan(bytes: &[u8], max_structs: usize) -> Result<UpdateScan<'_>, Refusal> {
+    let mut found = UpdateScan::default();
+    walk(bytes, max_structs, &mut found)?;
+    Ok(found)
+}
+
+/// The same for whoever needs something else of it, or not all of it in memory.
+pub(super) fn walk<'a>(
+    bytes: &'a [u8],
+    max_structs: usize,
+    notes: &mut impl Notes<'a>,
+) -> Result<(), Refusal> {
     let mut scanner = Scanner {
         reader: Reader::new(bytes),
         max_structs,
-        found: UpdateScan::default(),
+        structs: 0,
+        notes,
     };
     scanner.sections()?;
     scanner.deleted_ranges()?;
-    scanner.reader.finish()?;
-    Ok(scanner.found)
+    Ok(scanner.reader.finish()?)
 }
 
-struct Scanner<'a> {
+struct Scanner<'a, 'n, N> {
     reader: Reader<'a>,
     max_structs: usize,
-    found: UpdateScan<'a>,
+    structs: usize,
+    notes: &'n mut N,
 }
 
 /// The low five bits of the byte a struct begins with, and its flags.
@@ -174,33 +217,28 @@ mod info {
     pub(super) const GAP: u8 = 10;
 }
 
-impl<'a> Scanner<'a> {
+impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
     fn sections(&mut self) -> Result<(), Refusal> {
         for _ in 0..self.reader.uint()? {
             let count = self.reader.uint()?;
             let client = self.reader.uint()?;
             let start = self.reader.uint()?;
-            let steps = self.steps(count, start)?;
-            self.found.sections.push(Section {
-                client,
-                start,
-                steps,
-            });
+            self.notes.section(client, start);
+            self.steps(count, start)?;
         }
         Ok(())
     }
 
-    fn steps(&mut self, count: u64, start: u64) -> Result<Vec<Step<'a>>, Refusal> {
-        let mut steps = Vec::new();
+    fn steps(&mut self, count: u64, start: u64) -> Result<(), Refusal> {
         let mut end = start;
         for _ in 0..count {
-            self.found.structs += 1;
-            self.check_count(self.found.structs)?;
+            self.structs += 1;
+            self.check_count(self.structs)?;
             let step = self.step()?;
             end = add_clock(end, step.len)?;
-            steps.push(step);
+            self.notes.step(step);
         }
-        Ok(steps)
+        Ok(())
     }
 
     fn check_count(&self, count: usize) -> Result<(), Refusal> {
@@ -339,6 +377,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn deleted_ranges(&mut self) -> Result<(), Refusal> {
+        let mut ranges = 0;
         for _ in 0..self.reader.uint()? {
             let client = self.reader.uint()?;
             for _ in 0..self.reader.uint()? {
@@ -348,8 +387,9 @@ impl<'a> Scanner<'a> {
                     // Yjs throws on these.
                     return Err(WireError::EmptyDeletion.into());
                 }
-                self.check_count(self.found.deleted.len() + 1)?;
-                self.found.deleted.push(Deletion { client, start, end });
+                ranges += 1;
+                self.check_count(ranges)?;
+                self.notes.deletion(Deletion { client, start, end });
             }
         }
         Ok(())
