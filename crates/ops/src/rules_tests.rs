@@ -2,9 +2,9 @@ use serde_json::{Value, json};
 
 use super::MAX_CORE;
 use crate::testing::{
-    ROUTE, answers, complaints, content, document, good, parameter, reference, with,
+    ROUTE, answers, complaints, content, document, good, only, parameter, reference, with,
 };
-use crate::{Catalog, outdated};
+use crate::{Catalog, Effect, outdated};
 
 /// Types that a route must not send or show without saying so.
 fn types() -> Value {
@@ -277,7 +277,8 @@ fn an_old_route_may_break_the_rules_it_is_listed_for_and_no_others() {
         "operationId": "setup", "summary": "One. Two.", "x-effect": null, "parameters": null,
     });
     let old = with(good(), &old);
-    assert_eq!(problems(&[("post /api/setup", old.clone())]), [""; 0]);
+    // It is there, with the effect that the list names.
+    assert_eq!(only("post /api/setup", old.clone()).effect, Effect::Add);
     assert_eq!(problems(&[("post /api/pages", old.clone())]).len(), 3);
     let untagged = with(old, &json!({ "tags": null }));
     let found = problems(&[("post /api/setup", untagged)]);

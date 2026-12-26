@@ -1,13 +1,20 @@
 //! What a command line and an AI client are made from: the name of every operation, one sentence on what
 //! it does, and what it does to things. The rules are in `zettel-ops`.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
+use serde_json::Value;
 use zettel_ops::{Answer, Catalog, Effect, outdated};
 
 #[test]
 fn every_operation_can_be_a_command() -> Result<()> {
     let document = zettel_server::document();
-    Catalog::read(&document)?;
+    let catalog = Catalog::read(&document)?;
+    let json: Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let paths = json["paths"].as_object().context("no paths")?;
+    let all = paths.values().filter_map(Value::as_object).flatten();
+    let ours = all.filter(|(_, operation)| operation["x-audience"] != "provider");
+    assert_eq!(catalog.operations().len(), ours.count(), "one is missing");
+
     let outdated = outdated(&document);
     assert!(
         outdated.is_empty(),

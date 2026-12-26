@@ -205,17 +205,26 @@ fn what_has_no_fields_is_given_as_a_whole() {
         object(&json!({ "name": { "type": "string" } })),
         object(&json!({ "id": reference("PageId") })),
     ] });
+    // Whether `name` is asked for would take two words to say.
+    let nested = json!({ "oneOf": [
+        { "allOf": [reference("Edit"), object(&json!({ "kind": word("edit") }))] },
+        object(&json!({ "kind": word("nothing") })),
+    ] });
     let types = json!({
         "Untagged": untagged,
+        "Edit": types()["Edit"],
+        "Color": types()["Color"],
+        "Nested": nested,
         "List": { "type": "array", "items": reference("PageId") },
         "Itself": { "oneOf": [reference("Itself"), { "type": "null" }] },
     });
     let schemas = schemas(&types);
-    for name in ["Untagged", "List", "Itself", "PageId"] {
+    for name in ["Untagged", "Nested", "List", "Itself", "PageId"] {
         assert_eq!(schemas.fields(&at(&schemas, name)), None, "{name}");
     }
     let kind = |name| schemas.kind(&at(&schemas, name));
     assert_eq!(kind("Untagged"), Kind::Json);
+    assert_eq!(kind("Nested"), Kind::Json);
     assert_eq!(kind("List"), Kind::List(Box::new(Kind::Id)));
     assert_eq!(kind("Itself"), Kind::Json);
     assert_eq!(kind("PageId"), Kind::Id);

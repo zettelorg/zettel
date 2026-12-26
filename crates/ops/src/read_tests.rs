@@ -45,8 +45,12 @@ fn operations_are_sorted_and_found_by_id_and_by_path() {
         "requestBody": null,
     });
     let create = json!({ "operationId": "create_page", "parameters": null });
+    let trash = json!({ "operationId": "trash_page" });
+    let rename = json!({ "operationId": "set_page" });
     let document = document(
         &[
+            ("delete /api/pages/{page_id}", with(good(), &trash)),
+            ("patch /api/pages/{page_id}", with(good(), &rename)),
             (ROUTE, good()),
             ("post /api/pages", with(good(), &create)),
             ("get /api/pages", with(good(), &list)),
@@ -59,7 +63,16 @@ fn operations_are_sorted_and_found_by_id_and_by_path() {
         .iter()
         .map(|it| it.id.as_str())
         .collect();
-    assert_eq!(ids, ["list_pages", "create_page", "change_page"]);
+    assert_eq!(
+        ids,
+        [
+            "list_pages",
+            "create_page",
+            "change_page",
+            "set_page",
+            "trash_page"
+        ]
+    );
 
     let id = |found: Option<&Operation>| found.map(|it| it.id.to_string());
     assert_eq!(id(catalog.find("create_page")).unwrap(), "create_page");
