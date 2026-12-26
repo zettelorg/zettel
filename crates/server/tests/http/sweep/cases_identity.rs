@@ -12,7 +12,7 @@ pub(super) const CROSS_SITE_RULE_IN_FORCE: bool = true;
 
 /// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
 /// get shorter.
-const NOT_BUILT: &[&str] = &["GET /api/admin/audit"];
+const NOT_BUILT: &[&str] = &[];
 
 pub(super) fn area() -> Area {
     Area {

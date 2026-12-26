@@ -13,7 +13,6 @@ use crate::app_error::AppError;
 use crate::auth::{AsInstanceAdmin, random_bytes};
 use crate::error::Refusals;
 use crate::http::{Before, Body, PathParams, Query};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
@@ -122,9 +121,9 @@ pub(crate) async fn create_reset_link(
     )
 )]
 pub(crate) async fn instance_audit(
-    State(_state): State<AppState>,
-    AsInstanceAdmin(_admin): AsInstanceAdmin,
-    Query(Before { before: _before }): Query<Before>,
+    State(state): State<AppState>,
+    AsInstanceAdmin(admin): AsInstanceAdmin,
+    Query(Before { before }): Query<Before>,
 ) -> Result<Json<AuditPage>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().instance_audit(&admin, before).await?))
 }

@@ -3,7 +3,9 @@
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use zettel_api::{AccountRole, AccountStatus, AdminUser, ApiErrorCode, CopyableLink};
+use zettel_api::{
+    AccountRole, AccountStatus, AdminUser, ApiErrorCode, AuditAction, AuditPage, CopyableLink,
+};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
 
@@ -140,5 +142,53 @@ async fn only_a_link_that_works_costs_a_password_hash() -> Result<()> {
     let real = reset(&app, &world.reset_token, "battery staple").await?;
     assert_eq!(real.refused_as()?, (429, ApiErrorCode::RateLimited));
     assert!(is_still_signed_in(&app, &world.outsider).await?);
+    db.close().await
+}
+
+#[tokio::test]
+async fn the_log_is_read_page_by_page_from_the_latest_line() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let app = App::new(&db);
+    let root = &world.instance_admin;
+    // All at the same time, so only the id tells their order.
+    let lines = "INSERT INTO instance_audit_log (id, actor_id, action, subject_id, detail, at)
+                 SELECT ('00000000-0000-7000-8000-' || lpad(n::text, 12, '0'))::uuid, $1::uuid,
+                        'workspace_created', $1::uuid, 'n' || n, '2026-01-01'
+                   FROM generate_series(1, 250) AS n";
+    db.run(lines, &[&root.id.0.to_string()]).await?;
+    assert_eq!(
+        change(&app, root, &world.outsider, "disable").await?.status,
+        200
+    );
+
+    let mut uri = "/api/admin/audit".to_owned();
+    let mut pages = Vec::new();
+    loop {
+        let answer = app.call(Method::GET, &uri).cookie(root).send().await?;
+        let page: AuditPage = answer.json()?;
+        let next = page.next;
+        pages.push(page.entries);
+        let Some(next) = next else { break };
+        uri = format!("/api/admin/audit?before={}", next.0);
+    }
+    let sizes: Vec<_> = pages.iter().map(Vec::len).collect();
+    assert_eq!(sizes, [100, 100, 51]);
+    let latest = &pages[0][0];
+    assert_eq!(latest.action, AuditAction::UserDisabled);
+    assert_eq!(latest.subject, Some(world.outsider.id.0.to_string()));
+    let actor = latest.actor.as_ref().context("an actor")?;
+    assert_eq!(
+        (actor.user_id, actor.display_name.as_str()),
+        (root.id, "Root")
+    );
+    let details: Vec<_> = pages
+        .iter()
+        .flatten()
+        .skip(1)
+        .map(|line| line.detail.clone())
+        .collect();
+    let expected: Vec<_> = (1..=250).rev().map(|n| Some(format!("n{n}"))).collect();
+    assert_eq!(details, expected);
     db.close().await
 }

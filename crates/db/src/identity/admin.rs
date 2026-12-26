@@ -4,9 +4,11 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccountStatus, AdminUser, ApiErrorCode, InstanceRole, PasswordSignIn, UserChange, UserId,
+    AccountStatus, AdminUser, ApiErrorCode, AuditEntryId, AuditPage, InstanceRole, PasswordSignIn,
+    UserChange, UserId,
 };
 
+use crate::audit::{PAGE_ROWS, older_than, page};
 use crate::codec::decode;
 use crate::principal::still_admin;
 use crate::sso::accounts::{clear_admin_grant, end_password_sessions, forget_attempts};
@@ -93,6 +95,29 @@ impl Db {
                 .fetch_all(&self.pool)
                 .await?;
         rows.into_iter().map(AdminUser::try_from).collect()
+    }
+
+    /// One page of the server's log, newest first: the entries before `before`, or the latest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn instance_audit(
+        &self,
+        _: &InstanceAdmin,
+        before: Option<AuditEntryId>,
+    ) -> Result<AuditPage, DbError> {
+        let rows = sqlx::query_as(
+            "SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
+                    l.detail
+               FROM instance_audit_log l LEFT JOIN users u ON u.id = l.actor_id
+              WHERE l.id < $1 ORDER BY l.id DESC LIMIT $2",
+        )
+        .bind(older_than(before))
+        .bind(i64::from(PAGE_ROWS))
+        .fetch_all(&self.pool)
+        .await?;
+        page(rows)
     }
 
     /// Disables or enables an account, or changes whether it is an admin. A change that is in place
