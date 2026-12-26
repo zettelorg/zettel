@@ -290,8 +290,10 @@ impl OctoEngine {
     fn check_fits(&mut self, found: &UpdateScan<'_>, bytes: usize) -> Result<News, ApplyError> {
         let news = self.check_order(found)?;
         self.check_clients(&news.clocks)?;
-        // Deleting is always allowed, or a full document could not be emptied.
-        if found.structs > 0 && !self.has_room(bytes)? {
+        // Deleting is always allowed, or a full document could not be emptied. And what the document has
+        // already needs no room: whoever sends it again wants to hear that it is stored.
+        let news_bytes = found.bytes_new_to(&self.clocks, bytes);
+        if news_bytes > 0 && !self.has_room(news_bytes)? {
             let max = self.config.limits.document_bytes;
             return Err(Refusal::DocumentTooLarge { max }.into());
         }
