@@ -2,6 +2,7 @@
 
 mod create;
 mod duplicate;
+mod edit;
 mod fixtures;
 mod moves;
 mod positions;
