@@ -22,3 +22,4 @@ export {
   type TextState,
 } from "./text-hits";
 export { useKnown } from "./use-known";
+export { OtherNames, type OtherNamesProps } from "./OtherNames";
