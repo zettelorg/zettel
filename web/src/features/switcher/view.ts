@@ -76,12 +76,14 @@ export type Note = "nothing" | "reading" | "unavailable" | "incomplete" | "empty
  * A line about the search in the text of pages, which the server does:
  * - `searching`: asked, and nothing of it to show yet;
  * - `building`: the server has not read every page yet, so something may be missing;
+ * - `more_failed`: the next part of its answer did not come;
  * - `unreachable`: the server gave no answer;
  * - `refused`: it answered that it cannot search right now.
  */
 export type TextNote =
   | { note: "searching" }
   | { note: "building"; percent: number }
+  | { note: "more_failed" }
   | { note: "unreachable" }
   | { note: "refused" };
 
@@ -107,6 +109,15 @@ export interface SwitcherView {
   textNote: TextNote | null;
   /** How the server read words that it did not find as they were typed. */
   readAs: readonly ReadAs[];
+  /**
+   * The sentences under the list: why nothing is listed, what is not searched, what was not
+   * understood. A screen reader hears the same ones (`sentences.ts`).
+   */
+  lines: readonly string[];
+  /** Nothing was found with the filters that are chosen: searching without them is offered. */
+  canDropFilters: boolean;
+  /** Where to put the caret in the box, when the text was changed by something but typing. */
+  caret: number | null;
   /** For a screen reader, once the typing has rested. */
   announcement: string;
 }
@@ -124,6 +135,8 @@ export interface TextSource {
   composing: (now: boolean) => void;
   /** The switcher was closed: what was found is not kept for the next time. */
   forget: () => void;
+  /** The pages of every answer that is kept, on screen or not. */
+  kept: () => ReadonlySet<PageId>;
   more: () => Promise<void>;
   state: () => TextState;
   subscribe: (listener: () => void) => () => void;

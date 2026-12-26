@@ -122,9 +122,10 @@ export function SwitcherDialog({ model, here, open, since, onClose }: SwitcherDi
         if (!next) close();
       }}
       label="Find a page"
-      placeholder="Search pages and their text, or type > for actions"
+      placeholder="Search, or type > for actions"
       text={view.text}
-      onTextChange={(text) => model.type(text)}
+      caret={view.caret}
+      onTextChange={(text, caret) => model.type(text, caret ?? text.length)}
       groups={groupsOf(view.rows)}
       rowKey={(row) => row.key}
       rowHref={hrefOf}
@@ -132,9 +133,12 @@ export function SwitcherDialog({ model, here, open, since, onClose }: SwitcherDi
       dimmed={view.dimmed}
       rowDimmed={(row) => row.kind === "text" && row.stale}
       onComposing={(now) => model.composing(now)}
+      // Escape takes back one thing at a time: the filter that is being typed, then the text,
+      // which the palette empties itself, then the filters, and only then does it close.
       onEscape={() => {
-        if (view.chips.length === 0) return false;
-        model.clearChips();
+        if (model.cancelFilter()) return true;
+        if (view.text !== "" || view.chips.length === 0) return false;
+        model.removeChip(null);
         return true;
       }}
       below={
@@ -154,12 +158,7 @@ export function SwitcherDialog({ model, here, open, since, onClose }: SwitcherDi
       onEnter={(target) => model.enter(target)}
       onChoose={(row) => choose(row, "here")}
       onKey={key}
-      note={notesFor({
-        view,
-        words: view.words,
-        readAs: view.readAs,
-        onDropFilters: () => model.clearChips(),
-      })}
+      note={notesFor({ view, onDropFilters: () => model.removeChip(null) })}
       announcement={view.announcement}
       footer={<Footer rows={view.dimmed ? [] : view.rows} />}
     />

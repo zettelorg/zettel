@@ -66,3 +66,30 @@ export function withChips(chosen: readonly Chip[], more: readonly Chip[]): reado
   );
   return fresh.length === 0 ? chosen : [...chosen, ...fresh];
 }
+
+/**
+ * What a written name means among the things it could name:
+ * - `one`: exactly this, by its whole name, or by a part of it that nothing else has;
+ * - `none`: nothing is called so;
+ * - `several`: more than one has this in its name, and none is called exactly so;
+ * - `loading`: the list it would be in is still on its way;
+ * - `unavailable`: that list could not be had.
+ */
+export type Match<Id> =
+  /** `whole`: by its whole name, and not by a part of it. */
+  | { found: "one"; named: Named<Id>; whole: boolean }
+  | { found: "none" | "several" | "loading" | "unavailable" };
+
+/** Whether the list of things of one kind is there. */
+export type ListState = "ready" | "loading" | "unavailable";
+
+/** The match for `typed` among `all`, each with a name: the whole name first, then a part of one. */
+export function matchAmong<Id>(all: readonly Named<Id>[], typed: string): Match<Id> {
+  const wanted = typed.toLocaleLowerCase();
+  if (wanted === "") return { found: "none" };
+  const exact = all.find(({ name }) => name.toLocaleLowerCase() === wanted);
+  if (exact !== undefined) return { found: "one", named: exact, whole: true };
+  const [first, second] = all.filter(({ name }) => name.toLocaleLowerCase().includes(wanted));
+  if (first === undefined) return { found: "none" };
+  return second === undefined ? { found: "one", named: first, whole: false } : { found: "several" };
+}
