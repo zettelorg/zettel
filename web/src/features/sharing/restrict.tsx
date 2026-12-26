@@ -1,8 +1,9 @@
 import { Lock } from "lucide-react";
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 
+import { messageAt } from "@/api/form-problem";
 import type { PageId, RestrictKeep } from "@/api/types";
-import { Confirm, said } from "@/features/settings";
+import { Confirm, problemIn } from "@/features/settings";
 import { Button, FormError, Icon, Switch } from "@/ui";
 
 import { modeRefusals, useInherit, useParentName, useRestrict } from "./use-page-sharing";
@@ -77,7 +78,9 @@ function KeepChoice({ page, onDone }: ChoiceProps) {
           </label>
         ))}
       </fieldset>
-      <FormError>{restrict.error !== null && said(restrict.error, modeRefusals)}</FormError>
+      <FormError>
+        {messageAt(problemIn(restrict.error, { inputs: {} }, modeRefusals), "form")}
+      </FormError>
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={onDone} disabled={restrict.isPending}>
           Cancel
@@ -112,7 +115,8 @@ function StopRestricting({ page, title, parent, onClose }: StopProps) {
       title={`Stop restricting “${title}”?`}
       description={`Everyone with access to ${parent} will be able to open this page again, with the level they have there. The list of this page is dropped: whoever is on it keeps access only if they can open ${parent}. That goes for you too.`}
       confirmLabel="Stop restricting"
-      onConfirm={() => inherit.mutateAsync()}
+      notDone="The page is still restricted."
+      onConfirm={() => inherit.mutateAsync(undefined)}
       refusals={modeRefusals}
       onClose={onClose}
     />

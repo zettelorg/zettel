@@ -3,7 +3,7 @@ import { useId, useState, type SyntheticEvent } from "react";
 
 import type { ParentRef, TrashedPage } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { Confirm, said } from "@/features/settings";
+import { Confirm } from "@/features/settings";
 import { spacesQuery } from "@/features/sharing";
 import { Button, Dialog, FormError } from "@/ui";
 
@@ -33,8 +33,8 @@ export interface ChoosePlaceProps {
 export function ChoosePlace({ page, why, restore, onClose }: ChoosePlaceProps) {
   const formId = useId();
   const [parent, setParent] = useState<ParentRef | null>(null);
-  const attempt = restore.attempts.get(page.id);
-  const pending = attempt?.status === "pending";
+  const pending = restore.pending(page.id);
+  const failure = restore.failures.find(({ row }) => row === page.id);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (parent === null || pending) return;
@@ -68,9 +68,7 @@ export function ChoosePlace({ page, why, restore, onClose }: ChoosePlaceProps) {
     >
       <form id={formId} noValidate onSubmit={submit} className="flex flex-col gap-4">
         <DestinationPicker onPick={setParent} exclude={page.id} />
-        <FormError>
-          {attempt?.status === "failed" && said(attempt.error, restoreRefusals)}
-        </FormError>
+        <FormError>{failure?.message}</FormError>
       </form>
     </Dialog>
   );
@@ -107,6 +105,7 @@ export function AccessConsent({ page, parent, restore, onClose }: ConsentProps) 
       title={`Restoring ${called(page)} here changes who can open it`}
       description={`Everyone who can open ${place} will be able to open it, and the pages under it. Whoever could open it only through the place it was in before can no longer open it. People it was shared with by name keep their access.`}
       confirmLabel="Restore and change access"
+      notDone="The page is still in the trash."
       onConfirm={() =>
         restore.mutateAsync({ page, to: { to: "into", parent, access_change: "accept" } })
       }

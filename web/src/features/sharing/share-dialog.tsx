@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { errorCode, errorMessage } from "@/api/errors";
 import { keys } from "@/api/keys";
 import type { AccessLevel, PageId, PageSharing, SharingMode, WorkspaceEvent } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
-import { said, SecretDialog, type Secret } from "@/features/settings";
+import { SecretDialog, type Secret } from "@/features/settings";
 import { Button, Callout, Dialog, FormError, Skeleton } from "@/ui";
 
 import { AccessLines } from "./access-lines";
@@ -16,12 +16,7 @@ import { GuestInviteDialog, GuestInvites } from "./guest-invites";
 import { pageLine } from "./lines";
 import { useDirectory } from "./queries";
 import { RestrictSection } from "./restrict";
-import {
-  grantRefusals,
-  usePageGrants,
-  usePageSharing,
-  type PageSharingState,
-} from "./use-page-sharing";
+import { usePageGrants, usePageSharing, type PageSharingState } from "./use-page-sharing";
 
 /** How the page is shared, in one sentence above the list. */
 const modes: Record<SharingMode, string> = {
@@ -90,21 +85,18 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
   const lines = sharing.entries.map(pageLine);
   const restricted = sharing.mode === "restricted";
 
-  const why = (error: unknown): ReactNode => (
-    <>
-      {said(error, grantRefusals)}
-      {errorCode(error) === "inherited_access_is_wider" && !restricted && (
+  const { listed, taken, editing, add } = grantEditing(lines, grants, {
+    removeLabel: "Remove from this page",
+    // The refusal says that a page cannot give less than it inherits. This is the way to do it.
+    wayOut: (row) =>
+      grants.refusedAs(row) === "inherited_access_is_wider" &&
+      !restricted && (
         <span className="mt-2 block">
           <Button size="sm" onClick={() => setChoosing(true)}>
             Restrict this page
           </Button>
         </span>
-      )}
-    </>
-  );
-  const { taken, editing, add } = grantEditing(lines, grants, {
-    removeLabel: "Remove from this page",
-    why,
+      ),
   });
 
   return (
@@ -113,9 +105,10 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
         <AddPeople
           people={people}
           taken={taken}
-          attempts={grants.attempts}
+          listed={listed}
+          pending={grants.pending}
+          failures={grants.failures}
           onAdd={add}
-          explain={why}
           onInviteGuest={setGuest}
         />
       ) : (

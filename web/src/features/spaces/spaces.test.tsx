@@ -303,7 +303,7 @@ describe("changing a space", () => {
     await choose(user, "Design", "Delete…");
     await user.click(await screen.findByRole("button", { name: "Delete space" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "“Design” still has pages, counting the ones in the trash. Move them or delete them for good, then delete the space.",
+      "The space “Design” was not deleted. It still has pages, counting the ones in the trash. Move them or delete them for good, then delete the space.",
     );
     // Behind the open question, which hides the page from a screen reader.
     expect(screen.getByRole("row", { name: /^Design/, hidden: true })).toBeInTheDocument();

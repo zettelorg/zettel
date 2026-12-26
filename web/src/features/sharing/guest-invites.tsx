@@ -2,15 +2,25 @@ import { useId, useState } from "react";
 
 import { messageAt } from "@/api/form-problem";
 import type { GuestLevel, Invite, InviteLifetime, PageId } from "@/api/types";
-import { Confirm, FormDialog, problemIn, RowMenu, When, type Secret } from "@/features/settings";
+import {
+  Confirm,
+  Failures,
+  FormDialog,
+  problemIn,
+  RowMenu,
+  When,
+  type Secret,
+} from "@/features/settings";
 import { MenuItem, Select, Tag, TextField } from "@/ui";
 
 import { guestLevels, levelMeans, levelNames } from "./levels";
 import {
+  called,
   modeRefusals,
   renewRefusals,
   revokeRefusals,
   useCreateGuestInvite,
+  useRemoveGuestInvite,
   useRenewGuestLink,
   useRevokeGuestInvite,
 } from "./use-page-sharing";
@@ -93,11 +103,6 @@ type Asking =
 
 const nothing: Asking = { kind: "nothing" };
 
-/** How an invite is called in a sentence: by its note, when it has one. */
-function called(invite: Invite): string {
-  return invite.label === "" ? "this invite" : `“${invite.label}”`;
-}
-
 /** What the invite gives. This list holds only invites to one page. */
 function levelOf({ grant }: Invite): string {
   switch (grant.kind) {
@@ -162,6 +167,7 @@ export function GuestInvites({ page, invites, onShow }: GuestInvitesProps) {
   const [asking, setAsking] = useState<Asking>(nothing);
   const renew = useRenewGuestLink(page, onShow);
   const revoke = useRevokeGuestInvite(page);
+  const remove = useRemoveGuestInvite(page);
   const open = invites.filter(({ status }) => status.status !== "accepted");
   const close = () => setAsking(nothing);
   const headingId = useId();
@@ -177,17 +183,19 @@ export function GuestInvites({ page, invites, onShow }: GuestInvitesProps) {
             key={invite.id}
             invite={invite}
             onAsk={setAsking}
-            onRemove={() => revoke.mutate(invite.id)}
+            onRemove={() => remove.mutate(invite)}
           />
         ))}
       </ul>
+      <Failures of={remove.failures} />
       {asking.kind === "renew" && (
         <Confirm
           tone="default"
           title={`Make a new link for ${called(asking.invite)}?`}
           description="The link you gave out before stops working at once. The invite still ends on the same day, and from now on it counts as made by you."
           confirmLabel="Make new link"
-          onConfirm={() => renew.mutateAsync(asking.invite.id)}
+          notDone="No new link was made."
+          onConfirm={() => renew.mutateAsync(asking.invite)}
           refusals={renewRefusals}
           onClose={close}
         />
@@ -202,7 +210,8 @@ export function GuestInvites({ page, invites, onShow }: GuestInvitesProps) {
           }
           description="Its link stops working at once. This cannot be undone: to invite the person after all, make a new invite."
           confirmLabel="Revoke invite"
-          onConfirm={() => revoke.mutateAsync(asking.invite.id)}
+          notDone="The invite was not revoked."
+          onConfirm={() => revoke.mutateAsync(asking.invite)}
           refusals={revokeRefusals}
           onClose={close}
         />

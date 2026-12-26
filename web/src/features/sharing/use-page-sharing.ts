@@ -1,9 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type {
-  InviteId,
+  Invite,
   NewGuestInvite,
   PageId,
   RestrictKeep,
@@ -11,7 +11,7 @@ import type {
   WorkspaceId,
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { refusals, settle, shownHere, type Secret } from "@/features/settings";
+import { refusals, settle, useChange, type Secret } from "@/features/settings";
 
 import { atLeastLevel } from "./levels";
 import { guestInvitesQuery, pageAccessQuery, pageQuery, spacesQuery } from "./queries";
@@ -69,18 +69,20 @@ export function usePageGrants(page_id: PageId) {
     send: (grant: SetGrant) =>
       request(`PUT ${P}/access`, { path: { workspace_id: id, page_id }, body: grant }),
     lists: listsOf(id, page_id),
+    known: grantRefusals,
   });
 }
 
-/** Gives the page a list of its own that stands alone. */
+/** Gives the page a list of its own that stands alone. The form that asks says how it went. */
 export function useRestrict(page_id: PageId) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (keep: RestrictKeep) =>
+  return useChange({
+    send: (keep: RestrictKeep) =>
       request(`POST ${P}/access/restrict`, { path: { workspace_id: id, page_id }, body: { keep } }),
-    onSettled: (_nothing, error) => settle(client, error, ...listsOf(id, page_id)),
-    meta: shownHere,
+    notDone: () => "The page was not restricted.",
+    known: () => modeRefusals,
+    settled: (_nothing, error) => settle(client, error, ...listsOf(id, page_id)),
   });
 }
 
@@ -88,10 +90,10 @@ export function useRestrict(page_id: PageId) {
 export function useInherit(page_id: PageId) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: () => request(`POST ${P}/access/inherit`, { path: { workspace_id: id, page_id } }),
-    onSettled: (_nothing, error) => settle(client, error, ...listsOf(id, page_id)),
-    meta: shownHere,
+  return useChange({
+    send: () => request(`POST ${P}/access/inherit`, { path: { workspace_id: id, page_id } }),
+    notDone: "said_by_dialog",
+    settled: (_nothing, error) => settle(client, error, ...listsOf(id, page_id)),
   });
 }
 
@@ -119,20 +121,26 @@ export function useParentName(page_id: PageId, enabled: boolean): string {
 
 type Show = (secret: Secret) => void;
 
+/** How an invite is called in a sentence: by its note, when it has one. */
+export function called({ label }: Pick<Invite, "label">): string {
+  return label === "" ? "this invite" : `“${label}”`;
+}
+
 /** Makes a guest invite to the page. Its link goes to `show`, and is kept nowhere else. */
 export function useCreateGuestInvite(page_id: PageId, show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (invite: NewGuestInvite) => {
+  return useChange({
+    send: async (invite: NewGuestInvite) => {
       const { link } = await request(`POST ${P}/guest-invites`, {
         path: { workspace_id: id, page_id },
         body: invite,
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
-    onSettled: (_nothing, error) => settle(client, error, keys.pageInvites(id, page_id)),
-    meta: shownHere,
+    notDone: () => "The invite was not made.",
+    known: () => modeRefusals,
+    settled: (_nothing, error) => settle(client, error, keys.pageInvites(id, page_id)),
   });
 }
 
@@ -150,31 +158,51 @@ export const renewRefusals = refusals(
 export function useRenewGuestLink(page_id: PageId, show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (invite_id: InviteId) => {
+  return useChange({
+    send: async ({ id: invite_id }: Invite) => {
       const link = await request(`POST ${P}/guest-invites/{invite_id}/link`, {
         path: { workspace_id: id, page_id, invite_id },
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
-    onSettled: (_nothing, error) => settle(client, error, keys.pageInvites(id, page_id)),
-    meta: shownHere,
+    notDone: "said_by_dialog",
+    settled: (_nothing, error) => settle(client, error, keys.pageInvites(id, page_id)),
   });
 }
 
 export const revokeRefusals = refusals(["not_found", inviteGone]);
 
-/** Ends an invite. The line goes when the server says so, not before. */
-export function useRevokeGuestInvite(page_id: PageId) {
+/** What ending an invite shares, whether a dialog asked first or the line did it at once. */
+function useEndGuestInvite(page_id: PageId) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (invite_id: InviteId) =>
+  return {
+    send: ({ id: invite_id }: Invite) =>
       request(`DELETE ${P}/guest-invites/{invite_id}`, {
         path: { workspace_id: id, page_id, invite_id },
       }),
-    onSettled: (_nothing, error) =>
+    // After a refusal too: the list was out of date, and now shows why.
+    settled: (_nothing: null | undefined, error: Error | null) =>
       settle(client, error, keys.pageInvites(id, page_id), keys.access(id, page_id)),
-    meta: shownHere,
+  };
+}
+
+/** Ends an open invite, from its dialog. The line goes when the server says so, not before. */
+export function useRevokeGuestInvite(page_id: PageId) {
+  return useChange({ ...useEndGuestInvite(page_id), notDone: "said_by_dialog" });
+}
+
+/** Takes an invite that ran out off the list, at once. Several can be on their way. */
+export function useRemoveGuestInvite(page_id: PageId) {
+  return useChange({
+    ...useEndGuestInvite(page_id),
+    row: (invite) => invite.id,
+    notDone: (invite) =>
+      invite.label === ""
+        ? "The invite was not removed."
+        : `The invite ${called(invite)} was not removed.`,
+    known: () => revokeRefusals,
+    // Gone already is what was wanted. The list, asked again, shows it.
+    wanted: ["not_found"],
   });
 }

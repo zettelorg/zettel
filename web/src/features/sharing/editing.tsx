@@ -10,33 +10,32 @@ import type { Grants } from "./use-grants";
 export interface GrantWords {
   /** What taking a line off the list is called: "Remove from this page". */
   removeLabel: string;
-  /** Why the server refused a change, with the way out. */
-  why: (error: unknown) => ReactNode;
+  /** A way out to offer under a refusal about this grantee, such as a button. */
+  wayOut?: (row: string) => ReactNode;
 }
 
 /**
  * What a list of who has access and the field that adds to it need, for somebody who may change
  * the list: who is on it already, how a line is changed, and how somebody is added.
  */
-export function grantEditing(
-  lines: readonly Line[],
-  grants: Grants,
-  { removeLabel, why }: GrantWords,
-) {
+export function grantEditing(lines: readonly Line[], grants: Grants, words: GrantWords) {
+  const listed = new Set(lines.map(({ grantee }) => granteeKey(grantee)));
   const taken = new Set(
     lines.filter(({ direct }) => direct !== null).map(({ grantee }) => granteeKey(grantee)),
   );
   const editing: LineEditing = {
-    attempts: grants.attempts,
-    removeLabel,
-    onChange: ({ grantee }, change) => grants.change({ grantee, change }),
-    explain: (error, line) => (
-      <>
-        Access for {shownName(line)} was not changed. {why(error)}
-      </>
-    ),
+    pending: grants.pending,
+    failures: grants.failures,
+    removeLabel: words.removeLabel,
+    wayOut: words.wayOut,
+    onChange: (line, change) =>
+      grants.change({
+        grant: { grantee: line.grantee, change },
+        name: shownName(line),
+        as: "change",
+      }),
   };
-  const add = ({ grantee }: Candidate, level: AccessLevel) =>
-    grants.change({ grantee, change: { change: "set", level } });
-  return { taken, editing, add };
+  const add = ({ grantee, name }: Candidate, level: AccessLevel) =>
+    grants.change({ grant: { grantee, change: { change: "set", level } }, name, as: "add" });
+  return { listed, taken, editing, add };
 }

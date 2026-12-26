@@ -1,5 +1,5 @@
 import { MailPlus, Plus, Search } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 
 import type { AccessLevel } from "@/api/types";
 import { Button, FormError, Icon, Select, Spinner, TextField } from "@/ui";
@@ -19,10 +19,13 @@ export interface AddPeopleProps {
   people: DirectoryState;
   /** The keys of whoever is given access on this list already. */
   taken: ReadonlySet<string>;
-  attempts: Grants["attempts"];
+  /** The keys of whoever has a line in the list, which says what becomes of a change to them. */
+  listed: ReadonlySet<string>;
+  /** Whether a change to the grantee with this key is on its way. */
+  pending: Grants["pending"];
+  /** What was not done, by the key of the grantee, in whole sentences. */
+  failures: Grants["failures"];
   onAdd: (candidate: Candidate, level: AccessLevel) => void;
-  /** Why adding `candidate` was refused. */
-  explain: (error: unknown, candidate: Candidate) => ReactNode;
   /** Offers a guest invite for an address that belongs to nobody here. Not for a space. */
   onInviteGuest?: ((email: string) => void) | undefined;
 }
@@ -131,25 +134,24 @@ function Matches({ typed, found, level, people, onPick, onInviteGuest }: Matches
   );
 }
 
-interface AskedProps extends Pick<AddPeopleProps, "attempts" | "explain"> {
+interface AskedProps extends Pick<AddPeopleProps, "pending" | "failures"> {
   asked: readonly Candidate[];
 }
 
 /** Whoever was asked for and is not on the list yet: on their way, or refused. */
-function Asked({ asked, attempts, explain }: AskedProps) {
+function Asked({ asked, pending, failures }: AskedProps) {
   return asked.map((candidate) => {
-    const attempt = attempts.get(granteeKey(candidate.grantee));
-    if (attempt === undefined) return null;
-    return attempt.status === "pending" ? (
-      <p key={candidate.name} className="flex items-center gap-2 text-sm text-ink-muted">
-        <Spinner size="sm" label={null} />
-        <span role="status">Adding {candidate.name}…</span>
-      </p>
-    ) : (
-      <FormError key={candidate.name}>
-        {candidate.name} was not added. {explain(attempt.error, candidate)}
-      </FormError>
-    );
+    const row = granteeKey(candidate.grantee);
+    if (pending(row)) {
+      return (
+        <p key={row} className="flex items-center gap-2 text-sm text-ink-muted">
+          <Spinner size="sm" label={null} />
+          <span role="status">Adding {candidate.name}…</span>
+        </p>
+      );
+    }
+    const failure = failures.get(row);
+    return failure === undefined ? null : <FormError key={row}>{failure}</FormError>;
   });
 }
 
@@ -160,9 +162,10 @@ function Asked({ asked, attempts, explain }: AskedProps) {
 export function AddPeople({
   people,
   taken,
-  attempts,
+  listed,
+  pending,
+  failures,
   onAdd,
-  explain,
   onInviteGuest,
 }: AddPeopleProps) {
   const [typed, setTyped] = useState("");
@@ -218,9 +221,9 @@ export function AddPeople({
         />
       )}
       <Asked
-        asked={asked.filter(({ grantee }) => !taken.has(granteeKey(grantee)))}
-        attempts={attempts}
-        explain={explain}
+        asked={asked.filter(({ grantee }) => !listed.has(granteeKey(grantee)))}
+        pending={pending}
+        failures={failures}
       />
     </div>
   );

@@ -5,7 +5,7 @@ import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { SetGrant, Space, SpaceSharing } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
-import { refusals, said } from "@/features/settings";
+import { refusals } from "@/features/settings";
 import {
   AccessLines,
   AddPeople,
@@ -41,11 +41,11 @@ function Sharing({ space, sharing }: ListProps) {
       }),
     // The reader's own level in the space is in the list of spaces.
     lists: [keys.spaceAccess(id, space.id), keys.spaces(id)],
+    known: grantRefusals,
   });
   const lines = sharing.entries.map(spaceLine);
-  const { taken, editing, add } = grantEditing(lines, grants, {
+  const { listed, taken, editing, add } = grantEditing(lines, grants, {
     removeLabel: "Remove from this space",
-    why: (error) => said(error, grantRefusals),
   });
   return (
     <div className="flex flex-col gap-4">
@@ -53,9 +53,10 @@ function Sharing({ space, sharing }: ListProps) {
         <AddPeople
           people={people}
           taken={taken}
-          attempts={grants.attempts}
+          listed={listed}
+          pending={grants.pending}
+          failures={grants.failures}
           onAdd={add}
-          explain={(error) => said(error, grantRefusals)}
         />
       ) : (
         <Callout>Only people with full access to this space can change who can open it.</Callout>

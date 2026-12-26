@@ -6,26 +6,19 @@ import { useMe, useWorkspace } from "@/app/session";
 import {
   atLeast,
   Confirm,
-  failures,
+  Failures,
   ListSection,
   RowMenu,
   RowTitle,
-  said,
   SettingsPage,
   type Column,
 } from "@/features/settings";
 import { atLeastLevel, levelNames } from "@/features/sharing";
-import { Button, FormError, Icon, MenuItem } from "@/ui";
+import { Button, Icon, MenuItem } from "@/ui";
 
 import { SpaceAccessDialog } from "./space-access";
 import { NewSpaceDialog, RenameSpaceDialog, SpaceIconDialog } from "./space-forms";
-import {
-  deleteRefusals,
-  editRefusals,
-  useDeleteSpace,
-  useSpaceEdit,
-  useSpaces,
-} from "./use-spaces";
+import { deleteRefusals, useDeleteSpace, useSpaceMove, useSpaces } from "./use-spaces";
 
 type Action = "access" | "rename" | "icon" | "up" | "down" | "delete";
 
@@ -86,7 +79,7 @@ export function SpacesPage() {
   const me = useMe();
   const workspace = useWorkspace();
   const spaces = useSpaces();
-  const change = useSpaceEdit();
+  const change = useSpaceMove();
   const remove = useDeleteSpace();
   const [asking, setAsking] = useState<Asking>(nothing);
   const close = () => setAsking(nothing);
@@ -167,14 +160,7 @@ export function SpacesPage() {
         )
       }
     >
-      <div className="mb-4 flex flex-col gap-2 empty:hidden">
-        {failures(change.attempts).map(([id, error]) => (
-          <FormError key={id}>
-            “{all.find((space) => space.id === id)?.name ?? "A space"}” was not changed.{" "}
-            {said(error, editRefusals)}
-          </FormError>
-        ))}
-      </div>
+      <Failures of={change.failures} />
       <ListSection
         query={spaces}
         what="the spaces"
@@ -185,10 +171,7 @@ export function SpacesPage() {
           const actions = actionsFor(space, all, workspace.role);
           return (
             actions.length > 0 && (
-              <RowMenu
-                subject={space.name}
-                busy={change.attempts.get(space.id)?.status === "pending"}
-              >
+              <RowMenu subject={space.name} busy={change.pending(space.id)}>
                 {actions.map((action) => items[action](space))}
               </RowMenu>
             )
@@ -216,8 +199,9 @@ export function SpacesPage() {
           title={`Delete the space “${asked.name}”?`}
           description="Only a space without pages can be deleted. This cannot be undone."
           confirmLabel="Delete space"
-          onConfirm={() => remove.mutateAsync(asked.id)}
-          refusals={deleteRefusals(asked.name)}
+          notDone={`The space “${asked.name}” was not deleted.`}
+          onConfirm={() => remove.mutateAsync(asked)}
+          refusals={deleteRefusals}
           onClose={close}
         />
       )}

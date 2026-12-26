@@ -5,23 +5,21 @@ import type { PageId, ParentRef, RestorePage, TrashedPage } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import {
   Confirm,
-  failures,
+  Failures,
   ListSection,
   RowMenu,
   RowTitle,
-  said,
   SettingsPage,
   When,
   type Column,
 } from "@/features/settings";
 import { atLeastLevel } from "@/features/sharing";
-import { Button, FormError, Icon, MenuItem } from "@/ui";
+import { Button, Icon, MenuItem } from "@/ui";
 
 import { AccessConsent, ChoosePlace, type NoWayBack } from "./restore";
 import {
   called,
   deleteRefusals,
-  restoreRefusals,
   useDeleteForGood,
   useRestore,
   useTrash,
@@ -90,16 +88,13 @@ export function TrashPage() {
   const pages = trash.data ?? [];
   // The page a dialog is about, as the list has it now. Gone from the trash, its dialog goes too.
   const asked = "page" in asking ? pages.find(({ id }) => id === asking.page) : undefined;
-  // What a dialog said about its page is not said again above the list once it is closed.
-  const close = () => {
-    if ("page" in asking) restore.forget(asking.page);
-    setAsking(nothing);
-  };
-  const failed = failures(restore.attempts).filter(([id]) => id !== asked?.id);
+  const close = () => setAsking(nothing);
+  // While a dialog is open about a page, it says what became of that page itself.
+  const failed = restore.failures.filter(({ row }) => row !== asked?.id);
 
   const actions = (page: TrashedPage) => {
     const name = shownTitle(page);
-    const busy = restore.attempts.get(page.id)?.status === "pending";
+    const busy = restore.pending(page.id);
     return (
       <span className="inline-flex items-center gap-1">
         {page.restore === "original" && (
@@ -146,17 +141,7 @@ export function TrashPage() {
         title="Trash"
         description={`Pages of ${workspace.name} that were moved to the trash, with the pages under them. Nothing here is deleted until somebody deletes it for good.`}
       >
-        <div className="mb-4 flex flex-col gap-2 empty:hidden">
-          {failed.map(([id, error]) => {
-            const page = pages.find((one) => one.id === id);
-            return (
-              <FormError key={id}>
-                {page === undefined ? "A page" : called(page)} was not restored.{" "}
-                {said(error, restoreRefusals)}
-              </FormError>
-            );
-          })}
-        </div>
+        <Failures of={failed} />
         <ListSection
           query={trash}
           what="the trash"
@@ -190,7 +175,8 @@ export function TrashPage() {
           title={`Delete ${called(asked)} for good?`}
           description="It is deleted for everybody, with the pages under it. Pages under it that you do not have full access to are kept, and stay in the trash for the people who can open them. This cannot be undone."
           confirmLabel="Delete for good"
-          onConfirm={() => remove.mutateAsync(asked.id)}
+          notDone={`${asked.title === "" ? "The page" : called(asked)} was not deleted.`}
+          onConfirm={() => remove.mutateAsync(asked)}
           refusals={deleteRefusals}
           onClose={close}
         />

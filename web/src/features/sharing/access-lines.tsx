@@ -7,16 +7,18 @@ import { Avatar, FormError, Icon, Select, Spinner, Tag } from "@/ui";
 import { granteeKey, type Directory, type Who } from "./grantees";
 import { levelNames } from "./levels";
 import { controlOf, detailOf, shownName, whoIs, type Choice, type Line } from "./lines";
-import type { Grants } from "./use-grants";
 
 /** How the list is changed, for somebody who may change it. */
 export interface LineEditing {
-  attempts: Grants["attempts"];
+  /** Whether a change to the grantee with this key is on its way. */
+  pending: (row: string) => boolean;
+  /** What was not done, by the key of the grantee, in whole sentences. */
+  failures: ReadonlyMap<string, string>;
   onChange: (line: Line, change: GrantChange) => void;
   /** What "remove" is called: "Remove from this page". */
   removeLabel: string;
-  /** Why a change to `line` was refused, with the way out. */
-  explain: (error: unknown, line: Line) => ReactNode;
+  /** A way out to offer under a refusal about this grantee. */
+  wayOut?: ((row: string) => ReactNode) | undefined;
 }
 
 export interface AccessLinesProps {
@@ -96,11 +98,13 @@ interface RowProps extends Omit<AccessLinesProps, "label" | "lines"> {
 function Row({ line, directory, me, editing }: RowProps) {
   const who = whoIs(line.grantee, directory);
   const name = shownName(line);
-  const attempt = editing?.attempts.get(granteeKey(line.grantee));
+  const row = granteeKey(line.grantee);
+  const pending = editing?.pending(row) ?? false;
+  const failure = editing?.failures.get(row);
   const control = editing === null ? { kind: "text" as const } : controlOf(line, who, me);
   const isMe = line.grantee.kind === "user" && line.grantee.user_id === me;
   return (
-    <li className="py-1.5" aria-busy={attempt?.status === "pending"}>
+    <li className="py-1.5" aria-busy={pending}>
       <div className="flex min-w-0 items-center gap-2.5">
         <Face who={who} name={name} />
         <div className="min-w-0 flex-1">
@@ -120,15 +124,18 @@ function Row({ line, directory, me, editing }: RowProps) {
             line={line}
             value={control.value}
             choices={control.choices}
-            pending={attempt?.status === "pending"}
+            pending={pending}
             editing={editing}
           />
         ) : (
           <span className="shrink-0 px-2.5 text-sm text-ink-muted">{levelNames[line.level]}</span>
         )}
       </div>
-      {attempt?.status === "failed" && editing !== null && (
-        <FormError className="mt-2">{editing.explain(attempt.error, line)}</FormError>
+      {failure !== undefined && (
+        <FormError className="mt-2">
+          {failure}
+          {editing?.wayOut?.(row)}
+        </FormError>
       )}
     </li>
   );
