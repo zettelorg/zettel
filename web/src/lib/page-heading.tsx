@@ -1,10 +1,13 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
 const app = "Zettel";
 
 /** What the heading of each router last announced: an address, or what a screen said it shows. */
 const announced = new WeakMap<object, string>();
+
+/** What the heading showed that had the focus when it was taken down, per router. */
+const held = new WeakMap<object, string>();
 
 /** How large the heading is drawn. */
 const sizes = {
@@ -62,11 +65,27 @@ export function PageHeading({
     };
   }, [title]);
 
+  // Before the heading is taken down, while it is still in the page: whether it has the focus.
+  useLayoutEffect(() => {
+    const element = heading.current;
+    return () => {
+      if (here !== undefined && document.activeElement === element) held.set(router, here);
+    };
+  }, [here, router]);
+
   useEffect(() => {
     if (here === undefined) return;
     const before = announced.get(router);
     announced.set(router, here);
-    if (before !== undefined && before !== here) (arrival?.current ?? heading.current)?.focus();
+    const target = arrival?.current ?? heading.current;
+    if (before !== undefined && before !== here) target?.focus();
+    // A screen can be drawn anew in place, as the one for "not found" is when a navigation comes
+    // to rest under it. Its heading had the focus, and the focus would be left nowhere: the new
+    // heading takes it back, without moving the page.
+    else if (held.get(router) === here && document.activeElement === document.body) {
+      heading.current?.focus({ preventScroll: true });
+    }
+    held.delete(router);
   }, [here, router, arrival]);
 
   return (

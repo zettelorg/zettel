@@ -1,60 +1,20 @@
 import { describe, expect, it } from "vitest";
 
+import { SAVE_AFTER_MS } from "./title-state";
 import {
-  GIVE_UP_AFTER_MS,
-  SAVE_AFTER_MS,
-  shownTitle,
-  titleStep,
-  untouched,
-  type Save,
-  type Step,
-  type TitleEvent,
-  type TitleState,
-  type Unsaved,
-} from "./title-draft";
-
-/** Runs events one after the other, and keeps what came of them. */
-function run(events: readonly TitleEvent[], from: TitleState = untouched("Plan")) {
-  const sent: Save[] = [];
-  const replaced: string[] = [];
-  const unsaved: Unsaved[] = [];
-  const abandoned: number[] = [];
-  let state = from;
-  for (const event of events) {
-    const step: Step = titleStep(state, event);
-    state = step.state;
-    if (step.save !== null) sent.push(step.save);
-    if (step.replaced !== null) replaced.push(step.replaced);
-    if (step.unsaved !== null) unsaved.push(step.unsaved);
-    if (step.abandoned !== null) abandoned.push(step.abandoned);
-  }
-  return { state, sent, replaced, unsaved, abandoned, shown: shownTitle(state) };
-}
-
-const typed = (text: string, now = 0): TitleEvent => ({ type: "typed", text, now });
-const tick = (now: number): TitleEvent => ({ type: "tick", now });
-const flush = (now = 0): TitleEvent => ({ type: "flush", now });
-const hide = (now = 0): TitleEvent => ({ type: "hide", now });
-const leave = (now = 0): TitleEvent => ({ type: "leave", now });
-const server = (title: string): TitleEvent => ({ type: "server", title });
-const saved = (id: number, title: string, now = 0): TitleEvent => ({
-  type: "saved",
-  id,
-  title,
-  now,
-});
-const failed = (id: number, lost = false, now = 0): TitleEvent => ({
-  type: "failed",
-  id,
-  lost,
-  why: lost ? "" : "This page is in the trash.",
-  now,
-});
-const composing = (on: boolean, now = 0): TitleEvent => ({ type: "composing", on, now });
-const titles = (saves: readonly Save[]) => saves.map(({ title }) => title);
-
-/** "Plan B" was typed over "Plan", and is on its way as the first save. */
-const saving = run([typed("Plan B"), flush()]).state;
+  composing,
+  failed,
+  flush,
+  hide,
+  leave,
+  run,
+  saved,
+  saving,
+  server,
+  tick,
+  titles,
+  typed,
+} from "./title-testing";
 
 describe("what the field shows", () => {
   it("is the server's title while nothing was typed, also when somebody else changes it", () => {
@@ -64,7 +24,7 @@ describe("what the field shows", () => {
 
   it("is what was typed from the first key on, exactly as it was typed", () => {
     const { state, shown } = run([typed("Plan B ")]);
-    expect(state.title).toEqual({ status: "editing", draft: "Plan B ", base: "Plan" });
+    expect(state.title).toMatchObject({ status: "editing", draft: "Plan B ", base: "Plan" });
     expect(shown).toBe("Plan B ");
   });
 
@@ -84,13 +44,17 @@ describe("what the field shows", () => {
 describe("somebody else's title", () => {
   it("is adopted while the draft equals the title it started from, but for the space around it", () => {
     const clean = run([typed("Plan B"), typed("Plan "), server("Roadmap")]);
-    expect(clean.state.title).toEqual({ status: "editing", draft: "Roadmap", base: "Roadmap" });
+    expect(clean.state.title).toMatchObject({
+      status: "editing",
+      draft: "Roadmap",
+      base: "Roadmap",
+    });
   });
 
   it("does not replace a draft that was changed, which wins when it is sent and says what it replaced once it is saved", () => {
     const sent = run([typed("Plan B"), server("Roadmap"), tick(SAVE_AFTER_MS)]);
     expect(sent.shown).toBe("Plan B");
-    expect(sent.sent).toEqual([{ id: 1, title: "Plan B" }]);
+    expect(sent.sent).toMatchObject([{ id: 1, title: "Plan B" }]);
     expect(sent.replaced).toEqual([]);
     expect(run([saved(1, "Plan B")], sent.state).replaced).toEqual(["Roadmap"]);
   });
@@ -108,7 +72,7 @@ describe("somebody else's title", () => {
 
   it("is named when it arrived between two saves, and the second one replaced it", () => {
     const between = run(
-      [typed("Plan Bee", 350), server("Roadmap"), saved(1, "Plan B", 400), saved(2, "Plan Bee")],
+      [typed("Plan Bee", 350), server("Roadmap"), saved(1, "Plan B"), saved(2, "Plan Bee")],
       saving,
     );
     expect(titles(between.sent)).toEqual(["Plan Bee"]);
@@ -136,7 +100,7 @@ describe("when a title is sent", () => {
     expect(SAVE_AFTER_MS).toBe(300);
     expect(run([typed("Pla", 0), typed("Plan B", 200), tick(300), tick(499)]).sent).toEqual([]);
     const due = run([typed("Pla", 0), typed("Plan B", 200), tick(500)]);
-    expect(due.sent).toEqual([{ id: 1, title: "Plan B" }]);
+    expect(due.sent).toMatchObject([{ id: 1, title: "Plan B" }]);
     expect(due.state.title).toMatchObject({ status: "saving", draft: "Plan B", sent: "Plan B" });
   });
 
@@ -145,7 +109,7 @@ describe("when a title is sent", () => {
     ["the page is left for another screen", leave()],
     ["the window is hidden, closed or left", hide()],
   ])("is at once when %s", (_how, event) => {
-    expect(run([typed("Plan B"), event]).sent).toEqual([{ id: 1, title: "Plan B" }]);
+    expect(run([typed("Plan B"), event]).sent).toMatchObject([{ id: 1, title: "Plan B" }]);
   });
 
   it("sends nothing when the title is the server's already", () => {
@@ -156,7 +120,7 @@ describe("when a title is sent", () => {
 
   it("sends the title without the space around it, and keeps the field as it was typed", () => {
     const { state, sent, shown } = run([typed("Plan B "), tick(300)]);
-    expect(sent).toEqual([{ id: 1, title: "Plan B" }]);
+    expect(sent).toMatchObject([{ id: 1, title: "Plan B" }]);
     expect(shown).toBe("Plan B ");
     // Saved: the space the person is about to type on from stays.
     const after = run([saved(1, "Plan B")], state);
@@ -167,7 +131,7 @@ describe("when a title is sent", () => {
 
   it("sends an empty title as empty", () => {
     const { sent, shown } = run([typed(""), tick(300)]);
-    expect(sent).toEqual([{ id: 1, title: "" }]);
+    expect(sent).toMatchObject([{ id: 1, title: "" }]);
     expect(shown).toBe("");
   });
 
@@ -205,14 +169,14 @@ describe("while a title is on its way", () => {
     const more = run([typed("Plan Bee", 350)], saving);
     expect(more.sent).toEqual([]);
     expect(more.shown).toBe("Plan Bee");
-    const after = run([saved(1, "Plan B", 400)], more.state);
-    expect(after.sent).toEqual([{ id: 2, title: "Plan Bee" }]);
+    const after = run([saved(1, "Plan B")], more.state);
+    expect(after.sent).toMatchObject([{ id: 2, title: "Plan Bee" }]);
     expect(after.state.title).toMatchObject({ status: "saving", sent: "Plan Bee", base: "Plan B" });
   });
 
   it("sends what was typed meanwhile at once when the window goes, and the older answer counts no more", () => {
-    const gone = run([typed("Plan Bee", 350), hide(360)], saving);
-    expect(gone.sent).toEqual([{ id: 2, title: "Plan Bee" }]);
+    const gone = run([typed("Plan Bee", 350), hide()], saving);
+    expect(gone.sent).toMatchObject([{ id: 2, title: "Plan Bee" }]);
     // The first save is answered after all: nothing follows it, and nothing is taken for saved.
     const late = run([saved(1, "Plan B"), failed(1)], gone.state);
     expect(late.sent).toEqual([]);
@@ -222,10 +186,15 @@ describe("while a title is on its way", () => {
     });
   });
 
-  it("sends what was typed meanwhile at once when the page is left for another screen", () => {
-    const left = run([typed("Plan Bee", 350), leave(360)], saving);
-    expect(left.sent).toEqual([{ id: 2, title: "Plan Bee" }]);
+  it("does not send next to it when the page is left for another screen: what was typed waits for the answer", () => {
+    const left = run([typed("Plan Bee", 350), leave()], saving);
+    expect(left.sent).toEqual([]);
     expect(left.state.left).toBe(true);
+    // The answer comes: the newest text follows it, as it would have with the screen there.
+    const after = run([saved(1, "Plan B")], left.state);
+    expect(after.sent).toMatchObject([{ id: 2, title: "Plan Bee" }]);
+    // The window goes before the answer: then it is sent at once, screen or no screen.
+    expect(run([hide()], left.state).sent).toMatchObject([{ id: 2, title: "Plan Bee" }]);
   });
 
   it("sends nothing twice when the window goes and nothing was typed since", () => {
@@ -235,38 +204,35 @@ describe("while a title is on its way", () => {
   it("goes on from the same draft when the person comes back before it is saved", () => {
     // " one" on its way, " two" typed, another page opened, and back: " three" is typed on.
     const back = run(
-      [typed("Plan one two", 10), leave(20), { type: "join" }, typed("Plan one two three", 30)],
+      [typed("Plan one two", 10), leave(), { type: "join" }, typed("Plan one two three", 30)],
       run([typed("Plan one"), flush()]).state,
     );
     expect(back.shown).toBe("Plan one two three");
-    expect(titles(back.sent)).toEqual(["Plan one two"]);
-    // Whichever of the two answers comes, the newest text is what is sent last.
-    const done = run([saved(1, "Plan one"), saved(2, "Plan one two", 40)], back.state);
+    expect(back.sent).toEqual([]);
+    // One title at a time, and the newest text is what is sent last.
+    const done = run([saved(1, "Plan one")], back.state);
     expect(titles(done.sent)).toEqual(["Plan one two three"]);
-    expect(run([saved(3, "Plan one two three"), flush()], done.state).shown).toBe(
+    expect(run([saved(2, "Plan one two three"), flush()], done.state).shown).toBe(
       "Plan one two three",
     );
   });
 
   it("sends what was typed meanwhile when the first one failed, once", () => {
     const more = run([typed("Plan Bee", 350), failed(1)], saving);
-    expect(more.sent).toEqual([{ id: 2, title: "Plan Bee" }]);
+    expect(more.sent).toMatchObject([{ id: 2, title: "Plan Bee" }]);
     const again = run([failed(2)], more.state);
     expect(again.sent).toEqual([]);
     expect(again.state.title).toMatchObject({ status: "failed", draft: "Plan Bee", base: "Plan" });
   });
 
-  it("gives up after 20 s without an answer, says that nobody knows, and lets the request go", () => {
-    expect(run([tick(GIVE_UP_AFTER_MS - 1)], saving).state.title.status).toBe("saving");
-    const hung = run([tick(GIVE_UP_AFTER_MS)], saving);
-    expect(hung.state.title).toMatchObject({ status: "failed", draft: "Plan B", lost: true });
-    expect(hung.abandoned).toEqual([1]);
+  it("does not make what is typed later wait behind an answer that never comes", () => {
+    // The request gives up by itself when the server stays silent, and says so here.
+    const hung = run([typed("Plan Bee", 350), failed(1, true)], saving);
+    expect(hung.sent).toMatchObject([{ id: 2, title: "Plan Bee", expected: ["Plan", "Plan B"] }]);
   });
 
-  it("does not make what is typed later wait behind an answer that never comes", () => {
-    const hung = run([typed("Plan Bee", 350), tick(GIVE_UP_AFTER_MS)], saving);
-    expect(hung.sent).toEqual([{ id: 2, title: "Plan Bee" }]);
-    expect(hung.abandoned).toEqual([1]);
+  it("is not timed by this clock: the request's own limit is the only one", () => {
+    expect(run([tick(1_000_000)], saving).state).toEqual(saving);
   });
 });
 
@@ -291,9 +257,6 @@ describe("a title that could not be saved", () => {
 
   it("is over when the server turns out to have the title after all", () => {
     expect(run([server("Plan B")], unknown).state.title).toEqual({ status: "idle" });
-    // The answer that was given up on comes late.
-    const hung = run([tick(GIVE_UP_AFTER_MS)], saving).state;
-    expect(run([saved(1, "Plan B")], hung).state.title).toEqual({ status: "idle" });
   });
 
   it("is tried again when asked to, by itself after the next key, and when the window goes", () => {
@@ -309,7 +272,7 @@ describe("a title that could not be saved", () => {
   it("is handed back to the person when the field goes, and never dropped", () => {
     const gone = run([leave()], refused);
     expect(gone.unsaved).toEqual([
-      { title: "Plan B", lost: false, why: "This page is in the trash." },
+      { title: "Plan B", lost: false, why: "This page is in the trash.", theirs: null },
     ]);
     expect(gone.state.title).toEqual({ status: "idle" });
     expect(gone.sent).toEqual([]);
@@ -318,15 +281,14 @@ describe("a title that could not be saved", () => {
   it("is handed back when it fails after the page was left: trashed, taken away or made read-only meanwhile", () => {
     const left = run([typed("Plan B"), leave(), failed(1)]);
     expect(left.unsaved).toEqual([
-      { title: "Plan B", lost: false, why: "This page is in the trash." },
+      { title: "Plan B", lost: false, why: "This page is in the trash.", theirs: null },
     ]);
     expect(left.state.title).toEqual({ status: "idle" });
   });
 
   it("is handed back as unknown when the page was left and no answer comes", () => {
-    const left = run([typed("Plan B"), leave(), tick(GIVE_UP_AFTER_MS)]);
-    expect(left.unsaved).toEqual([{ title: "Plan B", lost: true, why: "" }]);
-    expect(left.abandoned).toEqual([1]);
+    const left = run([typed("Plan B"), leave(), failed(1, true)]);
+    expect(left.unsaved).toEqual([{ title: "Plan B", lost: true, why: "", theirs: null }]);
   });
 
   it("is not handed back when the server has it after all", () => {

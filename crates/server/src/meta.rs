@@ -23,6 +23,11 @@ pub(crate) const VERSION: &str = match option_env!("ZETTEL_VERSION") {
     None => "0.0.0-dev",
 };
 
+/// Whether whoever watches the server asks this. The answer is the same for everybody.
+pub(crate) fn is_probe(path: &str) -> bool {
+    matches!(path, "/api/health" | "/api/ready")
+}
+
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_health))

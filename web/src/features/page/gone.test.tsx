@@ -51,11 +51,15 @@ describe("a page that is taken away while it is open", () => {
     await titleField();
     expect(document.title).toBe("Plan · Zettel");
 
+    // The person is in the title when it happens.
+    (await titleField()).focus();
     served.remove(plan);
     served.say({ type: "pages_removed", page_ids: [plan.node.id] });
 
     expect(await notFound()).toBeInTheDocument();
     expectNoTrace("Plan", router.state.location.pathname);
+    // The field is gone, and the focus is not left nowhere: the screen that took its place has it.
+    await waitFor(async () => expect(await notFound()).toHaveFocus());
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
     expect(screen.queryByRole("treeitem", { name: "Plan" })).not.toBeInTheDocument();
     // The entry of the history that Back leads to is the one without the title.
