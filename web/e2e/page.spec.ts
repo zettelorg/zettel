@@ -260,6 +260,71 @@ test("somebody else's title arrives while the page is open, and a page that is t
   await expect(bobs.locator("body")).not.toContainText("Holiday");
 });
 
+test("a title that somebody else changed unseen is not replaced: the server refuses, and the person chooses", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ana);
+  const workspace_id = await workspaceId(page, "family");
+  const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
+  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const team = all.find((space) => read(space, "name") === "General");
+  const made = await call(page, `POST ${W}/pages`, {
+    path: { workspace_id },
+    body: {
+      parent: { in: "space", space_id: read(team, "id") },
+      order: { to: "last" },
+      title: "Minutes",
+      icon: null,
+    },
+  });
+  const page_id = read(made.body, "node", "id");
+  const rename = (to: string) =>
+    call(page, `PATCH ${W}/pages/{page_id}`, {
+      path: { workspace_id, page_id },
+      body: { edit: "set_title", title: to },
+    });
+
+  // Bob's browser hears nothing of the workspace: its connection never comes about.
+  const bobs = await newPerson(browser);
+  await signIn(bobs, bob);
+  await bobs.routeWebSocket(/\/events$/, () => undefined);
+  await bobs.goto(bare(page_id));
+  await expect(title(bobs)).toHaveValue("Minutes");
+
+  // Ana renames the page. Bob types over the title he still sees.
+  expect((await rename("Minutes of May")).status).toBe(200);
+  await title(bobs).press("Control+End");
+  await bobs.keyboard.type(" (draft)");
+  await bobs.keyboard.press("Enter");
+  const notice = bobs.getByRole("alert").filter({ hasText: "Somebody else gave this page" });
+  await expect(notice).toContainText("“Minutes of May”");
+  await expect(title(bobs)).toHaveValue("Minutes (draft)");
+  const stands = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
+  expect(read(stands.body, "node", "title")).toBe("Minutes of May");
+  await expectAccessible(bobs);
+
+  // He lets hers stand, and goes on from it.
+  await bobs.getByRole("button", { name: "Use theirs" }).click();
+  await expect(title(bobs)).toHaveValue("Minutes of May");
+  await expect(notice).toHaveCount(0);
+
+  // The same again, and this time his is to replace hers: it does, because he has seen hers.
+  expect((await rename("Minutes of June")).status).toBe(200);
+  await title(bobs).press("Control+End");
+  await bobs.keyboard.type(" (Bob)");
+  await bobs.keyboard.press("Enter");
+  await expect(notice).toContainText("“Minutes of June”");
+  await bobs.getByRole("button", { name: "Use mine" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const now = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
+      return read(now.body, "node", "title");
+    })
+    .toBe("Minutes of May (Bob)");
+});
+
 for (const width of [320, 390, 768]) {
   test(`the page fits a screen ${width} wide, with everything in reach`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
