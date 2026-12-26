@@ -55,37 +55,81 @@ const httpClients = [
 /** Each package, and whatever it exports below its name. */
 const httpClient = `^(?:${httpClients.join("|").replaceAll(".", "\\.")})(?:$|/)`;
 
+/**
+ * An import nobody may write in the files a block covers.
+ * @typedef {{ regex: string, importNames?: string[], message: string }} ImportBan
+ * @typedef {{ selector: string, message: string }} SyntaxBan
+ */
+
+/** @type {ImportBan} */
 const httpClientImports = { regex: httpClient, message: USE_API_CLIENT };
+/** @type {ImportBan} */
 const generatedImports = {
   regex: "(?:^|/)generated/",
   message: `Import API types from ${BARREL}, not from generated/ directly.`,
 };
+/** @type {ImportBan} */
 const responseBodyImports = {
   regex: "(?:^|/)boundary(?:\\.\\w+)?$",
   importNames: ["responseBody"],
   message: `It trusts any value to be a response, so only ${CLIENT} may call it.`,
 };
+/** @type {ImportBan} */
+const networkImports = {
+  regex: "(?:^|/)client(?:\\.\\w+)?$",
+  importNames: ["createRequest", "openSocket"],
+  message: "Use `request` or `openWorkspaceEvents` from src/api/, which know the server's routes.",
+};
 /**
- * @param {object[]} patterns
- * @returns {import("eslint").Linter.RulesRecord}
+ * Into a folder and out of it again, which would hide the other end from the rules below.
+ * @type {ImportBan}
  */
-const restrictImports = (...patterns) => ({ "no-restricted-imports": ["error", { patterns }] });
-
-/** The same for `import()`, which `no-restricted-imports` does not look at. */
-const dynamicImports = [
-  {
-    selector: "ImportExpression[source.type!='Literal']",
-    message: "Write the module's name as a string, so that this configuration can check it.",
-  },
-  {
-    selector: `ImportExpression[source.value=/${httpClient.replaceAll("/", "\\/")}/]`,
-    message: USE_API_CLIENT,
-  },
-  {
-    selector: "ImportExpression[source.value=/(?:^|\\/)(?:boundary(?:\\.\\w+)?$|generated\\/)/]",
-    message: "Import this module with an `import` declaration, which shows what is used.",
-  },
+const detours = {
+  regex: "(?:^|/)(?!\\.{1,2}/)[^/]+/\\.{1,2}(?:/|$)",
+  message: "Write the path without the detour.",
+};
+/** @type {ImportBan} */
+const featureInternals = {
+  regex: "^(?:@/|(?:\\.{1,2}/)+)features/[^/]+/.",
+  message: "Import a feature through its index.ts: `@/features/<name>`.",
+};
+const everywhere = [
+  httpClientImports,
+  generatedImports,
+  responseBodyImports,
+  networkImports,
+  detours,
+  featureInternals,
 ];
+
+/**
+ * The layers under src/: `lib` <- `ui`, `api` <- `features` <- `app`. Each may import what is to
+ * its left. This is the ban on the folders a layer may not reach, through `@/` or `../`.
+ * @param {string[]} folders
+ * @returns {ImportBan}
+ */
+const noImportsOf = (...folders) => ({
+  regex: `^(?:@/|(?:\\.{1,2}/)*\\.\\./)(?:${folders.join("|")})(?:/|$)`,
+  message: `This layer may not import from ${folders.join(", ")}: lib <- ui, api <- features <- app.`,
+});
+/**
+ * What a feature needs of the app: who is signed in, and where to draw in the shell.
+ * @type {ImportBan}
+ */
+const appInternals = {
+  regex: "^@/app(?!/(?:session|sidebar-slot|topbar-slot)$)",
+  message: "Of the app, a feature may import only session, sidebar-slot and topbar-slot.",
+};
+/**
+ * A relative import that leaves the feature, in a file `depth` folders below `src/features/`.
+ * @param {number} depth
+ * @returns {ImportBan}
+ */
+const climbing = (depth) => ({
+  regex: `^(?:\\./)*(?:\\.\\./(?:\\./)*){${depth}}`,
+  message: "Outside its own folder a feature imports through `@/`.",
+});
+
 const typePredicates = {
   selector: "TSTypePredicate",
   message: `A type predicate is an unchecked claim. Narrow in place, or put the check in ${BOUNDARY}.`,
@@ -97,10 +141,39 @@ const brands = {
   message: `Get ids from a response, or from parseId in ${BOUNDARY}.`,
 };
 /**
- * @param {{ selector: string, message: string }[]} rules
+ * @param {SyntaxBan[]} rules
  * @returns {import("eslint").Linter.RulesRecord}
  */
 const restrictSyntax = (...rules) => ({ "no-restricted-syntax": ["error", ...rules] });
+/**
+ * Bans imports, and the same modules in `import()`, which `no-restricted-imports` does not look at.
+ * Both rules replace the ones of an earlier block, so a block names every ban that applies to it.
+ * @param {ImportBan[]} imports
+ * @param {SyntaxBan[]} syntax
+ * @returns {import("eslint").Linter.RulesRecord}
+ */
+const restrict = (imports, syntax) => ({
+  "no-restricted-imports": ["error", { patterns: imports }],
+  ...restrictSyntax(
+    {
+      selector: "ImportExpression[source.type!='Literal']",
+      message: "Write the module's name as a string, so that this configuration can check it.",
+    },
+    ...imports.map(({ regex, message }) => ({
+      selector: `ImportExpression[source.value=/${regex.replaceAll("/", "\\/")}/]`,
+      message,
+    })),
+    ...syntax,
+  ),
+});
+/**
+ * Everything but the bans that do not apply.
+ * @param {ImportBan[]} exceptions
+ */
+const everywhereBut = (...exceptions) => everywhere.filter((ban) => !exceptions.includes(ban));
+
+const claims = [typePredicates, brands];
+const aboveApi = noImportsOf("ui", "features", "app");
 /**
  * On any object, so that `const w = window` changes nothing.
  * @param {string[]} names
@@ -161,6 +234,19 @@ export default defineConfig(
       "@typescript-eslint/no-confusing-void-expression": ["error", { ignoreArrowShorthand: true }],
       // A number prints as itself. Objects, `null` and `undefined` stay forbidden.
       "@typescript-eslint/restrict-template-expressions": ["error", { allowNumber: true }],
+      // The router's own signals are thrown, and are not Errors.
+      "@typescript-eslint/only-throw-error": [
+        "error",
+        {
+          allow: [
+            {
+              from: "package",
+              package: "@tanstack/router-core",
+              name: ["NotFoundError", "Redirect"],
+            },
+          ],
+        },
+      ],
       complexity: ["error", 15],
       "max-depth": ["error", 4],
       eqeqeq: ["error", "always", { null: "ignore" }],
@@ -172,33 +258,47 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended, jsxA11y.configs.strict],
     languageOptions: { globals: globals.browser },
     rules: {
-      ...restrictImports(httpClientImports, generatedImports, responseBodyImports),
+      ...restrict(everywhere, claims),
       "no-restricted-globals": [
         "error",
         ...networkApis.map((name) => ({ name, message: USE_API_CLIENT })),
       ],
       ...restrictProperties([...networkApis, "sendBeacon"]),
-      ...restrictSyntax(...dynamicImports, typePredicates, brands),
     },
   },
   {
+    files: ["src/lib/**"],
+    rules: restrict([...everywhere, noImportsOf("ui", "api", "features", "app")], claims),
+  },
+  {
+    files: ["src/ui/**"],
+    rules: restrict([...everywhere, noImportsOf("api", "features", "app")], claims),
+  },
+  {
+    files: ["src/api/**"],
+    rules: restrict([...everywhereBut(networkImports), aboveApi], claims),
+  },
+  ...[1, 2, 3, 4].map((depth) => ({
+    files: [`src/features/${"*/".repeat(depth)}${depth === 4 ? "**/*" : "*"}`],
+    rules: restrict([...everywhere, appInternals, climbing(depth)], claims),
+  })),
+  {
     files: [CLIENT],
     rules: {
-      ...restrictImports(httpClientImports, generatedImports),
+      ...restrict([...everywhereBut(networkImports, responseBodyImports), aboveApi], [brands]),
       "no-restricted-globals": "off",
       // `navigator.sendBeacon` has no global form to use instead.
       ...restrictProperties(networkApis),
-      ...restrictSyntax(...dynamicImports, brands),
     },
   },
   {
     files: [BARREL],
-    rules: restrictImports(httpClientImports, responseBodyImports),
+    rules: restrict([...everywhereBut(networkImports, generatedImports), aboveApi], claims),
   },
   {
     files: [BOUNDARY],
     rules: {
-      ...restrictSyntax(...dynamicImports),
+      ...restrict([...everywhereBut(networkImports), aboveApi], []),
       "@typescript-eslint/consistent-type-assertions": [
         "error",
         { assertionStyle: "as", objectLiteralTypeAssertions: "never" },
@@ -206,7 +306,12 @@ export default defineConfig(
     },
   },
   {
-    files: ["*.config.{js,ts}", "tooling/**/*.ts"],
+    // Served as it is: a classic script, not a module.
+    files: ["public/**/*.js"],
+    languageOptions: { globals: globals.browser, sourceType: "script" },
+  },
+  {
+    files: ["*.config.{js,ts}", "{tooling,e2e,scripts}/**/*.ts"],
     languageOptions: { globals: globals.node },
   },
 );

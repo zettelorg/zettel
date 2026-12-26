@@ -2,27 +2,29 @@
 
 A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. The repository has:
 
-- **API**: [axum](https://github.com/tokio-rs/axum) with `GET /api/health`, `GET /api/info` and an
-  example `GET`/`POST /api/items` resource, OpenAPI via utoipa, and Swagger UI at `/api/docs`.
+- **API**: [axum](https://github.com/tokio-rs/axum) with OpenAPI via utoipa, and Swagger UI at
+  `/api/docs`.
 - **Database**: Postgres through [sqlx](https://github.com/launchbadge/sqlx) (runtime queries, no
   build-time database), with migrations in `migrations/` applied on startup.
 - **Tests**: nextest, with integration and end-to-end tests against a real Postgres that
   [testcontainers](https://rust.testcontainers.org) starts once per run. Each test gets its own
   database, cloned from a migrated template in milliseconds.
-- **UI**: React, Vite and TanStack Query in `web/`. In production it is embedded into the binary
+- **UI**: React, Vite, TanStack Router and TanStack Query in `web/`. In production it is embedded into the binary
   with rust-embed (the `embed-ui` feature), so the release is a single file.
 - **Shared types**: DTOs are defined once in Rust (`crates/api`). `mise run gen` writes
   `api/openapi.json` and the TypeScript types in `web/src/api/generated/`. CI fails if either is
   out of date, if an OpenAPI schema has no TypeScript twin (or the reverse), or if the UI imports a
-  wire type from anywhere but the generated barrel `web/src/api/types.ts`. Errors are typed too:
-  handlers fail with an `ApiErrorBody` (`{ code, message }`), and so do unknown `/api` routes.
+  wire type from anywhere but the barrel `web/src/api/types.ts`. The table of routes that types every
+  request of the UI is generated as well. Errors are typed too: handlers fail with an `ApiErrorBody`
+  (`{ code, message, field }`), and so do unknown `/api` routes and wrong methods.
 - **Toolchain**: every tool is pinned exactly in `.mise/config.toml` and locked per platform in
   `.mise/mise.lock`, and every task is defined there. CI steps are only `mise run <task>`, so
   local runs and CI run the same commands.
 - **Quality gates**: clippy with strict workspace lints, cargo-deny, nextest, eslint, tsc, vitest,
   oxfmt, actionlint, zizmor, shellcheck, the Renovate config validator, and forward-only
   [ratchets](docs/ratchets.md) for file length, cognitive complexity, lint suppressions,
-  toolchain pin agreement and SQL built at run time.
+  agreement between pins, and SQL built at run time. The built UI has size caps, and
+  [Playwright](https://playwright.dev) tests drive the container image in a real browser.
 - **Automation**: [Renovate](.renovaterc.json5) waits 3 days before adopting any release, groups
   toolchain bumps, and automerges only after CI is green. [git-cliff](cliff.toml) builds the
   changelog. [lefthook](.lefthook.toml) formats on pre-commit. CI runs on GitHub Actions and on
@@ -42,26 +44,45 @@ mise run dev:server          # API on http://127.0.0.1:8080 (ZETTEL_BIND, DATABA
 mise run dev:ui              # Vite on http://localhost:5173, proxies /api to :8080
 ```
 
+Open http://localhost:5173, not the address of the API: `dev:server` sets `ZETTEL_PUBLIC_URL` to it.
+
 Skipped `mise install`? With `mise activate` in your shell, entering the repo installs the git
 hooks anyway. Without it (shims only), run `mise x -- lefthook install` once.
 
-Before you push, run the same gates CI runs:
+Before you push, run the same gates CI runs, and after a change to the UI the two that are not in that
+list yet:
 
 ```sh
 mise run ci
+mise run check:bundle
+mise run test:e2e
 ```
 
 `mise tasks` lists every task. `mise run build` produces a release binary with the UI embedded, and
 `docker build .` produces a distroless image. `mise run build:image` builds it and smoke-tests it
 against a throwaway Postgres; CI runs that on every pull request.
 
+## Configuration
+
+The server reads these at startup, and stops with a message when it cannot read one. An empty one
+counts as unset.
+
+| Variable                 | Default                     | Meaning                                               |
+| ------------------------ | --------------------------- | ----------------------------------------------------- |
+| `DATABASE_URL`           | required                    | Postgres connection URL                               |
+| `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                       |
+| `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port  |
+| `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
+| `RUST_LOG`               | `info`                      | log filter                                            |
+
 ## Database & tests
 
-The server reads `DATABASE_URL` (required) at startup, connects a pool, and applies the migrations
+The server connects a pool to `DATABASE_URL` and applies the migrations
 in `migrations/` (embedded with `sqlx::migrate!`). All of that, and all SQL, is in `crates/db`.
 Add a migration as a new `migrations/<timestamp>_<name>.sql`. Queries use the runtime API
 (`sqlx::query_as`), so no build needs a database or a `.sqlx` cache; the tests are what check the
-SQL. `GET /api/health` reports `degraded` (still 200) when the database does not answer `SELECT 1`.
+SQL. `GET /api/health` reports `degraded` (still 200) when the database does not answer `SELECT 1`;
+`GET /api/ready` answers 503 then.
 
 `mise run test:rust` needs Docker and no other setup:
 
@@ -76,7 +97,8 @@ SQL. `GET /api/health` reports `degraded` (still 200) when the database does not
    teardown hook, so a detached owner process watches the nextest PID. See
    `crates/test-support/src/container.rs` for the reasons behind that design.
 
-`crates/db/tests` checks the SQL. In `crates/server/tests`, `api.rs` drives the router in process
+`crates/db/tests` checks the SQL and the schema. In `crates/server/tests`, `http/` drives the router in
+process, `http/sweep/` tries every route as everybody who must not get in,
 and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. Plain `cargo test` does not
 run nextest setup scripts, so the database tests fail there with a message that says so.
 
@@ -109,7 +131,7 @@ crates/server        zettel-server        axum router, Swagger UI, SPA embedding
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb
 crates/xtask         xtask                ratchets and ci-parity (see docs/ratchets.md)
 migrations/                               SQL migrations, embedded into `zettel-db`
-web/                 zettel-web           React + Vite UI
+web/                 zettel-web           React + Vite UI, browser tests in web/e2e
 api/openapi.json                          generated, committed
 .mise/config.toml                         tool pins and all tasks
 ```

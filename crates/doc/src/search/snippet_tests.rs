@@ -1,18 +1,9 @@
 use super::*;
-use crate::search::{BlockKind, LastWord, ParsedQuery, parse_query};
+use crate::search::LastWord;
+use crate::search::testing::{self, block};
 
 fn query(input: &str) -> SearchQuery {
-    match parse_query(input, LastWord::InProgress) {
-        ParsedQuery::Search(query) => query,
-        ParsedQuery::Nothing(reason) => panic!("{input}: {reason:?}"),
-    }
-}
-
-fn block(text: &str) -> Block<'_> {
-    Block {
-        kind: BlockKind::Text,
-        text,
-    }
+    testing::query(input, LastWord::InProgress)
 }
 
 /// The text with highlights in brackets.

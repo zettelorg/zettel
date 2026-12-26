@@ -1,0 +1,386 @@
+//! Transactions: who may write, in what order, and what is announced afterwards.
+//!
+//! Every function that writes inside a workspace takes a [`Scope`], opens [`Db::write_in`], decides
+//! what is allowed from what it reads there, and commits. Those writers wait for each other, first in
+//! this process and then by the lock on the workspace's row, so nothing a decision rests on can
+//! change under it.
+
+use std::pin::pin;
+use std::time::Duration;
+
+use sqlx::{PgConnection, Postgres, Transaction};
+use tokio::sync::oneshot;
+use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug};
+
+use crate::connect::STATEMENT_LIMIT;
+use crate::queue::Turn;
+use crate::scope::role_in;
+use crate::{
+    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
+    WorkspaceSignal,
+};
+
+/// How long a `COMMIT` may take before its outcome counts as unknown. Tests do not wait that long.
+const COMMIT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+/// How often to ask whether a lost commit is over.
+const ASK_AGAIN: Duration = Duration::from_secs(1);
+
+/// An open transaction. Dropping it undoes it.
+#[derive(Debug)]
+struct Open {
+    tx: Transaction<'static, Postgres>,
+    db: Db,
+    /// The turn in the workspace that this writes in. It ends when the change is announced.
+    turn: Option<Turn>,
+}
+
+impl Open {
+    /// Commits, then announces. Both happen in a task of their own, so a client that disconnects
+    /// now cannot separate them: a revocation that is stored is also announced.
+    async fn commit(self, committed: Committed) -> Result<(), DbError> {
+        let commits = self.db.commits.clone();
+        let (tell, told) = oneshot::channel();
+        commits.spawn(self.commit_and_announce(committed, tell));
+        told.await
+            .unwrap_or_else(|gone| Err(DbError::Internal(gone.into())))
+    }
+
+    async fn commit_and_announce(mut self, committed: Committed, tell: Tell) {
+        if let Err(undone) = self.check().await {
+            let _ = tell.send(Err(undone));
+            return;
+        }
+        let Self { tx, db, turn } = self;
+        let mut commit = Box::pin(tx.commit());
+        let answer = tokio::time::timeout(COMMIT_LIMIT, &mut commit).await;
+        let answer = answer.map(|answer| answer.map_err(DbError::from));
+        // Whether the connection has answered, if only that it is lost.
+        let (outcome, answered) = match answer {
+            Ok(Err(lost @ DbError::Unavailable(_))) if !lost.is_retryable() => (lost, true),
+            Ok(known) => {
+                if known.is_ok() {
+                    db.hub.announce(committed);
+                }
+                let _ = tell.send(known);
+                return;
+            }
+            Err(elapsed) => {
+                let error = anyhow::Error::from(elapsed).context("COMMIT does not answer");
+                (DbError::Unavailable(error), false)
+            }
+        };
+        // Postgres may or may not have committed.
+        db.hub.announce(Committed::Resync);
+        drop(turn);
+        let _ = tell.send(Err(outcome));
+        let over = settle(&db, committed.workspace_id());
+        if answered {
+            over.await;
+        } else {
+            answer_or_over(&mut commit, over).await;
+        }
+        // Gives the connection back to the pool, which closes one that is silent.
+        drop(commit);
+        // The first one may have come before the commit landed, and whoever loaded the old state
+        // then would never learn of a revocation.
+        db.hub.announce(Committed::Resync);
+    }
+
+    /// Fails if a statement has failed. Postgres undoes such a transaction at `COMMIT` and calls
+    /// that a success, so a caller that went on after an error would announce what never happened.
+    async fn check(&mut self) -> Result<(), DbError> {
+        let probe = sqlx::query("SELECT 1").execute(&mut *self.tx);
+        match tokio::time::timeout(COMMIT_LIMIT, probe).await {
+            Ok(answer) => answer.map(drop).map_err(DbError::from),
+            Err(elapsed) => {
+                let error = anyhow::Error::from(elapsed);
+                Err(DbError::Unavailable(error.context("nothing was committed")))
+            }
+        }
+    }
+}
+
+/// Tells the caller how the commit went. They may be gone.
+type Tell = oneshot::Sender<Result<(), DbError>>;
+
+/// Waits for the late answer to a `COMMIT`, or until it is known to be over without one: when the
+/// connection has gone silent, there will never be an answer.
+async fn answer_or_over(
+    commit: &mut (impl Future<Output = Result<(), sqlx::Error>> + Unpin),
+    over: impl Future<Output = ()>,
+) {
+    let mut over = pin!(over);
+    let is_lost = tokio::select! {
+        answer = commit => answer.is_err(),
+        () = &mut over => false,
+    };
+    if is_lost {
+        over.await;
+    }
+}
+
+/// Waits until a commit that did not answer is over, one way or the other.
+async fn settle(db: &Db, workspace_id: Option<WorkspaceId>) {
+    let Some(workspace_id) = workspace_id else {
+        // There is no lock to ask for. It is over at the latest when Postgres stops the statement,
+        // and most likely much sooner, so tell everyone once more on the way.
+        let soon = STATEMENT_LIMIT / 6;
+        tokio::time::sleep(soon).await;
+        db.hub.announce(Committed::Resync);
+        tokio::time::sleep(STATEMENT_LIMIT - soon).await;
+        return;
+    };
+    // The commit holds the workspace's lock until it is over.
+    while let Err(DbError::Unavailable(_)) = db.write_as_invitee(workspace_id).await {
+        if db.pool.is_closed() {
+            return;
+        }
+        tokio::time::sleep(ASK_AGAIN).await;
+    }
+}
+
+/// A write to accounts and sessions, outside any workspace.
+#[derive(Debug)]
+pub(crate) struct WriteTx {
+    open: Open,
+    signals: Vec<AccountSignal>,
+}
+
+impl WriteTx {
+    pub(crate) fn conn(&mut self) -> &mut PgConnection {
+        &mut self.open.tx
+    }
+
+    /// Announces `signal` if, and only if, the transaction is committed.
+    pub(crate) fn signal(&mut self, signal: AccountSignal) {
+        self.signals.push(signal);
+    }
+
+    pub(crate) async fn commit(self) -> Result<(), DbError> {
+        self.open.commit(Committed::Account(self.signals)).await
+    }
+
+    /// Makes a workspace without members, and goes on inside it: call [`LockedTx::join`] next. Nobody
+    /// else sees the new row before the commit, so it is as good as locked.
+    ///
+    /// A transaction announces one kind of change, so this fails if it has signals already.
+    pub(crate) async fn new_workspace(
+        mut self,
+        name: &WorkspaceName,
+        slug: &WorkspaceSlug,
+        creator: UserId,
+    ) -> Result<LockedTx, DbError> {
+        if !self.signals.is_empty() {
+            return Err(DbError::Internal(anyhow::anyhow!(
+                "signals of accounts would be lost"
+            )));
+        }
+        let workspace = WorkspaceId::generate();
+        sqlx::query("INSERT INTO workspaces (id, name, slug, created_by) VALUES ($1, $2, $3, $4)")
+            .bind(workspace.0)
+            .bind(name.as_str())
+            .bind(slug.as_str())
+            .bind(creator.0)
+            .execute(self.conn())
+            .await?;
+        // Nobody else knows the id yet, so this does not wait.
+        self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
+        let entry = InstanceAudit::WorkspaceCreated { workspace, name };
+        entry.record(self.conn(), Actor::Account(creator)).await?;
+        Ok(LockedTx {
+            open: self.open,
+            workspace,
+            signals: Vec::new(),
+        })
+    }
+}
+
+/// A write that holds the lock of a workspace, by someone who need not be a member.
+#[derive(Debug)]
+pub(crate) struct LockedTx {
+    open: Open,
+    workspace: WorkspaceId,
+    signals: Vec<WorkspaceSignal>,
+}
+
+impl LockedTx {
+    pub(crate) fn conn(&mut self) -> &mut PgConnection {
+        &mut self.open.tx
+    }
+
+    /// Announces `signal` if, and only if, the transaction is committed.
+    pub(crate) fn signal(&mut self, signal: WorkspaceSignal) {
+        self.signals.push(signal);
+    }
+
+    pub(crate) async fn commit(self) -> Result<(), DbError> {
+        let committed = Committed::Workspace {
+            id: self.workspace,
+            signals: self.signals,
+        };
+        self.open.commit(committed).await
+    }
+
+    /// Makes `user` a member, logs and announces it, and goes on in their name. The only place that
+    /// adds a membership, so none can be added unseen.
+    ///
+    /// Refuses someone who is a member already as [`Refusal::ALREADY_A_MEMBER`]. The caller has
+    /// established that the person behind the request is `user`, or has just made that account.
+    pub(crate) async fn join(
+        mut self,
+        user: UserId,
+        role: WorkspaceRole,
+    ) -> Result<WorkspaceTx, DbError> {
+        let added = sqlx::query(
+            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
+             ON CONFLICT (workspace_id, user_id) DO NOTHING",
+        )
+        .bind(self.workspace.0)
+        .bind(user.0)
+        .bind(role.as_str())
+        .execute(self.conn())
+        .await?;
+        if added.rows_affected() == 0 {
+            return Err(Refusal::ALREADY_A_MEMBER.into());
+        }
+        let mut tx = WorkspaceTx {
+            scope: Scope::newcomer(self.workspace, user, role),
+            locked: self,
+        };
+        tx.audit(&WorkspaceAudit::MemberJoined { user, role })
+            .await?;
+        tx.signal(WorkspaceSignal::MembersChanged);
+        tx.signal(WorkspaceSignal::AccessChanged);
+        Ok(tx)
+    }
+}
+
+/// A write by a member of the workspace, whose role was read after its lock was taken.
+#[derive(Debug)]
+pub(crate) struct WorkspaceTx {
+    locked: LockedTx,
+    scope: Scope,
+}
+
+impl WorkspaceTx {
+    pub(crate) fn conn(&mut self) -> &mut PgConnection {
+        self.locked.conn()
+    }
+
+    /// Announces `signal` if, and only if, the transaction is committed.
+    pub(crate) fn signal(&mut self, signal: WorkspaceSignal) {
+        self.locked.signal(signal);
+    }
+
+    pub(crate) async fn commit(self) -> Result<(), DbError> {
+        self.locked.commit().await
+    }
+
+    /// Who writes, with the role they have now.
+    pub(crate) fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
+    /// `forbidden`, unless the caller still acts with `role` or more: see [`Scope::require`].
+    pub(crate) fn require(&self, role: WorkspaceRole) -> Result<(), DbError> {
+        self.scope.require(role).map_err(DbError::from)
+    }
+
+    /// Writes a line to the workspace's audit log, as part of this transaction and in the name of
+    /// whoever it belongs to.
+    pub(crate) async fn audit(&mut self, entry: &WorkspaceAudit<'_>) -> Result<(), DbError> {
+        let workspace = self.scope.workspace_id();
+        let line = entry.line(workspace);
+        sqlx::query(
+            "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(workspace.0)
+        .bind(AuditEntryId::generate().0)
+        .bind(self.scope.user_id().0)
+        .bind(line.action.as_str())
+        .bind(line.subject)
+        .bind(line.detail)
+        .execute(self.conn())
+        .await?;
+        Ok(())
+    }
+}
+
+impl Db {
+    async fn open(&self, turn: Option<Turn>) -> Result<Open, DbError> {
+        Ok(Open {
+            tx: self.pool.begin().await?,
+            db: self.clone(),
+            turn,
+        })
+    }
+
+    /// A transaction outside any workspace.
+    pub(crate) async fn write(&self) -> Result<WriteTx, DbError> {
+        Ok(WriteTx {
+            open: self.open(None).await?,
+            signals: Vec::new(),
+        })
+    }
+
+    /// A transaction that holds the workspace's lock, for someone who is no member yet.
+    pub(crate) async fn write_as_invitee(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<LockedTx, DbError> {
+        // Before a connection is taken: see `queue.rs`.
+        let turn = self.queue.turn(workspace).await?;
+        let mut open = self.open(Some(turn)).await?;
+        // A statement of its own: everything else is read by later ones, and so sees what was
+        // committed while this one waited. One statement that locks and reads sees old rows.
+        let found: Option<i32> =
+            sqlx::query_scalar("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE")
+                .bind(workspace.0)
+                .fetch_optional(&mut *open.tx)
+                .await?;
+        found.ok_or(Refusal::NO_WORKSPACE)?;
+        Ok(LockedTx {
+            open,
+            workspace,
+            signals: Vec::new(),
+        })
+    }
+
+    /// A transaction for a member. Someone who has left since `scope` was made is refused like a
+    /// stranger, and an API token that can only read is refused at once.
+    pub(crate) async fn write_in(&self, scope: &Scope) -> Result<WorkspaceTx, DbError> {
+        scope.may_write()?;
+        let mut locked = self.write_as_invitee(scope.workspace_id()).await?;
+        let role = role_in(locked.conn(), scope.workspace_id(), scope.user_id()).await?;
+        Ok(WorkspaceTx {
+            locked,
+            scope: scope.clone().with_role(role),
+        })
+    }
+}
+
+/// Runs `attempt`, a whole transaction, again when Postgres undid it to resolve a deadlock.
+pub(crate) async fn retry<T, F, Fut>(mut attempt: F) -> Result<T, DbError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, DbError>>,
+{
+    for _ in 0..2 {
+        match attempt().await {
+            Err(error) if error.is_retryable() => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            outcome => return outcome,
+        }
+    }
+    attempt().await
+}
+
+#[cfg(test)]
+#[path = "write_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "commit_tests.rs"]
+mod commit_tests;

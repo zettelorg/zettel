@@ -21,8 +21,15 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 const stored: Record<string, ThemePreference> = { light: "light", dark: "dark" };
 
-/** The saved choice. Storage can be blocked or hold anything, and both mean `system`. */
+/**
+ * The choice, kept here while it could not be saved: storage is blocked in some private windows
+ * and embedded pages. It then lasts until the page is reloaded.
+ */
+let unsaved: ThemePreference | null = null;
+
+/** The user's choice. Anything else in storage, and blocked storage with no choice, mean `system`. */
 export function readThemePreference(): ThemePreference {
+  if (unsaved !== null) return unsaved;
   try {
     return stored[window.localStorage.getItem(THEME_STORAGE_KEY) ?? ""] ?? "system";
   } catch {
@@ -42,15 +49,17 @@ function apply(): void {
   for (const notify of listeners) notify();
 }
 
-/** Saves the choice for this browser and applies it at once, in every open tab. */
+/**
+ * Saves the choice for this browser and applies it at once, in every open tab. Where storage is
+ * blocked the choice still holds, for this page.
+ */
 export function setThemePreference(preference: ThemePreference): void {
   try {
     if (preference === "system") window.localStorage.removeItem(THEME_STORAGE_KEY);
     else window.localStorage.setItem(THEME_STORAGE_KEY, preference);
+    unsaved = null;
   } catch {
-    // Storage is blocked: the choice lasts until the page is reloaded.
-    document.documentElement.dataset["theme"] = resolveTheme(preference);
-    return;
+    unsaved = preference;
   }
   apply();
 }

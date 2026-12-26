@@ -1,0 +1,57 @@
+import { CatchBoundary, Outlet, useLocation } from "@tanstack/react-router";
+import { X } from "lucide-react";
+import { lazy, Suspense } from "react";
+
+import { IconButton } from "@/ui";
+
+import { signInPrompt, useSignInPrompt } from "./sign-in-prompt";
+
+const SignInDialog = lazy(async () => ({
+  default: (await import("@/features/auth")).SignInDialog,
+}));
+
+/**
+ * In place of the dialog when its code cannot be loaded, as after an upgrade of the server. It is
+ * part of the first chunk. The link opens a tab of its own, which tells this one when it is done,
+ * so the page and what was typed into it stay.
+ */
+function SignInNotice() {
+  const here = useLocation({ select: ({ href }) => href });
+  return (
+    <div
+      role="alert"
+      className="fixed inset-x-2 bottom-2 z-60 mx-auto flex max-w-md items-center gap-3 rounded-md border border-line bg-surface py-2 pr-2 pl-3.5 text-sm text-ink shadow-md"
+    >
+      <p className="min-w-0 flex-1">
+        Your session has ended.{" "}
+        <a
+          href={`/login?next=${encodeURIComponent(here)}`}
+          target="_blank"
+          rel="noopener"
+          className="rounded-xs font-medium text-accent-text underline underline-offset-[3px]"
+        >
+          Sign in in a new tab
+        </a>{" "}
+        to go on here.
+      </p>
+      <IconButton icon={X} label="Close" size="sm" onClick={signInPrompt.close} />
+    </div>
+  );
+}
+
+/** Around every screen. The sign-in dialog opens above whichever is shown, which stays mounted. */
+export function RootLayout() {
+  const askToSignIn = useSignInPrompt();
+  return (
+    <>
+      <Outlet />
+      {askToSignIn && (
+        <CatchBoundary getResetKey={() => "sign-in"} errorComponent={SignInNotice}>
+          <Suspense>
+            <SignInDialog onClose={signInPrompt.close} />
+          </Suspense>
+        </CatchBoundary>
+      )}
+    </>
+  );
+}

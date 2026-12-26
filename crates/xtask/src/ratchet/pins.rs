@@ -13,6 +13,11 @@
 //!   npm refuses to run in web/) ⇔ `Dockerfile` `ARG PNPM_VERSION`
 //! - node: `.mise/config.toml` `[tools].node` ⇔ `Dockerfile` `ARG NODE_VERSION`, and it must
 //!   satisfy the `>=` lower bound in `web/package.json` `engines.node`
+//! - playwright: `web/package.json` `devDependencies["@playwright/test"]` ⇔ `web/e2e/Dockerfile`
+//!   `FROM mcr.microsoft.com/playwright:v…` (the image holds the browsers of one Playwright version,
+//!   and another version does not find them)
+//! - postgres: `crates/test-support/src/container.rs` `POSTGRES_TAG` (tests and the scripts of CI) ⇔
+//!   `.mise/config.toml` `postgres:…` (the task `dev:db`)
 //! - soak: every `minimumReleaseAge` in `.renovaterc.json5` ⇔ `web/pnpm-workspace.yaml`
 //!   `minimumReleaseAge` (minutes) — the supply-chain waiting period must be the same for both
 //!   bots that pick up new releases.
@@ -21,17 +26,19 @@
 
 use std::path::Path;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 
+use super::pin_parsers::{
+    CARGO, DevEngine, MISE, MISE_LOCK, PACKAGE_JSON, PLAYWRIGHT, PLAYWRIGHT_IMAGE, TEST_CONTAINER,
+    TOOLCHAIN, cargo_rust_version, docker_args, duration_minutes, locked_rust, lower_bound,
+    mise_tool, package_json, parse_version, playwright_images, pnpm_from_package_manager,
+    postgres_images, postgres_tag, renovate_ages, toolchain_channel, yaml_top_scalar,
+};
 use crate::repo;
 use crate::report::{Report, Section};
 
-const MISE: &str = ".mise/config.toml";
-const MISE_LOCK: &str = ".mise/mise.lock";
-const CARGO: &str = "Cargo.toml";
-const TOOLCHAIN: &str = "rust-toolchain.toml";
 const DOCKERFILE: &str = "Dockerfile";
-const PACKAGE_JSON: &str = "web/package.json";
+const BROWSER_DOCKERFILE: &str = "web/e2e/Dockerfile";
 const PNPM_WORKSPACE: &str = "web/pnpm-workspace.yaml";
 const RENOVATE: &str = ".renovaterc.json5";
 
@@ -50,236 +57,12 @@ pub(crate) struct Pins {
     pub(crate) package_manager: String,
     pub(crate) dev_engines: DevEngine,
     pub(crate) docker_pnpm: Vec<String>,
+    pub(crate) npm_playwright: String,
+    pub(crate) docker_playwright: Vec<String>,
+    pub(crate) test_postgres: String,
+    pub(crate) mise_postgres: Vec<String>,
     pub(crate) renovate_ages: Vec<String>,
     pub(crate) pnpm_min_age: String,
-}
-
-/// `web/package.json` `devEngines.packageManager`: `{ "name", "version", "onFail" }`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct DevEngine {
-    pub(crate) name: String,
-    pub(crate) version: String,
-    /// `None` when the key is absent (npm then defaults to `"error"`, but it must be explicit).
-    pub(crate) on_fail: Option<String>,
-}
-
-/// The pin-bearing fields of `web/package.json`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PackageJson {
-    pub(crate) package_manager: String,
-    pub(crate) engines_node: String,
-    pub(crate) dev_engines: DevEngine,
-}
-
-// ---------------------------------------------------------------------------------------------
-// Parsers (pure)
-// ---------------------------------------------------------------------------------------------
-
-/// `[tools].<name>` from a mise config: either `name = "1.2.3"` or `name = { version = "1.2.3" }`.
-/// The first of `names` present wins (pnpm may be spelled `pnpm` or `npm:pnpm`).
-pub(crate) fn mise_tool(text: &str, names: &[&str]) -> Result<String> {
-    let doc: toml::Table = toml::from_str(text).with_context(|| format!("cannot parse {MISE}"))?;
-    let tools = doc
-        .get("tools")
-        .and_then(toml::Value::as_table)
-        .ok_or_else(|| anyhow!("{MISE} has no [tools] table"))?;
-    let (name, value) = names
-        .iter()
-        .find_map(|name| tools.get(*name).map(|value| (*name, value)))
-        .ok_or_else(|| anyhow!("{MISE} [tools] does not pin any of: {}", names.join(", ")))?;
-    let version = match value {
-        toml::Value::String(version) => Some(version.as_str()),
-        toml::Value::Table(table) => table.get("version").and_then(toml::Value::as_str),
-        toml::Value::Integer(_)
-        | toml::Value::Float(_)
-        | toml::Value::Boolean(_)
-        | toml::Value::Datetime(_)
-        | toml::Value::Array(_) => None,
-    };
-    version.map(str::to_owned).ok_or_else(|| {
-        anyhow!(
-            "{MISE} [tools].{name} must be a version string or a table with `version = \"...\"`"
-        )
-    })
-}
-
-/// `toolchain.channel` from `rust-toolchain.toml`.
-pub(crate) fn toolchain_channel(text: &str) -> Result<String> {
-    let doc: toml::Table =
-        toml::from_str(text).with_context(|| format!("cannot parse {TOOLCHAIN}"))?;
-    doc.get("toolchain")
-        .and_then(|t| t.get("channel"))
-        .and_then(toml::Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| anyhow!("{TOOLCHAIN} has no `[toolchain] channel = \"...\"`"))
-}
-
-/// The version of every `[[tools.rust]]` entry in `.mise/mise.lock` (mise writes one per distinct
-/// set of tool options).
-pub(crate) fn locked_rust(text: &str) -> Result<Vec<String>> {
-    let doc: toml::Table =
-        toml::from_str(text).with_context(|| format!("cannot parse {MISE_LOCK}"))?;
-    let entries = doc
-        .get("tools")
-        .and_then(|tools| tools.get("rust"))
-        .and_then(toml::Value::as_array)
-        .ok_or_else(|| anyhow!("{MISE_LOCK} has no [[tools.rust]]"))?;
-    entries
-        .iter()
-        .map(|entry| {
-            entry
-                .get("version")
-                .and_then(toml::Value::as_str)
-                .map(str::to_owned)
-                .ok_or_else(|| anyhow!("{MISE_LOCK} has a [[tools.rust]] without a version"))
-        })
-        .collect()
-}
-
-/// `workspace.package.rust-version` from the root `Cargo.toml`.
-pub(crate) fn cargo_rust_version(text: &str) -> Result<String> {
-    let doc: toml::Table = toml::from_str(text).with_context(|| format!("cannot parse {CARGO}"))?;
-    doc.get("workspace")
-        .and_then(|workspace| workspace.get("package"))
-        .and_then(|package| package.get("rust-version"))
-        .and_then(toml::Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| anyhow!("{CARGO} has no `[workspace.package] rust-version = \"...\"`"))
-}
-
-/// Every default value of `ARG <name>=<value>` in a Dockerfile (one per stage that declares it).
-pub(crate) fn docker_args(text: &str, name: &str) -> Vec<String> {
-    text.lines()
-        .filter_map(|line| {
-            let rest = strip_prefix_ignore_case(line.trim(), "ARG ")?;
-            let (arg, value) = rest.trim().split_once('=')?;
-            (arg.trim() == name).then(|| unquote(value.trim()).to_owned())
-        })
-        .collect()
-}
-
-fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    let head = text.get(..prefix.len())?;
-    head.eq_ignore_ascii_case(prefix)
-        .then(|| text.get(prefix.len()..))
-        .flatten()
-}
-
-fn unquote(value: &str) -> &str {
-    let quoted = value.len() >= 2
-        && ((value.starts_with('"') && value.ends_with('"'))
-            || (value.starts_with('\'') && value.ends_with('\'')));
-    if quoted {
-        value.get(1..value.len() - 1).unwrap_or(value)
-    } else {
-        value
-    }
-}
-
-/// A top-level (unindented) `key: value` scalar from a simple YAML file, comments stripped.
-pub(crate) fn yaml_top_scalar(text: &str, key: &str) -> Option<String> {
-    text.lines().find_map(|line| {
-        let rest = line.strip_prefix(key)?.strip_prefix(':')?;
-        let value = rest.split(" #").next().unwrap_or(rest).trim();
-        (!value.is_empty()).then(|| unquote(value).to_owned())
-    })
-}
-
-/// Every quoted `minimumReleaseAge` value in a JSON5 file, ignoring `//` comment lines.
-pub(crate) fn renovate_ages(text: &str) -> Vec<String> {
-    text.lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .filter_map(|line| {
-            let (_, after) = line.split_once("minimumReleaseAge")?;
-            let after = after.trim_start_matches(['"', '\'']).trim_start();
-            let value = after.strip_prefix(':')?.trim_start();
-            Some(leading_string(value).to_owned())
-        })
-        .collect()
-}
-
-/// The contents of the quoted string `value` starts with, or its first bare token when unquoted
-/// (so a malformed value is still reported rather than silently skipped).
-fn leading_string(value: &str) -> &str {
-    let mut chars = value.chars();
-    match chars.next() {
-        Some(quote @ ('"' | '\'')) => {
-            let body = chars.as_str();
-            body.find(quote).map_or(body, |end| &body[..end])
-        }
-        Some(_) | None => value.split([',', ' ', '}']).next().unwrap_or(value),
-    }
-}
-
-/// `packageManager`, `engines.node` and `devEngines.packageManager` from `web/package.json`.
-pub(crate) fn package_json(text: &str) -> Result<PackageJson> {
-    let doc: serde_json::Value =
-        serde_json::from_str(text).with_context(|| format!("cannot parse {PACKAGE_JSON}"))?;
-    let manager = doc
-        .get("packageManager")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| anyhow!("{PACKAGE_JSON} has no \"packageManager\" string"))?;
-    let engines = doc
-        .get("engines")
-        .and_then(|e| e.get("node"))
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| anyhow!("{PACKAGE_JSON} has no \"engines\": {{ \"node\": ... }}"))?;
-    Ok(PackageJson {
-        package_manager: manager.to_owned(),
-        engines_node: engines.to_owned(),
-        dev_engines: dev_engine(&doc)?,
-    })
-}
-
-/// `devEngines.packageManager` as a single object. The array form (a list of acceptable
-/// managers) is rejected: this package accepts exactly one.
-fn dev_engine(doc: &serde_json::Value) -> Result<DevEngine> {
-    let block = doc
-        .get("devEngines")
-        .and_then(|d| d.get("packageManager"))
-        .and_then(serde_json::Value::as_object)
-        .ok_or_else(|| {
-            anyhow!("{PACKAGE_JSON} has no \"devEngines\": {{ \"packageManager\": {{ ... }} }}")
-        })?;
-    let field = |key: &str| block.get(key).and_then(serde_json::Value::as_str);
-    let (Some(name), Some(version)) = (field("name"), field("version")) else {
-        bail!("{PACKAGE_JSON} devEngines.packageManager needs string \"name\" and \"version\"");
-    };
-    Ok(DevEngine {
-        name: name.to_owned(),
-        version: version.to_owned(),
-        on_fail: field("onFail").map(str::to_owned),
-    })
-}
-
-/// `pnpm@11.22.0+sha512.…` → `11.22.0`. `None` if it does not name pnpm.
-pub(crate) fn pnpm_from_package_manager(value: &str) -> Option<&str> {
-    let version = value.strip_prefix("pnpm@")?;
-    Some(version.split('+').next().unwrap_or(version))
-}
-
-/// `1.2.3` → `[1, 2, 3]`. A leading `v` is tolerated; anything else non-numeric is `None`.
-pub(crate) fn parse_version(value: &str) -> Option<Vec<u64>> {
-    let core = value.trim().trim_start_matches('v');
-    core.split('.').map(|part| part.parse().ok()).collect()
-}
-
-/// The version in a `>=X.Y.Z` constraint. Other constraint shapes are `None` (not understood).
-pub(crate) fn lower_bound(constraint: &str) -> Option<Vec<u64>> {
-    parse_version(constraint.trim().strip_prefix(">=")?)
-}
-
-/// A renovate duration (`"3 days"`, `"12 hours"`, `"30 minutes"`) in minutes.
-pub(crate) fn duration_minutes(value: &str) -> Option<u64> {
-    let (amount, unit) = value.trim().split_once(' ')?;
-    let amount: u64 = amount.parse().ok()?;
-    let per = match unit.trim() {
-        "day" | "days" => 24 * 60,
-        "hour" | "hours" => 60,
-        "minute" | "minutes" => 1,
-        _ => return None,
-    };
-    amount.checked_mul(per)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -408,6 +191,37 @@ fn pnpm_section(pins: &Pins) -> Section {
     )
 }
 
+fn playwright_section(pins: &Pins) -> Section {
+    let mut entries = vec![(
+        format!("{PACKAGE_JSON} {PLAYWRIGHT}"),
+        pins.npm_playwright.clone(),
+    )];
+    entries.extend(located(
+        &format!("{BROWSER_DOCKERFILE} FROM {PLAYWRIGHT_IMAGE}"),
+        &pins.docker_playwright,
+    ));
+    agreement(
+        "playwright pin(s) disagree",
+        &entries,
+        "Set the exact version X.Y.Z in web/package.json and the image tag vX.Y.Z-noble in \
+         web/e2e/Dockerfile in one commit. If the image is not published yet, wait for it.",
+    )
+}
+
+fn postgres_section(pins: &Pins) -> Section {
+    let mut entries = vec![(
+        format!("{TEST_CONTAINER} POSTGRES_TAG"),
+        pins.test_postgres.clone(),
+    )];
+    entries.extend(located(&format!("{MISE} postgres"), &pins.mise_postgres));
+    agreement(
+        "postgres pin(s) disagree",
+        &entries,
+        "Development and tests run on the same Postgres: set POSTGRES_TAG and the image of \
+         `dev:db` to the same tag in one commit.",
+    )
+}
+
 fn npm_guard_section(pins: &Pins) -> Section {
     let on_fail = pins.dev_engines.on_fail.as_deref();
     let items = if on_fail == Some("error") {
@@ -464,14 +278,21 @@ pub(crate) fn evaluate(pins: &Pins) -> Report {
     let mut report = Report::new(
         "ratchet pins",
         format!(
-            "rust {}, node {}, pnpm {}, soak {} agree everywhere",
-            pins.mise_rust, pins.mise_node, pins.mise_pnpm, pins.pnpm_min_age
+            "rust {}, node {}, pnpm {}, playwright {}, postgres {}, soak {} agree everywhere",
+            pins.mise_rust,
+            pins.mise_node,
+            pins.mise_pnpm,
+            pins.npm_playwright,
+            pins.test_postgres,
+            pins.pnpm_min_age
         ),
     );
     report.push(rust_section(pins));
     report.push(node_section(pins));
     report.push(engines_section(pins));
     report.push(pnpm_section(pins));
+    report.push(playwright_section(pins));
+    report.push(postgres_section(pins));
     report.push(npm_guard_section(pins));
     report.push(soak_section(pins));
     report
@@ -517,6 +338,16 @@ fn collect(root: &Path) -> Result<Pins> {
         docker_pnpm: non_empty(
             docker_args(&dockerfile, "PNPM_VERSION"),
             "Dockerfile `ARG PNPM_VERSION=...`",
+        )?,
+        npm_playwright: package.playwright,
+        docker_playwright: non_empty(
+            playwright_images(&repo::read(root, BROWSER_DOCKERFILE)?),
+            "web/e2e/Dockerfile `FROM mcr.microsoft.com/playwright:v...`",
+        )?,
+        test_postgres: postgres_tag(&repo::read(root, TEST_CONTAINER)?)?,
+        mise_postgres: non_empty(
+            postgres_images(&mise),
+            ".mise/config.toml `postgres:...` in a task",
         )?,
         renovate_ages: non_empty(
             renovate_ages(&repo::read(root, RENOVATE)?),

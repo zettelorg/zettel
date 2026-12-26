@@ -1,0 +1,108 @@
+//! Who did what: one log per workspace, and one for the server.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use utoipa::ToSchema;
+
+use crate::words::words;
+use crate::{AuditEntryId, Person, Timestamp};
+
+/// Everything that is logged. Sharing of single pages is not: the line itself would tell an admin
+/// that a private page exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditAction {
+    // The server's log.
+    InstanceClaimed,
+    WorkspaceCreated,
+    WorkspaceDeleted,
+    UserDisabled,
+    UserEnabled,
+    UserMadeAdmin,
+    UserAdminRemoved,
+    ResetLinkCreated,
+    PasswordReset,
+    // A workspace's log.
+    WorkspaceRenamed,
+    MemberJoined,
+    MemberRoleChanged,
+    MemberRemoved,
+    MemberLeft,
+    /// An admin appointed an owner because no owner's account was enabled.
+    OwnerRecovered,
+    GroupCreated,
+    GroupRenamed,
+    GroupDeleted,
+    GroupMemberAdded,
+    GroupMemberRemoved,
+    InviteCreated,
+    InviteLinkRenewed,
+    InviteRevoked,
+    TokenCreated,
+    TokenRevoked,
+    SpaceCreated,
+    SpaceDeleted,
+    SpaceAccessChanged,
+    /// An admin took over content that nobody had full access to.
+    AccessTakenOver,
+}
+
+words! {
+    AuditAction {
+        InstanceClaimed = "instance_claimed",
+        WorkspaceCreated = "workspace_created",
+        WorkspaceDeleted = "workspace_deleted",
+        UserDisabled = "user_disabled",
+        UserEnabled = "user_enabled",
+        UserMadeAdmin = "user_made_admin",
+        UserAdminRemoved = "user_admin_removed",
+        ResetLinkCreated = "reset_link_created",
+        PasswordReset = "password_reset",
+        WorkspaceRenamed = "workspace_renamed",
+        MemberJoined = "member_joined",
+        MemberRoleChanged = "member_role_changed",
+        MemberRemoved = "member_removed",
+        MemberLeft = "member_left",
+        OwnerRecovered = "owner_recovered",
+        GroupCreated = "group_created",
+        GroupRenamed = "group_renamed",
+        GroupDeleted = "group_deleted",
+        GroupMemberAdded = "group_member_added",
+        GroupMemberRemoved = "group_member_removed",
+        InviteCreated = "invite_created",
+        InviteLinkRenewed = "invite_link_renewed",
+        InviteRevoked = "invite_revoked",
+        TokenCreated = "token_created",
+        TokenRevoked = "token_revoked",
+        SpaceCreated = "space_created",
+        SpaceDeleted = "space_deleted",
+        SpaceAccessChanged = "space_access_changed",
+        AccessTakenOver = "access_taken_over",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AuditEntry {
+    pub id: AuditEntryId,
+    pub at: Timestamp,
+    /// `null` for the command line, or once the account is deleted.
+    pub actor: Option<Person>,
+    pub action: AuditAction,
+    /// The id of what was changed: an account, a group, a space and so on, which is why it has no
+    /// id type of its own.
+    pub subject: Option<String>,
+    /// Never holds a page title.
+    pub detail: Option<String>,
+}
+
+/// Up to 100 entries, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AuditPage {
+    pub entries: Vec<AuditEntry>,
+    /// Where the next page starts; `null` on the last one.
+    pub next: Option<AuditEntryId>,
+}
+
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    AuditPage::export_all(config)
+}

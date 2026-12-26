@@ -1,0 +1,6 @@
+# Everything but what the Dockerfile next to this file copies.
+*
+!web/package.json
+!web/pnpm-lock.yaml
+!web/pnpm-workspace.yaml
+!web/e2e

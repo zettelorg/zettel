@@ -1,0 +1,187 @@
+//! From the credentials in a request to whoever sent it.
+
+use std::convert::Infallible;
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, header};
+use zettel_api::{ApiErrorCode, ApiTokenSecret};
+use zettel_db::{InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal, SessionSecret};
+
+use super::SessionCookie;
+use crate::AppState;
+use crate::app_error::AppError;
+use crate::http::client_info;
+
+/// What a request shows to prove who sent it.
+#[derive(Debug)]
+enum Presented {
+    Nothing,
+    Session(SecretHash<SessionSecret>),
+    Token(SecretHash<ApiTokenSecret>),
+}
+
+/// Reads the credentials without asking the database.
+///
+/// The cookie counts only without an `Authorization` header, even a useless one. The cross-site
+/// rule lets a request with that header pass, so if its cookie counted too, any junk in the header
+/// would switch that rule off.
+fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
+    let mut authorization = headers.get_all(header::AUTHORIZATION).iter();
+    match (authorization.next(), authorization.next()) {
+        (None, _) => cookie.read(headers).map_or(Presented::Nothing, |secret| {
+            Presented::Session(SecretHash::of(&secret))
+        }),
+        (Some(value), None) => bearer(value).map_or(Presented::Nothing, |secret| {
+            Presented::Token(SecretHash::of(&secret))
+        }),
+        // Two of them: nobody can say which one was meant.
+        (Some(_), Some(_)) => Presented::Nothing,
+    }
+}
+
+/// The API token in `Bearer ztl_pat_…`, if its checksum is right.
+fn bearer(value: &HeaderValue) -> Option<ApiTokenSecret> {
+    let (scheme, secret) = value.to_str().ok()?.split_once(' ')?;
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then(|| secret.trim().to_owned())
+        .and_then(|secret| ApiTokenSecret::try_from(secret).ok())
+}
+
+async fn session(
+    secret: &SecretHash<SessionSecret>,
+    parts: &Parts,
+    state: &AppState,
+) -> Result<Option<SessionPrincipal>, AppError> {
+    let client = client_info(parts, &state.config().trusted_proxies);
+    Ok(state.db().principal_by_session(secret, client).await?)
+}
+
+/// Whoever sent the request, a person or a program.
+pub(super) async fn principal(
+    parts: &Parts,
+    state: &AppState,
+) -> Result<Option<Principal>, AppError> {
+    match presented(&parts.headers, state.session_cookie()) {
+        Presented::Nothing => Ok(None),
+        Presented::Session(secret) => {
+            Ok(session(&secret, parts, state).await?.map(Principal::from))
+        }
+        Presented::Token(secret) => Ok(state.db().principal_by_token(&secret).await?),
+    }
+}
+
+/// The secret in the session cookie, for signing out. Whether it is valid does not matter then.
+#[derive(Debug)]
+pub(crate) struct PresentedSession(pub(crate) Option<SecretHash<SessionSecret>>);
+
+impl FromRequestParts<AppState> for PresentedSession {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Infallible> {
+        Ok(Self(
+            match presented(&parts.headers, state.session_cookie()) {
+                Presented::Session(secret) => Some(secret),
+                Presented::Nothing | Presented::Token(_) => None,
+            },
+        ))
+    }
+}
+
+/// The person at the browser, for public routes that answer differently to one who is signed in.
+/// An API token is not a person, so with one this is `None`.
+#[derive(Debug)]
+pub(crate) struct MaybeSession(pub(crate) Option<SessionPrincipal>);
+
+impl FromRequestParts<AppState> for MaybeSession {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        match presented(&parts.headers, state.session_cookie()) {
+            Presented::Session(secret) => session(&secret, parts, state).await.map(Self),
+            Presented::Nothing | Presented::Token(_) => Ok(Self(None)),
+        }
+    }
+}
+
+/// The person at the browser. 401 when nobody is signed in, and 403 for a valid API token: it is
+/// known, but no person.
+#[derive(Debug)]
+pub(crate) struct CurrentSession(pub(crate) SessionPrincipal);
+
+impl FromRequestParts<AppState> for CurrentSession {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let person = match presented(&parts.headers, state.session_cookie()) {
+            Presented::Nothing => None,
+            Presented::Session(secret) => session(&secret, parts, state).await?,
+            Presented::Token(secret) => match state.db().principal_by_token(&secret).await? {
+                None => None,
+                Some(_program) => {
+                    return Err(AppError::refused(
+                        ApiErrorCode::Forbidden,
+                        "an API token cannot do this, sign in with a browser",
+                    ));
+                }
+            },
+        };
+        person
+            .map(Self)
+            .ok_or_else(|| Refusal::SIGN_IN_FIRST.into())
+    }
+}
+
+/// An admin of this server, at a browser. 403 for everyone else who is signed in.
+#[derive(Debug)]
+pub(crate) struct AsInstanceAdmin(pub(crate) InstanceAdmin);
+
+impl FromRequestParts<AppState> for AsInstanceAdmin {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let CurrentSession(person) = CurrentSession::from_request_parts(parts, state).await?;
+        person.instance_admin().map(Self).ok_or_else(|| {
+            AppError::refused(
+                ApiErrorCode::Forbidden,
+                "only an admin of this server may do this",
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const COOKIE: &str =
+        "zettel_session=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    fn kind(authorization: &[&str]) -> &'static str {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, HeaderValue::from_static(COOKIE));
+        for value in authorization {
+            headers.append(header::AUTHORIZATION, HeaderValue::from_str(value).unwrap());
+        }
+        match presented(&headers, SessionCookie::Plain) {
+            Presented::Nothing => "nothing",
+            Presented::Session(_) => "session",
+            Presented::Token(_) => "token",
+        }
+    }
+
+    #[test]
+    fn the_authorization_header_decides_whether_the_cookie_counts() {
+        let secret = ApiTokenSecret::from_bytes(&[7; 32]);
+        let good = format!("Bearer {}", secret.expose());
+        assert_eq!(kind(&[]), "session");
+        assert_eq!(kind(&[&good]), "token");
+        assert_eq!(kind(&[&good.replacen("Bearer", "bearer", 1)]), "token");
+        for useless in ["", "Bearer", "Bearer ", "Basic YTpi", secret.expose()] {
+            assert_eq!(kind(&[useless]), "nothing", "{useless}");
+        }
+        assert_eq!(kind(&[&format!("{good}0")]), "nothing", "a wrong checksum");
+        assert_eq!(kind(&[&good, &good]), "nothing", "two headers");
+    }
+}

@@ -1,0 +1,247 @@
+import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { notFound, useParams } from "@tanstack/react-router";
+
+import { resumeWorkspaceEvents } from "@/api/events";
+import { keys } from "@/api/keys";
+import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
+import { request } from "@/api/request";
+import { leaveFor, reload, type Destination } from "@/lib/leave";
+
+import {
+  claimBrowser,
+  comparePerson,
+  diskOwner,
+  eraseLocalData,
+  eraseMemory,
+  eraseSavedData,
+  rememberSignOut,
+} from "./erase";
+import { queryClient } from "./query-client";
+import { signInPrompt } from "./sign-in-prompt";
+import { announcePerson, onPersonChange } from "./tabs";
+
+export { eraseLocalData };
+
+/** The person this page is drawn for, or `null` when it is for nobody in particular. */
+function currentPerson(): Me | null {
+  const session = queryClient.getQueryData<SessionState>(keys.session);
+  return session === undefined ? null : personIn(session);
+}
+
+function personIn(session: SessionState): Me | null {
+  return session.state === "authenticated" ? session.me : null;
+}
+
+const idOf = (me: Me | null): string | null => me?.user_id ?? null;
+
+/** This page has erased its person and is about to be replaced. Only a kept copy lives longer. */
+let leaving = false;
+
+/** What was last heard about the person, from another tab or a sign-in here, and how often. */
+let news: { count: number; person: string | null } = { count: 0, person: null };
+
+function hear(person: string | null): void {
+  news = { count: news.count + 1, person };
+}
+
+/**
+ * Notes who the browser belongs to now. The result tells later whether that has changed, and to
+ * someone other than an answer from the server says. The answer is then older than the change.
+ */
+function watchForNews(): (answer: string | null) => boolean {
+  const { count } = news;
+  const owner = diskOwner();
+  return (answer) => {
+    const ownerNow = diskOwner();
+    const heardOther = news.count !== count && news.person !== answer;
+    // The disk says it a moment before the message arrives.
+    return heardOther || (ownerNow !== owner && ownerNow !== answer);
+  };
+}
+
+/**
+ * Where every tab goes after a sign-out. `signed_out` keeps the login page from sending the person
+ * straight to a single sign-on provider, which would sign them in again.
+ */
+const signedOut = "/login?signed_out";
+
+/** A database can hang. The next page then finds whose the disk is, and erases it before use. */
+const longestErase = 3000;
+
+/** Drops everything of this page's person and starts the app again as a new document. */
+async function startAgain(at: Destination): Promise<void> {
+  leaving = true;
+  // Someone who signed in in another tab may have saved something already.
+  const keepDisk = comparePerson(idOf(currentPerson()), diskOwner()) === "replaced";
+  const timeout = new Promise((resolve) => setTimeout(resolve, longestErase));
+  try {
+    await Promise.race([keepDisk ? eraseMemory() : eraseLocalData(), timeout]);
+  } finally {
+    if (at === signedOut) rememberSignOut();
+    leaveFor(at);
+  }
+}
+
+/** For a page that is about to go: nothing it could still learn may be drawn or saved. */
+const never = () => new Promise<never>(() => undefined);
+
+async function loadSession(signal: AbortSignal): Promise<SessionState> {
+  const isOutdated = watchForNews();
+  const now = await request("GET /api/session", {}, signal);
+  if (leaving) return never();
+  const person = personIn(now);
+  if (isOutdated(idOf(person))) return loadSession(signal);
+
+  const before = currentPerson();
+  if (comparePerson(idOf(before), idOf(person)) === "replaced") {
+    void startAgain("/");
+    return never();
+  }
+  if (person !== null) {
+    await claimBrowser(person);
+    if (isOutdated(person.user_id)) return loadSession(signal);
+    // Said by every page that loads: a provider leads back to a new page, so a sign-in there shows
+    // nowhere else, also when it was the same person's.
+    announcePerson(person.user_id);
+    return now;
+  }
+  if (before === null) return now;
+  // The session ended under an open page. The page stays, with what was typed into it, and the
+  // dialog above it asks to sign in again.
+  signInPrompt.open();
+  return { state: "authenticated", me: before };
+}
+
+/**
+ * Who is using this browser. The router loads it before the first screen, and again before the
+ * next one once it was invalidated. Invalidate `keys.session` after a change to the person or
+ * their workspaces.
+ */
+export const sessionQuery = queryOptions({
+  queryKey: keys.session,
+  queryFn: ({ signal }) => loadSession(signal),
+  staleTime: Infinity,
+  gcTime: Infinity,
+  // Without a session there is no screen, only the error screen, which says it already.
+  meta: { handles: "all" },
+});
+
+export function useSession(): SessionState {
+  return useSuspenseQuery(sessionQuery).data;
+}
+
+/** The person who is signed in. For screens that only they can reach. */
+export function useMe(): Me {
+  const session = useSession();
+  if (session.state !== "authenticated") throw new Error("useMe() needs someone signed in");
+  return session.me;
+}
+
+/**
+ * The workspace in the address, for screens below `/w/$slug`. One the person is not a member of
+ * shows "not found", the same as one that does not exist.
+ */
+export function useWorkspace(): WorkspaceSummary {
+  const { slug } = useParams({ strict: false });
+  const workspace = useMe().workspaces.find((one) => one.slug === slug);
+  if (workspace === undefined) throw notFound();
+  return workspace;
+}
+
+/** The page stays, and the server is asked who is signed in before the next screen. */
+async function askAnew(): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
+}
+
+/** The same person is back. What failed meanwhile is loaded again, and the page stays. */
+function welcomeBack(): void {
+  signInPrompt.close();
+  resumeWorkspaceEvents();
+  void queryClient.invalidateQueries();
+}
+
+/**
+ * Call it with the person a sign-in, a setup or an accepted invite answered with, on the login page
+ * and in the dialog alike. It tells the other tabs. For the person who was signed in before, the
+ * page stays as it is; for someone else everything is erased and the app starts again at `/`.
+ * The login page then calls `router.invalidate()`, which leads on to `next`.
+ */
+export async function completeSignIn(me: Me): Promise<void> {
+  const standing = comparePerson(idOf(currentPerson()), me.user_id);
+  hear(me.user_id);
+  if (standing === "replaced") {
+    announcePerson(me.user_id);
+    return startAgain("/");
+  }
+  const isOutdated = watchForNews();
+  await claimBrowser(me);
+  if (isOutdated(me.user_id)) return askAnew();
+  announcePerson(me.user_id);
+  const session: SessionState = { state: "authenticated", me };
+  queryClient.setQueryData(sessionQuery.queryKey, session);
+  if (standing === "same") welcomeBack();
+}
+
+/**
+ * Ends the session, erases this browser's copy of the data and loads the login page, in every tab.
+ * When the server cannot be told, the person is still signed in: this throws and the page stays,
+ * but nothing remains on disk. Call it through `useMutation`, which then shows the error.
+ */
+export async function signOut(): Promise<void> {
+  try {
+    await request("POST /api/auth/logout", {});
+  } catch (error) {
+    await eraseSavedData();
+    throw error;
+  }
+  announcePerson(null);
+  await startAgain(signedOut);
+}
+
+function followOtherTab(person: string | null): void {
+  hear(person);
+  switch (comparePerson(idOf(currentPerson()), person)) {
+    case "nobody":
+    case "arrived":
+      // Nothing here to protect.
+      void askAnew();
+      break;
+    case "same":
+      // Every page that loads says this, so it means a sign-in only to a page that waits for one.
+      if (signInPrompt.isOpen()) welcomeBack();
+      // The dialog may have been dismissed. Without a socket that waits this does nothing.
+      else resumeWorkspaceEvents();
+      break;
+    case "gone":
+      void startAgain(signedOut);
+      break;
+    case "replaced":
+      void startAgain("/");
+      break;
+  }
+}
+
+/** Back can bring a page out of the browser's memory as it was, after its person has left. */
+function checkRestored({ persisted }: PageTransitionEvent): void {
+  if (!persisted) return;
+  const standing = comparePerson(idOf(currentPerson()), diskOwner());
+  // The page that signed out has forgotten its person, but still shows what it showed.
+  if (!leaving && standing !== "gone" && standing !== "replaced") {
+    // A login page kept from before may not know who has signed in since.
+    if (standing !== "same") void askAnew();
+    return;
+  }
+  document.documentElement.hidden = true;
+  reload();
+}
+
+/** Keeps this page in step with who the browser is signed in as, until the result is called. */
+export function watchPerson(): () => void {
+  leaving = false;
+  const stop = onPersonChange(followOtherTab);
+  window.addEventListener("pageshow", checkRestored);
+  return () => {
+    stop();
+    window.removeEventListener("pageshow", checkRestored);
+  };
+}

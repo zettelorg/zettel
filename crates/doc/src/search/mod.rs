@@ -11,7 +11,7 @@
 //! | the text shown under a result        | [`build_snippet`]   |
 //! | a title with highlights              | [`highlight_title`] |
 //! | the trigram key of a title           | [`title_key`]       |
-//! | very long pages                      | [`CandidateSearch`] |
+//! | very long pages                      | [`LimitedPages`]    |
 //!
 //! # Words
 //!
@@ -52,14 +52,14 @@
 //! | ---------------------------------------------------- | -------------------------------- |
 //! | Latin                                                | English stemmer                  |
 //! | Cyrillic                                             | Russian stemmer                  |
-//! | Greek, Arabic                                        | their own stemmers               |
+//! | Arabic                                               | Arabic stemmer                   |
 //! | Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese | overlapping two-character tokens |
 //! | everything else                                      | the folded word                  |
 //!
 //! **Word forms in Latin-script languages other than English are matched less well.** A German
 //! `Häuser` does not find `Haus`, and a French `chevaux` does not find `cheval`. Such words are
 //! still found as written, without accents, and by prefix. The same goes for Cyrillic languages
-//! other than Russian. The gain is that the same word always gets the same treatment, with no
+//! other than Russian, and for Greek, whose available stemmer panics on some words. The gain is that the same word always gets the same treatment, with no
 //! per-page or per-workspace setting that can go stale.
 //!
 //! # Exact and stemmed lexemes
@@ -83,7 +83,8 @@
 //! A lexeme holds 256 positions. The next ones go to another lexeme, `the~1`, then `the~2`, and
 //! sequences look there too, so repetition costs nothing. A `tsvector` holds about 16,000
 //! positions. Words after that are found, but sequences of them are not. [`Coverage`] marks such
-//! pages, and they need a second look:
+//! pages, and [`SearchQuery::limited_pages`] says how a query finds them: most queries like any
+//! other page, and queries for sequences or with exclusions in two steps.
 //!
 //! 1. Find candidates with [`CandidateSearch::tsquery`], which ignores the order of words.
 //! 2. Turn them into results with [`CandidateSearch::confirm`], which reads their text, up to a
@@ -102,6 +103,7 @@ mod clause;
 mod excerpt;
 mod fold;
 mod lexeme;
+mod literal;
 mod matcher;
 mod query;
 mod render;
@@ -113,8 +115,12 @@ mod token;
 mod tsvector;
 mod window;
 
+#[cfg(test)]
+mod testing;
+
 pub use candidate::{
     Candidate, CandidateSearch, CandidateTsQuery, Completeness, Confirmation, Confirmed,
+    LimitedPages,
 };
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query};
 pub use render::{SearchIn, TsQueryLiteral};
@@ -129,7 +135,7 @@ pub use tsvector::{Block, BlockKind, Coverage, IndexedPage, TsVectorLiteral, ind
 /// Unicode or stemmer dependency. Store it with each indexed page. A page whose stored version
 /// differs was built by another analyzer and must be re-indexed, or queries may miss it. Changes
 /// to query parsing or snippets alone need no bump.
-pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(3);
+pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(4);
 
 /// See [`ANALYZER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

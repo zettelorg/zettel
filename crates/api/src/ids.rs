@@ -1,0 +1,60 @@
+//! Every id on the wire.
+
+use ts_rs::TS as _;
+
+use crate::newtypes::wire_id;
+
+wire_id! {
+    /// An account.
+    UserId
+}
+wire_id! {
+    /// A signed-in browser.
+    SessionId
+}
+wire_id! {
+    /// An API token (not its secret).
+    ApiTokenId
+}
+wire_id! {
+    /// A workspace.
+    WorkspaceId
+}
+wire_id! {
+    /// A group of members.
+    GroupId
+}
+wire_id! {
+    /// An invite (not its secret).
+    InviteId
+}
+wire_id! {
+    /// One line of an audit log.
+    AuditEntryId
+}
+wire_id! {
+    /// A space.
+    SpaceId
+}
+wire_id! {
+    /// A page.
+    PageId
+}
+wire_id! {
+    /// An access list.
+    AccessListId
+}
+
+/// Every id, whether or not a DTO holds one: some appear only in paths.
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    UserId::export_all(config)?;
+    SessionId::export_all(config)?;
+    ApiTokenId::export_all(config)?;
+    WorkspaceId::export_all(config)?;
+    GroupId::export_all(config)?;
+    InviteId::export_all(config)?;
+    AuditEntryId::export_all(config)?;
+    SpaceId::export_all(config)?;
+    PageId::export_all(config)?;
+    AccessListId::export_all(config)
+}

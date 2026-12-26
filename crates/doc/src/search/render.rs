@@ -1,8 +1,7 @@
 //! Writing a query as a `tsquery`.
 
-use std::fmt;
-
 use super::lexeme::{push_quoted, volume_prefix};
+use super::literal::text_type;
 use super::query::{Operand, Phrase, SearchQuery, Step};
 
 /// Which part of a page must match.
@@ -13,33 +12,16 @@ pub enum SearchIn {
     Titles,
 }
 
-/// The text form of a `tsquery`. Bind it as `text` and cast it: `$1::text::tsquery`.
-///
-/// Valid by construction: only [`SearchQuery::to_tsquery`] makes one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TsQueryLiteral(String);
-
-impl TsQueryLiteral {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    #[must_use]
-    pub fn into_string(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for TsQueryLiteral {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
+text_type! {
+    /// The text form of a `tsquery`. Bind it as `text` and cast it: `$1::text::tsquery`.
+    ///
+    /// Valid by construction: only [`SearchQuery::to_tsquery`] makes one.
+    TsQueryLiteral
 }
 
 impl SearchQuery {
     /// The query, exact for every page whose [`Coverage`](super::Coverage) is `Full`. For other
-    /// pages see [`Self::candidates`].
+    /// pages see [`Self::limited_pages`].
     #[must_use]
     pub fn to_tsquery(&self, search_in: SearchIn) -> TsQueryLiteral {
         let render = |phrase: &Phrase| render_phrase(phrase, search_in);

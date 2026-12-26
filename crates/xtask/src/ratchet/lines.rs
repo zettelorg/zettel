@@ -74,6 +74,10 @@ const WEB: Gate = Gate {
     min_scanned: 18,
 };
 
+/// Rust, web.
+#[cfg(test)]
+pub(super) const CAPS: [u64; 2] = [RUST.limit.cap, WEB.limit.cap];
+
 /// One scanned file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FileScan {
@@ -249,7 +253,8 @@ mod tests {
 
     #[test]
     fn each_language_has_its_own_cap() {
-        for (gate, cap) in [(&RUST, 600), (&WEB, 400)] {
+        for gate in [&RUST, &WEB] {
+            let cap = gate.limit.cap;
             assert!(check(gate, &[scan("a", cap)]).ok());
             let text = check(gate, &[scan("big", cap + 1)]).render_failure();
             assert!(text.contains(&format!("{} lines  big", cap + 1)), "{text}");

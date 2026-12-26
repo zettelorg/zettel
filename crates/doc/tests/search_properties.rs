@@ -7,8 +7,8 @@ mod support;
 use proptest::prelude::*;
 use support::{Query, Vector, block, confirms, relaxedly, search, strictly};
 use zettel_doc::search::{
-    Block, BlockKind, Emphasis, LastWord, SearchIn, Segment, SnippetWidth, build_snippet,
-    index_page, title_key,
+    Block, BlockKind, Emphasis, LastWord, LimitedPages, SearchIn, Segment, SnippetWidth,
+    build_snippet, index_page, title_key,
 };
 
 /// Few words, so that sequences of them come up by chance.
@@ -129,7 +129,7 @@ proptest! {
         Vector::parse(index_page(&title, blocks).tsvector.as_str());
         for last_word in [LastWord::InProgress, LastWord::Complete] {
             if let Some(query) = search(&text, last_word) {
-                if let Some(search) = query.candidates() {
+                if let LimitedPages::Check(search) = query.limited_pages() {
                     Query::parse(search.tsquery().as_str());
                 }
                 Query::parse(query.to_tsquery(SearchIn::WholePage).as_str());
@@ -181,8 +181,12 @@ proptest! {
 
     #[test]
     fn title_keys_are_stable_and_safe_in_patterns(title in any_text()) {
-        let key = title_key(&title);
-        prop_assert_eq!(title_key(key.as_str()), key.clone());
+        let Some(key) = title_key(&title) else {
+            prop_assert!(!title.contains(|c: char| c.is_ascii_alphanumeric()));
+            return Ok(());
+        };
+        prop_assert!(!key.as_str().trim().is_empty());
+        prop_assert_eq!(title_key(key.as_str()), Some(key.clone()));
         prop_assert!(!key.as_str().contains(['%', '_', '\\', '\'', '\0']));
     }
 

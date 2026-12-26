@@ -1,5 +1,23 @@
-import type { GetPath, GetRoutes } from "./routes";
-import type { ItemId } from "./types";
+import type { PersistedClient } from "@tanstack/react-query-persist-client";
+
+import type { RouteTable } from "./route";
+import type {
+  AccessListId,
+  ApiTokenId,
+  AuditEntryId,
+  GroupId,
+  InviteId,
+  InviteToken,
+  PageId,
+  ResetToken,
+  SessionId,
+  SetupToken,
+  SpaceId,
+  UserId,
+  WorkspaceEvent,
+  WorkspaceId,
+  WorkspaceSlug,
+} from "./types";
 
 /**
  * Where untyped input becomes a wire type. This is the only module eslint lets assert a type, so
@@ -11,13 +29,22 @@ import type { ItemId } from "./types";
  * under another name.
  */
 export interface WireIds {
-  ItemId: ItemId;
+  AccessListId: AccessListId;
+  ApiTokenId: ApiTokenId;
+  AuditEntryId: AuditEntryId;
+  GroupId: GroupId;
+  InviteId: InviteId;
+  PageId: PageId;
+  SessionId: SessionId;
+  SpaceId: SpaceId;
+  UserId: UserId;
+  WorkspaceId: WorkspaceId;
 }
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 /**
- * Reads an id from text the user controls, such as a URL parameter: `parseId("ItemId", params.id)`.
+ * Reads an id from text the user controls, such as a URL parameter: `parseId("PageId", params.id)`.
  * `null` when it is not a UUID with hyphens, in either case: the one form the server reads. An id
  * in a response is branded already and needs no parsing.
  *
@@ -31,11 +58,94 @@ export function parseId<Brand extends keyof WireIds>(
   return id !== undefined && uuid.test(id) ? (id as WireIds[Brand]) : null;
 }
 
+/** Other branded text that a person can bring along, in a link or by typing it. */
+interface WireTexts {
+  InviteToken: InviteToken;
+  ResetToken: ResetToken;
+  SetupToken: SetupToken;
+  WorkspaceSlug: WorkspaceSlug;
+}
+
+const token = /^[0-9a-f]{64}$/;
+
+const shapes = {
+  InviteToken: token,
+  ResetToken: token,
+  SetupToken: token,
+  WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,
+} as const satisfies Record<keyof WireTexts, RegExp>;
+
 /**
- * The body of a successful `GET path`, for `client.ts` alone (eslint refuses it elsewhere). Trusted,
- * not validated: the types are generated from the Rust ones (`check:gen` fails CI on drift), and
- * `tooling/routes.test.ts` holds each path to the type the server documents for it.
+ * Reads the token of a link, `parseText("InviteToken", location.hash.slice(1))`, or a workspace
+ * address somebody typed. `null` when the server would refuse it anyway.
  */
-export function responseBody<Path extends GetPath>(_path: Path, json: unknown): GetRoutes[Path] {
-  return json as GetRoutes[Path];
+export function parseText<Brand extends keyof WireTexts>(
+  brand: Brand,
+  raw: string | undefined,
+): WireTexts[Brand] | null {
+  return raw !== undefined && shapes[brand].test(raw) ? (raw as WireTexts[Brand]) : null;
+}
+
+/**
+ * The body of a successful answer from `route`, for `client.ts` alone (eslint refuses it elsewhere).
+ * Trusted, not validated: the table of routes is generated from the Rust types and the documented
+ * routes, and `check:gen` fails CI when it is out of date. No assertion is needed: a route's answer
+ * is bounded by `unknown` only, so TypeScript takes any value for it.
+ */
+export function responseBody<Routes extends RouteTable<Routes>, Route extends keyof Routes>(
+  _route: Route,
+  json: unknown,
+): Routes[Route]["response"] {
+  return json;
+}
+
+/** Every event, with whether it lists pages. */
+const events = {
+  ready: false,
+  resync: false,
+  pages_changed: true,
+  pages_removed: true,
+  tree_changed: false,
+  access_changed: false,
+  spaces_changed: false,
+  members_changed: false,
+  workspace_changed: false,
+  favorites_changed: false,
+} as const satisfies Record<WorkspaceEvent["type"], boolean>;
+
+const isId = (value: unknown) => typeof value === "string" && uuid.test(value);
+
+/**
+ * Reads one frame of the workspace socket, or `null` when it is not an event this build knows, as
+ * from a server that is newer than this page.
+ */
+export function socketEvent(frame: unknown): WorkspaceEvent | null {
+  if (typeof frame !== "string") return null;
+  let event: unknown;
+  try {
+    event = JSON.parse(frame);
+  } catch {
+    return null;
+  }
+  if (typeof event !== "object" || event === null || !("type" in event)) return null;
+  const { type } = event;
+  if (typeof type !== "string" || !Object.hasOwn(events, type)) return null;
+  const listsPages = events[type as WorkspaceEvent["type"]];
+  const ids = "page_ids" in event && Array.isArray(event.page_ids) ? event.page_ids : null;
+  if (listsPages && !ids?.every(isId)) return null;
+  return event as WorkspaceEvent;
+}
+
+/**
+ * A query cache read back from this browser's disk, or `null` when it is not one. Only its outline
+ * is checked: what is inside was a response once, and the `buster` drops a cache of another build.
+ */
+export function restored(saved: unknown): PersistedClient | null {
+  if (typeof saved !== "object" || saved === null) return null;
+  if (!("timestamp" in saved && "buster" in saved && "clientState" in saved)) return null;
+  const { timestamp, buster, clientState } = saved;
+  if (typeof timestamp !== "number" || typeof buster !== "string") return null;
+  if (typeof clientState !== "object" || clientState === null) return null;
+  const whole = "queries" in clientState && "mutations" in clientState;
+  return whole ? (saved as PersistedClient) : null;
 }

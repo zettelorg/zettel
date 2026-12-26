@@ -2,7 +2,12 @@
  * The UI primitives. Feature code imports from here and never from `@base-ui/react` directly, so
  * behaviour, styling and accessibility are decided in one place.
  */
-export { AlertDialog, type AlertDialogProps, type AlertDialogTone } from "./AlertDialog";
+export {
+  ALERT_DIALOG_PATIENCE_MS,
+  AlertDialog,
+  type AlertDialogProps,
+  type AlertDialogTone,
+} from "./AlertDialog";
 export { AppShell, useAppShell, type AppShellProps, type AppShellState } from "./AppShell";
 export {
   Avatar,
@@ -15,10 +20,18 @@ export {
 } from "./Avatar";
 export { Badge, type BadgeProps, type BadgeTone } from "./Badge";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
+export { Callout, type CalloutProps, type CalloutTone } from "./Callout";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { ContextMenu, type ContextMenuProps } from "./ContextMenu";
+export { CopyField, type CopyFieldProps } from "./CopyField";
 export { cx, type ClassValue } from "./cx";
-export { Dialog, DialogClose, type DialogProps, type DialogSize } from "./Dialog";
+export {
+  Dialog,
+  DialogClose,
+  type DialogCloseProps,
+  type DialogProps,
+  type DialogSize,
+} from "./Dialog";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { FormError, type FormErrorProps } from "./FormError";
 export { Icon, type IconProps, type IconSize } from "./Icon";
@@ -42,8 +55,12 @@ export {
   type MenuProps,
   type MenuSubProps,
 } from "./Menu";
-export { Popover, PopoverClose, type PopoverProps } from "./Popover";
+export { PasswordField, type PasswordFieldProps } from "./PasswordField";
+export { Popover, PopoverClose, type PopoverCloseProps, type PopoverProps } from "./Popover";
+export type { ChoiceChromeProps, ChoiceState } from "./choice";
+export type { ControlledOpen, DialogOpening, OpenState, UncontrolledOpen } from "./open";
 export type { PopupAlign, PopupSide } from "./recipes";
+export type { StatusTone } from "./tones";
 export { Select, type SelectOption, type SelectProps, type SelectVariant } from "./Select";
 export { Skeleton, type SkeletonProps, type SkeletonShape } from "./Skeleton";
 export { Spinner, type SpinnerProps, type SpinnerSize } from "./Spinner";
@@ -62,7 +79,7 @@ export {
 } from "./Tabs";
 export { Tag, tagColors, type TagColor, type TagProps } from "./Tag";
 export { TextArea, type TextAreaProps } from "./TextArea";
-export { TextField, type TextFieldProps } from "./TextField";
+export { TextField, type FieldChromeProps, type TextFieldProps } from "./TextField";
 export {
   startThemeSync,
   themePreferences,

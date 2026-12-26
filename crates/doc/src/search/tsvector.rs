@@ -1,10 +1,11 @@
 //! Building the `tsvector` of a page within the limits of Postgres.
 
 use std::collections::HashMap;
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::ops::ControlFlow;
 
 use super::lexeme::{Lexeme, push_quoted, volume};
+use super::literal::text_type;
 use super::token::{Group, groups};
 
 /// The highest position a `tsvector` can hold.
@@ -56,7 +57,8 @@ pub enum Coverage {
     /// Every word and every compound such as `192.168.1.20` is found, but not every sequence:
     /// quoted phrases, and three or more characters of Chinese, Japanese or Korean, may be missed
     /// towards the end. The page has more than about 16,000 words, or characters of those
-    /// languages. Search it with [`SearchQuery::candidates`](super::SearchQuery::candidates).
+    /// languages. Search it as
+    /// [`SearchQuery::limited_pages`](super::SearchQuery::limited_pages) says.
     PhrasesLimited,
     /// The page has more distinct words than fit in the 1 MB of a `tsvector`, so words that occur
     /// only towards its end are not in the index. No query finds the page by them, and an
@@ -65,28 +67,11 @@ pub enum Coverage {
     WordsMissing,
 }
 
-/// The text form of a `tsvector`. Bind it as `text` and cast it: `$1::text::tsvector`.
-///
-/// Valid by construction: only [`index_page`] makes one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TsVectorLiteral(String);
-
-impl TsVectorLiteral {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    #[must_use]
-    pub fn into_string(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for TsVectorLiteral {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
+text_type! {
+    /// The text form of a `tsvector`. Bind it as `text` and cast it: `$1::text::tsvector`.
+    ///
+    /// Valid by construction: only [`index_page`] makes one.
+    TsVectorLiteral
 }
 
 /// Analyzes a page. The title gets weight A and comes first, so it is always covered.
