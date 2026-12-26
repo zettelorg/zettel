@@ -6,6 +6,8 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { leaveForProvider } from "./leave";
+import { freshQueryClient } from "@/test/render-app";
+
 import { authorize, hookWrapper, inviteToken } from "./testing";
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
 
@@ -139,6 +141,36 @@ describe("starting a sign-in at the provider", () => {
     act(() => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
 
     await waitFor(() => expect(busy(result)).toBe(false));
+  });
+
+  it("keeps a typed password out of the cache of requests, while it asks and afterwards", async () => {
+    const answer = deferred();
+    mockApi({
+      [START]: async () => {
+        await answer.promise;
+        return { url: authorize };
+      },
+    });
+    const wrapper = hookWrapper();
+    const cache = freshQueryClient().getMutationCache();
+    const kept = () => JSON.stringify(cache.getAll().map(({ state }) => state));
+    const { result } = renderHook(() => useStartSso(), { wrapper });
+    const purpose = {
+      purpose: "password_link",
+      email: "ana@home.example",
+      password: "hunter2 hunter2",
+    } as const;
+
+    act(() => result.current.start({ ...link, purpose, how: "assign" }));
+    await waitFor(() => expect(busy(result)).toBe(true));
+    expect(kept()).not.toContain("hunter2");
+
+    answer.resolve();
+    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
+    expect(kept()).not.toContain("hunter2");
+    // Nothing of the request outlives it.
+    await waitFor(() => expect(cache.getAll()).toEqual([]));
+    expect(busy(result)).toBe(true);
   });
 
   it("runs what has to be forgotten just before the page is left", async () => {

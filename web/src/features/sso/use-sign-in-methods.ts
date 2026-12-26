@@ -78,48 +78,84 @@ const explained = [
   "unavailable",
 ] as const satisfies readonly (keyof typeof refusals)[];
 
-function failureText(
-  error: unknown,
-  outcome: Outcome | undefined,
-  name: ProviderName,
-): string | null {
-  if (outcome === "refused") {
-    return `The server named something that is not a safe address for ${name}, so nothing was opened. Tell an admin of this server.`;
-  }
+const refusedAddress = (name: ProviderName) =>
+  `The server named something that is not a safe address for ${name}, so nothing was opened. Tell an admin of this server.`;
+
+/** One sentence about a start the server refused, if it is one of those explained here. */
+function refusalText(error: unknown, name: ProviderName): string | null {
   const code = errorCode(error);
   const own = explained.find((one) => one === code);
   return own === undefined ? null : refusals[own](name, error);
 }
 
 /**
+ * Where a trip stands. `over`: it ended without leaving. `failure` is the sentence for next to the
+ * button, or `null` when the app says it as everywhere else: a session that ended, a server that
+ * is down. `refusal` is the server's code, for a page that has more to say about it.
+ */
+type Trip =
+  | { state: "ready" }
+  | { state: "asking" | "leaving"; provider: ProviderKey }
+  | { state: "over"; failure: string | null; refusal: ApiErrorCode | null };
+
+const ready: Trip = { state: "ready" };
+
+/**
  * Starts a sign-in at a provider and leaves for it. `busyWith` names the provider from the click
- * until the page is gone, so nothing starts twice. `failure` is one sentence for next to the
- * button, or `null`: a session that ended, or a server that is down, is said by the app as
- * everywhere else. `tried` says that an attempt has ended one way or another.
+ * until the page is gone, so nothing starts twice. `tried` says that an attempt has ended without
+ * leaving, whatever it ended with.
  */
 export function useStartSso() {
+  const [trip, setTrip] = useState<Trip>(ready);
   // Counts the starts and the calls of `stay`, so that an answer knows whether it is still wanted.
   const wanted = useRef(0);
-  const [returned, setReturned] = useState(false);
-  const { mutate, reset, data, error, variables, status } = useMutation({
-    mutationFn: async ({ provider, purpose, how, beforeLeaving }: Departure): Promise<Outcome> => {
+  // What the request sends. It can hold a password, so it is kept here and handed over once:
+  // what a mutation is given stays in the cache of requests, where other code can read it.
+  const cargo = useRef<Pick<Departure, "purpose" | "how" | "beforeLeaving"> | null>(null);
+
+  const { mutate, reset } = useMutation({
+    mutationFn: async ({ provider }: Pick<Departure, "provider" | "name">): Promise<Outcome> => {
       const mine = (wanted.current += 1);
-      const input = { path: { provider }, body: purpose };
+      const sent = cargo.current;
+      cargo.current = null;
+      if (sent === null) return "stayed";
+      const input = { path: { provider }, body: sent.purpose };
       const { url } = await request("POST /api/auth/sso/{provider}/start", input);
       if (wanted.current !== mine) return "stayed";
       const to = ProviderAddress.read(url);
       if (to === null) return "refused";
-      beforeLeaving?.();
-      leaveForProvider(to, how);
+      sent.beforeLeaving?.();
+      leaveForProvider(to, sent.how);
       return "left";
     },
+    onSuccess: (outcome, { provider, name }) => {
+      const after = {
+        left: { state: "leaving", provider },
+        refused: { state: "over", failure: refusedAddress(name), refusal: null },
+        // The person said so, and the page shows it already.
+        stayed: null,
+      } as const satisfies Record<Outcome, Trip | null>;
+      const next = after[outcome];
+      if (next !== null) setTrip(next);
+    },
+    onError: (error, { name }) => {
+      setTrip({ state: "over", failure: refusalText(error, name), refusal: errorCode(error) });
+    },
+    // Nothing of a request outlives it.
+    onSettled: () => {
+      reset();
+    },
+    gcTime: 0,
     meta: { handles: explained },
   });
 
-  // Back can bring this page out of the browser's memory as it was when it left: still busy.
+  // Back can bring this page out of the browser's memory as it was when it left: still leaving.
   useEffect(() => {
     const comeBack = ({ persisted }: PageTransitionEvent) => {
-      if (persisted) setReturned(true);
+      if (!persisted) return;
+      setTrip((now) =>
+        now.state === "leaving" ? { state: "over", failure: null, refusal: null } : now,
+      );
     };
     window.addEventListener("pageshow", comeBack);
     return () => {
@@ -127,24 +163,25 @@ export function useStartSso() {
     };
   }, []);
 
-  const leaving = data === "left" && !returned;
-  const busy = status === "pending" || leaving;
+  const over = trip.state === "over" ? trip : null;
+  const busyWith = trip.state === "asking" || trip.state === "leaving" ? trip.provider : null;
   return {
-    busyWith: busy ? variables.provider : null,
-    tried: status !== "idle" && !busy,
-    /** The code the server refused the last start with, for a page that has more to say about it. */
-    refusal: errorCode(error),
-    failure: variables === undefined ? null : failureText(error, data, variables.name),
-    start: (departure: Departure): void => {
-      if (busy) return;
-      setReturned(false);
-      mutate(departure);
+    busyWith,
+    tried: over !== null,
+    refusal: over?.refusal ?? null,
+    failure: over?.failure ?? null,
+    start: ({ provider, name, ...rest }: Departure): void => {
+      if (busyWith !== null) return;
+      cargo.current = rest;
+      setTrip({ state: "asking", provider });
+      mutate({ provider, name });
     },
     /** The person wants to stay: an answer on its way is ignored, a page on its way is called off. */
     stay: (): void => {
       wanted.current += 1;
-      if (leaving) stopLeaving();
-      reset();
+      cargo.current = null;
+      if (trip.state === "leaving") stopLeaving();
+      setTrip(ready);
     },
   };
 }
