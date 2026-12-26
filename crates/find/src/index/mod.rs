@@ -182,4 +182,6 @@ impl Vocabulary for TitleIndex {
 }
 
 #[cfg(test)]
+mod above_tests;
+#[cfg(test)]
 mod tests;
