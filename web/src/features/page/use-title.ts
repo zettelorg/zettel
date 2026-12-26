@@ -82,10 +82,13 @@ function tell(told: Told): void {
   }
 }
 
+/** The server's words end as it wrote them. Here they stand between other sentences. */
+const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
 /** What a failed save was: no answer at all, or a refusal with the server's reason. */
 function failure(error: unknown): { lost: boolean; why: string } {
   return unknownOutcome(error) === null
-    ? { lost: false, why: errorMessage(error) }
+    ? { lost: false, why: asSentence(errorMessage(error)) }
     : { lost: true, why: "" };
 }
 
