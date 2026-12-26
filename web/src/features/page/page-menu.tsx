@@ -1,5 +1,14 @@
-import { Copy, CornerUpRight, Ellipsis, Link2, Star, StarOff, Trash2 } from "lucide-react";
-import { useState } from "react";
+import {
+  Copy,
+  CornerUpRight,
+  Ellipsis,
+  Link2,
+  Star,
+  StarOff,
+  TextCursorInput,
+  Trash2,
+} from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 
 import type { PageNode } from "@/api/types";
 import { PagePicker } from "@/features/tree";
@@ -68,12 +77,39 @@ function MoveTo({ node, move, onClose }: MoveToProps) {
   );
 }
 
+// The field belongs to search, which finds the page by these names: its code comes when the
+// dialog is first opened, as the icons do.
+const OtherNames = lazy(async () => ({
+  default: (await import("@/features/search")).OtherNames,
+}));
+
+/** What else the page is called: shown to everybody who can read it, changed by who may edit it. */
+function OtherNamesDialog({ node, onClose }: { node: PageNode; onClose: () => void }) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      size="sm"
+      title={<span className="wrap-anywhere">What else {called(node)} is called</span>}
+    >
+      <Suspense>
+        <OtherNames page={node} />
+      </Suspense>
+    </Dialog>
+  );
+}
+
 /**
  * What can be done with the page on the screen, behind one button in the top bar. A reader who
  * may not change the page still gets its link and their favourites.
  */
 export function PageMenu({ node, menu }: { node: PageNode; menu: PageMenuState }) {
   const [moving, setMoving] = useState(false);
+  const [naming, setNaming] = useState(false);
+  // A reader has nothing to do there unless the page has such names to read.
+  const hasNames = menu.mayEdit || node.other_names.length > 0;
   return (
     <>
       <Menu align="end" trigger={<IconButton icon={Ellipsis} label="Page actions" />}>
@@ -82,6 +118,11 @@ export function PageMenu({ node, menu }: { node: PageNode; menu: PageMenuState }
           Copy link
         </MenuItem>
         <DuplicateItem menu={menu} />
+        {hasNames && (
+          <MenuItem icon={TextCursorInput} onClick={() => setNaming(true)}>
+            Other names…
+          </MenuItem>
+        )}
         {menu.mayEdit && (
           <>
             <MenuItem icon={CornerUpRight} onClick={() => setMoving(true)}>
@@ -95,6 +136,7 @@ export function PageMenu({ node, menu }: { node: PageNode; menu: PageMenuState }
         )}
       </Menu>
       {moving && <MoveTo node={node} move={menu.move} onClose={() => setMoving(false)} />}
+      {naming && <OtherNamesDialog node={node} onClose={() => setNaming(false)} />}
     </>
   );
 }
