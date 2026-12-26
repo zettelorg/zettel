@@ -1,7 +1,22 @@
 //! Finds pages by what a person types.
 //!
 //! The browser runs this as WebAssembly (`zettel-find-wasm`), so that titles appear while somebody is
-//! typing, without a request.
+//! typing, without a request. Search in the text of pages uses the same rules on the server, so that
+//! both read a query the same way and never disagree about which title is better.
+//!
+//! | Step                                            | Entry point                     |
+//! | ----------------------------------------------- | ------------------------------- |
+//! | what a query may mean                           | [`understand()`]                |
+//! | the same with other spellings                   | [`respell()`]                   |
+//! | which steps a search takes                      | [`Stage`]                       |
+//! | how well a word of a title answers a typed one  | [`quality()`]                   |
+//! | how well a title answers a query                | [`match_title`]                 |
+//! | the order of the results                        | [`score()`]                     |
+//! | all of it for titles, in the browser            | [`TitleIndex`]                  |
+//!
+//! The words that queries are compared with come from a [`Vocabulary`], which must know nothing but
+//! pages that the person who searches may read. Every number that ranking depends on is in
+//! [`constants`].
 
 pub mod constants;
 mod dates;

@@ -3,12 +3,12 @@
 use zettel_text::{Pattern, WordEnd, stem};
 
 use crate::constants::{
-    COST_BEGINNING, COST_COMMON, COST_FIRST_LETTER, FORM, MUCH_COMMONER, ONLY_BEGINNING,
-    OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS,
+    COST_BEGINNING, COST_COMMON, COST_FIRST_LETTER, FORM, LEAST_RARITY, MUCH_COMMONER,
+    ONLY_BEGINNING, OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS,
 };
 use crate::share::Share;
 use crate::split::split;
-use crate::terms::{Alternative, Form, Rarity, Term, Terms, is_rare};
+use crate::terms::{Alternative, Form, Term, Terms, is_rare};
 use crate::understand::weigh;
 use crate::vocabulary::{Errors, Similar, Vocabulary};
 
@@ -61,7 +61,7 @@ pub fn respell(mut terms: Terms, words: &dyn Vocabulary) -> Respelled {
             term.offer(spelling);
         }
         weigh(term, words);
-        term.rarity = term.rarity.max(Rarity::LEAST);
+        term.rarity = term.rarity.at_least(LEAST_RARITY);
     }
     if is_changed {
         Respelled::Changed(terms)

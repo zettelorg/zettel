@@ -117,7 +117,7 @@ impl Visits {
     #[must_use]
     pub fn as_of_now(thousandths: u32, since: Days) -> Self {
         let left = since.left(VISITS_HALF_LIFE).max(f64::MIN_POSITIVE);
-        Self::new(f64::from(thousandths) / 1_000.0 / left, since)
+        Self::new(f64::from(thousandths) / f64::from(1_000_u32) / left, since)
     }
 
     fn weight(self) -> f64 {

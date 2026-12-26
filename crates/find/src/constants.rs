@@ -14,6 +14,8 @@ pub const TITLE: f64 = 4.0;
 pub const TITLE_COVERAGE: f64 = 0.8;
 /// They stand in the order they were typed. Multiplied by how well they match.
 pub const TITLE_ORDER: f64 = 0.4;
+/// The part of that for words that are in order, but not side by side.
+pub const ORDER_WITH_GAPS: Share = Share::new(0.5);
 /// All typed words are in the text.
 pub const BODY: f64 = 2.0;
 /// Strength of a word in the text for being there at all.
@@ -50,6 +52,8 @@ pub const DEPTH: f64 = 0.02;
 pub const DEPTH_MOST: u8 = 6;
 /// How steeply a page falls when typed words are missing from it.
 pub const MISSING_POWER: f64 = 1.5;
+/// The least rarity of a word that was understood only by spelling it otherwise.
+pub const LEAST_RARITY: f64 = 0.1;
 /// It has every word as typed.
 pub const WHOLE: f64 = 1.0;
 /// It has every word, but some only in another spelling.
@@ -145,3 +149,7 @@ pub const RARE_PAGES: u32 = 5;
 pub const RARE_ONE_IN: u32 = 2_000;
 /// Results below this number make the search go on with a word left out.
 pub const ENOUGH: usize = 3;
+
+#[cfg(test)]
+#[path = "constants_tests.rs"]
+mod tests;

@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use zettel_text::{Pattern, WordEnd};
 
+use crate::constants::ORDER_WITH_GAPS;
 use crate::quality::quality;
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Term, Terms};
@@ -155,9 +156,8 @@ fn is_match(pattern: &Pattern, word: &str) -> bool {
     }
 }
 
-/// All of it if the answers follow each other without a gap, half if they are only in order.
+/// All of it if the answers follow each other without a gap, some if they are only in order.
 fn order(answers: &[Option<Answer<'_>>]) -> Share {
-    const HALF: Share = Share::new(0.5);
     let spans: Vec<(usize, usize)> = answers
         .iter()
         .flatten()
@@ -169,10 +169,10 @@ fn order(answers: &[Option<Answer<'_>>]) -> Share {
     let is_same = |a: &(usize, usize), b: &(usize, usize)| a == b;
     match spans.as_slice() {
         [] => Share::NONE,
-        [(0, _)] => HALF,
+        [(0, _)] => ORDER_WITH_GAPS,
         [_] => Share::NONE,
         spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 == a.1 + 1) => Share::ALL,
-        spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 > a.0) => HALF,
+        spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 > a.0) => ORDER_WITH_GAPS,
         _ => Share::NONE,
     }
 }

@@ -100,9 +100,6 @@ impl Term {
 }
 
 impl Rarity {
-    /// The least a term weighs that was understood by spelling it otherwise.
-    pub(crate) const LEAST: Self = Self(0.1);
-
     /// The rarity of what `pages` pages have, of `all`.
     #[must_use]
     pub fn new(pages: u32, all: u32) -> Self {
@@ -116,8 +113,9 @@ impl Rarity {
         self.0
     }
 
-    pub(crate) fn max(self, other: Self) -> Self {
-        Self(self.0.max(other.0))
+    /// This rarity, or `least` if that is more.
+    pub(crate) fn at_least(self, least: f64) -> Self {
+        Self(self.0.max(least))
     }
 }
 
