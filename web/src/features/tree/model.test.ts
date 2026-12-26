@@ -179,7 +179,7 @@ describe("work", () => {
   it("puts a page into its list without sorting the 10,000 that are in it", () => {
     let looks = 0;
     const siblings = manyNodes(10_000).map((node, at) => {
-      const position = String(at).padStart(5, "0");
+      const position = testPosition(String(at).padStart(5, "0"));
       return {
         ...node,
         placement: { at: "root" as const },
@@ -193,7 +193,11 @@ describe("work", () => {
     const one = siblings[5000];
     if (one === undefined) throw new Error("no page");
     looks = 0;
-    const next = patchTree(tree, [{ ...one, title: "Another", position: "07000" }], []);
+    const next = patchTree(
+      tree,
+      [{ ...one, title: "Another", position: testPosition("07000") }],
+      [],
+    );
     // Looking for the place in the middle, and the middle of that, takes 14 comparisons.
     expect(looks).toBeLessThan(100);
     expect(next.byId.get(one.id)?.title).toBe("Another");
