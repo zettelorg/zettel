@@ -4,7 +4,7 @@ import { createTurns } from "./turns";
 
 /** Work that goes on until it is told to end. */
 function work(name: string, begun: string[]) {
-  let end = () => undefined as void;
+  let end: () => void = () => undefined;
   const done = new Promise<void>((resolve) => {
     end = resolve;
   });

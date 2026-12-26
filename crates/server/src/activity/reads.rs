@@ -149,11 +149,18 @@ mod tests {
         assert_eq!(Count::of("read_page"), count(1, 0));
         assert_eq!(Count::of("download_file"), count(1, 0));
         assert_eq!(Count::of("search_pages"), count(0, 1));
-        for operation in catalog().unwrap().operations() {
-            let id = operation.id.as_str();
-            // Nothing of today gives out more than titles.
-            assert_eq!(Count::of(id), None, "{id}");
-        }
+        let operations = catalog().unwrap().operations().iter();
+        let ids = operations.map(|operation| operation.id.as_str());
+        let mut counted: Vec<&str> = ids.filter(|id| Count::of(id).is_some()).collect();
+        counted.sort_unstable();
+        // All others of today give out no more than titles and names.
+        let expected = [
+            "download_file",
+            "get_page_blocks",
+            "get_page_recovery",
+            "read_page",
+        ];
+        assert_eq!(counted, expected);
     }
 
     async fn state() -> Result<(TestDb, Key, AppState)> {

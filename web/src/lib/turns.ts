@@ -9,32 +9,41 @@ export function createTurns(most: number): InTurn {
   let running = 0;
   const waiting = new Set<() => void>();
 
-  const run = async <T>(work: () => Promise<T>): Promise<T> => {
+  /** Lets the first one look whether there is a place. There is no harm in calling it too often. */
+  const wake = () => {
+    const [next] = waiting;
+    next?.();
+  };
+
+  const isWoken = (signal: AbortSignal): Promise<void> =>
+    new Promise((resolve) => {
+      const go = () => {
+        waiting.delete(go);
+        signal.removeEventListener("abort", go);
+        resolve();
+      };
+      waiting.add(go);
+      signal.addEventListener("abort", go, { once: true });
+    });
+
+  return async (work, signal) => {
+    try {
+      signal.throwIfAborted();
+      while (running >= most) {
+        await isWoken(signal);
+        signal.throwIfAborted();
+      }
+    } catch (error) {
+      // It may have been woken for a place that it does not take.
+      wake();
+      throw error;
+    }
     running += 1;
     try {
       return await work();
     } finally {
       running -= 1;
-      const [next] = waiting;
-      next?.();
+      wake();
     }
-  };
-
-  return (work, signal) => {
-    if (signal.aborted) return Promise.reject(signal.reason);
-    if (running < most) return run(work);
-    return new Promise((resolve, reject) => {
-      const begin = () => {
-        waiting.delete(begin);
-        signal.removeEventListener("abort", giveUp);
-        run(work).then(resolve, reject);
-      };
-      const giveUp = () => {
-        waiting.delete(begin);
-        reject(signal.reason);
-      };
-      waiting.add(begin);
-      signal.addEventListener("abort", giveUp, { once: true });
-    });
   };
 }
