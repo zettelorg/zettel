@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 # Shared helpers for scripts/ci/*.sh. Sourced, never executed. docs/ci.md describes the cache.
 #
+# First the CI cache, then the containers of the scripts that run the image.
+#
 # The workflow turns the cache on by handing a step three repository secrets:
 #
 #   ZETTEL_CACHE_S3_ENDPOINT   the S3 server, as a URL or a bare host[:port] (path-style buckets)
@@ -161,4 +163,64 @@ cache_save() {
 platform_id() {
   uname -sm
   grep -E '^(ID|VERSION_ID)=' /etc/os-release || true
+}
+
+# ── Containers ────────────────────────────────────────────────────────────────────────────────
+# A script that runs the image picks a prefix RUN of its own, creates the docker network RUN and
+# removes everything when it ends. Nothing is published or mounted: the daemon may be remote.
+# The start_* functions return 1 on failure, and the caller prints what it needs with container_logs.
+
+# Runs a command up to 60 times, a second apart, until it succeeds.
+retry() {
+  local _
+  for _ in $(seq 1 60); do
+    if "$@" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# The tag of the Postgres the Rust tests run against: one copy, in the test harness.
+postgres_tag() {
+  local source=crates/test-support/src/container.rs tag
+  tag=$(sed -n 's/^pub const POSTGRES_TAG: &str = "\(.*\)";$/\1/p' "$source")
+  if [[ -z "$tag" ]]; then
+    echo "no POSTGRES_TAG in ${source}" >&2
+    return 2
+  fi
+  echo "$tag"
+}
+
+# start_postgres RUN TAG: a new Postgres, RUN-pg, with the account, password and database `zettel`.
+# Returns once it accepts connections. That is asked over TCP: the server that its init scripts
+# run on listens on the socket alone.
+start_postgres() {
+  docker run --detach --name "$1-pg" --network "$1" \
+    -e POSTGRES_USER=zettel -e POSTGRES_PASSWORD=zettel -e POSTGRES_DB=zettel \
+    "postgres:$2" >/dev/null &&
+    retry docker exec "$1-pg" pg_isready --host 127.0.0.1 --username zettel --dbname zettel
+}
+
+# fetch RUN URL: a request from RUN-pg, since the image has no shell and no client.
+fetch() {
+  docker exec "$1-pg" wget --quiet --output-document - "$2"
+}
+
+# start_server RUN NAME DATABASE IMAGE [DOCKER-ARG...]: the server, on a database of RUN-pg. Returns
+# once it answers /api/health, so it has migrated the database.
+start_server() {
+  docker run --detach --name "$2" --network "$1" \
+    -e "DATABASE_URL=postgres://zettel:zettel@$1-pg:5432/$3" "${@:5}" "$4" >/dev/null &&
+    retry fetch "$1" "http://$2:8080/api/health"
+}
+
+# The logs of these containers, to stderr.
+container_logs() {
+  local name
+  for name in "$@"; do
+    echo "--- ${name}" >&2
+    docker logs "$name" >&2 || true
+  done
 }

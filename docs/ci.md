@@ -13,14 +13,14 @@ never runs. `ci:parity` fails when it finds one.
 
 ## Jobs
 
-| Job     | Runner              | What it runs                                                                      |
-| ------- | ------------------- | --------------------------------------------------------------------------------- |
-| `lint`  | `duck-runner-big`   | linters, ratchets, parity, clippy, codegen drift, docs, cargo-deny                |
-| `build` | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                      |
-| `test`  | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container              |
-| `web`   | `duck-runner-big`   | formatting, eslint, tsc, vitest, the production build, the Renovate configuration |
-| `image` | `duck-runner-big`   | builds the container image and smoke-tests it; nothing is pushed                  |
-| `ci`    | `duck-runner-small` | fails unless every job above succeeded: the one required status check             |
+| Job     | Runner              | What it runs                                                                                   |
+| ------- | ------------------- | ---------------------------------------------------------------------------------------------- |
+| `lint`  | `duck-runner-big`   | linters, ratchets, parity, clippy, codegen drift, docs, cargo-deny                             |
+| `build` | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                                   |
+| `test`  | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container                           |
+| `web`   | `duck-runner-big`   | formatting, eslint, tsc, vitest, the production build and its size, the Renovate configuration |
+| `image` | `duck-runner-big`   | builds the container image, smoke-tests it and runs the browser tests; nothing is pushed       |
+| `ci`    | `duck-runner-small` | fails unless every job above succeeded: the one required status check                          |
 
 The runner classes differ in memory: small has 4 GiB (nothing that compiles), big 12 GiB, huge 20 GiB.
 Their labels are declared for actionlint in `.gitea/actionlint.yaml`. `CARGO_BUILD_JOBS` is 4 and debug
