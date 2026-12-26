@@ -1,0 +1,162 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { apiFailure, mockApi } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
+import { signedIn } from "@/test/people";
+import { renderApp } from "@/test/render-app";
+
+import { resetLink } from "./use-reset";
+
+const token = "7c".repeat(32);
+
+// The page keeps the token of its link for as long as the document lives.
+afterEach(() => {
+  resetLink.forget();
+});
+const anonymous = () => ({ state: "anonymous" }) as const;
+
+async function open(path = `/reset#${token}`) {
+  const app = renderApp(path);
+  await screen.findByRole("heading", { level: 1 });
+  return { ...app, user: userEvent.setup() };
+}
+
+const password = () => screen.getByLabelText("New password");
+const button = () => screen.getByRole("button", { name: "Change password" });
+
+describe("choosing a new password", () => {
+  it("sends the password with the token of the link, and says what was done only then", async () => {
+    const answer = deferred();
+    const api = mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": async () => {
+        await answer.promise;
+        return null;
+      },
+    });
+    const { user } = await open();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Choose a new password");
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+
+    await waitFor(() => expect(button()).toHaveAttribute("aria-busy", "true"));
+    expect(screen.queryByText(/password is changed/i)).not.toBeInTheDocument();
+    await user.click(button());
+    answer.resolve();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Your password is changed" }),
+    ).toBeInTheDocument();
+    expect(api.calls("POST /api/auth/password-reset")).toEqual([
+      { path: null, query: {}, body: { token, password: "correct horse battery" } },
+    ]);
+    // What else it did, which nobody would guess.
+    expect(screen.getByText(/signed out everywhere/)).toBeInTheDocument();
+    expect(screen.getByText(/API tokens were deleted too/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+  });
+
+  it("warns about what it does before it is done", async () => {
+    mockApi({ "GET /api/session": anonymous });
+    await open();
+    expect(screen.getByText(/signs you out everywhere and deletes your API tokens/)).toBeVisible();
+  });
+
+  it("takes the token out of the address, and offers to make a password", async () => {
+    mockApi({ "GET /api/session": anonymous });
+    const { router } = await open();
+    await waitFor(() => expect(router.state.location.href).toBe("/reset"));
+    expect(password()).toHaveAttribute("autocomplete", "new-password");
+    expect(screen.getByRole("main")).toContainElement(screen.getByRole("heading", { level: 1 }));
+    expect(document.title).toBe("Choose a new password · Zettel");
+  });
+
+  it("asks for a longer password before it bothers the server", async () => {
+    const api = mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () => null,
+    });
+    const { user } = await open();
+    await user.type(password(), "short");
+    await user.click(button());
+    expect(password()).toHaveAccessibleDescription(/Use at least 10 characters\./);
+    expect(api.calls("POST /api/auth/password-reset")).toEqual([]);
+  });
+
+  it("shows what the server says about the password next to it", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () =>
+        apiFailure("bad_request", { field: "password", message: "is too easy to guess" }),
+    });
+    const { user } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+    await waitFor(() => expect(password()).toBeInvalid());
+    expect(password()).toHaveAccessibleDescription(/Is too easy to guess/);
+  });
+
+  it("says how long to wait after too many attempts", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () => apiFailure("rate_limited", { retryAfter: 10 }),
+    });
+    const { user } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Too many attempts. Wait 10 seconds, then try again.",
+    );
+    expect(button()).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("asks who is signed in afresh afterwards, because the reset signed everybody out", async () => {
+    const api = mockApi({
+      "GET /api/session": () => signedIn(),
+      "POST /api/auth/password-reset": () => null,
+    });
+    const { user } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+    await screen.findByRole("heading", { level: 1, name: "Your password is changed" });
+
+    // This browser was signed in to the account, and no longer is.
+    api.mock({ "GET /api/session": anonymous });
+    await user.click(screen.getByRole("link", { name: "Sign in" }));
+    expect(await screen.findByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
+    expect(api.calls("GET /api/session")).toHaveLength(2);
+  });
+});
+
+describe("a reset link that cannot be used", () => {
+  it.each([
+    ["without a token", "/reset"],
+    ["cut short", "/reset#7c7c"],
+  ])("says so when it is %s, and who makes a new one", async (_what, path) => {
+    mockApi({ "GET /api/session": anonymous });
+    await open(path);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "This reset link is not complete",
+    );
+    expect(screen.getByText(/Copy the whole link/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/login");
+  });
+
+  it("says who makes a new one when the server no longer takes it", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () => apiFailure("link_invalid"),
+    });
+    const { user } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "This reset link no longer works" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Ask an admin of this server for a new one/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+  });
+});

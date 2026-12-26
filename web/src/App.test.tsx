@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 import { keys } from "./api/keys";
 import { completeSignIn, signOut } from "./app/session";
 import { signInPrompt } from "./app/sign-in-prompt";
-import { leaveFor } from "./lib/leave";
 import { apiFailure, mockApi } from "./test/api-mock";
 import { testId, testSlug } from "./test/ids";
 import { aPerson, aWorkspace, signedIn } from "./test/people";
@@ -18,14 +17,14 @@ const missing = /does not exist, or you may not see it/;
 
 describe("where a path leads", () => {
   it.each([
-    ["/setup", "Set up Zettel"],
+    ["/setup", "Zettel is already set up"],
     ["/login", "Sign in"],
-    ["/reset", "Choose a new password"],
-    ["/invite", "Join a workspace"],
-  ])("%s is open to anyone", async (path, text) => {
+    ["/reset", "This reset link is not complete"],
+    ["/invite", "This invite link is not complete"],
+  ])("%s is open to anyone", async (path, title) => {
     mockApi({ "GET /api/session": anonymous });
     const { router } = renderApp(path);
-    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(path);
   });
 
@@ -81,7 +80,7 @@ describe("where a path leads", () => {
   it("sends someone signed out to /login, and back to where they were going", async () => {
     const api = mockApi({ "GET /api/session": anonymous });
     const { router } = renderApp("/w/family/settings/members");
-    expect(await screen.findByText("Sign in")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/login");
     expect(router.state.location.search).toEqual({ next: "/w/family/settings/members" });
 
@@ -194,8 +193,7 @@ describe("when something fails", () => {
 
     expect(await screen.findByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
     expect(screen.getByText("Members")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(leaveFor).toHaveBeenCalledWith("/login?next=%2Fw%2Ffamily%2Fsettings%2Fmembers");
+    await waitFor(() => expect(screen.getByLabelText("Password")).toHaveFocus());
 
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

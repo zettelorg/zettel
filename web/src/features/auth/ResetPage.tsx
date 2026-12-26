@@ -1,0 +1,86 @@
+import { Link } from "@tanstack/react-router";
+
+import { FormError, PasswordField } from "@/ui";
+
+import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
+import { at, newPasswordRule } from "./form";
+import { resetLink, useReset } from "./use-reset";
+
+const backToSignIn = (
+  <p>
+    <Link to="/login" className={textLink}>
+      Back to sign in
+    </Link>
+  </p>
+);
+
+type Reset = ReturnType<typeof useReset>;
+
+function ResetForm({ submit, problem, pending, waiting }: Reset) {
+  return (
+    <AuthPage
+      title="Choose a new password"
+      lead={<p>Changing it signs you out everywhere and deletes your API tokens.</p>}
+      footer={backToSignIn}
+    >
+      <form onSubmit={submit} noValidate className="grid gap-4">
+        <PasswordField
+          label="New password"
+          name="password"
+          autoComplete="new-password"
+          description={newPasswordRule}
+          error={at(problem, "password")}
+        />
+        <FormError>{at(problem, "form")}</FormError>
+        <SubmitButton pending={pending} waiting={waiting}>
+          Change password
+        </SubmitButton>
+      </form>
+    </AuthPage>
+  );
+}
+
+function Changed() {
+  return (
+    <AuthPage
+      title="Your password is changed"
+      lead={
+        <p>
+          You were signed out everywhere, and your API tokens were deleted too. Sign in with the new
+          password, and make new tokens where you need them.
+        </p>
+      }
+    >
+      <ActionLink to="/login">Sign in</ActionLink>
+    </AuthPage>
+  );
+}
+
+function UnusableLink({ title, children }: { title: string; children: string }) {
+  return <AuthPage title={title} lead={<p>{children}</p>} footer={backToSignIn} />;
+}
+
+/** `/reset`: reached by a link that an admin of the server made for somebody. */
+export function ResetPage() {
+  const link = resetLink.useToken();
+  const reset = useReset(link.status === "present" ? link.token : null);
+
+  if (reset.succeeded) return <Changed />;
+  if (reset.failure === "link_invalid") {
+    return (
+      <UnusableLink title="This reset link no longer works">
+        It was used already, a newer link replaced it, or it is over a day old. Ask an admin of this
+        server for a new one.
+      </UnusableLink>
+    );
+  }
+  if (link.status !== "present") {
+    return (
+      <UnusableLink title="This reset link is not complete">
+        Copy the whole link, up to its last character, and open it again. If that does not help, ask
+        an admin of this server for a new one.
+      </UnusableLink>
+    );
+  }
+  return <ResetForm {...reset} />;
+}

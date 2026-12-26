@@ -1,0 +1,189 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { readStored } from "@/lib/storage";
+import { apiFailure, mockApi } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
+import { aPerson } from "@/test/people";
+import { renderApp } from "@/test/render-app";
+
+const anonymous = () => ({ state: "anonymous" }) as const;
+
+async function open(path = "/login") {
+  const app = renderApp(path);
+  await screen.findByRole("heading", { level: 1, name: "Sign in" });
+  return { ...app, user: userEvent.setup() };
+}
+
+async function fillIn(user: ReturnType<typeof userEvent.setup>, password = "correct horse") {
+  await user.type(screen.getByLabelText("Email address"), "ana@example.org");
+  await user.type(screen.getByLabelText("Password"), password);
+}
+
+const signInButton = () => screen.getByRole("button", { name: "Sign in" });
+
+describe("the sign-in page", () => {
+  it("sends what was typed, and leads on into the app as that person", async () => {
+    const api = mockApi({ "GET /api/session": anonymous, "POST /api/auth/login": () => aPerson() });
+    const { user, router } = await open();
+    await fillIn(user);
+    await user.click(signInButton());
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/family"));
+    expect(api.calls("POST /api/auth/login")).toEqual([
+      { path: null, query: {}, body: { email: "ana@example.org", password: "correct horse" } },
+    ]);
+    // The answer of the sign-in is who is signed in: nobody is asked a second time.
+    expect(api.calls("GET /api/session")).toHaveLength(1);
+    expect(readStored("person")).toBe(aPerson().user_id);
+  });
+
+  it("leads on to the page the person was on their way to", async () => {
+    mockApi({ "GET /api/session": anonymous, "POST /api/auth/login": () => aPerson() });
+    const { user, router } = await open("/login?next=%2Fw%2Ffamily%2Fsettings%2Fmembers");
+    await fillIn(user);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/settings/members"));
+  });
+
+  it("takes the address without the spaces around it, and the password as it is", async () => {
+    const api = mockApi({ "GET /api/session": anonymous, "POST /api/auth/login": () => aPerson() });
+    const { user } = await open();
+    await user.type(screen.getByLabelText("Email address"), "  ana@example.org ");
+    await user.type(screen.getByLabelText("Password"), " two  spaces ");
+    await user.click(signInButton());
+    await waitFor(() =>
+      expect(api.calls("POST /api/auth/login")[0]?.body).toEqual({
+        email: "ana@example.org",
+        password: " two  spaces ",
+      }),
+    );
+  });
+
+  it("is named by its heading, and tells a password manager what each field is", async () => {
+    mockApi({ "GET /api/session": anonymous });
+    await open();
+    expect(screen.getByRole("main")).toContainElement(screen.getByRole("heading", { level: 1 }));
+    expect(document.title).toBe("Sign in · Zettel");
+    expect(screen.getByLabelText("Email address")).toHaveAttribute("autocomplete", "username");
+    expect(screen.getByLabelText("Email address")).toHaveAttribute("type", "email");
+    expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
+  });
+
+  it("asks for what is missing before it bothers the server", async () => {
+    const api = mockApi({ "GET /api/session": anonymous, "POST /api/auth/login": () => aPerson() });
+    const { user } = await open();
+    await user.click(signInButton());
+    expect(screen.getByLabelText("Email address")).toHaveAccessibleDescription(
+      "Enter your email address.",
+    );
+
+    await user.type(screen.getByLabelText("Email address"), "ana@example.org");
+    await user.click(signInButton());
+    expect(screen.getByLabelText("Password")).toHaveAccessibleDescription("Enter your password.");
+    expect(screen.getByLabelText("Email address")).toBeValid();
+    expect(api.calls("POST /api/auth/login")).toEqual([]);
+  });
+
+  it("says that address and password do not match, and keeps what was typed", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/login": () => apiFailure("invalid_credentials"),
+    });
+    const { user } = await open();
+    await fillIn(user, "wrong");
+    await user.click(signInButton());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That email address and password do not match. Check both, then try again.",
+    );
+    expect(screen.getByLabelText("Email address")).toHaveValue("ana@example.org");
+    expect(screen.getByLabelText("Password")).toHaveValue("wrong");
+    // Said in the form, and not in a toast as well.
+    expect(screen.getAllByText(/do not match/)).toHaveLength(1);
+  });
+
+  it("shows a message next to the input the server names", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/login": () =>
+        apiFailure("bad_request", { field: "email", message: "not an email address" }),
+    });
+    const { user } = await open();
+    await fillIn(user);
+    await user.click(signInButton());
+
+    const email = screen.getByLabelText("Email address");
+    await waitFor(() => expect(email).toHaveAccessibleDescription("Not an email address"));
+    expect(email).toBeInvalid();
+    expect(screen.getByLabelText("Password")).toBeValid();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("says how long to wait after too many attempts, and holds the button until then", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/login": () => apiFailure("rate_limited", { retryAfter: 30 }),
+    });
+    const { user } = await open();
+    await fillIn(user);
+    await user.click(signInButton());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Too many attempts. Wait 30 seconds, then try again.",
+    );
+    expect(signInButton()).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("cannot be sent twice while the server is answering", async () => {
+    const answer = deferred();
+    const api = mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/login": async () => {
+        await answer.promise;
+        return aPerson();
+      },
+    });
+    const { user, router } = await open();
+    await fillIn(user);
+    await user.click(signInButton());
+
+    await waitFor(() => expect(signInButton()).toHaveAttribute("aria-busy", "true"));
+    expect(signInButton()).toHaveAttribute("aria-disabled", "true");
+    await user.click(signInButton());
+    await user.keyboard("{Enter}");
+    expect(api.calls("POST /api/auth/login")).toHaveLength(1);
+
+    answer.resolve();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/family"));
+  });
+
+  it("says so when the server cannot be reached, in the form", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/login": () => apiFailure("unavailable"),
+    });
+    const { user } = await open();
+    await fillIn(user);
+    await user.click(signInButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Something went wrong on the server. Try again.",
+    );
+    expect(screen.getAllByText(/went wrong on the server/)).toHaveLength(1);
+  });
+
+  it("tells someone who just signed out that it worked", async () => {
+    mockApi({ "GET /api/session": anonymous });
+    await open("/login?signed_out=true");
+    expect(screen.getByText("You are signed out.")).toBeInTheDocument();
+  });
+
+  it("says how to get a new password and an account, since nobody can make their own", async () => {
+    mockApi({ "GET /api/session": anonymous });
+    const { user } = await open();
+    await user.click(screen.getByText("Forgot your password?"));
+    expect(screen.getByText(/Ask an admin of this server for a reset link/)).toBeVisible();
+    expect(screen.getByText(/Accounts are made from invite links/)).toBeInTheDocument();
+  });
+});
