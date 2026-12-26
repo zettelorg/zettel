@@ -10,6 +10,7 @@ import type {
   InviteId,
   InviteToken,
   PageId,
+  PageNode,
   Position,
   ResetToken,
   SessionId,
@@ -170,4 +171,36 @@ export function restored(saved: unknown): PersistedClient | null {
   if (typeof clientState !== "object" || clientState === null) return null;
   const whole = "queries" in clientState && "mutations" in clientState;
   return whole ? (saved as PersistedClient) : null;
+}
+
+/** The head of a tree that was saved in parts: which build wrote it, when, and how much there is. */
+export interface SavedTreeHead {
+  buster: string;
+  /** When the server last answered before it was written. */
+  timestamp: number;
+  complete: boolean;
+  /** How many parts follow, and how many pages they hold in all. */
+  parts: number;
+  pages: number;
+}
+
+/** The head of a saved tree read back from this browser's disk, or `null` when it is not one. */
+export function restoredTreeHead(saved: unknown): SavedTreeHead | null {
+  if (typeof saved !== "object" || saved === null) return null;
+  const { buster, timestamp, complete, parts, pages } = saved as Partial<SavedTreeHead>;
+  const whole =
+    typeof buster === "string" &&
+    typeof timestamp === "number" &&
+    typeof complete === "boolean" &&
+    Number.isInteger(parts) &&
+    Number.isInteger(pages);
+  return whole ? (saved as SavedTreeHead) : null;
+}
+
+/**
+ * One part of a saved tree, or `null` when it is no list. Like the rest of a copy, what is inside
+ * was a response once, and the head's `buster` drops a tree of another build.
+ */
+export function restoredPages(saved: unknown): PageNode[] | null {
+  return Array.isArray(saved) ? (saved as PageNode[]) : null;
 }
