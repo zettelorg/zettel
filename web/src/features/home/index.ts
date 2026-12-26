@@ -1,7 +1,6 @@
 /**
- * What `/w/$slug` shows: the person's favourites and the pages they opened last. Until it is
- * built, the shell's own home panel stands there.
+ * What is the person's own in a workspace: their favourites and the pages they opened last, in
+ * the sidebar and on the screen at `/w/$slug`.
  */
-export function HomePanel() {
-  return null;
-}
+export { useFavourites, useNoteVisit, useRecent, type Kept } from "./personal";
+export { useFavouriteChange } from "./favourites";
