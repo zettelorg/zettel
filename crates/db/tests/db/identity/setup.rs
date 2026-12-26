@@ -3,12 +3,12 @@
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
-    ApiErrorCode, DisplayName, EmailAddress, InstanceRole, NewPassword, PasswordInput, SetupToken,
-    WorkspaceName, WorkspaceRole,
+    AccessLevel, ApiErrorCode, DisplayName, EmailAddress, InstanceRole, NewPassword, PasswordInput,
+    SetupToken, WorkspaceName, WorkspaceRole,
 };
 use zettel_db::{
     ClientInfo, Committed, Db, DbError, NewAccount, NewSession, PasswordHash, Readers, SecretHash,
-    SessionSecret, SetupState, WorkspaceSignal,
+    SessionPrincipal, SessionSecret, SetupState, WorkspaceSignal,
 };
 use zettel_test_support::TestDb;
 
@@ -59,6 +59,12 @@ impl Claim {
         let workspace = workspace.map_err(|error| DbError::Internal(error.into()))?;
         db.claim_instance(token, account, &workspace, session).await
     }
+}
+
+async fn signed_in(db: &Db, claim: &Claim) -> Result<SessionPrincipal> {
+    let client = ClientInfo::default();
+    let session = db.principal_by_session(&claim.session, client).await?;
+    session.context("signed in")
 }
 
 /// How many accounts, workspaces and sessions there are, and lines in either log.
@@ -112,10 +118,7 @@ async fn claiming_makes_an_admin_with_a_workspace_who_is_signed_in() -> Result<(
     assert_eq!(workspace.slug.as_str(), "smith-family");
     assert_eq!(workspace.role, WorkspaceRole::Owner);
 
-    let session = db
-        .principal_by_session(&ana.session, ClientInfo::default())
-        .await?;
-    assert_eq!(db.me(&session.context("signed in")?).await?, me);
+    assert_eq!(db.me(&signed_in(&db, &ana).await?).await?, me);
     let (user, hash) = db.password_hash(&ana.email).await?.context("an account")?;
     assert_eq!(user, me.user_id);
     let typed = PasswordInput::try_from("correct horse".to_owned())?;
@@ -133,6 +136,16 @@ async fn claiming_makes_an_admin_with_a_workspace_who_is_signed_in() -> Result<(
         ],
     };
     assert_eq!(*signals.try_recv()?, joined);
+    let owner = db
+        .enter(&signed_in(&db, &ana).await?.into(), workspace.id)
+        .await?;
+    let spaces = db.spaces(&owner).await?;
+    let names: Vec<_> = spaces
+        .iter()
+        .map(|space| (space.name.as_str(), space.level))
+        .collect();
+    let full = AccessLevel::Full;
+    assert_eq!(names, [("General", full), ("Private", full)]);
     assert_eq!(test_db.texts(STORED, &[]).await?, [None]);
     assert_eq!(db.setup_state().await?, SetupState::Claimed);
 
