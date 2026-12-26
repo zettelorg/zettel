@@ -21,6 +21,15 @@ async function newToken(page: Page): Promise<Locator> {
   return form;
 }
 
+const WHICH = "Which program do you want to connect?";
+
+/** Opens the lines for a token that is there, says which program, and answers with a part of its steps. */
+const connecting = (program: string, part: (dialog: Locator) => Locator) => async (page: Page) => {
+  const dialog = await rowDialog("Backup", "Connect a program…", "dialog")(page);
+  await choose(page, dialog, WHICH, program);
+  return part(dialog);
+};
+
 /**
  * Disables the account with this name, if it is not, and shows the list of accounts as it is then. Every
  * screen is opened several times, and enabling an account for one of them leaves it enabled.
@@ -103,27 +112,53 @@ export const settingsScreens: readonly Screen[] = [
   },
   {
     route: settings("tokens"),
-    name: "a new one, and how to connect a program with it",
+    name: "a new one, and which program to connect with it",
     open: async (page) => {
       const form = await newToken(page);
       await form.getByRole("button", { name: "Create token" }).click();
-      return page.getByRole("textbox", { name: "Token", exact: true });
+      await page.getByRole("textbox", { name: "Token", exact: true }).waitFor();
+      return page.getByRole("combobox", { name: WHICH });
     },
   },
   {
     route: settings("tokens"),
-    name: "connecting a program",
-    open: rowDialog("Backup", "Connect a program…", "dialog"),
-  },
-  {
-    route: settings("tokens"),
-    name: "connecting a service on the internet",
+    name: "a new one, for Claude Code",
     open: async (page) => {
-      const dialog = await rowDialog("Backup", "Connect a program…", "dialog")(page);
-      await dialog.getByRole("tab", { name: "A service on the internet" }).click();
-      // The server of these tests is at http://localhost, where no such service gets to.
-      return dialog.getByRole("button", { name: "Use ztl instead" });
+      const form = await newToken(page);
+      await form.getByRole("button", { name: "Create token" }).click();
+      const shown = page.getByRole("dialog", { name: "Copy your new token" });
+      await choose(page, shown, WHICH, "Claude Code");
+      return shown.getByRole("region", { name: "With one command" });
     },
+  },
+  {
+    route: settings("tokens"),
+    name: "connecting Claude Desktop",
+    open: connecting("Claude Desktop", (dialog) =>
+      dialog.getByRole("textbox", { name: "What goes into the file" }),
+    ),
+  },
+  {
+    route: settings("tokens"),
+    name: "connecting claude.ai",
+    // The server of these tests is at http://localhost, where claude.ai does not get to.
+    open: connecting("claude.ai", (dialog) =>
+      dialog.getByRole("button", { name: "Show Claude Code instead" }),
+    ),
+  },
+  {
+    route: settings("tokens"),
+    name: "connecting Codex",
+    open: connecting("Codex", (dialog) =>
+      dialog.getByRole("textbox", { name: "The variable with the token" }),
+    ),
+  },
+  {
+    route: settings("tokens"),
+    name: "connecting another program",
+    open: connecting("Another program or service", (dialog) =>
+      dialog.getByRole("textbox", { name: "Header" }),
+    ),
   },
   {
     route: settings("tokens"),
