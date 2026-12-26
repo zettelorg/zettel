@@ -6,8 +6,7 @@ Tools and tasks all come from mise (`.mise/config.toml`).
 ## Definition of done
 
 **`mise run ci` passes.** It runs exactly the gates CI runs (`ci:parity` enforces this). Do not
-call a change done while any of them is red. Run a single gate with `mise run <task>`. Two gates are
-not in that list yet, so run them by hand after a change to the UI: `check:bundle` and `test:e2e`.
+call a change done while any of them is red. Run a single gate with `mise run <task>`.
 
 ## Layout
 

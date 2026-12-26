@@ -74,17 +74,18 @@ async fn the_last_use_of_a_session_is_written_once_in_five_minutes() -> Result<(
     let (test_db, world, db) = world().await?;
     let owner = &world.a.owner;
     let secret = session_hash(owner)?;
-    let seen = || async {
+    let read = async |pool: &PgPool| {
         let row: (bool, Option<String>, Option<String>, i64) = sqlx::query_as(
             "SELECT last_seen_at > now() - interval '1 minute', host(ip), user_agent,
                     xmin::text::bigint
                FROM sessions WHERE id = $1",
         )
         .bind(owner.session.0)
-        .fetch_one(test_db.pool())
+        .fetch_one(pool)
         .await?;
         anyhow::Ok(row)
     };
+    let seen = || read(test_db.pool());
     let from = |ip: &str, user_agent: &'static str| {
         let ip: Option<IpAddr> = ip.parse().ok();
         ClientInfo {
@@ -117,7 +118,11 @@ async fn the_last_use_of_a_session_is_written_once_in_five_minutes() -> Result<(
     );
     db.principal_by_session(&secret, from("192.0.2.3", "three"))
         .await?;
-    assert_eq!(seen().await?, used, "it was written again");
+    // Whatever is still being written is written before this returns.
+    db.close().await;
+    let pool = PgPool::connect(&test_db.url()).await?;
+    assert_eq!(read(&pool).await?, used, "it was written again");
+    pool.close().await;
     test_db.close().await
 }
 

@@ -1,0 +1,97 @@
+//! What the real binary prints for whoever runs it.
+
+use std::process::Output;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use tokio::net::TcpListener;
+use tokio::process::Command;
+use zettel_api::{InstanceRole, ResetToken, SetupToken};
+use zettel_db::{Db, SecretHash};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::Actor;
+
+const URL: &str = "https://notes.example.org";
+
+/// Runs `zettel` until it ends. It has to end by itself.
+async fn zettel(db: &TestDb, bind: &str, arguments: &[&str]) -> Result<Output> {
+    let run = Command::new(env!("CARGO_BIN_EXE_zettel"))
+        .args(arguments)
+        .env_clear()
+        .env("DATABASE_URL", db.url())
+        .env("ZETTEL_BIND", bind)
+        .env("ZETTEL_PUBLIC_URL", URL)
+        .env("RUST_LOG", "off")
+        .kill_on_drop(true)
+        .output();
+    let ended = tokio::time::timeout(Duration::from_secs(20), run).await;
+    Ok(ended.context("it did not end")??)
+}
+
+/// What follows `before` in the only line that has it.
+fn after(output: &[u8], before: &str) -> Result<String> {
+    let output = String::from_utf8(output.to_vec())?;
+    let mut found = output.lines().filter_map(|line| line.strip_prefix(before));
+    let secret = found.next().with_context(|| format!("not in {output:?}"))?;
+    assert_eq!(found.next(), None, "{output}");
+    Ok(secret.to_owned())
+}
+
+/// The address is taken, so the server ends when it wants to listen. The link is there by then.
+#[tokio::test]
+async fn an_unclaimed_server_prints_its_setup_link_before_it_listens() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let db = Db::from_pool(test_db.pool().clone());
+    let taken = TcpListener::bind("127.0.0.1:0").await?;
+    let bind = taken.local_addr()?.to_string();
+    let mut links = Vec::new();
+    for _ in 0..2 {
+        let output = zettel(&test_db, &bind, &[]).await?;
+        assert!(!output.status.success());
+        let said = "Set up Zettel: https://notes.example.org/setup#";
+        let token = SetupToken::try_from(after(&output.stderr, said)?)?;
+        db.check_setup_link(&SecretHash::of(&token)).await?;
+        links.push(token);
+    }
+    let old = db.check_setup_link(&SecretHash::of(&links[0])).await;
+    assert!(old.is_err(), "a restart makes a new one");
+
+    let claim = "UPDATE instance_settings SET claimed_at = now(), setup_token_sha256 = NULL";
+    test_db.run(claim, &[]).await?;
+    let output = zettel(&test_db, &bind, &[]).await?;
+    let said = String::from_utf8(output.stderr)?;
+    assert!(!said.contains("Set up"), "{said}");
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_reset_link_is_printed_without_starting_a_server() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let db = Db::from_pool(test_db.pool().clone());
+    Actor::create(test_db.pool(), "Ana", InstanceRole::Admin).await?;
+    let taken = TcpListener::bind("127.0.0.1:0").await?;
+    let bind = taken.local_addr()?.to_string();
+
+    let output = zettel(&test_db, &bind, &["reset-link", "Ana@example.org"]).await?;
+    assert!(output.status.success(), "{output:?}");
+    let token = after(&output.stdout, "https://notes.example.org/reset#")?;
+    let token = SecretHash::of(&ResetToken::try_from(token)?);
+    assert!(db.reset_link_valid(&token).await?);
+    let said = String::from_utf8(output.stderr)?;
+    assert!(!said.contains("Set up"), "{said}");
+
+    for (arguments, why) in [
+        (&["reset-link", "ben@example.org"][..], "no such account"),
+        (&["reset-link", "ben"], "email address"),
+        (&["reset-link"], "zettel reset-link <email>"),
+        (&["reset-link", "a@b.c", "x"], "zettel reset-link <email>"),
+        (&["--help"], "zettel reset-link <email>"),
+    ] {
+        let output = zettel(&test_db, &bind, arguments).await?;
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+        assert!(output.stdout.is_empty(), "{arguments:?}");
+        let said = String::from_utf8(output.stderr)?;
+        assert!(said.contains(why), "{arguments:?}: {said}");
+    }
+    test_db.close().await
+}

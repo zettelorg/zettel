@@ -41,6 +41,12 @@ impl AppState {
         }
     }
 
+    /// The same with another hasher.
+    #[must_use]
+    pub fn with_hasher(self, hasher: PasswordHasher) -> Self {
+        Self { hasher, ..self }
+    }
+
     /// The database handle.
     #[must_use]
     pub fn db(&self) -> &Db {

@@ -48,6 +48,7 @@ url = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 utoipa-swagger-ui = { workspace = true }
+uuid = { workspace = true }
 zettel-api = { workspace = true }
 zettel-db = { workspace = true }
 zettel-oidc = { workspace = true }
@@ -57,6 +58,6 @@ zettel-oidc = { workspace = true }
 zettel-oidc-mock = { workspace = true }
 zettel-test-support = { workspace = true }
 reqwest = { workspace = true }
-# `process`: one test runs the real binary.
-tokio = { workspace = true, features = ["process"] }
+# `process`: some tests run the real binary. `test-util`: waiting without waiting.
+tokio = { workspace = true, features = ["process", "test-util"] }
 tower = { workspace = true, features = ["util"] }

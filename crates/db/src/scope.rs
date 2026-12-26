@@ -1,7 +1,10 @@
 //! Membership in one workspace.
 
 use sqlx::PgConnection;
-use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, UserId, WorkspaceId, WorkspaceRole};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, ApiTokenId, SessionId, TokenScope, UserId, WorkspaceId,
+    WorkspaceRole,
+};
 
 use crate::codec::decode;
 use crate::{Credential, Db, DbError, Principal, Refusal};
@@ -22,7 +25,16 @@ pub struct Scope {
     workspace_id: WorkspaceId,
     user_id: UserId,
     role: WorkspaceRole,
-    authority: Authority,
+    entered_with: EnteredWith,
+}
+
+/// What a [`Scope`] rests on, and what has to be valid still when it writes.
+#[derive(Debug, Clone, Copy)]
+enum EnteredWith {
+    Session(SessionId),
+    Token(ApiTokenId, TokenScope),
+    /// Nothing yet: the membership is made in this very transaction. Such a scope opens no other one.
+    Joining,
 }
 
 impl Scope {
@@ -49,7 +61,7 @@ impl Scope {
     /// takes a person at a browser.
     #[must_use]
     pub fn acting_role(&self) -> WorkspaceRole {
-        let highest = match self.authority {
+        let highest = match self.authority() {
             Authority::Session => WorkspaceRole::Owner,
             Authority::Token(TokenScope::Admin) => WorkspaceRole::Admin,
             Authority::Token(TokenScope::Read | TokenScope::Write) => WorkspaceRole::Member,
@@ -59,13 +71,16 @@ impl Scope {
 
     #[must_use]
     pub fn authority(&self) -> Authority {
-        self.authority
+        match self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => Authority::Session,
+            EnteredWith::Token(_, scope) => Authority::Token(scope),
+        }
     }
 
     /// The highest level the credential allows on any page.
     #[must_use]
     pub fn ceiling(&self) -> AccessLevel {
-        match self.authority {
+        match self.authority() {
             Authority::Token(TokenScope::Read) => AccessLevel::View,
             Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => {
                 AccessLevel::Full
@@ -91,7 +106,7 @@ impl Scope {
     /// Whether the credential may change anything. `write_in` asks this itself; a write that needs no
     /// lock has to.
     pub(crate) fn may_write(&self) -> Result<(), Refusal> {
-        match self.authority {
+        match self.authority() {
             Authority::Token(TokenScope::Read) => Err(Refusal::TOKEN_TOO_WEAK),
             Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => Ok(()),
         }
@@ -107,13 +122,85 @@ impl Scope {
             workspace_id,
             user_id,
             role,
-            authority: Authority::Session,
+            entered_with: EnteredWith::Joining,
         }
     }
 
-    pub(crate) fn with_role(self, role: WorkspaceRole) -> Self {
-        Self { role, ..self }
+    /// This scope as it is now, for a write. The workspace is locked already, so the role stays as it
+    /// is, and this locks what the scope was entered with until the transaction ends.
+    ///
+    /// Whatever ends a session or a token, or disables the account, therefore either comes first, and
+    /// the write is refused; or it waits for the write, and sees what that made.
+    ///
+    /// - A session's row is enough. Signing out, disabling and a password reset delete it, and the
+    ///   lock is the weakest that a `DELETE` waits for: noting the last use does not.
+    /// - A token outlives the disabling of its account, so there the account's row is locked, which a
+    ///   disabling and a reset lock first. The token is read afterwards, by another statement: one that
+    ///   waited for a lock sees the locked row as it is now, and every other row as it was before.
+    ///   Revoking a token and leaving the workspace are writes in the workspace themselves.
+    ///
+    /// Refuses as [`Refusal::SIGN_IN_FIRST`] what is not valid any more, and as
+    /// [`Refusal::NO_WORKSPACE`] someone who has left.
+    pub(crate) async fn hold(&self, conn: &mut PgConnection) -> Result<Self, DbError> {
+        let role = match self.entered_with {
+            EnteredWith::Session(id) => hold_session(conn, self.workspace_id, id).await?,
+            EnteredWith::Token(id, _) => self.hold_token(conn, id).await?,
+            EnteredWith::Joining => return Err(Refusal::SIGN_IN_FIRST.into()),
+        };
+        Ok(Self {
+            role: role.ok_or(Refusal::NO_WORKSPACE)?,
+            ..self.clone()
+        })
     }
+
+    async fn hold_token(
+        &self,
+        conn: &mut PgConnection,
+        id: ApiTokenId,
+    ) -> Result<Option<WorkspaceRole>, DbError> {
+        sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR SHARE")
+            .bind(self.user_id.0)
+            .execute(&mut *conn)
+            .await?;
+        let row = sqlx::query_scalar(
+            "SELECT m.role FROM api_tokens t JOIN users u ON u.id = t.user_id
+               LEFT JOIN memberships m ON m.workspace_id = t.workspace_id AND m.user_id = t.user_id
+              WHERE t.workspace_id = $1 AND t.id = $2 AND t.expires_at > now()
+                AND u.disabled_at IS NULL",
+        )
+        .bind(self.workspace_id.0)
+        .bind(id.0)
+        .fetch_optional(conn)
+        .await?;
+        held_role(row)
+    }
+}
+
+/// Makes sure that a session is valid until the transaction ends (see [`Scope::hold`]), and returns
+/// the role of its account in `workspace`, or `None` for someone who is no member.
+pub(crate) async fn hold_session(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    id: SessionId,
+) -> Result<Option<WorkspaceRole>, DbError> {
+    let row = sqlx::query_scalar(
+        "SELECT m.role FROM sessions s JOIN users u ON u.id = s.user_id
+           LEFT JOIN memberships m ON m.workspace_id = $1 AND m.user_id = s.user_id
+          WHERE s.id = $2 AND s.expires_at > now() AND u.disabled_at IS NULL
+            FOR KEY SHARE OF s",
+    )
+    .bind(workspace.0)
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await?;
+    held_role(row)
+}
+
+/// Reads the answer of one of the two queries above: no row for a credential that is not valid, and
+/// no role for someone who is no member.
+fn held_role(row: Option<Option<String>>) -> Result<Option<WorkspaceRole>, DbError> {
+    let role = row.ok_or(Refusal::SIGN_IN_FIRST)?;
+    role.as_deref().map(decode).transpose()
 }
 
 impl Refusal {
@@ -171,35 +258,25 @@ impl Db {
         principal: &Principal,
         workspace: WorkspaceId,
     ) -> Result<Scope, DbError> {
-        let authority = match principal.credential() {
-            Credential::Session { .. } => Authority::Session,
+        let entered_with = match principal.credential() {
+            Credential::Session { id, .. } => EnteredWith::Session(*id),
             Credential::Token { workspace_id, .. } if *workspace_id != workspace => {
                 return Err(Refusal::NO_WORKSPACE.into());
             }
-            Credential::Token { scope, .. } => Authority::Token(*scope),
+            Credential::Token { id, scope, .. } => EnteredWith::Token(*id, *scope),
         };
-        let mut conn = self.pool.acquire().await?;
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",
+        )
+        .bind(workspace.0)
+        .bind(principal.user_id().0)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(Scope {
             workspace_id: workspace,
             user_id: principal.user_id(),
-            role: role_in(&mut conn, workspace, principal.user_id()).await?,
-            authority,
+            role: decode(role.ok_or(Refusal::NO_WORKSPACE)?.as_str())?,
+            entered_with,
         })
     }
-}
-
-/// The role `user` has now, or [`Refusal::NO_WORKSPACE`].
-pub(crate) async fn role_in(
-    conn: &mut PgConnection,
-    workspace: WorkspaceId,
-    user: UserId,
-) -> Result<WorkspaceRole, DbError> {
-    let role: Option<String> = sqlx::query_scalar(
-        "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",
-    )
-    .bind(workspace.0)
-    .bind(user.0)
-    .fetch_optional(conn)
-    .await?;
-    decode(role.ok_or(Refusal::NO_WORKSPACE)?.as_str())
 }
