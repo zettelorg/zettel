@@ -83,22 +83,34 @@ function onKey(event: KeyboardEvent): void {
   if (state.open) pressedAt = event.timeStamp;
 }
 
+/** What a key makes of the text typed so far, or `null` for a key that writes nothing. */
+function typedWith({ text, enter }: TypedEarly, key: string): TypedEarly | null {
+  // After Enter the text is complete.
+  if (enter) return null;
+  if (key === "Enter") return { text, enter: true };
+  if (key === "Backspace") return { text: text.slice(0, -1), enter };
+  return key.length === 1 ? { text: text + key, enter } : null;
+}
+
+/** Whether a key comes between the switcher's key and its box, and is no shortcut or composition. */
+function comesEarly(event: KeyboardEvent): boolean {
+  if (!state.open || boxThere || event.timeStamp - pressedAt > EARLY_MS) return false;
+  return !(event.isComposing || event.ctrlKey || event.metaKey || event.altKey);
+}
+
 /**
  * A key that follows the one that asked for the switcher, while no box is there to take it: on
  * a first visit the switcher's code is still on its way. What it writes is kept for the box, and
  * kept from whatever has the focus, which it was not meant for. Only for a moment: a switcher
- * that does not come must not swallow what is typed.
+ * that does not come must not swallow what is typed. Escape takes the request back.
  */
 function onEarlyKey(event: KeyboardEvent): void {
-  if (!state.open || boxThere || event.timeStamp - pressedAt > EARLY_MS) return;
-  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-  const { text, enter } = early;
-  if (event.key === "Escape") set(false);
-  else if (enter) return;
-  else if (event.key === "Enter") early = { text, enter: true };
-  else if (event.key === "Backspace") early = { text: text.slice(0, -1), enter };
-  else if (event.key.length === 1) early = { text: text + event.key, enter };
-  else return;
+  if (!comesEarly(event)) return;
+  const escaped = event.key === "Escape";
+  const typed = escaped ? nothingTyped : typedWith(early, event.key);
+  if (typed === null) return;
+  if (escaped) set(false);
+  else early = typed;
   event.preventDefault();
   event.stopPropagation();
 }
