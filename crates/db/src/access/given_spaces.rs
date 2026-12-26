@@ -5,11 +5,12 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, Grantee, SpaceId, UserId, WorkspaceId, WorkspaceRole};
 
-use super::grants::{grant, store_grant};
+use super::grants::{grant, grantees_on, store_grant, ungrant};
+use super::readers_of;
 use super::spaces::{SpaceSeed, delete_space_row, has_pages, insert_space};
-use crate::DbError;
 use crate::tree::position::between;
 use crate::write::WorkspaceTx;
+use crate::{DbError, WorkspaceAudit};
 
 /// Makes the first space of a new workspace, in which everyone may edit. Nobody has full access to it
 /// before [`welcome`], because only a member can be on a list, and there is none yet.
@@ -63,13 +64,14 @@ async fn private_space(
     Ok(found.map(|(space, list)| (SpaceId(space), AccessListId(list))))
 }
 
-/// Makes a private space for a member who has none, and returns its list. Somebody who was a guest for a
-/// while still has theirs.
+/// Sees to it that a member has a private space which is theirs alone: makes one, or gives back the one
+/// that somebody has who was a guest for a while. Returns its list if it is new.
 pub(crate) async fn give_private_space(
     tx: &mut WorkspaceTx,
     member: UserId,
 ) -> Result<Option<AccessListId>, DbError> {
-    if private_space(tx, member).await?.is_some() {
+    if let Some((space, list)) = private_space(tx, member).await? {
+        give_back(tx, member, space, list).await?;
         return Ok(None);
     }
     let seed = SpaceSeed {
@@ -84,6 +86,47 @@ pub(crate) async fn give_private_space(
     let member = Grantee::User { user_id: member };
     grant(tx, list, member, AccessLevel::Full).await?;
     Ok(Some(list))
+}
+
+/// Takes everybody off the default list of a private space but its owner. While they were a guest nobody
+/// had full access to it, so an admin may have taken it over; and nobody could take that back, because a
+/// private space cannot be shared.
+///
+/// Pages in it that have lists of their own keep them, and the owner has full access to those too, which
+/// the admin may have shut them out of.
+async fn give_back(
+    tx: &mut WorkspaceTx,
+    owner: UserId,
+    space: SpaceId,
+    list: AccessListId,
+) -> Result<(), DbError> {
+    let owner_line = Grantee::User { user_id: owner };
+    let mut is_returned = false;
+    for grantee in grantees_on(tx, list).await? {
+        if grantee == owner_line {
+            continue;
+        }
+        let readers = readers_of(tx, grantee).await?;
+        ungrant(tx, list, grantee).await?;
+        tx.access_changed(readers);
+        is_returned = true;
+    }
+    let standing_alone: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM access_lists
+          WHERE workspace_id = $1 AND space_id = $2 AND inherits_from IS NULL",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(space.0)
+    .fetch_all(tx.conn())
+    .await?;
+    for list in standing_alone {
+        grant(tx, AccessListId(list), owner_line, AccessLevel::Full).await?;
+    }
+    if is_returned {
+        tx.audit(&WorkspaceAudit::PrivateSpaceReturned { owner })
+            .await?;
+    }
+    Ok(())
 }
 
 /// Deletes the private space of somebody who is about to leave, if nothing was ever put in it or all of

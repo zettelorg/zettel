@@ -3,4 +3,4 @@
 /**
  * Build metadata for the running server.
  */
-export type Info = { name: string; version: string };
+export type Info = { name: string, version: string, };

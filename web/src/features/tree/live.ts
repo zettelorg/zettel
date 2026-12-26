@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { WorkspaceId } from "@/api/types";
+import type { WorkspaceEvent, WorkspaceId } from "@/api/types";
 
 import type { MoveInput } from "./actions";
 import { forgetPages, watchWorkspace, type WorkspaceEnd } from "./events";
@@ -20,6 +20,11 @@ export interface Live {
    * the workspace is over for the person.
    */
   connect: (onEnd: (why: WorkspaceEnd) => void) => () => void;
+  /**
+   * Tells `on` about every event of the workspace until the result is called. There is one
+   * connection for a workspace in a tab, this one: whoever else needs its events listens here.
+   */
+  listen: (on: (event: WorkspaceEvent) => void) => () => void;
 }
 
 /** How long the tree may be newer than its saved copy. */
@@ -40,6 +45,10 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let saving: ReturnType<typeof setTimeout> | undefined;
   let connected = false;
+  const listeners = new Set<(event: WorkspaceEvent) => void>();
+  const heard = (event: WorkspaceEvent) => {
+    for (const on of [...listeners]) on(event);
+  };
 
   const later = (run: () => void, wait: number) => {
     const timer = setTimeout(() => {
@@ -80,7 +89,7 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
     const stopSeeding = client.getQueryCache().subscribe(({ type }) => {
       if (type === "added" || type === "updated") seed();
     });
-    const stopWatching = watchWorkspace(client, workspace, store, onEnd);
+    const stopWatching = watchWorkspace(client, workspace, store, onEnd, heard);
     return () => {
       connected = false;
       stopWatching();
@@ -92,5 +101,12 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
     };
   };
 
-  return { workspace, store, asking: new Slot<MoveInput | null>(null), connect };
+  const listen: Live["listen"] = (on) => {
+    listeners.add(on);
+    return () => {
+      listeners.delete(on);
+    };
+  };
+
+  return { workspace, store, asking: new Slot<MoveInput | null>(null), connect, listen };
 }

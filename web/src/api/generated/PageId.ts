@@ -3,4 +3,4 @@
 /**
  * A page.
  */
-export type PageId = { __brand: "PageId" } & string;
+export type PageId = { "__brand": "PageId" } & string;

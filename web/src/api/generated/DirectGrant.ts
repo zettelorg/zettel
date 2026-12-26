@@ -5,15 +5,13 @@ import type { AccessStanding } from "./AccessStanding";
 /**
  * What a page or a space itself gives to somebody, and what happens when that is taken away.
  */
-export type DirectGrant = {
-  level: AccessLevel;
-  /**
-   * What they keep without it; `null` if they could not open it any more.
-   */
-  without: AccessStanding | null;
-  /**
-   * What the reader keeps without it; `null` if they could not open it any more. For most lines that
-   * is what they have now.
-   */
-  mine_without: AccessLevel | null;
-};
+export type DirectGrant = { level: AccessLevel, 
+/**
+ * What they keep without it; `null` if they could not open it any more.
+ */
+without: AccessStanding | null, 
+/**
+ * What the reader keeps without it; `null` if they could not open it any more. For most lines that
+ * is what they have now.
+ */
+mine_without: AccessLevel | null, };

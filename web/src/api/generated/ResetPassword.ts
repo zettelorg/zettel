@@ -2,4 +2,4 @@
 import type { NewPassword } from "./NewPassword";
 import type { ResetToken } from "./ResetToken";
 
-export type ResetPassword = { token: ResetToken; password: NewPassword };
+export type ResetPassword = { token: ResetToken, password: NewPassword, };

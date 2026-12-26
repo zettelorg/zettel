@@ -7,13 +7,8 @@ import type { ProviderName } from "./ProviderName";
 /**
  * The question before an account is connected. Nothing is connected without a yes.
  */
-export type PendingConnection = {
-  id: ConnectionId;
-  kind: ConnectionKind;
-  provider: ProviderName;
-  /**
-   * What the provider says, if it says anything.
-   */
-  provider_email: string | null;
-  account_email: EmailAddress;
-};
+export type PendingConnection = { id: ConnectionId, kind: ConnectionKind, provider: ProviderName, 
+/**
+ * What the provider says, if it says anything.
+ */
+provider_email: string | null, account_email: EmailAddress, };

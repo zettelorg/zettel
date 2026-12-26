@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import type { PageId } from "@/api/types";
-import { unknownOutcome } from "@/features/sharing";
+import { unknownOutcome } from "@/api/outcome";
 import { useTreeActions } from "@/features/tree";
 import { showToast } from "@/ui";
 

@@ -44,7 +44,7 @@ const SPACES: &str = concat!(
        JOIN access_lists dl ON dl.workspace_id = $1 AND dl.space_id = s.id AND dl.page_id IS NULL
        JOIN readable r ON r.id = dl.id
       WHERE s.workspace_id = $1
-      ORDER BY s.kind = 'private', CASE s.kind WHEN 'team' THEN s.position END, s.id"
+      ORDER BY s.kind = 'private', s.position, s.id"
 );
 
 #[derive(sqlx::FromRow)]
@@ -246,6 +246,9 @@ impl Db {
             SpaceEdit::Rename { name } => {
                 team_only(&space)?;
                 rename(&mut tx, &space, name).await?;
+                let space = space.space_id();
+                tx.audit(&WorkspaceAudit::SpaceRenamed { space, to: name })
+                    .await?;
             }
             SpaceEdit::SetIcon { icon } => set_icon(&mut tx, &space, Some(icon)).await?,
             SpaceEdit::ClearIcon => set_icon(&mut tx, &space, None).await?,

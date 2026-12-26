@@ -2,10 +2,8 @@
 import type { PageId } from "./PageId";
 import type { Position } from "./Position";
 
-export type Favorite = {
-  page_id: PageId;
-  /**
-   * Among the member's favourites, not in the tree.
-   */
-  position: Position;
-};
+export type Favorite = { page_id: PageId, 
+/**
+ * Among the member's favourites, not in the tree.
+ */
+position: Position, };

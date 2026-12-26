@@ -3,4 +3,4 @@
 /**
  * A question before an account is connected (not its secret).
  */
-export type ConnectionId = { __brand: "ConnectionId" } & string;
+export type ConnectionId = { "__brand": "ConnectionId" } & string;

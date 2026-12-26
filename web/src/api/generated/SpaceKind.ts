@@ -4,12 +4,8 @@ import type { UserId } from "./UserId";
 /**
  * Who a space is for.
  */
-export type SpaceKind =
-  | { kind: "team" }
-  | {
-      kind: "private";
-      /**
-       * `null` once that member has left the workspace.
-       */
-      owner: UserId | null;
-    };
+export type SpaceKind = { "kind": "team" } | { "kind": "private", 
+/**
+ * `null` once that member has left the workspace.
+ */
+owner: UserId | null, };

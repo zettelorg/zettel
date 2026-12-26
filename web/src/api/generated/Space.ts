@@ -9,17 +9,12 @@ import type { SpaceName } from "./SpaceName";
 /**
  * A space the reader can open.
  */
-export type Space = {
-  id: SpaceId;
-  kind: SpaceKind;
-  name: SpaceName;
-  icon: Icon | null;
-  /**
-   * Among the team spaces. A private space is not in that order, and its position means nothing.
-   */
-  position: Position;
-  /**
-   * What the reader may do with the pages that have no access list of their own.
-   */
-  level: AccessLevel;
-};
+export type Space = { id: SpaceId, kind: SpaceKind, name: SpaceName, icon: Icon | null, 
+/**
+ * Among the team spaces. A private space is not in that order, and its position means nothing.
+ */
+position: Position, 
+/**
+ * What the reader may do with the pages that have no access list of their own.
+ */
+level: AccessLevel, };

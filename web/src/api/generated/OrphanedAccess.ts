@@ -7,16 +7,13 @@ import type { Person } from "./Person";
  * Content that nobody has full access to. It is shown without a title or a name, because the admin
  * who reads this may not open it.
  */
-export type OrphanedAccess = {
-  access_list_id: AccessListId;
-  place: OrphanPlace;
-  /**
-   * `null` when it is not known, or once that account is deleted.
-   */
-  last_owner: Person | null;
-  /**
-   * How many pages open with it, those in the trash included. Pages in a space that stand alone are
-   * not among them. 0 for a space without any others.
-   */
-  page_count: number;
-};
+export type OrphanedAccess = { access_list_id: AccessListId, place: OrphanPlace, 
+/**
+ * `null` when it is not known, or once that account is deleted.
+ */
+last_owner: Person | null, 
+/**
+ * How many pages open with it, those in the trash included. Pages in a space that stand alone are
+ * not among them. 0 for a space without any others.
+ */
+page_count: number, };

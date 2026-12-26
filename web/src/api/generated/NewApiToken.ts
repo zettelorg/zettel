@@ -4,9 +4,4 @@ import type { TokenName } from "./TokenName";
 import type { TokenReach } from "./TokenReach";
 import type { TokenScope } from "./TokenScope";
 
-export type NewApiToken = {
-  name: TokenName;
-  scope: TokenScope;
-  reach: TokenReach;
-  lifetime: TokenLifetime;
-};
+export type NewApiToken = { name: TokenName, scope: TokenScope, reach: TokenReach, lifetime: TokenLifetime, };

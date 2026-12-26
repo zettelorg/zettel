@@ -5,10 +5,8 @@ import type { PageNode } from "./PageNode";
 /**
  * Up to 5,000 pages of the tree, by id, without those in the trash.
  */
-export type TreePage = {
-  pages: Array<PageNode>;
-  /**
-   * The last id of this part, to ask for the next one with; `null` on the last part.
-   */
-  next: PageId | null;
-};
+export type TreePage = { pages: Array<PageNode>, 
+/**
+ * The last id of this part, to ask for the next one with; `null` on the last part.
+ */
+next: PageId | null, };

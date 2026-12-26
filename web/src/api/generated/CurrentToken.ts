@@ -6,11 +6,8 @@ import type { WorkspaceSummary } from "./WorkspaceSummary";
 /**
  * The API token that a request came with, for a program that wants to know what it may do.
  */
-export type CurrentToken = {
-  token: ApiToken;
-  workspace: WorkspaceSummary;
-  /**
-   * In whose name the program acts.
-   */
-  user: Person;
-};
+export type CurrentToken = { token: ApiToken, workspace: WorkspaceSummary, 
+/**
+ * In whose name the program acts.
+ */
+user: Person, };

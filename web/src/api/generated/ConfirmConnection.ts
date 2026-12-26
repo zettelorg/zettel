@@ -4,4 +4,4 @@ import type { ConnectionId } from "./ConnectionId";
 /**
  * A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.
  */
-export type ConfirmConnection = { id: ConnectionId };
+export type ConfirmConnection = { id: ConnectionId, };

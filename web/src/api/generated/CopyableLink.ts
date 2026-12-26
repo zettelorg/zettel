@@ -6,4 +6,4 @@ import type { Timestamp } from "./Timestamp";
  * A link that is shown once. Its secret is in the fragment, as in
  * `https://notes.example.org/reset#…`, which browsers do not send to servers.
  */
-export type CopyableLink = { url: SecretUrl; expires_at: Timestamp };
+export type CopyableLink = { url: SecretUrl, expires_at: Timestamp, };

@@ -6,11 +6,8 @@ import type { UnlinkedAccount } from "./UnlinkedAccount";
 /**
  * Single sign-on, for this server's admins.
  */
-export type SsoOverview = {
-  password: PasswordSignIn;
-  providers: Array<SsoSettings>;
-  /**
-   * Enabled accounts that are not connected, without those whom another admin made an admin.
-   */
-  unlinked: Array<UnlinkedAccount>;
-};
+export type SsoOverview = { password: PasswordSignIn, providers: Array<SsoSettings>, 
+/**
+ * Enabled accounts that are not connected, without those whom another admin made an admin.
+ */
+unlinked: Array<UnlinkedAccount>, };

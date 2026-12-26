@@ -358,3 +358,47 @@ async fn random_changes_never_leave_a_page_without_full_access_or_change_one_wit
     assert_eq!(test_db.texts(wrong, &[]).await?, []);
     test_db.close().await
 }
+
+/// Whoever could read the page before is told, and that is more people than are on the new list.
+#[tokio::test]
+async fn restricting_announces_it_to_those_who_could_open_the_page() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    for keep in [RestrictKeep::OnlyMe, RestrictKeep::CurrentPeople] {
+        let mut signals = db.signals();
+        db.restrict_page(&owner, pages.root, keep).await?;
+        let told = announced(&mut signals);
+        let Some(Committed::Workspace { signals: told, .. }) = told.first() else {
+            anyhow::bail!("nothing was announced");
+        };
+        let before = Readers::Of(vec![pages.team.list]);
+        assert_eq!(told.last(), Some(&WorkspaceSignal::AccessChanged(before)));
+        db.inherit_page_access(&owner, pages.root).await?;
+    }
+    test_db.close().await
+}
+
+/// It says who came with which invite, and is no way in any more.
+#[tokio::test]
+async fn only_me_keeps_the_invites_that_were_accepted() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let accept = "UPDATE invites SET accepted_at = now() WHERE id = $1::uuid";
+    test_db
+        .run(accept, &[&pages.page_invite.0.to_string()])
+        .await?;
+    let tree = Tree::new(&test_db, &world.a);
+    tree.invite(pages.restricted, AccessLevel::View, &world.a.member)
+        .await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    db.restrict_page(&member, pages.restricted, RestrictKeep::OnlyMe)
+        .await?;
+    let access = db
+        .page_access(&member, pages.restricted, AccessLevel::Full)
+        .await?;
+    let left = db.page_invites(&access).await?;
+    let ids: Vec<_> = left.iter().map(|invite| invite.id).collect();
+    assert_eq!(ids, [pages.page_invite]);
+    test_db.close().await
+}

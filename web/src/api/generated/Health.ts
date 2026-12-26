@@ -4,4 +4,4 @@ import type { HealthStatus } from "./HealthStatus";
 /**
  * Liveness of the server, plus the state of its dependencies.
  */
-export type Health = { status: HealthStatus };
+export type Health = { status: HealthStatus, };

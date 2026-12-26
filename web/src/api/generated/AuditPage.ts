@@ -5,10 +5,8 @@ import type { AuditEntryId } from "./AuditEntryId";
 /**
  * Up to 100 entries, newest first.
  */
-export type AuditPage = {
-  entries: Array<AuditEntry>;
-  /**
-   * Where the next page starts; `null` on the last one.
-   */
-  next: AuditEntryId | null;
-};
+export type AuditPage = { entries: Array<AuditEntry>, 
+/**
+ * Where the next page starts; `null` on the last one.
+ */
+next: AuditEntryId | null, };

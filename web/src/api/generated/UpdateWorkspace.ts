@@ -4,4 +4,4 @@ import type { WorkspaceName } from "./WorkspaceName";
 /**
  * The address of a workspace never changes, so links to it stay valid.
  */
-export type UpdateWorkspace = { name: WorkspaceName };
+export type UpdateWorkspace = { name: WorkspaceName, };

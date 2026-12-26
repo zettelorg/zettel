@@ -39,7 +39,8 @@ function kindOf({ kind }: Space, me: UserId, role: WorkspaceRole): string {
     case "team":
       return "Team space";
     case "private":
-      if (kind.owner !== me) return "A private space whose owner has left or is a guest now.";
+      if (kind.owner === null) return "A private space whose owner has left the workspace.";
+      if (kind.owner !== me) return "A private space whose owner is a guest now.";
       return role === "guest"
         ? "Your private space from before you were a guest. An admin may have taken it over."
         : "Your private space. Only you can open it, and it keeps its name.";
@@ -62,7 +63,10 @@ function actionsFor(space: Space, spaces: readonly Space[], role: WorkspaceRole)
   const isTeam = space.kind.kind === "team";
   const read: Action[] = isTeam && atLeast(role, "member") ? ["access"] : [];
   if (!atLeastLevel(space.level, "full")) return read;
-  if (!isTeam) return ["icon"];
+  // A private space keeps its name, its one person and its place. One that nobody owns any more
+  // can go, once it is empty.
+  if (space.kind.kind === "private")
+    return space.kind.owner === null ? ["icon", "delete"] : ["icon"];
   const { before, after } = neighbours(space, spaces);
   const moves: Action[] = [...(before ? ["up" as const] : []), ...(after ? ["down" as const] : [])];
   return [...read, "rename", "icon", ...moves, "delete"];

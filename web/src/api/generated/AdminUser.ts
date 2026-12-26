@@ -9,15 +9,8 @@ import type { UserId } from "./UserId";
 /**
  * An account as an instance admin sees it.
  */
-export type AdminUser = {
-  id: UserId;
-  email: EmailAddress;
-  display_name: DisplayName;
-  instance_role: AccountRole;
-  account: AccountStatus;
-  created_at: Timestamp;
-  /**
-   * The latest use of any of the account's sessions that still exist.
-   */
-  last_seen_at: Timestamp | null;
-};
+export type AdminUser = { id: UserId, email: EmailAddress, display_name: DisplayName, instance_role: AccountRole, account: AccountStatus, created_at: Timestamp, 
+/**
+ * The latest use of any of the account's sessions that still exist.
+ */
+last_seen_at: Timestamp | null, };

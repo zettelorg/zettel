@@ -15,7 +15,7 @@ const withLevel = (level: Page["node"]["level"]): Page => ({
 });
 
 async function openTrashed(page: Page = inTrash, served = serve({ pages: [roadmap, page] })) {
-  served.api.mock({ [`GET ${W}/trash`]: () => [] });
+  served.api.mock({ [`GET ${W}/trash`]: () => ({ pages: [], next: null }) });
   const app = await open(addressOf(page.node), served);
   await screen.findByText("This page is in the trash");
   return { ...app, served };

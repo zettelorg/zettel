@@ -3,4 +3,4 @@
 /**
  * A workspace.
  */
-export type WorkspaceId = { __brand: "WorkspaceId" } & string;
+export type WorkspaceId = { "__brand": "WorkspaceId" } & string;

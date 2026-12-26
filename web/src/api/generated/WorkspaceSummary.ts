@@ -7,9 +7,4 @@ import type { WorkspaceSlug } from "./WorkspaceSlug";
 /**
  * A workspace, and the caller's role in it.
  */
-export type WorkspaceSummary = {
-  id: WorkspaceId;
-  name: WorkspaceName;
-  slug: WorkspaceSlug;
-  role: WorkspaceRole;
-};
+export type WorkspaceSummary = { id: WorkspaceId, name: WorkspaceName, slug: WorkspaceSlug, role: WorkspaceRole, };

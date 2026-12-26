@@ -3,4 +3,4 @@
 /**
  * Whether the provider answers the way it should.
  */
-export type ProviderCheck = { state: "working" } | { state: "failing"; reason: string };
+export type ProviderCheck = { "state": "working" } | { "state": "failing", reason: string, };

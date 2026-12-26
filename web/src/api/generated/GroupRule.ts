@@ -5,11 +5,8 @@ import type { WorkspaceSlug } from "./WorkspaceSlug";
 /**
  * People in a group of the provider join a workspace when they sign in.
  */
-export type GroupRule = {
-  /**
-   * As the provider writes it. `*` is everyone who signs in.
-   */
-  group: string;
-  workspace: WorkspaceSlug;
-  role: InviteRole;
-};
+export type GroupRule = { 
+/**
+ * As the provider writes it. `*` is everyone who signs in.
+ */
+group: string, workspace: WorkspaceSlug, role: InviteRole, };

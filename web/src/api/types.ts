@@ -153,6 +153,8 @@ export type { TokenLifetime } from "./generated/TokenLifetime";
 export type { TokenName } from "./generated/TokenName";
 export type { TokenReach } from "./generated/TokenReach";
 export type { TokenScope } from "./generated/TokenScope";
+export type { TrashCursor } from "./generated/TrashCursor";
+export type { TrashPart } from "./generated/TrashPart";
 export type { TrashedPage } from "./generated/TrashedPage";
 export type { TreePage } from "./generated/TreePage";
 export type { UnlinkedAccount } from "./generated/UnlinkedAccount";

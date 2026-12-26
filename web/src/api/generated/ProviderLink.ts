@@ -3,4 +3,4 @@ import type { LinkState } from "./LinkState";
 import type { ProviderKey } from "./ProviderKey";
 import type { ProviderName } from "./ProviderName";
 
-export type ProviderLink = { provider: ProviderKey; name: ProviderName; link: LinkState };
+export type ProviderLink = { provider: ProviderKey, name: ProviderName, link: LinkState, };
