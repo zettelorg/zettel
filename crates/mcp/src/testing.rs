@@ -14,11 +14,11 @@ use serde_json::{Value, json};
 use zettel_api::{TokenScope, WorkspaceId};
 use zettel_ops::Catalog;
 
-use crate::Caller;
 use crate::api::Api;
 use crate::failure::Failure;
 use crate::finder::Finder;
 use crate::tools::Tools;
+use crate::{Approval, Caller};
 
 /// The document as it is committed, which `check:gen` holds to the routes.
 pub(crate) fn catalog_of_the_api() -> Catalog {
@@ -109,7 +109,10 @@ pub(crate) struct Got {
     pub(crate) body: Value,
 }
 
-/// Answers what it was told to, and `204` to everything else.
+/// What every change does that this API is asked for.
+pub(crate) const LINE: &str = "Read by 4 people: Family";
+
+/// Answers what it was told to, and `204` to everything else. It makes no change without the right line.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FakeApi {
     answers: HashMap<String, (u16, Value)>,
@@ -130,6 +133,12 @@ impl FakeApi {
     async fn answer(self, request: Request) -> Response {
         let (parts, body) = request.into_parts();
         let route = format!("{} {}", parts.method, parts.uri);
+        if let Some(approval) = parts.extensions.get::<Approval>()
+            && !approval.covers(LINE.to_owned())
+        {
+            let refusal = json!({ "code": "conflict", "message": "not approved", "field": null });
+            return (StatusCode::CONFLICT, Json(refusal)).into_response();
+        }
         let body = to_bytes(body, usize::MAX).await.unwrap();
         self.got.lock().unwrap().push(Got {
             route: route.clone(),
@@ -160,12 +169,6 @@ impl FakeApi {
 
     pub(crate) fn got(&self) -> Vec<Got> {
         self.got.lock().unwrap().clone()
-    }
-
-    /// Those that changed something.
-    pub(crate) fn changes(&self) -> Vec<Got> {
-        let got = self.got().into_iter();
-        got.filter(|it| !it.route.starts_with("GET ")).collect()
     }
 }
 

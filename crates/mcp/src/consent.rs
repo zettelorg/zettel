@@ -4,8 +4,6 @@
 use serde_json::{Map, Value};
 use zettel_ops::{Asked, Fields};
 
-use crate::failure::Failure;
-
 /// The type of the question in the API, and its two answers.
 const TYPE: &str = "AccessChangeConsent";
 const ASK: &str = "ask";
@@ -44,39 +42,16 @@ impl Question {
 
     /// Takes the question out of the schema of the body, also out of its variants.
     pub(crate) fn leave_out(&self, schema: &mut Value) {
-        if let Some(properties) = schema["properties"].as_object_mut() {
+        if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
             properties.remove(&self.field);
         }
-        if let Some(required) = schema["required"].as_array_mut() {
+        if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
             required.retain(|name| *name != self.field);
         }
-        for variant in schema["oneOf"].as_array_mut().into_iter().flatten() {
+        let variants = schema.get_mut("oneOf").and_then(Value::as_array_mut);
+        for variant in variants.into_iter().flatten() {
             self.leave_out(variant);
         }
-    }
-
-    /// Refuses an answer that the model gives itself, wherever it puts it.
-    pub(crate) fn is_not_answered(&self, arguments: &Map<String, Value>) -> Result<(), Failure> {
-        if arguments
-            .iter()
-            .any(|(name, value)| self.is_in(name, value))
-        {
-            let message = format!(
-                "`{}` is no argument of this tool: another tool agrees to a change of who can see a page",
-                self.field
-            );
-            return Err(Failure::bad_request(message, &self.field));
-        }
-        Ok(())
-    }
-
-    fn is_in(&self, name: &str, value: &Value) -> bool {
-        *name == self.field
-            || match value {
-                Value::Object(fields) => fields.iter().any(|(name, value)| self.is_in(name, value)),
-                Value::Array(items) => items.iter().any(|item| self.is_in("", item)),
-                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
-            }
     }
 
     /// Answers in the place of the model.

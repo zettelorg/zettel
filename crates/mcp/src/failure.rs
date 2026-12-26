@@ -10,8 +10,10 @@ pub(crate) struct Failure(Map<String, Value>);
 /// What can only go wrong here, and has no code in the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolProblem {
-    /// The line that says who reads the place of a change is not the true one.
+    /// The line that says what a change does is not the true one.
     DestinationChanged,
+    /// What was cut is not the same any more.
+    ChangedMeanwhile,
     /// The tool runs only under its own name, where a person sees it.
     CallByName,
     /// No call can do this with this token.
@@ -22,6 +24,7 @@ impl ToolProblem {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::DestinationChanged => "destination_changed",
+            Self::ChangedMeanwhile => "changed_meanwhile",
             Self::CallByName => "call_by_name",
             Self::NotWithThisToken => "not_with_this_token",
         }
@@ -75,9 +78,9 @@ impl Failure {
         Value::Object(self.0)
     }
 
-    #[cfg(test)]
     pub(crate) fn code(&self) -> &str {
-        self.0["code"].as_str().unwrap_or_default()
+        let code = self.0.get("code").and_then(Value::as_str);
+        code.unwrap_or_default()
     }
 
     #[cfg(test)]

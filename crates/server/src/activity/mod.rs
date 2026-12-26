@@ -6,18 +6,17 @@ mod reads;
 use std::sync::{Arc, OnceLock};
 
 use axum::Json;
-use axum::body::{Body, to_bytes};
 use axum::extract::{FromRequestParts as _, MatchedPath, RawPathParams, Request, State};
 use axum::http::header;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
-use serde_json::Value;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
 use zettel_db::Scope;
+use zettel_mcp::Approval;
 use zettel_ops::{Effect, Operation};
 
 use crate::AppState;
@@ -61,8 +60,10 @@ pub(crate) async fn begin(
         scope
     } else {
         let subject = subject(parts, state).await;
-        let id = operation.id.as_str();
-        state.db().begin_activity(scope, id, subject).await?
+        // Two tools can be the same route, and one of them does more.
+        let approval = parts.extensions.get::<Approval>();
+        let name = approval.map_or(operation.id.as_str(), Approval::tool);
+        state.db().begin_activity(scope, name, subject).await?
     };
     if let Some(Noted(noted)) = parts.extensions.get() {
         // Nobody else fills it. If somebody did, theirs would be the same.
@@ -89,6 +90,7 @@ pub(crate) async fn follow(
     if !request.headers().contains_key(header::AUTHORIZATION) {
         return next.run(request).await;
     }
+    let approval = request.extensions().get::<Approval>().cloned();
     let noted = Noted::default();
     request.extensions_mut().insert(noted.clone());
     let response = next.run(request).await;
@@ -99,18 +101,19 @@ pub(crate) async fn follow(
     if outcome == Some(Ok(())) {
         state.read_counts().add(scope, operation);
     }
+    let is_rehearsal = approval.is_some_and(|approval| approval.missing().is_some());
     match (scope.activity(), outcome) {
-        (None, _) | (_, None) => response,
-        (Some(line), Some(Ok(()))) => {
-            let (response, subject) = with_its_id(response).await;
-            state.db().end_activity(line, Ok(()), subject);
-            response
+        // The program has only found out what the change would do.
+        (Some(line), _) if is_rehearsal => {
+            state.db().forget_activity(line);
+            if let Some(token) = scope.token() {
+                state.limits().was_a_rehearsal(token);
+            }
         }
-        (Some(line), Some(Err(code))) => {
-            state.db().end_activity(line, Err(code), None);
-            response
-        }
+        (Some(line), Some(outcome)) => state.db().end_activity(line, outcome),
+        (Some(_), None) | (None, _) => {}
     }
+    response
 }
 
 /// What became of a request, or `None` if nobody knows. Every error of the API brings its code along, and
@@ -121,21 +124,6 @@ fn outcome(response: &Response) -> Option<Result<(), ApiErrorCode>> {
     }
     let code = *response.extensions().get::<ApiErrorCode>()?;
     (code != ApiErrorCode::OutcomeUnknown).then_some(Err(code))
-}
-
-/// The answer, and the id of what it is about: its own, or for a page the one in its node.
-async fn with_its_id(response: Response) -> (Response, Option<Uuid>) {
-    let (parts, body) = response.into_parts();
-    // It is in memory already: whatever changes something answers with JSON, or nothing.
-    let Ok(body) = to_bytes(body, usize::MAX).await else {
-        tracing::error!("the answer to a change broke off");
-        return (Response::from_parts(parts, Body::empty()), None);
-    };
-    let json: Value = serde_json::from_slice(&body).unwrap_or_default();
-    let id = ["/id", "/node/id"]
-        .into_iter()
-        .find_map(|path| json.pointer(path)?.as_str()?.parse().ok());
-    (Response::from_parts(parts, body.into()), id)
 }
 
 /// What the caller's own API tokens changed in this workspace, newest first, 100 at a time.

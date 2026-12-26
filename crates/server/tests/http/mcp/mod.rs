@@ -4,6 +4,7 @@
 mod activity;
 mod carry;
 mod endpoint;
+mod lines;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode, header};
@@ -75,13 +76,14 @@ impl Assistant {
         })
     }
 
-    /// The same as a model does it that has read nothing before: with the destination that the first answer
-    /// says is right.
+    /// The same as a model does it that has read nothing before: with the line that the first answer says is
+    /// right.
     pub(crate) async fn insist(&self, tool: &str, mut arguments: Value) -> Result<Told> {
         let first = self.call(tool, arguments.clone()).await?;
         match &first {
             Told::Refused(error) if first.code() == "destination_changed" => {
-                arguments["destination"] = error["destination"].clone();
+                let argument = error["field"].as_str().context("no field")?;
+                arguments[argument] = error[argument].clone();
                 self.call(tool, arguments).await
             }
             Told::Done(_) | Told::Refused(_) => Ok(first),

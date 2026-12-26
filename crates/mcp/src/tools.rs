@@ -7,15 +7,18 @@ use rmcp::model::{JsonObject, MetaObject, Tool as Definition, ToolAnnotations};
 use serde_json::Value;
 use uuid::Uuid;
 use zettel_api::TokenScope;
-use zettel_ops::{Body, Catalog, Effect, Exposure, Method, Operation, OperationId, TokenNeed};
+use zettel_ops::{Catalog, Effect, Exposure, Method, Operation, OperationId, TokenNeed};
 
 use crate::Caller;
 use crate::api::Api;
+use crate::approval::{self, Approval};
+use crate::check::check;
 use crate::consent::Consent;
-use crate::destination::{self, Goes};
-use crate::failure::Failure;
+use crate::destination;
+use crate::excerpt::{self, CONTINUE};
+use crate::failure::{Failure, ToolProblem};
 use crate::finder;
-use crate::input::{Call, DESTINATION, Fault, Input};
+use crate::input::{Call, Fault, Input};
 use crate::options::{Options, Shown};
 
 /// Answers about one page, with the line that a change of it has to have as its destination.
@@ -47,7 +50,8 @@ pub(crate) struct Tool {
     in_space: bool,
     input: Input,
     consent: Consent,
-    goes: Option<Goes>,
+    /// The field of its answer that has a list.
+    list: Option<String>,
 }
 
 /// How a client gets to a tool.
@@ -69,12 +73,12 @@ impl Tools {
             let Some((reached, needs)) = reach(route) else {
                 continue;
             };
-            let tool = Tool::usual(catalog, route, reached, needs);
-            let tool = tool.map_err(|fault| NotATool {
+            let not_a_tool = |fault| NotATool {
                 id: route.id.clone(),
                 fault,
-            })?;
-            all.extend(tool.agreeing());
+            };
+            let tool = Tool::usual(catalog, route, reached, needs).map_err(not_a_tool)?;
+            all.extend(tool.agreeing(catalog).map_err(not_a_tool)?);
             all.push(tool);
         }
         all.sort_by(|one, other| one.name().cmp(other.name()));
@@ -102,7 +106,7 @@ impl Tools {
             .collect();
         match options.tools {
             Shown::All => {}
-            Shown::Core => listed.extend(finder::definitions()),
+            Shown::Core => listed.extend(finder::definitions(caller)),
         }
         listed.sort_by(|one, other| one.name.cmp(&other.name));
         listed
@@ -134,13 +138,7 @@ impl Tool {
         reached: Reached,
         needs: TokenScope,
     ) -> Result<Self, Fault> {
-        let schemas = catalog.schemas();
-        let fields = match &route.body {
-            Body::Json(body) => schemas.fields(body),
-            Body::None | Body::Bytes => None,
-        };
-        let goes = Goes::of(route, fields.as_ref());
-        let input = Input::of(route, schemas, goes.is_some())?;
+        let input = Input::of(route, route.effect, catalog.schemas())?;
         let mut tool = Self {
             definition: Definition::default(),
             route: route.clone(),
@@ -149,7 +147,7 @@ impl Tool {
             reached,
             in_space: route.in_space,
             consent: Consent::Withheld,
-            goes,
+            list: excerpt::list_in(route),
             input,
         };
         let text = tool.text();
@@ -159,24 +157,25 @@ impl Tool {
 
     /// The same route with consent to a change of who can read the page, if it asks for that. It shares, so
     /// it is reached and allowed like everything that does.
-    fn agreeing(&self) -> Option<Self> {
+    fn agreeing(&self, catalog: &Catalog) -> Result<Option<Self>, Fault> {
         if !self.input.asks_for_consent() {
-            return None;
+            return Ok(None);
         }
+        let effect = Effect::Share;
         let mut tool = Self {
             definition: Definition::default(),
             route: self.route.clone(),
-            effect: Effect::Share,
+            effect,
             needs: self.needs.max(TokenScope::Full),
             reached: Reached::ByName,
             in_space: false,
             consent: Consent::Given,
-            goes: self.goes.clone(),
-            input: self.input.clone(),
+            list: None,
+            input: Input::of(&self.route, effect, catalog.schemas())?,
         };
         let text = tool.text();
         tool.define(agreeing_name(&self.route.id), text);
-        Some(tool)
+        Ok(Some(tool))
     }
 
     pub(crate) fn name(&self) -> &str {
@@ -209,12 +208,12 @@ impl Tool {
                 agreeing_name(id)
             )),
             (true, Consent::Given) => Some(format!(
-                "Unlike `{id}`, it agrees that other people can see the page afterwards."
+                "It is like `{id}`, but it agrees that other people can see the page afterwards."
             )),
         };
         let parts = match self.consent {
             Consent::Withheld => [Some(summary), Some(details), about_consent.as_ref()],
-            Consent::Given => [Some(summary), about_consent.as_ref(), Some(details)],
+            Consent::Given => [Some(summary), about_consent.as_ref(), None],
         };
         let parts = parts.into_iter().flatten().filter(|part| !part.is_empty());
         let parts: Vec<&str> = parts.map(String::as_str).collect();
@@ -243,16 +242,33 @@ impl Tool {
         mut arguments: JsonObject,
         api: &Api<'_>,
     ) -> Result<Value, Failure> {
-        let destination = self
-            .goes
-            .as_ref()
-            .and_then(|_| arguments.remove(DESTINATION));
-        let call = self.call(arguments, api.caller.workspace_id.0)?;
-        if let Some(goes) = &self.goes {
-            goes.compare(destination.as_ref(), &call, api).await?;
+        let line = approval::argument(self.effect);
+        if let Some(line) = line {
+            // Without the line nothing is changed, and the answer says it. So it is no error of its own.
+            arguments.entry(line).or_insert_with(|| "?".into());
         }
+        let arguments = Value::Object(arguments);
+        check(&self.definition.input_schema, &arguments)?;
+        let Value::Object(mut arguments) = arguments else {
+            return Err(Failure::internal());
+        };
+        let approval = line.map(|line| {
+            let said = arguments.remove(line).unwrap_or_default();
+            Approval::new(self.name(), said.as_str().unwrap_or_default())
+        });
+        let from = arguments.remove(CONTINUE).filter(|from| !from.is_null());
+        let mut call = self.call(arguments, api.caller.workspace_id.0)?;
+        call.approval.clone_from(&approval);
         let page = call.page;
-        let answer = api.send(call).await?;
+        let answer = api.send(call).await;
+        let missing = approval.and_then(|approval| approval.missing());
+        if let (Some(argument), Some(line)) = (line, missing) {
+            return Err(not_approved(argument, line));
+        }
+        let answer = match &self.list {
+            Some(list) => excerpt::cut(answer?, list, from.as_ref())?,
+            None => answer?,
+        };
         Ok(self.with_destination(answer, page, api).await)
     }
 
@@ -278,10 +294,20 @@ impl Tool {
             destination::of_page(page, api).await,
             answer.as_object_mut(),
         ) {
-            fields.insert(DESTINATION.to_owned(), line.into());
+            fields.insert("destination".to_owned(), line.into());
         }
         answer
     }
+}
+
+/// The change was made, looked at, and undone.
+fn not_approved(argument: &str, line: String) -> Failure {
+    let message = format!(
+        "nothing was changed yet: `{argument}` has to say what this does. The line is in this answer. If that is \
+         what the person wants, call again with it, word for word"
+    );
+    let failure = Failure::new(ToolProblem::DestinationChanged, message);
+    failure.and("field", argument).and(argument, line)
 }
 
 fn agreeing_name(id: &OperationId) -> String {
@@ -294,11 +320,15 @@ pub(crate) fn hints(effect: Effect, is_repeatable: bool) -> ToolAnnotations {
         Effect::Add => (false, false),
         Effect::Change | Effect::Share | Effect::Destroy => (false, true),
     };
-    ToolAnnotations::new()
+    let hints = ToolAnnotations::new()
         .read_only(reads)
         .destructive(may_destroy)
-        .idempotent(is_repeatable)
-        .open_world(false)
+        .open_world(false);
+    // Without the word it is not: every definition is shorter by that.
+    if is_repeatable {
+        return hints.idempotent(true);
+    }
+    hints
 }
 
 /// Asks Claude Code for a prompt that no setting and no earlier "always" answers.

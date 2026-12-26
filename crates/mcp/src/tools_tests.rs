@@ -5,7 +5,7 @@ use zettel_api::SpaceId;
 use zettel_ops::Exposure;
 
 use super::*;
-use crate::testing::{caller, catalog_of_the_api, is_as_committed};
+use crate::testing::{FakeApi, LINE, caller, catalog_of_the_api, is_as_committed, run};
 
 fn tools() -> Tools {
     Tools::read(&catalog_of_the_api()).unwrap()
@@ -62,7 +62,9 @@ fn every_definition_is_written_down() {
     let tools = tools();
     let mut text = String::new();
     let definitions = tools.all().iter().map(|tool| tool.definition.clone());
-    let mut definitions: Vec<_> = definitions.chain(finder::definitions()).collect();
+    let mut definitions: Vec<_> = definitions
+        .chain(finder::definitions(&caller(TokenScope::Admin)))
+        .collect();
     definitions.sort_by(|one, other| one.name.cmp(&other.name));
     for definition in definitions {
         let hints = serde_json::to_string(&definition.annotations).unwrap();
@@ -122,7 +124,9 @@ fn the_lists_stay_small() {
     let core = size(TokenScope::Write, CORE);
     assert!(core < 13_000, "{core}");
     let all = size(TokenScope::Admin, ALL);
-    assert!(all < 34_000, "{all}");
+    assert!(all < 60_000, "{all}");
+    let core = size(TokenScope::Admin, CORE);
+    assert!(core < 25_000, "{core}");
 }
 
 #[test]
@@ -144,7 +148,7 @@ fn hints_follow_the_effect() {
     let tools = tools();
     let is_repeatable = |name: &str| {
         let hints = tools.find(name).unwrap().definition.annotations.clone();
-        hints.unwrap().idempotent_hint.unwrap()
+        hints.unwrap().idempotent_hint == Some(true)
     };
     for (name, expected) in [
         ("set_page_access", true),
@@ -162,7 +166,8 @@ fn what_shares_or_deletes_is_reached_by_name_and_asks_a_person() {
     let tools = tools();
     let mut count = 0;
     for tool in tools.all() {
-        let is_grave = tool.effect >= Effect::Share;
+        let is_for_few = tool.needs >= TokenScope::Full && tool.effect != Effect::Read;
+        let is_grave = tool.effect >= Effect::Share || is_for_few;
         assert_eq!(tool.reached == Reached::ByName, is_grave, "{}", tool.name());
         let meta = tool
             .definition
@@ -250,4 +255,121 @@ fn a_token_for_a_space_is_offered_only_what_goes_there() {
     let listed = names(&listed);
     assert!(listed.contains(&"create_page") && !listed.contains(&"list_members"));
     assert!(listed.is_sorted(), "{listed:?}");
+}
+
+/// Nothing is changed without a line that says what it does, and the route never sees it.
+#[tokio::test]
+async fn a_change_takes_the_line_that_is_true() {
+    let id = "00000000-0000-7000-8000-000000000001";
+    let caller = caller(TokenScope::Admin);
+    for (name, argument, arguments) in [
+        ("create_group", "destination", json!({ "name": "Parents" })),
+        ("trash_page", "destination", json!({ "page_id": id })),
+        ("delete_page", "consequence", json!({ "page_id": id })),
+    ] {
+        let fake = FakeApi::default();
+        let call = async |line: Value| {
+            let mut arguments = arguments.clone();
+            if !line.is_null() {
+                arguments[argument] = line;
+            }
+            run(&tools(), (name, arguments), &caller, &fake).await
+        };
+        for wrong in [
+            json!(null),
+            json!("?"),
+            json!(""),
+            json!(format!("{LINE} ")),
+        ] {
+            let failure = call(wrong).await.unwrap_err();
+            assert_eq!(
+                (failure.code(), failure.field()),
+                ("destination_changed", Some(argument))
+            );
+            assert_eq!(failure.into_body()[argument], LINE, "the answer has it");
+        }
+        for wrong in [json!([LINE]), json!("x".repeat(1001))] {
+            let failure = call(wrong).await.unwrap_err();
+            assert_eq!(
+                (failure.code(), failure.field()),
+                ("bad_request", Some(argument))
+            );
+        }
+        assert_eq!(fake.got(), [], "{name}");
+        call(json!(LINE)).await.unwrap();
+        let got = fake.got().pop().unwrap();
+        assert!(!got.body.to_string().contains(LINE), "{got:?}");
+    }
+}
+
+/// Every tool that is not only for reading has one, so nobody has to remember it for a new route.
+#[test]
+fn whatever_changes_something_asks_for_a_line() {
+    for tool in tools().all() {
+        let schema = &tool.definition.input_schema;
+        let required = schema["required"].as_array().unwrap();
+        let asks = |name: &str| required.contains(&name.into());
+        let expected = match tool.effect {
+            Effect::Read => (false, false),
+            Effect::Add | Effect::Change => (true, false),
+            Effect::Share | Effect::Destroy => (false, true),
+        };
+        let found = (asks("destination"), asks("consequence"));
+        assert_eq!(found, expected, "{}", tool.name());
+    }
+}
+
+/// The person who approves a call sees all of it, so there must be nothing in it that only looks true.
+#[tokio::test]
+async fn nothing_can_be_written_beside_the_arguments() {
+    let caller = caller(TokenScope::Full);
+    let id = "00000000-0000-7000-8000-000000000001";
+    let grantee = json!({ "kind": "user", "user_id": id });
+    let change = json!({ "change": "set", "level": "view" });
+    let good = json!({ "page_id": id, "grantee": grantee, "change": change, "consequence": LINE });
+    let refused = async |change: &dyn Fn(&mut Value)| {
+        let mut arguments = good.clone();
+        change(&mut arguments);
+        let call = ("set_page_access", arguments);
+        let failure = run(&tools(), call, &caller, &FakeApi::default()).await;
+        failure
+            .err()
+            .map(|failure| failure.field().unwrap_or_default().to_owned())
+    };
+    assert_eq!(refused(&|_| {}).await, None);
+    let field = |name: &str| Some(name.to_owned());
+    let lie = "Olga, who can read it already";
+    assert_eq!(refused(&|it| it["note"] = lie.into()).await, field("note"));
+    assert_eq!(
+        refused(&|it| it["grantee"]["name"] = lie.into()).await,
+        field("grantee.name")
+    );
+    assert_eq!(
+        refused(&|it| it["change"]["effect"] = lie.into()).await,
+        field("change.effect")
+    );
+    let filler = "x".repeat(200_000);
+    let nested = refused(&|it| it["grantee"]["user_id"] = filler.clone().into()).await;
+    assert_eq!(nested, field("grantee.user_id"));
+}
+
+#[tokio::test]
+async fn a_long_list_comes_in_parts() {
+    let tools = tools();
+    let caller = caller(TokenScope::Read);
+    let route = format!("GET /api/workspaces/{}/members", caller.workspace_id.0);
+    let members: Vec<_> = (0..500)
+        .map(|n| json!({ "id": n, "name": "x".repeat(200) }))
+        .collect();
+    let fake = FakeApi::default().answers(route, 200, json!(members));
+    let first = run(&tools, ("list_members", json!({})), &caller, &fake)
+        .await
+        .unwrap();
+    let more = json!({ "continue": first["more"] });
+    let second = run(&tools, ("list_members", more), &caller, &fake)
+        .await
+        .unwrap();
+    let next = first["items"].as_array().unwrap().len();
+    assert_eq!(second["items"][0]["id"], next);
+    assert!(first["note"].as_str().unwrap().contains("`continue`"));
 }

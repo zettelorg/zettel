@@ -58,6 +58,9 @@ impl Api<'_> {
         if let Some(address) = extensions.get::<Address>() {
             request = request.extension(*address);
         }
+        if let Some(approval) = call.approval {
+            request = request.extension(approval);
+        }
         match call.body {
             None => request.body(Body::empty()),
             Some(body) => request

@@ -1,34 +1,30 @@
 //! The arguments of a tool: what its schema says about them, and how they become a request.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use rmcp::model::JsonObject;
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
 use zettel_ops::{
-    Asked, Body, Kind, Method, Named, Need, Operation, Parameter as Described, Place, SchemaRef,
-    Schemas,
+    Asked, Body, Effect, Kind, Method, Named, Need, Operation, Parameter as Described, Place,
+    SchemaRef, Schemas,
 };
 
+use crate::approval::{self, Approval};
+use crate::brief::shorten;
 use crate::consent::{Consent, Question, is_asked};
+use crate::excerpt::{self, CONTINUE};
 use crate::failure::Failure;
 
 /// Comes from the token, and is never an argument.
 const WORKSPACE: &str = "workspace_id";
-
-/// What a person who approves a call reads first. See `destination.rs`.
-pub(crate) const DESTINATION: &str = "destination";
 
 /// The one argument for a body that is a union, whose variants cannot be put side by side.
 const BODY: &str = "body";
 
 /// Which version of a text the caller has read.
 const EXPECTED: &str = "expected";
-
-const ABOUT_THE_DESTINATION: &str = "Who reads the place this writes to and where it is, word for word \
-     as the server puts it: `Read by 5 people, 1 of them a guest: Family / Recipes`. `get_page` says it for \
-     a page. If it is wrong, nothing is written and the answer has the right one.";
 
 /// Why a route cannot be a tool as it is.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -63,14 +59,14 @@ struct Parameter {
 #[derive(Debug, Clone)]
 enum Shape {
     None,
-    /// Each of these fields is an argument.
-    Fields(BTreeSet<String>),
+    /// Each of its fields is an argument.
+    Fields,
     /// All of it is the argument `body`.
     Whole,
 }
 
 /// A request to the API, without who sends it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Call {
     pub(crate) method: Method,
     /// Made of what the document says, and of ids and words that were read as such.
@@ -78,13 +74,16 @@ pub(crate) struct Call {
     pub(crate) body: Option<Map<String, Value>>,
     /// The page in the path.
     pub(crate) page: Option<Uuid>,
+    /// For what changes something.
+    pub(crate) approval: Option<Approval>,
 }
 
 impl Input {
+    /// The arguments for a route, with the line that a tool with this effect has.
     pub(crate) fn of(
         operation: &Operation,
+        effect: Effect,
         schemas: &Schemas,
-        writes_somewhere: bool,
     ) -> Result<Self, Fault> {
         let mut arguments = Arguments::default();
         let mut parameters = Vec::new();
@@ -94,9 +93,12 @@ impl Input {
             arguments.add(&read.name, described(parameter, schemas), read.required)?;
             parameters.push(read);
         }
-        if writes_somewhere {
-            let schema = json!({ "type": "string", "description": ABOUT_THE_DESTINATION });
-            arguments.add(DESTINATION, schema, true)?;
+        if let Some(name) = approval::argument(effect) {
+            let schema = json!({ "type": "string", "description": approval::ABOUT });
+            arguments.add(name, schema, true)?;
+        }
+        if excerpt::list_in(operation).is_some() {
+            arguments.add(CONTINUE, excerpt::argument(), false)?;
         }
         let mut input = Self {
             schema: JsonObject::new(),
@@ -144,7 +146,7 @@ impl Input {
         for (name, schema) in properties {
             arguments.add(name, schema.clone(), required(name))?;
         }
-        self.body = Shape::Fields(properties.keys().cloned().collect());
+        self.body = Shape::Fields;
         Ok(())
     }
 
@@ -152,10 +154,8 @@ impl Input {
         self.question.is_some()
     }
 
-    /// Puts the arguments where the route wants them. `destination` has been taken out already.
-    ///
-    /// What is in the body is for the route to check; that a name is known is checked here, because the
-    /// route would pass over a wrong one in silence.
+    /// Puts the arguments where the route wants them. They are what the schema says, and what is not for the
+    /// route has been taken out: see `Tool::run`.
     pub(crate) fn call(
         &self,
         operation: &Operation,
@@ -163,9 +163,6 @@ impl Input {
         workspace: Uuid,
         consent: Consent,
     ) -> Result<Call, Failure> {
-        if let Some(question) = &self.question {
-            question.is_not_answered(&arguments)?;
-        }
         let mut path = operation
             .path
             .as_str()
@@ -199,6 +196,7 @@ impl Input {
             uri,
             body: self.body(arguments, consent)?,
             page,
+            approval: None,
         })
     }
 
@@ -207,25 +205,15 @@ impl Input {
         mut arguments: JsonObject,
         consent: Consent,
     ) -> Result<Option<Map<String, Value>>, Failure> {
-        let known = |name: &String| match &self.body {
-            Shape::None | Shape::Whole => false,
-            Shape::Fields(fields) => fields.contains(name),
-        };
-        let whole = match self.body {
-            Shape::Whole => Some(arguments.remove(BODY)),
-            Shape::None | Shape::Fields(_) => None,
-        };
-        if let Some(name) = arguments.keys().find(|name| !known(name)) {
-            let message = format!("this tool has no argument `{name}`");
-            return Err(Failure::bad_request(message, name));
-        }
-        let mut body = match (whole, &self.body) {
-            (_, Shape::None) => return Ok(None),
-            (None, Shape::Fields(_) | Shape::Whole) => arguments,
-            (Some(Some(Value::Object(body))), _) => body,
-            (Some(_), _) => {
-                return Err(Failure::bad_request("`body` has to be an object", BODY));
-            }
+        let mut body = match self.body {
+            Shape::None => return Ok(None),
+            Shape::Fields => arguments,
+            Shape::Whole => match arguments.remove(BODY) {
+                Some(Value::Object(body)) => body,
+                Some(_) | None => {
+                    return Err(Failure::bad_request("`body` has to be an object", BODY));
+                }
+            },
         };
         self.replaces_only_what_was_read(&body)?;
         if let Some(question) = &self.question {
@@ -268,15 +256,21 @@ impl Arguments {
     }
 
     fn into_schema(self) -> JsonObject {
-        let mut schema = JsonObject::new();
-        schema.insert("type".to_owned(), "object".into());
-        schema.insert("properties".to_owned(), self.properties.into());
-        schema.insert("required".to_owned(), self.required.into());
-        schema.insert("additionalProperties".to_owned(), false.into());
+        let mut schema = json!({
+            "type": "object",
+            "properties": self.properties,
+            "required": self.required,
+            "additionalProperties": false,
+        });
         if !self.defs.is_empty() {
-            schema.insert("$defs".to_owned(), self.defs.into_iter().collect());
+            schema["$defs"] = self.defs.into_iter().collect();
         }
+        shorten(&mut schema);
+        // It is an object, as is to be seen above.
         schema
+            .as_object_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 }
 

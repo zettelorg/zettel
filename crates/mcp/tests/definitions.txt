@@ -8,20 +8,21 @@ Also succeeds when they are in it.
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "group_id": {
-      "description": "A group of members.",
-      "format": "uuid",
       "type": "string"
     },
     "user_id": {
-      "description": "An account.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
     "group_id",
-    "user_id"
+    "user_id",
+    "consequence"
   ],
   "type": "object"
 }
@@ -33,11 +34,15 @@ Only an owner at a browser can appoint or demote an owner (`forbidden`),
 except that an admin may appoint one when no owner's account is enabled.
 `last_owner`: no owner would be left.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "role": {
       "description": "What a member may do in a workspace, from least to most. A role never opens a page: page access\nis granted page by page and space by space.",
       "enum": [
@@ -49,13 +54,12 @@ except that an admin may appoint one when no owner's account is enabled.
       "type": "string"
     },
     "user_id": {
-      "description": "An account.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
     "user_id",
+    "consequence",
     "role"
   ],
   "type": "object"
@@ -66,7 +70,7 @@ Changes the title or the icon of a page.
 
 `page_trashed`: the page is in the trash.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
@@ -134,12 +138,10 @@ Changes the title or the icon of a page.
       ]
     },
     "destination": {
-      "description": "Who reads the place this writes to and where it is, word for word as the server puts it: `Read by 5 people, 1 of them a guest: Family / Recipes`. `get_page` says it for a page. If it is wrong, nothing is written and the answer has the right one.",
+      "description": "The server's line about this, word for word. `?` asks for it.",
       "type": "string"
     },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
@@ -157,7 +159,8 @@ Renames a space, changes its icon, or moves it among the others.
 `conflict`: a private space keeps its name, and has no place among the others. `bad_request`:
 `before` or `after` names a space the caller cannot open.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
@@ -236,20 +239,7 @@ Renames a space, changes its icon, or moves it among the others.
                   "properties": {
                     "to": {
                       "enum": [
-                        "first"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "to"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "properties": {
-                    "to": {
-                      "enum": [
+                        "first",
                         "last"
                       ],
                       "type": "string"
@@ -263,32 +253,11 @@ Renames a space, changes its icon, or moves it among the others.
                 {
                   "properties": {
                     "space_id": {
-                      "description": "A space.",
-                      "format": "uuid",
                       "type": "string"
                     },
                     "to": {
                       "enum": [
-                        "before"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "space_id",
-                    "to"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "properties": {
-                    "space_id": {
-                      "description": "A space.",
-                      "format": "uuid",
-                      "type": "string"
-                    },
-                    "to": {
-                      "enum": [
+                        "before",
                         "after"
                       ],
                       "type": "string"
@@ -311,14 +280,17 @@ Renames a space, changes its icon, or moves it among the others.
         }
       ]
     },
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "space_id": {
-      "description": "A space.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
     "space_id",
+    "destination",
     "body"
   ],
   "type": "object"
@@ -330,10 +302,15 @@ Creates an empty group.
 `conflict`: a group with this name exists, whatever its case (`field` is
 `name`), or the workspace has 200 groups, which is the most.
 
-{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "name": {
       "description": "What a group is called: a single line. White space around it is removed.",
       "maxLength": 100,
@@ -342,6 +319,7 @@ Creates an empty group.
     }
   },
   "required": [
+    "destination",
     "name"
   ],
   "type": "object"
@@ -353,27 +331,20 @@ Makes a page in a space or below another page.
 It takes `edit` on the page or the space it goes in. `page_trashed`: the parent is in the
 trash. `bad_request`: `before` or `after` names no page in that place that the caller can see.
 
-{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Who reads the place this writes to and where it is, word for word as the server puts it: `Read by 5 people, 1 of them a guest: Family / Recipes`. `get_page` says it for a page. If it is wrong, nothing is written and the answer has the right one.",
+      "description": "The server's line about this, word for word. `?` asks for it.",
       "type": "string"
     },
     "icon": {
-      "oneOf": [
-        {
-          "description": "The emoji in front of a page or a space.",
-          "format": "emoji",
-          "maxLength": 16,
-          "minLength": 1,
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "description": "The emoji in front of a page or a space.",
+      "format": "emoji",
+      "maxLength": 16,
+      "minLength": 1,
+      "type": "string"
     },
     "order": {
       "description": "Where a page goes among its siblings.",
@@ -382,20 +353,7 @@ trash. `bad_request`: `before` or `after` names no page in that place that the c
           "properties": {
             "to": {
               "enum": [
-                "first"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "to"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "to": {
-              "enum": [
+                "first",
                 "last"
               ],
               "type": "string"
@@ -409,32 +367,11 @@ trash. `bad_request`: `before` or `after` names no page in that place that the c
         {
           "properties": {
             "page_id": {
-              "description": "A page.",
-              "format": "uuid",
               "type": "string"
             },
             "to": {
               "enum": [
-                "before"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "page_id",
-            "to"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "page_id": {
-              "description": "A page.",
-              "format": "uuid",
-              "type": "string"
-            },
-            "to": {
-              "enum": [
+                "before",
                 "after"
               ],
               "type": "string"
@@ -460,8 +397,6 @@ trash. `bad_request`: `before` or `after` names no page in that place that the c
               "type": "string"
             },
             "space_id": {
-              "description": "A space.",
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -480,8 +415,6 @@ trash. `bad_request`: `before` or `after` names no page in that place that the c
               "type": "string"
             },
             "page_id": {
-              "description": "A page.",
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -513,41 +446,31 @@ trash. `bad_request`: `before` or `after` names no page in that place that the c
 === create_space
 Makes a team space, to which the caller has full access.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "everyone": {
-      "oneOf": [
-        {
-          "description": "What everyone in the workspace but guests may do in it; `null` for invited people only.\nWhat someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level\nincludes the ones before it. `full` also shares, restricts and deletes for good.",
-          "enum": [
-            "view",
-            "comment",
-            "edit",
-            "full"
-          ],
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "description": "What everyone in the workspace but guests may do in it; `null` for invited people only.\nWhat someone may do with a page, from least to most. Each level includes the ones before it, and `full`\nalso shares, restricts and deletes for good.",
+      "enum": [
+        "view",
+        "comment",
+        "edit",
+        "full"
+      ],
+      "type": "string"
     },
     "icon": {
-      "oneOf": [
-        {
-          "description": "The emoji in front of a page or a space.",
-          "format": "emoji",
-          "maxLength": 16,
-          "minLength": 1,
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "description": "The emoji in front of a page or a space.",
+      "format": "emoji",
+      "maxLength": 16,
+      "minLength": 1,
+      "type": "string"
     },
     "name": {
       "description": "What a space is called: a single line. White space around it is removed.",
@@ -557,6 +480,7 @@ Makes a team space, to which the caller has full access.
     }
   },
   "required": [
+    "consequence",
     "name"
   ],
   "type": "object"
@@ -570,14 +494,17 @@ Deletes a group, and with it the access it gave.
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "group_id": {
-      "description": "A group of members.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "group_id"
+    "group_id",
+    "consequence"
   ],
   "type": "object"
 }
@@ -593,14 +520,17 @@ their space. `conflict`: the page is not in the trash.
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "page_id"
+    "page_id",
+    "consequence"
   ],
   "type": "object"
 }
@@ -616,14 +546,17 @@ the trash count, also the ones the caller cannot see.
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "space_id": {
-      "description": "A space.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "space_id"
+    "space_id",
+    "consequence"
   ],
   "type": "object"
 }
@@ -636,17 +569,15 @@ copy inherits from its parent, and the copy of a restricted page belongs to the 
 `forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.
 `page_trashed`: the page is in the trash.
 
-{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Who reads the place this writes to and where it is, word for word as the server puts it: `Read by 5 people, 1 of them a guest: Family / Recipes`. `get_page` says it for a page. If it is wrong, nothing is written and the answer has the right one.",
+      "description": "The server's line about this, word for word. `?` asks for it.",
       "type": "string"
     },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     },
     "subpages": {
@@ -671,7 +602,7 @@ Finds more tools of Zettel by what they do: members, groups, the trash, who can 
 
 The answer has up to 8 of them, each with what it does, its arguments, and how to call it.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
@@ -689,13 +620,11 @@ The answer has up to 8 of them, each with what it does, its arguments, and how t
 === get_page
 Gets a page without its content, also when it is in the trash.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
@@ -710,13 +639,11 @@ Tells who has access to a page, and why.
 
 A page or a space above it that the caller cannot open is not named.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
@@ -731,13 +658,11 @@ How many people can read a page, and how many of them are guests.
 
 Whoever writes on it writes for all of them. It names nobody.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
@@ -750,13 +675,11 @@ Whoever writes on it writes for all of them. It names nobody.
 === get_space_access
 Tells who has access to a space, and with it to every page in it that has no access list of its own.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "space_id": {
-      "description": "A space.",
-      "format": "uuid",
       "type": "string"
     }
   },
@@ -771,13 +694,11 @@ How many people can read a new page at the top of a space, and how many of them 
 
 It names nobody. A page in the space may have more readers, or fewer.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "space_id": {
-      "description": "A space.",
-      "format": "uuid",
       "type": "string"
     }
   },
@@ -792,7 +713,7 @@ The API token of this request, with its workspace and whose it is.
 
 For a program that wants to know what it may do. `forbidden`: a person at a browser has none.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {},
@@ -803,7 +724,7 @@ For a program that wants to know what it may do. `forbidden`: a person at a brow
 === get_workspace
 The workspace, and the caller's role in it.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {},
@@ -816,19 +737,22 @@ Removes a page's own access list, so that whoever can open what is above it can 
 
 `page_trashed`: the page is in the trash.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "page_id"
+    "page_id",
+    "consequence"
   ],
   "type": "object"
 }
@@ -836,13 +760,18 @@ Removes a page's own access list, so that whoever can open what is above it can 
 === list_audit
 What was changed in the workspace, and by whom, newest first, 100 at a time.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "before": {
       "description": "The `next` of the page before this one; left out for the first page",
       "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
       "type": "string"
     }
   },
@@ -855,10 +784,16 @@ Lists the caller's favourites in their order.
 
 A page that they cannot see any more, or that is in the trash, is left out.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
-  "properties": {},
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
   "required": [],
   "type": "object"
 }
@@ -866,10 +801,16 @@ A page that they cannot see any more, or that is in the trash, is left out.
 === list_groups
 The groups of the workspace, by name.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
-  "properties": {},
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
   "required": [],
   "type": "object"
 }
@@ -881,10 +822,16 @@ Those that were accepted or have expired stay in the list for 30 days.
 
 Invites to a single page are not listed here.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
-  "properties": {},
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
   "required": [],
   "type": "object"
 }
@@ -892,10 +839,16 @@ Invites to a single page are not listed here.
 === list_members
 The people in the workspace, by name.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
-  "properties": {},
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
   "required": [],
   "type": "object"
 }
@@ -905,13 +858,18 @@ Lists the pages the caller can see, by id and 5,000 at a time, without those in 
 
 They come as a flat list. Each says what it is below, unless the caller cannot see that page.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "after": {
       "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
       "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
       "type": "string"
     }
   },
@@ -924,10 +882,15 @@ Gets up to 100 pages by their ids, without their content.
 
 A page that is in the trash, that the caller cannot see or that does not exist is left out.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
     "ids": {
       "description": "1 to 100 ids, with commas between them",
       "items": {
@@ -949,10 +912,16 @@ Lists the pages the caller opened last, newest first, at most 200.
 
 A page that they cannot see any more, or that is in the trash, is left out.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
-  "properties": {},
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
   "required": [],
   "type": "object"
 }
@@ -960,10 +929,16 @@ A page that they cannot see any more, or that is in the trash, is left out.
 === list_spaces
 Lists the spaces the caller can open, team spaces first, in their order.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
-  "properties": {},
+  "properties": {
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
   "required": [],
   "type": "object"
 }
@@ -971,13 +946,18 @@ Lists the spaces the caller can open, team spaces first, in their order.
 === list_trashed_pages
 Lists what the caller can see of the trash, newest first and 500 pages at a time.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "after": {
       "description": "The `next` of the part before this one; left out for the first part",
       "format": "trash-cursor",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
       "type": "string"
     }
   },
@@ -995,12 +975,12 @@ parent is in the trash.
 
 It never agrees to a change of who can see the page: that takes `move_page_changing_access` and a token that may share.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Who reads the place this writes to and where it is, word for word as the server puts it: `Read by 5 people, 1 of them a guest: Family / Recipes`. `get_page` says it for a page. If it is wrong, nothing is written and the answer has the right one.",
+      "description": "The server's line about this, word for word. `?` asks for it.",
       "type": "string"
     },
     "order": {
@@ -1010,20 +990,7 @@ It never agrees to a change of who can see the page: that takes `move_page_chang
           "properties": {
             "to": {
               "enum": [
-                "first"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "to"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "to": {
-              "enum": [
+                "first",
                 "last"
               ],
               "type": "string"
@@ -1037,32 +1004,11 @@ It never agrees to a change of who can see the page: that takes `move_page_chang
         {
           "properties": {
             "page_id": {
-              "description": "A page.",
-              "format": "uuid",
               "type": "string"
             },
             "to": {
               "enum": [
-                "before"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "page_id",
-            "to"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "page_id": {
-              "description": "A page.",
-              "format": "uuid",
-              "type": "string"
-            },
-            "to": {
-              "enum": [
+                "before",
                 "after"
               ],
               "type": "string"
@@ -1077,8 +1023,6 @@ It never agrees to a change of who can see the page: that takes `move_page_chang
       ]
     },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     },
     "parent": {
@@ -1093,8 +1037,6 @@ It never agrees to a change of who can see the page: that takes `move_page_chang
               "type": "string"
             },
             "space_id": {
-              "description": "A space.",
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -1113,8 +1055,6 @@ It never agrees to a change of who can see the page: that takes `move_page_chang
               "type": "string"
             },
             "page_id": {
-              "description": "A page.",
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -1139,20 +1079,15 @@ It never agrees to a change of who can see the page: that takes `move_page_chang
 === move_page_changing_access
 Moves a page, and everything below it, to another place.
 
-Unlike `move_page`, it agrees that other people can see the page afterwards.
+It is like `move_page`, but it agrees that other people can see the page afterwards.
 
-It takes `edit` on the page and on where it goes. A move that changes who can see the page
-takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
-nothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new
-parent is in the trash.
-
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Who reads the place this writes to and where it is, word for word as the server puts it: `Read by 5 people, 1 of them a guest: Family / Recipes`. `get_page` says it for a page. If it is wrong, nothing is written and the answer has the right one.",
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
       "type": "string"
     },
     "order": {
@@ -1162,20 +1097,7 @@ parent is in the trash.
           "properties": {
             "to": {
               "enum": [
-                "first"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "to"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "to": {
-              "enum": [
+                "first",
                 "last"
               ],
               "type": "string"
@@ -1189,32 +1111,11 @@ parent is in the trash.
         {
           "properties": {
             "page_id": {
-              "description": "A page.",
-              "format": "uuid",
               "type": "string"
             },
             "to": {
               "enum": [
-                "before"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "page_id",
-            "to"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "page_id": {
-              "description": "A page.",
-              "format": "uuid",
-              "type": "string"
-            },
-            "to": {
-              "enum": [
+                "before",
                 "after"
               ],
               "type": "string"
@@ -1229,8 +1130,6 @@ parent is in the trash.
       ]
     },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     },
     "parent": {
@@ -1245,8 +1144,6 @@ parent is in the trash.
               "type": "string"
             },
             "space_id": {
-              "description": "A space.",
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -1265,8 +1162,6 @@ parent is in the trash.
               "type": "string"
             },
             "page_id": {
-              "description": "A page.",
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -1281,7 +1176,7 @@ parent is in the trash.
   },
   "required": [
     "page_id",
-    "destination",
+    "consequence",
     "order",
     "parent"
   ],
@@ -1298,20 +1193,21 @@ Also succeeds when they are not in it.
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "group_id": {
-      "description": "A group of members.",
-      "format": "uuid",
       "type": "string"
     },
     "user_id": {
-      "description": "An account.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
     "group_id",
-    "user_id"
+    "user_id",
+    "consequence"
   ],
   "type": "object"
 }
@@ -1321,13 +1217,16 @@ Renames a group.
 
 `conflict`: another group has this name, whatever its case.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "group_id": {
-      "description": "A group of members.",
-      "format": "uuid",
       "type": "string"
     },
     "name": {
@@ -1339,6 +1238,7 @@ Renames a group.
   },
   "required": [
     "group_id",
+    "destination",
     "name"
   ],
   "type": "object"
@@ -1349,10 +1249,15 @@ Renames the workspace.
 
 Its address stays the same.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "name": {
       "description": "What a workspace is called: a single line. White space around it is removed.",
       "maxLength": 100,
@@ -1361,6 +1266,7 @@ Its address stays the same.
     }
   },
   "required": [
+    "destination",
     "name"
   ],
   "type": "object"
@@ -1375,7 +1281,7 @@ included. `page_trashed`: that page is in the trash. `conflict`: the page is not
 
 It never agrees to a change of who can see the page: that takes `restore_page_changing_access` and a token that may share.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
@@ -1384,7 +1290,6 @@ It never agrees to a change of who can see the page: that takes `restore_page_ch
       "oneOf": [
         {
           "description": "Back to where it was, with the access it had.",
-          "oneOf": null,
           "properties": {
             "to": {
               "enum": [
@@ -1400,7 +1305,6 @@ It never agrees to a change of who can see the page: that takes `restore_page_ch
         },
         {
           "description": "To the end of `parent`, by the rules of a move.",
-          "oneOf": null,
           "properties": {
             "parent": {
               "description": "What a page is put in: the top of a space, or another page.",
@@ -1414,8 +1318,6 @@ It never agrees to a change of who can see the page: that takes `restore_page_ch
                       "type": "string"
                     },
                     "space_id": {
-                      "description": "A space.",
-                      "format": "uuid",
                       "type": "string"
                     }
                   },
@@ -1434,8 +1336,6 @@ It never agrees to a change of who can see the page: that takes `restore_page_ch
                       "type": "string"
                     },
                     "page_id": {
-                      "description": "A page.",
-                      "format": "uuid",
                       "type": "string"
                     }
                   },
@@ -1460,17 +1360,13 @@ It never agrees to a change of who can see the page: that takes `restore_page_ch
           ],
           "type": "object"
         }
-      ],
-      "properties": null,
-      "required": null
+      ]
     },
     "destination": {
-      "description": "Who reads the place this writes to and where it is, word for word as the server puts it: `Read by 5 people, 1 of them a guest: Family / Recipes`. `get_page` says it for a page. If it is wrong, nothing is written and the answer has the right one.",
+      "description": "The server's line about this, word for word. `?` asks for it.",
       "type": "string"
     },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
@@ -1485,13 +1381,9 @@ It never agrees to a change of who can see the page: that takes `restore_page_ch
 === restore_page_changing_access
 Takes a page out of the trash, with the pages that went there together with it.
 
-Unlike `restore_page`, it agrees that other people can see the page afterwards.
+It is like `restore_page`, but it agrees that other people can see the page afterwards.
 
-`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.
-`into`: to the end of another page or space, by the rules of a move, `access_would_change`
-included. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
-
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
@@ -1501,7 +1393,6 @@ included. `page_trashed`: that page is in the trash. `conflict`: the page is not
       "oneOf": [
         {
           "description": "Back to where it was, with the access it had.",
-          "oneOf": null,
           "properties": {
             "to": {
               "enum": [
@@ -1517,7 +1408,6 @@ included. `page_trashed`: that page is in the trash. `conflict`: the page is not
         },
         {
           "description": "To the end of `parent`, by the rules of a move.",
-          "oneOf": null,
           "properties": {
             "parent": {
               "description": "What a page is put in: the top of a space, or another page.",
@@ -1531,8 +1421,6 @@ included. `page_trashed`: that page is in the trash. `conflict`: the page is not
                       "type": "string"
                     },
                     "space_id": {
-                      "description": "A space.",
-                      "format": "uuid",
                       "type": "string"
                     }
                   },
@@ -1551,8 +1439,6 @@ included. `page_trashed`: that page is in the trash. `conflict`: the page is not
                       "type": "string"
                     },
                     "page_id": {
-                      "description": "A page.",
-                      "format": "uuid",
                       "type": "string"
                     }
                   },
@@ -1577,23 +1463,19 @@ included. `page_trashed`: that page is in the trash. `conflict`: the page is not
           ],
           "type": "object"
         }
-      ],
-      "properties": null,
-      "required": null
+      ]
     },
-    "destination": {
-      "description": "Who reads the place this writes to and where it is, word for word as the server puts it: `Read by 5 people, 1 of them a guest: Family / Recipes`. `get_page` says it for a page. If it is wrong, nothing is written and the answer has the right one.",
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
       "type": "string"
     },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
     "page_id",
-    "destination",
+    "consequence",
     "body"
   ],
   "type": "object"
@@ -1604,11 +1486,15 @@ Gives a page an access list that stands alone, so that access to what is above i
 
 `page_trashed`: the page is in the trash.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
 {
   "additionalProperties": false,
   "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "keep": {
       "description": "Who keeps access when a page gets a list that stands alone: `only_me`, or `current_people`, who are\neveryone who can open it now, with the level they have.",
       "enum": [
@@ -1618,13 +1504,12 @@ Gives a page an access list that stands alone, so that access to what is above i
       "type": "string"
     },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
     "page_id",
+    "consequence",
     "keep"
   ],
   "type": "object"
@@ -1633,7 +1518,7 @@ Gives a page an access list that stands alone, so that access to what is above i
 === run_read_tool
 Runs a tool from `find_tools` that only reads. It refuses all others.
 
-{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
@@ -1656,9 +1541,9 @@ Runs a tool from `find_tools` that only reads. It refuses all others.
 === run_tool
 Runs a tool from `find_tools` that adds or changes something.
 
-`call_by_name`: the tool shares or deletes for good. It has to be called by its own name, and is only there for a token that may do that.
+`call_by_name`: what shares, deletes for good or changes a name that others see runs only under its own name.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
@@ -1703,7 +1588,7 @@ above; restrict the page instead. `last_full_access`: nobody would have full acc
               "type": "string"
             },
             "level": {
-              "description": "What someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level\nincludes the ones before it. `full` also shares, restricts and deletes for good.",
+              "description": "What someone may do with a page, from least to most. Each level includes the ones before it, and `full`\nalso shares, restricts and deletes for good.",
               "enum": [
                 "view",
                 "comment",
@@ -1735,6 +1620,10 @@ above; restrict the page instead. `last_full_access`: nobody would have full acc
         }
       ]
     },
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "grantee": {
       "description": "Who a page or a space is shared with.",
       "oneOf": [
@@ -1762,8 +1651,6 @@ above; restrict the page instead. `last_full_access`: nobody would have full acc
               "type": "string"
             },
             "user_id": {
-              "description": "An account.",
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -1776,8 +1663,6 @@ above; restrict the page instead. `last_full_access`: nobody would have full acc
         {
           "properties": {
             "group_id": {
-              "description": "A group of members.",
-              "format": "uuid",
               "type": "string"
             },
             "kind": {
@@ -1796,13 +1681,12 @@ above; restrict the page instead. `last_full_access`: nobody would have full acc
       ]
     },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
     "page_id",
+    "consequence",
     "change",
     "grantee"
   ],
@@ -1831,7 +1715,7 @@ shared. `not_found` also for a person or a group that is not in the workspace.
               "type": "string"
             },
             "level": {
-              "description": "What someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level\nincludes the ones before it. `full` also shares, restricts and deletes for good.",
+              "description": "What someone may do with a page, from least to most. Each level includes the ones before it, and `full`\nalso shares, restricts and deletes for good.",
               "enum": [
                 "view",
                 "comment",
@@ -1863,6 +1747,10 @@ shared. `not_found` also for a person or a group that is not in the workspace.
         }
       ]
     },
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "grantee": {
       "description": "Who a page or a space is shared with.",
       "oneOf": [
@@ -1890,8 +1778,6 @@ shared. `not_found` also for a person or a group that is not in the workspace.
               "type": "string"
             },
             "user_id": {
-              "description": "An account.",
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -1904,8 +1790,6 @@ shared. `not_found` also for a person or a group that is not in the workspace.
         {
           "properties": {
             "group_id": {
-              "description": "A group of members.",
-              "format": "uuid",
               "type": "string"
             },
             "kind": {
@@ -1924,13 +1808,12 @@ shared. `not_found` also for a person or a group that is not in the workspace.
       ]
     },
     "space_id": {
-      "description": "A space.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
     "space_id",
+    "consequence",
     "change",
     "grantee"
   ],
@@ -1942,18 +1825,21 @@ Puts a page and everything below it in the trash.
 
 `page_trashed`: it is there already.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
     "page_id": {
-      "description": "A page.",
-      "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "page_id"
+    "page_id",
+    "destination"
   ],
   "type": "object"
 }

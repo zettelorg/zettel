@@ -1,7 +1,7 @@
 use zettel_api::{SpaceId, TokenScope};
 
 use super::*;
-use crate::testing::{FakeApi, caller, catalog_of_the_api, run};
+use crate::testing::{FakeApi, LINE, caller, catalog_of_the_api, run};
 
 fn tools() -> Tools {
     Tools::read(&catalog_of_the_api()).unwrap()
@@ -61,8 +61,15 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
         (&json!("read"), &json!("with `run_read_tool`"))
     );
     assert_eq!(reads["input_schema"]["type"], "object");
-    let changes = entry("rename_group", &admin).await;
+    let changes = entry("duplicate_page", &admin).await;
     assert_eq!(changes["call"], "with `run_tool`");
+    let for_all = entry("rename_group", &admin).await;
+    assert!(
+        for_all["call"]
+            .as_str()
+            .unwrap()
+            .contains("by its own name")
+    );
     let shares = entry("set_page_access", &admin).await;
     assert!(shares["call"].as_str().unwrap().contains("by its own name"));
     assert!(shares["input_schema"].is_null());
@@ -93,7 +100,8 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
 async fn refusal(with: &str, tool: &str, caller: &Caller) -> Option<String> {
     let fake = FakeApi::default();
     let id = "00000000-0000-7000-8000-000000000001";
-    let arguments = json!({ "name": tool, "arguments": { "group_id": id, "name": "x" } });
+    let inner = json!({ "page_id": id, "destination": LINE });
+    let arguments = json!({ "name": tool, "arguments": inner });
     let answer = run(&tools(), (with, arguments), caller, &fake).await;
     let refusal = answer.err().map(|failure| failure.code().to_owned());
     assert_eq!(refusal.is_none(), !fake.got().is_empty(), "{with} {tool}");
@@ -108,7 +116,7 @@ async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
     let mut grave = 0;
     for tool in tools().all() {
         match tool.effect {
-            Effect::Share | Effect::Destroy => {
+            _ if tool.reached == Reached::ByName => {
                 grave += 1;
                 for with in ["run_tool", "run_read_tool"] {
                     assert_eq!(
@@ -119,14 +127,14 @@ async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
                     );
                 }
             }
-            Effect::Add | Effect::Change => {
+            Effect::Add | Effect::Change | Effect::Share | Effect::Destroy => {
                 assert_eq!(refusal("run_read_tool", tool.name(), &admin).await, by_name);
             }
             Effect::Read => {}
         }
     }
     assert!(grave > 10, "{grave}");
-    assert_eq!(refusal("run_tool", "rename_group", &admin).await, None);
+    assert_eq!(refusal("run_tool", "trash_page", &admin).await, None);
     // Nor do they run each other, to any depth.
     for finder in [
         "run_tool",
@@ -147,7 +155,8 @@ async fn both_run_what_they_may_with_its_own_arguments() {
     run(&tools(), ("run_read_tool", read), &caller, &fake)
         .await
         .unwrap();
-    let change = json!({ "name": "create_group", "arguments": { "name": "Parents" } });
+    let trash = json!({ "page_id": id, "destination": LINE });
+    let change = json!({ "name": "trash_page", "arguments": trash });
     run(&tools(), ("run_tool", change), &caller, &fake)
         .await
         .unwrap();
@@ -156,7 +165,10 @@ async fn both_run_what_they_may_with_its_own_arguments() {
         got[0].route.ends_with(&format!("/pages/{id}/access")),
         "{got:?}"
     );
-    assert_eq!(got[1].body, json!({ "name": "Parents" }));
+    assert!(
+        got[1].route.ends_with(&format!("/pages/{id}/trash")),
+        "{got:?}"
+    );
 }
 
 #[tokio::test]
@@ -191,4 +203,19 @@ async fn wrong_arguments_name_themselves() {
             ("bad_request", Some(field))
         );
     }
+}
+
+#[test]
+fn a_program_that_only_reads_is_not_offered_to_change() {
+    let names = |scope| {
+        let definitions = definitions(&caller(scope));
+        definitions
+            .map(|it| it.name.into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(TokenScope::Read), ["find_tools", "run_read_tool"]);
+    assert_eq!(
+        names(TokenScope::Write),
+        ["find_tools", "run_read_tool", "run_tool"]
+    );
 }

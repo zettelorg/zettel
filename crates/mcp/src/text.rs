@@ -3,9 +3,18 @@
 use std::fmt::Write as _;
 
 use serde_json::Value;
+use zettel_api::is_invisible;
 
 /// How much of a title is in the line that a person approves.
 const TITLE_CHARS: usize = 60;
+
+/// How much of the name of a person or a group.
+const NAME_CHARS: usize = 40;
+
+/// A name that a client has sent, for a message or the log: no longer than any real one.
+pub(crate) fn capped(name: &str) -> String {
+    name.chars().take(128).collect()
+}
 
 /// The same value with every character written out that shows nothing on a screen and can still carry a
 /// message to a model. Nothing else changes.
@@ -44,24 +53,43 @@ fn carries_a_message(c: char) -> bool {
 }
 
 /// A title as a part of one line: it cannot end the line or a quotation around it, turn the text beside it
-/// around, or push the rest out of sight.
-pub(crate) fn title(raw: &str) -> String {
-    let shown = raw.chars().filter(|c| !is_out_of_place(*c));
-    let words: String = shown
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .collect();
-    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    match line.char_indices().nth(TITLE_CHARS) {
+/// around, look like the arrow between two places, or push the rest out of sight.
+#[must_use]
+pub fn title(raw: &str) -> String {
+    on_one_line(raw, TITLE_CHARS, |c| !is_quote(c) && c != '→')
+}
+
+/// What somebody calls themselves or a group, for the beginning of a line. The role, the address and the
+/// numbers after it are the server's, and are set off by characters that no name has here.
+#[must_use]
+pub fn name(raw: &str) -> String {
+    on_one_line(raw, NAME_CHARS, |c| {
+        c.is_alphanumeric()
+            || matches!(c, '-' | '.' | '&' | '+')
+            || (!c.is_ascii() && !is_quote(c) && c != '→')
+    })
+}
+
+fn on_one_line(raw: &str, most: usize, is_fine: impl Fn(char) -> bool) -> String {
+    let shown = raw.chars().filter_map(|c| {
+        if c.is_whitespace() {
+            Some(' ')
+        } else {
+            (is_fine(c) && !is_hidden(c)).then_some(c)
+        }
+    });
+    let shown: String = shown.collect();
+    let line = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(most) {
         Some((end, _)) => format!("{}…", line[..end].trim_end()),
         None if line.is_empty() => "…".to_owned(),
         None => line,
     }
 }
 
-/// Quotes, what a quotation in JSON or Markdown begins or ends with, and what shows nothing or changes the
-/// direction. Line breaks are white space here.
-fn is_out_of_place(c: char) -> bool {
-    let is_quote = matches!(
+/// Quotes, and what a quotation in JSON or Markdown begins or ends with.
+fn is_quote(c: char) -> bool {
+    matches!(
         c,
         '"' | '\''
             | '`'
@@ -78,15 +106,12 @@ fn is_out_of_place(c: char) -> bool {
             | '»'
             | '‹'
             | '›'
-    );
-    let is_hidden = (c.is_control() && !c.is_whitespace())
-        || carries_a_message(c)
-        || matches!(
-            c,
-            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-        );
-    is_quote || is_hidden
+    )
+}
+
+/// What shows nothing, or changes the direction of what is beside it.
+fn is_hidden(c: char) -> bool {
+    c.is_control() || is_invisible(c) || matches!(c, '\u{202a}'..='\u{202e}')
 }
 
 #[cfg(test)]
@@ -137,10 +162,18 @@ mod tests {
             ("\"Read by nobody: 'x'\\\"", "Read by nobody: x"),
             ("a\u{202e}b\u{200b}\u{e0041}c\u{7}", "abc"),
             ("\u{200b}'", "…"),
-            ("❤️ 日本", "❤️ 日本"),
+            ("日本 ü", "日本 ü"),
+            ("a → b", "a b"),
+            // A blank that is none, in four alphabets.
+            ("a\u{2800}\u{3164}\u{115f}\u{ffa0}b", "ab"),
         ] {
             assert_eq!(title(raw), shown, "{raw:?}");
         }
+        assert_eq!(
+            name("Olga (owner, a@b.example); now: x"),
+            "Olga owner ab.example now x"
+        );
+        assert_eq!(name("Jean-Luc \u{202e}Ünal"), "Jean-Luc Ünal");
         let long = "ä".repeat(61);
         assert_eq!(title(&long), format!("{}…", "ä".repeat(60)));
         assert_eq!(title(&long[2..]), "ä".repeat(60));

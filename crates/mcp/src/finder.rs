@@ -8,11 +8,13 @@ use std::sync::Arc;
 
 use rmcp::model::{JsonObject, Tool as Definition};
 use serde_json::{Value, json};
+use zettel_api::TokenScope;
 use zettel_ops::Effect;
 
 use crate::Caller;
 use crate::api::Api;
 use crate::failure::{Failure, ToolProblem};
+use crate::text::capped;
 use crate::tools::{Reached, Tool, Tools, hints};
 
 /// How many tools an answer has at most.
@@ -41,8 +43,11 @@ const ALL: [Finder; 3] = [
     Finder::Run(Runs::Changes),
 ];
 
-pub(crate) fn definitions() -> impl Iterator<Item = Definition> {
-    ALL.into_iter().map(Finder::definition)
+/// Those that a caller has a use for: a program that only reads runs nothing that changes something.
+pub(crate) fn definitions(caller: &Caller) -> impl Iterator<Item = Definition> + use<> {
+    let only_reads = caller.scope == TokenScope::Read;
+    let is_of_use = move |finder: &Finder| !(only_reads && *finder == Finder::Run(Runs::Changes));
+    ALL.into_iter().filter(is_of_use).map(Finder::definition)
 }
 
 impl Finder {
@@ -71,9 +76,8 @@ impl Finder {
                 Effect::Read,
             ),
             Self::Run(Runs::Changes) => (
-                "Runs a tool from `find_tools` that adds or changes something.\n\n`call_by_name`: the tool \
-                 shares or deletes for good. It has to be called by its own name, and is only there for a \
-                 token that may do that.",
+                "Runs a tool from `find_tools` that adds or changes something.\n\n`call_by_name`: what \
+                 shares, deletes for good or changes a name that others see runs only under its own name.",
                 Effect::Change,
             ),
         };
@@ -115,8 +119,9 @@ impl Finder {
             .keys()
             .find(|name| !known.contains(&name.as_str()))
         {
+            let name = capped(name);
             let message = format!("this tool has no argument `{name}`");
-            return Err(Failure::bad_request(message, name));
+            return Err(Failure::bad_request(message, &name));
         }
         match self {
             Self::Find => {
@@ -136,6 +141,7 @@ impl Finder {
                 };
                 let name = text(&arguments, "name")?;
                 let Some(tool) = tools.find(name) else {
+                    let name = capped(name);
                     let message = format!("there is no tool `{name}`: `find_tools` knows them all");
                     return Err(Failure::bad_request(message, "name"));
                 };
@@ -153,15 +159,16 @@ fn text<'a>(arguments: &'a JsonObject, name: &str) -> Result<&'a str, Failure> {
 
 fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
     let name = tool.name();
-    let message = match (tool.effect, runs) {
-        (Effect::Read, _) | (Effect::Add | Effect::Change, Runs::Changes) => return Ok(()),
-        (Effect::Add | Effect::Change, Runs::OnlyReading) => {
+    let message = match (tool.reached, tool.effect, runs) {
+        (Reached::ByName, _, _) | (_, Effect::Share | Effect::Destroy, _) => format!(
+            "`{name}` shares something, deletes it for good, or changes what everybody sees, so it runs only \
+             under its own name, where a person sees what they approve. If you do not have it, this token may \
+             not do that"
+        ),
+        (_, Effect::Read, _) | (_, Effect::Add | Effect::Change, Runs::Changes) => return Ok(()),
+        (_, Effect::Add | Effect::Change, Runs::OnlyReading) => {
             format!("`{name}` changes something: call it by its name, or with `run_tool`")
         }
-        (Effect::Share | Effect::Destroy, _) => format!(
-            "`{name}` shares something or deletes it for good, so it runs only under its own name, where a \
-             person sees what they approve. If you do not have it, this token may not do that"
-        ),
     };
     Err(Failure::new(ToolProblem::CallByName, message))
 }

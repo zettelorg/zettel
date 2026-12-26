@@ -3,6 +3,8 @@
 //! A tool is refused exactly as its route is: the same request is made both ways, with the same token, and
 //! what comes back has the same code. A new route is covered without a new test.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
 use serde_json::{Map, Value, json};
@@ -199,15 +201,79 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str) -> Result<()> {
 
     let needed = sweep.promise.token.context("it takes no token")?;
     let token = trusted(&sweep.db, a, &sweep.world.both, needed).await?;
-    let assistant = Assistant::new(&sweep.app, token);
-    let told = assistant
-        .insist(name, arguments(sweep.case, &sweep.world, &definition)?)
-        .await?;
+    let assistant = Assistant::new(&sweep.app, &token);
+    let arguments = arguments(sweep.case, &sweep.world, &definition)?;
+    let reads = definition["annotations"]["readOnlyHint"] == true;
+    if !reads {
+        only_says_what_it_would_do(sweep, name, &assistant, &arguments).await?;
+    }
+    let told = assistant.insist(name, arguments).await?;
     ensure!(told.code() == "done", "it does not succeed: {told:?}");
+    let expected = if reads {
+        Vec::new()
+    } else {
+        vec![format!("{name} done")]
+    };
+    has_activity(&sweep.db, &token, &expected).await?;
     if sweep.case.success == StatusCode::NO_CONTENT {
         ensure!(told == Told::Done(json!({ "done": true })), "{told:?}");
     }
     Ok(())
+}
+
+/// Without the line that says what it does, a tool answers with the line, and nothing has happened. A route
+/// that commits without asking whether that was approved fails here.
+async fn only_says_what_it_would_do(
+    sweep: &Sweep<'_>,
+    name: &str,
+    assistant: &Assistant,
+    arguments: &Value,
+) -> Result<()> {
+    let rows = async || {
+        let rows = tenant_rows(&sweep.db, &sweep.world.a).await?;
+        anyhow::Ok(rows_that_count(rows))
+    };
+    let before = rows().await?;
+    let mut lines = Vec::new();
+    for _ in 0..2 {
+        let told = assistant.call(name, arguments.clone()).await?;
+        ensure!(
+            told.code() == "destination_changed",
+            "nobody is asked: {told:?}"
+        );
+        let Told::Refused(error) = told else {
+            continue;
+        };
+        let argument = error["field"].as_str().context("no field")?;
+        let line = error[argument].as_str().context("no line")?;
+        lines.push(line.to_owned());
+    }
+    ensure!(lines[0].len() > 10 && lines[0] == lines[1], "{lines:?}");
+    let after = rows().await?;
+    ensure!(before == after, "asking changed {before:?} to {after:?}");
+    Ok(())
+}
+
+/// Waits until the owner of `token` reads this about it. The line about something that was not done goes away
+/// after the answer.
+async fn has_activity(db: &TestDb, token: &str, expected: &[String]) -> Result<()> {
+    let lines = "SELECT operation || ' ' || outcome FROM token_activity
+                  WHERE token_id = (SELECT id FROM api_tokens WHERE token_sha256 = sha256($1::text::bytea))
+                  ORDER BY id";
+    let mut found = Vec::new();
+    for _ in 0..100 {
+        found = db
+            .texts(lines, &[token])
+            .await?
+            .into_iter()
+            .flatten()
+            .collect();
+        if found == expected {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    anyhow::bail!("the activity is {found:?}")
 }
 
 /// All but what is remembered of every attempt.

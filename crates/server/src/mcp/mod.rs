@@ -5,6 +5,9 @@
 //! has which token, and what surrounds a request.
 
 mod caller;
+mod line;
+
+pub(crate) use line::asking;
 
 use std::time::Duration;
 

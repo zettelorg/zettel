@@ -63,7 +63,8 @@ const fn refused(code: ApiErrorCode) -> ActivityOutcome {
     ActivityOutcome::Refused { code }
 }
 
-/// The same four things over MCP and over REST: something new, a change, a refusal, and reading.
+/// The same four things over MCP and over REST: something new, a change, a refusal, and reading. A program
+/// that only asks what the line would be has changed nothing.
 #[tokio::test]
 async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> {
     let scene = Scene::new().await?;
@@ -87,7 +88,6 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
     assistant.call("list_spaces", json!({})).await?.done()?;
     let elsewhere = json!({ "page_id": page, "parent": { "in": "space", "space_id": closed },
                             "order": { "to": "last" } });
-    // The place is looked up first, so the change is not even begun.
     let told = assistant.insist("move_page", elsewhere.clone()).await?;
     assert_eq!(told.code(), "not_found");
     let over = |method: Method, path: &str, body: Value| {
@@ -129,6 +129,7 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
         [
             (mcp, "create_page", made.as_str(), done),
             (mcp, "change_page", page, done),
+            (mcp, "move_page", page, refused(ApiErrorCode::NotFound)),
             (rest, "create_page", by_rest.as_str(), done),
             (rest, "change_page", page, done),
             (rest, "move_page", page, refused(ApiErrorCode::NotFound)),
@@ -150,7 +151,7 @@ async fn a_line_is_about_the_person_who_goes_into_a_group() -> Result<()> {
     let token = trusted(&scene.db, a, admin, TokenScope::Admin).await?;
     let add = json!({ "group_id": a.group, "user_id": a.guest.id });
     let assistant = Assistant::new(&scene.app, token);
-    assistant.call("add_group_member", add).await?.done()?;
+    assistant.insist("add_group_member", add).await?.done()?;
     let [line] = scene
         .settled(admin)
         .await?

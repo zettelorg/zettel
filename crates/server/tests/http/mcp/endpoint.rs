@@ -204,6 +204,43 @@ async fn the_log_has_the_call_inside_of_the_request() -> Result<()> {
     db.close().await
 }
 
+/// Everything a client sends is as long as it likes, and none of that is written down.
+#[tokio::test]
+async fn no_client_fills_the_log() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let owner = &world.a.owner;
+    let token = world.a.api_token(&db, owner, TokenScope::Read).await?;
+    let (reader, writer) = io::pipe()?;
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter("info,rmcp=off")
+        .with_writer(Mutex::new(writer))
+        .with_ansi(false)
+        .finish();
+    let logging = tracing::subscriber::set_default(subscriber);
+    let reading = std::thread::spawn(move || io::read_to_string(reader));
+    let long = "x".repeat(50_000);
+    let call = |name: &str, arguments: Value| json!({ "name": name, "arguments": arguments });
+    for (method, params) in [
+        ("tools/call", call(&long, json!({}))),
+        ("tools/call", call("run_read_tool", call(&long, json!({})))),
+        (
+            "tools/call",
+            call("get_page", json!({ &long: long, "page_id": long })),
+        ),
+        (&long, json!({})),
+    ] {
+        let call = post(&app, "", &message(method, params));
+        call.header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .send()
+            .await?;
+    }
+    drop(logging);
+    let log = reading.join().ok().context("the reader panicked")??;
+    assert!(log.len() < 5000, "{} bytes: {log:.500}", log.len());
+    assert!(log.contains("tool=get_page code=\"bad_request\""), "{log}");
+    db.close().await
+}
+
 /// A token for the whole workspace reads what a client has seen, and writes only with its owner's consent.
 /// What it may do is said to the model, and by the list.
 #[tokio::test]
@@ -225,7 +262,7 @@ async fn an_ai_client_without_consent_or_a_space_only_reads() -> Result<()> {
         assert_eq!(is_offered, writes);
         let told = assistant.insist("create_page", page.clone()).await?;
         assert_eq!(told.code(), if writes { "done" } else { "forbidden" });
-        let shared = json!({ "page_id": pages.root, "keep": "nobody" });
+        let shared = json!({ "page_id": pages.root, "keep": "only_me" });
         let told = assistant.insist("restrict_page", shared).await?;
         assert_eq!(told.code(), "forbidden", "sharing takes more");
     }

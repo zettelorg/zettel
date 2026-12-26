@@ -29,14 +29,14 @@ claim_instance                   NotAsked add      no: NeedsNoToken   -
 get_token                        Read     read     core               in a space
 create_workspace                 Refused  add      no: RefusesTokens  -
 get_workspace                    Read     read     listed             -
-rename_workspace                 Admin    change   listed             -
+rename_workspace                 Admin    change   by name            -
 delete_workspace                 Refused  destroy  no: RefusesTokens  -
 list_audit                       Admin    read     listed             -
 watch_events                     Read     read     no: Socket         in a space
 list_favorites                   Read     read     listed             in a space
 list_groups                      Read     read     listed             -
-create_group                     Admin    add      listed             -
-rename_group                     Admin    change   listed             -
+create_group                     Admin    add      by name            -
+rename_group                     Admin    change   by name            -
 delete_group                     Admin    destroy  by name            -
 add_group_member                 Admin    share    by name            -
 remove_group_member              Admin    share    by name            -
@@ -73,7 +73,7 @@ record_page_visit                Refused  change   no: RefusesTokens  -
 list_recent_pages                Read     read     core               in a space
 list_spaces                      Read     read     core               in a space
 create_space                     Admin    share    by name            -
-change_space                     Full     change   listed             -
+change_space                     Full     change   by name            -
 delete_space                     Full     destroy  by name            -
 get_space_access                 Read     read     listed             -
 set_space_access                 Full     share    by name            -

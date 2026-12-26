@@ -8,12 +8,13 @@ use axum::http::request::Parts;
 use serde::Deserialize;
 use zettel_api::{TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Channel, Credential, Principal, Refusal, Scope};
+use zettel_mcp::Approval;
 use zettel_ops::Effect;
 
 use super::principal::principal;
 use crate::app_error::AppError;
 use crate::openapi::operation;
-use crate::{AppState, activity};
+use crate::{AppState, activity, mcp};
 
 /// A member who passed the gate `G`. The workspace is the `{workspace_id}` in the path.
 ///
@@ -143,7 +144,11 @@ async fn enter<G: Gate>(
         return Err(Refusal::CONFINED.into());
     }
     count_change_by_ai(&caller, parts, state)?;
-    activity::begin(scope, parts, state).await
+    let scope = activity::begin(scope, parts, state).await?;
+    Ok(match parts.extensions.get::<Approval>() {
+        Some(approval) => mcp::asking(scope, approval),
+        None => scope,
+    })
 }
 
 /// Counts what an AI client is about to change. Reading is free, also by a `POST` that only asks.

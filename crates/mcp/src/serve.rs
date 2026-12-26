@@ -26,7 +26,7 @@ use crate::failure::{Failure, ToolProblem};
 use crate::finder::Finder;
 use crate::instructions::instructions;
 use crate::options::Options;
-use crate::text::visible;
+use crate::text::{capped, visible};
 use crate::tools::{NotATool, Tool, Tools};
 
 /// The largest request, in bytes. A request with the text of a page will need more.
@@ -192,7 +192,9 @@ impl ServerHandler for Zettel {
     ) -> Result<CallToolResponse, ErrorData> {
         let Admitted { caller, outer, .. } = Admitted::of(&context)?;
         let Some(named) = self.named(&request.name) else {
-            let message = format!("there is no tool {:?}", request.name);
+            let name = capped(&request.name);
+            tracing::info!(?name, "an AI client called a tool that does not exist");
+            let message = format!("there is no tool {name:?}");
             return Err(ErrorData::invalid_params(message, None));
         };
         let work = async {
@@ -214,6 +216,8 @@ impl ServerHandler for Zettel {
             tracing::error!(tool = %request.name, "a tool panicked");
             Err(Failure::internal())
         });
+        let code = result.as_ref().err().map_or("done", Failure::code);
+        tracing::info!(tool = %request.name, code, "an AI client called a tool");
         Ok(answered(result))
     }
 }

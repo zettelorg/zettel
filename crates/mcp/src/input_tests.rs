@@ -1,10 +1,12 @@
+use std::collections::BTreeSet;
+
 use zettel_api::TokenScope;
 use zettel_ops::Catalog;
 
 use super::*;
 use crate::Caller;
 use crate::testing::{
-    FakeApi, caller, catalog, catalog_of_the_api, change, object, reference, run, run_from,
+    FakeApi, LINE, caller, catalog, catalog_of_the_api, change, object, reference, run, run_from,
 };
 use crate::tools::Tools;
 
@@ -15,6 +17,11 @@ async fn sent(name: &str, arguments: Value) -> Result<(String, Value), Failure> 
         FakeApi::default(),
     );
     let caller = caller(TokenScope::Admin);
+    let line = approval::argument(tools.find(name).unwrap().effect);
+    let mut arguments = arguments;
+    if let Some(line) = line {
+        arguments[line] = LINE.into();
+    }
     run(&tools, (name, arguments), &caller, &fake).await?;
     let got = fake.got().pop().unwrap();
     let workspace = caller.workspace_id.0.to_string();
@@ -164,14 +171,17 @@ async fn no_model_agrees_to_a_change_of_access_by_an_argument() {
         for consent in ["accept", "ask"] {
             let top = json!({ "page_id": ONE, "parent": parent, "order": order, "access_change": consent });
             assert_eq!(refused(name, top).await, bad("access_change"));
-            let deep = json!({ "in": "page", "page_id": TWO, "x": [{ "access_change": consent }] });
+            let deep = json!({ "in": "page", "page_id": TWO, "access_change": consent });
             let deep = json!({ "page_id": ONE, "parent": deep, "order": order });
-            assert_eq!(refused(name, deep).await, bad("access_change"));
+            assert_eq!(refused(name, deep).await, bad("parent.access_change"));
         }
     }
     let body = json!({ "to": "into", "parent": parent, "access_change": "accept" });
     let restore = json!({ "page_id": ONE, "body": body });
-    assert_eq!(refused("restore_page", restore).await, bad("access_change"));
+    assert_eq!(
+        refused("restore_page", restore).await,
+        bad("body.access_change")
+    );
 }
 
 /// The body that a tool sends, whatever it says about the destination.
@@ -228,7 +238,8 @@ fn a_text_is_replaced_only_by_whoever_has_read_it() {
             .find("change_text")
             .unwrap()
             .call(arguments, Uuid::nil());
-        call.map_err(|failure| failure.field().map(str::to_owned))
+        call.map(drop)
+            .map_err(|failure| failure.field().map(str::to_owned))
     };
     let expected = Err(Some("expected".to_owned()));
     assert_eq!(
