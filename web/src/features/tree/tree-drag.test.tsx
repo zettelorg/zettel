@@ -93,12 +93,22 @@ describe("dragging a page", () => {
     const { held, sent, user } = await open();
     act(() => row("Two").focus());
     await user.keyboard("{ArrowRight}");
-    const one = held("One");
-    // At the depth of Inner it would stay in Two. One step out it comes after Two.
-    one.over(row("Inner"), { part: 0.9, x: 6 + 16 });
-    one.drop();
+    // At the depth of Inner it stays in Two, after Inner.
+    const inside = held("One");
+    inside.over(row("Inner"), { part: 0.9, x: 6 + 2 * 16 });
+    inside.drop();
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]?.body).toMatchObject({
+      parent: { in: "page", page_id: page(2) },
+      order: { to: "after", page_id: page(5) },
+    });
+    // One step out it comes after Two.
+    await waitFor(() => expect(row("One")).not.toHaveAttribute("aria-busy"));
+    const out = held("One");
+    out.over(row("Inner"), { part: 0.9, x: 6 + 16 });
+    out.drop();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]?.body).toMatchObject({
       parent: general,
       order: { to: "after", page_id: page(2) },
     });
