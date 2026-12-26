@@ -63,17 +63,22 @@ async fn the_log_gives_what_nothing_was_made_of_yet() -> Result<()> {
     server.close().await
 }
 
-/// An entry cannot be read, or is missing.
+/// An entry is missing though those after it are whole, or cannot be read.
 #[tokio::test]
 async fn the_log_is_used_up_to_its_first_fault() -> Result<()> {
     let server = Server::start().await?;
     let page = server.pages.child;
-    server.write(page, &["Three", "Four", "Five"]).await?;
+    let lines = ["Three", "Four", "Five", "Six", "Seven"];
+    server.write(page, &lines).await?;
     server.run(BREAK, page).await?;
     for (fault, lines) in [
         (
+            "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 6",
+            &["Five", "Four", "Three", "The first line", "The second line"][..],
+        ),
+        (
             "UPDATE page_doc_update SET data = 'x' WHERE page_id = $1 AND seq = 5",
-            &["Four", "Three", "The first line", "The second line"][..],
+            &["Four", "Three", "The first line", "The second line"],
         ),
         (
             "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 4",
@@ -89,6 +94,23 @@ async fn the_log_is_used_up_to_its_first_fault() -> Result<()> {
     let first = "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 1";
     server.run(first, page).await?;
     assert_eq!(offered(&server, page).await?, None);
+    // With the snapshot it began with there is an empty page, which is no text to be had back.
+    server.run(MEND, page).await?;
+    assert_eq!(offered(&server, page).await?, None);
+    server.close().await
+}
+
+/// What was made of the page before it broke can be newer than what the document still gives.
+#[tokio::test]
+async fn an_older_text_is_not_offered_in_the_place_of_a_newer_one() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three", "Four", "Five"]).await?;
+    project(&server, page).await?;
+    let known = (server.lines(page).await?, point(&server.read(page).await?));
+    let gap = "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 4";
+    server.run(gap, page).await?;
+    assert_eq!(offered(&server, page).await?, Some(known));
     server.close().await
 }
 
@@ -146,12 +168,25 @@ async fn a_snapshot_that_is_whole_is_read_with_the_entries_after_it() -> Result<
     let page = server.pages.child;
     project(&server, page).await?;
     clean(&server, page).await?;
-    server.write(page, &["Three", "Four", "Five"]).await?;
+    let lines = ["Three", "Four", "Five", "Six", "Seven"];
+    server.write(page, &lines).await?;
     for (fault, lines) in [
         // Of a server that knows more. Its text can be read all the same.
         (
             "UPDATE page_doc SET schema_version = 99 WHERE page_id = $1",
-            &["Five", "Four", "Three", "The first line", "The second line"][..],
+            &[
+                "Seven",
+                "Six",
+                "Five",
+                "Four",
+                "Three",
+                "The first line",
+                "The second line",
+            ][..],
+        ),
+        (
+            "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 6",
+            &["Five", "Four", "Three", "The first line", "The second line"],
         ),
         (
             "UPDATE page_doc_update SET data = 'x' WHERE page_id = $1 AND seq = 5",
@@ -229,14 +264,14 @@ async fn a_page_with_a_past_and_no_document_is_damaged() -> Result<()> {
         let revision = NewRevision { at, cause, content };
         db.capture_revision(writer, &body, &revision).await?;
         for sql in [
-            "DELETE FROM page_doc_update WHERE page_id = $1".to_owned(),
-            "DELETE FROM page_doc WHERE page_id = $1".to_owned(),
+            "DELETE FROM page_doc_update WHERE page_id = $1",
+            "DELETE FROM page_doc WHERE page_id = $1",
             match made {
-                "page_projection" => "DELETE FROM page_revision WHERE page_id = $1".to_owned(),
-                _ => "DELETE FROM page_projection WHERE page_id = $1".to_owned(),
+                "page_projection" => "DELETE FROM page_revision WHERE page_id = $1",
+                _ => "DELETE FROM page_projection WHERE page_id = $1",
             },
         ] {
-            sqlx::query(sqlx::AssertSqlSafe(sql))
+            sqlx::query(sql)
                 .bind(page.0)
                 .execute(server.test_db.pool())
                 .await?;
