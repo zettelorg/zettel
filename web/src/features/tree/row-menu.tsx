@@ -8,6 +8,7 @@ import {
   PencilLine,
   Plus,
   Trash2,
+  UsersRound,
 } from "lucide-react";
 
 import { MenuItem, MenuSeparator } from "@/ui";
@@ -20,6 +21,7 @@ import type { ItemRow, PageRow } from "./rows";
 export interface MenuEvents {
   openInTab: (row: PageRow) => void;
   copyLink: (row: PageRow) => void;
+  share: (row: PageRow) => void;
   add: (row: ItemRow) => void;
   rename: (row: PageRow) => void;
   duplicate: (row: PageRow) => void;
@@ -79,11 +81,19 @@ function PageItems({ row, on }: { row: PageRow; on: MenuEvents }) {
   );
 }
 
+export interface RowMenuProps {
+  row: ItemRow | null;
+  on: MenuEvents;
+  /** Whether the reader may see who a page is shared with: everyone but a guest. */
+  sharing: boolean;
+}
+
 /**
  * What can be done with a row, for the right mouse button, a long press, Shift+F10 and the
- * button on the row. A reader who may not change the page still gets its link.
+ * button on the row. A reader who may not change the page still gets its link, and who it is
+ * shared with.
  */
-export function RowMenu({ row, on }: { row: ItemRow | null; on: MenuEvents }) {
+export function RowMenu({ row, on, sharing }: RowMenuProps) {
   if (row === null) return null;
   if (row.kind === "group") {
     return (
@@ -100,6 +110,11 @@ export function RowMenu({ row, on }: { row: ItemRow | null; on: MenuEvents }) {
       <MenuItem icon={Link2} onClick={() => on.copyLink(row)}>
         Copy link
       </MenuItem>
+      {sharing && (
+        <MenuItem icon={UsersRound} onClick={() => on.share(row)}>
+          Share…
+        </MenuItem>
+      )}
       {canEdit[row.node.level] && (
         <>
           <MenuSeparator />
