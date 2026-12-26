@@ -11,7 +11,7 @@ use zettel_api::{
     TagId, TagName, UserId,
 };
 
-use super::deed::{Hidden, Label, Mark, Opens, People, Place, Reader, Readers, Who};
+use super::deed::{Hidden, Label, Mark, Opens, People, Place, Reader, Readers, Tagged, Who};
 use crate::access::{as_person, as_reader, chain_cte, people_cte, readable_cte};
 use crate::codec::decode;
 use crate::tags::{lists_with_tag, seen_tags};
@@ -268,20 +268,24 @@ pub(super) async fn who_sees(tx: &mut WorkspaceTx, tag: TagId) -> Result<Readers
     })
 }
 
-/// How many pages with a tag the caller can see, and whether there are others.
-pub(super) async fn pages_with(tx: &mut WorkspaceTx, tag: TagId) -> Result<(u32, Hidden), DbError> {
+pub(super) async fn pages_with(tx: &mut WorkspaceTx, tag: TagId) -> Result<Tagged, DbError> {
     let scope = tx.scope().clone();
     let sql = concat!(
         readable_cte!(),
-        "SELECT count(*) FILTER (WHERE p.access_list_id IN (SELECT id FROM readable)), count(*)
-           FROM property_values v JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
-          WHERE v.workspace_id = $1 AND v.option_id = $5"
+        "SELECT count(*) FILTER (WHERE is_seen), count(*) FILTER (WHERE is_seen AND is_trashed), count(*)
+           FROM (SELECT p.access_list_id IN (SELECT id FROM readable), p.trashed_at IS NOT NULL
+                   FROM property_values v JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
+                  WHERE v.workspace_id = $1 AND v.option_id = $5) AS page (is_seen, is_trashed)"
     );
-    let (seen, all): (i64, i64) = as_reader(sql, &scope)
+    let (seen, trashed, all): (i64, i64, i64) = as_reader(sql, &scope)
         .bind(tag.0)
         .fetch_one(tx.conn())
         .await?;
-    Ok((number(seen)?, hidden_from(&scope, seen < all)))
+    Ok(Tagged {
+        seen: number(seen)?,
+        trashed: number(trashed)?,
+        hidden: hidden_from(&scope, seen < all),
+    })
 }
 
 /// Whose fault it is that something is not seen, if anything is not.
