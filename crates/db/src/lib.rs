@@ -20,11 +20,12 @@ mod write;
 
 pub use connect::connect_and_migrate;
 pub use error::{Constraint, DbError, Refusal};
-pub use identity::{NewSession, SetupState};
+pub use identity::{NewAccount, NewSession, ResetIssuer, SetupState};
 pub use principal::{ClientInfo, Credential, InstanceAdmin, Principal, SessionPrincipal};
 pub use scope::{Scope, Via};
 pub use secret::SecretHash;
 pub use signal::{Committed, PageSet, Signal};
+pub use tenancy::Invitee;
 
 use std::sync::Arc;
 use std::time::Duration;

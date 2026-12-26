@@ -363,6 +363,8 @@ async fn a_sign_in_does_not_outlive_a_reset_or_a_disabled_account() -> Result<()
 async fn a_wrong_hash_or_an_account_without_a_password_cannot_sign_in() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let secret = SecretHash::of("new secret");
+    let forget = "UPDATE users SET password_hash = NULL WHERE id = $1";
+    run(test_db.pool(), forget, &world.outsider).await?;
     let no_password = db
         .start_session(world.outsider.id, "", new_session(&secret))
         .await;

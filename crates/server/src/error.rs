@@ -6,13 +6,14 @@
 //! a constructor here, or add `impl From<SourceError> for ApiError` next to the
 //! error's source so handlers can use `?`.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
-use utoipa::{ToResponse, ToSchema as _};
+use utoipa::{IntoResponses, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 
 /// A failed API request: a machine-readable code plus a human message.
@@ -110,6 +111,34 @@ impl<'r> ToResponse<'r> for ApiError {
             .build();
         ("ApiError", response.into())
     }
+}
+
+/// The statuses any route for a signed-in caller can fail with, for its
+/// `responses(..)`. It adds the ones that are its own.
+pub(crate) struct Refusals;
+
+impl IntoResponses for Refusals {
+    fn responses() -> BTreeMap<String, RefOr<openapi::Response>> {
+        failures(&["400", "401", "403", "404", "429", "500", "503"])
+    }
+}
+
+/// The same for a route anyone may call.
+pub(crate) struct PublicRefusals;
+
+impl IntoResponses for PublicRefusals {
+    fn responses() -> BTreeMap<String, RefOr<openapi::Response>> {
+        failures(&["400", "429", "500", "503"])
+    }
+}
+
+fn failures(statuses: &[&str]) -> BTreeMap<String, RefOr<openapi::Response>> {
+    let (name, _) = ApiError::response();
+    let shared = Ref::from_response_name(name);
+    statuses
+        .iter()
+        .map(|status| ((*status).to_owned(), RefOr::Ref(shared.clone())))
+        .collect()
 }
 
 impl IntoResponse for ApiError {

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, AuditAction, WorkspaceId, WorkspaceRole};
+use zettel_api::{AuditAction, WorkspaceId, WorkspaceRole};
 
 use crate::scope::role_in;
 use crate::{Committed, Db, DbError, Refusal, Scope, Signal, audit};
@@ -140,7 +140,7 @@ impl WorkspaceTx {
         if self.scope.role() >= role {
             Ok(())
         } else {
-            Err(NOT_ALLOWED.into())
+            Err(Refusal::ROLE_TOO_LOW.into())
         }
     }
 
@@ -154,11 +154,6 @@ impl WorkspaceTx {
         audit::record(self.tx.conn(), &self.scope, action, subject, detail).await
     }
 }
-
-const NOT_ALLOWED: Refusal = Refusal::new(
-    ApiErrorCode::Forbidden,
-    "your role in this workspace does not allow this",
-);
 
 impl Db {
     /// A transaction outside any workspace: accounts and sessions.

@@ -1,14 +1,23 @@
 //! Request data, with the API's own error when it is not acceptable.
+//!
+//! A handler lists whoever calls first, then [`PathParams`], then [`Query`], and [`Body`] last. What
+//! somebody sent is not looked at before it is clear that they may send it.
 
-use axum::Json;
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{FromRequest, Request};
+use std::convert::Infallible;
+use std::net::IpAddr;
+
+use axum::extract::{FromRequest, FromRequestParts, Path, Request};
+use axum::http::request::Parts;
+use axum::{Json, extract};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use zettel_api::AuditEntryId;
 
+use super::client_info;
+use crate::AppState;
 use crate::app_error::AppError;
 
-/// The JSON body. A handler that takes one lists it last: the caller must be known to be allowed
-/// before anything they sent is looked at.
+/// The JSON body.
 #[derive(Debug)]
 pub(crate) struct Body<T>(pub(crate) T);
 
@@ -20,8 +29,67 @@ where
     type Rejection = AppError;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, AppError> {
-        let body: Result<Json<T>, JsonRejection> = Json::from_request(request, state).await;
-        let Json(body) = body?;
+        let Json(body) = Json::from_request(request, state).await?;
         Ok(Self(body))
+    }
+}
+
+/// Parameters in the path, by name. `T` need not have all of them: the workspace is read by
+/// `Scoped`.
+#[derive(Debug)]
+pub(crate) struct PathParams<T>(pub(crate) T);
+
+impl<S, T> FromRequestParts<S> for PathParams<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Send,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
+        let Path(params) = Path::from_request_parts(parts, state).await?;
+        Ok(Self(params))
+    }
+}
+
+/// Parameters after the `?`, by name.
+#[derive(Debug)]
+pub(crate) struct Query<T>(pub(crate) T);
+
+impl<S, T> FromRequestParts<S> for Query<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
+        let extract::Query(params) = extract::Query::from_request_parts(parts, state).await?;
+        Ok(Self(params))
+    }
+}
+
+/// `?before=`, for the next page of an audit log.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Before {
+    pub(crate) before: Option<AuditEntryId>,
+}
+
+/// Where a request came from, for a new session and for limits.
+#[derive(Debug, Clone)]
+pub(crate) struct Client {
+    pub(crate) ip: Option<IpAddr>,
+    pub(crate) user_agent: Option<String>,
+}
+
+impl FromRequestParts<AppState> for Client {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Infallible> {
+        let info = client_info(parts, &state.config().trusted_proxies);
+        Ok(Self {
+            ip: info.ip,
+            user_agent: info.user_agent.map(str::to_owned),
+        })
     }
 }

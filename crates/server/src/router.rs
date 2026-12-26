@@ -6,7 +6,7 @@ use utoipa::OpenApi as _;
 use utoipa_swagger_ui::SwaggerUi;
 
 use crate::openapi::ApiDoc;
-use crate::{ApiError, AppState, http, identity, meta, spa};
+use crate::{ApiError, AppState, http, identity, meta, spa, tenancy};
 
 /// Builds the full application router.
 pub fn router(state: AppState) -> Router {
@@ -27,6 +27,7 @@ fn api() -> Router<AppState> {
     Router::new()
         .merge(meta::routes())
         .merge(identity::routes())
+        .merge(tenancy::routes())
         .fallback(no_such_route)
 }
 

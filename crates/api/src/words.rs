@@ -9,7 +9,7 @@ pub struct UnknownWord {
 }
 
 /// Gives an enum without data `ALL`, `as_str` and `TryFrom<&str>`. The `match` in `as_str` names
-/// every variant, so none can be missing here. [`tests::assert_words_match_json`] holds the words
+/// every variant, so none can be missing here. A test below holds the words
 /// to the ones serde writes.
 macro_rules! words {
     ($name:ident { $($variant:ident = $word:literal),+ $(,)? }) => {

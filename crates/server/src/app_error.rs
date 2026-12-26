@@ -6,7 +6,8 @@
 
 use std::time::Duration;
 
-use axum::extract::rejection::JsonRejection;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use zettel_api::ApiErrorCode;
 use zettel_db::{DbError, Refusal};
@@ -44,7 +45,7 @@ impl AppError {
 
     /// A refusal with fixed text.
     pub(crate) fn refused(code: ApiErrorCode, message: &'static str) -> Self {
-        Self::Database(Refusal::new(code, message).into())
+        Refusal::new(code, message).into()
     }
 }
 
@@ -66,8 +67,32 @@ impl From<getrandom::Error> for AppError {
     }
 }
 
+impl From<Refusal> for AppError {
+    fn from(refusal: Refusal) -> Self {
+        Self::Database(refusal.into())
+    }
+}
+
+impl From<PathRejection> for AppError {
+    fn from(rejection: PathRejection) -> Self {
+        Self::BadRequest(rejection.body_text())
+    }
+}
+
+impl From<QueryRejection> for AppError {
+    fn from(rejection: QueryRejection) -> Self {
+        Self::BadRequest(rejection.body_text())
+    }
+}
+
 impl From<JsonRejection> for AppError {
     fn from(rejection: JsonRejection) -> Self {
+        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            return Self::refused(
+                ApiErrorCode::PayloadTooLarge,
+                "the request body is too large",
+            );
+        }
         // `body_text` names the offending field and the validation message,
         // e.g. "...: name: name must not be empty at line 1 column 12".
         Self::BadRequest(rejection.body_text())

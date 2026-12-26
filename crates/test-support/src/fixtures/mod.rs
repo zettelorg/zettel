@@ -4,5 +4,5 @@
 mod people;
 mod world;
 
-pub use people::Actor;
+pub use people::{Actor, PASSWORD};
 pub use world::{Fixture, World};

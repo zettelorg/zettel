@@ -5,10 +5,10 @@ use utoipa::openapi::OpenApi as Document;
 use utoipa::{Modify, OpenApi};
 use zettel_api::ApiErrorBody;
 
-use crate::{ApiError, identity, meta};
+use crate::{ApiError, identity, meta, tenancy};
 
 /// The whole document. Each area of the API lists its own paths in a `Doc`,
-/// and [`Merge`] puts them together here; schemas are pulled in from the
+/// and `Merge` puts them together here; schemas are pulled in from the
 /// `body = ...` of each `#[utoipa::path]`. [`ApiErrorBody`] and
 /// the [`ApiError`] response are registered explicitly because any `/api`
 /// request can produce one (unknown paths do) whether or not a route lists
@@ -25,22 +25,15 @@ use crate::{ApiError, identity, meta};
     components(
         schemas(
             ApiErrorBody,
-            // Not in any route yet. Each brings the types it contains.
-            zettel_api::AccessLevel, zettel_api::AccessListId, zettel_api::ApiTokenId,
-            zettel_api::AuditEntryId, zettel_api::GroupId, zettel_api::InviteId,
-            zettel_api::PageId, zettel_api::SessionId, zettel_api::SpaceId, zettel_api::UserId,
-            zettel_api::WorkspaceId,
-            zettel_api::Icon, zettel_api::PageTitle, zettel_api::Position, zettel_api::SpaceName,
+            // Not in any route yet.
+            zettel_api::AccessLevel,
+            zettel_api::AccessListId,
+            zettel_api::Icon,
+            zettel_api::PageTitle,
+            zettel_api::Position,
+            zettel_api::SpaceId,
+            zettel_api::SpaceName,
             zettel_api::TakeoverReason,
-            zettel_api::ChangePassword, zettel_api::ClaimInstance, zettel_api::LoginRequest,
-            zettel_api::ResetPassword, zettel_api::SessionInfo,
-            zettel_api::AdminUser, zettel_api::UpdateUser,
-            zettel_api::NewWorkspace, zettel_api::UpdateWorkspace,
-            zettel_api::Group, zettel_api::GroupInput, zettel_api::Member, zettel_api::UpdateMember,
-            zettel_api::AcceptInvite, zettel_api::CreatedInvite, zettel_api::InvitePreview,
-            zettel_api::InviteTokenInput, zettel_api::NewInvite,
-            zettel_api::CreatedApiToken, zettel_api::NewApiToken,
-            zettel_api::AuditPage,
         ),
         responses(ApiError)
     )
@@ -51,7 +44,11 @@ struct Merge;
 
 impl Modify for Merge {
     fn modify(&self, document: &mut Document) {
-        for area in [meta::Doc::openapi(), identity::Doc::openapi()] {
+        for area in [
+            meta::Doc::openapi(),
+            identity::Doc::openapi(),
+            tenancy::Doc::openapi(),
+        ] {
             document.merge(area);
         }
     }

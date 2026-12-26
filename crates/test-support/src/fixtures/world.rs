@@ -2,8 +2,8 @@
 
 use sqlx::PgPool;
 use zettel_api::{
-    ApiTokenId, ApiTokenSecret, GroupId, InstanceRole, InviteId, InviteToken, TokenScope,
-    WorkspaceId, WorkspaceRole,
+    ApiTokenId, ApiTokenSecret, GroupId, InstanceRole, InviteId, InviteToken, ResetToken,
+    TokenScope, WorkspaceId, WorkspaceRole,
 };
 
 use super::people::{Actor, random_bytes, stored_hash};
@@ -20,6 +20,8 @@ pub struct World {
     pub both: Actor,
     pub a: Fixture,
     pub b: Fixture,
+    /// The secret of a reset link for `outsider`.
+    pub reset_token: String,
 }
 
 /// A workspace with one person per role (and [`World::both`] as a second owner), a group that
@@ -53,9 +55,11 @@ impl World {
             .execute(pool)
             .await?;
         let both = Actor::create(pool, "Both", InstanceRole::User).await?;
+        let outsider = Actor::create(pool, "Outsider", InstanceRole::User).await?;
         Ok(Self {
             instance_admin: Actor::create(pool, "Root", InstanceRole::Admin).await?,
-            outsider: Actor::create(pool, "Outsider", InstanceRole::User).await?,
+            reset_token: reset_link(pool, &outsider).await?,
+            outsider,
             a: Fixture::create(pool, "a", &both).await?,
             b: Fixture::create(pool, "b", &both).await?,
             both,
@@ -103,6 +107,19 @@ impl Fixture {
     ) -> anyhow::Result<String> {
         Ok(token(db.pool(), self.id, actor, scope).await?.1)
     }
+}
+
+async fn reset_link(pool: &PgPool, actor: &Actor) -> anyhow::Result<String> {
+    let secret = ResetToken::from_bytes(&random_bytes(actor.id.0));
+    sqlx::query(
+        "INSERT INTO password_resets (token_sha256, user_id, expires_at)
+         VALUES ($1, $2, now() + interval '1 day')",
+    )
+    .bind(stored_hash(secret.expose()))
+    .bind(actor.id.0)
+    .execute(pool)
+    .await?;
+    Ok(secret.into())
 }
 
 async fn join(

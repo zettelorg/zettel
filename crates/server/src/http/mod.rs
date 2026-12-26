@@ -6,7 +6,7 @@ mod headers;
 mod rate_limit;
 
 pub(crate) use client_ip::client_info;
-pub(crate) use extract::Body;
+pub(crate) use extract::{Before, Body, Client, PathParams, Query};
 pub(crate) use rate_limit::Limits;
 
 use axum::Router;

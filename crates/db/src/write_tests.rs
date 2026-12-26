@@ -219,7 +219,11 @@ async fn a_commit_that_has_started_is_announced_even_if_the_caller_goes_away() -
     });
     assert!(!has_started.await?, "it finished without its turn");
     caller.shutdown().await;
+    // Until it has its turn it is neither announced nor stored: whoever holds the turn may have
+    // committed before it and not be announced yet.
+    tokio::time::sleep(A_MOMENT).await;
     assert!(signals.try_recv().is_err());
+    assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
     drop(turn);
 
     assert_eq!(next(&mut signals).await?, [mark(1)]);
@@ -445,7 +449,7 @@ async fn only_what_postgres_undid_is_tried_again() -> Result<()> {
     let refusals = AtomicU32::new(0);
     let refused: Result<(), DbError> = retry(|| async {
         refusals.fetch_add(1, Ordering::SeqCst);
-        Err(NOT_ALLOWED.into())
+        Err(Refusal::ROLE_TOO_LOW.into())
     })
     .await;
     let Err(refused) = refused else {

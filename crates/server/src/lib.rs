@@ -15,6 +15,7 @@ mod router;
 mod spa;
 mod state;
 mod stub;
+mod tenancy;
 
 pub use config::{Config, PublicUrl};
 pub use error::ApiError;

@@ -62,6 +62,12 @@ impl Refusal {
     /// For a workspace that does not exist and for one the caller is not in: the two must not be
     /// told apart.
     pub const NO_WORKSPACE: Self = Self::new(ApiErrorCode::NotFound, "no such workspace");
+
+    /// For a member whose role does not allow something.
+    pub const ROLE_TOO_LOW: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "your role in this workspace does not allow this",
+    );
 }
 
 impl Db {

@@ -59,7 +59,7 @@ describe("GetRoutes", () => {
 
   it.each([
     ['"/api/info": Health;', "/api/info: Health, but the server documents Info"],
-    ['"/api/session": Info;', "/api/session: Info, but the server documents SessionState"],
+    ['"/api/me/sessions": Info;', "/api/me/sessions: Info, but the server documents SessionInfo[]"],
     ['"/api/nope": Info;', "/api/nope: Info, but the server documents undefined"],
     ['"/api/info": Mine;', "/api/info: Mine is not from ./types"],
     ['"/api/info": { name: string };', 'not a route: "/api/info": { name: string };'],
