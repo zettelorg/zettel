@@ -18,10 +18,10 @@ pub(crate) use tokens::{TokensOf, end_tokens};
 
 use crate::access::prune_page_invites;
 use crate::write::WorkspaceTx;
-use crate::{DbError, WorkspaceAudit, WorkspaceSignal};
+use crate::{DbError, Readers, WorkspaceAudit, WorkspaceSignal};
 
 /// Reads every row of a list into its wire type.
-fn read_all<Row, T>(rows: Vec<Row>) -> Result<Vec<T>, DbError>
+pub(crate) fn read_all<Row, T>(rows: Vec<Row>) -> Result<Vec<T>, DbError>
 where
     T: TryFrom<Row, Error = DbError>,
 {
@@ -29,12 +29,18 @@ where
 }
 
 /// The last step of every change to members, roles and groups: ends the invites to pages that rested on
-/// what somebody has lost, logs it, announces that people and what they can read may have changed, and
-/// commits.
-async fn commit_people(mut tx: WorkspaceTx, entry: &WorkspaceAudit<'_>) -> Result<(), DbError> {
+/// what somebody has lost, logs it, announces it, and commits. `readers` are those who may be able to open
+/// other pages now; `None` for a change that is not about access.
+async fn commit_people(
+    mut tx: WorkspaceTx,
+    readers: Option<Readers>,
+    entry: &WorkspaceAudit<'_>,
+) -> Result<(), DbError> {
     prune_page_invites(&mut tx).await?;
     tx.audit(entry).await?;
     tx.signal(WorkspaceSignal::MembersChanged);
-    tx.access_changed();
+    if let Some(readers) = readers {
+        tx.access_changed(readers);
+    }
     tx.commit().await
 }

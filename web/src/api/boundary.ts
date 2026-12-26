@@ -5,6 +5,7 @@ import type {
   AccessListId,
   ApiTokenId,
   AuditEntryId,
+  ConnectionId,
   GroupId,
   InviteId,
   InviteToken,
@@ -33,6 +34,7 @@ export interface WireIds {
   AccessListId: AccessListId;
   ApiTokenId: ApiTokenId;
   AuditEntryId: AuditEntryId;
+  ConnectionId: ConnectionId;
   GroupId: GroupId;
   InviteId: InviteId;
   PageId: PageId;

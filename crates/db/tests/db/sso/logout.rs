@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 use tokio::task::JoinSet;
-use zettel_api::InstanceRole;
+use zettel_api::{ConnectionId, InstanceRole};
 use zettel_db::sso::{Admit, ConfirmedBy, NewPurpose, ProviderLogout};
 use zettel_db::{AccountSignal, Committed};
 use zettel_test_support::fixtures::{Actor, ISSUER};
@@ -156,6 +156,10 @@ async fn a_logout_waits_for_a_session_that_is_just_beginning() -> Result<()> {
         sqlx::query("LOCK TABLE sso_sessions IN SHARE MODE")
             .execute(&mut *stop)
             .await?;
+        let question = match by_yes {
+            true => server.question().await?,
+            false => ConnectionId::generate(),
+        };
         let mut tasks: JoinSet<Result<()>> = JoinSet::new();
         tasks.spawn({
             let (db, claims) = (db.clone(), claims.clone());
@@ -167,8 +171,7 @@ async fn a_logout_waits_for_a_session_that_is_just_beginning() -> Result<()> {
                         rules: &rules,
                         session,
                     };
-                    let shown = Some("ana@example.org");
-                    db.confirm_connection(&pending(1), ISSUER, shown, by)
+                    db.confirm_connection(&pending(1), ISSUER, question, by)
                         .await?;
                 } else {
                     let person = claims.person();

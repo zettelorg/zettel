@@ -9,13 +9,17 @@ use zettel_api::{
 
 use super::read_all;
 use crate::codec::decode;
+use crate::principal::stored_reach;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Authority, Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal};
 
-const WRONG_REACH: Refusal = Refusal::new(
-    ApiErrorCode::BadRequest,
-    "this scope does not go with this reach",
-);
+impl Refusal {
+    /// For a new API token whose reach does not fit its scope.
+    pub const WRONG_REACH: Self = Self::new(
+        ApiErrorCode::BadRequest,
+        "this scope does not go with this reach",
+    );
+}
 
 /// The columns of a [`TokenRow`].
 macro_rules! with_token_columns {
@@ -45,21 +49,11 @@ impl TryFrom<TokenRow> for ApiToken {
     type Error = DbError;
 
     fn try_from(row: TokenRow) -> Result<Self, DbError> {
-        let mcp = if row.mcp_writes_everywhere {
-            McpWrites::Allowed
-        } else {
-            McpWrites::Refused
-        };
         Ok(Self {
             id: ApiTokenId(row.id),
             name: decode(row.name)?,
             scope: decode(row.scope.as_str())?,
-            reach: match row.space_id {
-                Some(space) => TokenReach::Space {
-                    space_id: SpaceId(space),
-                },
-                None => TokenReach::Workspace { mcp },
-            },
+            reach: stored_reach(row.space_id, row.mcp_writes_everywhere),
             last_four: row.last_four,
             created_at: row.created_at.into(),
             last_used_at: row.last_used_at.map(Into::into),
@@ -166,7 +160,7 @@ impl Db {
             return Err(Refusal::TOKEN_TOO_WEAK.into());
         }
         if !new.reach.fits(new.scope) {
-            return Err(WRONG_REACH.into());
+            return Err(Refusal::WRONG_REACH.into());
         }
         if let TokenReach::Space { space_id } = new.reach {
             tx.space(space_id, AccessLevel::View).await?;

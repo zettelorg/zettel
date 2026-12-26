@@ -6,12 +6,12 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, Grantee, GroupId, SpaceAccessEntry, TokenScope, UserId,
     WorkspaceRole,
 };
-use zettel_db::{Committed, WorkspaceSignal};
+use zettel_db::{Committed, Readers, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
-use super::{person, remove, sees, set};
-use crate::support::{handle, scope, world};
-use crate::tenancy::{announced, code, log, token_scope};
+use super::{person, remove, sees, set, touches};
+use crate::support::{handle, scope, token_scope, world};
+use crate::tenancy::{announced, code, log};
 
 fn lines(entries: &[SpaceAccessEntry]) -> Vec<(&str, Grantee, AccessLevel)> {
     let line = |entry: &SpaceAccessEntry| (entry.grantee, entry.level);
@@ -76,7 +76,7 @@ async fn sharing_a_space_opens_it_with_its_pages_and_unsharing_closes_it() -> Re
         .await?;
     let told = Committed::Workspace {
         id: world.a.id,
-        signals: vec![WorkspaceSignal::AccessChanged],
+        signals: vec![touches(&[&world.a.guest])],
     };
     assert_eq!(announced(&mut signals), [told]);
     assert_eq!(log(&test_db, world.a.id).await?, ["space_access_changed"]);
@@ -96,8 +96,14 @@ async fn sharing_a_space_opens_it_with_its_pages_and_unsharing_closes_it() -> Re
 
     db.set_space_grant(&admin, board, set(who, AccessLevel::View))
         .await?;
+    drop(announced(&mut signals));
     db.set_space_grant(&admin, board, set(Grantee::Everyone, AccessLevel::View))
         .await?;
+    let told = Committed::Workspace {
+        id: world.a.id,
+        signals: vec![WorkspaceSignal::AccessChanged(Readers::Everyone)],
+    };
+    assert_eq!(announced(&mut signals), [told]);
     let seen = sees(&test_db, &db, &member).await?;
     assert!(seen.contains(&"space Board view".to_owned()), "{seen:?}");
     assert!(

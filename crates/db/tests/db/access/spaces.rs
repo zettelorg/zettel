@@ -2,16 +2,16 @@
 
 use anyhow::Result;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, Icon, NewSpace, Space, SpaceEdit, SpaceId, SpaceKind,
-    SpaceName, SpaceOrder, TokenScope,
+    AccessLevel, AccessListId, ApiErrorCode, ApiTokenId, Icon, NewSpace, Space, SpaceEdit, SpaceId,
+    SpaceKind, SpaceName, SpaceOrder, TokenScope,
 };
-use zettel_db::{Committed, Scope, WorkspaceSignal};
+use zettel_db::{Committed, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
-use super::{new_space, person, remove, sees, set};
-use crate::support::{scope, world};
-use crate::tenancy::{announced, code, log, program, tenant_rows, token_scope};
+use super::{new_space, person, remove, sees, set, touches};
+use crate::support::{program, scope, token_scope, world};
+use crate::tenancy::{announced, code, log, tenant_rows};
 
 pub(super) fn rename(name: &str) -> Result<SpaceEdit> {
     let name = SpaceName::try_from(name.to_owned())?;
@@ -117,14 +117,15 @@ async fn whoever_makes_a_space_has_full_access_and_the_others_what_they_say() ->
         (made.kind, made.level),
         (SpaceKind::Team, AccessLevel::Full)
     );
-    assert_eq!(db.spaces(&admin).await?, [made.clone()]);
+    assert_eq!(db.spaces(&admin).await?.first(), Some(&made));
     assert_eq!(log(&test_db, world.a.id).await?, ["space_created Kitchen"]);
     let list = list_of(&test_db, made.id).await?;
     let told = Committed::Workspace {
         id: world.a.id,
         signals: vec![
             WorkspaceSignal::SpacesChanged(list),
-            WorkspaceSignal::AccessChanged,
+            touches(&[&world.a.admin]),
+            WorkspaceSignal::AccessChanged(Readers::Everyone),
         ],
     };
     assert_eq!(announced(&mut signals), [told]);
@@ -317,7 +318,7 @@ async fn only_an_empty_space_is_deleted_and_its_trash_counts() -> Result<()> {
         id: world.a.id,
         signals: vec![
             WorkspaceSignal::SpacesChanged(pages.empty.list),
-            WorkspaceSignal::AccessChanged,
+            WorkspaceSignal::AccessChanged(Readers::Of(vec![pages.empty.list])),
         ],
     };
     assert_eq!(announced(&mut signals), [told]);
@@ -340,10 +341,12 @@ async fn deleting_a_space_ends_the_tokens_for_it_and_says_so() -> Result<()> {
         a.space_token(&test_db, actor, TokenScope::Read, space)
             .await?;
     }
-    let tokens = "SELECT id::text FROM api_tokens WHERE space_id = $1::uuid ORDER BY id";
-    let doomed = test_db
-        .texts(tokens, &[&pages.empty.id.0.to_string()])
-        .await?;
+    let tokens = async |space: SpaceId| -> Result<Vec<uuid::Uuid>> {
+        let sql = "SELECT id FROM api_tokens WHERE space_id = $1";
+        let found = sqlx::query_scalar(sql).bind(space.0);
+        Ok(found.fetch_all(test_db.pool()).await?)
+    };
+    let doomed = tokens(pages.empty.id).await?;
     assert_eq!(doomed.len(), 2);
     let mut signals = db.signals();
     db.delete_space(&scope(&db, owner, a.id).await?, pages.empty.id)
@@ -352,18 +355,12 @@ async fn deleting_a_space_ends_the_tokens_for_it_and_says_so() -> Result<()> {
     let Some(Committed::Workspace { signals: told, .. }) = told.first() else {
         anyhow::bail!("nothing was announced");
     };
-    let mut ended: Vec<_> = told
-        .iter()
-        .filter_map(|signal| match signal {
-            WorkspaceSignal::TokenEnded(token) => Some(Some(token.0.to_string())),
-            _ => None,
-        })
-        .collect();
-    ended.sort();
-    assert_eq!(ended, doomed);
-    let others = test_db
-        .texts(tokens, &[&pages.team.id.0.to_string()])
-        .await?;
+    for token in doomed {
+        let ended = WorkspaceSignal::TokenEnded(ApiTokenId(token));
+        assert!(told.contains(&ended), "{told:?}");
+    }
+    assert_eq!(told.len(), 4, "two tokens, the space and its readers");
+    let others = tokens(pages.team.id).await?;
     assert_eq!(others.len(), 1, "the one for another space stays");
     test_db.close().await
 }

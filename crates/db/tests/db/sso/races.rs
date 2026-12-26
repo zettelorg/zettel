@@ -16,8 +16,6 @@ use crate::identity::sessions::verified;
 use crate::identity::still_waits;
 use crate::support::refused_as;
 
-const SHOWN: Option<&str> = Some("ana@example.org");
-
 /// What takes the account back.
 #[derive(Debug, Clone, Copy)]
 enum End {
@@ -85,18 +83,19 @@ impl Race {
         Ok(())
     }
 
-    fn begin_confirm(&mut self) {
-        let db = self.server.db.clone();
+    async fn begin_confirm(&mut self) -> Result<()> {
+        let (db, question) = (self.server.db.clone(), self.server.question().await?);
         self.tasks.spawn(async move {
             let (token, rules) = (secret(1), rules());
             let by = ConfirmedBy::Password {
                 rules: &rules,
                 session: session(&token),
             };
-            db.confirm_connection(&pending(1), ISSUER, SHOWN, by)
+            db.confirm_connection(&pending(1), ISSUER, question, by)
                 .await?;
             Ok(())
         });
+        Ok(())
     }
 
     /// Keeps everybody from writing to a table, so that a task that gets there stops with the locks
@@ -182,7 +181,7 @@ async fn before_the_yes() -> Result<()> {
             .await?;
         race.begin_end().await?;
         race.wait_until_stopped(1).await?;
-        race.begin_confirm();
+        race.begin_confirm().await?;
         race.wait_until_stopped(2).await?;
         stop.rollback().await?;
         let mut refused = Vec::new();
@@ -206,7 +205,7 @@ async fn after_the_yes() -> Result<()> {
         let claims = race.server.claims()?;
         user(race.server.hold(&race.connecting, &claims).await?)?;
         let stop = race.stop_at("LOCK TABLE identities IN SHARE MODE").await?;
-        race.begin_confirm();
+        race.begin_confirm().await?;
         race.wait_until_stopped(1).await?;
         race.begin_end().await?;
         race.wait_until_stopped(2).await?;

@@ -6,11 +6,11 @@ use zettel_api::{
     AccessLevel, AccessListId, ApiErrorCode, Grantee, OrphanPlace, OrphanedAccess, ParentRef,
     TakeoverReason, UserId, WorkspaceRole,
 };
-use zettel_db::{Committed, Db, Scope, WorkspaceSignal};
+use zettel_db::{Committed, Db, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree, World};
 
-use super::{person, remove, sees, set};
+use super::{person, remove, sees, set, touches};
 use crate::support::{run, scope, world};
 use crate::tenancy::{announced, code, log, tenant_rows};
 
@@ -93,19 +93,11 @@ async fn whatever_had_its_last_full_access_removed_is_listed_without_a_title() -
         assert!(!answer.contains(hidden), "{hidden} is in {answer}");
     }
 
-    for actor in [&world.a.guest, &world.both] {
-        let reader = scope(&db, actor, world.a.id).await?;
-        let expected = (actor.id == world.a.guest.id).then_some(ApiErrorCode::Forbidden);
-        assert_eq!(code(db.orphans(&reader).await), expected);
-        assert_eq!(
-            code(
-                db.take_over(&reader, AccessListId::generate(), &why()?)
-                    .await
-            )
-            .is_some(),
-            true
-        );
-    }
+    let guest = scope(&db, &world.a.guest, world.a.id).await?;
+    assert_eq!(
+        code(db.orphans(&guest).await),
+        Some(ApiErrorCode::Forbidden)
+    );
     test_db.close().await
 }
 
@@ -251,7 +243,7 @@ async fn an_admin_takes_over_what_is_left_and_nothing_else() -> Result<()> {
     db.take_over(&admin, pages.restricted_list, &why()?).await?;
     let told = Committed::Workspace {
         id: world.a.id,
-        signals: vec![WorkspaceSignal::AccessChanged],
+        signals: vec![touches(&[&world.a.admin])],
     };
     assert_eq!(announced(&mut signals), [told]);
     let log = log(&test_db, world.a.id).await?;

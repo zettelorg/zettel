@@ -1,9 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { SessionState } from "@/api/types";
-import { shownHere } from "@/features/settings";
+import { useChange } from "@/features/settings";
 
 /**
  * Saves the person's name. The answer is the whole account, so it replaces what the session
@@ -11,12 +11,12 @@ import { shownHere } from "@/features/settings";
  */
 export function useRenameMe() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (display_name: string) => request("PATCH /api/me", { body: { display_name } }),
-    onSuccess: (me) => {
+  return useChange({
+    send: (display_name: string) => request("PATCH /api/me", { body: { display_name } }),
+    notDone: () => "Your name was not saved.",
+    done: (me) => {
       const session: SessionState = { state: "authenticated", me };
       client.setQueryData(keys.session, session);
     },
-    meta: shownHere,
   });
 }

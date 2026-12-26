@@ -5,13 +5,13 @@ use zettel_api::{
     AccessLevel, InstanceRole, InviteRole, NewWorkspace, SpaceKind, TokenScope, WorkspaceName,
     WorkspaceRole, WorkspaceSlug,
 };
-use zettel_db::{Committed, Db, Invitee, WorkspaceSignal};
+use zettel_db::{Committed, Db, Invitee, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
 
 use super::invites::{invite, link};
 use super::{announced, people_changed};
-use crate::access::sees;
+use crate::access::{sees, touches};
 use crate::support::{scope, session, world};
 
 const PRIVATE: &str = "space Private full";
@@ -111,8 +111,8 @@ async fn everybody_who_joins_gets_a_private_space_but_guests() -> Result<()> {
             let joined = scope(&db, actor, world.a.id).await?;
             assert_eq!(sees(&test_db, &db, &joined).await?, seen, "{role:?}");
         }
-        let told = people_changed(world.a.id);
-        assert_eq!(announced(&mut signals), [told.clone(), told]);
+        let told = [&by_group, &by_invite].map(|actor| people_changed(world.a.id, actor.id));
+        assert_eq!(announced(&mut signals), told);
     }
     assert_eq!(
         private_spaces(&test_db, &world).await?,
@@ -142,7 +142,7 @@ async fn a_guest_gets_a_private_space_with_the_role_and_keeps_it_without() -> Re
         signals: vec![
             WorkspaceSignal::SpacesChanged(zettel_api::AccessListId(list)),
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
+            touches(&[&world.a.guest]),
         ],
     };
     assert_eq!(announced(&mut signals), [told]);
@@ -186,8 +186,9 @@ async fn a_private_space_goes_with_its_owner_unless_there_is_something_in_it() -
         signals: vec![
             WorkspaceSignal::TokenEnded(zettel_api::ApiTokenId(token)),
             WorkspaceSignal::SpacesChanged(empty.list),
+            WorkspaceSignal::AccessChanged(Readers::Of(vec![empty.list])),
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
+            touches(&[&world.a.admin]),
         ],
     };
     assert_eq!(announced(&mut signals), [told]);

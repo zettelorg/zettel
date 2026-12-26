@@ -168,10 +168,10 @@ impl OpenInvite {
                 };
                 // In the name of whoever made the invite, so the same rules apply as if they shared the
                 // page now.
-                let mut tx = tx.as_member(self.maker).await?;
+                let mut tx = tx.go_on_as(self.maker).await?;
                 let mut page = tx.live_page(page_id, AccessLevel::Full).await?;
                 share_at_least(&mut tx, &mut page, user, level.into()).await?;
-                tx.hand_over().as_member(user).await
+                tx.hand_over().go_on_as(user).await
             }
         }
     }

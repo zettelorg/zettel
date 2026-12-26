@@ -2,9 +2,9 @@ import { Link } from "@tanstack/react-router";
 import type { ConnectionKind, PendingConnection, ProviderName } from "@/api/types";
 import { useSession } from "@/app/session";
 import { Button, Skeleton, VisuallyHidden } from "@/ui";
+import { AuthPage, textLink } from "@/lib/auth-page";
 
-import { Standalone } from "./frame";
-import { LoadFailure, textLink } from "./parts";
+import { LoadFailure } from "./parts";
 import { useConnection, type Connection, type Refusal } from "./use-connection";
 
 /** An address in the question. It may be long, and must stay whole enough to be compared. */
@@ -78,7 +78,7 @@ function Question({ pending, answering, confirming, onConfirm, onCancel }: Quest
 /** Why a yes connected nothing, and what to do next. */
 const refusals = {
   taken: (provider) =>
-    `This ${provider} account already belongs to another account here, or a newer attempt took the place of this one. Start again, and ask an admin of this server if it ends here twice.`,
+    `Nothing was connected: this ${provider} account, or your account here, is connected already. Your sign-in methods show how it stands. Ask an admin of this server if it is not what you expect.`,
   signed_out: () =>
     "You are no longer signed in as the person who asked for this connection. Sign in, then start again from your sign-in methods.",
 } as const satisfies Record<Refusal, (provider: ProviderName) => string>;
@@ -103,6 +103,7 @@ const titles = {
   waiting: "Connect your account",
   unknown: "Connect your account",
   late: "This took too long",
+  closed: "This question is no longer open",
   refused: "Nothing was connected",
 } as const satisfies Record<Connection["state"], string>;
 
@@ -137,6 +138,14 @@ function Body({ connection, answering, confirming, confirm, cancel, asking, askA
           Nothing was connected.
         </p>
       );
+    case "closed":
+      return (
+        <p>
+          Either you were asked a newer one in another tab, or this one waited longer than ten
+          minutes. Nothing was connected from this page: a yes counts only for the question that is
+          open.
+        </p>
+      );
     case "refused":
       return <p>{refusals[connection.why](connection.provider)}</p>;
     case "unknown":
@@ -157,25 +166,27 @@ const over = {
   waiting: false,
   unknown: true,
   late: true,
+  closed: true,
   refused: true,
 } as const satisfies Record<Connection["state"], boolean>;
 
 /**
  * Where the provider sends somebody who is connecting an account: the question, and nothing else.
- * Outside the shell, because whoever comes with a password is not signed in yet. It is one frame
- * in every state, so that it can tell an outcome from an arrival.
+ * Outside the shell, because whoever comes with a password is not signed in yet.
  */
 export function ConnectPage() {
   const connection = useConnection();
   const { state } = connection.connection;
   return (
-    <Standalone title={titles[state]} standIn={state === "loading"}>
-      <Body {...connection} />
-      {over[state] && (
-        <p className="text-sm">
-          <StartAgain />
-        </p>
-      )}
-    </Standalone>
+    <AuthPage title={titles[state]} standIn={state === "loading"}>
+      <div className="grid gap-4 text-base text-pretty wrap-anywhere">
+        <Body {...connection} />
+        {over[state] && (
+          <p className="text-sm">
+            <StartAgain />
+          </p>
+        )}
+      </div>
+    </AuthPage>
   );
 }

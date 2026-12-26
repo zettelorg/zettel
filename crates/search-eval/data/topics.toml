@@ -1,0 +1,54 @@
+# Topics of the filler pages. They share words with the judged pages on purpose, so that a query
+# never has its answer as the only match.
+[[topic]]
+words = "backup restore dump storage server disk volume snapshot archive database replica cluster node drain ingress controller etcd upgrade kubernetes certificate renewal expiry token zone resolver dns proxy timeout header monitoring alert logs quota nightly drill postgres memory"
+[[topic]]
+words = "release changelog tag build image test smoke branch freeze commit merge review pull request pipeline runner flaky deploy rollback version hotfix checklist announce feature flag regression coverage bug"
+[[topic]]
+words = "editor document cursor socket session connection update sync acknowledge pool client save undo block table paste checkbox attribute transaction schema mark selection plugin decorate offset encode search ranking index"
+[[topic]]
+words = "onboarding contract laptop account buddy week colleague calendar introduction training support mentor team role interview candidate hiring feedback review salary career goal lead"
+[[topic]]
+words = "invoice payment fee tax vat budget cost expense receipt bank transfer customer supplier account quarter report forecast claim insurance deposit refund payroll price discount licence"
+[[topic]]
+words = "roadmap theme priority customer feature offline mobile layout comment template database board calendar milestone owner risk launch survey research persona pricing competitor workspace share"
+[[topic]]
+words = "colour contrast token font icon spacing layout dark light accent button dialog focus ring motion grid margin screen reader label audit component mockup palette"
+[[topic]]
+words = "recipe flour butter oven salt sugar egg onion garlic tomato bake roast pan minutes degrees dough batter cheese spinach soup sauce rice pepper lemon cake chocolate bread pot"
+[[topic]]
+words = "trip train ticket hotel flight cabin boat ferry beach mountain passport luggage map museum booking summer route key guide tour camping rain gear sleep city island car"
+[[topic]]
+words = "garden soil seed sow water plant bean carrot pot tomato compost shed fence hedge prune frost bed bulb harvest tool lawn rose patch wall sun"
+[[topic]]
+words = "house boiler pipe valve pressure plumber paint wall roof window door key lease landlord kitchen floor meter electricity repair drill screw shelf insulation heating"
+[[topic]]
+words = "school child class teacher homework birthday party present concert holiday parents break sport swimming friend grandma photo book game music lesson costume"
+[[topic]]
+words = "run training race knee hill stretch swim bike distance pace rest sleep heart doctor appointment vaccination pain diet weight exercise plan week health"
+[[topic]]
+words = "cell membrane light enzyme carbon reaction energy protein water plant cycle experiment sample result theory atom force field equation proof measure hypothesis"
+[[topic]]
+words = "emperor war road trade empire king city century treaty army law church revolution map source letter archive museum language custom coin wall legion"
+[[topic]]
+words = "function type error result trait buffer thread lock async value pointer compile module test macro string parse panic borrow enum match crate exception interface header commit bisect"
+[[topic]]
+words = "meeting agenda minutes decision action owner present absent open question deadline project kick-off demo budget scope handover status stakeholder follow-up workshop retrospective"
+[[topic]]
+words = "warehouse scanner barcode stock order shelf pallet delivery supplier part number label dock inventory truck return batch count shipment carrier"
+[[topic]]
+words = "network router address printer guest password access point cable switch subnet firewall port device wireless signal range vlan range address camera storage"
+[[topic]]
+words = "policy leave holiday remote office hours sick approval rule handbook employee notice benefit pension equipment complaint privacy data request consent export process"
+[titles]
+kinds = "notes plan checklist overview draft review ideas summary template guide log questions list report status setup proposal analysis tasks research decisions background history comparison"
+projects = "Marlin Heron Osprey Juniper Basalt Kestrel Tundra Willow Cobalt Saffron Lantern Quarry Meridian Pelican Thistle"
+[people]
+names = "Mara Tobin Ines Priya Jonas Yuki Olga Sam Lena Hugo Ana Brandt Farid Noor Emil Greta Paolo Sofia Dmitri Aiko Kwame Ingrid Rafael Zeynep"
+[languages]
+de = "der die das und ist nicht ein eine für mit auf von zu den im sich auch wird werden haben Haus Wohnung Vertrag Umzug Garten Wasser Zeit Jahr Woche Termin Arzt Schule Kinder Arbeit Projekt Besprechung Rechnung Kosten Versicherung Beitrag wechseln kündigen prüfen Liste Holz Fenster Dach Küche Rezept Kartoffeln Zwiebeln Urlaub Reise Bahn Fahrkarte lesen schreiben Straße größer schön früh später heute morgen"
+fr = "le la les de des et est un une pour dans sur avec pas que qui nous vous réunion équipe budget projet été montagne voyage cheval maison jardin eau temps année semaine école enfants travail facture coût recette beurre farine déménagement contrat fenêtre toit cuisine livre lire écrire rue ville marché matin soir demain hier compte rendu décision prochaine"
+es = "el la los las de y es un una para en con no que se por casa jardín agua tiempo año semana escuela niños trabajo factura costo receta huevos patatas cebolla aceite reunión equipo proyecto viaje playa montaña libro leer escribir calle ciudad mercado mañana tarde contrato cocina"
+ru = "и в не на что с по это как он мы для от из книга дом дача ремонт крыша окно вода время год неделя школа дети работа счет рецепт масло мука встреча проект поездка поезд билет город улица рынок утро вечер завтра читать писать договор кухня забор библиотека осень доставка"
+ja = "会議 計画 旅行 予約 東京 大阪 京都 新幹線 切符 採用 面接 開発 設計 評価 資料 準備 確認 変更 来週 今月 来年 桜 公園 食事 料理 家族 学校 病院 電車 天気 予算 請求 契約 図書館 本 朝 夜 を の に は が と で する 見る 行く 話す"
+zh = "会议 计划 旅行 预订 北京 上海 火车 票 招聘 面试 开发 设计 资料 准备 确认 下周 今年 公园 吃饭 茶 水 家庭 学校 医院 天气 预算 合同 图书馆 书 早上 晚上 的 在 是 和 了 我们 他们 看 去 说"

@@ -17,24 +17,24 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(workspaces::create_workspace))
         .routes(routes!(
-            workspaces::workspace,
+            workspaces::get_workspace,
             workspaces::rename_workspace,
             workspaces::delete_workspace
         ))
-        .routes(routes!(members::members))
-        .routes(routes!(members::change_role, members::remove_member))
-        .routes(routes!(groups::groups, groups::create_group))
+        .routes(routes!(members::list_members))
+        .routes(routes!(members::change_member_role, members::remove_member))
+        .routes(routes!(groups::list_groups, groups::create_group))
         .routes(routes!(groups::rename_group, groups::delete_group))
         .routes(routes!(
             groups::add_group_member,
             groups::remove_group_member
         ))
-        .routes(routes!(invites::invites, invites::create_invite))
+        .routes(routes!(invites::list_invites, invites::create_invite))
         .routes(routes!(invites::revoke_invite))
         .routes(routes!(invites::renew_invite_link))
         .routes(routes!(invite_links::preview_invite))
         .routes(routes!(invite_links::accept_invite))
-        .routes(routes!(tokens::api_tokens, tokens::create_api_token))
-        .routes(routes!(tokens::revoke_api_token))
-        .routes(routes!(audit::audit))
+        .routes(routes!(tokens::list_tokens, tokens::create_token))
+        .routes(routes!(tokens::revoke_token))
+        .routes(routes!(audit::list_audit))
 }

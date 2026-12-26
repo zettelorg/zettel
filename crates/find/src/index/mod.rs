@@ -1,0 +1,180 @@
+//! The titles one person can read, and finding them without a request.
+
+mod lexicon;
+mod marks;
+mod personal;
+mod row;
+mod search;
+
+use std::collections::BTreeMap;
+
+use zettel_text::WordEnd;
+
+use crate::score::{Days, Visits};
+use crate::vocabulary::{Errors, Similar, Vocabulary};
+
+pub use marks::Mark;
+
+use lexicon::{Known, Lexicon, Slot};
+use personal::Personal;
+use row::Row;
+
+/// A page to be found by its title.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TitleRow {
+    /// Chosen by the caller, who gets it back in a [`TitleHit`]. No two rows share one, and the lower
+    /// of two comes first if nothing else decides.
+    pub number: u32,
+    pub title: String,
+    /// What else the page is called. Each counts like the title.
+    pub names: Vec<String>,
+    /// Since the last edit.
+    pub age: Days,
+}
+
+/// A page that was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleHit {
+    /// The number of its [`TitleRow`].
+    pub number: u32,
+    pub by: FoundBy,
+    /// What to highlight in that title or name, in order. Neither overlap nor touch.
+    pub marks: Vec<Mark>,
+}
+
+/// What a page is called there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FoundBy {
+    Title,
+    /// This one of [`TitleRow::names`].
+    Name(usize),
+}
+
+/// Finds pages by their titles while somebody types.
+///
+/// It holds what one person can read and nothing else, which makes it the [`Vocabulary`] of that
+/// person too.
+#[derive(Debug, Default)]
+pub struct TitleIndex {
+    lexicon: Lexicon,
+    rows: Vec<Option<Row>>,
+    slots: BTreeMap<u32, Slot>,
+    /// The places in `rows` that are empty.
+    free: Vec<Slot>,
+    personal: Personal,
+}
+
+impl TitleIndex {
+    /// Forgets every row and takes these. What [`Self::personal`] said stays.
+    pub fn replace(&mut self, rows: impl IntoIterator<Item = TitleRow>) {
+        *self = Self {
+            personal: std::mem::take(&mut self.personal),
+            ..Self::default()
+        };
+        let mut known = Known::default();
+        let rows = rows.into_iter();
+        self.rows.reserve_exact(rows.size_hint().0);
+        for row in rows {
+            self.add(row, &mut |lexicon, word| {
+                lexicon.add_unsorted(word, &mut known)
+            });
+        }
+        self.lexicon.sort();
+    }
+
+    /// Adds or replaces the rows of `changed`, and takes away those whose number is in `removed`.
+    pub fn patch(
+        &mut self,
+        changed: impl IntoIterator<Item = TitleRow>,
+        removed: impl IntoIterator<Item = u32>,
+    ) {
+        for number in removed {
+            self.remove(number);
+        }
+        for row in changed {
+            self.add(row, &mut Lexicon::add);
+        }
+    }
+
+    /// Takes the pages that the person opened lately, and the favourites, in place of what it had.
+    pub fn personal(
+        &mut self,
+        recent: impl IntoIterator<Item = (u32, Visits)>,
+        favourites: impl IntoIterator<Item = u32>,
+    ) {
+        self.personal = Personal::new(recent, favourites);
+        for row in self.rows.iter_mut().flatten() {
+            row.stands(&self.personal);
+        }
+    }
+
+    fn add(
+        &mut self,
+        row: TitleRow,
+        intern: &mut dyn FnMut(&mut Lexicon, &str) -> lexicon::WordId,
+    ) {
+        self.remove(row.number);
+        let number = row.number;
+        let row = Row::new(row, &self.personal, &mut |word| {
+            intern(&mut self.lexicon, word)
+        });
+        let words: Vec<_> = row.words().collect();
+        let slot = match self.free.pop() {
+            Some(slot) => slot,
+            None => {
+                self.rows.push(None);
+                Slot::try_from(self.rows.len() - 1).unwrap_or(Slot::MAX)
+            }
+        };
+        let Some(place) = place(slot).and_then(|at| self.rows.get_mut(at)) else {
+            return;
+        };
+        *place = Some(row);
+        self.slots.insert(number, slot);
+        for word in words {
+            self.lexicon.link(word, slot);
+        }
+    }
+
+    fn remove(&mut self, number: u32) {
+        let Some(slot) = self.slots.remove(&number) else {
+            return;
+        };
+        self.free.push(slot);
+        let row = place(slot).and_then(|at| self.rows.get_mut(at)?.take());
+        for word in row.iter().flat_map(Row::words) {
+            self.lexicon.unlink(word, slot);
+        }
+    }
+
+    fn row(&self, slot: Slot) -> Option<&Row> {
+        self.rows.get(place(slot)?)?.as_ref()
+    }
+}
+
+/// A slot as a place in a list.
+fn place(slot: Slot) -> Option<usize> {
+    usize::try_from(slot).ok()
+}
+
+impl Vocabulary for TitleIndex {
+    fn pages(&self) -> u32 {
+        u32::try_from(self.slots.len()).unwrap_or(u32::MAX)
+    }
+
+    fn count(&self, word: &str, end: WordEnd) -> u32 {
+        let ids = self.lexicon.matching(word, end).iter().copied();
+        self.lexicon.count(ids).min(self.pages())
+    }
+
+    fn count_forms(&self, stem: &str) -> u32 {
+        self.lexicon.count_forms(stem).min(self.pages())
+    }
+
+    fn similar(&self, word: &str, most: Errors, end: WordEnd) -> Vec<Similar> {
+        self.lexicon.similar(word, most, end)
+    }
+}
+
+#[cfg(test)]
+mod tests;

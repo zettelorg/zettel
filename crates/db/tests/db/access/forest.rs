@@ -14,8 +14,7 @@ use zettel_db::{Db, Reach, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
-use crate::support::{scope, world};
-use crate::tenancy::program;
+use crate::support::{program, scope, world};
 
 /// One page in a random forest. Numbers are cut to what there is.
 #[derive(Debug, Clone)]

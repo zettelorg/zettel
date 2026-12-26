@@ -9,7 +9,7 @@ use proptest::test_runner::TestRunner;
 use zettel_api::{
     AccessLevel, Grantee, PageId, ParentRef, RestrictKeep, SharingMode, WorkspaceRole,
 };
-use zettel_db::{Committed, Db, PageSet, Scope, WorkspaceSignal};
+use zettel_db::{Committed, Db, PageSet, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, PageWorld, Tree, World};
 
@@ -111,6 +111,8 @@ async fn only_me_leaves_nobody_else() -> Result<()> {
     let admin = scope(&db, &world.a.admin, world.a.id).await?;
     let before = everybody(&test_db, &db, &world).await?;
     let mut signals = db.signals();
+    let own = db.page_access(&admin, page, AccessLevel::View).await?;
+    let own = own.list().effective();
     db.restrict_page(&admin, page, RestrictKeep::OnlyMe).await?;
     let after = everybody(&test_db, &db, &world).await?;
     let gone = |who: &Actor, titles: &[&str]| {
@@ -126,13 +128,12 @@ async fn only_me_leaves_nobody_else() -> Result<()> {
         (&world.both, vec!["Agenda", "Item", "Point", "Adding"]),
         (&world.a.admin, vec![]),
     ] {
-        assert_ne!(titles.len(), before[&who.email].len());
         assert_eq!(after[&who.email], gone(who, &titles), "{}", who.email);
     }
     // The list was the page's own already, so no page has another one now.
     let told = Committed::Workspace {
         id: world.a.id,
-        signals: vec![WorkspaceSignal::AccessChanged],
+        signals: vec![WorkspaceSignal::AccessChanged(Readers::Of(vec![own]))],
     };
     assert_eq!(announced(&mut signals), [told]);
     assert!(

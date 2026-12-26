@@ -86,12 +86,13 @@ pub use audit::{AuditAction, AuditEntry, AuditPage};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use ids::{
-    AccessListId, ApiTokenId, AuditEntryId, GroupId, InviteId, PageId, SessionId, SpaceId, UserId,
-    WorkspaceId,
+    AccessListId, ApiTokenId, AuditEntryId, ConnectionId, GroupId, InviteId, PageId, SessionId,
+    SpaceId, UserId, WorkspaceId,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
     InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
+    NewInvitee,
 };
 pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
 pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
@@ -100,7 +101,7 @@ pub use page::{
     PageState, RestorePage, RestorePlace, SubpageCopy, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
-pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SetupToken};
+pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, GrantChange, Grantee, NewGuestInvite, OrphanPlace,
     OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant, SharingMode,

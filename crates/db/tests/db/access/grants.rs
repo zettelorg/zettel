@@ -6,13 +6,13 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, Grantee, GroupId, PageId, ParentRef, SharingMode, TokenScope,
     UserId, WorkspaceRole,
 };
-use zettel_db::{Committed, Db, PageSet, Scope, WorkspaceSignal};
+use zettel_db::{Committed, Db, PageSet, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
-use super::{person, remove, sees, set};
-use crate::support::{handle, scope, world};
-use crate::tenancy::{announced, code, tenant_rows, token_scope};
+use super::{person, remove, sees, set, touches};
+use crate::support::{handle, scope, token_scope, world};
+use crate::tenancy::{announced, code, tenant_rows};
 
 async fn mode(db: &Db, scope: &Scope, page: PageId) -> Result<SharingMode> {
     let access = db.page_access(scope, page, AccessLevel::View).await?;
@@ -69,11 +69,12 @@ async fn the_first_grant_gives_a_page_a_list_and_the_last_one_takes_it_away() ->
             after,
             page_ids,
         }),
-        WorkspaceSignal::AccessChanged,
+        WorkspaceSignal::AccessChanged(Readers::People(touched)),
     ] = &told[..]
     else {
         anyhow::bail!("{told:?}");
     };
+    assert_eq!(touched[..], [world.a.guest.id]);
     assert_eq!((*old, *after), (pages.team.list, own));
     let mut page_ids = page_ids.clone();
     page_ids.sort();
@@ -86,7 +87,7 @@ async fn the_first_grant_gives_a_page_a_list_and_the_last_one_takes_it_away() ->
         .await?;
     let told = Committed::Workspace {
         id: world.a.id,
-        signals: vec![WorkspaceSignal::AccessChanged],
+        signals: vec![touches(&[&world.a.guest])],
     };
     assert_eq!(announced(&mut signals), [told]);
     assert_eq!(

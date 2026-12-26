@@ -8,6 +8,7 @@
 
 pub mod access;
 mod audit;
+mod cleanup;
 mod codec;
 mod connect;
 mod error;
@@ -20,7 +21,7 @@ mod queue;
 mod scope;
 mod secret;
 mod signal;
-mod sql;
+pub mod sql;
 pub mod sso;
 mod tenancy;
 pub mod tree;
@@ -37,7 +38,7 @@ pub use principal::{
 };
 pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
-pub use signal::{AccountSignal, Committed, PageSet, WorkspaceSignal};
+pub use signal::{AccountSignal, Committed, PageSet, Readers, WorkspaceSignal};
 pub use tenancy::Invitee;
 pub use tree::{PageAccess, PageIds, PagePlace};
 

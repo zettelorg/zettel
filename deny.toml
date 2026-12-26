@@ -51,6 +51,10 @@ deny = [
     "zettel-db",
     "zettel-test-support",
   ], reason = "all SQL lives in zettel-db; call it instead" },
+  # The command line and the MCP server call the routes, like any other client.
+  { name = "zettel-db", wrappers = [
+    "zettel-server",
+  ], reason = "only the server has the database; everything else calls its routes" },
   # sqlx's own parts, so nobody goes around the rule above by naming one. The wrappers are the
   # crates inside sqlx that use each part; a sqlx release that rearranges them fails here.
   { name = "sqlx-core", wrappers = [

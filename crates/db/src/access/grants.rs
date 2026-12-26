@@ -9,12 +9,12 @@ use zettel_api::{
 };
 
 use super::orphans::require_held;
-use super::{PageList, as_person, chain_cte, prune_page_invites, readable_cte};
+use super::{PageList, as_person, chain_cte, prune_page_invites, readable_cte, readers_of};
 use crate::codec::decode;
 use crate::tenancy::{NO_GROUP, NO_MEMBER};
 use crate::tree::{LivePage, relabel};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, PageSet, Refusal, Scope, WorkspaceSignal};
+use crate::{Db, DbError, PageSet, Readers, Refusal, Scope, WorkspaceSignal};
 
 const GUEST_WITH_FULL_ACCESS: Refusal =
     Refusal::new(ApiErrorCode::Conflict, "a guest cannot have full access");
@@ -186,7 +186,7 @@ pub(crate) async fn share_at_least(
         return Ok(());
     }
     share(tx, page, who, level).await?;
-    tx.access_changed();
+    tx.access_changed(Readers::People(vec![person]));
     Ok(())
 }
 
@@ -299,17 +299,22 @@ impl Db {
             }
             GrantChange::Remove => unshare(&mut tx, &mut page, wish.grantee).await?,
         }
-        commit_access(tx, page.list().effective()).await
+        let readers = readers_of(&mut tx, wish.grantee).await?;
+        commit_access(tx, page.list().effective(), readers).await
     }
 }
 
 /// The last step of every change to who can open something. `list` is the one that decides there now.
 ///
 /// Refuses if nobody has full access any more. Otherwise ends the invites that rested on access that is
-/// gone, announces that access has changed, and commits.
-pub(super) async fn commit_access(mut tx: WorkspaceTx, list: AccessListId) -> Result<(), DbError> {
+/// gone, announces whom the change touches, and commits.
+pub(super) async fn commit_access(
+    mut tx: WorkspaceTx,
+    list: AccessListId,
+    readers: Readers,
+) -> Result<(), DbError> {
     require_held(&mut tx, list).await?;
     prune_page_invites(&mut tx).await?;
-    tx.access_changed();
+    tx.access_changed(readers);
     tx.commit().await
 }

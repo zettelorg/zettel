@@ -4,7 +4,7 @@
 //!
 //! The token belongs to somebody who may do everything, so only its reach can be the reason.
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use zettel_api::{AccessLevel, ApiErrorCode, PageId, TokenScope};
 
@@ -158,25 +158,44 @@ async fn markers(sweep: &Sweep<'_>) -> Result<Vec<String>> {
     Ok(found.into_iter().flatten().collect())
 }
 
-/// Every row about pages and spaces that are not in `team`.
+/// Every row about pages and spaces that such a token cannot see: those of other spaces, and the
+/// restricted pages of `team`.
 async fn rows_outside(sweep: &Sweep<'_>) -> Result<Vec<Option<String>>> {
-    let space = sweep.world.pages.team.id.0.to_string();
+    let pages = &sweep.world.pages;
     sweep
         .db
         .texts(
-            "SELECT to_jsonb(p)::text FROM pages p WHERE space_id <> $1::uuid
-             UNION ALL SELECT to_jsonb(s)::text FROM spaces s WHERE id <> $1::uuid
-             UNION ALL SELECT to_jsonb(l)::text FROM access_lists l WHERE space_id <> $1::uuid
+            "WITH seen AS (SELECT unnest(ARRAY[$1::uuid, $2::uuid]) AS list),
+                  hidden AS (SELECT * FROM pages WHERE access_list_id NOT IN (SELECT list FROM seen))
+             SELECT (to_jsonb(p) - string_to_array($4, ' '))::text FROM hidden p
+             UNION ALL SELECT to_jsonb(s)::text FROM spaces s WHERE id <> $3::uuid
+             UNION ALL SELECT to_jsonb(l)::text FROM access_lists l
+              WHERE id NOT IN (SELECT list FROM seen)
              UNION ALL SELECT to_jsonb(g)::text FROM access_grants g
-               JOIN access_lists l ON l.id = g.access_list_id WHERE l.space_id <> $1::uuid
+              WHERE access_list_id NOT IN (SELECT list FROM seen)
              UNION ALL SELECT to_jsonb(v)::text FROM page_visits v
-               JOIN pages p ON p.id = v.page_id WHERE p.space_id <> $1::uuid
+              WHERE page_id IN (SELECT id FROM hidden)
              UNION ALL SELECT to_jsonb(f)::text FROM page_favorites f
-               JOIN pages p ON p.id = f.page_id WHERE p.space_id <> $1::uuid
+              WHERE page_id IN (SELECT id FROM hidden)
               ORDER BY 1",
-            &[&space],
+            &[
+                &pages.team.list.0.to_string(),
+                &pages.extended_list.0.to_string(),
+                &pages.team.id.0.to_string(),
+                may_differ(sweep.case.op),
+            ],
         )
         .await
+}
+
+/// The columns of a hidden page that `op` may change. A page goes into the trash with everything below
+/// it, also what whoever does it cannot see, and so says no more about those pages than that.
+fn may_differ(op: &str) -> &'static str {
+    if op == "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash" {
+        "trashed_at trashed_by trash_root_id search_version"
+    } else {
+        ""
+    }
 }
 
 /// `move` and `restore` are for tokens that write, but not where other people read the page then.
@@ -203,4 +222,32 @@ async fn showing_a_page_to_other_people_takes_a_token_that_may_share() -> Result
         sweep.db.close().await?;
     }
     Ok(())
+}
+
+/// What such a token cannot see must not change behind its back either, though it is in the space.
+#[tokio::test]
+async fn a_change_of_a_restricted_page_in_the_space_is_noticed() -> Result<()> {
+    let promises = promises()?;
+    let area = cases_pages::area();
+    let is_change = |case: &&Case| case.op.starts_with("PATCH");
+    let case = area.cases.iter().find(is_change).context("no case")?;
+    let sweep = Sweep::new(case, &promises[case.op], false).await?;
+    let pages = &sweep.world.pages;
+    let title = "UPDATE pages SET title = title || '!' WHERE id = $1::uuid";
+    let grant = "UPDATE access_grants SET level = 10 WHERE access_list_id = $1::uuid";
+    let outside = [
+        (title, pages.restricted.0),
+        (title, pages.orphaned.0),
+        (title, pages.shared.0),
+        (grant, pages.restricted_list.0),
+    ];
+    let inside = [(title, pages.child.0), (title, pages.extended.0)];
+    let all = outside.map(|change| (change, true)).into_iter();
+    for ((sql, id), is_outside) in all.chain(inside.map(|change| (change, false))) {
+        let before = rows_outside(&sweep).await?;
+        ensure!(sweep.db.run(sql, &[&id.to_string()]).await? > 0, "{sql}");
+        let is_noticed = rows_outside(&sweep).await? != before;
+        ensure!(is_noticed == is_outside, "{sql} {id}: {is_noticed}");
+    }
+    sweep.db.close().await
 }

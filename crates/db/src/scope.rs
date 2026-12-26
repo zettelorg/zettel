@@ -154,7 +154,7 @@ impl Scope {
     }
 
     /// Someone who becomes a member right now, at a browser, or in whose name an invite is accepted. Only
-    /// `LockedTx::join` and `LockedTx::as_member` may call this.
+    /// `LockedTx::join` and `LockedTx::go_on_as` may call this.
     pub(crate) fn newcomer(
         workspace_id: WorkspaceId,
         user_id: UserId,

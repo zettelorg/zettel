@@ -2,8 +2,10 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { keys } from "@/api/keys";
 import { markSignedOut } from "@/lib/signed-out";
 import { apiFailure, mockApi } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 
 import { InviteSignIn } from "./invite-sign-in";
 import { leaveForProvider } from "./leave";
@@ -20,9 +22,11 @@ beforeEach(() => {
 
 const form = (
   <form aria-label="New account">
+    <input aria-label="Your name" />
     <button type="submit">Create account and join</button>
   </form>
 );
+const typed = () => screen.getByRole("textbox", { name: "Your name" });
 const invite = <InviteSignIn token={inviteToken} passwordForm={form} />;
 const accountForm = () => screen.queryByRole("form", { name: "New account" });
 const joinButton = () => screen.findByRole("button", { name: "Join with authentik" });
@@ -54,7 +58,9 @@ describe("an invite, opened by somebody who is not signed in", () => {
     await joinButton();
     expect(accountForm()).not.toBeInTheDocument();
     expect(screen.queryByText("or")).not.toBeInTheDocument();
-    expect(screen.getByText(/People sign in to this server through authentik/)).toBeInTheDocument();
+    expect(screen.getByText(/People sign in to this server through authentik/)).toHaveTextContent(
+      /This server does not accept a new account with a password\./,
+    );
   });
 
   it("sends the invite's token in the body of the request, and puts it into no address", async () => {
@@ -132,5 +138,64 @@ describe("an invite, opened by somebody who is not signed in", () => {
     renderAt("/invite", invite);
 
     expect(await screen.findByRole("form", { name: "New account" })).toBeInTheDocument();
+  });
+
+  it("offers the form after three seconds without an answer, and keeps what was typed when it comes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const answer = deferred();
+    mockApi({
+      [METHODS]: async () => {
+        await answer.promise;
+        return methods({ password: "admins" });
+      },
+    });
+    const { container } = renderAt("/invite", invite);
+    await waitFor(() => expect(container.querySelector("[aria-busy]")).not.toBeNull());
+    expect(accountForm()).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(await screen.findByRole("form", { name: "New account" })).toBeInTheDocument();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.type(typed(), "Cy");
+
+    answer.resolve();
+    expect(await joinButton()).toBeEnabled();
+    vi.useRealTimers();
+    // The form came first, so it stays, also where the server would not have offered it. The
+    // page says what the server will do with it, and offers no choice between the two.
+    expect(typed()).toHaveValue("Cy");
+    expect(accountForm()).toBeVisible();
+    expect(screen.getByText(/People sign in to this server through authentik/)).toHaveTextContent(
+      /This server does not accept a new account with a password\./,
+    );
+    expect(screen.queryByText("or")).not.toBeInTheDocument();
+  });
+
+  it("keeps the button and what was typed when asking the server again fails", async () => {
+    const user = userEvent.setup();
+    const api = mockApi({ [METHODS]: () => methods() });
+    const { queryClient } = renderAt("/invite", invite);
+    await joinButton();
+    await user.type(typed(), "Cy");
+
+    api.mock({ [METHODS]: () => apiFailure("unavailable") });
+    await queryClient.invalidateQueries({ queryKey: keys.signInMethods });
+    await waitFor(() => expect(api.calls(METHODS)).toHaveLength(2));
+
+    expect(await joinButton()).toBeEnabled();
+    expect(typed()).toHaveValue("Cy");
+  });
+
+  it("keeps what was typed when the server answers after having failed", async () => {
+    const user = userEvent.setup();
+    const api = mockApi({ [METHODS]: () => apiFailure("internal") });
+    renderAt("/invite", invite);
+    await user.type(await screen.findByRole("textbox", { name: "Your name" }), "Cy");
+
+    api.mock({ [METHODS]: () => methods() });
+    await user.click(screen.getByRole("button", { name: "Ask again" }));
+
+    expect(await joinButton()).toBeEnabled();
+    expect(typed()).toHaveValue("Cy");
   });
 });

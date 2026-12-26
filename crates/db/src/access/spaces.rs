@@ -10,13 +10,13 @@ use zettel_api::{
 
 use super::grants::{change_grant, check_grantee, commit_access, grant};
 use super::space_order::{last_position, reorder};
-use super::{as_reader, readable_cte};
+use super::{as_reader, readable_cte, readers_of};
 use crate::codec::{decode, space_kind};
 use crate::tenancy::{TokensOf, end_tokens};
 use crate::tree::LockedSpace;
 use crate::tree::position::sequence;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
+use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
 const PRIVATE: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
@@ -142,6 +142,7 @@ pub(super) async fn delete_space_row(
         .fetch_one(tx.conn())
         .await?;
     tx.signal(WorkspaceSignal::SpacesChanged(list));
+    tx.access_changed(Readers::Of(vec![list]));
     decode(name)
 }
 
@@ -195,7 +196,10 @@ impl Db {
             .await?;
         let made = space_of(&mut tx, space).await?;
         tx.signal(WorkspaceSignal::SpacesChanged(list));
-        tx.access_changed();
+        tx.access_changed(Readers::People(vec![scope.user_id()]));
+        if new.everyone.is_some() {
+            tx.access_changed(Readers::Everyone);
+        }
         tx.commit().await?;
         Ok(made)
     }
@@ -265,7 +269,6 @@ impl Db {
             name: &name,
         };
         tx.audit(&entry).await?;
-        tx.access_changed();
         tx.commit().await
     }
 
@@ -300,7 +303,8 @@ impl Db {
             space: space.space_id(),
         };
         tx.audit(&entry).await?;
-        commit_access(tx, space.access_list_id()).await
+        let readers = readers_of(&mut tx, wish.grantee).await?;
+        commit_access(tx, space.access_list_id(), readers).await
     }
 }
 

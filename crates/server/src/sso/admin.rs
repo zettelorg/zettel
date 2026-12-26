@@ -24,7 +24,7 @@ use crate::error::Refusals;
         Refusals,
     )
 )]
-pub(crate) async fn overview(
+pub(crate) async fn get_sso_overview(
     State(state): State<AppState>,
     AsInstanceAdmin(admin): AsInstanceAdmin,
 ) -> Result<Json<SsoOverview>, AppError> {

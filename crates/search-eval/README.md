@@ -1,0 +1,31 @@
+# Search quality
+
+Measures whether search finds the page a person means. Everything here is invented; nothing comes from a real workspace.
+
+| File                            | Holds                                                                                                    |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `data/pages.toml`               | 93 hand-written pages in seven languages, with authors, ages, visits and who may read them               |
+| `data/queries.toml`             | 197 judged queries of 14 kinds. `want` is the answer, `also` may stand above it                          |
+| `data/queries-independent.toml` | 111 queries for the same pages by somebody who did not know the rules (5 on the wrong keyboard layout)   |
+| `data/topics.toml`, `words-*`   | vocabulary of the filler pages. `words-en.txt` comes from SCOWL, whose terms are in `words-en.COPYRIGHT` |
+| `src/corpus.rs`                 | `Corpus::new(seed, size).page(n)`: any page of a workspace of any size, always the same                  |
+| `src/judge.rs`                  | `judge(queries, corpus, search)`: hit rates, and every hit that the person who searches may not see      |
+| `src/titles.rs`                 | the title search of the browser over that workspace                                                      |
+| `tests/titles.rs`               | the gate: how many of the 66 queries about titles find their page among the first three                  |
+
+`cargo run --release -p zettel-search-eval --example titles -- 125000` measures a larger workspace, and the
+time of every key.
+
+**Sets.** `tune`: the constants of `zettel-find` are fitted to these only. `check`: not used for fitting, but its
+misses were read while the rules were written, so it is not independent. `fresh`: written after the rules and
+constants. No rule was changed because of a miss in it. When you change a rule because of a `fresh` query, write new
+ones. `independent`: report it separately and judge progress by it. No rule and no constant changes because of one of
+its queries.
+
+**Meaning** (16 queries such as "vacation" for a page called "Annual leave") is reported and never required: words
+cannot solve it.
+
+**Filler pages never answer a judged query of two or more words by their title**; otherwise an honest hit would count
+as a miss. The independent queries are not protected like that, so many of their misses are filler pages that answer
+just as well. For queries of one word this ambiguity stays, and in the `person` kind too, because every filler name
+occurs in about one page in ten. Read those rows as comparisons between versions, not as absolute quality.

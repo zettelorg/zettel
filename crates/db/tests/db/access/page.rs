@@ -5,14 +5,7 @@ use zettel_api::{AccessLevel, Grantee, PageId, Placement, SharingMode};
 use zettel_db::{DbError, PageList, PagePlace, Refusal};
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
-use crate::support::{run, scope, world};
-
-fn refusal<T: std::fmt::Debug>(result: Result<T, DbError>) -> Result<Refusal> {
-    match result {
-        Err(DbError::Refused(refusal)) => Ok(refusal),
-        other => anyhow::bail!("not refused: {other:?}"),
-    }
-}
+use crate::support::{refusal, run, scope, world};
 
 #[tokio::test]
 async fn a_page_says_where_it_is_and_which_list_it_has() -> Result<()> {

@@ -5,7 +5,7 @@ use zettel_api::{AccessLevel, AccessListId, Grantee, PageId, RestrictKeep, Shari
 use super::chain_cte;
 use super::grants::{change_mode, commit_access, grant, list_above};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Scope};
+use crate::{Db, DbError, Readers, Scope};
 
 /// Puts everybody on `list` who is on `from`, or on one that it adds to, with the highest level they are
 /// given there. Whoever is on `list` already with a higher one keeps it.
@@ -81,7 +81,7 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
-        let above = list_above(page.list());
+        let (before, above) = (page.list().effective(), list_above(page.list()));
         change_mode(&mut tx, &mut page, SharingMode::Restricted).await?;
         let own = page.list().effective();
         match (keep, above) {
@@ -94,7 +94,8 @@ impl Db {
             user_id: scope.user_id(),
         };
         grant(&mut tx, own, caller, AccessLevel::Full).await?;
-        commit_access(tx, own).await
+        // The caller is among them. Nobody else is put on the list who could not read it.
+        commit_access(tx, own, Readers::Of(vec![before])).await
     }
 
     /// Removes a page's own list with everybody on it, so that whoever can open what is above can open the
@@ -110,7 +111,9 @@ impl Db {
     async fn inherit_page_access_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
+        let before = page.list().effective();
         change_mode(&mut tx, &mut page, SharingMode::Inherited).await?;
-        commit_access(tx, page.list().effective()).await
+        let now = page.list().effective();
+        commit_access(tx, now, Readers::Of(vec![before, now])).await
     }
 }

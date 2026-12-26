@@ -13,7 +13,7 @@ use zettel_test_support::fixtures::{Actor, PageWorld, Tree};
 
 use super::invites::{link, made};
 use super::{DISABLE, ENABLE, announced, code, log, tenant_rows, until_waiting};
-use crate::access::{person, remove, sees, set};
+use crate::access::{person, remove, sees, set, touches};
 use crate::support::{handle, run, scope, session, world};
 
 const INVALID: Option<ApiErrorCode> = Some(ApiErrorCode::LinkInvalid);
@@ -250,8 +250,8 @@ async fn an_invited_guest_sees_the_page_and_what_goes_with_it_and_nothing_else()
         id: world.a.id,
         signals: vec![
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
-            WorkspaceSignal::AccessChanged,
+            touches(&[&world.outsider]),
+            touches(&[&world.outsider]),
         ],
     };
     assert_eq!(announced(&mut signals), [told]);

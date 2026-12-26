@@ -19,10 +19,11 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
-use zettel_api::{ApiErrorCode, ApiTokenSecret, McpWrites, TokenReach, TokenScope, WorkspaceId};
-use zettel_db::{Channel, Committed, Db, DbError, Scope, SecretHash, WorkspaceSignal};
+use zettel_api::{ApiErrorCode, McpWrites, TokenReach, UserId, WorkspaceId};
+use zettel_db::{Committed, DbError, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture};
+
+use crate::support::token_scope;
 
 /// The reach of most tokens here.
 pub(crate) const EVERYWHERE: TokenReach = TokenReach::Workspace {
@@ -81,13 +82,13 @@ pub(crate) fn announced(signals: &mut Receiver<Arc<Committed>>) -> Vec<Committed
         .collect()
 }
 
-/// What any change to members and groups announces.
-fn people_changed(workspace: WorkspaceId) -> Committed {
+/// What a change to the role or the groups of `person` announces.
+fn people_changed(workspace: WorkspaceId, person: UserId) -> Committed {
     Committed::Workspace {
         id: workspace,
         signals: vec![
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
+            WorkspaceSignal::AccessChanged(Readers::People(vec![person])),
         ],
     }
 }
@@ -112,24 +113,4 @@ pub(crate) async fn until_waiting(db: &TestDb, count: i64) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(3), waiting)
         .await
         .with_context(|| format!("{count} statements should wait for a lock"))?
-}
-
-/// Whoever holds the API token with this secret.
-pub(crate) async fn program(db: &Db, workspace: &Fixture, secret: String) -> Result<Scope> {
-    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
-    let token = db.principal_by_token(&secret, Channel::Rest).await?;
-    let token = token.context("not a valid token")?;
-    Ok(db.enter(&token, workspace.id).await?)
-}
-
-/// `actor` through an API token.
-pub(crate) async fn token_scope(
-    test_db: &TestDb,
-    db: &Db,
-    fixture: &Fixture,
-    actor: &Actor,
-    scope: TokenScope,
-) -> Result<Scope> {
-    let secret = fixture.api_token(test_db, actor, scope).await?;
-    program(db, fixture, secret).await
 }

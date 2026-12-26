@@ -113,7 +113,12 @@ describe("the list of accounts", () => {
       "Disable account…",
     ]);
     await user.keyboard("{Escape}");
-    expect(await actionsFor(user, "Cy")).toEqual(["Make server admin…", "Enable account"]);
+    // A reset link can be made for a disabled account as well.
+    expect(await actionsFor(user, "Cy")).toEqual([
+      "Make a reset link…",
+      "Make server admin…",
+      "Enable account",
+    ]);
     await user.keyboard("{Escape}");
     expect(await actionsFor(user, "Dee")).toEqual([
       "Make a reset link…",
@@ -139,9 +144,13 @@ describe("the list of accounts", () => {
       "Disable account…",
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Remove server admin…" }));
-    expect(
-      await screen.findByRole("alertdialog", { name: "Take the server admin role from Eli?" }),
-    ).toHaveTextContent(
+    const taking = await screen.findByRole("alertdialog", {
+      name: "Take the server admin role from Eli?",
+    });
+    expect(taking).toHaveTextContent(
+      "Reset links they made for others stop working. Accounts and admins they made stay. If somebody else used the account, disable it and reset its password instead.",
+    );
+    expect(taking).toHaveTextContent(
       "Eli is an admin through a group at the sign-in provider, so this lasts only until they next sign in. To end it for good, take them out of that group at the provider.",
     );
   });
@@ -171,8 +180,9 @@ describe("changing an account", () => {
     expect(within(await row("Ben")).queryByText("Disabled")).not.toBeInTheDocument();
     await act(user, "Ben", "Disable account…");
     const dialog = await screen.findByRole("alertdialog", { name: "Disable the account of Ben?" });
-    expect(dialog).toHaveTextContent("Ben is signed out everywhere at once and cannot sign in");
-    expect(dialog).toHaveTextContent("You can enable the account again.");
+    expect(dialog).toHaveTextContent(
+      "Signs Ben out everywhere and stops their API tokens. Their workspaces, roles and pages stay, and you can enable the account again. If the account was broken into, also make a reset link before you enable it again. An intruder may have connected a sign-in of their own, and only a password reset removes that.",
+    );
     expect(api.calls("PATCH /api/admin/users/{user_id}")).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Disable account" }));
 
@@ -231,6 +241,25 @@ describe("changing an account", () => {
     );
     const enabledRow = await row("Cy");
     await waitFor(() => expect(within(enabledRow).queryByText("Disabled")).not.toBeInTheDocument());
+  });
+
+  it("says a refusal once, in the dialog that asked, and not above the list as well", async () => {
+    const user = userEvent.setup();
+    serve({ "PATCH /api/admin/users/{user_id}": () => apiFailure("last_admin") });
+    renderApp(path);
+
+    await act(user, "Ben", "Disable account…");
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Disable account" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The account of Ben was not changed. This server needs at least one admin who can sign in.",
+    );
+    expect(screen.getAllByText(/^The account of Ben was not changed\./)).toHaveLength(1);
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.queryByText(/^The account of Ben was not changed\./)).not.toBeInTheDocument();
   });
 
   it("says what a server admin can do before making one", async () => {
@@ -313,7 +342,10 @@ describe("a reset link", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Make a reset link for Ben?" });
     expect(dialog).toHaveTextContent("Whoever opens the link can choose a new password");
     expect(dialog).toHaveTextContent(
-      "Using it signs Ben out everywhere, deletes their API tokens, cancels the invites they made that are still open, and disconnects single sign-on.",
+      "The old password works until the link is used. If the account was broken into, disable it first.",
+    );
+    expect(dialog).toHaveTextContent(
+      "Using the link signs Ben out everywhere, deletes their API tokens, cancels the invites they made that are still open, and disconnects single sign-on.",
     );
     expect(api.calls("POST /api/admin/users/{user_id}/reset-link")).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Make reset link" }));
@@ -344,21 +376,16 @@ describe("a reset link", () => {
     expect(document.body.innerHTML).not.toContain(secret);
   });
 
-  it("says to enable the account first when it was disabled meanwhile", async () => {
+  it("says for a disabled account that the link does not enable it", async () => {
     const user = userEvent.setup();
-    const { api } = serve({
-      "POST /api/admin/users/{user_id}/reset-link": () => apiFailure("conflict"),
-    });
+    serve();
     renderApp(path);
 
-    await act(user, "Ben", "Make a reset link…");
-    const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Make reset link" }));
-
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "This account is disabled, so nobody could use the link. Enable the account first.",
+    await act(user, "Cy", "Make a reset link…");
+    const dialog = await screen.findByRole("alertdialog", { name: "Make a reset link for Cy?" });
+    expect(dialog).toHaveTextContent(
+      "The account stays disabled when the link is used. Enable it only afterwards: as soon as it is enabled, the old password works again.",
     );
-    // It was disabled in the meantime, so the list is asked for again and says so.
-    await waitFor(() => expect(api.calls("GET /api/admin/users")).toHaveLength(2));
+    expect(dialog).not.toHaveTextContent("The old password works until the link is used.");
   });
 });

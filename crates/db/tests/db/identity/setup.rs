@@ -7,7 +7,7 @@ use zettel_api::{
     SetupToken, WorkspaceName, WorkspaceRole,
 };
 use zettel_db::{
-    ClientInfo, Committed, Db, DbError, NewAccount, NewSession, PasswordHash, SecretHash,
+    ClientInfo, Committed, Db, DbError, NewAccount, NewSession, PasswordHash, Readers, SecretHash,
     SessionPrincipal, SessionSecret, SetupState, WorkspaceSignal,
 };
 use zettel_test_support::TestDb;
@@ -132,7 +132,7 @@ async fn claiming_makes_an_admin_with_a_workspace_who_is_signed_in() -> Result<(
         id: workspace.id,
         signals: vec![
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
+            WorkspaceSignal::AccessChanged(Readers::People(vec![me.user_id])),
         ],
     };
     assert_eq!(*signals.try_recv()?, joined);

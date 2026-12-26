@@ -5,11 +5,10 @@ import type { AdminUser, UserChange } from "@/api/types";
 import { useMe } from "@/app/session";
 import {
   Confirm,
-  failures,
+  Failures,
   ListSection,
   RowMenu,
   RowTitle,
-  said,
   SecretDialog,
   SettingsPage,
   When,
@@ -17,11 +16,11 @@ import {
   type Question,
   type Secret,
 } from "@/features/settings";
-import { Badge, FormError, MenuItem } from "@/ui";
+import { Badge, MenuItem } from "@/ui";
 
 import { changes, changesFor, resetQuestion, roles, statuses, type Whose } from "./changes";
 import { AdminFrame } from "./frame";
-import { changeRefusals, resetRefusals, useChangeUser, useResetLink, useUsers } from "./use-users";
+import { useChangeUser, useResetLink, useUsers } from "./use-users";
 
 /** What the page is asking the admin to confirm. */
 type Asking =
@@ -57,15 +56,9 @@ function AllUsers() {
   const start = (user: AdminUser, wanted: UserChange) => {
     const target = { name: user.display_name, whose: whose(user), role: user.instance_role };
     const question = changes[wanted].ask?.(target);
-    if (question === undefined) change.mutate({ user_id: user.id, change: wanted });
+    if (question === undefined) change.mutate({ user, change: wanted });
     else setAsking({ kind: "change", user, change: wanted, question });
   };
-
-  // Every refused change, account by account: a second one does not take the first one's away.
-  const refused = failures(change.attempts).flatMap(([user_id, error]) => {
-    const user = users.data?.find(({ id }) => id === user_id);
-    return user === undefined ? [] : [{ user, why: said(error, changeRefusals) }];
-  });
 
   const columns: Column<AdminUser>[] = [
     {
@@ -100,11 +93,7 @@ function AllUsers() {
       title="Users"
       description="Everyone with an account on this server, whatever workspaces they are in. To add someone, invite them to a workspace."
     >
-      {refused.map(({ user, why }) => (
-        <FormError key={user.id} className="mb-4">
-          The account of {user.display_name} was not changed. {why}
-        </FormError>
-      ))}
+      <Failures of={change.failures} />
       <ListSection
         query={users}
         what="the accounts"
@@ -112,15 +101,10 @@ function AllUsers() {
         columns={columns}
         rowKey={(user) => user.id}
         actions={(user) => (
-          <RowMenu
-            subject={user.display_name}
-            busy={change.attempts.get(user.id)?.status === "pending"}
-          >
-            {statuses[user.account.status].canReset && (
-              <MenuItem onClick={() => setAsking({ kind: "reset", user })}>
-                Make a reset link…
-              </MenuItem>
-            )}
+          <RowMenu subject={user.display_name} busy={change.pending(user.id)}>
+            <MenuItem onClick={() => setAsking({ kind: "reset", user })}>
+              Make a reset link…
+            </MenuItem>
             {changesFor(user, whose(user)).map((wanted) => (
               <MenuItem
                 key={wanted}
@@ -137,16 +121,16 @@ function AllUsers() {
       {asking.kind === "change" && (
         <Confirm
           {...asking.question}
-          onConfirm={() => change.mutateAsync({ user_id: asking.user.id, change: asking.change })}
-          refusals={changeRefusals}
+          change={change}
+          input={{ user: asking.user, change: asking.change }}
           onClose={close}
         />
       )}
       {asking.kind === "reset" && (
         <Confirm
-          {...resetQuestion(asking.user.display_name)}
-          onConfirm={() => reset.mutateAsync(asking.user.id)}
-          refusals={resetRefusals}
+          {...resetQuestion(asking.user.display_name, asking.user.account.status)}
+          change={reset}
+          input={asking.user}
           onClose={close}
         />
       )}

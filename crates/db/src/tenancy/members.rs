@@ -12,7 +12,7 @@ use super::tokens::{TokensOf, end_tokens};
 use crate::access::{drop_empty_private_space, give_private_space, held, stamp};
 use crate::codec::decode;
 use crate::write::retry;
-use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
+use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
 pub(crate) const NO_MEMBER: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such member");
 
@@ -177,7 +177,7 @@ impl Db {
             Permit::Ordinary => WorkspaceAudit::MemberRoleChanged { user, from, to },
             Permit::Recovery => WorkspaceAudit::OwnerRecovered { user },
         };
-        commit_people(tx, &entry).await?;
+        commit_people(tx, Some(Readers::People(vec![user])), &entry).await?;
         Ok(Member { role: to, ..member })
     }
 
@@ -217,6 +217,6 @@ impl Db {
             .execute(tx.conn())
             .await?;
         stamp(&mut tx, before, Some(user)).await?;
-        commit_people(tx, &entry).await
+        commit_people(tx, Some(Readers::People(vec![user])), &entry).await
     }
 }

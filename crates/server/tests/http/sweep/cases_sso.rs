@@ -56,7 +56,7 @@ fn cases() -> Vec<Case> {
             op: "POST /api/auth/connect",
             path: no_params,
             query: no_query,
-            body: |_| json!({ "provider_email": null }),
+            body: |_| json!({ "id": zettel_api::ConnectionId::generate() }),
             caller: Caller::Nobody,
             success: StatusCode::NOT_FOUND,
         },

@@ -14,7 +14,7 @@ use super::grants::grant;
 use crate::codec::decode;
 use crate::tenancy::person;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
+use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit};
 
 const LAST_FULL_ACCESS: Refusal = Refusal::new(
     ApiErrorCode::LastFullAccess,
@@ -198,7 +198,7 @@ impl Db {
         .await?;
         tx.audit(&WorkspaceAudit::AccessTakenOver { list, reason })
             .await?;
-        tx.access_changed();
+        tx.access_changed(Readers::People(vec![scope.user_id()]));
         tx.commit().await
     }
 }

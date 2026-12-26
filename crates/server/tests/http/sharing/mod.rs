@@ -17,6 +17,7 @@ const ACCEPT: &str = "/api/auth/invites/accept";
 
 fn secret(link: &CopyableLink) -> Result<&str> {
     link.url
+        .expose()
         .split_once('#')
         .map(|(_, secret)| secret)
         .context("no secret in it")

@@ -170,7 +170,7 @@ describe("removing someone", () => {
     ]);
   });
 
-  it("gives the focus to the page's heading when the row that had it is gone", async () => {
+  it("gives the focus to the row that moved up when the one that had it is gone", async () => {
     const user = userEvent.setup();
     const { change } = serve("admin", {
       [`DELETE ${W}/members/{user_id}`]: () => {
@@ -184,7 +184,8 @@ describe("removing someone", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove from workspace" }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Members" })).toHaveFocus());
+    // Cy's row stands where Ben's was. A long list stays where it is.
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Role of Cy" })).toHaveFocus());
   });
 
   it("says that a group at the sign-in provider may bring them back, when there is one", async () => {
@@ -223,13 +224,22 @@ describe("removing someone", () => {
     "explains %s in the dialog, which stays, and reloads the list",
     async (code, text) => {
       const user = userEvent.setup();
-      const { api } = serve("owner", { [`DELETE ${W}/members/{user_id}`]: () => apiFailure(code) });
+      const { api, change } = serve("owner", {
+        [`DELETE ${W}/members/{user_id}`]: () => {
+          // Gone means gone: the list that is asked for next is without Ben.
+          if (code === "not_found") change(family.filter((member) => member.user_id !== ben));
+          return apiFailure(code);
+        },
+      });
       renderApp(path);
 
       const dialog = await askToRemove(user, "Ben");
       await user.click(within(dialog).getByRole("button", { name: "Remove from workspace" }));
 
-      expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
+      // Said with his name, which the dialog keeps although his row may be gone.
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        `Ben was not removed. ${text}`,
+      );
       expect(queryToast(`Mocked ${code}`)).not.toBeInTheDocument();
       expect(api.calls(`GET ${W}/members`)).toHaveLength(2);
     },

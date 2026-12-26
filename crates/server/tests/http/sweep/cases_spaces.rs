@@ -24,7 +24,7 @@ fn cases() -> Vec<Case> {
             path: in_workspace,
             query: no_query,
             body: no_body,
-            caller: Caller::Guest,
+            caller: Caller::Member,
             success: StatusCode::OK,
         },
         Case {

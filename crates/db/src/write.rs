@@ -40,8 +40,8 @@ use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
 use crate::{
-    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
-    WorkspaceSignal,
+    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
+    WorkspaceAudit, WorkspaceSignal,
 };
 
 /// How long a `COMMIT` may take before its outcome counts as unknown. Tests do not wait that long.
@@ -284,9 +284,33 @@ impl LockedTx {
     /// Refuses someone who is a member already as [`Refusal::ALREADY_A_MEMBER`]. The caller has
     /// established that the person behind the request is `user`, or has just made that account.
     pub(crate) async fn join(
+        self,
+        user: UserId,
+        role: WorkspaceRole,
+    ) -> Result<WorkspaceTx, DbError> {
+        self.add(user, role, &WorkspaceAudit::MemberJoined { user, role })
+            .await
+    }
+
+    /// The same for somebody who is in a group of the sign-in provider, which the log says.
+    pub(crate) async fn join_by_group(
+        self,
+        user: UserId,
+        role: WorkspaceRole,
+    ) -> Result<WorkspaceTx, DbError> {
+        self.add(
+            user,
+            role,
+            &WorkspaceAudit::MemberJoinedByGroup { user, role },
+        )
+        .await
+    }
+
+    async fn add(
         mut self,
         user: UserId,
         role: WorkspaceRole,
+        entry: &WorkspaceAudit<'_>,
     ) -> Result<WorkspaceTx, DbError> {
         let added = sqlx::query(
             "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
@@ -307,10 +331,9 @@ impl LockedTx {
             locked: self,
         };
         welcome(&mut tx, general).await?;
-        tx.audit(&WorkspaceAudit::MemberJoined { user, role })
-            .await?;
+        tx.audit(entry).await?;
         tx.signal(WorkspaceSignal::MembersChanged);
-        tx.access_changed();
+        tx.access_changed(Readers::People(vec![user]));
         Ok(tx)
     }
 
@@ -320,7 +343,7 @@ impl LockedTx {
     /// Refuses somebody who is no member as [`Refusal::NO_WORKSPACE`]. The caller has established that the
     /// person behind the request is `user`, or that what is done in their name now is what they made an
     /// invite for.
-    pub(crate) async fn as_member(mut self, user: UserId) -> Result<WorkspaceTx, DbError> {
+    pub(crate) async fn go_on_as(mut self, user: UserId) -> Result<WorkspaceTx, DbError> {
         let role = self.role_of(user).await?.ok_or(Refusal::NO_WORKSPACE)?;
         Ok(WorkspaceTx {
             id: TxId::next(),
@@ -333,7 +356,7 @@ impl LockedTx {
 /// A write by a member of the workspace, whose role was read after its lock was taken.
 ///
 /// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`],
-/// [`LockedTx::join`] and [`LockedTx::as_member`] make one, and nothing outside this crate can call those. The first of these two
+/// [`LockedTx::join`] and [`LockedTx::go_on_as`] make one, and nothing outside this crate can call those. The first of these two
 /// compiles, so nothing but `write_in` can be what is wrong with the second.
 ///
 /// ```
@@ -382,16 +405,17 @@ impl WorkspaceTx {
         self.locked.signal(signal);
     }
 
-    /// Announces that somebody may be able to do more or less than before. The only place that does.
-    pub(crate) fn access_changed(&mut self) {
-        self.signal(WorkspaceSignal::AccessChanged);
+    /// Announces that these people may be able to do more or less than before. The only place that does.
+    /// Whoever is put on a list or taken off it has to be named, or meant by [`Readers::Everyone`].
+    pub(crate) fn access_changed(&mut self, readers: Readers) {
+        self.signal(WorkspaceSignal::AccessChanged(readers));
     }
 
     pub(crate) async fn commit(self) -> Result<(), DbError> {
         self.locked.commit().await
     }
 
-    /// Ends the part of the transaction that is in this member's name, for [`LockedTx::as_member`] to go on
+    /// Ends the part of the transaction that is in this member's name, for [`LockedTx::go_on_as`] to go on
     /// in somebody else's. Pages and spaces that were read before are of no use after it.
     pub(crate) fn hand_over(self) -> LockedTx {
         self.locked
@@ -512,8 +536,8 @@ where
 pub(crate) mod tests;
 
 #[cfg(test)]
-#[path = "as_member_tests.rs"]
-mod as_member_tests;
+#[path = "go_on_as_tests.rs"]
+mod go_on_as_tests;
 
 #[cfg(test)]
 #[path = "commit_tests.rs"]

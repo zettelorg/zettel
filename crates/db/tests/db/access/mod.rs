@@ -16,7 +16,7 @@ mod spaces;
 use anyhow::Result;
 use uuid::Uuid;
 use zettel_api::{AccessLevel, GrantChange, Grantee, NewSpace, PageId, SetGrant, SpaceName};
-use zettel_db::{Db, Scope};
+use zettel_db::{Db, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
@@ -60,6 +60,12 @@ pub(crate) fn new_space(name: &str, everyone: Option<AccessLevel>) -> Result<New
         icon: None,
         everyone,
     })
+}
+
+/// That these people may be able to open more or less now.
+pub(crate) fn touches(people: &[&Actor]) -> WorkspaceSignal {
+    let ids = people.iter().map(|actor| actor.id).collect();
+    WorkspaceSignal::AccessChanged(Readers::People(ids))
 }
 
 pub(crate) fn person(actor: &Actor) -> Grantee {

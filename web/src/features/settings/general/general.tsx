@@ -11,12 +11,7 @@ import { Section, SettingsPage } from "../shared/frame";
 import { NameForm } from "../shared/name-form";
 import { problemIn } from "../shared/refusals";
 import { atLeast } from "../shared/roles";
-import {
-  leaveRefusals,
-  useDeleteWorkspace,
-  useLeaveWorkspace,
-  useRenameWorkspace,
-} from "./use-general";
+import { useDeleteWorkspace, useLeaveWorkspace, useRenameWorkspace } from "./use-general";
 
 const address = "The address stays as it is when the name changes, so links keep working.";
 
@@ -60,8 +55,8 @@ function LeaveSection({ workspace }: { workspace: WorkspaceSummary }) {
           title={`Leave ${name}?`}
           description={`You lose access to every page in ${name} at once, and your pages stay there. To come back, someone has to invite you again.`}
           confirmLabel="Leave workspace"
-          onConfirm={() => leave.mutateAsync()}
-          refusals={leaveRefusals.about(name)}
+          change={leave}
+          input={undefined}
           onClose={() => setAsking(false)}
         />
       )}
@@ -88,7 +83,7 @@ function DeleteDialog({
       pending={remove.isPending}
       ready={typed === slug}
       error={messageAt(problemIn(remove.error, { inputs: {} }), "form")}
-      onSubmit={() => remove.mutate()}
+      onSubmit={() => remove.mutate(undefined)}
       onClose={onClose}
     >
       <TextField

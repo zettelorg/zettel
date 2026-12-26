@@ -2,13 +2,11 @@ import type { ReactNode } from "react";
 
 import { errorMessage } from "@/api/errors";
 import type { PasswordSignIn, SignInMethods, StartSso } from "@/api/types";
+import { textLink } from "@/lib/auth-page";
 import { Button, FormError, Skeleton, VisuallyHidden, type ButtonVariant } from "@/ui";
 
+import type { useReveal } from "./use-reveal";
 import type { useStartSso } from "./use-sign-in-methods";
-
-/** A link, or a button that reads as one, in a line of text. */
-export const textLink =
-  "rounded-xs font-medium text-accent-text underline underline-offset-[3px] hover:decoration-2";
 
 /** Between two complete ways to do the same thing. */
 export function Or() {
@@ -21,18 +19,57 @@ export function Or() {
   );
 }
 
-/**
- * In place of the ways to sign in while the server is asked which there are. Nothing is offered
- * before the answer: a form that showed first would move, or fold away, under somebody's hands.
- */
-export function Checking({ children }: { children: ReactNode }) {
+export interface AskingProps {
+  /** For screen readers: "Checking how you can sign in". */
+  children: string;
+  /** The form is on the screen already, so only the provider's place is still open. */
+  formShown: boolean;
+}
+
+/** While the server is asked what it offers: the shape of what may come. */
+export function Asking({ children, formShown }: AskingProps) {
   return (
     <div aria-busy="true" className="grid gap-4">
       <VisuallyHidden>{children}</VisuallyHidden>
       <Skeleton shape="block" className="h-control-lg" />
-      <Skeleton shape="block" className="h-field" />
-      <Skeleton shape="block" className="h-field" />
+      {!formShown && (
+        <>
+          <Skeleton shape="block" className="h-field" />
+          <Skeleton shape="block" className="h-field" />
+        </>
+      )}
     </div>
+  );
+}
+
+export interface FormPlaceProps {
+  /** Names the place for the button that folds it away. */
+  id?: string;
+  form: Pick<ReturnType<typeof useReveal>, "shown" | "mounted">;
+  children: ReactNode;
+}
+
+/**
+ * Where a form stands, whatever is drawn around it. It is put there when it first shows and stays
+ * from then on, hidden if need be, so that what somebody typed is never lost to a late answer.
+ */
+export function FormPlace({ id, form, children }: FormPlaceProps) {
+  return (
+    <div id={id} hidden={!form.shown} className="grid gap-4">
+      {form.mounted && children}
+    </div>
+  );
+}
+
+/** The server did not say what it offers. The form is there anyway, and this asks once more. */
+export function AskAgain({ onAskAgain }: { onAskAgain: () => void }) {
+  return (
+    <p className="text-sm text-pretty text-ink-muted">
+      The server could not say whether there are other ways to sign in.{" "}
+      <button type="button" className={textLink} onClick={onAskAgain}>
+        Ask again
+      </button>
+    </p>
   );
 }
 
