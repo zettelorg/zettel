@@ -274,6 +274,49 @@ describe("the head of a code block", () => {
     expect(page.editor.state.doc.textBetween(from, to)).toBe("let x = 1;");
   });
 
+  /** A click on "Copy code" whose refusal comes when the test says so. */
+  async function refusedLate(page: OpenPage) {
+    let refuse: () => void = () => undefined;
+    const refused = new Promise<void>((_resolve, reject) => {
+      refuse = () => reject(new Error("not allowed"));
+    });
+    vi.spyOn(navigator.clipboard, "writeText").mockReturnValue(refused);
+    const head = within(code(page));
+    await userEvent.click(head.getByRole("button", { name: "Copy code" }));
+    const late = () =>
+      act(async () => {
+        refuse();
+        await Promise.resolve();
+      });
+    return { head, refuse: late };
+  }
+
+  it("leaves the caret alone when the refusal comes after the page has changed", async () => {
+    const page = openCodePage(["a", "codeBlock:let x = 1;"]);
+    const { head, refuse } = await refusedLate(page);
+    // The button still has the focus: only the page is another one.
+    caretAt(page, [0, 1], [0, 1], { focus: false });
+    typeText(page, "b");
+    await refuse();
+    await waitFor(() => expect(head.getByRole("status")).toHaveTextContent("Not copied"));
+    // Nothing is marked: the next letter goes where the caret is, and replaces no code.
+    expect(page.editor.state.selection.empty).toBe(true);
+    typeText(page, "c");
+    expect(shown(page)).toEqual(["abc", "codeBlock:let x = 1;"]);
+  });
+
+  it("leaves the focus alone when the refusal comes after the person has gone elsewhere", async () => {
+    const page = openCodePage(["a", "codeBlock:let x = 1;"]);
+    const { head, refuse } = await refusedLate(page);
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    await refuse();
+    await waitFor(() => expect(head.getByRole("status")).toHaveTextContent("Not copied"));
+    expect(document.activeElement).toBe(field);
+    expect(page.editor.state.selection.empty).toBe(true);
+  });
+
   it("keeps its clicks and keys from the text, and always reads from the left", () => {
     const page = openCodePage(["codeBlock:x"]);
     const head = code(page).querySelector<HTMLElement>(".blk-part");
