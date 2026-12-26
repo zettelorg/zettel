@@ -4,7 +4,8 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, ApiErrorCode, GuestLevel, Invite, InviteGrant, InviteId, InviteLabel,
-    InviteLifetime, InviteRole, InviteStatus, NewGuestInvite, PageId, ParentRef, WorkspaceRole,
+    InviteLifetime, InvitePreviewGrant, InviteStatus, InviteViewer, NewGuestInvite, PageId,
+    ParentRef, WorkspaceRole,
 };
 use zettel_db::{Committed, Db, Invitee, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree};
@@ -83,9 +84,14 @@ async fn whoever_has_full_access_to_a_page_invites_guests_to_it() -> Result<()> 
 
     let shown = db.preview_invite(&link(1), None).await?;
     assert_eq!(
-        (shown.role, shown.expires_at),
-        (InviteRole::Guest, made.expires_at)
+        (shown.grant, shown.expires_at),
+        (InvitePreviewGrant::Page, made.expires_at)
     );
+    // The same for somebody who is in the workspace already, for whom it is of use as well.
+    let admin = session(&db, &world.a.admin).await?;
+    let shown = db.preview_invite(&link(1), admin.as_ref()).await?;
+    assert_eq!(shown.grant, InvitePreviewGrant::Page);
+    assert!(matches!(shown.viewer, InviteViewer::Member { .. }));
     let renewed = db
         .renew_page_invite_link(&member, page_id, made.id, &link(2))
         .await?;

@@ -73,8 +73,8 @@ pub(crate) async fn create_space(
 
 /// Renames a space, changes its icon, or moves it among the others.
 ///
-/// `conflict`: a private space keeps its name, and has no place among the others. `bad_request`: `before` or `after` names a space
-/// the caller cannot open.
+/// `conflict`: a private space keeps its name, and has no place among the others. `bad_request`:
+/// `before` or `after` names a space the caller cannot open.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/spaces/{space_id}",
@@ -108,8 +108,8 @@ pub(crate) async fn change_space(
 
 /// Deletes an empty space.
 ///
-/// `conflict`: it is private, or it still has pages. Those in the trash count, also the ones the
-/// caller cannot see.
+/// `conflict`: it is private and its owner is still in the workspace, or it still has pages. Those in
+/// the trash count, also the ones the caller cannot see.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/spaces/{space_id}",

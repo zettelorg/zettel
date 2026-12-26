@@ -11,13 +11,16 @@ import { testId, testSlug } from "@/test/ids";
 import { aPerson, aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { emptySettings } from "@/test/settings";
+import { emptySharing } from "@/test/sharing";
 import { passwordOnly } from "@/test/sign-in";
+import { mockSockets } from "@/test/socket-mock";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
 const work = aWorkspace({ id: testId("WorkspaceId", 2), name: "Work", slug: testSlug("work") });
 const inBoth = (admin = false) => ({
   ...emptySettings,
+  ...emptySharing,
   "GET /api/auth/methods": passwordOnly,
   "GET /api/session": () =>
     signedIn({ workspaces: [aWorkspace(), work], instance_role: admin ? "admin" : "user" }),
@@ -274,6 +277,8 @@ describe("on a narrow screen", () => {
   });
 
   it("closes the drawer when a link in it leads somewhere", async () => {
+    // The trash, where the link leads, listens to the workspace.
+    mockSockets();
     const { user, router } = await openNarrow();
     await user.click(screen.getByRole("button", { name: "Open sidebar" }));
     const drawer = await screen.findByRole("dialog", { name: "Workspace" });

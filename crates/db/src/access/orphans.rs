@@ -83,9 +83,12 @@ pub(crate) async fn stamp(
     Ok(())
 }
 
-/// The lists that stand alone, that nobody has full access to, and that decide about a page. Whoever takes
-/// one over also gets every list that adds to it, so those have no line of their own, and their pages are
-/// counted with it. `$2` is the one list to look for, or `NULL`.
+/// The lists that stand alone and that nobody has full access to. Whoever takes one over also gets every
+/// list that adds to it, so those have no line of their own, and their pages are counted with it. `$2` is
+/// the one list to look for, or `NULL`.
+///
+/// A space is there without any page too, or nobody could ever delete it. Only the empty private space of
+/// somebody who is still in the workspace is left out: it is of no use to anybody else.
 const ORPHANS: &str = concat!(
     held_cte!(),
     ", orphan AS (
@@ -103,9 +106,12 @@ const ORPHANS: &str = concat!(
         GROUP BY c.orphan_id
      )
      SELECT o.id, o.page_id, o.space_id, u.id AS last_owner_id, u.display_name AS last_owner_name,
-            c.pages
-       FROM orphan o JOIN counted c ON c.orphan_id = o.id
+            coalesce(c.pages, 0) AS pages
+       FROM orphan o
+       JOIN spaces s ON s.workspace_id = $1 AND s.id = o.space_id
+       LEFT JOIN counted c ON c.orphan_id = o.id
        LEFT JOIN users u ON u.id = o.last_owner_id
+      WHERE c.pages > 0 OR s.owner_id IS NULL
       ORDER BY o.id"
 );
 

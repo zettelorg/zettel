@@ -16,6 +16,8 @@ use crate::{ApiError, AppState};
 
 /// What an invite link leads to, before accepting it.
 ///
+/// Of an invite to a single page it tells that it is one, and not which page.
+///
 /// `link_invalid`: the invite is unknown, used, expired or withdrawn, or its
 /// creator could not make it any more.
 #[utoipa::path(
