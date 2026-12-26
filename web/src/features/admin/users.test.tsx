@@ -243,6 +243,25 @@ describe("changing an account", () => {
     await waitFor(() => expect(within(enabledRow).queryByText("Disabled")).not.toBeInTheDocument());
   });
 
+  it("says a refusal once, in the dialog that asked, and not above the list as well", async () => {
+    const user = userEvent.setup();
+    serve({ "PATCH /api/admin/users/{user_id}": () => apiFailure("last_admin") });
+    renderApp(path);
+
+    await act(user, "Ben", "Disable account…");
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Disable account" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The account of Ben was not changed. This server needs at least one admin who can sign in.",
+    );
+    expect(screen.getAllByText(/^The account of Ben was not changed\./)).toHaveLength(1);
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.queryByText(/^The account of Ben was not changed\./)).not.toBeInTheDocument();
+  });
+
   it("says what a server admin can do before making one", async () => {
     const user = userEvent.setup();
     const { api } = serve({
@@ -365,7 +384,7 @@ describe("a reset link", () => {
     await act(user, "Cy", "Make a reset link…");
     const dialog = await screen.findByRole("alertdialog", { name: "Make a reset link for Cy?" });
     expect(dialog).toHaveTextContent(
-      "The account stays disabled when the link is used. Enable it afterwards.",
+      "The account stays disabled when the link is used. Enable it only afterwards: as soon as it is enabled, the old password works again.",
     );
     expect(dialog).not.toHaveTextContent("The old password works until the link is used.");
   });

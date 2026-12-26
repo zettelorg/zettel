@@ -170,7 +170,7 @@ describe("removing someone", () => {
     ]);
   });
 
-  it("gives the focus to the page's heading when the row that had it is gone", async () => {
+  it("gives the focus to the row that moved up when the one that had it is gone", async () => {
     const user = userEvent.setup();
     const { change } = serve("admin", {
       [`DELETE ${W}/members/{user_id}`]: () => {
@@ -184,7 +184,8 @@ describe("removing someone", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove from workspace" }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Members" })).toHaveFocus());
+    // Cy's row stands where Ben's was. A long list stays where it is.
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Role of Cy" })).toHaveFocus());
   });
 
   it("says that a group at the sign-in provider may bring them back, when there is one", async () => {

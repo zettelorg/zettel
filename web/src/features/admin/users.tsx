@@ -20,7 +20,7 @@ import { Badge, MenuItem } from "@/ui";
 
 import { changes, changesFor, resetQuestion, roles, statuses, type Whose } from "./changes";
 import { AdminFrame } from "./frame";
-import { changeRefusals, useChangeUser, useResetLink, useUsers } from "./use-users";
+import { useChangeUser, useResetLink, useUsers } from "./use-users";
 
 /** What the page is asking the admin to confirm. */
 type Asking =
@@ -121,17 +121,16 @@ function AllUsers() {
       {asking.kind === "change" && (
         <Confirm
           {...asking.question}
-          notDone={`The account of ${asking.user.display_name} was not changed.`}
-          onConfirm={() => change.mutateAsync({ user: asking.user, change: asking.change })}
-          refusals={changeRefusals}
+          change={change}
+          input={{ user: asking.user, change: asking.change }}
           onClose={close}
         />
       )}
       {asking.kind === "reset" && (
         <Confirm
           {...resetQuestion(asking.user.display_name, asking.user.account.status)}
-          notDone="No reset link was made."
-          onConfirm={() => reset.mutateAsync(asking.user)}
+          change={reset}
+          input={asking.user}
           onClose={close}
         />
       )}

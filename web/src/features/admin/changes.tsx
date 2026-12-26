@@ -119,7 +119,8 @@ export function changesFor(user: AdminUser, whose: Whose): readonly UserChange[]
 const untilUsed: Record<Status, string> = {
   enabled:
     "The old password works until the link is used. If the account was broken into, disable it first.",
-  disabled: "The account stays disabled when the link is used. Enable it afterwards.",
+  disabled:
+    "The account stays disabled when the link is used. Enable it only afterwards: as soon as it is enabled, the old password works again.",
 };
 
 export function resetQuestion(name: string, status: Status): Question {

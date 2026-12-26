@@ -2,13 +2,8 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
-import type { ApiErrorCode } from "@/api/types";
 
-/**
- * Refusals that may be about the viewer and not about what they changed: their role was lowered,
- * or they were taken out of the workspace, which answers "not found" to everything in it.
- */
-const aboutTheViewer: readonly ApiErrorCode[] = ["forbidden", "not_found"];
+import { aboutTheViewer } from "./viewer";
 
 /**
  * For `onSettled` of a change: asks the server again for the lists it touched, whatever came of
