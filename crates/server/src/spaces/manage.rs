@@ -23,7 +23,9 @@ pub(crate) struct SpacePath {
     get,
     path = "/api/workspaces/{workspace_id}/spaces",
     tag = "spaces",
-    extensions(("x-audience" = json!("member")), ("x-token" = json!("read")),
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
         ("x-in-space" = json!(true)),
     ),
     params(

@@ -5140,6 +5140,7 @@
           "events"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-token": "read"
       }
     },
@@ -5198,6 +5199,7 @@
           "favorites"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       }
@@ -6207,6 +6209,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       },
@@ -6275,6 +6278,7 @@
         ],
         "x-audience": "member",
         "x-effect": "add",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -6397,6 +6401,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       },
@@ -6473,6 +6478,7 @@
         ],
         "x-audience": "member",
         "x-effect": "change",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -6837,6 +6843,7 @@
         ],
         "x-audience": "member",
         "x-effect": "add",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "write"
       }
@@ -7324,6 +7331,7 @@
         ],
         "x-audience": "member",
         "x-effect": "change",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -7402,6 +7410,7 @@
         ],
         "x-audience": "member",
         "x-effect": "change",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -7463,6 +7472,7 @@
         ],
         "x-audience": "member",
         "x-effect": "change",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -7579,6 +7589,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       }
@@ -7637,6 +7648,7 @@
           "spaces"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-token": "read"
       },
       "post": {
@@ -8208,6 +8220,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       }
@@ -8273,6 +8286,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-token": "read"
       }
     }

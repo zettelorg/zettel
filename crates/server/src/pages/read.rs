@@ -43,7 +43,9 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
     get,
     path = "/api/workspaces/{workspace_id}/tree",
     tag = "pages",
-    extensions(("x-audience" = json!("member")), ("x-token" = json!("read")),
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
         ("x-in-space" = json!(true)),
     ),
     params(
