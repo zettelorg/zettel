@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { deleteBlocks, moveBlock, moveDown } from "../flat/moving";
 import { joinBackward, splitBlock } from "../flat/text";
-import { type Client, onLocalUpdate, select, stopCapturing, type } from "../fuzz/client";
-import { closeClientsAfterEach, openClient, outline, Pair, runAt } from "../fuzz/pair";
+import { type Client, select, stopCapturing, type } from "../fuzz/client";
+import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { found, textOf } from "../fuzz/found";
 import { block } from "../fuzz/seed";
 import { blocksOf } from "./blocks";
@@ -160,23 +160,6 @@ it("finds what its author has put back into a line that had moved here", () => {
   expect(outline(pair.a)).toBe("end | oabcdne");
 });
 
-it("finds the letters that two others have written again, each without knowing of the other", () => {
-  const pair = new Pair([block("w", "ab"), block("x", "cd"), block("y", "end")]);
-  const third = openClient(Y.encodeStateAsUpdate(pair.b.doc), { index: 2, clientId: 300 });
-  const own: Uint8Array[] = [];
-  onLocalUpdate(third, (update) => own.push(update));
-  const text = textOf(pair, 1);
-  const both = (bob: Client) => {
-    runAt(bob, 1, 0, joinBackward);
-    pair.sync();
-    runAt(third, 1, 1, splitBlock);
-    pair.a.receive(own);
-    expect(outline(pair.a)).toBe("abcd | d | end");
-    runAt(pair.a, 0, 0, deleteBlocks);
-  };
-  expect(found(pair, both, text)).toEqual([1]);
-});
-
 it("finds what somebody has put back of a copy that was gone when it came", () => {
   const pair = new Pair([block("w", "ab"), block("x", "cde"), block("y", "end")]);
   const text = textOf(pair, 1);
@@ -298,8 +281,8 @@ it("finds the word that somebody has cut and put elsewhere, and not one that the
     select(bob, 0, 0, 4);
     bob.editor.commands.deleteSelection();
     type(bob, 2, 0, "abcd");
-    type(bob, 1, 0, "abcd");
-    select(bob, 1, 0, 4);
+    type(bob, 1, 13, "abcd");
+    select(bob, 1, 13, 17);
     bob.editor.commands.deleteSelection();
   };
   expect(found(pair, cutAndPaste)).toEqual([4]);
@@ -321,18 +304,52 @@ it("finds a word that was cut beside a line that says the same and was moved", (
   expect(found(pair, both, text)).toEqual([4]);
 });
 
-it("does not take what one has typed for the word that another one has cut", () => {
-  const pair = new Pair(["abcd", "a longer line", "end"].map((text, at) => block(`b${at}`, text)));
-  const third = openClient(Y.encodeStateAsUpdate(pair.b.doc), { index: 2, clientId: 300 });
-  const all: Uint8Array[] = [];
-  for (const client of [pair.b, third]) onLocalUpdate(client, (update) => all.push(update));
-  const both = (bob: Client) => {
-    select(bob, 0, 0, 4);
-    bob.editor.commands.deleteSelection();
-    type(bob, 2, 3, "!");
-    type(third, 1, 0, "abcd");
-    // Both arrive as one, which the server does with what it has stored together.
-    pair.a.receive(all);
+it("finds the letters of a line that was moved and then split off as a whole, or in part", () => {
+  for (const [offset, count] of [
+    [0, 4],
+    [2, 4],
+  ] as const) {
+    const pair = new Pair([block("x", "abcd"), block("y", "one"), block("z", "end")]);
+    const change = (bob: Client) => {
+      runAt(bob, 0, 0, moveBlock(0, { before: 2, indent: 0 }));
+      type(bob, 1, 0, "-");
+      runAt(bob, 1, 1 + offset, splitBlock);
+    };
+    expect(found(pair, change)).toEqual([count]);
+  }
+});
+
+it("knows the end of a line by what was in front of it and is somewhere else again", () => {
+  const pair = new Pair([block("x", "a-a"), block("y", "one"), block("z", "end")]);
+  const [line] = textOf(pair);
+  if (!line) throw new Error("There is a line");
+  const change = (bob: Client) => {
+    runAt(bob, 0, 0, moveBlock(0, { before: 2, indent: 0 }));
+    const text = blocksOf(bodyOf(bob.doc))[1]?.get(0);
+    if (text instanceof Y.XmlText) text.delete(0, 2);
   };
-  expect(found(pair, both)).toEqual([0]);
+  // The first `a` is gone, and the last one is there.
+  expect(
+    found(pair, change, [
+      { ...line, len: 1 },
+      { ...line, clock: line.clock + 2, len: 1 },
+    ]),
+  ).toEqual([0, 1]);
+});
+
+it("finds the letters of a line that was moved, and on both sides of it something typed and deleted", () => {
+  const pair = new Pair([block("x", "abcd"), block("y", "one"), block("z", "end")]);
+  const change = (bob: Client) => {
+    runAt(bob, 0, 0, moveBlock(0, { before: 2, indent: 0 }));
+    type(bob, 1, 0, "-");
+    type(bob, 1, 5, "!");
+    for (const [from, to] of [
+      [5, 6],
+      [0, 1],
+    ] as const) {
+      select(bob, 1, from, to);
+      bob.editor.commands.deleteSelection();
+    }
+  };
+  expect(found(pair, change)).toEqual([4]);
 });

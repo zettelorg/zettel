@@ -61,17 +61,17 @@ export function addsNothing(copy: Y.XmlElement, keep: Y.XmlElement): boolean {
 
 /**
  * Whether there is something in the copy that was typed or put there since, by where each letter comes
- * from: the same letters can be in the other block by chance. When nothing that ever was in both is known
- * to be the same, the page has not seen how the copies came about, and then this says nothing.
+ * from: the same letters can be in the other block by chance. When nothing that ever was in the copy is
+ * known to be in the other block, the page has not seen how the copies came about, and then this says nothing.
  */
 function hasOwnText(copy: Y.XmlElement, keep: Y.XmlElement, lineage: Lineage): boolean {
-  const roots = (block: Y.XmlElement, counts: (item: Y.Item) => boolean) =>
-    rootsOf(lineage, spansIn(block, counts));
-  const anything = () => true;
-  const ever = new SpanSet(roots(keep, anything));
-  if (!roots(copy, anything).some((root) => ever.has(root))) return false;
-  const kept = new SpanSet(roots(keep, isAlive));
-  return roots(copy, isAlive).some((root) => !kept.covers(root));
+  const kept = new SpanSet(rootsOf(lineage, spansIn(keep, isAlive)));
+  const ever = rootsOf(
+    lineage,
+    spansIn(copy, () => true),
+  );
+  if (!ever.some((root) => kept.has(root))) return false;
+  return rootsOf(lineage, spansIn(copy, isAlive)).some((root) => !kept.covers(root));
 }
 
 /**

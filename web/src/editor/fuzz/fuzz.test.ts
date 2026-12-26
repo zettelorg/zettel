@@ -133,6 +133,17 @@ const KNOWN: readonly (readonly [why: string, variant: string, mix: MixName, see
   ["two blocks of one name", "afterCommitCrash", "undoing", 125_428],
 ];
 
+/** The same for traces with lines that say the same, and with edits where the caret is. */
+const KNOWN_VARIED: typeof KNOWN = [
+  ["a caret behind the end of a page that is being repaired", "allPutBack", "bursts", 31_010_367],
+  [
+    "a text of one that says the same as that of another one",
+    "afterCommitCrash",
+    "copying",
+    31_040_123,
+  ],
+];
+
 describe("people editing at the same time lose nothing", () => {
   const lines: string[] = [];
   const cases = NAMES.flatMap((name) => {
@@ -172,6 +183,13 @@ describe("people editing at the same time lose nothing", () => {
     if (!makeNetwork) throw new Error(`There is no variant ${name}`);
     const length = mix === "bursts" ? 45 : 40;
     const failures = runTrace(makeNetwork, plainTrace(seed, mix, length));
+    expect(failures.filter(isSerious)).toEqual([]);
+  });
+
+  it.each(KNOWN_VARIED)("%s", (_why, name, mix, seed) => {
+    const makeNetwork = variants.get(name);
+    if (!makeNetwork) throw new Error(`There is no variant ${name}`);
+    const failures = runTrace(makeNetwork, generateTrace(seed, mix, 45));
     expect(failures.filter(isSerious)).toEqual([]);
   });
 

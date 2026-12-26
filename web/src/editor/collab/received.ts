@@ -15,7 +15,7 @@ import { everythingIn, inCode, lastAttributes, nameOf, nodeUnit } from "./inline
 import type { Copied, Lineage } from "./lineage";
 import { containerOf, type DeleteSet } from "./lostContent";
 import { addedByOthers, blockAround, restOf, restoredBy, type Run, runsIn, runsOf } from "./runs";
-import { linksTo, type Span, SpanSet, spansOf } from "./spans";
+import { itemsIn, linksTo, type Span, SpanSet, spansOf } from "./spans";
 
 /** A whole character, or an inline node, as itself or as a part of the address that stands for it. */
 interface Letter {
@@ -152,13 +152,10 @@ export class Received {
     );
     const seenBy = seenIn(heard);
     // What they had in a block can be less than what was there.
-    const unknown = heard.filter(({ authors }) => authors.size === 0);
-    const deletions = unknown.map((one) => new SpanSet(spansOf(one.named)));
-    for (const seen of new Set([...seenBy.values(), ...deletions])) {
-      this.note(
-        taken.filter(({ id }) => seen.has(partOf(id))),
-        () => seen,
-      );
+    for (const { named: own } of heard) {
+      const seen = new SpanSet(spansOf(own));
+      const isOwn = ({ id }: Y.Item) => seen.has(partOf(id));
+      this.note(taken.filter(isOwn), () => seen);
     }
     this.explained = new SpanSet([]);
     const added = addedBlocks(transaction, this.body);
@@ -290,19 +287,25 @@ export class Received {
     this.link(same.map((letter, at) => [letter, now[at]] as const));
   }
 
-  private link(pairs: readonly (readonly [Letter, Letter | undefined])[], isSeen = true): void {
-    for (const [from, to] of pairs) this.add(from.spans, to?.spans ?? [], isSeen);
+  private link(pairs: readonly (readonly [Letter, Letter | undefined])[]): void {
+    const { doc } = this.body;
+    const isSeen = (span: Span) =>
+      doc !== null && [...itemsIn(doc.store, span)].some(({ struct }) => isAlive(struct));
+    for (const [from, to] of pairs) {
+      // One that is gone again leaves the old one to others.
+      if (to) this.add(from.spans, to.spans, to.spans.some(isSeen));
+    }
   }
 
   private isKnown(spans: readonly Span[]): boolean {
     return spans.some((span) => [...this.lineage.rootsOf(span)].some(isCopy));
   }
 
-  /** `isSeen`: whether the new text is on the page. One that is gone again leaves the old one to others. */
-  private add(old: readonly Span[], now: readonly Span[], isSeen = true): void {
+  /** `isOnly`: whether nothing else can be a copy of the old text. */
+  private add(old: readonly Span[], now: readonly Span[], isOnly = true): void {
     for (const { from, to } of linksTo(old, now)) {
       this.lineage.add(from, to);
-      if (isSeen) this.explained.add(from);
+      if (isOnly) this.explained.add(from);
       this.everExplained.add(from);
     }
   }
@@ -322,10 +325,10 @@ export class Received {
       this.link(all.findLast(({ pairs, most }) => pairs.length === most)?.pairs ?? []);
       return;
     }
+    // Some of it can be somewhere else again, also because of others. What is dead in the copy then still
+    // says what the rest is.
     const old = { ...source, said: seen };
-    this.link(pairsWith(old, isAlive).pairs);
-    // Some of it can be somewhere else again, also because of others. That it was here says what the block is.
-    const isNews = ([, to]: readonly [Letter, Letter]) => !this.isKnown(to.spans);
-    this.link(pairsWith(old, () => true).pairs.filter(isNews), false);
+    const [now, ever] = [pairsWith(old, isAlive).pairs, pairsWith(old, () => true).pairs];
+    this.link(ever.length > now.length ? ever : now);
   }
 }
