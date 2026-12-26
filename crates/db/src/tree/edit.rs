@@ -17,7 +17,11 @@ const SET_TITLE: &str = "UPDATE pages
 const SET_ICON: &str = "UPDATE pages SET icon = $3 WHERE workspace_id = $1 AND id = $2";
 
 /// Stores the change. The last one wins.
-async fn store(tx: &mut WorkspaceTx, page: &LivePage, edit: &PageEdit) -> Result<(), DbError> {
+pub(super) async fn store(
+    tx: &mut WorkspaceTx,
+    page: &LivePage,
+    edit: &PageEdit,
+) -> Result<(), DbError> {
     page.belongs_to(tx)?;
     let (sql, value) = match edit {
         PageEdit::SetTitle { title } => (SET_TITLE, Some(title.as_str())),
