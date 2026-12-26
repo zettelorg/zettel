@@ -1,0 +1,238 @@
+import { type Editor, Extension } from "@tiptap/core";
+import {
+  type EditorState,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
+import type { LucideIcon } from "lucide-react";
+
+import { causedByYjs } from "../../schema/origin";
+
+/** One line of a menu that opens while typing. */
+export interface Entry {
+  id: string;
+  label: string;
+  /** A few words under the label. */
+  hint: string;
+  group: string;
+  /** An emoji, for a page. */
+  icon: LucideIcon | string;
+  /** What can be typed instead of asking. */
+  shortcut: string | null;
+}
+
+/** What was typed to ask: the sign and the words behind it, and where they stand. */
+export interface Asked {
+  source: string;
+  from: number;
+  to: number;
+  query: string;
+}
+
+export interface Source {
+  name: string;
+  /** What is typed to ask. */
+  sign: string;
+  /** Says what the list is, for a screen reader. */
+  label: string;
+  entries: (query: string, state: EditorState) => readonly Entry[];
+  /** Does what the entry stands for. The typed words are still in the text. */
+  pick: (id: string, asked: Asked, editor: Editor) => void;
+}
+
+export interface Open extends Asked {
+  entries: readonly Entry[];
+  /** The entry that Enter takes. */
+  index: number;
+  /** How often in a row nothing was found. */
+  misses: number;
+}
+
+/** What a transaction tells the menu: to close, or which entry is meant now. */
+type Change = "close" | number;
+
+export const suggestKey = new PluginKey<Open | null>("suggest");
+
+const LONGEST_QUERY = 48;
+/** So many more letters without a result, and the person is plainly writing something else. */
+const MISSES = 3;
+/** Stands for anything in a line that is no text, such as a page link. */
+const NOT_TEXT = "\ufffc";
+
+/** The caret, when it stands in text that may ask: not in code, and with nothing selected. */
+function caretIn({ selection }: EditorState) {
+  if (!(selection instanceof TextSelection) || !selection.empty) return null;
+  const { $from } = selection;
+  return $from.parent.type.spec.code ? null : $from;
+}
+
+/** The words typed since the sign, if the caret is still behind them on the same line. */
+function queryAt(state: EditorState, source: Source, from: number): string | null {
+  const $caret = caretIn(state);
+  if (!$caret || from < $caret.start() || $caret.pos < from + source.sign.length) return null;
+  const typed = state.doc.textBetween(from, $caret.pos, NOT_TEXT, NOT_TEXT);
+  const query = typed.slice(source.sign.length);
+  const isQuery = typed.startsWith(source.sign) && !query.includes(NOT_TEXT);
+  return isQuery && query.length <= LONGEST_QUERY ? query : null;
+}
+
+const ask = (state: EditorState, source: Source, from: number, misses = 0): Open | null => {
+  const query = queryAt(state, source, from);
+  if (query === null) return null;
+  const entries = source.entries(query, state);
+  const missed = entries.length === 0 ? misses + 1 : 0;
+  if (missed > MISSES) return null;
+  const to = from + source.sign.length + query.length;
+  return { source: source.name, from, to, query, entries, index: 0, misses: missed };
+};
+
+/**
+ * Typing is the only thing that opens a menu. Not a word that an input method is still composing,
+ * whose letters are not final; not what others write; and not what is pasted.
+ */
+const isTyped = (tr: Transaction): boolean =>
+  tr.docChanged &&
+  tr.getMeta("composition") === undefined &&
+  tr.getMeta("paste") === undefined &&
+  tr.getMeta("uiEvent") === undefined &&
+  !causedByYjs([tr]);
+
+function opened(sources: readonly Source[], tr: Transaction, state: EditorState): Open | null {
+  const $caret = isTyped(tr) ? caretIn(state) : null;
+  if (!$caret) return null;
+  const before = $caret.parent.textBetween(0, $caret.parentOffset, NOT_TEXT, NOT_TEXT);
+  for (const source of sources) {
+    const start = before.length - source.sign.length;
+    // A sign in the middle of a word is that word: "and/or".
+    const isAlone = start === 0 || /\s/.test(before.charAt(start - 1));
+    if (before.endsWith(source.sign) && isAlone)
+      return ask(state, source, $caret.pos - source.sign.length);
+  }
+  return null;
+}
+
+/**
+ * Where the sign stands after a change. What others write arrives as a new block in place of the old
+ * one, which no position survives; the caret does, and the sign is as far before it as it was.
+ */
+function signAfter(open: Open, tr: Transaction, state: EditorState): number {
+  if (!causedByYjs([tr])) return tr.mapping.map(open.from, -1);
+  return state.selection.from - (open.to - open.from);
+}
+
+function followed(sources: readonly Source[], open: Open, tr: Transaction, state: EditorState) {
+  const source = sources.find(({ name }) => name === open.source);
+  if (!source) return null;
+  const next = ask(state, source, signAfter(open, tr, state), open.misses);
+  // The same words find the same entries, and the one that was meant stays meant.
+  return next?.query === open.query ? { ...next, index: open.index } : next;
+}
+
+function apply(sources: readonly Source[], tr: Transaction, open: Open | null, state: EditorState) {
+  const change: unknown = tr.getMeta(suggestKey);
+  if (change === "close") return null;
+  if (typeof change === "number") return open && { ...open, index: change };
+  if (!tr.docChanged && !tr.selectionSet) return open;
+  return open ? followed(sources, open, tr, state) : opened(sources, tr, state);
+}
+
+export const openMenu = (state: EditorState): Open | null => suggestKey.getState(state) ?? null;
+
+const tell = (editor: Editor, change: Change): void => {
+  editor.view.dispatch(editor.state.tr.setMeta(suggestKey, change));
+};
+
+export const closeMenu = (editor: Editor): void => {
+  if (openMenu(editor.state)) tell(editor, "close");
+};
+
+export const pointAt = (editor: Editor, index: number): void => {
+  if (openMenu(editor.state)?.index !== index) tell(editor, index);
+};
+
+/** Takes the entry at `index`: closes the menu, then lets its source do the rest. */
+export function pick(editor: Editor, sources: readonly Source[], index: number): boolean {
+  const open = openMenu(editor.state);
+  const entry = open?.entries[index];
+  const source = sources.find(({ name }) => name === open?.source);
+  if (!open || !entry || !source) return false;
+  tell(editor, "close");
+  source.pick(entry.id, open, editor);
+  return true;
+}
+
+function step(editor: Editor, by: 1 | -1): boolean {
+  const open = openMenu(editor.state);
+  if (!open?.entries.length) return false;
+  const count = open.entries.length;
+  tell(editor, (open.index + by + count) % count);
+  return true;
+}
+
+type Key = (editor: Editor, sources: readonly Source[]) => boolean;
+
+const KEYS: Record<string, Key> = {
+  ArrowDown: (editor) => step(editor, 1),
+  ArrowUp: (editor) => step(editor, -1),
+  Enter: (editor, sources) => pick(editor, sources, openMenu(editor.state)?.index ?? 0),
+  Tab: (editor, sources) => pick(editor, sources, openMenu(editor.state)?.index ?? 0),
+  Escape: (editor) => {
+    closeMenu(editor);
+    return true;
+  },
+};
+
+export const MENU_ID = "editor-suggestions";
+export const optionId = (index: number): string => `${MENU_ID}-${index}`;
+
+/** What tells a screen reader that a list belongs to the text, and which line of it is meant. */
+function attributes(state: EditorState): Record<string, string> {
+  const open = openMenu(state);
+  if (!open) return { "aria-expanded": "false" };
+  return {
+    "aria-expanded": "true",
+    "aria-controls": MENU_ID,
+    "aria-autocomplete": "list",
+    ...(open.entries.length > 0 && { "aria-activedescendant": optionId(open.index) }),
+  };
+}
+
+/**
+ * Menus that open while typing: "/" for blocks, "[[" and "@" for pages. The focus stays in the text,
+ * the arrow keys and Enter go to the menu, and everything else goes on being typed.
+ */
+export const Suggest = Extension.create<{ sources: readonly Source[] }>({
+  name: "suggest",
+  priority: 1000,
+  addOptions: () => ({ sources: [] }),
+  addProseMirrorPlugins() {
+    const { editor } = this;
+    const { sources } = this.options;
+    return [
+      new Plugin<Open | null>({
+        key: suggestKey,
+        state: {
+          init: () => null,
+          apply: (tr, open, _before, state) => apply(sources, tr, open, state),
+        },
+        props: {
+          attributes,
+          handleKeyDown: (view, event) => {
+            // A key that an input method takes belongs to the word it composes.
+            if (!openMenu(view.state) || event.isComposing || view.composing) return false;
+            if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+            return KEYS[event.key]?.(editor, sources) ?? false;
+          },
+          handleDOMEvents: {
+            blur: () => {
+              closeMenu(editor);
+              return false;
+            },
+          },
+        },
+      }),
+    ];
+  },
+});

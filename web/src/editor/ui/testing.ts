@@ -28,6 +28,14 @@ export interface OpenPage {
   guard: MergeGuard;
 }
 
+/** jsdom lays nothing out. Whatever asks where the caret is gets the corner of the window. */
+const nowhere = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0 };
+Object.assign(Range.prototype, {
+  getClientRects: () => [nowhere],
+  getBoundingClientRect: () => nowhere,
+});
+Object.assign(Element.prototype, { scrollIntoView: () => undefined });
+
 const open: OpenPage[] = [];
 
 /** Closes the pages of each test of the file that calls it. */
@@ -81,6 +89,7 @@ export function caretAt(
   { editor }: OpenPage,
   [block, offset]: [number, number],
   [toBlock, toOffset]: [number, number] = [block, offset],
+  { focus = true } = {},
 ): void {
   const blocks = readBlocks(editor.state.doc);
   const at = (index: number, into: number) => (blocks[index]?.pos ?? 0) + 1 + into;
@@ -91,7 +100,8 @@ export function caretAt(
   );
   act(() => {
     editor.view.dispatch(editor.state.tr.setSelection(selection));
-    editor.view.focus();
+    // Of two pages in one window only one has the focus.
+    if (focus) editor.view.focus();
   });
 }
 

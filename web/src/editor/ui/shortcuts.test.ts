@@ -1,0 +1,66 @@
+import { act } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { idOf } from "../flat/model";
+import { caret, caretAt, closePagesAfterEach, openPage, press, shown, typeText } from "./testing";
+
+closePagesAfterEach();
+
+function typed(text: string, lines: readonly string[] = [""], at: [number, number] = [0, 0]) {
+  const page = openPage(lines);
+  caretAt(page, at);
+  typeText(page, text);
+  return page;
+}
+
+describe("Markdown at the start of a line", () => {
+  it.each([
+    ["# ", "heading:", { level: 1 }],
+    ["## ", "heading:", { level: 2 }],
+    ["### ", "heading:", { level: 3 }],
+    ["- ", "bulleted:", {}],
+    ["* ", "bulleted:", {}],
+    ["1. ", "numbered:", { start: null }],
+    ["7. ", "numbered:", { start: 7 }],
+    ["[] ", "todo:", { checked: null }],
+    ["[ ] ", "todo:", { checked: null }],
+    ["[x] ", "todo:", { checked: true }],
+    ["> ", "toggle:", {}],
+    ['" ', "quote:", {}],
+    ["```", "codeBlock:", {}],
+  ])("%s makes the block and takes the signs away", (signs, expected, attrs) => {
+    const page = typed(signs);
+    expect(shown(page)).toEqual([expected]);
+    expect(page.editor.state.doc.firstChild?.attrs).toMatchObject(attrs);
+    expect(caret(page)).toEqual([0, 0]);
+  });
+
+  it("keeps the block and the text behind the signs", () => {
+    const page = typed("# ", ["title"]);
+    expect(shown(page)).toEqual(["heading:title"]);
+    expect(idOf(page.editor.state.doc.child(0))).toBe("b0");
+  });
+
+  it("makes a divider above the line, and the caret stays in it", () => {
+    const page = typed("---", ["a", ""], [1, 0]);
+    expect(shown(page)).toEqual(["a", "divider:", ""]);
+    expect(caret(page)).toEqual([2, 0]);
+  });
+
+  it("is plain text in the middle of a line, and in a block that is no paragraph", () => {
+    expect(shown(typed("# ", ["ab"], [0, 1]))).toEqual(["a# b"]);
+    expect(shown(typed("- ", ["heading:"]))).toEqual(["heading:- "]);
+    expect(shown(typed("# ", ["codeBlock:"]))).toEqual(["codeBlock:# "]);
+  });
+
+  it("is taken back by one undo, which leaves what was typed, and by Backspace, which leaves none", () => {
+    const page = typed("## ");
+    act(() => {
+      page.editor.commands.undo();
+    });
+    expect(shown(page)).toEqual(["## "]);
+    const again = typed("- ");
+    press(again, "Backspace");
+    expect(shown(again)).toEqual([""]);
+  });
+});
