@@ -239,3 +239,48 @@ fn opening_a_page_is_no_reason_to_make_a_snapshot() {
     rig.input(Input::Leave(bob.peer));
     assert_eq!(wishes(&mut rig).len(), 1);
 }
+
+#[test]
+fn a_batch_that_nobody_hears_of_again_does_not_block_the_page() {
+    let is_lost = |rig: &Rig| rig.said.iter().any(|said| matches!(said, Output::SaveLost));
+    // The commit may have happened or not. Neither may do any harm.
+    for is_stored in [false, true] {
+        let mut rig = Rig::new();
+        let ana = rig.join(1, 1);
+        let update = ana.editor.add_block(0, "a", "one");
+        rig.send(&ana, update);
+        let lost = rig.freeze();
+        let update = ana.editor.type_in(0, true, " two");
+        rig.send(&ana, update);
+        if is_stored {
+            assert_eq!(rig.db.save(&lost, rig.db.epoch), SaveResult::Saved);
+        }
+        // A saver that is only slow is not disturbed.
+        rig.wait(25 * SECOND);
+        assert!(!is_lost(&rig) && rig.room.slot().freeze(rig.now).is_none());
+        rig.said.clear();
+        rig.wait(25 * SECOND);
+        assert!(is_lost(&rig));
+        assert!(rig.said.iter().any(|said| matches!(said, Output::Ready)));
+        assert!(rig.closed.is_empty(), "nobody has to join again");
+        rig.save_all();
+        assert_eq!(rig.text(), ["one two"]);
+        assert_eq!(logs(&rig.take(ana.peer)).last().unwrap().received, 2);
+        assert_eq!(rig.db.last(), 2);
+    }
+}
+
+/// Also when everybody has left. Then nothing else would wake the room.
+#[test]
+fn a_lost_batch_is_noticed_in_an_empty_room() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "one");
+    rig.send(&ana, update);
+    rig.input(Input::Leave(ana.peer));
+    rig.wait(Duration::from_mins(5));
+    drop(rig.freeze());
+    rig.wait(Duration::from_mins(1));
+    rig.save();
+    assert_eq!(rig.text(), ["one"]);
+}

@@ -7,10 +7,12 @@
 use zettel_doc::engine::{ClientId, DocEngine};
 
 use super::io::{EditRefused, OpenBody, Output, ReloadReason};
+use super::notes::Notes;
 use super::{Body, Room, settling};
 use crate::close::CloseReason;
 use crate::document::Document;
 use crate::position::LogSeq;
+use crate::slot::{Note, NoteChange};
 
 /// What the page that is loaded can tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +62,7 @@ impl<E: DocEngine> Room<E> {
         if trust == Trust::Database {
             self.log.rebase(body.last);
             self.settling = settling(body, self.now, &self.settings.policy);
+            self.reload_notes(&body.notes);
         }
         for row in self.log.slot().rows() {
             if document.apply(&row.update, row.origin.writer).is_err() {
@@ -69,6 +72,18 @@ impl<E: DocEngine> Room<E> {
         self.document_bytes = body.content.bytes() + self.log.slot().unsaved_bytes();
         self.body = Body::Open(document);
         self.log.slot().hold(false);
+    }
+
+    /// An update that is left out has answered no note, and has made none.
+    fn reload_notes(&mut self, stored: &[Note]) {
+        let due = self.now + self.settings.policy.rescue;
+        self.notes = Notes::loaded(stored, due);
+        for change in self.log.slot().note_changes() {
+            self.notes.forget(&[change.key()]);
+            if let NoteChange::Keep(note) = change {
+                self.notes.add(note, None, due);
+            }
+        }
     }
 
     /// An entry that waited does not fit the document any more. It is not saved, and nobody was told

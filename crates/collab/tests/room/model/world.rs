@@ -9,9 +9,9 @@ use zettel_api::{AccessLevel, BodyPoint};
 use zettel_collab::frames::{ClientFrame, LogFrame, ServerFrame};
 use zettel_collab::{
     Batch, EditTicket, Input, Output, PeerId, Policy, Position, Room, SaveResult, SettleWish,
-    StoredUpdate, UnseenQuestion,
+    StoredUpdate,
 };
-use zettel_doc::engine::{ClientId, DocEngine, MessageLimits};
+use zettel_doc::engine::{Applied, ClientId, DocEngine, MessageLimits};
 
 use super::browser::{Browser, Down, Link};
 use super::oracle::Oracle;
@@ -32,7 +32,6 @@ pub(crate) type Checked = Result<(), String>;
 #[derive(Debug)]
 pub(super) enum Work {
     Reload,
-    FindUnseen(UnseenQuestion),
     Settle(SettleWish),
     StartOver(BodyPoint),
 }
@@ -67,6 +66,8 @@ pub(crate) struct World {
     /// Sockets that are broken without the server knowing.
     pub(super) broken: VecDeque<PeerId>,
     pub(super) saving: Option<Saving>,
+    /// A batch that the saver has lost, and whose commit is still under way.
+    pub(super) late: Option<Arc<Batch>>,
     pub(super) work: VecDeque<Work>,
     /// Words that the API writes, by the ticket that is not answered yet.
     pub(super) api: BTreeMap<EditTicket, String>,
@@ -95,6 +96,7 @@ impl World {
             joining: BTreeMap::new(),
             broken: VecDeque::new(),
             saving: None,
+            late: None,
             work: VecDeque::new(),
             api: BTreeMap::new(),
             oracle: Oracle::default(),
@@ -189,7 +191,7 @@ impl World {
             Output::NewClient(_) => "clients",
             Output::Strike(_) => "strikes",
             Output::PutBack { .. } => "put back",
-            Output::FindUnseen(_) => "unseen",
+            Output::SaveLost => "found lost",
             Output::Answer { .. } => "answers",
             Output::Reload(_) => "reloads",
             Output::Unreadable(_) => "unreadable",
@@ -211,10 +213,6 @@ impl World {
             Output::Strike(who) if who != account(MALLORY) => {
                 Err("somebody honest broke the document".to_owned())
             }
-            Output::FindUnseen(question) => {
-                self.work.push_back(Work::FindUnseen(question));
-                Ok(())
-            }
             Output::Answer { ticket, result } => self.answered(ticket, result),
             Output::Reload(_) => {
                 self.work.push_back(Work::Reload);
@@ -226,9 +224,11 @@ impl World {
                 Ok(())
             }
             Output::Evict => self.evict(),
-            Output::Ready | Output::Strike(_) | Output::NewClient(_) | Output::PutBack { .. } => {
-                Ok(())
-            }
+            Output::Ready
+            | Output::SaveLost
+            | Output::Strike(_)
+            | Output::NewClient(_)
+            | Output::PutBack { .. } => Ok(()),
         }
     }
 
@@ -255,6 +255,8 @@ impl World {
         self.room = None;
         self.work.clear();
         self.saving = None;
+        // The next server has another epoch, so this can never be committed.
+        self.late = None;
         self.joining.clear();
         self.broken.clear();
         self.api.clear();
@@ -311,7 +313,7 @@ impl World {
             let mut document = self.db.document();
             for own in confirmed {
                 let again = document.apply_update(&own.bytes, client(browser.client));
-                if again != Ok(zettel_doc::engine::Applied::Unchanged) {
+                if !matches!(again, Ok(Applied::Unchanged { .. })) {
                     return Err(format!(
                         "confirmed and not stored: {:?} in {text:?}",
                         own.words

@@ -14,9 +14,27 @@ use crate::support::config;
 impl World {
     pub(crate) fn take(&mut self) {
         let slot = self.room.as_ref().map(Room::slot);
-        if let (None, Some(batch)) = (&self.saving, slot.and_then(|slot| slot.freeze())) {
+        if let (None, Some(batch)) = (&self.saving, slot.and_then(|slot| slot.freeze(self.now))) {
             self.saving = Some(Saving { batch, ended: None });
         }
+    }
+
+    /// The saver forgets the batch it has.
+    pub(crate) fn lose_batch(&mut self, late: bool) {
+        if let Some(saving) = self.saving.take() {
+            self.count("lost batches");
+            self.late = late.then_some(saving.batch);
+        }
+    }
+
+    /// The commit of a lost batch comes after all. Whatever was saved meanwhile stays as it is.
+    pub(crate) fn commit_late(&mut self) -> Checked {
+        let Some(batch) = self.late.take().filter(|_| !self.is_down) else {
+            return Ok(());
+        };
+        self.count("late commits");
+        self.db.save(&batch, self.db.epoch);
+        self.oracle.check_saved(&self.stored_text())
     }
 
     pub(crate) fn commit(&mut self, commit: Commit) -> Checked {
@@ -74,10 +92,6 @@ impl World {
             Work::Reload => {
                 let (body, client) = (self.db.open_body(), ClientId::random());
                 self.input(Input::Reloaded { body, client })?;
-            }
-            Work::FindUnseen(question) => {
-                let found = question.answer(&self.db.content());
-                self.input(Input::UnseenFound(found))?;
             }
             Work::Settle(wish) => self.settle(wish)?,
             Work::StartOver(from) => self.start_over(from)?,

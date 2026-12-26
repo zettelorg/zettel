@@ -164,7 +164,11 @@ impl Db {
             let owner = *self.owners.entry(client.client).or_insert(client.account);
             assert_eq!(owner, client.account, "one id, two accounts");
         }
-        for change in batch.notes() {
+        // Rows that are there already came with their notes. Those may have changed since.
+        let is_repeated = rows
+            .first()
+            .is_some_and(|(first, _)| self.rows.contains_key(first));
+        for change in batch.notes().filter(|_| !is_repeated) {
             match change {
                 NoteChange::Keep(note) => self.notes.insert(note.key, note.clone()),
                 NoteChange::Forget(key) => self.notes.remove(key),

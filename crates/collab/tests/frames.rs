@@ -6,7 +6,7 @@ mod tests {
     use serde::Deserialize;
     use serde_json::Value as Json;
     use zettel_api::{BodyPoint, PageServerMessage};
-    use zettel_collab::frames::{ClientFrame, DocumentFrame, Join, LogFrame, ServerFrame};
+    use zettel_collab::frames::{ClientFrame, DocumentFrame, Join, LogFrame, Rescue, ServerFrame};
     use zettel_collab::{
         AfterClose, CloseReason, Difference, History, OriginalUpdate, StateVector, StoredUpdate,
     };
@@ -89,6 +89,14 @@ mod tests {
                 point: join["point"].is_string().then(|| point(&join["point"])),
                 state_vector: StateVector::new(bytes(&join["state_vector"])),
             }),
+            ("rescue", ranges) => {
+                let ranges = ranges.as_array().unwrap().iter();
+                let ranges = ranges.map(|range| {
+                    let start = range[0].as_u64().unwrap();
+                    start..start + range[1].as_u64().unwrap()
+                });
+                ClientFrame::Rescue(Rescue::new(ranges.collect()).unwrap())
+            }
             ("update", update) => ClientFrame::Update(OriginalUpdate::new(bytes(update))),
             ("awareness", entries) => ClientFrame::Awareness(awareness(entries)),
             (kind, _) => panic!("{kind}?"),

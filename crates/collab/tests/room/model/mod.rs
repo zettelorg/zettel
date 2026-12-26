@@ -47,8 +47,10 @@ fn step(world: &mut World, step: Step) -> Checked {
         Step::Notice => return world.notice(),
         Step::Join { who } => return world.join(who),
         Step::EverybodyLeaves => return world.everybody_leaves(),
-        Step::Reload { who } => reload(world, who),
-        Step::Guards { who, on } => world.browsers[who].guards = on,
+        Step::Reload { who } => world.reload(who),
+        Step::Guards { who, guard } => world.browsers[who].guard = guard,
+        Step::LoseBatch { late } => world.lose_batch(late),
+        Step::LateCommit => return world.commit_late(),
         Step::Level { who, edit } => {
             let level = if edit {
                 AccessLevel::Edit
@@ -90,9 +92,7 @@ fn type_in(world: &mut World, who: usize, at: usize, end: bool) {
         Some(0) => add(world, who, 0),
         Some(count) => {
             let word = world.oracle.word();
-            let typed = vec![word.clone()];
-            let browser = &mut world.browsers[who];
-            browser.change(typed, |editor| editor.type_in(at % count, end, &word));
+            world.browsers[who].type_in(at % count, end, &word);
         }
     }
 }
@@ -101,11 +101,7 @@ fn add(world: &mut World, who: usize, at: usize) {
     if let Some(count) = blocks(world, who) {
         let word = world.oracle.word();
         let id = format!("b-{word}");
-        let typed = vec![word.clone()];
-        let browser = &mut world.browsers[who];
-        browser.change(typed, |editor| {
-            editor.add_block(at % (count + 1), &id, &word)
-        });
+        world.browsers[who].add_block(at % (count + 1), &id, &word);
     }
 }
 
@@ -132,16 +128,6 @@ fn move_block(world: &mut World, who: usize, from: usize, to: usize) {
             editor.move_block(from % count, to % count)
         });
     }
-}
-
-/// Loads the page again. If something is unsaved, the browser asks, and this person insists.
-fn reload(world: &mut World, who: usize) {
-    world.disconnect(who);
-    let client = world.fresh_client();
-    let old = &world.browsers[who];
-    let abandoned: Vec<_> = old.unsaved_words().cloned().collect();
-    world.oracle.given_up.extend(abandoned);
-    world.browsers[who] = browser::Browser::new(old.who, client);
 }
 
 fn do_attack(world: &mut World, attack: Attack, at: usize) -> Checked {

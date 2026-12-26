@@ -2,6 +2,8 @@
 
 use proptest::prelude::*;
 
+use super::browser::Guard;
+
 /// How a commit ends, and what the server hears of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Commit {
@@ -87,7 +89,7 @@ pub(crate) enum Step {
     },
     Guards {
         who: usize,
-        on: bool,
+        guard: Guard,
     },
     Level {
         who: usize,
@@ -99,6 +101,11 @@ pub(crate) enum Step {
     Commit(Commit),
     /// and the room hears of it.
     Hear,
+    /// Whoever saves loses the batch and never says a word. Its commit may still come, much later.
+    LoseBatch {
+        late: bool,
+    },
+    LateCommit,
     /// The three together.
     Save,
     /// The server does one thing that the room asked for.
@@ -159,6 +166,13 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
             .prop_map(|(at, is_possible)| Step::Api { at, is_possible }),
         3 => (attack, at()).prop_map(|(attack, at)| Step::Attack { attack, at }),
     ];
+    let guard = prop_oneof![
+        Just(Guard::Works),
+        Just(Guard::Sleeps),
+        Just(Guard::DiesAfterClaim),
+        Just(Guard::SendsPart),
+        Just(Guard::Lies),
+    ];
     let network = prop_oneof![
         6 => who().prop_map(|who| Step::Sync { who }),
         5 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Up { who, frames }),
@@ -168,7 +182,7 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         5 => who().prop_map(|who| Step::Join { who }),
         1 => Just(Step::EverybodyLeaves),
         2 => who().prop_map(|who| Step::Reload { who }),
-        1 => (who(), any::<bool>()).prop_map(|(who, on)| Step::Guards { who, on }),
+        2 => (who(), guard).prop_map(|(who, guard)| Step::Guards { who, guard }),
         1 => (who(), any::<bool>()).prop_map(|(who, edit)| Step::Level { who, edit }),
     ];
     let storing = prop_oneof![
@@ -176,6 +190,8 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         3 => commit.prop_map(Step::Commit),
         3 => Just(Step::Hear),
         4 => Just(Step::Save),
+        2 => prop::bool::weighted(0.8).prop_map(|late| Step::LoseBatch { late }),
+        2 => Just(Step::LateCommit),
         4 => Just(Step::Work),
         2 => (0..3_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => (5_000..80_000_u64).prop_map(|ms| Step::Wait { ms }),

@@ -1,14 +1,15 @@
 //! Text that somebody deletes without having seen it.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use zettel_api::{AccessLevel, EditRefusal, PageServerMessage};
-use zettel_collab::{CloseReason, Input, Output, Policy};
+use zettel_collab::{CloseReason, Input, Output, PeerId, Policy, SaveResult};
 use zettel_doc::engine::{DocEngine, Node};
 
 use crate::support::db::Db;
 use crate::support::rig::{Rig, Tab, logs, messages, received};
-use crate::support::{config, settings};
+use crate::support::{client, config, settings};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -89,24 +90,261 @@ fn text_of_somebody_who_has_gone_is_put_back_at_once() {
     assert!(rig.db.notes.is_empty());
 }
 
-#[test]
-fn the_editor_of_whoever_wrote_it_goes_first() {
+/// The clocks that " UNSEEN" had when Ana typed it.
+fn unseen(rig: &Rig) -> Vec<Range<u64>> {
+    let notes: Vec<_> = rig.db.notes.values().collect();
+    assert_eq!(notes.len(), 1);
+    notes[0].text.clocks.clone()
+}
+
+fn one(range: Range<u64>) -> Vec<Range<u64>> {
+    std::iter::once(range).collect()
+}
+
+/// Bob has moved the block, and the note is stored.
+fn with_note() -> (Rig, Tab, Tab) {
     let mut rig = Rig::new();
     let (mut ana, bob) = apart(&mut rig);
     let update = bob.editor.move_block(0, 1);
     rig.send(&bob, update);
     rig.save();
-    // The note is stored with the edit, so that a crash now loses nothing.
+    // Stored with the edit, so that a crash now loses nothing.
     assert_eq!(rig.db.notes.len(), 1);
     assert_eq!(texts(&rig), ["second", "first"]);
     rig.read(&mut ana);
+    (rig, ana, bob)
+}
+
+/// Ana's editor as it was before the move, on a new socket that has heard of nothing since.
+fn before_the_move(rig: &mut Rig) -> Tab {
+    let mut old = Tab::new(1, 1);
+    for seq in 1..=3 {
+        old.editor.receive(&rig.db.rows[&seq].data);
+    }
+    old.peer = PeerId(50);
+    rig.reserve(&old);
+    rig.enter(&old, AccessLevel::Edit);
+    old
+}
+
+#[test]
+fn the_editor_of_whoever_wrote_it_goes_first() {
+    let (mut rig, ana, _) = with_note();
     rig.wait(5 * SECOND);
+    let clocks = unseen(&rig);
+    rig.rescue(&ana, clocks);
     let update = ana.editor.type_in(1, true, " UNSEEN");
     rig.send(&ana, update);
+    // The note goes with the commit of that update.
+    assert_eq!(rig.db.notes.len(), 1);
     rig.save();
     assert!(rig.db.notes.is_empty());
     rig.wait(20 * SECOND);
     assert_eq!(texts(&rig), ["second", "first UNSEEN"]);
+}
+
+#[test]
+fn the_same_letters_typed_for_another_reason_are_no_rescue() {
+    let (mut rig, ana, _) = with_note();
+    // In another block, and even in the copy of the very block that it was in.
+    for block in [0, 1] {
+        let update = ana.editor.type_in(block, true, " UNSEEN UNSEEN");
+        rig.send(&ana, update);
+        rig.save();
+        assert_eq!(rig.db.notes.len(), 1);
+    }
+    rig.wait(10 * SECOND);
+    rig.save();
+    assert_eq!(texts(&rig).last().unwrap(), " UNSEEN");
+}
+
+#[test]
+fn a_block_that_is_named_after_the_text_and_has_it_is_a_rescue() {
+    let (mut rig, ana, _) = with_note();
+    let name = format!("r1-{}", unseen(&rig)[0].start);
+    // The name alone says nothing.
+    let update = ana.editor.add_block(0, &name, "something else");
+    rig.send(&ana, update);
+    rig.save();
+    assert_eq!(rig.db.notes.len(), 1);
+    let update = ana.editor.type_in(0, true, " UNSEEN");
+    rig.send(&ana, update);
+    rig.save();
+    assert!(rig.db.notes.is_empty());
+    rig.wait(20 * SECOND);
+    assert_eq!(texts(&rig), ["something else UNSEEN", "second", "first"]);
+}
+
+#[test]
+fn a_block_with_the_name_and_without_the_text_does_not_stand_in_the_way() {
+    let (mut rig, ana, _) = with_note();
+    let name = format!("r1-{}", unseen(&rig)[0].start);
+    let update = ana.editor.add_block(0, &name, "something else");
+    rig.send(&ana, update);
+    rig.wait(10 * SECOND);
+    rig.save_all();
+    let expected = (format!("{name}.1"), " UNSEEN".to_owned());
+    assert_eq!(page(&rig).last(), Some(&expected));
+}
+
+#[test]
+fn a_claim_counts_only_with_the_text_and_only_for_the_next_update() {
+    type Claim = fn(&[Range<u64>]) -> Vec<Range<u64>>;
+    let whole: Claim = |all| all.to_vec();
+    let part: Claim = |all| one(all[0].start..all[0].end - 1);
+    let elsewhere: Claim = |_| one(9_000_000..9_000_009);
+    let cases = [
+        (whole, " UNSEEN", true),
+        (whole, " UNSE", false),
+        (whole, "", false),
+        (part, " UNSEEN", false),
+        (elsewhere, " UNSEEN", false),
+    ];
+    for (claim, typed, is_rescue) in cases {
+        let (mut rig, ana, _) = with_note();
+        let clocks = claim(&unseen(&rig));
+        rig.rescue(&ana, clocks);
+        let update = ana.editor.type_in(0, true, &format!("x{typed}"));
+        rig.send(&ana, update);
+        // The claim is used up.
+        let update = ana.editor.type_in(0, true, " UNSEEN");
+        rig.send(&ana, update);
+        rig.save();
+        assert_eq!(rig.db.notes.is_empty(), is_rescue, "{typed:?}");
+        assert!(rig.closed.is_empty());
+    }
+}
+
+#[test]
+fn a_claim_without_its_update_settles_nothing() {
+    let (mut rig, ana, _) = with_note();
+    let clocks = unseen(&rig);
+    rig.rescue(&ana, clocks);
+    rig.input(Input::Leave(ana.peer));
+    rig.save();
+    assert_eq!(texts(&rig), ["second", "first", " UNSEEN"]);
+
+    // Nor does one whose update is refused.
+    let (mut rig, ana, _) = with_note();
+    let clocks = unseen(&rig);
+    let (peer, level) = (ana.peer, AccessLevel::View);
+    let update = ana.editor.type_in(1, true, " UNSEEN");
+    rig.rescue(&ana, clocks);
+    rig.input(Input::Level { peer, level });
+    rig.send(&ana, update);
+    rig.save_all();
+    assert_eq!(texts(&rig), ["second", "first", " UNSEEN"]);
+}
+
+#[test]
+fn nobody_can_claim_the_text_of_somebody_else() {
+    let (mut rig, _, bob) = with_note();
+    let clocks = unseen(&rig);
+    rig.rescue(&bob, clocks);
+    let update = bob.editor.type_in(1, true, " UNSEEN");
+    rig.send(&bob, update);
+    rig.save();
+    assert_eq!(rig.db.notes.len(), 1);
+}
+
+#[test]
+fn one_update_can_bring_a_text_and_put_it_back() {
+    let mut rig = Rig::new();
+    let (mut ana, mut bob) = apart(&mut rig);
+    rig.read(&mut bob);
+    let update = bob.editor.move_block(1, 0);
+    rig.send(&bob, update);
+    rig.save();
+    // Typed offline into the old block, and put into the new one when she heard of the move.
+    let start = ana.editor.clocks()[&1];
+    let typed = ana.editor.type_in(1, true, " LATE");
+    rig.read(&mut ana);
+    let rescued = ana.editor.type_in(0, true, " LATE");
+    let both = y_octo::merge_updates_v1([typed, rescued]).unwrap();
+    rig.rescue(&ana, one(start..start + 5));
+    rig.send(&ana, both.encode_v1().unwrap());
+    rig.save_all();
+    rig.wait(20 * SECOND);
+    assert!(!rig.has_unsaved() && rig.db.notes.is_empty());
+    assert_eq!(texts(&rig), ["second LATE", "first UNSEEN"]);
+}
+
+#[test]
+fn what_its_author_has_deleted_meanwhile_does_not_come_back() {
+    // Ana deletes her word before she hears of the move: all of it, or a part.
+    for (from, left) in [(5, None), (8, Some(" UN"))] {
+        let mut rig = Rig::new();
+        let (mut ana, bob) = apart(&mut rig);
+        let update = bob.editor.move_block(0, 1);
+        rig.send(&bob, update);
+        rig.save();
+        let update = ana.editor.erase_in(0, from, 12 - from);
+        rig.send(&ana, update);
+        rig.save();
+        let mut notes = rig.db.notes.values();
+        assert_eq!(notes.next().map(|note| note.text.text.as_str()), left);
+        // The entry is stored although the document had all of it.
+        assert_eq!(rig.db.last(), 5);
+        assert_eq!(received(&rig.read(&mut ana)), Some(4));
+        rig.wait(10 * SECOND);
+        rig.save_all();
+        assert_eq!(texts(&rig).get(2).map(String::as_str), left);
+    }
+}
+
+#[test]
+fn what_was_put_back_goes_again_when_its_author_had_deleted_it() {
+    for (from, left) in [(5, None), (8, Some(" UN"))] {
+        let (mut rig, _, _) = with_note();
+        rig.wait(10 * SECOND);
+        rig.save();
+        assert_eq!(texts(&rig), ["second", "first", " UNSEEN"]);
+        let old = before_the_move(&mut rig);
+        let update = old.editor.erase_in(0, from, 12 - from);
+        rig.send(&old, update);
+        rig.save();
+        assert_eq!(texts(&rig).get(2).map(String::as_str), left);
+        assert_eq!(texts(&rig)[..2], ["second", "first"]);
+    }
+}
+
+#[test]
+fn what_somebody_has_worked_on_since_stays() {
+    let (mut rig, _, mut bob) = with_note();
+    rig.wait(10 * SECOND);
+    rig.save();
+    rig.read(&mut bob);
+    let update = bob.editor.type_in(2, true, " by Bob");
+    rig.send(&bob, update);
+    rig.save();
+    let old = before_the_move(&mut rig);
+    let update = old.editor.erase_in(0, 5, 7);
+    rig.send(&old, update);
+    rig.save_all();
+    assert_eq!(texts(&rig), ["second", "first", " UNSEEN by Bob"]);
+}
+
+#[test]
+fn an_answer_that_is_left_out_has_answered_nothing() {
+    let (mut rig, ana, _) = with_note();
+    let clocks = unseen(&rig);
+    rig.rescue(&ana, clocks);
+    let update = ana.editor.type_in(1, true, " UNSEEN");
+    rig.send(&ana, update);
+    let batch = rig.freeze();
+    rig.answers = false;
+    rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
+    // What she typed into is not on the page that is loaded now.
+    let mut body = rig.db.open_body();
+    body.content.log.pop();
+    for id in [77, 78] {
+        let body = body.clone();
+        let client = client(id);
+        rig.input(Input::Reloaded { body, client });
+    }
+    assert!(!rig.has_unsaved(), "her update does not fit");
+    rig.wait(10 * SECOND);
+    assert_eq!(rig.freeze().rows().count(), 1, "the room puts it back");
 }
 
 #[test]
@@ -282,25 +520,4 @@ fn a_page_does_not_start_over_while_a_note_is_open() {
             .iter()
             .any(|said| matches!(said, Output::StartOver { .. }))
     );
-}
-
-#[test]
-fn everything_waits_while_the_text_is_looked_up() {
-    let mut rig = Rig::new();
-    let (ana, bob) = apart(&mut rig);
-    rig.input(Input::Leave(ana.peer));
-    rig.answers = false;
-    let update = bob.editor.move_block(0, 1);
-    rig.send(&bob, update);
-    let update = bob.editor.type_in(1, true, "!");
-    rig.send(&bob, update);
-    assert!(rig.room.is_waiting() && !rig.has_unsaved());
-    let Some(Output::FindUnseen(question)) = rig.said.pop() else {
-        panic!("{:?}", rig.said)
-    };
-    let found = question.answer(&rig.db.content());
-    rig.input(Input::UnseenFound(found));
-    rig.save_all();
-    assert_eq!(received(&rig.take(bob.peer)), Some(2));
-    assert_eq!(texts(&rig), ["second", "first!", " UNSEEN"]);
 }

@@ -9,7 +9,7 @@ use super::io::{Allowance, Output, ReloadReason};
 use super::unseen::Taken;
 use super::{Body, Room};
 use crate::close::CloseReason;
-use crate::frames::FrameError;
+use crate::frames::{FrameError, Rescue};
 use crate::position::LogSeq;
 use crate::slot::PeerId;
 use crate::update::OriginalUpdate;
@@ -82,6 +82,8 @@ impl<E: DocEngine> Room<E> {
         let Some(live) = self.peers.live_mut(id) else {
             return;
         };
+        // It is about this update, whatever becomes of that.
+        let rescue = live.rescue.take();
         if live.receipts.next().is_none() {
             return;
         }
@@ -95,36 +97,41 @@ impl<E: DocEngine> Room<E> {
         if unsaved > self.settings.policy.unsaved_bytes {
             return self.close(id, CloseReason::Busy);
         }
-        self.apply(id, update);
+        self.apply(id, update, rescue);
     }
 
-    fn apply(&mut self, id: PeerId, update: OriginalUpdate) {
+    fn apply(&mut self, id: PeerId, update: OriginalUpdate, rescue: Option<Rescue>) {
         let Some(peer) = self.peers.get(id) else {
             return;
         };
         let (client, account) = (peer.client, peer.account());
-        let has_note = self.notes.has_client(client);
+        let has_note = self.notes.has_client(client) || rescue.is_some();
         let Body::Open(document) = &mut self.body else {
             return;
         };
         let new_text = has_note.then(|| document.new_text(&update));
-        match document.apply(&update, client) {
-            Ok(Applied::Unchanged) => self.repeated(id),
-            Ok(Applied::Changed { cleanup, unseen }) => {
-                let taken = Taken {
-                    peer: id,
-                    client,
-                    account,
-                    update,
-                    cleanup: cleanup.map(|update| OriginalUpdate::new(update.into())),
-                    new_text: new_text.unwrap_or_default(),
-                };
-                if unseen.is_empty() {
-                    self.store(taken, Vec::new(), Vec::new());
-                } else {
-                    self.ask_for_unseen(taken, unseen);
-                }
+        let applied = document.apply(&update, client);
+        let taken = |cleanup: Option<Vec<u8>>| Taken {
+            peer: id,
+            client,
+            account,
+            update,
+            cleanup: cleanup.map(|update| OriginalUpdate::new(update.into())),
+            new_text: new_text.unwrap_or_default(),
+            rescue,
+        };
+        match applied {
+            // It is stored although the document had all of it: "Saved" is also said about what it
+            // erased.
+            Ok(Applied::Unchanged { erased }) if self.has_consequences(&erased) => {
+                self.follow_up(taken(None), Vec::new(), &erased);
             }
+            Ok(Applied::Unchanged { .. }) => self.repeated(id),
+            Ok(Applied::Changed {
+                cleanup,
+                unseen,
+                erased,
+            }) => self.follow_up(taken(cleanup), unseen, &erased),
             Err(ApplyError::Refused(refusal)) => self.refuse(id, reason_for(&refusal)),
             Err(ApplyError::Fault(fault)) => {
                 self.broken_by(id, account, fault);
@@ -166,6 +173,12 @@ impl<E: DocEngine> Room<E> {
         self.tell(id, PageServerMessage::Refused { first, reason });
         if let Some(why) = close_after(reason) {
             self.close(id, why);
+        }
+    }
+
+    pub(super) fn rescue(&mut self, id: PeerId, rescue: Rescue) {
+        if let Some(live) = self.peers.live_mut(id) {
+            live.rescue = Some(rescue);
         }
     }
 

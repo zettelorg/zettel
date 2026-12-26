@@ -1,15 +1,16 @@
 //! The browser's half of the socket, as honest browsers do it.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::ops::Range;
 
 use bytes::Bytes;
 use y_octo::merge_updates_v1;
 use zettel_api::{AccessLevel, BodyPoint, EditRefusal, PageServerMessage};
-use zettel_collab::frames::{ClientFrame, DocumentFrame, LogFrame, ServerFrame};
+use zettel_collab::frames::{ClientFrame, DocumentFrame, LogFrame, Rescue, ServerFrame};
 use zettel_collab::{AfterClose, CloseReason, History, OriginalUpdate, PeerId};
 use zettel_doc::engine::lib0::Reader;
 
-use crate::support::editor::Editor;
+use crate::support::editor::{Editor, Shown};
 
 /// What is on its way to a browser.
 #[derive(Debug, Clone)]
@@ -23,6 +24,8 @@ pub(crate) enum Down {
 pub(crate) struct Own {
     pub(crate) bytes: Vec<u8>,
     pub(crate) words: Vec<String>,
+    /// What of its own it puts back, by the clocks that the text had.
+    rescues: Vec<Range<u64>>,
     /// How much it had written before.
     clock: u64,
     /// On the socket of now.
@@ -35,6 +38,28 @@ pub(crate) enum Link {
     /// It has sent its Join and waits for `ready`.
     Joining(PeerId),
     Live(PeerId),
+}
+
+/// What a browser does when somebody else has deleted its text unseen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Guard {
+    /// It says what it puts back, and does.
+    Works,
+    /// It does nothing.
+    Sleeps,
+    /// It says so, and is gone before the text is sent.
+    DiesAfterClaim,
+    /// It says all, and sends a part.
+    SendsPart,
+    /// It says so, and sends something else.
+    Lies,
+}
+
+/// A word that it has typed, and the clock that its first character got.
+#[derive(Debug, Clone)]
+struct Typed {
+    word: String,
+    clock: u64,
 }
 
 /// What an event means for the words that somebody has typed.
@@ -63,9 +88,10 @@ pub(crate) struct Browser {
     pub(crate) up: VecDeque<Bytes>,
     pub(crate) down: VecDeque<Down>,
     /// Everything that was typed under this client id and not deleted here.
-    pub(crate) typed: Vec<String>,
-    /// Whether its guard puts back text that others have deleted unseen.
-    pub(crate) guards: bool,
+    typed: Vec<Typed>,
+    pub(crate) guard: Guard,
+    /// Its page is gone, and what it was about to send with it.
+    pub(crate) is_dead: bool,
 }
 
 impl Browser {
@@ -83,7 +109,8 @@ impl Browser {
             up: VecDeque::new(),
             down: VecDeque::new(),
             typed: Vec::new(),
-            guards: true,
+            guard: Guard::Works,
+            is_dead: false,
         }
     }
 
@@ -102,13 +129,36 @@ impl Browser {
     pub(crate) fn change(&mut self, words: Vec<String>, make: impl FnOnce(&Editor) -> Vec<u8>) {
         let clock = self.own_clock();
         let bytes = make(&self.editor);
-        self.typed.extend(words.iter().cloned());
+        // The characters are the last thing in the update that a clock counts, but for the id of a new
+        // block.
         self.buffer.push(Own {
             bytes,
             words,
+            rescues: Vec::new(),
             clock,
             number: None,
         });
+    }
+
+    /// Types a word into a block that is there.
+    pub(crate) fn type_in(&mut self, index: usize, at_end: bool, word: &str) {
+        let clock = self.own_clock();
+        self.remember(word, clock);
+        let words = vec![word.to_owned()];
+        self.change(words, |editor| editor.type_in(index, at_end, word));
+    }
+
+    pub(crate) fn add_block(&mut self, index: usize, id: &str, word: &str) {
+        // The element and its text come first.
+        let clock = self.own_clock() + 2;
+        self.remember(word, clock);
+        let words = vec![word.to_owned()];
+        self.change(words, |editor| editor.add_block(index, id, word));
+    }
+
+    fn remember(&mut self, word: &str, clock: u64) {
+        let word = word.to_owned();
+        self.typed.push(Typed { word, clock });
     }
 
     /// Everything it has typed that is not known to be stored.
@@ -135,6 +185,7 @@ impl Browser {
         self.unsettled.push_back(Own {
             bytes,
             clock: parts[0].clock,
+            rescues: parts.iter().flat_map(|own| own.rescues.clone()).collect(),
             words: parts.into_iter().flat_map(|own| own.words).collect(),
             number: None,
         });
@@ -147,6 +198,14 @@ impl Browser {
         for own in self.unsettled.iter_mut().skip(first) {
             self.sent += 1;
             own.number = Some(self.sent);
+            if !own.rescues.is_empty() {
+                let rescue = Rescue::new(own.rescues.clone()).unwrap();
+                self.up.push_back(ClientFrame::Rescue(rescue).encode());
+                if self.guard == Guard::DiesAfterClaim {
+                    self.is_dead = true;
+                    return;
+                }
+            }
             let update = OriginalUpdate::new(own.bytes.clone().into());
             self.up.push_back(ClientFrame::Update(update).encode());
         }
@@ -192,31 +251,64 @@ impl Browser {
         while let Some(own) = self.unsettled.pop_front_if(is_stored) {
             effects.confirmed.extend(own.words);
         }
-        if self.guards && self.level >= AccessLevel::Edit {
-            let before = before.into_iter().map(|block| block.text).collect();
+        if self.guard != Guard::Sleeps && self.level >= AccessLevel::Edit {
             self.rescue(before, deleted);
         }
         effects
     }
 
-    /// The guard: its own text that somebody has just deleted unseen goes into a new block, unless the
-    /// server has put it back already.
-    fn rescue(&mut self, before: Vec<String>, deleted: &BTreeSet<String>) {
+    /// The guard: its own text that somebody has just deleted unseen goes into the copy of the block that
+    /// it was in, or into a new block that is named after it. What the server has put back already is
+    /// left alone.
+    fn rescue(&mut self, before: Vec<Shown>, deleted: &BTreeSet<String>) {
         let now = self.editor.text();
         for block in before {
-            let is_lost = |word: &&String| {
-                block.contains(*word) && !now.contains(*word) && !deleted.contains(*word)
+            let is_lost = |typed: &&Typed| {
+                let word = &typed.word;
+                block.text.contains(word) && !now.contains(word) && !deleted.contains(word)
             };
             let mut lost: Vec<_> = self.typed.iter().filter(is_lost).cloned().collect();
-            if lost.is_empty() {
-                continue;
+            lost.sort_by_key(|typed| block.text.find(&typed.word));
+            if !lost.is_empty() {
+                self.put_back(&block.id, &lost);
             }
-            lost.sort_by_key(|word| block.find(word));
-            let text = lost.concat();
-            let id = format!("g{}-{}", self.client, self.own_clock());
-            let typed = self.typed.clone();
-            self.change(lost, |editor| editor.add_block(0, &id, &text));
-            self.typed = typed;
+        }
+    }
+
+    fn put_back(&mut self, block: &str, lost: &[Typed]) {
+        let mut text: String = lost.iter().map(|typed| typed.word.as_str()).collect();
+        match self.guard {
+            Guard::SendsPart => text.truncate(text.len() / 2),
+            Guard::Lies => text = "nothing of the kind".to_owned(),
+            Guard::Works | Guard::Sleeps | Guard::DiesAfterClaim => {}
+        }
+        let clock = self.own_clock();
+        let copy = self
+            .editor
+            .blocks()
+            .iter()
+            .position(|shown| shown.id == block);
+        // These words were saved long ago. If they do not arrive, that is no excuse.
+        let words = Vec::new();
+        let start = if let Some(index) = copy {
+            self.change(words, |editor| editor.type_in(index, true, &text));
+            clock
+        } else {
+            let id = format!("r{}-{}", self.client, lost[0].clock);
+            self.change(words, |editor| editor.add_block(0, &id, &text));
+            clock + 2
+        };
+        let clocks = |typed: &Typed| typed.clock..typed.clock + typed.word.len() as u64;
+        if let Some(own) = self.buffer.last_mut() {
+            own.rescues = lost.iter().map(clocks).collect();
+        }
+        // From now on, this is the text that it guards.
+        if matches!(self.guard, Guard::Works | Guard::DiesAfterClaim) {
+            let mut clock = start;
+            for moved in lost {
+                self.remember(&moved.word, clock);
+                clock += moved.word.len() as u64;
+            }
         }
     }
 
@@ -290,7 +382,7 @@ impl Browser {
     fn start_fresh(&mut self, client: u64) -> Effects {
         let offered = self.unsaved_words().cloned().collect();
         *self = Self {
-            guards: self.guards,
+            guard: self.guard,
             ..Self::new(self.who, client)
         };
         Effects {

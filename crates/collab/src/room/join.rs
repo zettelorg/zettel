@@ -159,6 +159,7 @@ impl<E: DocEngine> Room<E> {
             level,
             at: through,
             receipts: Receipts::new(),
+            rescue: None,
             last_sent: self.now,
         };
         if let Some(peer) = self.peers.get_mut(id) {

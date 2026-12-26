@@ -69,8 +69,10 @@ pub struct Note {
 
 impl From<UnseenText> for Note {
     fn from(text: UnseenText) -> Self {
-        let UnseenText { client, clock, .. } = text;
-        let key = NoteKey { client, clock };
+        let key = NoteKey {
+            client: text.client,
+            clock: text.clock(),
+        };
         Self { key, text }
     }
 }
@@ -85,7 +87,7 @@ pub enum NoteChange {
 }
 
 impl NoteChange {
-    fn key(&self) -> NoteKey {
+    pub(crate) fn key(&self) -> NoteKey {
         match self {
             Self::Keep(note) => note.key,
             Self::Forget(key) => *key,
@@ -255,8 +257,8 @@ pub(crate) struct StoredRow {
 
 #[derive(Debug)]
 enum Out {
-    /// The saver has it.
-    Handed(Arc<Batch>),
+    /// The saver has it since then.
+    Handed(Arc<Batch>, Instant),
     /// It came back and was not stored.
     Returned(Arc<Batch>),
 }
@@ -264,7 +266,7 @@ enum Out {
 impl Out {
     fn batch(&self) -> &Arc<Batch> {
         match self {
-            Self::Handed(batch) | Self::Returned(batch) => batch,
+            Self::Handed(batch, _) | Self::Returned(batch) => batch,
         }
     }
 }
@@ -306,20 +308,37 @@ impl SaveSlot {
     }
 
     /// The next batch to save, or `None` while one is out or nothing waits. A batch that came back
-    /// unsaved is the next one, unchanged.
+    /// unsaved is the next one, unchanged. `now` is remembered, in case that it never ends.
     #[must_use]
-    pub fn freeze(&self) -> Option<Arc<Batch>> {
+    pub fn freeze(&self, now: Instant) -> Option<Arc<Batch>> {
         let mut content = self.content();
         let batch = match content.out.take() {
-            Some(Out::Handed(batch)) => {
-                content.out = Some(Out::Handed(batch));
+            Some(Out::Handed(batch, since)) => {
+                content.out = Some(Out::Handed(batch, since));
                 return None;
             }
             Some(Out::Returned(batch)) => batch,
             None => Arc::new(self.cut(&mut content)?),
         };
-        content.out = Some(Out::Handed(Arc::clone(&batch)));
+        content.out = Some(Out::Handed(Arc::clone(&batch), now));
         Some(batch)
+    }
+
+    /// Takes a batch back that was handed out before `then` and has not ended. Nobody knows whether it
+    /// was stored, so it goes again as it is, under the same numbers. Should the first try end up in
+    /// the database after all, the next one finds exactly its rows there.
+    pub(crate) fn take_back(&self, then: Instant) -> bool {
+        let mut content = self.content();
+        match content.out.take() {
+            Some(Out::Handed(batch, since)) if since <= then => {
+                content.out = Some(Out::Returned(batch));
+                true
+            }
+            other => {
+                content.out = other;
+                false
+            }
+        }
     }
 
     fn cut(&self, content: &mut Content) -> Option<Batch> {
@@ -364,7 +383,7 @@ impl SaveSlot {
     pub(crate) fn is_ready(&self) -> bool {
         let content = self.content();
         match content.out {
-            Some(Out::Handed(_)) => false,
+            Some(Out::Handed(..)) => false,
             Some(Out::Returned(_)) => true,
             None => !content.held && !content.pending.is_empty(),
         }
@@ -380,7 +399,7 @@ impl SaveSlot {
     pub(crate) fn settle(&self, outcome: &BatchOutcome) -> Settled {
         let mut content = self.content();
         match content.out.take() {
-            Some(Out::Handed(batch)) if Arc::ptr_eq(&batch, &outcome.batch) => {
+            Some(Out::Handed(batch, _)) if Arc::ptr_eq(&batch, &outcome.batch) => {
                 content.settle(batch, outcome.result)
             }
             other => {
@@ -406,6 +425,14 @@ impl SaveSlot {
         let out = content.out.iter().flat_map(|out| out.batch().rows());
         let pending = content.pending.iter().flat_map(|group| &group.rows);
         out.chain(pending).cloned().collect()
+    }
+
+    /// What the groups that are not saved do to notes, in order.
+    pub(crate) fn note_changes(&self) -> Vec<NoteChange> {
+        let content = self.content();
+        let out = content.out.iter().flat_map(|out| &out.batch().groups);
+        let groups = out.chain(&content.pending);
+        groups.flat_map(|group| &group.notes).cloned().collect()
     }
 
     /// Stops or allows handing out new batches.

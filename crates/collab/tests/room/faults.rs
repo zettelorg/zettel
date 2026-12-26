@@ -87,7 +87,7 @@ fn what_comes_while_the_document_is_away_is_kept_in_order() {
     let bob = Tab::new(3, 3);
     rig.reserve(&bob);
     rig.enter(&bob, AccessLevel::Edit);
-    assert!(rig.room.slot().freeze().is_none());
+    assert!(rig.room.slot().freeze(rig.now).is_none());
     rig.take(ana.peer);
 
     let client = crate::support::client(77);
@@ -177,7 +177,7 @@ fn nothing_is_handed_out_while_the_numbers_are_open() {
     rig.answers = false;
     rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
     assert!(rig.has_unsaved());
-    assert!(rig.room.slot().freeze().is_none());
+    assert!(rig.room.slot().freeze(rig.now).is_none());
     rig.answer_reload();
     rig.save();
     assert_eq!(rig.text(), ["Ana"]);

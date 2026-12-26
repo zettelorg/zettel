@@ -4,14 +4,12 @@ use std::fmt;
 
 use bytes::Bytes;
 use zettel_api::{AccessLevel, BodyPoint, PresentPerson, StorageState, UserId};
-use zettel_doc::engine::{
-    ClientId, Config, Edit, Fault, LoadError, MessageLimits, Tree, UnseenText,
-};
+use zettel_doc::engine::{ClientId, Config, Edit, Fault, LoadError, MessageLimits, Tree};
 
 use super::settling::{SettleNews, SettleWish, SettledSoFar};
 use crate::catch_up::History;
 use crate::close::CloseReason;
-use crate::document::{StoredBody, UnseenQuestion};
+use crate::document::StoredBody;
 use crate::policy::Policy;
 use crate::position::{LogEntry, LogSeq, WriterEpoch};
 use crate::slot::{BatchOutcome, BodyId, EditTicket, Note, PeerId};
@@ -148,8 +146,6 @@ pub enum Input {
         body: OpenBody,
         client: ClientId,
     },
-    /// Answers [`Output::FindUnseen`].
-    UnseenFound(Result<Vec<UnseenText>, Fault>),
     Settled(SettleNews),
     /// Answers [`Output::StartOver`].
     StartedOver(StartOverResult),
@@ -169,7 +165,6 @@ impl Input {
         match self {
             Self::Allow { .. }
             | Self::Reloaded { .. }
-            | Self::UnseenFound(_)
             | Self::Storage(_)
             | Self::Deadline
             | Self::End(_) => true,
@@ -246,6 +241,9 @@ pub enum Output {
     JoinGap(PeerId),
     /// The save slot has a batch to take.
     Ready,
+    /// A batch was handed out and has not ended in a long time. It can be taken again, and nothing is
+    /// lost, but whoever took it has a fault.
+    SaveLost,
     Settle(SettleWish),
     /// The first update under a client id that was not known. It counts against the account.
     NewClient(UserId),
@@ -256,8 +254,6 @@ pub enum Output {
         account: UserId,
         bytes: usize,
     },
-    /// Answer this away from the room, with [`Input::UnseenFound`]. The room waits.
-    FindUnseen(UnseenQuestion),
     Answer {
         ticket: EditTicket,
         result: Result<BodyPoint, EditRefused>,

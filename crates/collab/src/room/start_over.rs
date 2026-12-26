@@ -115,7 +115,7 @@ impl<E: DocEngine> Room<E> {
     fn clients(&self) -> usize {
         match &self.body {
             super::Body::Open(document) => document.clients(),
-            super::Body::Asking(..) | super::Body::Reloading(_) | super::Body::Over(_) => 0,
+            super::Body::Reloading(_) | super::Body::Over(_) => 0,
         }
     }
 

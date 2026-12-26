@@ -120,6 +120,11 @@ impl Editor {
         })
     }
 
+    pub(crate) fn erase_in(&self, index: usize, from: u64, len: u64) -> Vec<u8> {
+        let text = texts(&self.elements()[index]).remove(0);
+        self.change(|tx| tx.xml_text(&text)?.remove(from, len))
+    }
+
     pub(crate) fn delete_block(&self, index: usize) -> Vec<u8> {
         self.change(|tx| tx.xml_fragment(&self.root)?.remove(index as u64, 1))
     }

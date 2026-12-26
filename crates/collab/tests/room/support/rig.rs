@@ -1,12 +1,13 @@
 //! One room, and somebody who does what it asks for.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use zettel_api::{AccessLevel, PageServerMessage};
-use zettel_collab::frames::{ClientFrame, LogFrame, ServerFrame};
+use zettel_collab::frames::{ClientFrame, LogFrame, Rescue, ServerFrame};
 use zettel_collab::{
     Batch, CloseReason, Entering, Have, History, Input, OriginalUpdate, Output, PeerId, Policy,
     Reserve, Room, SaveResult, Settings, StateVector,
@@ -94,9 +95,6 @@ impl<E: DocEngine> Rig<E> {
             }
         } else if let Output::Close { peer, why } = output {
             self.closed.push((peer, why));
-        } else if let (Output::FindUnseen(question), true) = (&output, self.answers) {
-            let found = question.answer(&self.db.content());
-            self.input(Input::UnseenFound(found));
         } else {
             let is_reload = matches!(output, Output::Reload(_));
             self.said.push(output);
@@ -160,6 +158,12 @@ impl<E: DocEngine> Rig<E> {
         self.frame(tab, frame);
     }
 
+    /// Says what the next update puts back.
+    pub(crate) fn rescue(&mut self, tab: &Tab, clocks: Vec<Range<u64>>) {
+        let rescue = Rescue::new(clocks).unwrap();
+        self.frame(tab, ClientFrame::Rescue(rescue).encode());
+    }
+
     pub(crate) fn frame(&mut self, tab: &Tab, frame: Bytes) {
         let peer = tab.peer;
         self.input(Input::Frame { peer, frame });
@@ -174,7 +178,7 @@ impl<E: DocEngine> Rig<E> {
 
     /// Hands out the next batch.
     pub(crate) fn freeze(&self) -> Arc<Batch> {
-        self.room.slot().freeze().unwrap()
+        self.room.slot().freeze(self.now).unwrap()
     }
 
     /// Saves one batch and tells the room.

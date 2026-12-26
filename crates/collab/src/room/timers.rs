@@ -45,6 +45,7 @@ impl<E: DocEngine> Room<E> {
         ];
         let always = [
             self.late_at().filter(|at| *at > self.now),
+            self.save_check_at,
             self.silent_at(),
             self.presence.deadline(self.now, policy.presence_every),
         ];
@@ -57,6 +58,7 @@ impl<E: DocEngine> Room<E> {
         if matches!(self.body, Body::Over(_)) {
             return;
         }
+        self.check_save();
         self.check_storage();
         self.put_back_due();
         if !self.is_waiting() {
@@ -85,6 +87,28 @@ impl<E: DocEngine> Room<E> {
             self.out.push(Output::Ready);
         }
         self.has_said_ready = is_ready;
+    }
+
+    /// Whoever takes a batch has to say how it ended. If that never happens, the page would never be
+    /// saved again. So a batch that is out for too long comes back, and goes again.
+    ///
+    /// The saver takes batches without telling the room, so this looks from time to time for as long as
+    /// anything is unsaved.
+    fn check_save(&mut self) {
+        let limit = self.settings.policy.save_lost;
+        if self.log.is_all_stored() {
+            self.save_check_at = None;
+            return;
+        }
+        if self.save_check_at.is_some_and(|at| at > self.now) {
+            return;
+        }
+        self.save_check_at = Some(self.now + limit / 2);
+        let then = self.now.checked_sub(limit);
+        if then.is_some_and(|then| self.log.slot().take_back(then)) {
+            self.has_said_ready = false;
+            self.out.push(Output::SaveLost);
+        }
     }
 
     /// When the oldest unsaved edit has waited so long that people should know.

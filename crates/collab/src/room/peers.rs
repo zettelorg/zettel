@@ -8,6 +8,7 @@ use zettel_doc::engine::ClientId;
 
 use super::receipts::Receipts;
 use crate::catch_up::History;
+use crate::frames::Rescue;
 use crate::position::{LogSeq, Position};
 use crate::slot::PeerId;
 use crate::update::{Difference, StateVector};
@@ -30,6 +31,8 @@ pub(crate) struct Live {
     /// What was sent to them goes up to here.
     pub(crate) at: BodyPoint,
     pub(crate) receipts: Receipts,
+    /// What it says that its next update puts back.
+    pub(crate) rescue: Option<Rescue>,
     pub(crate) last_sent: Instant,
 }
 

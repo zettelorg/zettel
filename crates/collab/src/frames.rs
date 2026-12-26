@@ -2,12 +2,15 @@
 //!
 //! `tests/frames.json` fixes their bytes, for this codec and for the browser's.
 
+use std::ops::Range;
+
 use bytes::Bytes;
 use thiserror::Error;
 use zettel_api::{BodyPoint, PageServerMessage};
 use zettel_doc::engine::lib0::{Reader, write_buffer, write_uint};
 use zettel_doc::engine::{
-    AwarenessUpdate, ClientId, Message, MessageError, MessageLimits, MessagePart, WireError,
+    AwarenessUpdate, ClientId, MAX_SAFE_INTEGER, Message, MessageError, MessageLimits, MessagePart,
+    WireError,
 };
 
 use crate::catch_up::History;
@@ -19,6 +22,7 @@ mod kind {
     pub(super) const MESSAGE: u64 = 0x65;
     pub(super) const JOIN: u64 = 0x66;
     pub(super) const DOCUMENT: u64 = 0x67;
+    pub(super) const RESCUE: u64 = 0x68;
 }
 
 /// The first frame of a browser, sent once.
@@ -32,9 +36,59 @@ pub struct Join {
     pub state_vector: StateVector,
 }
 
+/// "My next update puts back these characters of mine." They died with a block that somebody else
+/// deleted, and have new clocks where they are now, so nothing in the update itself says what it
+/// replaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rescue(Vec<Range<u64>>);
+
+impl Rescue {
+    /// How many ranges one frame may have.
+    pub const MAX_RANGES: usize = 1_024;
+    /// How many characters it may name: no update brings more.
+    pub const MAX_CHARACTERS: u64 = 8 << 20;
+
+    /// The clocks of the sender's own client, as they were when the text was typed.
+    ///
+    /// # Errors
+    ///
+    /// When there are none, too many, or some that no document can have.
+    pub fn new(clocks: Vec<Range<u64>>) -> Result<Self, FrameError> {
+        if clocks.is_empty() || clocks.len() > Self::MAX_RANGES {
+            return Err(FrameError::Rescue("the number of ranges"));
+        }
+        let is_wrong = |range: &Range<u64>| range.is_empty() || range.end > MAX_SAFE_INTEGER;
+        if clocks.iter().any(is_wrong) {
+            return Err(FrameError::Rescue("a range"));
+        }
+        let characters = clocks.iter().map(|range| range.end - range.start);
+        if characters.fold(0, u64::saturating_add) > Self::MAX_CHARACTERS {
+            return Err(FrameError::Rescue("the number of characters"));
+        }
+        Ok(Self(clocks))
+    }
+
+    /// Whether every one of these clocks is named.
+    pub(crate) fn covers(&self, clocks: &[Range<u64>]) -> bool {
+        let mut named = self.0.clone();
+        named.sort_unstable_by_key(|range| range.start);
+        clocks.iter().all(|wanted| {
+            let mut next = wanted.start;
+            for range in &named {
+                if range.start <= next {
+                    next = next.max(range.end);
+                }
+            }
+            next >= wanted.end
+        })
+    }
+}
+
 /// What a browser sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientFrame {
+    /// Comes directly before the update that it is about.
+    Rescue(Rescue),
     Join(Join),
     Update(OriginalUpdate),
     Awareness(AwarenessUpdate),
@@ -84,6 +138,8 @@ pub enum FrameError {
     Point(usize),
     #[error("{0} is too large")]
     Number(&'static str),
+    #[error("{0} in what an update puts back is not possible")]
+    Rescue(&'static str),
     #[error("{0} is not a history")]
     History(u64),
     #[error("the message is not the JSON it must be: {0}")]
@@ -100,6 +156,7 @@ impl FrameError {
             | Self::UnknownType(_)
             | Self::Point(_)
             | Self::Number(_)
+            | Self::Rescue(_)
             | Self::History(_)
             | Self::Json(_) => CloseReason::Invalid,
         }
@@ -121,6 +178,10 @@ impl ClientFrame {
                 kind: kind::JOIN,
                 body,
             } => decode_join(frame, body).map(Self::Join),
+            Message::Other {
+                kind: kind::RESCUE,
+                body,
+            } => decode_rescue(body).map(Self::Rescue),
             Message::Other { kind, .. } => Err(FrameError::UnknownType(kind)),
         }
     }
@@ -129,6 +190,7 @@ impl ClientFrame {
     pub fn encode(&self) -> Bytes {
         match self {
             Self::Join(join) => encode_join(join),
+            Self::Rescue(rescue) => encode_rescue(rescue),
             Self::Update(update) => Message::Update(update.as_bytes()).encode().into(),
             Self::Awareness(update) => encode_awareness(update),
         }
@@ -211,6 +273,27 @@ fn encode_join(join: &Join) -> Bytes {
     let point = join.point.as_ref().map(BodyPoint::as_bytes);
     write_buffer(&mut out, point.map_or(&[], <[u8; 24]>::as_slice));
     write_buffer(&mut out, join.state_vector.as_bytes());
+    out.into()
+}
+
+fn decode_rescue(body: &[u8]) -> Result<Rescue, FrameError> {
+    let mut reader = Reader::new(body);
+    let mut clocks = Vec::new();
+    // One more than allowed is enough to know.
+    while !reader.is_empty() && clocks.len() <= Rescue::MAX_RANGES {
+        let start = reader.uint()?;
+        clocks.push(start..start + reader.uint()?);
+    }
+    Rescue::new(clocks)
+}
+
+fn encode_rescue(rescue: &Rescue) -> Bytes {
+    let mut out = Vec::new();
+    write_uint(&mut out, kind::RESCUE);
+    for range in &rescue.0 {
+        write_uint(&mut out, range.start);
+        write_uint(&mut out, range.end - range.start);
+    }
     out.into()
 }
 

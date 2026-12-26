@@ -21,6 +21,12 @@ pub struct Policy {
     pub join_gaps: u8,
     /// When people are told that their edits wait.
     pub storage_late: Duration,
+    /// How long a save may take before its batch counts as lost and goes again. Longer than the saver
+    /// itself waits for the database.
+    pub save_lost: Duration,
+    /// Text that was put back is remembered, in case that its author had deleted it. The oldest is
+    /// forgotten past this many bytes.
+    pub put_back_bytes: usize,
     /// Between two messages with cursors.
     pub presence_every: Duration,
     /// A socket that got nothing for this long gets an empty Log.
@@ -63,6 +69,8 @@ impl Default for Policy {
             tail_rows: 512,
             join_gaps: 5,
             storage_late: Duration::from_secs(2),
+            save_lost: Duration::from_secs(30),
+            put_back_bytes: MIB,
             presence_every: Duration::from_millis(100),
             silence: Duration::from_secs(20),
             rescue: Duration::from_secs(10),

@@ -8,6 +8,7 @@ mod log;
 mod notes;
 mod peers;
 mod presence;
+mod put_backs;
 mod receipts;
 mod reload;
 mod saved;
@@ -44,9 +45,9 @@ use log::Log;
 use notes::Notes;
 use peers::Peers;
 use presence::Presence;
+use put_backs::PutBacks;
 use settling::Settling;
 use start_over::StartingOver;
-use unseen::Taken;
 
 /// An input over this size, or a document over that one, can keep a thread busy for more than a
 /// millisecond.
@@ -57,8 +58,6 @@ const LARGE_DOCUMENT: usize = 1 << 20;
 #[derive(Debug)]
 enum Body<E> {
     Open(Document<E>),
-    /// An update was applied that deleted text unseen, and the text is being looked up.
-    Asking(Document<E>, Box<Taken>),
     /// The document is broken or not what is stored, and is being read again.
     Reloading(reload::Trust),
     Over(CloseReason),
@@ -83,6 +82,7 @@ pub struct Room<E> {
     allowances: BTreeMap<UserId, Allowance>,
     presence: Presence,
     notes: Notes,
+    put_backs: PutBacks,
     /// Edits of the server that changed nothing, and the entry they wait for.
     unchanged_edits: Vec<(EditTicket, LogSeq)>,
     settling: Settling,
@@ -91,6 +91,8 @@ pub struct Room<E> {
     last_edit: Option<Instant>,
     empty_since: Instant,
     has_said_ready: bool,
+    /// When to look whether a batch got lost.
+    save_check_at: Option<Instant>,
     document_bytes: usize,
     out: Vec<Output>,
 }
@@ -109,10 +111,7 @@ impl<E: DocEngine> Room<E> {
         now: Instant,
     ) -> Result<Self, LoadError> {
         let document = Document::load(&body.content, client, settings.document.clone())?;
-        let mut notes = Notes::default();
-        for note in body.notes.iter().cloned() {
-            notes.add(note, None, now + settings.policy.rescue);
-        }
+        let notes = Notes::loaded(&body.notes, now + settings.policy.rescue);
         Ok(Self {
             now,
             deferred: VecDeque::new(),
@@ -122,6 +121,7 @@ impl<E: DocEngine> Room<E> {
             allowances: BTreeMap::new(),
             presence: Presence::default(),
             notes,
+            put_backs: PutBacks::default(),
             unchanged_edits: Vec::new(),
             settling: settling(&body, now, &settings.policy),
             starting_over: StartingOver::default(),
@@ -129,6 +129,7 @@ impl<E: DocEngine> Room<E> {
             last_edit: None,
             empty_since: now,
             has_said_ready: false,
+            save_check_at: None,
             document_bytes: body.content.bytes(),
             body: Body::Open(document),
             settings,
@@ -148,10 +149,10 @@ impl<E: DocEngine> Room<E> {
         self.log.stored_point()
     }
 
-    /// Whether it waits for [`Input::Reloaded`] or [`Input::UnseenFound`].
+    /// Whether it waits for [`Input::Reloaded`].
     #[must_use]
     pub fn is_waiting(&self) -> bool {
-        matches!(self.body, Body::Asking(..) | Body::Reloading(_))
+        matches!(self.body, Body::Reloading(_))
     }
 
     /// Whether handling this can take more than a millisecond. The server then moves the whole room
@@ -162,9 +163,7 @@ impl<E: DocEngine> Room<E> {
         match input {
             Input::Frame { frame, .. } => frame.len() > LARGE_FRAME,
             Input::Reloaded { .. } => true,
-            Input::Reserve(_) | Input::Enter(_) | Input::Edit { .. } | Input::UnseenFound(_) => {
-                is_large
-            }
+            Input::Reserve(_) | Input::Enter(_) | Input::Edit { .. } => is_large,
             Input::Deadline => is_large && !self.notes.is_empty(),
             Input::Level { .. }
             | Input::Leave(_)
@@ -185,7 +184,7 @@ impl<E: DocEngine> Room<E> {
         let is_there = self.log.is_all_stored() && self.log.stored_point() == point;
         match &self.body {
             Body::Open(document) if is_there => document.state_vector().ok(),
-            Body::Open(_) | Body::Asking(..) | Body::Reloading(_) | Body::Over(_) => None,
+            Body::Open(_) | Body::Reloading(_) | Body::Over(_) => None,
         }
     }
 
@@ -226,7 +225,6 @@ impl<E: DocEngine> Room<E> {
                 ticket,
             } => self.edit(plan, author, ticket),
             Input::Reloaded { body, client } => self.reloaded(&body, client),
-            Input::UnseenFound(found) => self.unseen_found(found),
             Input::Settled(news) => self.settled(news),
             Input::StartedOver(result) => self.started_over(result),
             Input::Storage(state) => self.storage.server = state,
@@ -251,7 +249,6 @@ impl<E: DocEngine> Room<E> {
             | Input::Allow { .. }
             | Input::Saved(_)
             | Input::Reloaded { .. }
-            | Input::UnseenFound(_)
             | Input::Settled(_)
             | Input::StartedOver(_)
             | Input::Storage(_)
@@ -264,7 +261,7 @@ impl<E: DocEngine> Room<E> {
     fn document(&mut self) -> Option<&mut Document<E>> {
         match &mut self.body {
             Body::Open(document) => Some(document),
-            Body::Asking(..) | Body::Reloading(_) | Body::Over(_) => None,
+            Body::Reloading(_) | Body::Over(_) => None,
         }
     }
 
@@ -279,6 +276,7 @@ impl<E: DocEngine> Room<E> {
         }
         match ClientFrame::decode(frame, &self.settings.messages) {
             Ok(ClientFrame::Update(update)) => self.update(id, update),
+            Ok(ClientFrame::Rescue(rescue)) => self.rescue(id, rescue),
             Ok(ClientFrame::Awareness(update)) => self.cursor(id, &update),
             Ok(ClientFrame::Join(_)) => self.close(id, CloseReason::Invalid),
             Err(error) => self.bad_frame(id, &error),

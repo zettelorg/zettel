@@ -6,9 +6,14 @@
 use std::time::{Duration, Instant};
 
 use zettel_api::UserId;
-use zettel_doc::engine::ClientId;
+use zettel_doc::engine::{ClientId, Erased};
 
-use crate::slot::{Note, NoteKey};
+use crate::frames::Rescue;
+use crate::slot::{Note, NoteChange, NoteKey};
+
+/// Stands where text was taken out of a string, so that what is left does not run together. No editor
+/// writes it.
+pub(crate) const GAP: &str = "\0";
 
 #[derive(Debug, Clone)]
 pub(crate) struct OpenNote {
@@ -22,6 +27,15 @@ pub(crate) struct OpenNote {
 pub(crate) struct Notes(Vec<OpenNote>);
 
 impl Notes {
+    /// The notes that the database has. Their ten seconds begin again.
+    pub(crate) fn loaded(notes: &[Note], due: Instant) -> Self {
+        let mut loaded = Self::default();
+        for note in notes {
+            loaded.add(note.clone(), None, due);
+        }
+        loaded
+    }
+
     pub(crate) fn add(&mut self, note: Note, deleted_by: Option<UserId>, due: Instant) {
         self.0.push(OpenNote {
             note,
@@ -51,21 +65,60 @@ impl Notes {
         self.0.iter_mut().for_each(|open| open.due = now);
     }
 
-    /// Settles the notes whose text the client has just added again. `new` is the text of its update
-    /// that the document did not have: a browser may also just repeat an old update. Each piece of
-    /// it settles one note.
-    pub(crate) fn settle(&mut self, client: ClientId, mut new: String) -> Vec<NoteKey> {
-        let mut settled = Vec::new();
-        self.0.retain(|open| {
-            let is_theirs = open.note.key.client == client;
-            let found = is_theirs.then(|| new.find(&open.note.text.text)).flatten();
-            if let Some(start) = found {
-                new.replace_range(start..start + open.note.text.text.len(), "\0");
-                settled.push(open.note.key);
+    /// Which notes of this client an update answers. `added` is the text that it brings and that has a
+    /// place on the page. Text alone proves nothing: whoever has lost an "a" may be typing "banana".
+    /// So either the browser has named the characters that it puts back, or the text is in the block
+    /// that is named after the note, which `is_in_place` tells.
+    pub(crate) fn answered(
+        &self,
+        client: ClientId,
+        mut added: String,
+        rescue: Option<&Rescue>,
+        is_in_place: impl Fn(&Note) -> bool,
+    ) -> Vec<NoteKey> {
+        let mut answered = Vec::new();
+        let theirs = self.0.iter().map(|open| &open.note);
+        for note in theirs.filter(|note| note.key.client == client) {
+            // What was added once can answer one note.
+            let Some(start) = added.find(&note.text.text) else {
+                continue;
+            };
+            let is_named = rescue.is_some_and(|rescue| rescue.covers(&note.text.clocks));
+            if is_named || is_in_place(note) {
+                added.replace_range(start..start + note.text.text.len(), GAP);
+                answered.push(note.key);
             }
-            found.is_none()
+        }
+        answered
+    }
+
+    pub(crate) fn forget(&mut self, keys: &[NoteKey]) {
+        self.0.retain(|open| !keys.contains(&open.note.key));
+    }
+
+    pub(crate) fn is_touched_by(&self, erased: &Erased) -> bool {
+        let mut notes = self.0.iter();
+        notes.any(|open| open.note.text.clone().erase(erased))
+    }
+
+    /// Takes out what somebody has deleted by name although it was gone already.
+    pub(crate) fn erase(&mut self, erased: &Erased) -> Vec<NoteChange> {
+        let mut changes = Vec::new();
+        if erased.is_empty() {
+            return changes;
+        }
+        self.0.retain_mut(|open| {
+            if open.note.text.erase(erased) {
+                let is_left = !open.note.text.text.is_empty();
+                changes.push(match is_left {
+                    true => NoteChange::Keep(open.note.clone()),
+                    false => NoteChange::Forget(open.note.key),
+                });
+                return is_left;
+            }
+            true
         });
-        settled
+        changes
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {

@@ -6,7 +6,7 @@ use std::time::Duration;
 use zettel_api::{AccessLevel, BodyPoint};
 use zettel_collab::frames::ClientFrame;
 use zettel_collab::{EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, Plan, Room};
-use zettel_doc::engine::{DocEngine, Edit, Element, NodePath, TextRun};
+use zettel_doc::engine::{DocEngine, Edit, Element, MessageLimits, NodePath, TextRun};
 
 use super::browser::{Browser, Link};
 use super::steps::Commit;
@@ -90,6 +90,13 @@ impl World {
         let Some(frame) = self.browsers[who].up.pop_front() else {
             return Ok(());
         };
+        let claims = matches!(
+            ClientFrame::decode(&frame, &MessageLimits::default()),
+            Ok(ClientFrame::Rescue(_))
+        );
+        if claims {
+            self.count("claims");
+        }
         self.input(Input::Frame { peer, frame })
     }
 
@@ -142,6 +149,28 @@ impl World {
         })
     }
 
+    /// Loads the page again. If something is unsaved, the browser asks, and this person insists.
+    pub(crate) fn reload(&mut self, who: usize) {
+        self.disconnect(who);
+        let client = self.fresh_client();
+        let old = &self.browsers[who];
+        let abandoned: Vec<_> = old.unsaved_words().cloned().collect();
+        self.oracle.given_up.extend(abandoned);
+        self.browsers[who] = Browser::new(old.who, client);
+    }
+
+    /// A page that has died sends what was on its way, and nothing more.
+    fn bury(&mut self, who: usize) -> Checked {
+        if self.browsers[who].is_dead {
+            self.count("died after a claim");
+            while !self.browsers[who].up.is_empty() {
+                self.up(who)?;
+            }
+            self.reload(who);
+        }
+        Ok(())
+    }
+
     pub(crate) fn disconnect(&mut self, who: usize) {
         self.broken.extend(self.browsers[who].peer());
         self.browsers[who].disconnect();
@@ -157,6 +186,7 @@ impl World {
 
     pub(crate) fn sync(&mut self, who: usize) -> Checked {
         self.browsers[who].flush();
+        self.bury(who)?;
         while !self.browsers[who].up.is_empty() {
             self.up(who)?;
         }
