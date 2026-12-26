@@ -7,7 +7,6 @@ import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
 import { markSignedOut } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
-import { patiently } from "@/lib/patience";
 
 import {
   claimBrowser,
@@ -90,9 +89,9 @@ const never = () => new Promise<never>(() => undefined);
 
 async function loadSession(signal: AbortSignal): Promise<SessionState> {
   const isOutdated = watchForNews();
-  // With a time limit: a question that gets no answer would stay on its way for ever, and
-  // nothing asks again while one is.
-  const now = await patiently((within) => request("GET /api/session", {}, within), signal);
+  // Every request has a time limit: a question that gets no answer would otherwise stay on its
+  // way for ever, and nothing asks again while one is.
+  const now = await request("GET /api/session", {}, signal);
   if (leaving) return never();
   const person = personIn(now);
   if (isOutdated(idOf(person))) return loadSession(signal);
@@ -188,6 +187,16 @@ export async function latestSession(): Promise<SessionState> {
   clearTimeout(timer);
   // Whatever the person is by now: an answer that came meanwhile has changed the cache already.
   return answer ?? queryClient.getQueryData(sessionQuery.queryKey) ?? known;
+}
+
+/**
+ * The server has said that the session is over, as the workspace's socket does when it closes
+ * for that reason. The dialog that asks to sign in again opens at once, above the page as it is:
+ * it does not wait for the answer to who is signed in, which may fail or take long just then.
+ */
+export function sessionEnded(): void {
+  if (leaving || currentPerson() === null) return;
+  signInPrompt.open();
 }
 
 export function useSession(): SessionState {

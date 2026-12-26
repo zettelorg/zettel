@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { WorkspaceEvent, WorkspaceId } from "@/api/types";
 
 import type { MoveInput } from "./actions";
-import { askPersonal, forgetPages, watchWorkspace, type WorkspaceEnd } from "./events";
+import { askPersonal, forgetPages, watchWorkspace, type SocketEnd } from "./events";
 import { treeSource } from "./load";
 import { savedTree, spacesQuery } from "./queries";
 import { Slot } from "./slot";
@@ -20,9 +20,9 @@ export interface Live {
   asking: Slot<readonly MoveInput[]>;
   /**
    * Opens the socket and keeps the tree current until the result is called. `onEnd` says that
-   * the workspace is over for the person.
+   * the workspace is over for the person, or their session.
    */
-  connect: (onEnd: (why: WorkspaceEnd) => void) => () => void;
+  connect: (onEnd: (why: SocketEnd) => void) => () => void;
   /**
    * Tells `on` about every event of the workspace until the result is called. There is one
    * connection for a workspace in a tab, this one: whoever else needs its events listens here.

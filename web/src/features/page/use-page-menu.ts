@@ -5,19 +5,22 @@ import type { PageNode, SubpageCopy } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { useFavouriteChange, useFavourites } from "@/features/home";
 import { atLeastLevel } from "@/features/sharing";
-import { copyPageLink, pageRef, spacesQuery, useTree, useTreeActions } from "@/features/tree";
+import {
+  copyPageLink,
+  leftOutOfCopy,
+  pageRef,
+  spacesQuery,
+  useTree,
+  useTreeActions,
+} from "@/features/tree";
 import { showToast } from "@/ui";
 
 import { called } from "./names";
 
 /** What a copy left out, in words. */
 function leftOut(skipped: number): { description: string } | null {
-  if (skipped === 0) return null;
-  const pages =
-    skipped === 1
-      ? "1 restricted page inside it was"
-      : `${skipped} restricted pages inside it were`;
-  return { description: `${pages} left out of the copy.` };
+  const description = leftOutOfCopy(skipped);
+  return description === null ? null : { description };
 }
 
 /**
