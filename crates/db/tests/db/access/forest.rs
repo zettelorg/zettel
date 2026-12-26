@@ -10,7 +10,7 @@ use proptest::test_runner::TestRunner;
 use zettel_api::{
     AccessLevel, AccessListId, Grantee, GroupId, PageId, ParentRef, TokenScope, UserId,
 };
-use zettel_db::{Db, Scope, SecretHash};
+use zettel_db::{Channel, Db, Scope, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, Tree};
 
@@ -220,7 +220,9 @@ async fn a_token_never_gets_more_than_its_scope_allows() -> Result<()> {
     ] {
         let secret = world.a.api_token(&test_db, &world.a.member, word).await?;
         let secret = zettel_api::ApiTokenSecret::try_from(secret)?;
-        let token = db.principal_by_token(&SecretHash::of(&secret)).await?;
+        let token = db
+            .principal_by_token(&SecretHash::of(&secret), Channel::Rest)
+            .await?;
         let scope = db.enter(&token.context("no token")?, world.a.id).await?;
         compare(&db, &scope, &a, &b, ceiling).await?;
     }

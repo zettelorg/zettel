@@ -3,7 +3,8 @@
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, NewApiToken, TokenScope, WorkspaceRole,
+    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, McpWrites, NewApiToken,
+    SpaceId, TokenReach, TokenScope, WorkspaceRole,
 };
 
 use super::read_all;
@@ -11,12 +12,17 @@ use crate::codec::decode;
 use crate::write::retry;
 use crate::{Authority, Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal};
 
+const WRONG_REACH: Refusal = Refusal::new(
+    ApiErrorCode::BadRequest,
+    "this scope does not go with this reach",
+);
+
 /// The columns of a [`TokenRow`].
 macro_rules! with_token_columns {
     ($before:literal, $after:literal) => {
         concat!(
             $before,
-            " id, name, scope, last_four, created_at, last_used_at, expires_at ",
+            " id, name, scope, space_id, mcp_writes_everywhere, last_four, created_at, last_used_at, expires_at ",
             $after
         )
     };
@@ -27,6 +33,8 @@ struct TokenRow {
     id: Uuid,
     name: String,
     scope: String,
+    space_id: Option<Uuid>,
+    mcp_writes_everywhere: bool,
     last_four: String,
     created_at: OffsetDateTime,
     last_used_at: Option<OffsetDateTime>,
@@ -37,15 +45,34 @@ impl TryFrom<TokenRow> for ApiToken {
     type Error = DbError;
 
     fn try_from(row: TokenRow) -> Result<Self, DbError> {
+        let mcp = if row.mcp_writes_everywhere {
+            McpWrites::Allowed
+        } else {
+            McpWrites::Refused
+        };
         Ok(Self {
             id: ApiTokenId(row.id),
             name: decode(row.name)?,
             scope: decode(row.scope.as_str())?,
+            reach: match row.space_id {
+                Some(space) => TokenReach::Space {
+                    space_id: SpaceId(space),
+                },
+                None => TokenReach::Workspace { mcp },
+            },
             last_four: row.last_four,
             created_at: row.created_at.into(),
             last_used_at: row.last_used_at.map(Into::into),
             expires_at: row.expires_at.into(),
         })
+    }
+}
+
+/// How a [`TokenReach`] is stored: its space, and whether an AI client may write everywhere.
+fn reach_columns(reach: TokenReach) -> (Option<Uuid>, bool) {
+    match reach {
+        TokenReach::Space { space_id } => (Some(space_id.0), false),
+        TokenReach::Workspace { mcp } => (None, mcp == McpWrites::Allowed),
     }
 }
 
@@ -80,8 +107,9 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `forbidden` for a guest, for the `admin` scope below admin, and for an API token. Otherwise
-    /// fails if a query fails.
+    /// `forbidden` for a guest, for the `admin` scope below admin, and for an API token.
+    /// `bad_request` for a reach that does not fit the scope, `not_found` for one to a space that the
+    /// caller cannot open. Otherwise fails if a query fails.
     pub async fn create_api_token(
         &self,
         scope: &Scope,
@@ -104,11 +132,19 @@ impl Db {
         if tx.scope().authority() != Authority::Session {
             return Err(Refusal::TOKEN_TOO_WEAK.into());
         }
+        if !new.reach.fits(new.scope) {
+            return Err(WRONG_REACH.into());
+        }
+        if let TokenReach::Space { space_id } = new.reach {
+            tx.space(space_id, AccessLevel::View).await?;
+        }
+        let (space, mcp_writes_everywhere) = reach_columns(new.reach);
         let id = ApiTokenId::generate();
         let row: TokenRow = sqlx::query_as(with_token_columns!(
             "INSERT INTO api_tokens
-                (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(days => $8))
+                (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at,
+                 space_id, mcp_writes_everywhere)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(days => $8), $9, $10)
              RETURNING",
             ""
         ))
@@ -120,6 +156,8 @@ impl Db {
         .bind(secret.last_four())
         .bind(new.scope.as_str())
         .bind(i32::from(new.lifetime.days()))
+        .bind(space)
+        .bind(mcp_writes_everywhere)
         .fetch_one(tx.conn())
         .await?;
         let entry = WorkspaceAudit::TokenCreated {

@@ -17,10 +17,15 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
-use zettel_api::{ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId};
-use zettel_db::{Committed, Db, DbError, Scope, SecretHash, WorkspaceSignal};
+use zettel_api::{ApiErrorCode, ApiTokenSecret, McpWrites, TokenReach, TokenScope, WorkspaceId};
+use zettel_db::{Channel, Committed, Db, DbError, Scope, SecretHash, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture};
+
+/// The reach of most tokens here.
+pub(crate) const EVERYWHERE: TokenReach = TokenReach::Workspace {
+    mcp: McpWrites::Refused,
+};
 
 const DISABLE: &str = "UPDATE users SET disabled_at = now() WHERE id = $1";
 const ENABLE: &str = "UPDATE users SET disabled_at = NULL WHERE id = $1";
@@ -114,7 +119,7 @@ async fn token_scope(
 ) -> Result<Scope> {
     let secret = fixture.api_token(test_db, actor, scope).await?;
     let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
-    let program = db.principal_by_token(&secret).await?;
+    let program = db.principal_by_token(&secret, Channel::Rest).await?;
     Ok(db
         .enter(&program.context("not a valid token")?, fixture.id)
         .await?)

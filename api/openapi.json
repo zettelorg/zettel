@@ -400,6 +400,9 @@
           "name": {
             "$ref": "#/components/schemas/TokenName"
           },
+          "reach": {
+            "$ref": "#/components/schemas/TokenReach"
+          },
           "scope": {
             "$ref": "#/components/schemas/TokenScope"
           }
@@ -408,6 +411,7 @@
           "id",
           "name",
           "scope",
+          "reach",
           "last_four",
           "created_at",
           "expires_at"
@@ -1345,6 +1349,14 @@
         ],
         "type": "object"
       },
+      "McpWrites": {
+        "description": "What an AI client may do with a token for the whole workspace. `refused`: it only reads, whatever\nthe scope. `allowed`: it writes wherever the token's owner may, which they agreed to.",
+        "enum": [
+          "refused",
+          "allowed"
+        ],
+        "type": "string"
+      },
       "Me": {
         "description": "The signed-in account.",
         "properties": {
@@ -1458,6 +1470,9 @@
           "name": {
             "$ref": "#/components/schemas/TokenName"
           },
+          "reach": {
+            "$ref": "#/components/schemas/TokenReach"
+          },
           "scope": {
             "$ref": "#/components/schemas/TokenScope"
           }
@@ -1465,6 +1480,7 @@
         "required": [
           "name",
           "scope",
+          "reach",
           "lifetime"
         ],
         "type": "object"
@@ -3038,6 +3054,49 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "TokenReach": {
+        "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA program that reads everything and writes somewhere can carry a private page to where other\npeople read it. One for a single space cannot: whoever reads what it writes can also read\neverything it reads.",
+        "oneOf": [
+          {
+            "description": "This space only, without its restricted pages. The token ends with the space.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              }
+            },
+            "required": [
+              "space_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Everything that its owner can reach.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "mcp": {
+                "$ref": "#/components/schemas/McpWrites"
+              }
+            },
+            "required": [
+              "mcp",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "TokenScope": {
         "description": "What a token may do, from least to most, within what its owner may do.",
@@ -7977,7 +8036,7 @@
         "x-token": "none"
       },
       "post": {
-        "description": "`forbidden`: the `admin` scope needs an admin.",
+        "description": "It goes to one space or to the whole workspace, which cannot be changed\nlater. `forbidden`: the `admin` scope needs an admin. `bad_request` about\n`reach`: a token for one space reads or writes and does no more.\n`not_found`: the caller cannot open that space.",
         "operationId": "create_api_token",
         "parameters": [
           {
