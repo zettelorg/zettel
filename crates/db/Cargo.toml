@@ -17,6 +17,7 @@ futures-util = { workspace = true }
 hex = { workspace = true }
 password-auth = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true }
 subtle = { workspace = true }
@@ -34,8 +35,7 @@ zettel-doc = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
-serde_json = { workspace = true }
-# `io-util`, `net`: a proxy that goes silent. `test-util`: waiting without waiting.
-tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+# Waiting without waiting.
+tokio = { workspace = true, features = ["test-util"] }
 # Postgres for the query tests; see crates/test-support and .config/nextest.toml.
 zettel-test-support = { workspace = true }

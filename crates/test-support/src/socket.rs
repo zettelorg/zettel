@@ -42,8 +42,23 @@ pub async fn open(
     headers: &[(HeaderName, &str)],
     receive_buffer: u32,
 ) -> Result<Result<Client, StatusCode>> {
-    let uri = format!("ws://{server}/api/workspaces/{}/events", workspace.0);
-    let mut request = uri.into_client_request()?;
+    let path = format!("/api/workspaces/{}/events", workspace.0);
+    let opened = connect(server, &path, headers, receive_buffer).await?;
+    Ok(opened.map(|stream| Client { stream }))
+}
+
+/// The same for the socket at any path.
+///
+/// # Errors
+///
+/// Fails if there is no HTTP answer.
+pub async fn connect(
+    server: SocketAddr,
+    path: &str,
+    headers: &[(HeaderName, &str)],
+    receive_buffer: u32,
+) -> Result<Result<WebSocketStream<TcpStream>, StatusCode>> {
+    let mut request = format!("ws://{server}{path}").into_client_request()?;
     for (name, value) in headers {
         let value = HeaderValue::from_str(value)?;
         request.headers_mut().insert(name.clone(), value);
@@ -52,7 +67,7 @@ pub async fn open(
     socket.set_recv_buffer_size(receive_buffer)?;
     let stream = socket.connect(server).await?;
     match tokio_tungstenite::client_async(request, stream).await {
-        Ok((stream, _)) => Ok(Ok(Client { stream })),
+        Ok((stream, _)) => Ok(Ok(stream)),
         Err(Error::Http(refused)) => Ok(Err(refused.status())),
         Err(other) => Err(other.into()),
     }

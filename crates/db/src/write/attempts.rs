@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::LIMIT_BEFORE_COMMIT;
+use super::commit::LIMIT_BEFORE_COMMIT;
 use crate::DbError;
 
 /// How much of [`LIMIT_BEFORE_COMMIT`] has to be left for another attempt. With less it would most likely do

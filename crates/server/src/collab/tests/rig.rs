@@ -1,0 +1,283 @@
+//! Open pages, and people on them who talk to the rooms as a socket does.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, bail, ensure};
+use axum::body::Bytes;
+use tokio::time::timeout;
+use zettel_api::{AccessLevel, DisplayName, PageServerMessage, PresentPerson, UserId, WorkspaceId};
+use zettel_collab::{
+    CloseReason, Entering, Have, History, PeerId, Policy, Position, Reserve, StateVector,
+};
+use zettel_db::body::BodyRef;
+use zettel_db::{ClientInfo, Db, SecretHash, SessionSecret};
+use zettel_test_support::fixtures::{PageWorld, Tree, World};
+use zettel_test_support::{Browser, TestDb};
+
+use super::store::FakeStore;
+use crate::Cpu;
+use crate::collab::outbox::{Mail, Outgoing, Signs, outbox};
+use crate::collab::registry::Seat;
+use crate::collab::room::ToRoom;
+use crate::collab::{Collab, Rooms};
+
+pub(super) const fn ms(number: u64) -> Duration {
+    Duration::from_millis(number)
+}
+
+/// Longer than anything here takes, in a time that passes by itself.
+const PATIENCE: Duration = Duration::from_secs(300);
+
+pub(super) struct Rig {
+    pub(super) store: FakeStore,
+    pub(super) collab: Collab,
+    pub(super) bodies: Vec<BodyRef>,
+}
+
+impl Rig {
+    /// So many empty pages.
+    pub(super) async fn new(pages: usize) -> Result<Self> {
+        Self::with_policy(pages, Policy::default()).await
+    }
+
+    pub(super) async fn with_policy(pages: usize, policy: Policy) -> Result<Self> {
+        let bodies = bodies(pages).await?;
+        // The database is not needed any more.
+        tokio::time::pause();
+        Ok(Self::start(FakeStore::new(), bodies, policy))
+    }
+
+    /// A server that starts now.
+    fn start(store: FakeStore, bodies: Vec<BodyRef>, policy: Policy) -> Self {
+        Self {
+            collab: Collab::with_policy(store.clone(), Cpu::with_cores(4), policy),
+            store,
+            bodies,
+        }
+    }
+
+    /// Another one on the same database, without a word to the one before.
+    pub(super) fn next_server(&self) -> Self {
+        let store = self.store.next_server();
+        Self::start(store, self.bodies.clone(), Policy::default())
+    }
+
+    pub(super) fn rooms(&self) -> &Arc<Rooms> {
+        self.collab.rooms.as_ref().unwrap()
+    }
+
+    /// Somebody new opens a page to edit it.
+    pub(super) async fn open(&self, page: usize, client: u32) -> Result<Tab> {
+        self.join(page, UserId::generate(), Browser::new(client)?)
+            .await
+    }
+
+    /// Somebody comes, maybe with what they have from before.
+    pub(super) async fn join(&self, page: usize, account: UserId, browser: Browser) -> Result<Tab> {
+        let mut tab = self.reserve(page, account, browser).await?;
+        let have = Have::Document {
+            state_vector: StateVector::new(vec![0].into()),
+            history: History::NothingToSay,
+        };
+        tab.enter(have).await?;
+        tab.until(|tab| tab.is_ready() || tab.closed.is_some())
+            .await?;
+        if let Some(why) = tab.closed {
+            bail!("closed: {why:?}");
+        }
+        tab.send_all().await?;
+        Ok(tab)
+    }
+
+    /// Only a place in the room.
+    pub(super) async fn reserve(
+        &self,
+        page: usize,
+        account: UserId,
+        mut browser: Browser,
+    ) -> Result<Tab> {
+        browser.join()?;
+        let rooms = self.rooms();
+        let seat = rooms.seat(self.bodies[page], Some(account));
+        let mut seat = seat.map_err(|why| anyhow::anyhow!("no room: {why:?}"))?;
+        let opened = seat.opened().await;
+        opened.map_err(|why| anyhow::anyhow!("the room is over: {why:?}"))?;
+        let peer = PeerId(rooms.registry.next_id());
+        let (outbox, mail, signs) = outbox(rooms.budgets.unread(account));
+        seat.leave_as(peer).await.unwrap();
+        let name = DisplayName::try_from("Somebody".to_owned())?;
+        let reserve = Reserve {
+            peer,
+            client: browser.client,
+            person: PresentPerson::new(account, name),
+            stored_owner: None,
+        };
+        seat.send(ToRoom::Reserve { reserve, outbox })
+            .await
+            .unwrap();
+        Ok(Tab {
+            browser,
+            account,
+            rooms: Arc::clone(rooms),
+            workspace: self.bodies[page].workspace_id(),
+            seat,
+            peer,
+            mail,
+            signs,
+            closed: None,
+        })
+    }
+}
+
+/// So many pages that somebody may open. Only the real database gives those out.
+async fn bodies(pages: usize) -> Result<Vec<BodyRef>> {
+    let test_db = TestDb::new().await?;
+    let world = World::create(&test_db).await?;
+    let tree = Tree::new(&test_db, &world.a);
+    let top = PageWorld::create(&test_db, &world.a).await?.team.top();
+    let db = Db::from_pool(test_db.pool().clone());
+    let secret = SessionSecret::parse(&world.a.owner.session_token).context("not a secret")?;
+    let caller = db
+        .principal_by_session(&SecretHash::of(&secret), ClientInfo::default())
+        .await?
+        .context("no session")?;
+    let scope = db.enter(&caller.into(), world.a.id).await?;
+    let mut bodies = Vec::new();
+    for number in 0..pages {
+        let page = tree.page(top, &number.to_string()).await?;
+        let access = db.page_access(&scope, page, AccessLevel::View).await?;
+        bodies.push(access.body());
+    }
+    test_db.close().await?;
+    Ok(bodies)
+}
+
+/// Somebody with a page open.
+pub(super) struct Tab {
+    pub(super) browser: Browser,
+    pub(super) account: UserId,
+    rooms: Arc<Rooms>,
+    workspace: WorkspaceId,
+    seat: Seat,
+    pub(super) peer: PeerId,
+    mail: Mail,
+    pub(super) signs: Signs,
+    pub(super) closed: Option<CloseReason>,
+}
+
+impl Tab {
+    pub(super) async fn enter(&self, have: Have) -> Result<()> {
+        let entering = Entering {
+            peer: self.peer,
+            level: AccessLevel::Edit,
+            have,
+        };
+        self.say(ToRoom::Enter(entering)).await
+    }
+
+    pub(super) async fn say(&self, letter: ToRoom) -> Result<()> {
+        let sent = self.seat.send(letter).await;
+        sent.map_err(|why| anyhow::anyhow!("the room is over: {why:?}"))
+    }
+
+    fn is_ready(&self) -> bool {
+        let mut said = self.browser.said.iter();
+        said.any(|message| matches!(message, PageServerMessage::Ready { .. }))
+    }
+
+    /// Sends everything that this socket has not sent.
+    pub(super) async fn send_all(&mut self) -> Result<()> {
+        for frame in self.browser.unsent() {
+            self.send(frame).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn send(&self, frame: Bytes) -> Result<()> {
+        let budgets = &self.rooms.budgets;
+        let load = budgets.frame(self.workspace, self.account, frame.len());
+        let load = load.context("there is no room for it")?;
+        let peer = self.peer;
+        self.say(ToRoom::Frame { peer, frame, load }).await
+    }
+
+    /// Types a line at the top, and sends it.
+    pub(super) async fn write(&mut self, line: &str) -> Result<()> {
+        self.browser.type_line(line)?;
+        self.send_all().await
+    }
+
+    /// Hears the next thing. `false` when there is nothing more.
+    async fn hear_one(&mut self) -> Result<bool> {
+        match self.mail.next().await {
+            Some(Outgoing::Frame(frame, _)) => {
+                self.browser.hear(&frame)?;
+                self.mail.written(frame.len());
+            }
+            Some(Outgoing::JoinGap) => {
+                let point = self.browser.point.context("a gap without a point")?;
+                self.enter(Have::Through(point)).await?;
+            }
+            Some(Outgoing::Close(why)) => self.closed = Some(why),
+            None => {
+                self.closed.get_or_insert(self.seat.end());
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Hears everything until something is so.
+    pub(super) async fn until(&mut self, is_so: impl Fn(&Self) -> bool) -> Result<()> {
+        let hearing = async {
+            while !is_so(self) {
+                let goes_on = self.hear_one().await?;
+                ensure!(goes_on || is_so(self), "closed: {:?}", self.closed);
+            }
+            Ok(())
+        };
+        timeout(PATIENCE, hearing)
+            .await
+            .context("it never was so")?
+    }
+
+    /// Until everything that was typed is confirmed.
+    pub(super) async fn saved(&mut self) -> Result<()> {
+        self.until(|tab| tab.browser.unsettled() == 0).await
+    }
+
+    /// Until it is closed, with the reason.
+    pub(super) async fn end(&mut self) -> Result<CloseReason> {
+        self.until(|tab| tab.closed.is_some()).await?;
+        self.closed.context("closed without a reason")
+    }
+
+    /// Hears everything that comes in this time.
+    pub(super) async fn listen(&mut self, time: Duration) -> Result<()> {
+        let hearing = async {
+            while self.hear_one().await? {}
+            anyhow::Ok(())
+        };
+        match timeout(time, hearing).await {
+            Ok(ended) => ended,
+            Err(_elapsed) => Ok(()),
+        }
+    }
+
+    pub(super) fn lines(&self) -> Vec<String> {
+        self.browser.lines().unwrap()
+    }
+}
+
+/// How many entries a page has.
+pub(super) fn stored(rig: &Rig, page: usize) -> usize {
+    rig.store
+        .page(rig.bodies[page].page_id(), |page| page.rows.len())
+}
+
+pub(super) fn point_of(rig: &Rig, page: usize) -> Position {
+    let page = rig.bodies[page].page_id();
+    rig.store
+        .page(page, |page| Position::new(page.generation, page.last()))
+}

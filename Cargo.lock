@@ -5124,6 +5124,7 @@ name = "zettel-e2e"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "futures-util",
  "proptest",
  "reqwest",
  "rmcp",
@@ -5235,6 +5236,7 @@ dependencies = [
 name = "zettel-server"
 version = "0.0.0"
 dependencies = [
+ "allocation-counter",
  "anyhow",
  "axum",
  "base64 0.23.1",
@@ -5288,6 +5290,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "zettel-api",
+ "zettel-collab",
  "zettel-doc",
 ]
 

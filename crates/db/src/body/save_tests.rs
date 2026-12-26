@@ -1,0 +1,327 @@
+//! Saves whose connection breaks, goes silent or is refused, at every step. What was typed is stored once
+//! in the end, and nobody was told "Saved" before.
+
+use anyhow::{Context as _, Result, bail};
+use tokio::time::Instant;
+use zettel_api::PageId;
+use zettel_test_support::fixtures::{PageWorld, World};
+use zettel_test_support::open_page::{OpenPage, lines};
+use zettel_test_support::{Proxy, TestDb};
+
+use super::*;
+use crate::body::{BodyRef, Opened, Started, start};
+use crate::write::tests::{Trigger, on_commit};
+
+/// A server behind a network that a test can break, and two pages on which something was typed.
+struct Typed {
+    test_db: TestDb,
+    proxy: Proxy,
+    started: Started,
+    bodies: [BodyRef; 2],
+    open: [OpenPage; 2],
+    batches: [Arc<Batch>; 2],
+}
+
+async fn typed() -> Result<Typed> {
+    let test_db = TestDb::new().await?;
+    let world = World::create(&test_db).await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let proxy = Proxy::start(&test_db).await?;
+    let started = start(&proxy.url()).await?;
+    let body = |page: PageId| BodyRef {
+        workspace: world.a.id,
+        page,
+    };
+    let bodies = [body(pages.root), body(pages.child)];
+    let mut open = Vec::new();
+    for body in &bodies {
+        let opened = started.db.open_body(&started.writer, body).await?;
+        let Opened::Body(opened) = opened else {
+            bail!("not whole: {opened:?}");
+        };
+        let mut page = OpenPage::new(opened)?;
+        let mut tab = page.join(world.a.member.id, 11)?;
+        page.type_line(&mut tab, "What was typed")?;
+        open.push((page.batch().context("nothing to save")?, page));
+    }
+    let [(one, a), (two, b)] = <[_; 2]>::try_from(open).ok().context("two pages")?;
+    Ok(Typed {
+        test_db,
+        proxy,
+        started,
+        bodies,
+        open: [a, b],
+        batches: [one, two],
+    })
+}
+
+impl Typed {
+    async fn save(&self, batches: &[Arc<Batch>]) -> Result<Vec<SaveResult>, SaveError> {
+        let Started { db, writer, .. } = &self.started;
+        let outcomes = db.save_bodies(writer, batches).await?;
+        Ok(outcomes.iter().map(BatchOutcome::result).collect())
+    }
+
+    /// As the saver does, for as long as Postgres has not given up the first attempt.
+    async fn save_until_it_is(&self, batch: &Arc<Batch>) -> Result<()> {
+        for _ in 0..200 {
+            match self.save(std::slice::from_ref(batch)).await {
+                Ok(saved) if saved == [SaveResult::Saved] => return Ok(()),
+                Ok(saved) => assert_eq!(saved, [SaveResult::Locked]),
+                Err(error) => assert!(!matches!(error, SaveError::Fenced), "{error:?}"),
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        bail!("it was never saved")
+    }
+
+    /// Makes `COMMIT` do something when a row was added to a log.
+    async fn at_commit(&self, what: Trigger) -> Result<()> {
+        on_commit(&self.test_db, what).await?;
+        self.sql(
+            "CREATE CONSTRAINT TRIGGER at_commit AFTER INSERT ON page_doc_update
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION on_commit()",
+        )
+        .await
+    }
+
+    async fn sql(&self, sql: &'static str) -> Result<()> {
+        self.test_db.run(sql, &[]).await?;
+        Ok(())
+    }
+
+    async fn rows(&self) -> Result<i64> {
+        let rows = sqlx::query_scalar("SELECT count(*) FROM page_doc_update");
+        Ok(rows.fetch_one(self.test_db.pool()).await?)
+    }
+
+    /// Waits until a `COMMIT` runs, and does something with its session.
+    async fn during_commit(&self, sql: &'static str) -> Result<()> {
+        for _ in 0..200 {
+            if self.test_db.run(sql, &[]).await? > 0 {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        bail!("nothing was committed")
+    }
+
+    /// The pages are whole, and each has what was typed once.
+    async fn end(self) -> Result<()> {
+        assert_eq!(self.rows().await?, 2);
+        for body in &self.bodies {
+            let Opened::Body(read) = self.started.db.read_body(body).await? else {
+                bail!("not whole");
+            };
+            assert_eq!(lines(&read.content)?, ["What was typed"]);
+        }
+        self.started.db.close().await;
+        self.test_db.close().await
+    }
+}
+
+const A_COMMIT: &str = "SELECT 1 FROM pg_stat_activity
+  WHERE datname = current_database() AND query = 'COMMIT' AND state = 'active'";
+
+#[tokio::test]
+async fn a_backend_that_dies_in_a_commit_has_stored_nothing_and_nobody_knows() -> Result<()> {
+    let typed = typed().await?;
+    typed.at_commit(Trigger::Stall).await?;
+    let (saved, killed) = tokio::join!(
+        typed.save(&typed.batches),
+        typed.during_commit(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+              WHERE datname = current_database() AND query = 'COMMIT' AND state = 'active'"
+        ),
+    );
+    killed?;
+    assert!(matches!(saved, Err(SaveError::Unclear(_))), "{saved:?}");
+    typed
+        .sql("DROP TRIGGER at_commit ON page_doc_update")
+        .await?;
+    assert_eq!(typed.rows().await?, 0);
+    for batch in &typed.batches {
+        typed.save_until_it_is(batch).await?;
+    }
+    typed.end().await
+}
+
+/// The network breaks in the middle of a `COMMIT`, which Postgres does not notice.
+#[tokio::test]
+async fn an_answer_that_was_lost_is_found_by_sending_the_same_again() -> Result<()> {
+    let mut typed = typed().await?;
+    typed.at_commit(Trigger::Slow).await?;
+    let (saved, seen) = tokio::join!(typed.save(&typed.batches), async {
+        typed.during_commit(A_COMMIT).await?;
+        typed.proxy.cut();
+        anyhow::Ok(())
+    });
+    seen?;
+    assert!(matches!(saved, Err(SaveError::Unclear(_))), "{saved:?}");
+    // It is still being stored, so whether it will be is not known. That holds up nobody else.
+    let [one, two] = typed.batches.clone();
+    assert_eq!(
+        typed.save(std::slice::from_ref(&one)).await?,
+        [SaveResult::Locked]
+    );
+    for batch in [&one, &two] {
+        typed.save_until_it_is(batch).await?;
+    }
+    typed.open[0].ended(one.ended(SaveResult::Saved));
+    assert!(typed.open[0].is_saved());
+    typed.end().await
+}
+
+#[tokio::test]
+async fn a_commit_that_never_answers_is_given_up() -> Result<()> {
+    let typed = typed().await?;
+    typed.at_commit(Trigger::Slow).await?;
+    let began = Instant::now();
+    let (saved, seen) = tokio::join!(typed.save(&typed.batches), async {
+        typed.during_commit(A_COMMIT).await?;
+        typed.proxy.silence();
+        anyhow::Ok(())
+    });
+    seen?;
+    assert!(matches!(saved, Err(SaveError::Unclear(_))), "{saved:?}");
+    assert!(began.elapsed() >= COMMIT_LIMIT);
+    for batch in &typed.batches {
+        typed.save_until_it_is(batch).await?;
+    }
+    typed.end().await
+}
+
+/// Nothing was sent to be committed, so it is known that nothing is stored.
+#[tokio::test]
+async fn a_connection_that_is_silent_before_the_commit_has_stored_nothing() -> Result<()> {
+    let typed = typed().await?;
+    typed
+        .sql(
+            "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$",
+        )
+        .await?;
+    typed
+        .sql(
+            "CREATE TRIGGER slow BEFORE INSERT ON page_doc_update
+             FOR EACH ROW EXECUTE FUNCTION wait()",
+        )
+        .await?;
+    let (saved, seen) = tokio::join!(typed.save(&typed.batches), async {
+        typed
+            .during_commit(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+                    AND query LIKE 'INSERT INTO page_doc_update%' AND state = 'active'",
+            )
+            .await?;
+        typed.proxy.silence();
+        anyhow::Ok(())
+    });
+    seen?;
+    assert!(matches!(saved, Err(SaveError::Failed(_))), "{saved:?}");
+    assert_eq!(typed.rows().await?, 0);
+    typed.sql("DROP TRIGGER slow ON page_doc_update").await?;
+    for batch in &typed.batches {
+        typed.save_until_it_is(batch).await?;
+    }
+    typed.end().await
+}
+
+/// Postgres says so, in an `INSERT` or only at the `COMMIT`. Nothing is stored, and that is certain.
+#[tokio::test]
+async fn a_full_disk_stores_nothing_and_says_so() -> Result<()> {
+    let typed = typed().await?;
+    typed
+        .sql(
+            "CREATE FUNCTION full_disk() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'No space left on device' USING ERRCODE = 'disk_full'; END $$",
+        )
+        .await?;
+    for (make, name) in [
+        (
+            "CREATE TRIGGER full_disk BEFORE INSERT ON page_doc_update
+             FOR EACH ROW EXECUTE FUNCTION full_disk()",
+            "DROP TRIGGER full_disk ON page_doc_update",
+        ),
+        (
+            "CREATE CONSTRAINT TRIGGER full_disk AFTER INSERT ON page_doc_update
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION full_disk()",
+            "DROP TRIGGER full_disk ON page_doc_update",
+        ),
+    ] {
+        typed.sql(make).await?;
+        let saved = typed.save(&typed.batches).await;
+        assert!(matches!(saved, Err(SaveError::Failed(_))), "{saved:?}");
+        assert_eq!(typed.rows().await?, 0);
+        typed.sql(name).await?;
+    }
+    assert_eq!(typed.save(&typed.batches).await?, [SaveResult::Saved; 2]);
+    typed.end().await
+}
+
+/// Neither other pages nor the next try of this one wait for a commit that is stuck.
+#[tokio::test]
+async fn a_commit_that_is_stuck_holds_up_nobody() -> Result<()> {
+    let typed = typed().await?;
+    typed.sql("CREATE TABLE stuck (page_id UUID)").await?;
+    typed
+        .sql(
+            "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN
+                  WHILE EXISTS (SELECT 1 FROM stuck WHERE page_id = NEW.page_id) LOOP
+                      PERFORM pg_sleep(0.01);
+                  END LOOP;
+                  RETURN NULL;
+                END $$",
+        )
+        .await?;
+    typed
+        .sql(
+            "CREATE CONSTRAINT TRIGGER at_commit AFTER INSERT ON page_doc_update
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait()",
+        )
+        .await?;
+    let [one, two] = &typed.batches;
+    let page = typed.bodies[0].page.0;
+    sqlx::query("INSERT INTO stuck VALUES ($1)")
+        .bind(page)
+        .execute(typed.test_db.pool())
+        .await?;
+    let both = async {
+        typed.during_commit(A_COMMIT).await?;
+        let saved = typed.save(&typed.batches).await?;
+        typed.sql("DELETE FROM stuck").await?;
+        anyhow::Ok(saved)
+    };
+    let (stuck, both) = tokio::join!(typed.save(std::slice::from_ref(one)), both);
+    // The first save has ended because of what came after the second, unless its time was over.
+    assert_eq!(both?, [SaveResult::Locked, SaveResult::Saved]);
+    match stuck {
+        Ok(saved) => assert_eq!(saved, [SaveResult::Saved]),
+        Err(error) => assert!(matches!(error, SaveError::Unclear(_)), "{error:?}"),
+    }
+    typed.save_until_it_is(one).await?;
+    typed.save_until_it_is(two).await?;
+    typed.end().await
+}
+
+/// A network that was silent for a while leaves every connection of the pool dead, and nobody was told.
+#[tokio::test]
+async fn a_save_finds_out_soon_that_a_connection_is_dead_and_takes_another() -> Result<()> {
+    let typed = typed().await?;
+    let pool = &typed.started.db.body_pool;
+    let all = futures_util::future::try_join_all((0..4).map(|_| pool.acquire()));
+    drop(all.await?);
+    while pool.num_idle() < 4 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    typed.proxy.silence();
+    assert_eq!(typed.save(&typed.batches).await?, [SaveResult::Saved; 2]);
+    typed.end().await
+}
+
+#[test]
+fn a_room_waits_longer_for_a_save_than_a_save_takes() {
+    let limits = Duration::from_secs(10 + 10);
+    assert!(limits < zettel_collab::Policy::default().save_lost);
+}
