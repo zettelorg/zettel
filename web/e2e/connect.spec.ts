@@ -292,8 +292,12 @@ test("Ana connects two programs, one after the other, and sees what each did and
   await again.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: `Actions for ${CLAUDE}` }).click();
   await page.getByRole("menuitem", { name: "Revoke…" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Revoke token" }).click();
-  await expect(list.getByRole("row", { name: CLAUDE })).toBeHidden();
+  const asked = page.getByRole("alertdialog");
+  await asked.getByRole("button", { name: "Revoke token" }).click();
+  // The question goes when the server has answered. Behind it the rows count as hidden anyway.
+  await expect(asked).toBeHidden();
+  await expect(list.getByRole("row", { name: CLAUDE })).toHaveCount(0);
+  await expect(list.getByRole("row", { name: CODEX })).toBeVisible();
   expect((await send(claude, "tools/list", {})).status()).toBe(401);
   expect((await tell(codex, "list_spaces", {})).code).toBe("done");
 });
