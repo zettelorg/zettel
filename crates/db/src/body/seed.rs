@@ -3,6 +3,7 @@
 use zettel_collab::{LogEntry, LogSeq, Position};
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
+use super::json::ContentColumns;
 use super::open::FIRST;
 use super::projection::store_content;
 use super::{BodyRef, NewBody, Writer};
@@ -45,7 +46,9 @@ pub async fn seed_body(
     .bind(decode::<_, i32>(DOC_SCHEMA_VERSION)?)
     .execute(tx.conn())
     .await?;
-    store_content(tx.conn(), &body, Position::new(FIRST, start), &new.content).await?;
+    let columns = ContentColumns::now(&new.content)?;
+    let at = Position::new(FIRST, start);
+    store_content(tx.conn(), (&body, at), &new.content, columns).await?;
     Ok(())
 }
 

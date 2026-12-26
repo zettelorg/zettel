@@ -22,6 +22,7 @@ mod catch_up;
 mod cleanup;
 mod column;
 mod damage;
+mod json;
 mod notes;
 mod open;
 mod projection;

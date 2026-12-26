@@ -7,6 +7,7 @@ use zettel_doc::engine::Snapshot;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use super::column::{generation, generation_column, in_time, seq_column};
+use super::json::ContentColumns;
 use super::projection::{date_page, lock_page, store_content};
 use super::{BodyRef, PageContent, Writer, notes};
 use crate::codec::decode;
@@ -68,6 +69,7 @@ impl Db {
         restart: Restart,
         new: &NewBody,
     ) -> Result<Option<Position>, DbError> {
+        let columns = ContentColumns::of(&new.content).await?;
         let mut tx = self.write_apart(body.workspace).await?;
         writer.hold(tx.conn()).await?;
         let Some(page) = lock_page(tx.conn(), body).await? else {
@@ -90,7 +92,8 @@ impl Db {
             }
         }
         let at = replace_document(tx.conn(), (writer, body, next), new).await?;
-        if let Some(changes) = store_content(tx.conn(), body, at, &new.content).await? {
+        let stored = store_content(tx.conn(), (body, at), &new.content, columns).await?;
+        if let Some(changes) = stored {
             date_page(tx.conn(), body, at, changes).await?;
         }
         tx.signal(WorkspaceSignal::BodyProjected(body.page));

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use uuid::Uuid;
-use zettel_api::{Block, BodyPoint};
+use zettel_api::BodyPoint;
 use zettel_collab::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 
 use crate::DbError;
@@ -47,14 +47,4 @@ pub(super) fn entry(seq_column: i64, writer: Uuid) -> Result<LogEntry, DbError> 
 pub(super) fn point(generation_column: i32, seq: i64, writer: Uuid) -> Result<BodyPoint, DbError> {
     let generation = generation(generation_column)?;
     Ok(Position::new(generation, entry(seq, writer)?).into())
-}
-
-/// The driver is built without JSON, so blocks go as text: write `$1::jsonb` and read `blocks::text`.
-pub(super) fn blocks_column(blocks: &[Block]) -> Result<String, DbError> {
-    serde_json::to_string(blocks).map_err(|error| DbError::Internal(error.into()))
-}
-
-pub(super) fn blocks_from_column(json: &str) -> Result<Vec<Block>, DbError> {
-    let blocks = serde_json::from_str(json);
-    blocks.map_err(|error| DbError::Internal(error.into()))
 }

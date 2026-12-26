@@ -7,7 +7,8 @@ use uuid::Uuid;
 use zettel_api::LastGoodBody;
 use zettel_collab::Generation;
 
-use super::column::{blocks_from_column, generation_column, in_time, point};
+use super::column::{generation_column, in_time, point};
+use super::json::read_blocks;
 use super::{BodyRef, Writer};
 use crate::{Db, DbError};
 
@@ -118,7 +119,7 @@ impl Db {
             .await?;
             let mut unreadable = None;
             for row in found {
-                match row.decode() {
+                match row.decode().await {
                     Ok(good) => return Ok(Some(good)),
                     Err(error) => unreadable = unreadable.or(Some(error)),
                 }
@@ -139,11 +140,11 @@ struct GoodRow {
 }
 
 impl GoodRow {
-    fn decode(self) -> Result<LastGoodBody, DbError> {
+    async fn decode(self) -> Result<LastGoodBody, DbError> {
         Ok(LastGoodBody {
             version: point(self.generation, self.seq, self.writer)?,
             at: self.at.into(),
-            blocks: blocks_from_column(&self.blocks)?,
+            blocks: read_blocks(self.blocks).await?,
         })
     }
 }

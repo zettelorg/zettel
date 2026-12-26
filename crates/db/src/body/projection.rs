@@ -1,14 +1,15 @@
 //! What search, backlinks and plain reads use of a page.
 
+use std::sync::Arc;
+
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 use zettel_api::{AccessListId, Block, PageBody};
 use zettel_collab::Position;
-use zettel_doc::blocks::{SearchText, links};
+use zettel_doc::blocks::SearchText;
 
-use super::column::{
-    blocks_column, blocks_from_column, generation_column, in_time, point, seq_column,
-};
+use super::column::{generation_column, in_time, point, seq_column};
+use super::json::{ContentColumns, read_blocks};
 use super::open::{FIRST, unwritten};
 use super::{BodyRef, Writer};
 use crate::write::ApartTx;
@@ -18,9 +19,13 @@ use crate::{Db, DbError, PageSet, WorkspaceSignal};
 /// text, and the server makes all of them again.
 pub const PROJECTOR_VERSION: i16 = 1;
 
-/// The content of a page, in the two forms that are stored. Making it takes a while for a large page.
+/// The content of a page, in the two forms that are stored. Making it takes a while for a large page, and
+/// cloning it does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PageContent {
+pub struct PageContent(Arc<Content>);
+
+#[derive(Debug, PartialEq, Eq)]
+struct Content {
     blocks: Vec<Block>,
     text: SearchText,
 }
@@ -28,20 +33,20 @@ pub struct PageContent {
 impl PageContent {
     #[must_use]
     pub fn new(blocks: Vec<Block>) -> Self {
-        Self {
+        Self(Arc::new(Content {
             text: SearchText::of(&blocks),
             blocks,
-        }
+        }))
     }
 
     #[must_use]
     pub fn blocks(&self) -> &[Block] {
-        &self.blocks
+        &self.0.blocks
     }
 
     #[must_use]
     pub fn text(&self) -> &SearchText {
-        &self.text
+        &self.0.text
     }
 }
 
@@ -83,9 +88,9 @@ pub(super) async fn lock_page(
 /// locked. A page without a projection counts as empty.
 pub(super) async fn store_content(
     conn: &mut PgConnection,
-    body: &BodyRef,
-    at: Position,
+    (body, at): (&BodyRef, Position),
     content: &PageContent,
+    columns: ContentColumns,
 ) -> Result<Option<Changes>, DbError> {
     // Of two versions of the server the one that runs now is right, also after going back to an older one.
     let changes = sqlx::query_as(
@@ -113,12 +118,12 @@ pub(super) async fn store_content(
     .bind(seq_column(at.seq))
     .bind(at.writer.0)
     .bind(PROJECTOR_VERSION)
-    .bind(blocks_column(&content.blocks)?)
-    .bind(content.text.to_stored())
+    .bind(columns.blocks)
+    .bind(content.text().to_stored())
     .fetch_optional(&mut *conn)
     .await?;
     if changes.is_some() {
-        store_links(conn, body, &content.blocks).await?;
+        store_links(conn, body, columns.links).await?;
     }
     Ok(changes)
 }
@@ -127,9 +132,8 @@ pub(super) async fn store_content(
 async fn store_links(
     conn: &mut PgConnection,
     body: &BodyRef,
-    blocks: &[Block],
+    targets: Vec<Uuid>,
 ) -> Result<(), DbError> {
-    let targets: Vec<Uuid> = links(blocks).pages.iter().map(|page| page.0).collect();
     sqlx::query(
         "DELETE FROM page_link
           WHERE workspace_id = $1 AND source_page_id = $2 AND target_page_id <> ALL ($3)",
@@ -229,12 +233,14 @@ impl Db {
     ) -> Result<bool, DbError> {
         in_time(async {
             let Projection { at, content } = projection;
+            let columns = ContentColumns::of(content).await?;
             let mut tx = self.write_apart(body.workspace).await?;
             writer.hold(tx.conn()).await?;
             let Some(page) = lock_page(tx.conn(), body).await? else {
                 return Ok(false);
             };
-            let Some(changes) = store_content(tx.conn(), body, *at, content).await? else {
+            let stored = store_content(tx.conn(), (body, *at), content, columns).await?;
+            let Some(changes) = stored else {
                 return Ok(false);
             };
             date_page(tx.conn(), body, *at, changes).await?;
@@ -296,7 +302,10 @@ impl Db {
         .bind(PROJECTOR_VERSION)
         .fetch_optional(&self.pool)
         .await?;
-        row.map_or(Ok(None), |row| row.decode(body))
+        match row {
+            Some(row) => row.decode(body).await,
+            None => Ok(None),
+        }
     }
 }
 
@@ -310,7 +319,7 @@ struct ProjectedRow {
 }
 
 impl ProjectedRow {
-    fn decode(self, body: &BodyRef) -> Result<Option<PageBody>, DbError> {
+    async fn decode(self, body: &BodyRef) -> Result<Option<PageBody>, DbError> {
         if !self.is_opened {
             return Ok(Some(PageBody {
                 version: Position::new(FIRST, unwritten(body.page)).into(),
@@ -324,7 +333,7 @@ impl ProjectedRow {
         };
         Ok(Some(PageBody {
             version: point(generation, seq, writer)?,
-            blocks: blocks_from_column(&blocks)?,
+            blocks: read_blocks(blocks).await?,
         }))
     }
 }

@@ -204,7 +204,7 @@ async fn entries_that_are_missing_at_the_end_are_noticed() -> Result<()> {
     let revision = NewRevision {
         at: end(&read),
         cause: RevisionCause::Auto,
-        blocks: vec![paragraph("The first line"), paragraph("The second line")],
+        content: PageContent::new(vec![paragraph("The first line")]),
     };
     server
         .db()

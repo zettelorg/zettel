@@ -240,8 +240,8 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
     let page = server.pages.child;
     let body = server.body(page).await?;
     let capture = async |at, cause, text: &str| {
-        let blocks = vec![paragraph(text)];
-        let revision = NewRevision { at, cause, blocks };
+        let content = PageContent::new(vec![paragraph(text)]);
+        let revision = NewRevision { at, cause, content };
         server
             .db()
             .capture_revision(server.writer(), &body, &revision)
@@ -430,7 +430,7 @@ async fn a_server_that_was_replaced_settles_nothing() -> Result<()> {
     let revision = NewRevision {
         at: end(&read),
         cause: RevisionCause::Auto,
-        blocks: Vec::new(),
+        content: PageContent::new(Vec::new()),
     };
     let projection = Projection {
         at: end(&read),

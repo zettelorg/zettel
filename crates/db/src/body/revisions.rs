@@ -1,12 +1,12 @@
 //! Versions of a page that are kept.
 
-use zettel_api::Block;
 use zettel_collab::Position;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
-use super::column::{blocks_column, generation_column, in_time, seq_column};
+use super::column::{generation_column, in_time, seq_column};
+use super::json::ContentColumns;
 use super::projection::lock_page;
-use super::{BodyRef, Writer};
+use super::{BodyRef, PageContent, Writer};
 use crate::codec::decode;
 use crate::{Db, DbError};
 
@@ -49,7 +49,7 @@ impl RevisionCause {
 pub struct NewRevision {
     pub at: Position,
     pub cause: RevisionCause,
-    pub blocks: Vec<Block>,
+    pub content: PageContent,
 }
 
 impl Db {
@@ -73,6 +73,7 @@ impl Db {
         body: &BodyRef,
         revision: &NewRevision,
     ) -> Result<(), DbError> {
+        let columns = ContentColumns::of(&revision.content).await?;
         let mut tx = self.body_pool.begin().await?;
         writer.hold(&mut tx).await?;
         // Or two that keep the same version would both find none.
@@ -108,7 +109,7 @@ impl Db {
         .bind(revision.at.writer.0)
         .bind(decode::<_, i32>(DOC_SCHEMA_VERSION)?)
         .bind(revision.cause.as_str())
-        .bind(blocks_column(&revision.blocks)?)
+        .bind(columns.blocks)
         .execute(&mut *tx)
         .await?;
         Ok(tx.commit().await?)
