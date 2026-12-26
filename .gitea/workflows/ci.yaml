@@ -48,9 +48,10 @@ permissions:
   contents: read
 
 concurrency:
-  # One run per PR (newer pushes cancel older ones); pushes to main each run to completion so
-  # every commit on main gets a verdict.
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # One run per PR (newer pushes cancel older ones). A push to main is a group of its own, by its
+  # commit: in a shared group a third push cancels the one that waits, cancel-in-progress or not, and
+  # that commit would never get a verdict.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

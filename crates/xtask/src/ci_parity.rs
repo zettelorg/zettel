@@ -9,6 +9,8 @@
 //! it needs, and no `continue-on-error` may appear. Each lets a gate go red without turning that
 //! check red.
 //!
+//! The steps themselves must have the one form in which a failing gate fails its step (`ci_steps`).
+//!
 //! The steps that only prepare a job (`SETUP_TASKS`: the tools, the CI cache) check nothing, so they
 //! are left out of the comparison. A workflow file where Gitea or the linters do not look
 //! (`misplaced_workflows`) fails too: it would sit there and gate nothing.
@@ -22,6 +24,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow, bail};
 
 use crate::ci_jobs::{self, CI_JOB, Jobs};
+use crate::ci_steps;
 use crate::repo;
 use crate::report::{Report, Section};
 
@@ -49,7 +52,7 @@ const SETUP_TASKS: &[&str] = &[
     "web:install",
 ];
 
-fn is_task_char(c: char) -> bool {
+pub(crate) fn is_task_char(c: char) -> bool {
     c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, ':' | '_' | '-')
 }
 
@@ -108,6 +111,8 @@ pub(crate) struct Workflow {
     pub(crate) jobs: Jobs,
     /// Workflow files in a place where they do not run, or are not linted.
     pub(crate) misplaced: Vec<String>,
+    /// Lines that let a gate fail unseen, or not run.
+    pub(crate) loose: Vec<String>,
 }
 
 /// The files of `listed` that look like workflows and are not where Gitea and `lint:workflows` read
@@ -224,6 +229,13 @@ pub(crate) fn evaluate(
         ),
     ));
     report.push(Section::new(
+        format!("line(s) in {WORKFLOW} that can hide a failing gate or skip it"),
+        workflow.loose.clone(),
+        "Run a task as `run: mise run <task>` and nothing else on the line, without `if:` or \
+         `shell:`. Put what the step needs beyond that in the task. `if: always()` is for a set-up \
+         task only.",
+    ));
+    report.push(Section::new(
         format!("`continue-on-error` in {WORKFLOW}"),
         jobs.continue_on_error.clone(),
         "Remove it: a gate allowed to fail is not a gate. Make the step reliable, or move a \
@@ -242,6 +254,7 @@ fn read_workflow(root: &Path) -> Result<Workflow> {
         tasks: workflow_tasks(&text),
         jobs: ci_jobs::read(&text),
         misplaced: misplaced_workflows(&repo::listed_files(root)?),
+        loose: ci_steps::loose(&text, &setup_tasks()),
     })
 }
 
@@ -274,6 +287,7 @@ mod tests {
             tasks: set(tasks),
             jobs,
             misplaced: Vec::new(),
+            loose: Vec::new(),
         }
     }
 
@@ -406,6 +420,16 @@ mod tests {
     }
 
     #[test]
+    fn a_loose_step_fails() {
+        let workflow = Workflow {
+            loose: vec!["line 9: run: mise run a || true".to_owned()],
+            ..workflow(&["a"], needed())
+        };
+        let text = failure(&workflow, &["a"], &[]);
+        assert!(text.contains("line 9: run: mise run a || true"), "{text}");
+    }
+
+    #[test]
     fn a_workflow_in_the_wrong_place_fails() {
         let listed = [
             ".gitea/actionlint.yaml",
@@ -438,5 +462,6 @@ mod tests {
         assert_eq!(jobs.checked, needs, "{jobs:?}");
         assert!(jobs.continue_on_error.is_empty(), "{jobs:?}");
         assert_eq!(workflow.misplaced, Vec::<String>::new());
+        assert_eq!(workflow.loose, Vec::<String>::new());
     }
 }
