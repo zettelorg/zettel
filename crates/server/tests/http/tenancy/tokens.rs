@@ -174,3 +174,43 @@ async fn an_ai_client_writes_only_with_consent_or_inside_a_space() -> Result<()>
     }
     db.close().await
 }
+
+/// Each token has 60 changes, and gets one back every 10 seconds. A slow machine may see a few more go
+/// through.
+#[tokio::test]
+async fn an_ai_client_changes_only_so_much_and_reads_on() -> Result<()> {
+    let (db, world, rest) = world().await?;
+    let (a, admin) = (&world.a, &world.a.admin);
+    let allowed = json!({ "kind": "workspace", "mcp": "allowed" });
+    let new =
+        json!({ "name": "Assistant", "scope": "admin", "reach": allowed, "lifetime": "week" });
+    let made = send(&rest, admin, Method::POST, &uri(a, "/tokens"), new).await?;
+    let made: CreatedApiToken = made.json()?;
+    let secret = made.secret.expose();
+    let groups = uri(a, "/groups");
+    let name = |n: u32| json!({ "name": format!("Group {n}") });
+
+    let app = App::for_ai_clients(&db);
+    let mut changed = 0;
+    let refused = loop {
+        let answer = send_with_token(&app, secret, Method::POST, &groups, name(changed)).await?;
+        if answer.status != StatusCode::CREATED {
+            break answer;
+        }
+        changed += 1;
+        anyhow::ensure!(changed < 120, "nothing stops it");
+    };
+    assert_eq!(refused.refused_as()?, (429, ApiErrorCode::RateLimited));
+    assert!(refused.headers.contains_key("retry-after"), "{refused:?}");
+    assert!(changed >= 60, "{changed}");
+
+    let read = send_with_token(&app, secret, Method::GET, &groups, Value::Null).await?;
+    assert_eq!(read.status, StatusCode::OK);
+    let person = send(&app, admin, Method::POST, &groups, name(200)).await?;
+    assert_eq!(person.status, StatusCode::CREATED);
+    for n in 201..270 {
+        let program = send_with_token(&rest, secret, Method::POST, &groups, name(n)).await?;
+        assert_eq!(program.status, StatusCode::CREATED, "over REST");
+    }
+    db.close().await
+}

@@ -12,7 +12,7 @@ use axum::extract::{MatchedPath, Request, State};
 use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
-use zettel_api::{EmailAddress, UserId};
+use zettel_api::{ApiTokenId, EmailAddress, UserId};
 
 use super::Client;
 use super::connections::Connections;
@@ -40,6 +40,19 @@ const PER_ADDRESS: Rate = Rate {
 const PER_PASSWORD: Rate = Rate {
     size: 10,
     refill: Duration::from_secs(90),
+};
+
+/// For the requests with one API token. A program that goes on and on must not hold up the others.
+const PER_TOKEN: Rate = Rate {
+    size: 600,
+    refill: Duration::from_millis(50),
+};
+
+/// For what an AI client changes with one API token. A person has to be able to see what happens, and to
+/// stop it.
+const PER_TOKEN_CHANGES: Rate = Rate {
+    size: 60,
+    refill: Duration::from_secs(10),
 };
 
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
@@ -104,6 +117,8 @@ pub struct Limits {
     logins: PerNetwork<()>,
     accounts: PerNetwork<EmailAddress>,
     own_passwords: Buckets<UserId>,
+    tokens: Buckets<ApiTokenId>,
+    changes_by_ai: Buckets<ApiTokenId>,
     connections: Connections,
 }
 
@@ -114,6 +129,8 @@ impl Default for Limits {
             logins: PerNetwork::new(PER_ADDRESS),
             accounts: PerNetwork::new(PER_PASSWORD),
             own_passwords: Buckets::new(PER_PASSWORD),
+            tokens: Buckets::new(PER_TOKEN),
+            changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             connections: Connections::default(),
         }
     }
@@ -138,6 +155,18 @@ impl Limits {
         let now = Instant::now();
         self.logins.attempt(ip, &(), now)?;
         self.accounts.attempt(ip, email, now)
+    }
+
+    /// Counts a request with an API token that is valid.
+    pub(crate) fn token(&self, token: ApiTokenId) -> Result<(), AppError> {
+        let taken = self.tokens.take(&token, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// Counts a change that an AI client is about to make with this token.
+    pub(crate) fn change_by_ai(&self, token: ApiTokenId) -> Result<(), AppError> {
+        let taken = self.changes_by_ai.take(&token, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
     }
 
     /// Counts an attempt by somebody who is signed in to prove that they know the password.
@@ -362,6 +391,25 @@ mod tests {
             matches!(refused, Err(AppError::RateLimited { wait }) if wait <= seconds(90)),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn a_token_has_600_requests_and_60_changes_and_gets_them_back_one_by_one() {
+        let limits = Limits::default();
+        let (token, other) = (ApiTokenId::generate(), ApiTokenId::generate());
+        let now = Instant::now();
+        for (buckets, size, wait) in [
+            (&limits.tokens, 600, Duration::from_millis(50)),
+            (&limits.changes_by_ai, 60, seconds(10)),
+        ] {
+            for _ in 0..size {
+                assert_eq!(buckets.take(&token, now), Ok(()));
+            }
+            assert_eq!(buckets.take(&token, now), Err(wait));
+            assert_eq!(buckets.take(&other, now), Ok(()));
+            assert_eq!(buckets.take(&token, now + wait), Ok(()));
+            assert_eq!(buckets.take(&token, now + wait), Err(wait));
+        }
     }
 
     #[test]

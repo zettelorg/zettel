@@ -2,16 +2,18 @@
 
 use std::marker::PhantomData;
 
-use axum::extract::{FromRequestParts, Path};
+use axum::extract::{FromRequestParts, MatchedPath, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
 use zettel_api::{TokenScope, WorkspaceId, WorkspaceRole};
-use zettel_db::{Authority, Refusal, Scope};
+use zettel_db::{Authority, Channel, Credential, Principal, Refusal, Scope};
+use zettel_ops::Effect;
 
 use super::principal::principal;
 use crate::AppState;
 use crate::app_error::AppError;
+use crate::openapi::effect;
 
 /// A member who passed the gate `G`. The workspace is the `{workspace_id}` in the path.
 ///
@@ -128,7 +130,26 @@ async fn enter<G: Gate>(parts: &mut Parts, state: &AppState) -> Result<Scope, Ap
     if !goes_far_enough(scope.authority(), G::TOKENS, &parts.method) {
         return Err(Refusal::TOKEN_TOO_WEAK.into());
     }
+    count_change_by_ai(&caller, parts, state)?;
     Ok(scope)
+}
+
+/// Counts what an AI client is about to change. Reading is free, also by a `POST` that only asks.
+fn count_change_by_ai(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
+    let Credential::Token {
+        id,
+        channel: Channel::Mcp,
+        ..
+    } = caller.credential()
+    else {
+        return Ok(());
+    };
+    let route = parts.extensions.get::<MatchedPath>();
+    let route = route.map_or("", MatchedPath::as_str);
+    if effect(&parts.method, route)? != Some(Effect::Read) {
+        state.limits().change_by_ai(*id)?;
+    }
+    Ok(())
 }
 
 /// Whether a credential passes `rule`. A session always does.

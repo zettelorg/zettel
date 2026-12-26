@@ -7,7 +7,8 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, header};
 use zettel_api::{ApiErrorCode, ApiTokenSecret};
 use zettel_db::{
-    Channel, InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal, SessionSecret,
+    Channel, Credential, InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal,
+    SessionSecret,
 };
 
 use super::SessionCookie;
@@ -67,6 +68,22 @@ fn channel(parts: &Parts) -> Channel {
     channel.unwrap_or(Channel::Rest)
 }
 
+/// The program with this API token. Every request that gets this far counts for the token's limit.
+async fn program(
+    secret: &SecretHash<ApiTokenSecret>,
+    parts: &Parts,
+    state: &AppState,
+) -> Result<Option<Principal>, AppError> {
+    let program = state.db().principal_by_token(secret, channel(parts));
+    let Some(program) = program.await? else {
+        return Ok(None);
+    };
+    if let Credential::Token { id, .. } = program.credential() {
+        state.limits().token(*id)?;
+    }
+    Ok(Some(program))
+}
+
 /// Whoever sent the request, a person or a program.
 pub(super) async fn principal(
     parts: &Parts,
@@ -77,10 +94,7 @@ pub(super) async fn principal(
         Presented::Session(secret) => {
             Ok(session(&secret, parts, state).await?.map(Principal::from))
         }
-        Presented::Token(secret) => Ok(state
-            .db()
-            .principal_by_token(&secret, channel(parts))
-            .await?),
+        Presented::Token(secret) => program(&secret, parts, state).await,
     }
 }
 
@@ -145,11 +159,7 @@ impl FromRequestParts<AppState> for CurrentSession {
         let person = match presented(&parts.headers, state.session_cookie()) {
             Presented::Nothing => None,
             Presented::Session(secret) => session(&secret, parts, state).await?,
-            Presented::Token(secret) => match state
-                .db()
-                .principal_by_token(&secret, channel(parts))
-                .await?
-            {
+            Presented::Token(secret) => match program(&secret, parts, state).await? {
                 None => None,
                 Some(_program) => {
                     return Err(AppError::refused(
