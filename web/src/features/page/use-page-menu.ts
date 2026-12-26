@@ -3,16 +3,9 @@ import { useRouter } from "@tanstack/react-router";
 
 import type { PageNode, SubpageCopy } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { useFavouriteChange } from "@/features/home";
+import { useFavouriteChange, useFavourites } from "@/features/home";
 import { atLeastLevel } from "@/features/sharing";
-import {
-  copyPageLink,
-  favoritesQuery,
-  pageRef,
-  spacesQuery,
-  useTree,
-  useTreeActions,
-} from "@/features/tree";
+import { copyPageLink, pageRef, spacesQuery, useTree, useTreeActions } from "@/features/tree";
 import { showToast } from "@/ui";
 
 import { called } from "./names";
@@ -28,15 +21,15 @@ function leftOut(skipped: number): { description: string } | null {
 }
 
 /**
- * Whether the page is among the reader's favourites, and the change of that. The star follows the
+ * Whether the page is among the reader's favourites, and the change of that. The list is the one
+ * the workspace keeps next to the tree, so opening a page asks for nothing. The star follows the
  * server: the list is asked for again after every change, and a failure is said by name.
  */
 function useFavorite(node: PageNode) {
-  const { id } = useWorkspace();
-  const favorites = useQuery(favoritesQuery(id));
+  const { list } = useFavourites();
   const change = useFavouriteChange();
   // `undefined` until the list is there: the menu then offers neither.
-  const is = favorites.data?.some(({ page_id }) => page_id === node.id);
+  const is = list?.some(({ page_id }) => page_id === node.id);
   return {
     is,
     failures: change.failures,
@@ -66,13 +59,16 @@ function useMayAddBeside(node: PageNode): boolean {
 
 /** Everything the menu of a page can do, and what it may offer to this reader. */
 export function usePageMenu(node: PageNode) {
-  const { slug } = useWorkspace();
+  const { slug, role } = useWorkspace();
   const router = useRouter();
   const tree = useTree();
   const actions = useTreeActions();
   const favorite = useFavorite(node);
   const mayEdit = atLeastLevel(node.level, "edit");
-  const mayCopy = useMayAddBeside(node);
+  // The server refuses a guest who copies a restricted page, because nobody would have full
+  // access to the copy, and a guest cannot see which pages are restricted. So a guest is not
+  // offered what may only be refused.
+  const mayCopy = useMayAddBeside(node) && role !== "guest";
   const inside = { in: "page", page_id: node.id } as const;
   const hasSubpages = tree.status === "ready" && tree.tree.childrenOf(inside).length > 0;
   const address = (page: Pick<PageNode, "id" | "title">) =>

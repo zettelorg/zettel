@@ -44,6 +44,9 @@ const components: EmojiPickerListComponents = {
   ),
 };
 
+/** Gives the search field the focus when it is drawn. One function, so it runs once a field. */
+const takeFocus = (field: HTMLInputElement | null) => field?.focus();
+
 const note = "absolute inset-0 grid place-items-center px-4 text-center text-sm text-ink-muted";
 
 export interface IconPickerProps {
@@ -65,7 +68,10 @@ export function IconPicker({ onPick, onRemove }: IconPickerProps) {
       className="flex h-[22rem] max-h-[70dvh] w-fit flex-col"
     >
       <div className="mb-1 flex items-center gap-2">
+        {/* The popup opens before this code is there, the first time: the field takes the focus
+            when it arrives, as it has it on every later opening. */}
         <EmojiPicker.Search
+          ref={takeFocus}
           aria-label="Search emoji"
           placeholder="Search emoji"
           className={textInput}

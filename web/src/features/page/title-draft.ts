@@ -1,233 +1,394 @@
+import { fitted, onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
+
 /**
  * The title of a page while somebody types it: what the field shows, and when what was typed is
- * sent. A pure state machine. Time comes in as numbers of one clock, and the title as the server
- * has it comes in with every event that needs it, so every rule can be tested without either.
+ * sent. A pure state machine: time comes in as numbers of one clock, and what the server says as
+ * events, so every rule can be tested without either.
  *
- * Two things must never happen here: that typed text is lost, and that it is replaced by somebody
- * else's title while it is being typed. So the field shows the server's title only while nothing
- * was changed, and one request is on its way at a time, so that the last title sent is the last
- * one typed.
+ * What must never happen here: that typed text is lost, that it is replaced by somebody else's
+ * title while it is typed, or that an older text is saved over a newer one. So the field shows the
+ * server's title only while nothing was changed; one title is on its way at a time, and the
+ * newest text follows it; when the screen or the window goes, the newest text is sent at once,
+ * next to the one that is still on its way; and a text that could not be saved stays in the
+ * field, or is handed back when the field is gone.
  */
 
 /** How long after the last key a title is sent. */
 export const SAVE_AFTER_MS = 300;
+
+/** How long an answer is waited for. After that nobody knows whether the title was saved. */
+export const GIVE_UP_AFTER_MS = 20_000;
 
 export type TitleDraft =
   /** Nothing was typed: the field shows the server's title, also when somebody else changes it. */
   | { status: "idle" }
   /** `base` is the server's title that `draft` was typed over. */
   | { status: "editing"; draft: string; base: string }
-  /** `sent` is on its way. `draft` is what the field holds, which may be newer. */
-  | { status: "saving"; draft: string; sent: string; base: string }
-  /** The last title sent was not saved, or nobody knows (`lost`). The text stays. */
-  | { status: "failed"; draft: string; base: string; lost: boolean };
+  | {
+      status: "saving";
+      /** What the field holds, which may be newer than what was sent. */
+      draft: string;
+      /** The title that is on its way, as save number `id`. */
+      sent: string;
+      id: number;
+      base: string;
+      /** Somebody else's title that `sent` replaces for certain: it was there before it went. */
+      over: string | null;
+      /** Somebody else's title that arrived while `sent` was on its way. */
+      theirs: string | null;
+    }
+  /** The last title sent was not saved (`why`), or nobody knows (`lost`). The text stays. */
+  | { status: "failed"; draft: string; base: string; lost: boolean; why: string };
 
 export interface TitleState {
   title: TitleDraft;
+  /** The title as the server has it, as far as this browser knows. */
+  server: string;
   /** An input method is putting a character together. Nothing is sent until it is done. */
   composing: boolean;
-  /** When the draft is sent by itself, or `null` when nothing waits for the clock. */
+  /** When the clock is needed next: to send the draft, or to give up on an answer. */
   due: number | null;
+  /** The screen with the field was left for another one. */
+  left: boolean;
+  /** How many titles were sent. Each save has its number, and an answer says which it is to. */
+  sends: number;
+  /** Titles whose answer never came. When one of them turns up at the server, it is this one's. */
+  unanswered: readonly string[];
+  /** How many characters the last input was longer than a title may be, and was cut by. */
+  cut: number;
 }
 
 /** The state of a title nobody has typed in. */
-export const untouched: TitleState = { title: { status: "idle" }, composing: false, due: null };
+export function untouched(server: string): TitleState {
+  return {
+    title: { status: "idle" },
+    server,
+    composing: false,
+    due: null,
+    left: false,
+    sends: 0,
+    unanswered: [],
+    cut: 0,
+  };
+}
 
 export type TitleEvent =
   /** The field's text changed. */
-  | { type: "typed"; text: string; server: string; now: number }
+  | { type: "typed"; text: string; now: number }
   | { type: "composing"; on: boolean; now: number }
   /** The clock: `due` may have come. */
-  | { type: "tick"; server: string; now: number }
+  | { type: "tick"; now: number }
   /** The field was left, or Enter was pressed, or the person asked to try again. */
-  | { type: "flush"; server: string }
-  /** The page is left for another screen, or the window is. */
-  | { type: "leave"; server: string }
-  /** The server's title changed. */
+  | { type: "flush"; now: number }
+  /** The window is hidden, closed, reloaded or left: there may be no later. */
+  | { type: "hide"; now: number }
+  /** The screen with the field is left for another one, or the field is taken away. */
+  | { type: "leave"; now: number }
+  /** The screen with the field is shown again. */
+  | { type: "join" }
+  /** The server's title changed, as the tree tells it. */
   | { type: "server"; title: string }
-  | { type: "saved" }
-  | { type: "failed"; lost: boolean };
+  /** Save `id` was answered: `title` is what the server made of it. */
+  | { type: "saved"; id: number; title: string; now: number }
+  /** Save `id` was refused (`why`), or its answer never came (`lost`). */
+  | { type: "failed"; id: number; lost: boolean; why: string; now: number };
 
 /** A title to send. */
 export interface Save {
+  id: number;
   title: string;
-  /**
-   * The title somebody else gave the page while this one was typed, and which this one replaces.
-   * The screen says so: their change is not lost without a trace either.
-   */
-  over: string | null;
+}
+
+/** A typed title that could not be saved and has no field to stay in: for the person to keep. */
+export interface Unsaved {
+  title: string;
+  lost: boolean;
+  why: string;
 }
 
 export interface Step {
   state: TitleState;
   save: Save | null;
+  /** Somebody else's title that the title just saved replaced. Their change leaves a trace too. */
+  replaced: string | null;
+  unsaved: Unsaved | null;
+  /** A save nobody waits for any longer: its request can be let go. */
+  abandoned: number | null;
 }
 
-/** A title is one line. What is pasted with line breaks becomes one, with a space for each run. */
-export function singleLine(text: string): string {
-  return text.replace(/[\r\n]+/g, " ");
-}
+type Saving = Extract<TitleDraft, { status: "saving" }>;
 
 /** What the field shows. An empty title is drawn as "Untitled" by the field's placeholder. */
-export function shownTitle({ title }: TitleState, server: string): string {
+export function shownTitle({ title, server }: TitleState): string {
   return title.status === "idle" ? server : title.draft;
 }
 
-const stay = (state: TitleState): Step => ({ state, save: null });
+/** Whether nothing is typed and nothing is on its way: there is nothing left to keep. */
+export function isSettled({ title }: TitleState): boolean {
+  return title.status === "idle";
+}
+
+const only = (state: TitleState): Step => ({
+  state,
+  save: null,
+  replaced: null,
+  unsaved: null,
+  abandoned: null,
+});
+
+const idle = (state: TitleState): TitleState => ({
+  ...state,
+  due: null,
+  title: { status: "idle" },
+});
 
 /** When to send a draft that was typed at `now`. */
 const dueAfter = (state: TitleState, now: number) => (state.composing ? null : now + SAVE_AFTER_MS);
 
-function typed(state: TitleState, text: string, server: string, now: number): Step {
-  const { title } = state;
-  const due = dueAfter(state, now);
-  switch (title.status) {
-    case "idle":
-      return stay({ ...state, due, title: { status: "editing", draft: text, base: server } });
-    case "editing":
-    case "saving":
-      return stay({ ...state, due, title: { ...title, draft: text } });
-    case "failed":
-      return stay({
-        ...state,
-        due,
-        title: { status: "editing", draft: text, base: title.base },
-      });
-  }
+/** Sends `draft` as the next save. `over` is somebody else's title that it replaces for certain. */
+function send(
+  state: TitleState,
+  draft: string,
+  base: string,
+  over: string | null,
+  now: number,
+): Step {
+  const id = state.sends + 1;
+  const sent = draft.trim();
+  const title: Saving = { status: "saving", draft, sent, id, base, over, theirs: null };
+  return {
+    ...only({ ...state, sends: id, due: now + GIVE_UP_AFTER_MS, title }),
+    save: { id, title: sent },
+  };
 }
 
-/** Whether the field holds something to send, or is as it was: the clock only matters for the first. */
-function isChanged(title: TitleDraft): boolean {
-  switch (title.status) {
-    case "idle":
-    case "failed":
-      return false;
-    case "editing":
-      return title.draft.trim() !== title.base;
-    case "saving":
-      return title.draft.trim() !== title.sent;
-  }
-}
-
-function composing(state: TitleState, on: boolean, now: number): Step {
-  const due = !on && isChanged(state.title) ? now + SAVE_AFTER_MS : null;
-  return stay({ ...state, composing: on, due });
+/** Somebody else's title that stands at the server now, where `base` was expected. */
+function theirsNow({ server, unanswered }: TitleState, base: string): string | null {
+  return server === base || unanswered.includes(server) ? null : server;
 }
 
 /** How a draft that is not sent ends: the field goes on as it is, or it is over. */
 type Rest = "stays" | "ends";
 
 /**
- * Sends the draft, unless the server has it already. `rest` says what becomes of a field with
- * nothing to send: after a pause in typing it stays as it was typed, white space and all, and when
- * it is left it shows the server's title again.
+ * Sends the draft, unless the server has it already. `rest` says what becomes of the field: after
+ * a pause in typing it stays as it was typed, white space and all, and when it is left it shows
+ * the server's title again. `seen` is somebody else's title that is known to have been there.
  */
-function send(state: TitleState, draft: string, base: string, server: string, rest: Rest): Step {
+function sendOrRest(
+  state: TitleState,
+  draft: string,
+  base: string,
+  rest: Rest,
+  now: number,
+  seen: string | null = null,
+): Step {
   const title = draft.trim();
-  const clear = { ...state, due: null };
-  // Typed back to where it started, or to what somebody else made of it meanwhile.
-  if (title === base || title === server) {
-    if (rest === "ends") return stay({ ...clear, title: { status: "idle" } });
-    const kept = title === server ? draft : server;
-    return stay({ ...clear, title: { status: "editing", draft: kept, base: server } });
+  const { server } = state;
+  if (title !== base && title !== server) {
+    const over = seen ?? theirsNow(state, base);
+    return send(state, rest === "ends" ? title : draft, base, over === title ? null : over, now);
   }
-  return {
-    state: {
-      ...clear,
-      title: { status: "saving", draft: rest === "ends" ? title : draft, sent: title, base },
-    },
-    save: { title, over: server === base ? null : server },
-  };
+  // Typed back to where it started, or to what somebody else made of it meanwhile.
+  if (rest === "ends") return only(idle(state));
+  const kept = title === server ? draft : server;
+  return only({ ...state, due: null, title: { status: "editing", draft: kept, base: server } });
 }
 
-function flush(state: TitleState, server: string, rest: Rest): Step {
+function typed(state: TitleState, raw: string, now: number): Step {
+  const { text, cut } = fitted(onOneLine(raw), PAGE_TITLE_MAX);
   const { title } = state;
+  const next = { ...state, cut, left: false };
+  switch (title.status) {
+    case "idle":
+      return only({
+        ...next,
+        due: dueAfter(state, now),
+        title: { status: "editing", draft: text, base: state.server },
+      });
+    case "editing":
+      return only({ ...next, due: dueAfter(state, now), title: { ...title, draft: text } });
+    case "saving":
+      // The clock stays as it is: it says when to give up on the answer.
+      return only({ ...next, title: { ...title, draft: text } });
+    case "failed":
+      return only({
+        ...next,
+        due: dueAfter(state, now),
+        title: { status: "editing", draft: text, base: title.base },
+      });
+  }
+}
+
+function composing(state: TitleState, on: boolean, now: number): Step {
+  const { title } = state;
+  if (title.status !== "editing") return only({ ...state, composing: on });
+  const due = !on && title.draft.trim() !== title.base ? now + SAVE_AFTER_MS : null;
+  return only({ ...state, composing: on, due });
+}
+
+/**
+ * What follows a save that was not saved, or whose answer nobody waits for any longer. A newer
+ * text in the field gets its own try. Else the text stays in the field with the reason, or, when
+ * there is no field, is handed back.
+ */
+function notSaved(state: TitleState, title: Saving, lost: boolean, why: string, now: number): Step {
+  const known = lost ? { ...state, unanswered: [...state.unanswered, title.sent] } : state;
+  const { draft, base } = title;
+  const newer = draft.trim() !== title.sent;
+  if (newer && (!state.composing || state.left)) {
+    const rest = state.left ? "ends" : "stays";
+    return sendOrRest(known, draft, base, rest, now, title.theirs ?? title.over);
+  }
+  if (state.left) return { ...only(idle(known)), unsaved: { title: draft, lost, why } };
+  return only({ ...known, due: null, title: { status: "failed", draft, base, lost, why } });
+}
+
+function tick(state: TitleState, now: number): Step {
+  if (state.due === null || now < state.due) return only(state);
+  const { title } = state;
+  switch (title.status) {
+    case "idle":
+    case "failed":
+      // A title that failed waits for the person, not for the clock.
+      return only({ ...state, due: null });
+    case "editing":
+      if (state.composing) return only(state);
+      return sendOrRest(state, title.draft, title.base, "stays", now);
+    case "saving":
+      return { ...notSaved(state, title, true, "", now), abandoned: title.id };
+  }
+}
+
+function flush(state: TitleState, now: number): Step {
+  const { title } = state;
+  // Enter belongs to the input method while it composes, and so does the text.
+  if (state.composing) return only(state);
   switch (title.status) {
     case "idle":
     case "saving":
       // One title is on its way at a time. What was typed meanwhile follows it.
-      return stay(state);
+      return only(state);
     case "editing":
     case "failed":
-      return send(state, title.draft, title.base, server, rest);
+      return sendOrRest(state, title.draft, title.base, "ends", now);
   }
 }
 
-function tick(state: TitleState, server: string, now: number): Step {
-  if (state.due === null || now < state.due || state.composing) return stay(state);
-  // A title that failed waits for the person, not for the clock.
-  if (state.title.status === "failed") return stay({ ...state, due: null });
-  return flush(state, server, "stays");
+/** Sends the newest text next to the one that is on its way, whose answer counts no more. */
+function overtake(state: TitleState, title: Saving, rest: Rest, now: number): Step {
+  if (title.draft.trim() === title.sent) return only(state);
+  const draft = rest === "ends" ? title.draft.trim() : title.draft;
+  return send(state, draft, title.base, title.theirs ?? title.over, now);
 }
 
-function serverChanged(state: TitleState, server: string): Step {
+/** The window goes, and may never come back: everything typed is sent now, composed or not. */
+function hide(state: TitleState, now: number): Step {
   const { title } = state;
   switch (title.status) {
     case "idle":
-    case "saving":
-      return stay(state);
-    case "editing": {
-      const changed = state.composing || title.draft.trim() !== title.base;
-      return changed
-        ? stay(state)
-        : stay({ ...state, title: { ...title, draft: server, base: server } });
-    }
+      return only(state);
+    case "editing":
     case "failed":
-      // It went through after all.
-      return title.draft.trim() === server
-        ? stay({ ...untouched, composing: state.composing })
-        : stay(state);
+      return sendOrRest(state, title.draft, title.base, "stays", now);
+    case "saving":
+      return overtake(state, title, "stays", now);
   }
 }
 
-/** What follows an answer when the field holds a newer text than the one that was sent. */
-function follow(state: TitleState, draft: string, base: string): Step {
-  const title = draft.trim();
-  return {
-    state: { ...state, due: null, title: { status: "saving", draft, sent: title, base } },
-    save: { title, over: null },
+/** The field is gone, and the composition with it. Nothing typed waits for anything after this. */
+function leave(state: TitleState, now: number): Step {
+  const gone = { ...state, left: true, composing: false };
+  const { title } = state;
+  switch (title.status) {
+    case "idle":
+      return only(gone);
+    case "editing":
+      return sendOrRest(gone, title.draft, title.base, "ends", now);
+    case "saving":
+      return overtake(gone, title, "ends", now);
+    case "failed": {
+      const { draft, lost, why } = title;
+      // It may have gone through after all.
+      if (draft.trim() === state.server) return only(idle(gone));
+      return { ...only(idle(gone)), unsaved: { title: draft, lost, why } };
+    }
+  }
+}
+
+function serverChanged(state: TitleState, server: string): Step {
+  const known = { ...state, server };
+  const { title } = state;
+  switch (title.status) {
+    case "idle":
+      return only(known);
+    case "editing": {
+      const changed = state.composing || title.draft.trim() !== title.base;
+      if (changed) return only(known);
+      return only({ ...known, title: { ...title, draft: server, base: server } });
+    }
+    case "saving": {
+      // The echo of this browser's own titles is nobody else's.
+      const own = [title.sent, title.base, title.draft.trim(), ...state.unanswered];
+      return only(own.includes(server) ? known : { ...known, title: { ...title, theirs: server } });
+    }
+    case "failed":
+      // It went through after all.
+      return only(title.draft.trim() === server ? idle(known) : known);
+  }
+}
+
+function saved(state: TitleState, id: number, answer: string, now: number): Step {
+  const { title } = state;
+  const known = {
+    ...state,
+    server: answer,
+    unanswered: state.unanswered.filter((one) => one !== answer),
   };
+  // An answer that was given up on comes late, and says that the text in the field was saved.
+  if (title.status === "failed") {
+    return only(title.draft.trim() === answer ? idle(known) : state);
+  }
+  if (title.status !== "saving" || title.id !== id) return only(state);
+  const replaced = title.over === answer ? null : title.over;
+  const { draft } = title;
+  // A text that is still being composed is not sent: the end of the composition sends it.
+  if (state.composing && !state.left && draft.trim() !== title.sent) {
+    const editing: TitleDraft = { status: "editing", draft, base: answer };
+    return { ...only({ ...known, due: null, title: editing }), replaced };
+  }
+  const rest = state.left ? "ends" : "stays";
+  return { ...sendOrRest(known, draft, answer, rest, now, title.theirs), replaced };
 }
 
-function saved(state: TitleState): Step {
+function failed(state: TitleState, id: number, lost: boolean, why: string, now: number): Step {
   const { title } = state;
-  if (title.status !== "saving") return stay(state);
-  const { draft, sent } = title;
-  if (draft === sent) return stay({ ...state, due: null, title: { status: "idle" } });
-  const waits = state.composing || draft.trim() === sent;
-  if (waits) return stay({ ...state, title: { status: "editing", draft, base: sent } });
-  return follow(state, draft, sent);
+  if (title.status !== "saving" || title.id !== id) return only(state);
+  return notSaved(state, title, lost, why, now);
 }
 
-function failed(state: TitleState, lost: boolean): Step {
-  const { title } = state;
-  if (title.status !== "saving") return stay(state);
-  const { draft, sent, base } = title;
-  // The failure was about an older text. The newer one gets its own try.
-  if (draft.trim() !== sent && !state.composing) return follow(state, draft, base);
-  return stay({ ...state, due: null, title: { status: "failed", draft, base, lost } });
-}
-
-/** What an event makes of the state, and the title to send because of it, if any. */
+/** What an event makes of the state, and what is to be done because of it. */
 export function titleStep(state: TitleState, event: TitleEvent): Step {
   switch (event.type) {
     case "typed":
-      return typed(state, event.text, event.server, event.now);
+      return typed(state, event.text, event.now);
     case "composing":
       return composing(state, event.on, event.now);
     case "tick":
-      return tick(state, event.server, event.now);
+      return tick(state, event.now);
     case "flush":
-      // Enter belongs to the input method while it composes, and so does the text.
-      return state.composing ? stay(state) : flush(state, event.server, "ends");
+      return flush(state, event.now);
+    case "hide":
+      return hide(state, event.now);
     case "leave":
-      // The field is gone, and the composition with it.
-      return flush({ ...state, composing: false }, event.server, "ends");
+      return leave(state, event.now);
+    case "join":
+      return only({ ...state, left: false });
     case "server":
       return serverChanged(state, event.title);
     case "saved":
-      return saved(state);
+      return saved(state, event.id, event.title, event.now);
     case "failed":
-      return failed(state, event.lost);
+      return failed(state, event.id, event.lost, event.why, event.now);
   }
 }

@@ -81,6 +81,18 @@ describe("the breadcrumbs of a page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Plan 2027" })).toBeInTheDocument();
     expect(crumbs()).toEqual(["General", "Roadmap", "Plan 2027"]);
   });
+
+  it("cut a long title at its end, whichever way its script runs", async () => {
+    const arabic: Page = { ...plan, node: { ...plan.node, title: "ملاحظات الاجتماع الأسبوعي" } };
+    await open(addressOf(plan.node), serve({ pages: [roadmap, arabic] }));
+    await titleField();
+    const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const here = within(nav).getByText("ملاحظات الاجتماع الأسبوعي");
+    // The direction of the text decides which end is cut, so it is set where the cutting is.
+    expect(here).toHaveAttribute("dir", "auto");
+    expect(here).toHaveClass("truncate");
+    expect(within(nav).getByText("Roadmap")).toHaveAttribute("dir", "auto");
+  });
 });
 
 describe("the top bar of a page", () => {
