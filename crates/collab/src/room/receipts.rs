@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 
 use super::log::Stored;
+use crate::policy::Policy;
 use crate::position::LogSeq;
 
 /// Whether a socket's updates are taken.
@@ -16,6 +17,13 @@ enum Intake {
     Missed,
 }
 
+/// The updates of one socket that brought nothing new. Each one that did makes up for one of them.
+#[derive(Debug, Default)]
+struct Repeated {
+    updates: usize,
+    bytes: usize,
+}
+
 /// The updates of one socket, which have the numbers 1, 2, 3 and so on.
 #[derive(Debug)]
 pub(crate) struct Receipts {
@@ -24,6 +32,7 @@ pub(crate) struct Receipts {
     confirmed: u32,
     /// Update numbers, and the entry that has to be stored before they are.
     waiting: VecDeque<(u32, LogSeq)>,
+    repeated: Repeated,
 }
 
 impl Receipts {
@@ -33,6 +42,7 @@ impl Receipts {
             taken: 0,
             confirmed: 0,
             waiting: VecDeque::new(),
+            repeated: Repeated::default(),
         }
     }
 
@@ -52,6 +62,20 @@ impl Receipts {
             Some((number, last)) if *last == needs => *number = self.taken,
             Some(_) | None => self.waiting.push_back((self.taken, needs)),
         }
+    }
+
+    /// Counts an update that brought nothing new. `false` when these are too many.
+    pub(crate) fn repeat(&mut self, bytes: usize, policy: &Policy) -> bool {
+        self.repeated.updates += 1;
+        self.repeated.bytes += bytes;
+        self.repeated.updates <= policy.repeated_updates
+            && self.repeated.bytes <= policy.repeated_bytes
+    }
+
+    /// Counts one that did.
+    pub(crate) fn make_up(&mut self, bytes: usize) {
+        self.repeated.updates = self.repeated.updates.saturating_sub(1);
+        self.repeated.bytes = self.repeated.bytes.saturating_sub(bytes);
     }
 
     /// Takes no update from now on.

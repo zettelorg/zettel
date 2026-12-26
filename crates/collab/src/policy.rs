@@ -21,6 +21,10 @@ pub struct Policy {
     pub join_gaps: u8,
     /// When people are told that their edits wait.
     pub storage_late: Duration,
+    /// Updates that bring nothing new which one socket may send, by number and by bytes. They are not
+    /// stored, so nothing else bounds them. An honest browser repeats what was not confirmed, once.
+    pub repeated_updates: usize,
+    pub repeated_bytes: usize,
     /// How long a save may take before its batch counts as lost and goes again. Longer than the saver
     /// itself waits for the database.
     pub save_lost: Duration,
@@ -69,6 +73,8 @@ impl Default for Policy {
             tail_rows: 512,
             join_gaps: 5,
             storage_late: Duration::from_secs(2),
+            repeated_updates: 1_000,
+            repeated_bytes: 16 * MIB,
             save_lost: Duration::from_secs(30),
             put_back_bytes: MIB,
             presence_every: Duration::from_millis(100),

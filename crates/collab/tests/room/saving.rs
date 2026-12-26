@@ -308,3 +308,78 @@ fn a_page_that_is_gone_or_replaced_ends_the_room() {
         assert_eq!(rig.why_closed(&bob), Some(CloseReason::Restarting));
     }
 }
+
+/// Such an update costs time and leaves no trace, so without a limit it could be sent forever.
+#[test]
+fn whoever_repeats_an_old_update_forever_is_turned_away() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let bob = rig.join(2, 2);
+    let update = ana.editor.add_block(0, "a", "harmless");
+    rig.send(&ana, update.clone());
+    rig.save();
+    let mut sent = 0;
+    while rig.why_closed(&ana).is_none() {
+        rig.send(&ana, update.clone());
+        sent += 1;
+        assert!(sent <= 1_001, "it never ends");
+    }
+    assert_eq!(rig.why_closed(&ana), Some(CloseReason::Busy));
+    let bytes = update.len();
+    let counted = |said: &&Output| matches!(said, Output::Repeated { account: who, bytes: of } if *who == account(1) && *of == bytes);
+    assert_eq!(rig.said.iter().filter(counted).count(), sent);
+    assert_eq!(rig.why_closed(&bob), None);
+}
+
+#[test]
+fn a_large_old_update_may_be_repeated_less_often() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", &"x".repeat(4 << 20));
+    rig.send(&ana, update.clone());
+    rig.save();
+    for _ in 0..3 {
+        rig.send(&ana, update.clone());
+        assert_eq!(rig.why_closed(&ana), None);
+    }
+    rig.send(&ana, update);
+    assert_eq!(rig.why_closed(&ana), Some(CloseReason::Busy));
+}
+
+/// The connection broke before anything was confirmed, so the browser sends all of it again.
+#[test]
+fn whoever_sends_their_own_edits_again_is_not_turned_away() {
+    let mut rig = Rig::new();
+    let mut ana = rig.join(1, 1);
+    let mut unsettled = vec![ana.editor.add_block(0, "a", "text")];
+    for number in 0..700 {
+        unsettled.push(ana.editor.type_in(0, true, &format!(" {number}")));
+    }
+    for socket in 10..13 {
+        for update in &unsettled {
+            rig.send(&ana, update.clone());
+        }
+        rig.save_all();
+        assert_eq!(rig.why_closed(&ana), None);
+        assert_eq!(received(&rig.take(ana.peer)), Some(701));
+        rig.input(Input::Leave(ana.peer));
+        ana.peer = PeerId(socket);
+        rig.reserve(&ana);
+        rig.enter(&ana, AccessLevel::Edit);
+    }
+}
+
+/// Two people who delete the same things all day repeat each other now and then.
+#[test]
+fn an_edit_makes_up_for_an_update_that_brought_nothing() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let old = ana.editor.add_block(0, "a", "text");
+    rig.send(&ana, old.clone());
+    for _ in 0..1_500 {
+        rig.send(&ana, old.clone());
+        let update = ana.editor.type_in(0, true, "x");
+        rig.send(&ana, update);
+    }
+    assert_eq!(rig.why_closed(&ana), None);
+}

@@ -249,6 +249,12 @@ pub enum Output {
     NewClient(UserId),
     /// The account sent an update that broke the document.
     Strike(UserId),
+    /// The account sent an update that brought nothing new. It is not stored, and costs time all the
+    /// same. The room bounds these per socket, and the account's budget has to do it for all of them.
+    Repeated {
+        account: UserId,
+        bytes: usize,
+    },
     /// The account deleted text without having seen it, and this many bytes were put back.
     PutBack {
         account: UserId,

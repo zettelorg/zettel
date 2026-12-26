@@ -110,6 +110,7 @@ impl<E: DocEngine> Room<E> {
             return;
         };
         let new_text = has_note.then(|| document.new_text(&update));
+        let bytes = update.as_bytes().len();
         let applied = document.apply(&update, client);
         let taken = |cleanup: Option<Vec<u8>>| Taken {
             peer: id,
@@ -126,7 +127,7 @@ impl<E: DocEngine> Room<E> {
             Ok(Applied::Unchanged { erased }) if self.has_consequences(&erased) => {
                 self.follow_up(taken(None), Vec::new(), &erased);
             }
-            Ok(Applied::Unchanged { .. }) => self.repeated(id),
+            Ok(Applied::Unchanged { .. }) => self.repeated(id, account, bytes),
             Ok(Applied::Changed {
                 cleanup,
                 unseen,
@@ -148,15 +149,21 @@ impl<E: DocEngine> Room<E> {
     }
 
     /// The update brought nothing new. It is stored when all that the document holds now is.
-    fn repeated(&mut self, id: PeerId) {
+    fn repeated(&mut self, id: PeerId, account: UserId, bytes: usize) {
         let head = self.log.head();
         let stored = self.log.stored();
         let Some(live) = self.peers.live_mut(id) else {
             return;
         };
         live.receipts.take(head);
+        let is_allowed = live.receipts.repeat(bytes, &self.settings.policy);
         if live.receipts.confirm(stored) {
             self.confirm_only(id);
+        }
+        self.out.push(Output::Repeated { account, bytes });
+        if !is_allowed {
+            // It was told how far it is, so whoever is honest comes back with less to repeat.
+            self.close(id, CloseReason::Busy);
         }
     }
 

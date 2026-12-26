@@ -38,8 +38,8 @@
 //!   [`SaveResult::Unclear`], and never a guess.
 //! - Answer [`Output::Reload`] and [`Output::StartOver`], however long it takes. The room waits, and
 //!   until then everybody sees that their edits are not saved.
-//! - Count what [`Output::Strike`], [`Output::NewClient`] and [`Output::PutBack`] say against the
-//!   account, and send [`Input::Allow`] to all its rooms when a budget is used up.
+//! - Count what [`Output::Strike`], [`Output::NewClient`], [`Output::PutBack`] and
+//!   [`Output::Repeated`] say against the account, and send [`Input::Allow`] to all its rooms when a budget is used up.
 //! - Move the whole room to another thread for an input that [`Room::is_costly`].
 
 mod catch_up;

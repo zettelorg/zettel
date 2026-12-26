@@ -191,6 +191,7 @@ impl World {
             Output::NewClient(_) => "clients",
             Output::Strike(_) => "strikes",
             Output::PutBack { .. } => "put back",
+            Output::Repeated { .. } => "repeated",
             Output::SaveLost => "found lost",
             Output::Answer { .. } => "answers",
             Output::Reload(_) => "reloads",
@@ -228,7 +229,8 @@ impl World {
             | Output::SaveLost
             | Output::Strike(_)
             | Output::NewClient(_)
-            | Output::PutBack { .. } => Ok(()),
+            | Output::PutBack { .. }
+            | Output::Repeated { .. } => Ok(()),
         }
     }
 

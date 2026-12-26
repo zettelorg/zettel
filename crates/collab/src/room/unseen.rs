@@ -138,6 +138,7 @@ impl<E: DocEngine> Room<E> {
                 peer: Some(taken.peer),
             },
         };
+        let original_bytes = original.update.as_bytes().len();
         let mut rows = vec![original];
         rows.extend(taken.cleanup.map(|update| by_engine(update, taken.client)));
         rows.extend(
@@ -159,6 +160,7 @@ impl<E: DocEngine> Room<E> {
         let last = self.append(rows, along);
         if let Some(live) = self.peers.live_mut(taken.peer) {
             live.receipts.take(last);
+            live.receipts.make_up(original_bytes);
         }
     }
 

@@ -270,6 +270,62 @@ fn one_update_can_bring_a_text_and_put_it_back() {
 }
 
 #[test]
+fn a_claim_is_not_met_by_text_that_is_on_nobodys_page() {
+    let mut rig = Rig::new();
+    let (ana, bob) = apart(&mut rig);
+    let update = bob.editor.move_block(0, 1);
+    rig.send(&bob, update);
+    rig.save();
+    // The same letters once more in the dead block: her editor has not heard of the move.
+    let clocks = unseen(&rig);
+    rig.rescue(&ana, clocks);
+    let update = ana.editor.type_in(0, true, " UNSEEN");
+    rig.send(&ana, update);
+    rig.save();
+    assert_eq!(rig.db.notes.len(), 2);
+}
+
+#[test]
+fn a_claim_is_not_met_by_text_that_the_server_had() {
+    let (mut rig, ana, _) = with_note();
+    let clocks = unseen(&rig);
+    let old = rig.db.rows[&3].data.to_vec();
+    let new = ana.editor.type_in(1, true, " new");
+    let both = y_octo::merge_updates_v1([old, new]).unwrap();
+    rig.rescue(&ana, clocks);
+    rig.send(&ana, both.encode_v1().unwrap());
+    rig.save();
+    assert_eq!(rig.db.notes.len(), 1);
+}
+
+#[test]
+fn a_text_that_was_lost_twice_has_to_come_back_twice() {
+    let mut rig = Rig::new();
+    let (mut ana, bob) = apart(&mut rig);
+    let update = ana.editor.type_in(1, true, " UNSEEN");
+    rig.send(&ana, update);
+    // Both blocks go, one after the other.
+    for _ in 0..2 {
+        let update = bob.editor.delete_block(0);
+        rig.send(&bob, update);
+    }
+    rig.save_all();
+    rig.read(&mut ana);
+    let clocks = rig
+        .db
+        .notes
+        .values()
+        .flat_map(|note| note.text.clocks.clone());
+    let clocks: Vec<_> = clocks.collect();
+    assert_eq!(clocks.len(), 2);
+    rig.rescue(&ana, clocks);
+    let update = ana.editor.add_block(0, "c", " UNSEEN");
+    rig.send(&ana, update);
+    rig.save();
+    assert_eq!(rig.db.notes.len(), 1);
+}
+
+#[test]
 fn what_its_author_has_deleted_meanwhile_does_not_come_back() {
     // Ana deletes her word before she hears of the move: all of it, or a part.
     for (from, left) in [(5, None), (8, Some(" UN"))] {
