@@ -38,7 +38,7 @@ impl UnseenText {
 
     /// Takes out what its author has deleted after all. Returns whether there was any of it.
     pub fn erase(&mut self, erased: &Erased) -> bool {
-        self.remove(of(&erased.0, self.client.get()))
+        erased.touches(self) && self.remove(of(&erased.0, self.client.get()))
     }
 
     /// Takes out the characters that have these clocks, because they are on the page again. Returns
@@ -86,6 +86,17 @@ impl Erased {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Whether it has anything of this text. That costs next to nothing, however long the text is.
+    #[must_use]
+    pub fn touches(&self, text: &UnseenText) -> bool {
+        let erased = of(&self.0, text.client.get());
+        let mut clocks = text.clocks.iter();
+        clocks.any(|clocks| {
+            let at = erased.partition_point(|range| range.end <= clocks.start);
+            erased.get(at).is_some_and(|range| range.start < clocks.end)
+        })
     }
 
     /// Whether the character with this clock is among it.

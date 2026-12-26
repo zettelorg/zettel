@@ -48,3 +48,21 @@ fn only_what_was_there_and_dead_is_erased() {
     let has = |client, clock| erased.contains(ClientId::new(client).unwrap(), clock);
     assert!(has(7, 4) && !has(7, 3) && !has(7, 5) && !has(8, 0) && !has(9, 0));
 }
+
+/// Whoever keeps many texts asks this about each, and changes only the ones concerned.
+#[test]
+fn a_deletion_touches_a_text_when_it_has_one_of_its_clocks() {
+    for (ranges, touches) in [
+        (
+            union([(7, 0..4), (7, 7..8), (7, 9..20), (7, 22..90)]),
+            false,
+        ),
+        (union([(8, 0..100)]), false),
+        (union([(7, 6..7)]), true),
+        (union([(7, 0..2), (7, 8..9)]), true),
+        (union([(7, 0..100)]), true),
+    ] {
+        assert_eq!(erased(&ranges).touches(&piece()), touches, "{ranges:?}");
+        assert_eq!(piece().erase(&erased(&ranges)), touches, "{ranges:?}");
+    }
+}
