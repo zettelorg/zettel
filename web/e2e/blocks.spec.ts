@@ -1,6 +1,15 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
-import { claim, expectFits } from "./support/app.ts";
+import {
+  call,
+  claim,
+  expectFits,
+  fillAccount,
+  newPerson,
+  pathOf,
+  read,
+  workspaceId,
+} from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 
 /**
@@ -44,7 +53,47 @@ async function openSame(first: Page, room: string): Promise<Page> {
   return second;
 }
 
+const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
+
+/**
+ * Somebody who may only read the page that `first` shows. On the editor's own page that is a tab
+ * that opens the same document as a reader; in the app it is Bob, whom Ana lets view her page.
+ */
+async function openAsReader(browser: Browser, first: Page, room: string): Promise<Page> {
+  if (TEST_PAGE !== undefined) {
+    const reader = await first.context().newPage();
+    await reader.goto(`${TEST_PAGE}&room=${room}&level=view`);
+    await expect(reader.getByRole("textbox", { name: "Page text" })).toBeVisible();
+    return reader;
+  }
+  const workspace_id = await workspaceId(first, "family");
+  const invite = await call(first, "POST /api/workspaces/{workspace_id}/invites", {
+    path: { workspace_id },
+    body: { role: "member", label: "Bob", lifetime: "week" },
+  });
+  const reader = await newPerson(browser);
+  await reader.goto(pathOf(read(invite.body, "link", "url")));
+  await fillAccount(reader, bob);
+  await reader.getByRole("button", { name: "Create account and join" }).click();
+  await first.getByRole("button", { name: "Share" }).click();
+  const dialog = first.getByRole("dialog", { name: /^Share/ });
+  await dialog.getByRole("textbox", { name: "Add people or groups" }).fill("bob");
+  await dialog.getByRole("button", { name: "Add Bob" }).click();
+  await expect(dialog.getByRole("combobox", { name: "Access for Bob" })).toHaveText(/Can view/);
+  await first.keyboard.press("Escape");
+  await reader.goto(first.url());
+  await expect(reader.getByRole("textbox", { name: "Page text" })).toBeVisible();
+  return reader;
+}
+
 const blocks = (page: Page) => page.locator(".ProseMirror > .blk");
+
+/** A word as an input method composes it: first as a draft in the text, then for good. */
+async function compose(page: Page, word: string): Promise<void> {
+  const input = await page.context().newCDPSession(page);
+  await input.send("Input.imeSetComposition", { text: word, selectionStart: 1, selectionEnd: 1 });
+  await input.send("Input.insertText", { text: word });
+}
 
 /** What the page shows, block by block: the kind, unless it is a paragraph, and the text. */
 async function shown(page: Page): Promise<string[]> {
@@ -128,7 +177,10 @@ test("Markdown at the start of a line makes the block, and a to-do is ticked by 
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(box).not.toBeChecked();
   await page.keyboard.press("Enter");
+  // Three dashes are a divider once the line ends: "---" may be the start of something else.
   await page.keyboard.type("---");
+  expect((await shown(page)).slice(3)).toEqual(["todo:---"]);
+  await page.keyboard.press("Enter");
   expect((await shown(page)).slice(3)).toEqual(["divider:", "todo:"]);
 });
 
@@ -397,4 +449,192 @@ test("on a phone nothing is wider than the screen, and a block reads from its ow
   expect(check && words && check.x > words.x).toBe(true);
   await expectFits(page);
   await expectAccessible(page);
+});
+
+test("a slash in a sentence is a slash, and one behind a word of a script without spaces asks", async ({
+  page,
+}) => {
+  await openPage(page);
+  await page.keyboard.type("1 / 2");
+  await expect(menu(page)).toBeHidden();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("km / h");
+  await page.keyboard.press("Enter");
+  expect(await shown(page)).toEqual(["1 / 2", "km / h", ""]);
+  await page.keyboard.type("and/or 1/2");
+  await expect(menu(page)).toBeHidden();
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("計画");
+  await page.keyboard.type("/");
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.type("quote");
+  await page.keyboard.press("Enter");
+  expect((await shown(page)).slice(3)).toEqual(["計画", "quote:"]);
+});
+
+test("the first Ctrl+A takes the text of the block, and a typed address becomes a link", async ({
+  page,
+}) => {
+  await openPage(page);
+  await lines(page, "keep me", "replace me");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("new");
+  expect(await shown(page)).toEqual(["keep me", "new"]);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Escape");
+  await expect(blocks(page).first()).toHaveClass(/is-selected/);
+  await page.keyboard.press("Enter");
+
+  await page.keyboard.type(" see https://example.org/docs and more");
+  const link = blocks(page).last().locator("a");
+  await expect(link).toHaveText("https://example.org/docs");
+  await expect(link).toHaveAttribute("href", "https://example.org/docs");
+  // Typed out again: " and more" is one undo, the link another, and the address stays as text.
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(blocks(page).last().locator("a")).toHaveCount(0);
+  await expect(blocks(page).last()).toContainText("https://example.org/docs");
+});
+
+test("a block is dragged past the edge of the screen, and the handle is there again afterwards", async ({
+  page,
+}) => {
+  await openPage(page);
+  await lines(page, ...Array.from({ length: 45 }, (_, index) => `line ${index}`));
+  await blocks(page).first().scrollIntoViewIfNeeded();
+  await blocks(page).nth(1).hover();
+  const grip = page.getByRole("button", { name: "Block actions" });
+  await grip.hover();
+  await page.mouse.down();
+  const height = page.viewportSize()?.height ?? 720;
+  await page.mouse.move(400, 300, { steps: 4 });
+  // Held at the lower edge, the page scrolls under the pointer until its end is in view.
+  await page.mouse.move(400, height - 6, { steps: 4 });
+  await expect(blocks(page).last()).toBeInViewport({ timeout: 15_000 });
+  const last = await blocks(page).last().boundingBox();
+  if (!last) throw new Error("The last block is not drawn");
+  await page.mouse.move(400, last.y + last.height - 2, { steps: 3 });
+  await expect(page.locator("[data-drop-line]")).toBeVisible();
+  await page.mouse.up();
+  const texts = await shown(page);
+  expect(texts.slice(0, 2)).toEqual(["line 0", "line 2"]);
+  expect(texts.at(-1)).toBe("line 1");
+  // The handle comes back for the next block, and takes a click again.
+  await blocks(page).nth(40).hover();
+  await expect(grip).toBeVisible();
+  await expect(grip.locator("..")).toHaveCSS("opacity", "1");
+});
+
+test("a menu and a bar stay with their text when the page scrolls", async ({ page }) => {
+  await openPage(page);
+  await lines(page, ...Array.from({ length: 45 }, (_, index) => `line ${index}`));
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/");
+  const gap = async (floating: Locator) => {
+    const [text, box] = await Promise.all([
+      blocks(page).last().boundingBox(),
+      floating.boundingBox(),
+    ]);
+    if (!text || !box) throw new Error("Not drawn");
+    return Math.round(box.y - text.y);
+  };
+  const before = await gap(menu(page));
+  await page.mouse.wheel(0, -120);
+  await expect.poll(() => gap(menu(page))).toBe(before);
+  // Scrolled out of view, the text takes its menu along: nothing floats over other lines.
+  await page.mouse.wheel(0, -4000);
+  await expect(menu(page)).toBeHidden();
+});
+
+test("dragging one of several chosen blocks moves all of them", async ({ page }) => {
+  await openPage(page);
+  await lines(page, "one", "two", "three", "four");
+  await blocks(page).nth(1).locator(".blk-text").click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+ArrowDown");
+  await blocks(page).nth(2).hover();
+  await page.getByRole("button", { name: "Block actions" }).hover();
+  await page.mouse.down();
+  const top = await blocks(page).first().boundingBox();
+  if (!top) throw new Error("The first block is not drawn");
+  await page.mouse.move(top.x + 80, top.y + 40, { steps: 3 });
+  await page.mouse.move(top.x + 80, top.y + 2, { steps: 6 });
+  await page.mouse.up();
+  expect(await shown(page)).toEqual(["two", "three", "one", "four"]);
+  await page.keyboard.press("ControlOrMeta+z");
+  expect(await shown(page)).toEqual(["one", "two", "three", "four"]);
+});
+
+test("a word composed with an input method does not write over chosen blocks", async ({ page }) => {
+  await openPage(page);
+  await lines(page, "one", "two", "three");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(blocks(page).nth(1)).toHaveClass(/is-selected/);
+  await compose(page, "日");
+  const texts = await shown(page);
+  expect(texts.join(" ")).toContain("one");
+  expect(texts.join(" ")).toContain("two");
+  expect(texts.join(" ")).toContain("three");
+});
+
+test("the field of a link writes to its text, wherever somebody else has pushed it meanwhile", async ({
+  page,
+}) => {
+  await openPage(page, "link");
+  await page.keyboard.type("read the docs");
+  for (let step = 0; step < 4; step++) await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ControlOrMeta+k");
+  const address = page.getByRole("textbox", { name: "Address" });
+  await expect(address).toBeFocused();
+  const other = await openSame(page, "link");
+  // A click on the first letter puts the caret in front of it.
+  await blocks(other)
+    .first()
+    .locator(".blk-text")
+    .click({ position: { x: 1, y: 10 } });
+  await other.keyboard.type("Please ");
+  await page.bringToFront();
+  await expect(blocks(page).first()).toContainText("Please read the docs");
+  await address.fill("example.org/docs");
+  await page.keyboard.press("Enter");
+  for (const tab of [page, other]) {
+    await expect(blocks(tab).first().locator("a")).toHaveText("docs");
+  }
+});
+
+test("somebody who may only read can open a toggle and follow a link, and change nothing", async ({
+  page,
+  browser,
+}) => {
+  await openPage(page, "readers");
+  await page.keyboard.type("[] milk");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("> more");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("inside");
+  const reader = await openAsReader(browser, page, "readers");
+  await expect(blocks(reader)).toHaveCount(3);
+
+  const box = reader.getByRole("checkbox", { name: "Done" });
+  await box.click({ force: true });
+  await expect(box).not.toBeChecked();
+  await blocks(reader).first().hover();
+  await expect(reader.getByRole("button", { name: "Block actions" })).toBeHidden();
+  await blocks(reader).first().locator(".blk-text").click();
+  await reader.keyboard.type("x");
+  await reader.keyboard.press("ControlOrMeta+Enter");
+  await blocks(reader).first().locator(".blk-text").dblclick();
+  await expect(reader.getByRole("toolbar", { name: "Formatting" })).toBeHidden();
+  // What changes nothing for anybody else still works: a toggle closes for this reader alone.
+  await reader.getByRole("button", { name: "Show what is below" }).click();
+  await expect(blocks(reader).nth(2)).toBeHidden();
+  await expect(blocks(page).nth(2)).toBeVisible();
+  for (const tab of [reader, page]) {
+    expect(await shown(tab)).toEqual(["todo:milk", "toggle:more", "inside"]);
+    await expect(tab.getByRole("checkbox", { name: "Done" })).not.toBeChecked();
+  }
+  await expectAccessible(reader);
 });
