@@ -38,17 +38,26 @@ impl Rooms {
     ) -> Result<Load, Shortage> {
         let ledger = &self.pools.open;
         let make_way = || {
-            let fits = |going| ledger.would_fit(payer, purpose, bytes, going).is_ok();
-            let empty = self.registry.empty(payer);
-            if let Some(leaving) = who_goes(empty, fits) {
-                leaving
-                    .iter()
-                    .for_each(|room| self.registry.send_away(room));
-                return true;
-            }
-            self.close_pages(payer, purpose, bytes)
+            let looking = self.pools.looking.begin();
+            // Somebody else has just had pages go, and there may be enough in a moment.
+            let Some(_looking) = looking else { return true };
+            self.make_way(payer, purpose, bytes)
         };
         wait_for(ledger, payer, purpose, bytes, FOR_OTHERS, make_way).await
+    }
+
+    /// Has pages go that nobody has open. `false`: there is no way to get as much as that.
+    fn make_way(&self, payer: Payer, purpose: Purpose, bytes: usize) -> bool {
+        let ledger = &self.pools.open;
+        let fits = |going| ledger.would_fit(payer, purpose, bytes, going).is_ok();
+        let empty = self.registry.empty(payer);
+        if let Some(leaving) = who_goes(empty, fits) {
+            leaving
+                .iter()
+                .for_each(|room| self.registry.send_away(room));
+            return true;
+        }
+        self.close_pages(payer, purpose, bytes)
     }
 
     /// Not even all the pages that nobody has open would be enough. So whoever has more than twice what the one who

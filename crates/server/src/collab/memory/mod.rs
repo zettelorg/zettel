@@ -17,6 +17,7 @@
 mod claim;
 mod jobs;
 mod ledger;
+mod looking;
 mod making_way;
 mod slow;
 
@@ -27,6 +28,7 @@ pub(super) use making_way::{Candidate, Occupied};
 pub(super) use slow::SlowReaders;
 
 use crate::Memory;
+use looking::Looking;
 
 /// What a room takes without its document: the task, its queues, and small things that are allocated for it.
 pub(super) const ROOM: usize = 48 << 10;
@@ -36,6 +38,7 @@ pub(super) struct Pools {
     pub(super) open: Ledger,
     pub(super) moving: Ledger,
     pub(super) slow: SlowReaders,
+    looking: Looking,
     pub(super) jobs: Jobs,
 }
 
@@ -46,6 +49,7 @@ impl Pools {
             open: Ledger::with_reserve(all / 2),
             moving: Ledger::new(all / 10),
             slow: SlowReaders::default(),
+            looking: Looking::default(),
             jobs: Jobs::new(all / 4),
         }
     }
