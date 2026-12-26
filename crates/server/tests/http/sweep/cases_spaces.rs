@@ -13,8 +13,6 @@ const NOT_BUILT: &[&str] = &[
     "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites",
     "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}",
     "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link",
-    "GET /api/workspaces/{workspace_id}/orphans",
-    "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover",
 ];
 
 pub(super) fn area() -> Area {

@@ -5,15 +5,26 @@
 //! undone.
 
 use uuid::Uuid;
-use zettel_api::{AccessListId, ApiErrorCode, UserId};
+use zettel_api::{
+    AccessLevel, AccessListId, ApiErrorCode, Grantee, OrphanPlace, OrphanedAccess, PageId, SpaceId,
+    TakeoverReason, UserId, WorkspaceRole,
+};
 
-use crate::write::WorkspaceTx;
-use crate::{DbError, Refusal};
+use super::grants::grant;
+use crate::codec::decode;
+use crate::tenancy::person;
+use crate::write::{WorkspaceTx, retry};
+use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
 const LAST_FULL_ACCESS: Refusal = Refusal::new(
     ApiErrorCode::LastFullAccess,
     "somebody has to keep full access",
 );
+
+/// For a list that does not exist and for one that somebody has full access to: an admin has no business
+/// with either.
+const NOT_ORPHANED: Refusal =
+    Refusal::new(ApiErrorCode::NotFound, "there is nothing to take over here");
 
 /// The start of a statement that asks which lists somebody has full access to: `held` has their ids.
 /// `$1` is the workspace.
@@ -70,6 +81,126 @@ pub(crate) async fn stamp(
     .execute(tx.conn())
     .await?;
     Ok(())
+}
+
+/// The lists that stand alone, that nobody has full access to, and that decide about a page. Whoever takes
+/// one over also gets every list that adds to it, so those have no line of their own, and their pages are
+/// counted with it. `$2` is the one list to look for, or `NULL`.
+const ORPHANS: &str = concat!(
+    held_cte!(),
+    ", orphan AS (
+       SELECT l.id, l.page_id, l.space_id, l.last_owner_id FROM access_lists l
+        WHERE l.workspace_id = $1 AND l.inherits_from IS NULL AND ($2::uuid IS NULL OR l.id = $2)
+          AND NOT EXISTS (SELECT 1 FROM held h WHERE h.id = l.id)
+     ), covered AS (
+       SELECT id AS orphan_id, id FROM orphan
+       UNION ALL
+       SELECT c.orphan_id, l.id FROM covered c
+         JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = c.id
+     ), counted AS (
+       SELECT c.orphan_id, count(*) AS pages FROM covered c
+         JOIN pages p ON p.workspace_id = $1 AND p.access_list_id = c.id
+        GROUP BY c.orphan_id
+     )
+     SELECT o.id, o.page_id, o.space_id, u.id AS last_owner_id, u.display_name AS last_owner_name,
+            c.pages
+       FROM orphan o JOIN counted c ON c.orphan_id = o.id
+       LEFT JOIN users u ON u.id = o.last_owner_id
+      ORDER BY o.id"
+);
+
+#[derive(sqlx::FromRow)]
+struct OrphanRow {
+    id: Uuid,
+    page_id: Option<Uuid>,
+    space_id: Uuid,
+    last_owner_id: Option<Uuid>,
+    last_owner_name: Option<String>,
+    pages: i64,
+}
+
+impl TryFrom<OrphanRow> for OrphanedAccess {
+    type Error = DbError;
+
+    fn try_from(row: OrphanRow) -> Result<Self, DbError> {
+        let place = match row.page_id {
+            Some(page) => OrphanPlace::Page {
+                page_id: PageId(page),
+            },
+            None => OrphanPlace::Space {
+                space_id: SpaceId(row.space_id),
+            },
+        };
+        Ok(Self {
+            access_list_id: AccessListId(row.id),
+            place,
+            last_owner: person(row.last_owner_id, row.last_owner_name)?,
+            page_count: decode(row.pages)?,
+        })
+    }
+}
+
+impl Db {
+    /// The pages and spaces that nobody has full access to, without a title or a name.
+    ///
+    /// # Errors
+    ///
+    /// `forbidden` below admin. Otherwise fails if the query fails.
+    pub async fn orphans(&self, scope: &Scope) -> Result<Vec<OrphanedAccess>, DbError> {
+        scope.require(WorkspaceRole::Admin)?;
+        let rows: Vec<OrphanRow> = sqlx::query_as(ORPHANS)
+            .bind(scope.workspace_id().0)
+            .bind(None::<Uuid>)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter().map(OrphanedAccess::try_from).collect()
+    }
+
+    /// Gives the caller full access to something that nobody has full access to.
+    ///
+    /// # Errors
+    ///
+    /// `forbidden` below admin, `not_found` for a list that is not among [`Db::orphans`]. Otherwise fails
+    /// if a query fails.
+    pub async fn take_over(
+        &self,
+        scope: &Scope,
+        list: AccessListId,
+        reason: &TakeoverReason,
+    ) -> Result<(), DbError> {
+        retry(|| self.take_over_once(scope, list, reason)).await
+    }
+
+    async fn take_over_once(
+        &self,
+        scope: &Scope,
+        list: AccessListId,
+        reason: &TakeoverReason,
+    ) -> Result<(), DbError> {
+        let mut tx = self.write_in(scope).await?;
+        tx.require(WorkspaceRole::Admin)?;
+        let found: Option<OrphanRow> = sqlx::query_as(ORPHANS)
+            .bind(scope.workspace_id().0)
+            .bind(list.0)
+            .fetch_optional(tx.conn())
+            .await?;
+        found.ok_or(NOT_ORPHANED)?;
+        let admin = Grantee::User {
+            user_id: scope.user_id(),
+        };
+        grant(&mut tx, list, admin, AccessLevel::Full).await?;
+        sqlx::query(
+            "UPDATE access_lists SET last_owner_id = NULL WHERE workspace_id = $1 AND id = $2",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(list.0)
+        .execute(tx.conn())
+        .await?;
+        tx.audit(&WorkspaceAudit::AccessTakenOver { list, reason })
+            .await?;
+        tx.signal(WorkspaceSignal::AccessChanged);
+        tx.commit().await
+    }
 }
 
 /// Refuses as [`LAST_FULL_ACCESS`] if nobody has full access to `list` now. For the end of a change to who
