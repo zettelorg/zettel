@@ -42,6 +42,7 @@ CREATE TABLE pages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- When the title or the text was last edited. Moving, ordering, sharing, trashing and icons leave it.
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    search_version UUID NOT NULL DEFAULT gen_random_uuid(), -- see `pages_new_search_version` below
     PRIMARY KEY (workspace_id, id),
     CONSTRAINT pages_space_id_key UNIQUE (workspace_id, space_id, id), -- target of the keys below
     -- Deferrable, so one UPDATE may renumber all siblings: it is checked per statement, not per row.
@@ -63,6 +64,22 @@ CREATE INDEX pages_access_list ON pages (access_list_id);
 CREATE INDEX pages_trash_root ON pages (trash_root_id) WHERE trash_root_id IS NOT NULL;
 CREATE INDEX pages_trashed_by ON pages (trashed_by) WHERE trashed_by IS NOT NULL;
 CREATE INDEX pages_created_by ON pages (created_by);
+
+-- What a search index holds of a page is old when its copy of `search_version` differs. The version is
+-- compared and nothing else: it has no order. A trigger sets it, because a write that forgot to
+-- would leave a page out of search, or in it, without any error. An edited text shows in `updated_at`.
+CREATE FUNCTION pages_new_search_version() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.search_version := gen_random_uuid();
+    RETURN NEW;
+END $$;
+CREATE TRIGGER pages_new_search_version
+    BEFORE UPDATE OF title, icon, space_id, access_list_id, trashed_at, updated_at ON pages
+    FOR EACH ROW
+    WHEN ((OLD.title, OLD.icon, OLD.space_id, OLD.access_list_id, OLD.trashed_at, OLD.updated_at)
+          IS DISTINCT FROM
+          (NEW.title, NEW.icon, NEW.space_id, NEW.access_list_id, NEW.trashed_at, NEW.updated_at))
+    EXECUTE FUNCTION pages_new_search_version();
 
 -- page_id NULL: the space's default list. inherits_from set: extends that list. inherits_from
 -- NULL on a page's list: restricted, it stands alone.

@@ -53,17 +53,10 @@ struct Case {
     own: Grant,
 }
 
-const LEVELS: [AccessLevel; 4] = [
-    AccessLevel::View,
-    AccessLevel::Comment,
-    AccessLevel::Edit,
-    AccessLevel::Full,
-];
-
 fn every_grant() -> Vec<Grant> {
     let mut grants = vec![None];
     for to in [To::Them, To::TheirGroup, To::Everyone] {
-        grants.extend(LEVELS.map(|level| Some((to, level))));
+        grants.extend(AccessLevel::ALL.map(|level| Some((to, level))));
     }
     grants
 }
@@ -215,7 +208,7 @@ async fn everybody_has_exactly_what_the_rules_give_them() -> Result<()> {
             let what = format!("{person:?}, {case:?}");
             let level = expected(*person, *case);
             let above_is_seen = best_of(*person, &[case.above]).is_some();
-            let need = LEVELS[index % LEVELS.len()];
+            let need = AccessLevel::ALL[index % AccessLevel::ALL.len()];
             let found = db.page_access(scope, *page, need).await;
             match (found, level) {
                 (Ok(access), Some(level)) if need <= level => {

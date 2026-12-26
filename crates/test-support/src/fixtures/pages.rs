@@ -235,6 +235,26 @@ impl<'a> Tree<'a> {
         Ok(())
     }
 
+    /// Makes a page a member's only favourite, and the one they opened just now.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is both already.
+    pub async fn keep(&self, member: &Actor, page: PageId) -> anyhow::Result<()> {
+        sqlx::query(
+            "WITH favorite AS (
+               INSERT INTO page_favorites (workspace_id, user_id, page_id, position)
+               VALUES ($1, $2, $3, 'a0')
+             ) INSERT INTO page_visits (workspace_id, user_id, page_id) VALUES ($1, $2, $3)",
+        )
+        .bind(self.workspace.0)
+        .bind(member.id.0)
+        .bind(page.0)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// A pending invite for a guest, and the secret of its link.
     ///
     /// # Errors
@@ -295,6 +315,8 @@ fn position(index: usize) -> String {
 /// private              the member's
 ///   diary
 /// ```
+///
+/// The guest has `extended` as a favourite, and opened it last.
 #[derive(Debug, Clone)]
 pub struct PageWorld {
     pub team: TestSpace,
@@ -368,6 +390,7 @@ impl PageWorld {
         tree.grant(shared_list, person(member), AccessLevel::Edit)
             .await?;
         let diary = tree.page(private.top(), "Diary").await?;
+        tree.keep(&workspace.guest, extended).await?;
         let (page_invite, page_invite_token) =
             tree.invite(restricted, AccessLevel::View, member).await?;
         Ok(Self {

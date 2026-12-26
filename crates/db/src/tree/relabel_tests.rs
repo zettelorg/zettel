@@ -4,12 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
+use tokio::task::JoinSet;
 use zettel_api::{AccessLevel, AccessListId, Grantee, ParentRef};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Fixture, TestSpace, Tree};
 
 use super::*;
-use crate::write::tests::{scope, world};
+use crate::Db;
+use crate::write::tests::{A_MOMENT, scope, world};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -39,6 +41,7 @@ struct Pages {
     elsewhere_list: AccessListId,
     /// Those that go with `root`.
     with_root: BTreeSet<PageId>,
+    closed: PageId,
 }
 
 async fn pages(db: &TestDb, workspace: &Fixture, kind: Kind) -> Result<Pages> {
@@ -78,6 +81,7 @@ async fn pages(db: &TestDb, workspace: &Fixture, kind: Kind) -> Result<Pages> {
         elsewhere,
         elsewhere_list,
         with_root: BTreeSet::from([root, plain, deep, gone]),
+        closed,
     })
 }
 
@@ -90,9 +94,18 @@ struct Row {
     inherits_from: Option<Uuid>,
 }
 
+/// What is stored about every page.
+#[derive(Debug, Default)]
+struct Stored {
+    lists: BTreeMap<PageId, AccessListId>,
+    /// The pages whose own list stands alone. If one began to add to another list, whoever is on that
+    /// one could open it.
+    alone: BTreeSet<PageId>,
+}
+
 /// The stored tree, checked against the rule that a page has the nearest list on its way up, and an
-/// extending list adds to the nearest one above it. Returns the list of each page.
-async fn checked(pool: &PgPool, space: TestSpace) -> Result<BTreeMap<PageId, AccessListId>> {
+/// extending list adds to the nearest one above it.
+async fn checked(pool: &PgPool, space: TestSpace) -> Result<Stored> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT p.id, p.parent_id, p.access_list_id, l.id AS own_list, l.inherits_from
            FROM pages p LEFT JOIN access_lists l ON l.page_id = p.id",
@@ -109,20 +122,21 @@ async fn checked(pool: &PgPool, space: TestSpace) -> Result<BTreeMap<PageId, Acc
         }
         space.list.0
     };
+    let mut stored = Stored::default();
     for row in &rows {
-        assert_eq!(
-            row.access_list_id,
-            nearest(Some(row.id)),
-            "the list of a page"
-        );
-        if let Some(above) = row.inherits_from {
-            assert_eq!(above, nearest(row.parent_id), "what a list adds to");
+        let nearest_list = nearest(Some(row.id));
+        assert_eq!(row.access_list_id, nearest_list, "the list of a page");
+        match row.inherits_from {
+            Some(above) => assert_eq!(above, nearest(row.parent_id), "what a list adds to"),
+            None if row.own_list.is_some() => {
+                stored.alone.insert(PageId(row.id));
+            }
+            None => {}
         }
+        let list = AccessListId(row.access_list_id);
+        stored.lists.insert(PageId(row.id), list);
     }
-    let lists = rows
-        .iter()
-        .map(|row| (PageId(row.id), AccessListId(row.access_list_id)));
-    Ok(lists.collect())
+    Ok(stored)
 }
 
 /// Stores the list that `to` needs, as whoever calls `relabel` does.
@@ -202,11 +216,17 @@ async fn change(from: Kind, to: Kind, moved: bool) -> Result<()> {
         "{what}: a page is there twice"
     );
     let differ: BTreeSet<PageId> = before
+        .lists
         .iter()
-        .filter(|(page, list)| after.get(page) != Some(list))
+        .filter(|(page, list)| after.lists.get(page) != Some(list))
         .map(|(page, _)| *page)
         .collect();
     assert_eq!(returned, differ, "{what}");
+    let mut alone = BTreeSet::from([pages.closed]);
+    if to == Kind::Restricted {
+        alone.insert(pages.root);
+    }
+    assert_eq!(after.alone, alone, "{what}");
     if old.effective() == new.effective() {
         assert!(changed.is_empty(), "{what}");
     } else {
@@ -225,4 +245,69 @@ async fn from_every_kind_of_list_to_every_other() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Two people at once, each through a server of their own: one restricts a page while the other
+/// shares one below it. The second must add to the new list and not to the old one, which would let
+/// everybody in again.
+#[tokio::test]
+async fn sharing_a_page_while_the_one_above_is_restricted() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let tree = Tree::new(&test_db, &world.a);
+    let space = tree.team_space("General").await?;
+    tree.grant(space.list, Grantee::Everyone, AccessLevel::Full)
+        .await?;
+    let above = tree.page(space.top(), "above").await?;
+    let page = tree
+        .page(ParentRef::Page { page_id: above }, "page")
+        .await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let own = AccessListId::generate();
+
+    let mut first = db.write_in(&owner).await?;
+    let mut restricted = first.live_page(above, AccessLevel::Full).await?;
+    let mut second = JoinSet::new();
+    second.spawn({
+        let db = Db::from_pool(test_db.pool().clone());
+        async move {
+            let mut tx = db.write_in(&member).await?;
+            let mut page = tx.live_page(page, AccessLevel::Full).await?;
+            let to = PageList::Extended {
+                own,
+                parent: page.list().effective(),
+            };
+            write_own_list(&mut tx, &page, to).await?;
+            relabel(&mut tx, &mut page, to).await?;
+            tx.commit().await?;
+            anyhow::Ok(())
+        }
+    });
+    tokio::time::sleep(A_MOMENT).await;
+    assert!(second.try_join_next().is_none(), "it did not wait");
+    let alone = AccessListId::generate();
+    let to = PageList::Restricted(alone);
+    write_own_list(&mut first, &restricted, to).await?;
+    for user in [&world.a.owner, &world.a.member] {
+        sqlx::query(
+            "INSERT INTO access_grants (workspace_id, access_list_id, user_id, level)
+             VALUES ($1, $2, $3, 40)",
+        )
+        .bind(world.a.id.0)
+        .bind(alone.0)
+        .bind(user.id.0)
+        .execute(first.conn())
+        .await?;
+    }
+    let changed = relabel(&mut first, &mut restricted, to).await?;
+    assert_eq!(changed.len(), 2);
+    first.commit().await?;
+    second.join_next().await.context("no task")???;
+
+    let stored = checked(test_db.pool(), space).await?;
+    assert_eq!(stored.lists.get(&page), Some(&own));
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let read = db.page_access(&admin, page, AccessLevel::View).await;
+    assert!(read.is_err(), "it is open to everyone again: {read:?}");
+    test_db.close().await
 }

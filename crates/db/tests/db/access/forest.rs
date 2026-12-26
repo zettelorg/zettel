@@ -26,12 +26,7 @@ struct Sketch {
 }
 
 fn sketches(count: usize) -> Result<Vec<Sketch>> {
-    let level = prop::sample::select(vec![
-        AccessLevel::View,
-        AccessLevel::Comment,
-        AccessLevel::Edit,
-        AccessLevel::Full,
-    ]);
+    let level = prop::sample::select(AccessLevel::ALL.to_vec());
     let grants = prop::collection::vec((any::<usize>(), level), 0..3);
     // Three in four extend, so that chains get long.
     let sketch = (any::<usize>(), prop::bool::weighted(0.75), grants).prop_map(

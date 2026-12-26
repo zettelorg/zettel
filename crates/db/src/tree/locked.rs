@@ -2,13 +2,13 @@
 //!
 //! Each type here is the proof of it. They cannot be cloned, and nothing but [`WorkspaceTx`] makes one.
 
-use anyhow::anyhow;
 use sqlx::FromRow;
 use uuid::Uuid;
-use zettel_api::{AccessLevel, AccessListId, PageId, ParentRef, SpaceId, SpaceKind, UserId};
+use zettel_api::{AccessLevel, AccessListId, PageId, ParentRef, SpaceId, SpaceKind};
 
 use super::locate::{PagePlace, PageRow, at_least, locate};
 use crate::access::{PageList, as_reader, readable_cte};
+use crate::codec::space_kind;
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
 
@@ -28,19 +28,6 @@ struct SpaceRow {
     owner_id: Option<Uuid>,
     access_list_id: Uuid,
     level: i16,
-}
-
-/// From the two columns that say it.
-pub(crate) fn space_kind(kind: &str, owner: Option<Uuid>) -> Result<SpaceKind, DbError> {
-    match kind {
-        "team" => Ok(SpaceKind::Team),
-        "private" => Ok(SpaceKind::Private {
-            owner: owner.map(UserId),
-        }),
-        _ => Err(DbError::Internal(anyhow!(
-            "{kind:?} is not a kind of space"
-        ))),
-    }
 }
 
 /// A page that is not in the trash, read after the workspace's lock was taken.

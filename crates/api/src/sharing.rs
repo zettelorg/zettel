@@ -10,7 +10,8 @@ use crate::{
     SpaceId, SpaceName, TakeoverReason, UserId,
 };
 
-/// What someone may do with a page, from least to most. Each level includes the ones before it.
+/// What someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level
+/// includes the ones before it. `full` also shares, restricts and deletes for good.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
 )]
@@ -19,11 +20,13 @@ pub enum AccessLevel {
     View,
     Comment,
     Edit,
-    /// Also shares, restricts and deletes for good.
     Full,
 }
 
 impl AccessLevel {
+    /// Every level, from least to most.
+    pub const ALL: [Self; 4] = [Self::View, Self::Comment, Self::Edit, Self::Full];
+
     /// The number stored in the database, where levels are compared.
     #[must_use]
     pub const fn as_i16(self) -> i16 {
@@ -40,7 +43,7 @@ impl TryFrom<i16> for AccessLevel {
     type Error = UnknownWord;
 
     fn try_from(stored: i16) -> Result<Self, Self::Error> {
-        [Self::View, Self::Comment, Self::Edit, Self::Full]
+        Self::ALL
             .into_iter()
             .find(|level| level.as_i16() == stored)
             .ok_or_else(|| UnknownWord {
@@ -64,15 +67,13 @@ pub enum Grantee {
     },
 }
 
-/// Which access list decides about a page.
+/// Which access list decides about a page. `inherited`: the nearest one above it. `extended`: its own,
+/// which adds to the one above. `restricted`: its own alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SharingMode {
-    /// The nearest one above it: the page has none of its own.
     Inherited,
-    /// Its own, which adds to the one above.
     Extended,
-    /// Its own alone.
     Restricted,
 }
 
@@ -137,12 +138,12 @@ pub struct SetGrant {
     pub change: GrantChange,
 }
 
-/// Who keeps access when a page gets a list that stands alone.
+/// Who keeps access when a page gets a list that stands alone: `only_me`, or `current_people`, who are
+/// everyone who can open it now, with the level they have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RestrictKeep {
     OnlyMe,
-    /// Everyone who can open it now, with the level they have.
     CurrentPeople,
 }
 
@@ -201,6 +202,7 @@ mod tests {
     #[test]
     fn a_level_sorts_like_its_number() {
         let levels = [10, 20, 30, 40].map(|stored| AccessLevel::try_from(stored).unwrap());
+        assert_eq!(levels, AccessLevel::ALL);
         assert!(levels.is_sorted());
         assert_eq!(levels.map(AccessLevel::as_i16), [10, 20, 30, 40]);
         for unknown in [0, 15, 50, -10] {
