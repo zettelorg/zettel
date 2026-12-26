@@ -94,6 +94,21 @@ function report(name: string, makeNetwork: MakeNetwork, findings: readonly Findi
   ];
 }
 
+/**
+ * Traces of 40 operations that failed once, or fail without one part of the editor. Most are too rare
+ * to be met in a short run.
+ */
+const KNOWN: readonly (readonly [why: string, variant: string, mix: MixName, seed: number])[] = [
+  ["anchors that an undo crossed", "afterCommitCrash", "undoing", 303_794],
+  ["anchors that an undo crossed, again", "afterCommitCrash", "undoing", 328_090],
+  ["an undo that takes text of others along", "afterCommitCrash", "undoing", 304_313],
+  ["a redo that takes text of others along", "afterCommitCrash", "undoing", 301_667],
+  ["the last copy of a text", "afterCommitCrash", "undoing", 300_873],
+  ["the last copy of a part of a text", "afterCommitCrash", "undoing", 100_468],
+  ["a block that Yjs has cleared", "afterCommitCrash", "undoing", 5718],
+  ["two blocks of one name", "afterCommitCrash", "undoing", 125_428],
+];
+
 describe("people editing at the same time lose nothing", () => {
   const lines: string[] = [];
   const cases = NAMES.flatMap((name) => {
@@ -109,6 +124,13 @@ describe("people editing at the same time lose nothing", () => {
     // Yjs has no way to say that two people moved the same text, so some copies remain.
     const serious = findings.filter(({ failure }) => failure.class !== "duplicated");
     if (serious.length > 0) expect.fail(described.join("\n"));
+  });
+
+  it.each(KNOWN)("%s", (_why, name, mix, seed) => {
+    const makeNetwork = variants.get(name);
+    if (!makeNetwork) throw new Error(`There is no variant ${name}`);
+    const failures = runTrace(makeNetwork, generateTrace(seed, mix, 40));
+    expect(failures.filter((failure) => failure.class !== "duplicated")).toEqual([]);
   });
 
   afterAll(() => {

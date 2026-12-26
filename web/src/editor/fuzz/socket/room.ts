@@ -30,7 +30,8 @@ export interface Peer {
   document: Document | null;
 }
 
-const FIRST_SERVER_CLIENT = 900_000;
+/** Yjs prefers the lower id in some cases and the higher one in others, so the server gets either. */
+const SERVER_CLIENTS = { low: 100, high: 900_000 };
 
 /**
  * The text that an update adds and the server did not have, and the page links in it that are on the
@@ -60,6 +61,7 @@ export class Room {
   private doc = new Y.Doc();
   private readonly log: Entry[] = [];
   private readonly page: Uint8Array;
+  private readonly rank: keyof typeof SERVER_CLIENTS;
   private readonly peers = new Set<Peer>();
   private readonly notes = new Notes();
   private stored = 0;
@@ -78,8 +80,9 @@ export class Room {
   /** All text that was ever put back here, without its marks. */
   private plain = "";
 
-  constructor(page: Uint8Array) {
+  constructor(page: Uint8Array, rank: keyof typeof SERVER_CLIENTS = "high") {
     this.page = page;
+    this.rank = rank;
     this.load();
   }
 
@@ -87,7 +90,7 @@ export class Room {
     this.doc.destroy();
     // Deleted text has to stay readable, in case more of it arrives.
     this.doc = new Y.Doc({ gc: false });
-    this.doc.clientID = FIRST_SERVER_CLIENT + this.epoch;
+    this.doc.clientID = SERVER_CLIENTS[this.rank] + this.epoch;
     for (const update of [this.page, ...this.log.map((entry) => entry.update)]) {
       Y.applyUpdate(this.doc, update);
     }

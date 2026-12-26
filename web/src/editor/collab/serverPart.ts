@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 
-import { blockId, elementIn } from "./blocks";
+import { blockId, elementIn, rescuedBy } from "./blocks";
 import { units } from "./inlineContent";
 import { type InlinePiece, itemsOf, lastAttribute, sizeOfAll } from "./inlinePieces";
 import type { LostPiece, LostText } from "./lostContent";
@@ -168,10 +168,8 @@ const isAmong = (clock: number, ranges: readonly (readonly [number, number])[]):
 /** The blocks that the server made for text of that client, by the clock each is named after. */
 function madeByServer(blocks: readonly Y.XmlElement[], client: number | null) {
   return blocks.flatMap((home) => {
-    const [, author, clock] = /^r(\d+)-(\d+)/.exec(blockId(home) ?? "") ?? [];
-    return author !== undefined && Number(author) === client
-      ? [{ home, clock: Number(clock) }]
-      : [];
+    const rescued = rescuedBy(blockId(home) ?? "");
+    return rescued?.client === client ? [{ home, clock: rescued.clock }] : [];
   });
 }
 

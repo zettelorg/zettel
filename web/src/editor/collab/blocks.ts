@@ -10,6 +10,12 @@ export const copyId = (id: string, { client, clock }: Y.ID): string =>
 /** The id of the block that a copy was copied from, or of the block itself. */
 export const originalId = (id: string): string => id.split(COPY_SEPARATOR)[0] ?? id;
 
+/** Whose lost text a block was made for, and the clock of its first character. */
+export function rescuedBy(id: string): { client: number; clock: number } | null {
+  const [, client, clock] = /^r(\d+)-(\d+)/.exec(id) ?? [];
+  return client === undefined ? null : { client: Number(client), clock: Number(clock) };
+}
+
 /** `null` is the start of the page. */
 export function insertBelow(
   body: Y.XmlFragment,

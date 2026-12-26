@@ -40,7 +40,8 @@ export class AfterCommit implements Network {
   private newClient = FIRST_NEW_CLIENT;
 
   constructor(clients: readonly Client[], page: Uint8Array, trouble: Trouble = {}) {
-    this.room = new Room(page);
+    const [first] = clients;
+    this.room = new Room(page, first && first.doc.clientID % 20 < 10 ? "low" : "high");
     this.trouble = trouble;
     this.links = clients.map((client) => ({
       browser: new Browser(client),
