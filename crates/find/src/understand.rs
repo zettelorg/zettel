@@ -1,13 +1,15 @@
 //! From what somebody typed to what it may mean.
 
-use zettel_text::{LastWord, ParsedQuery, Pattern, QueryTerm, Quoting, WordEnd, parse_query, stem};
+use zettel_text::{
+    LastWord, Need, ParsedQuery, Pattern, QueryTerm, Quoting, WordEnd, parse_query, stem,
+};
 
 use crate::constants::{FORM, NUMBER_PREFIX, PREFIX, TERMS};
 use crate::quality::is_number;
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
 use crate::vocabulary::{Vocabulary, count_form};
-use crate::{dates, joined, layout, numbers};
+use crate::{compounds, dates, joined, layout, numbers};
 
 /// Reads a query. Each typed word becomes a term with alternatives that all mean the same: its other
 /// forms, spellings of numbers and dates, and the word it makes with its neighbour. `None` if there
@@ -17,14 +19,33 @@ use crate::{dates, joined, layout, numbers};
 /// known word that makes sense on another keyboard layout; [`Terms::reading`] then says how it was
 /// read.
 pub fn understand(text: &str, typing: Typing, words: &dyn Vocabulary) -> Option<Terms> {
-    let typed = read(text, typing, words)?;
+    on_either_layout(text, |text| read(text, typing, words, Compounds::Whole))
+}
+
+/// Reads a query that has a compound such as "postgres-upgrade" as if its parts had been typed apart,
+/// for when too little is found with them side by side. `None` if it has none.
+pub fn understand_in_parts(text: &str, typing: Typing, words: &dyn Vocabulary) -> Option<Terms> {
+    on_either_layout(text, |text| read(text, typing, words, Compounds::InParts))
+}
+
+/// What to do with a compound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Compounds {
+    Whole,
+    InParts,
+}
+
+/// Reads the text as it is, or if that has no known word, as the same keys write it on the other
+/// keyboard layout.
+fn on_either_layout(text: &str, read: impl Fn(&str) -> Option<Terms>) -> Option<Terms> {
+    let typed = read(text)?;
     let is_known = |term: &Term| term.pages > 0;
-    if typed.terms.iter().any(is_known) {
+    if typed.required().any(is_known) {
         return Some(typed);
     }
     let swapped = layout::other(text)
-        .and_then(|other| Some((read(&other, typing, words)?, other)))
-        .filter(|(terms, _)| terms.terms.iter().all(is_known));
+        .and_then(|other| Some((read(&other)?, other)))
+        .filter(|(terms, _)| terms.required().all(is_known));
     Some(match swapped {
         Some((terms, other)) => Terms {
             reading: Reading::OtherLayout(other),
@@ -34,7 +55,7 @@ pub fn understand(text: &str, typing: Typing, words: &dyn Vocabulary) -> Option<
     })
 }
 
-fn read(text: &str, typing: Typing, words: &dyn Vocabulary) -> Option<Terms> {
+fn read(text: &str, typing: Typing, words: &dyn Vocabulary, compounds: Compounds) -> Option<Terms> {
     let last_word = match typing {
         Typing::InProgress => LastWord::InProgress,
         Typing::Finished => LastWord::Complete,
@@ -42,10 +63,19 @@ fn read(text: &str, typing: Typing, words: &dyn Vocabulary) -> Option<Terms> {
     let ParsedQuery::Search(query) = parse_query(text, last_word) else {
         return None;
     };
-    let typed = query.terms();
+    let mut typed = query.terms();
+    if compounds == Compounds::InParts {
+        let whole = typed.len();
+        let parts = |typed: QueryTerm| compounds::parts(&typed).unwrap_or_else(|| vec![typed]);
+        typed = typed.into_iter().flat_map(parts).collect();
+        if typed.len() == whole {
+            return None;
+        }
+    }
     let mut terms: Vec<Term> = typed.iter().map(|typed| term(typed, words)).collect();
     for (term, typed) in terms.iter_mut().zip(&typed) {
         numbers::add(term, typed);
+        compounds::add(term);
     }
     dates::add(&mut terms, &typed);
     joined::add(&mut terms, words);
@@ -68,6 +98,7 @@ fn term(typed: &QueryTerm, words: &dyn Vocabulary) -> Term {
             Quoting::Quoted => None,
         },
         alternatives: Vec::new(),
+        need: typed.need,
         pages: 0,
         rarity: Rarity::new(0, 0),
     };
@@ -126,16 +157,15 @@ pub(crate) fn weigh(term: &mut Term, words: &dyn Vocabulary) {
     term.rarity = Rarity::new(term.pages, words.pages());
 }
 
-/// Leaves out the most common of too many terms, and of equal ones the last. The others stay in order.
+/// Leaves out some of too many terms: the optional ones first, then the most common, and of equal ones
+/// the last. The others stay in order.
 fn keep_rarest(terms: &mut Vec<Term>) {
-    let pages: Vec<(u32, usize)> = (0..)
-        .zip(&*terms)
-        .map(|(at, term)| (term.pages, at))
-        .collect();
-    let mut all = pages.iter();
+    let of = |(at, term): (usize, &Term)| (term.need == Need::Optional, term.pages, at);
+    let all: Vec<(bool, u32, usize)> = terms.iter().enumerate().map(of).collect();
+    let mut terms_left = all.iter();
     terms.retain(|_| {
-        let place = |term: &(u32, usize)| pages.iter().filter(|other| *other < term).count();
-        all.next().is_some_and(|term| place(term) < TERMS)
+        let place = |term| all.iter().filter(|other| *other < term).count();
+        terms_left.next().is_some_and(|term| place(term) < TERMS)
     });
 }
 

@@ -43,10 +43,23 @@ fi
 # Panic messages name source files. Without this they would hold the home directory of whoever built
 # the file, and every machine would write a different one.
 flags=("--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" "--remap-path-prefix=$PWD=/zettel")
-CARGO_ENCODED_RUSTFLAGS=$(
+encoded_flags=$(
   IFS=$'\x1f'
   echo "${flags[*]}"
-) cargo build --locked --package "$package" --target "$target" --profile browser
+)
+
+# mise remembers the sources as they are when this script ends. If somebody saved one while cargo was
+# running, it is compiled again, or mise would take the older file for the newest.
+sources_now() {
+  find crates/text crates/find crates/find-wasm Cargo.toml Cargo.lock -type f -print0 |
+    LC_ALL=C sort -z | xargs -0 sha256sum
+}
+compiled=
+until [[ "$compiled" == "$(sources_now)" ]]; do
+  compiled=$(sources_now)
+  CARGO_ENCODED_RUSTFLAGS=$encoded_flags \
+    cargo build --locked --package "$package" --target "$target" --profile browser
+done
 
 # Written elsewhere and moved into place, so that nobody reads half a file.
 new=$(mktemp -d "${built}/find-wasm.XXXXXX")

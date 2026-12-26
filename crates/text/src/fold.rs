@@ -1,5 +1,6 @@
 //! Case, accent and compatibility folding.
 
+use super::symbol::is_emoji;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 
@@ -7,7 +8,7 @@ use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 /// between such characters it is ignored.
 pub(super) const ZERO_WIDTH_SPACE: char = '\u{200B}';
 
-/// Folds a run of word characters. The result contains only letters, digits and marks, and is
+/// Folds a run of word characters. The result contains only letters, digits, marks and emoji, and is
 /// empty if nothing of the input survives. Folding twice changes nothing.
 pub(super) fn fold(raw: &str) -> String {
     if raw.is_ascii() {
@@ -62,7 +63,7 @@ fn push_folded(c: char, out: &mut String) {
     }
     if let Some(replacement) = replacement(c) {
         out.push_str(replacement);
-    } else if c.is_alphanumeric() || (is_combining_mark(c) && !is_invisible(c)) {
+    } else if c.is_alphanumeric() || is_emoji(c) || (is_combining_mark(c) && !is_invisible(c)) {
         out.push(c);
     }
 }
@@ -175,7 +176,7 @@ mod tests {
             assert_eq!(fold(&once), once, "{c:?}");
             assert!(
                 once.chars()
-                    .all(|c| c.is_alphanumeric() || is_combining_mark(c)),
+                    .all(|c| c.is_alphanumeric() || is_combining_mark(c) || is_emoji(c)),
                 "{c:?} -> {once:?}"
             );
         }

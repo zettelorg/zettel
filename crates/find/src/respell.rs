@@ -2,20 +2,18 @@
 
 use zettel_text::{Pattern, WordEnd, stem};
 
+use crate::best::best;
 use crate::constants::{
-    COST_BEGINNING, COST_COMMON, COST_FIRST_LETTER, FORM, LEAST_RARITY, MUCH_COMMONER,
-    ONLY_BEGINNING, OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS,
+    COST_BEGINNING, COST_COMMON, COST_FIRST_LETTER, FORM, LEAST_RARITY, MUCH_COMMONER, ONE_ERROR,
+    ONLY_BEGINNING, OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS, TWO_ERRORS,
+    TWO_ERRORS_IF_NEEDED,
 };
+use crate::quality::is_long_enough;
 use crate::share::Share;
 use crate::split::split;
 use crate::terms::{Alternative, Form, Term, Terms, is_rare};
 use crate::understand::weigh;
 use crate::vocabulary::{Errors, Similar, Vocabulary};
-
-/// The fewest letters of a beginning that counts although another word follows it.
-const SHORTEST_BEGINNING: usize = 3;
-/// The fewest letters in which two errors are looked for when one explains nothing.
-const SHORTEST_FOR_TWO: usize = 5;
 
 /// What came of looking for other spellings.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,7 +93,7 @@ fn spellings(term: &Term, words: &dyn Vocabulary) -> Vec<Alternative> {
 
 /// The typed word, if there is reason to doubt it. Only the word as spelled counts here.
 fn doubt<'t>(term: &'t Term, words: &dyn Vocabulary) -> Option<(&'t Pattern, Doubt)> {
-    let typed = term.typed.as_ref()?;
+    let typed = term.typed.as_ref().filter(|_| term.is_required())?;
     let doubt = match words.count(&typed.text, typed.end) {
         0 if is_rare(term.pages, words.pages()) => Doubt::Unknown,
         0 => Doubt::FormsOnly,
@@ -114,7 +112,7 @@ fn beginning(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Option<(u
         Doubt::FormsOnly => return None,
     };
     let is_open = typed.end == WordEnd::Open;
-    if is_open || typed.text.chars().count() < SHORTEST_BEGINNING {
+    if is_open || !is_long_enough(&typed.text) {
         return None;
     }
     let begins = words.count(&typed.text, WordEnd::Open);
@@ -126,20 +124,18 @@ fn beginning(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Option<(u
 fn guesses(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Vec<Guess> {
     let length = typed.text.chars().count();
     let most = match length {
-        0..=3 => return Vec::new(),
-        4..=7 => Errors::One,
-        _ => Errors::Two,
+        TWO_ERRORS.. => Errors::Two,
+        ONE_ERROR.. => Errors::One,
+        _ => return Vec::new(),
     };
     let mut guesses = guesses_within(most, typed, doubt, words);
-    if guesses.is_empty() && doubt == Doubt::Unknown && length >= SHORTEST_FOR_TWO {
+    if guesses.is_empty() && doubt == Doubt::Unknown && length >= TWO_ERRORS_IF_NEEDED {
         guesses = guesses_within(Errors::Two, typed, doubt, words);
     }
-    guesses.sort_unstable_by(|a, b| {
-        let by_cost = a.cost().total_cmp(&b.cost());
-        by_cost.then_with(|| a.found.word.cmp(&b.found.word))
-    });
-    guesses.truncate(SPELLINGS);
-    guesses
+    best(guesses, SPELLINGS, |guess| {
+        (guess.cost(), guess.found.word.clone())
+    })
+    .collect()
 }
 
 fn guesses_within(
