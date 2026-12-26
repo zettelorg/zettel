@@ -178,4 +178,10 @@ times.
 within 35 seconds. The server speaks the protocol of 2026-07-28, and 2025-11-25, 2025-06-18 and 2025-03-26 without
 sessions.
 
+**A call can be done twice** if the connection breaks before its answer and something on the way sends it again: a proxy, or
+the program itself. `ztl mcp` is protected against that, because it gives every call a key, and the server does a call with
+one key once. A program that speaks to `/api/mcp` directly has no such protection, unless it sends the header `Change-Key`
+itself: a random UUID, a new one for each call. Do not make it from the id of the message, which begins again with every start
+of the program: a new call would then count as done.
+
 The log has a line for each call: the tool and what became of it, never what was in it.

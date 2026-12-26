@@ -144,8 +144,10 @@ membership. Take locks in this order: the workspace, then `users`.
 
 **A change happens once** (`crates/db/src/once`). Whoever sends one names it with the header `Change-Key`, and the
 transaction stores that name before anything else, so a request that arrives twice changes nothing the second time and is
-told `already_done`. There is no way to a transaction but `Db::open`, which asks in whose name (`By`): pass on the `Scope`,
-`SessionPrincipal` or `InstanceAdmin` that you were given, or say with an `Unnamed` why there is nobody. One request opens
+told `already_done`. `Db::open` asks every transaction in whose name it is (`By`): pass on the `Scope`, `SessionPrincipal` or
+`InstanceAdmin` that you were given. For somebody who only has a link open it for `By::Holder` and call `tx.is_by(user)` once
+you know the account. `Unnamed` says why there is nobody. `crates/db/tests/db/doors.rs` reads the sources and has a list of
+each place that says so, or that changes something without a transaction: add yours with its reason. One request opens
 one transaction that commits: a second one would be told that it is done.
 
 ## Adding a route
@@ -187,7 +189,8 @@ one transaction that commits: a second one would be told that it is done.
    client. A new kind of `Deed` gets its words in `crates/server/src/mcp/line.rs`. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
 7. `mise run gen`, and add a new type to `web/src/api/types.ts`. A change also needs its line in
-   `web/src/api/done-before.ts`, which says where its answer is once more.
+   `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
+   it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
 
