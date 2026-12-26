@@ -1,0 +1,32 @@
+[package]
+name = "zettel-oidc"
+description = "A small OpenID Connect client: code flow with PKCE, token checks, back-channel logout."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+reqwest = { workspace = true, features = ["form", "rustls-no-provider"] }
+ring = { workspace = true }
+rustls = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing = { workspace = true }
+url = { workspace = true }
+webpki = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+rcgen = { workspace = true }
+# `test-util`: the tests move the clock instead of waiting.
+tokio = { workspace = true, features = ["io-util", "test-util"] }
+tokio-rustls = { workspace = true }
+tracing-subscriber = { workspace = true }
+zettel-oidc-mock = { workspace = true }

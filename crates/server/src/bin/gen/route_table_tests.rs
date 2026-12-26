@@ -137,6 +137,22 @@ fn a_route_without_a_successful_answer_is_left_out() {
     assert!(file.contains("\"GET /api/page\""), "{file}");
 }
 
+/// It takes a form, which `request` cannot send.
+#[test]
+fn a_route_for_a_provider_is_left_out() {
+    let form = json!({ "application/x-www-form-urlencoded": { "schema": { "type": "object" } } });
+    let logout = |audience: &str| {
+        json!({
+            "x-audience": audience,
+            "requestBody": { "content": form, "required": true },
+            "responses": { "204": { "description": "" } },
+        })
+    };
+    let file = render(&document(&[("post /api/logout", logout("provider"))])).unwrap();
+    assert_eq!(file.matches("  \"").count(), 0, "{file}");
+    assert!(render(&document(&[("post /api/logout", logout("public"))])).is_err());
+}
+
 /// Each change to a good operation, and what the message must say about it.
 #[test]
 fn whatever_the_table_cannot_describe_is_an_error() {

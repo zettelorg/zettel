@@ -10,6 +10,7 @@ mod meta;
 mod openapi;
 mod refusals;
 mod session;
+mod sso;
 mod support;
 mod sweep;
 mod tenancy;
