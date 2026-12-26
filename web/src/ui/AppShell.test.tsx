@@ -67,7 +67,8 @@ describe("AppShell", () => {
     expect(screen.getByRole("complementary", { name: "Comments" })).toHaveTextContent(
       "Two open threads",
     );
-    expect(screen.getByRole("slider", { name: "Resize sidebar" })).toBeInTheDocument();
+    // The handle is part of the sidebar: nothing on the page is outside every landmark.
+    expect(within(sidebar).getByRole("slider", { name: "Resize sidebar" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open sidebar" })).not.toBeInTheDocument();
   });
 

@@ -4461,6 +4461,8 @@ dependencies = [
  "anyhow",
  "axum",
  "getrandom 0.4.4",
+ "hyper",
+ "hyper-util",
  "ipnet",
  "reqwest",
  "rust-embed",

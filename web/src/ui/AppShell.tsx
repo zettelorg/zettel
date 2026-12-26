@@ -146,11 +146,9 @@ export function AppShell({
         <SplitPane
           collapsed={narrow}
           {...(sidebarStorageKey !== undefined && { storageKey: sidebarStorageKey })}
-          pane={
-            <aside aria-label={sidebarLabel} className={sidebarSurface}>
-              {sidebar}
-            </aside>
-          }
+          // The landmark of the sidebar, which holds the handle that resizes it too.
+          paneLabel={sidebarLabel}
+          pane={<div className={sidebarSurface}>{sidebar}</div>}
           // The main area keeps 360px, and the panel its own width beside it.
           className={cx(
             "h-full bg-canvas text-ink [--split-min-content:360px]",

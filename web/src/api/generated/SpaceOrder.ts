@@ -2,6 +2,6 @@
 import type { SpaceId } from "./SpaceId";
 
 /**
- * Where a space goes among the others.
+ * Where a team space goes among the others.
  */
 export type SpaceOrder = { "to": "first" } | { "to": "last" } | { "to": "before", space_id: SpaceId, } | { "to": "after", space_id: SpaceId, };

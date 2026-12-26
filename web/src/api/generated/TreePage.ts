@@ -7,6 +7,6 @@ import type { PageNode } from "./PageNode";
  */
 export type TreePage = { pages: Array<PageNode>, 
 /**
- * Where the next part starts; `null` on the last one.
+ * The last id of this part, to ask for the next one with; `null` on the last part.
  */
 next: PageId | null, };

@@ -4,6 +4,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{ApiTokenId, EmailAddress, ResetToken, UserId};
 
+use super::admin::has_admin_grant;
 use crate::audit::record_invite_ended_by_reset;
 use crate::sso::accounts::forget_identities;
 use crate::tenancy::end_all_invites_of;
@@ -21,23 +22,60 @@ pub enum ResetIssuer<'a> {
     CommandLine(&'a EmailAddress),
 }
 
+/// Links that work now: not expired, for an enabled account, and made on the command line, or by somebody
+/// who could still make them, as an admin by hand or through the provider's group. A removed admin could
+/// otherwise come back with a link they made before. `$1` is the hash of the token.
+macro_rules! usable_link {
+    ($head:literal, $join:literal, $tail:literal) => {
+        concat!(
+            $head,
+            $join,
+            " r.token_sha256 = $1 AND r.expires_at > now() AND u.disabled_at IS NULL
+              AND (r.created_by IS NULL OR EXISTS (
+                    SELECT 1 FROM users m
+                     WHERE m.id = r.created_by AND m.disabled_at IS NULL
+                       AND (m.instance_role = 'admin' OR ",
+            has_admin_grant!("m.id"),
+            ")))",
+            $tail
+        )
+    };
+}
+
 impl Db {
     /// Sets a new password with a reset link, which works once.
     ///
     /// This is how somebody takes their account back, so nothing that let anybody in before still
-    /// does: every session ends, the account's API tokens and the open invites it made are deleted, and
-    /// it is disconnected from its providers.
+    /// does: every session ends, the account's API tokens, the open invites and the reset links it made
+    /// are deleted, and it is disconnected from its providers.
     ///
     /// # Errors
     ///
-    /// [`Refusal::LINK_INVALID`] if the link is unknown, used, replaced or expired, or the account is
-    /// disabled. Otherwise fails if a query fails.
+    /// [`Refusal::LINK_INVALID`] if the link is unknown, used, replaced or expired, the account is
+    /// disabled, or whoever made the link is no admin any more. Otherwise fails if a query fails.
     pub async fn reset_password(
         &self,
         token: &SecretHash<ResetToken>,
         new: &PasswordHash,
     ) -> Result<(), DbError> {
         retry(|| self.reset_password_once(token, new)).await
+    }
+
+    /// Whether a reset link works now. Ask before the new password is hashed, so that a made-up link
+    /// costs nothing. [`Db::reset_password`] looks again.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn reset_link_valid(&self, token: &SecretHash<ResetToken>) -> Result<bool, DbError> {
+        Ok(sqlx::query_scalar(usable_link!(
+            "SELECT EXISTS (SELECT 1 FROM password_resets r",
+            " JOIN users u ON u.id = r.user_id WHERE",
+            ")"
+        ))
+        .bind(token.as_bytes())
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     async fn reset_password_once(
@@ -59,6 +97,7 @@ impl Db {
                 .bind(user.0)
                 .fetch_all(tx.conn())
                 .await?;
+        forget_links_made_by(tx.conn(), user).await?;
         forget_identities(tx.conn(), user).await?;
         for (workspace, invite) in end_all_invites_of(tx.conn(), user).await? {
             record_invite_ended_by_reset(tx.conn(), workspace, invite, user).await?;
@@ -77,34 +116,60 @@ impl Db {
     }
 }
 
-/// Uses a link up, and returns its account with the row locked. The account is locked before the
-/// link is taken, like everywhere else, so the link is looked at twice: it may be replaced meanwhile.
+/// Uses a link up, and returns its account with the row locked.
+///
+/// The accounts that decide whether it works are locked before it is looked at: the one it is for, and
+/// whoever made it. Whatever takes the role of an admin away locks their account. A token names the same
+/// two people for as long as it exists.
 async fn claim_link(
     conn: &mut PgConnection,
     token: &SecretHash<ResetToken>,
 ) -> Result<UserId, DbError> {
-    let user: Option<Uuid> = sqlx::query_scalar(
-        "SELECT u.id FROM users u
-          WHERE u.disabled_at IS NULL
-            AND u.id = (SELECT r.user_id FROM password_resets r WHERE r.token_sha256 = $1)
-            FOR NO KEY UPDATE",
+    // In the order of their ids, so that two resets never wait for each other.
+    sqlx::query(
+        "SELECT 1 FROM users
+          WHERE id IN (SELECT unnest(ARRAY[user_id, created_by]) FROM password_resets
+                        WHERE token_sha256 = $1)
+          ORDER BY id FOR NO KEY UPDATE",
     )
     .bind(token.as_bytes())
-    .fetch_optional(&mut *conn)
+    .execute(&mut *conn)
     .await?;
-    let user = user.ok_or(Refusal::LINK_INVALID)?;
-    let taken = sqlx::query(
-        "DELETE FROM password_resets
-          WHERE token_sha256 = $1 AND user_id = $2 AND expires_at > now()",
-    )
+    let user: Option<Uuid> = sqlx::query_scalar(usable_link!(
+        "DELETE FROM password_resets r",
+        " USING users u WHERE u.id = r.user_id AND",
+        " RETURNING r.user_id"
+    ))
     .bind(token.as_bytes())
-    .bind(user)
-    .execute(conn)
+    .fetch_optional(conn)
     .await?;
-    if taken.rows_affected() == 0 {
-        return Err(Refusal::LINK_INVALID.into());
-    }
-    Ok(UserId(user))
+    Ok(UserId(user.ok_or(Refusal::LINK_INVALID)?))
+}
+
+/// Deletes the open reset link of the account.
+pub(super) async fn forget_own_link(conn: &mut PgConnection, user: UserId) -> Result<(), DbError> {
+    sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
+        .bind(user.0)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Deletes the open reset links that the account made for others, for whenever it stops being an admin,
+/// or somebody else may have acted in its name. They would not work without its rights anyway, but come
+/// back with them.
+///
+/// Call it after the statement that ends the sessions. Whoever is making a link holds the session, so
+/// that one waits for them, and this one then sees the link.
+pub(super) async fn forget_links_made_by(
+    conn: &mut PgConnection,
+    user: UserId,
+) -> Result<(), DbError> {
+    sqlx::query("DELETE FROM password_resets WHERE created_by = $1")
+        .bind(user.0)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 pub(super) async fn set_password(

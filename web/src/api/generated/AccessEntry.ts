@@ -4,7 +4,7 @@ import type { AccessSource } from "./AccessSource";
 import type { Grantee } from "./Grantee";
 
 /**
- * One line of the share dialog: someone who has access.
+ * One line of the share dialog of a page: someone who has access.
  */
 export type AccessEntry = { grantee: Grantee, 
 /**
@@ -20,6 +20,6 @@ level: AccessLevel,
  */
 source: AccessSource, 
 /**
- * What this page or space itself grants them.
+ * What this page itself grants them.
  */
 direct: AccessLevel | null, };

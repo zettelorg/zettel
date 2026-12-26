@@ -5,11 +5,11 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{ChangePassword, Me, SessionId, SessionInfo, UpdateProfile};
-use zettel_db::Refusal;
+use zettel_db::{Refusal, SecretHash, SessionSecret};
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::CurrentSession;
+use crate::auth::{CurrentSession, SetCookie, random_bytes};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 
@@ -41,7 +41,8 @@ pub(crate) async fn update_profile(
 
 /// Changes the password.
 ///
-/// Signs out every other session and deletes open reset links.
+/// Signs out every other session and deletes open reset links. This session goes
+/// on under another id and with a new cookie.
 /// `invalid_credentials`: the current password is wrong.
 #[utoipa::path(
     put,
@@ -58,18 +59,21 @@ pub(crate) async fn change_password(
     State(state): State<AppState>,
     CurrentSession(session): CurrentSession,
     Body(ChangePassword { current, new }): Body<ChangePassword>,
-) -> Result<StatusCode, AppError> {
+) -> Result<(SetCookie, StatusCode), AppError> {
     let attempt = state.limits().own_password(session.user_id())?;
+    // Also when the hasher is too busy. Otherwise somebody with a stolen session could keep it busy, and
+    // hold up every sign-in, without using up anything.
     let hash = state.db().own_password_hash(&session).await?;
     let verified = state.hasher().verify(current, hash).await?;
     let verified = verified.ok_or(Refusal::WRONG_CURRENT_PASSWORD)?;
-    attempt.succeeded();
+    attempt.does_not_count();
     let new = state.hasher().hash(new).await?;
+    let secret = SessionSecret::from_bytes(&random_bytes()?);
     state
         .db()
-        .change_password(&session, &verified, &new)
+        .change_password(&session, &verified, &new, &SecretHash::of(&secret))
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok((state.session_cookie().set(&secret), StatusCode::NO_CONTENT))
 }
 
 /// Where the account is signed in, the most recently used first.

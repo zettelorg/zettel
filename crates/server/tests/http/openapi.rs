@@ -89,3 +89,17 @@ fn every_documented_failure_is_the_shared_error_response() -> Result<()> {
     assert!(failures > 0, "no documented failure was checked");
     Ok(())
 }
+
+/// `after` takes the id of the last page that was sent, and not of the first one that was not.
+#[test]
+fn the_tree_says_how_to_go_on() -> Result<()> {
+    let doc: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let next = &doc["components"]["schemas"]["TreePage"]["properties"]["next"];
+    assert!(next.to_string().contains("last id of this part"), "{next}");
+    let after = &doc["paths"]["/api/workspaces/{workspace_id}/tree"]["get"]["parameters"];
+    assert!(
+        after.to_string().contains("last id of the part before"),
+        "{after}"
+    );
+    Ok(())
+}

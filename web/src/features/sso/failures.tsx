@@ -1,0 +1,111 @@
+import type { ProviderName, SsoFailure } from "@/api/types";
+import { Callout, type CalloutTone } from "@/ui";
+
+import { inviteOver } from "./use-sign-in-methods";
+
+/**
+ * How a failed sign-in is told: how serious it looks, and one or two sentences. No sentence begins
+ * with the provider's name, which is written as its admin wrote it, often in lower case.
+ */
+export interface FailureWords {
+  /** `neutral`: try again. `warn`: somebody has to do something first. `danger`: something is broken. */
+  tone: CalloutTone;
+  /** What happened, then what to do next, and whether an admin is needed for it. */
+  say: (provider: ProviderName) => string;
+}
+
+/** One entry for each reason the server gives. `tsc` fails here when it learns a new one. */
+const sentences = {
+  setup_required: {
+    tone: "warn",
+    say: () =>
+      "This server is not set up yet. Open the setup link that it printed when it started, or ask whoever runs it.",
+  },
+  cancelled: {
+    tone: "neutral",
+    say: (provider) =>
+      `You came back from ${provider} before it was done, so nothing changed. Try again when you are ready.`,
+  },
+  expired: {
+    tone: "neutral",
+    say: () =>
+      "That attempt is over: it took longer than ten minutes, or it began in another browser. Start again from here.",
+  },
+  not_fresh: {
+    tone: "warn",
+    say: (provider) =>
+      `This step needs proof that it is you, and ${provider} did not ask you to sign in again. Try again, and sign out of ${provider} first if it happens twice.`,
+  },
+  provider_unavailable: {
+    tone: "danger",
+    say: (provider) =>
+      `Right now ${provider} does not answer. Try again in a moment, and tell an admin of this server if it stays that way.`,
+  },
+  provider_refused: {
+    tone: "danger",
+    say: (provider) =>
+      `The answer from ${provider} is one this server cannot accept. Trying again will not help: tell an admin of this server.`,
+  },
+  no_account: {
+    tone: "warn",
+    say: (provider) =>
+      `You are known to ${provider}, but you have no account here yet. Ask someone in a workspace for an invite link, and open it to join.`,
+  },
+  email_missing: {
+    tone: "warn",
+    say: (provider) =>
+      `An account here needs an email address, and ${provider} did not pass one on. Ask whoever manages ${provider} to add one to your profile there.`,
+  },
+  email_taken: {
+    tone: "warn",
+    say: (provider) =>
+      `An account with your email address exists here, and it is not connected to ${provider}. Sign in with your password first: after that you can connect ${provider}.`,
+  },
+  account_disabled: {
+    tone: "warn",
+    say: () => "Your account on this server is disabled. Ask an admin of this server to enable it.",
+  },
+  already_linked: {
+    tone: "warn",
+    say: (provider) =>
+      `That ${provider} account is already connected to another account here, so nothing was connected. Sign in through ${provider} to reach that account, or ask an admin of this server.`,
+  },
+  invite_invalid: { tone: "warn", say: () => inviteOver },
+  server_trouble: {
+    tone: "danger",
+    say: () =>
+      "Something went wrong on this server, and nothing was changed. Try again, and tell an admin of this server if it happens twice.",
+  },
+} as const satisfies Record<SsoFailure, FailureWords>;
+
+/** For a word this build does not know: a newer server's, or whatever somebody wrote into a link. */
+const unknown: FailureWords = {
+  tone: "danger",
+  say: (provider) =>
+    `Signing in through ${provider} did not work, and this page cannot say why. Try again, and tell an admin of this server if it happens twice.`,
+};
+
+const byWord = new Map<string, FailureWords>(Object.entries(sentences));
+
+/**
+ * The words for what the address says after `sso=`. The address is in anybody's hands, so its
+ * text only ever chooses among these sentences and is never shown itself.
+ */
+export function failureWords(word: string): FailureWords {
+  return byWord.get(word) ?? unknown;
+}
+
+export interface FailureNoticeProps {
+  words: FailureWords | null;
+  provider: ProviderName;
+}
+
+/** Why the last attempt through a provider ended without a sign-in. Nothing while none failed. */
+export function FailureNotice({ words, provider }: FailureNoticeProps) {
+  if (words === null) return null;
+  return (
+    <div role="alert">
+      <Callout tone={words.tone}>{words.say(provider)}</Callout>
+    </div>
+  );
+}

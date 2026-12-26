@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use zettel_api::{AccessLevel, ApiErrorCode, PageId, TokenScope};
 
 use super::world::{Credential, World};
-use super::{Case, Promise, Sweep, cases_pages, promises};
+use super::{Case, Promise, Sweep, cases_pages, levels, promises};
 use crate::support::Answer;
 
 /// For the space `team`, which holds most of the pages that cases are about.
@@ -125,7 +125,7 @@ async fn what_is_outside_is_unknown(
         let answer = send(sweep, token, path, world).await?;
         let is_unknown = match answer.status {
             StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST => true,
-            StatusCode::OK => answer.body == "[]",
+            StatusCode::OK => levels::is_empty_list(&answer.body),
             _ => false,
         };
         ensure!(

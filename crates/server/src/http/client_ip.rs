@@ -24,13 +24,18 @@ pub(crate) fn client_info<'a>(parts: &'a Parts, trusted: &[IpNet]) -> ClientInfo
     }
 }
 
+/// Whether `ip` belongs to a proxy in one of the ranges.
+pub(super) fn is_trusted(ip: IpAddr, trusted: &[IpNet]) -> bool {
+    trusted.iter().any(|range| range.contains(&ip))
+}
+
 /// The address of the client that the outermost trusted proxy saw.
 ///
 /// Each proxy appends the address it was called from to `X-Forwarded-For`, so the list is only as
 /// true as whoever wrote each entry. It is therefore read from the end: entries count while they
 /// were written by a trusted proxy, and the first address that is not one is the client.
 fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> IpAddr {
-    let is_trusted = |ip: IpAddr| trusted.iter().any(|range| range.contains(&ip));
+    let is_trusted = |ip: IpAddr| is_trusted(ip, trusted);
     let mut client = peer.to_canonical();
     if !is_trusted(client) {
         if headers.contains_key(FORWARDED_FOR) {

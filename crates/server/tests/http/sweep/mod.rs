@@ -298,7 +298,7 @@ impl Sweep<'_> {
             answer.status,
             StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST
         );
-        let is_empty = answer.status == StatusCode::OK && answer.body == "[]";
+        let is_empty = answer.status == StatusCode::OK && levels::is_empty_list(&answer.body);
         ensure!(
             is_refused || is_empty || self.is_stub(&answer),
             "what was sent names something in another workspace: {answer:?}"

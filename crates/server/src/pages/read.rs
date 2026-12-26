@@ -46,11 +46,12 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("after" = Option<PageId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        ("after" = Option<PageId>, Query, description = "The `next` of the part before this one, which is the last id of the part before; left out for the first part"),
     ),
     responses(
         (status = 200, description = "One part of the tree", body = TreePage),
