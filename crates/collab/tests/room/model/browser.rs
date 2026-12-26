@@ -341,8 +341,9 @@ impl Browser {
     fn put_back(&mut self, lost: &UnseenText) {
         let blocks = self.editor.blocks();
         let name = format!("r{}-{}", self.client, lost.clock());
-        let is_back =
-            |shown: &Shown| shown.id.starts_with(&name) && shown.text.contains(&lost.text);
+        // Not "r100-10" for "r100-1". The server numbers a name that is taken: "r100-1.1".
+        let is_named = |id: &str| id.split('.').next() == Some(name.as_str());
+        let is_back = |shown: &Shown| is_named(&shown.id) && shown.text.contains(&lost.text);
         if blocks.iter().any(is_back) {
             return;
         }
