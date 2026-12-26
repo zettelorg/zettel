@@ -278,6 +278,15 @@ fn is_single_line(text: &str) -> bool {
     !text.chars().any(is_forbidden)
 }
 
+/// The format of text that is one line and may be empty: a title, a label.
+pub const SINGLE_LINE: &str = "single-line";
+
+/// What text of the format [`SINGLE_LINE`] may hold, as a `pattern` for the API document: any
+/// characters but the forbidden ones. A browser reads it to put right what somebody types or
+/// pastes, instead of sending what would be refused. A test holds it to the check here for every
+/// character there is. It is slightly stricter than the server, which trims before it checks.
+pub const SINGLE_LINE_PATTERN: &str = r"^[^\u0000-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069]*$";
+
 /// Deliberately simple: whether an address works only shows when mail to it arrives.
 fn is_email(text: &str) -> bool {
     let sides = text.split_once('@');

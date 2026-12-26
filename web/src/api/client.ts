@@ -47,6 +47,59 @@ async function toApiError(what: string, res: Response): Promise<ApiError> {
 }
 
 /**
+ * How many bytes of request bodies are kept alive at a time. A browser lets a page keep 64 KiB of
+ * them on their way after it is gone, all its `keepalive` requests together, and refuses outright
+ * the one that would go beyond. This stays a little under it.
+ */
+export const KEPT_ALIVE_BYTES = 60_000;
+
+/** The bytes of the bodies that are kept alive and not answered yet. */
+let keptAlive = 0;
+
+/**
+ * Whether a write of `bytes` is kept alive, and what to call when it is over. A write changes
+ * something the person did, and the moment after is when a tab is closed, reloaded or left with
+ * Back: kept alive, the browser sends it and waits for the answer although the page is gone.
+ *
+ * What does not fit next to the writes that are already on their way goes out as an ordinary
+ * request: it is sent and answered as ever, and only a page that goes in that very moment takes
+ * it along. Whoever writes more than fits, as a text of many pages would, has to send it in parts.
+ */
+function keepAlive(bytes: number): { keepalive: boolean; over: () => void } {
+  if (keptAlive + bytes > KEPT_ALIVE_BYTES) return { keepalive: false, over: () => undefined };
+  keptAlive += bytes;
+  return {
+    keepalive: true,
+    over: () => {
+      keptAlive -= bytes;
+    },
+  };
+}
+
+/**
+ * What `fetch` is given for a request, and what to call when the request is over. A read can be
+ * asked again by whoever comes back. A write cannot, so it is kept alive: see `keepAlive`.
+ */
+function outgoing(
+  method: string,
+  body: unknown,
+  signal: AbortSignal | undefined,
+): { init: RequestInit; over: () => void } {
+  const headers = new Headers({ Accept: "application/json" });
+  const init: RequestInit = { method, headers };
+  if (signal !== undefined) init.signal = signal;
+  const text = body == null ? null : JSON.stringify(body);
+  if (text !== null) {
+    headers.set("Content-Type", "application/json");
+    init.body = text;
+  }
+  if (method === "GET") return { init, over: () => undefined };
+  const kept = keepAlive(new TextEncoder().encode(text ?? "").length);
+  init.keepalive = kept.keepalive;
+  return { init, over: kept.over };
+}
+
+/**
  * The text of an answer, read piece by piece. `alive` is told of each piece, for a caller that
  * gives a request up only when nothing has come for a while, however long the whole takes.
  */
@@ -77,20 +130,18 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
   ): Promise<Routes[Route]["response"]> {
     const parts: AnyInput = input;
     const { method, path, url } = routeUrl(route, parts);
-    const headers = new Headers({ Accept: "application/json" });
-    const init: RequestInit = { method, headers };
-    if (signal !== undefined) init.signal = signal;
-    if (parts.body != null) {
-      headers.set("Content-Type", "application/json");
-      init.body = JSON.stringify(parts.body);
+    const { init, over } = outgoing(method, parts.body, signal);
+    try {
+      const res = await fetch(url, init);
+      alive?.();
+      if (!res.ok) throw await toApiError(`${method} ${path}`, res);
+      if (res.status === 204) return responseBody<Routes, Route>(route, null);
+      const json: unknown =
+        alive === undefined ? await res.json() : JSON.parse(await heard(res, alive));
+      return responseBody<Routes, Route>(route, json);
+    } finally {
+      over();
     }
-    const res = await fetch(url, init);
-    alive?.();
-    if (!res.ok) throw await toApiError(`${method} ${path}`, res);
-    if (res.status === 204) return responseBody<Routes, Route>(route, null);
-    const json: unknown =
-      alive === undefined ? await res.json() : JSON.parse(await heard(res, alive));
-    return responseBody<Routes, Route>(route, json);
   };
 }
 
