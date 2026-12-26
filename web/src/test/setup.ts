@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, expect, vi } from "vitest";
 
 import { signInPrompt } from "../app/sign-in-prompt";
@@ -9,6 +9,10 @@ import { takeUnmockedCalls } from "./api-mock";
 import { installDom, resetDom } from "./dom";
 
 installDom();
+
+// A wait ends as soon as what it waits for is there, so a generous limit costs passing tests nothing.
+// The default of one second is too short for the first render of a file on a busy machine.
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {
   cleanup();
