@@ -22,6 +22,8 @@ pub struct Field {
     pub asked: Asked,
     pub need: Need,
     pub kind: Kind,
+    /// The type it has, if that has a name of its own.
+    pub of: Option<SchemaRef>,
     /// About the field, and then about its type. May be empty.
     pub help: String,
 }
@@ -102,6 +104,7 @@ struct Collected {
 /// One use of a type.
 struct Use {
     kind: Kind,
+    of: Option<SchemaRef>,
     may_be_null: bool,
     help: Option<String>,
 }
@@ -177,6 +180,7 @@ impl Schemas {
                 (false, false) => Need::Nothing,
             },
             kind: used.kind,
+            of: used.of,
             help: used.help.unwrap_or_default(),
         }
     }
@@ -186,6 +190,7 @@ impl Schemas {
         if let Some((name, target)) = self.target(schema) {
             return Use {
                 kind: self.kind_of(name),
+                of: Some(SchemaRef(name.to_owned())),
                 may_be_null: is_nullable(target),
                 help: both(here, target["description"].as_str()),
             };
@@ -197,12 +202,14 @@ impl Schemas {
                 return Use {
                     may_be_null: inner.may_be_null || is_nullable(schema),
                     help: both(here, inner.help.as_deref()),
+                    of: inner.of,
                     kind: inner.kind,
                 };
             }
         }
         Use {
             kind: self.plain(schema),
+            of: None,
             may_be_null: is_nullable(schema),
             help: here.map(str::to_owned),
         }
@@ -319,6 +326,7 @@ impl Schemas {
         Field {
             need: one.need.max(other.need),
             kind: self.joined(one.kind, other.kind),
+            of: one.of.filter(|of| other.of.as_ref() == Some(of)),
             help: if one.help == other.help || other.help.is_empty() {
                 one.help
             } else if one.help.is_empty() {
