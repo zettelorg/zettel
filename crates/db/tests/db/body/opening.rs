@@ -1,5 +1,7 @@
 //! Reading a body whole, and finding out that it is not.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
 use zettel_api::PageId;
 use zettel_collab::{LogSeq, SettledSoFar};
@@ -91,6 +93,40 @@ async fn a_page_opens_with_its_snapshot_and_the_entries_after_it() -> Result<()>
     assert_eq!(opened.last.writer, server.writer().epoch());
     let expected = ["The third line", "The first line", "The second line"];
     assert_eq!(lines(&opened.content)?, expected);
+    server.close().await
+}
+
+/// A snapshot is stored between the two reads, and the rows that it holds are cleaned away. The old snapshot
+/// without them would have a hole.
+#[tokio::test]
+async fn a_page_is_read_as_it_was_at_one_moment() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let body = server.body(page).await?;
+    // The log cannot be read for now.
+    let mut other = server.test_db.pool().begin().await?;
+    sqlx::query("LOCK TABLE page_doc_update IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *other)
+        .await?;
+    let changing = async {
+        let waiting = "SELECT 1 FROM pg_stat_activity
+                        WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        while server.test_db.run(waiting, &[]).await? == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        for sql in [
+            "UPDATE page_doc SET snapshot_seq = 1 WHERE page_id = $1",
+            "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 1",
+        ] {
+            sqlx::query(sql).bind(page.0).execute(&mut *other).await?;
+        }
+        anyhow::Ok(other.commit().await?)
+    };
+    let (read, changed) = tokio::join!(server.db().read_body(&body), changing);
+    changed?;
+    let read = super::support::whole(read?)?;
+    assert_eq!(read.content.log.len(), 2);
+    assert_eq!(lines(&read.content)?, ["The first line", "The second line"]);
     server.close().await
 }
 

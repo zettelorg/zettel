@@ -13,7 +13,7 @@ use zettel_db::DbError;
 use zettel_db::body::{BodyRef, Damage, DamagedBody, SaveError, start};
 use zettel_test_support::open_page::OpenPage;
 
-use super::support::{Server, batch, fresh_client};
+use super::support::{FIRST, Server, batch, fresh_client};
 
 /// Long enough for a statement to reach a lock and wait for it.
 const A_MOMENT: Duration = Duration::from_millis(150);
@@ -267,6 +267,30 @@ async fn the_first_update_under_a_client_id_says_whose_it_is() -> Result<()> {
     assert_eq!(owner().await?, None);
     server.save(&[&batch]).await?;
     assert_eq!(owner().await?, Some(server.member()));
+    server.close().await
+}
+
+/// The room refuses whoever comes with the id of somebody else, so this is a bug if it happens. It is not
+/// the fault of whoever typed, and their text is stored.
+#[tokio::test]
+async fn an_id_keeps_its_owner_and_no_text_is_lost_over_it() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.restricted;
+    let (mut open, mut tab) = server.typist(page, 11).await?;
+    open.type_line(&mut tab, "One")?;
+    server
+        .run(
+            "INSERT INTO page_doc_client
+             SELECT workspace_id, page_id, 1, 11, '00000000-0000-0000-0000-000000000000'
+               FROM page_doc WHERE page_id = $1",
+            page,
+        )
+        .await?;
+    assert_eq!(server.save(&[&batch(&open)?]).await?, [SaveResult::Saved]);
+    let body = server.body(page).await?;
+    let owner = server.db().client_owner(&body, FIRST, tab.client).await?;
+    assert_eq!(owner.map(|owner| owner.0), Some(Uuid::nil()));
+    assert_eq!(server.lines(page).await?, ["One"]);
     server.close().await
 }
 

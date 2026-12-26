@@ -236,3 +236,52 @@ pub(super) async fn carry_over(
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use zettel_api::{PageId, WorkspaceId};
+
+    use super::*;
+    use crate::body::open::FIRST;
+
+    /// The table refuses such a note, and the save with it: again and again, and the page is never saved.
+    #[test]
+    fn a_note_of_which_nothing_is_left_is_deleted() {
+        let client = ClientId::new(7).unwrap();
+        let key = NoteKey { client, clock: 5 };
+        let note = |clocks| Note {
+            key,
+            text: UnseenText {
+                client,
+                clocks,
+                text: String::new(),
+                element: None,
+                block: None,
+                after: None,
+            },
+        };
+        let body = BodyId {
+            workspace: WorkspaceId::generate(),
+            page: PageId::generate(),
+            generation: FIRST,
+        };
+        let (empty, whole) = (note(Vec::new()), note(vec![5..6, 2..4]));
+        let (empty, whole) = (NoteChange::Keep(empty), NoteChange::Keep(whole));
+        let mut columns = NoteColumns::default();
+        columns.add(&body, &empty).unwrap();
+        assert_eq!(
+            (columns.gone.clocks.len(), columns.kept.texts.len()),
+            (1, 0)
+        );
+        columns.add(&body, &whole).unwrap();
+        assert_eq!(
+            (columns.gone.clocks.len(), columns.kept.texts.len()),
+            (1, 1)
+        );
+        assert_eq!(
+            columns.kept.starts,
+            [5, 2],
+            "in the order in which they read"
+        );
+    }
+}
