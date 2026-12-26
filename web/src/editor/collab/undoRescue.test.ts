@@ -1,10 +1,11 @@
+import { TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
 import { deleteBlocks, moveDown, moveUp } from "../flat/moving";
 import { indent } from "../flat/nesting";
 import { joinBackward, splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
-import { select, stopCapturing, type } from "../fuzz/client";
+import { linesOf, select, stopCapturing, type } from "../fuzz/client";
 import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
 
@@ -239,17 +240,22 @@ it("everybody sees a block in the same order that came back with a word that had
   expect(pair.merged()).toBe("a wXord | end");
 });
 
-it("undoing the move of text that was put back leaves it where it was", () => {
-  const pair = new Pair([block("x", "one"), block("y", "two"), block("z", "three")]);
-  type(pair.b, 0, 3, " more");
+it("a redo brings text back that was put back before the undo", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two"), block("z", "three four")]);
+  // Bob deletes from "two" to "three", which puts " four" behind "two". Ana deletes that block.
+  const { doc, tr } = pair.b.editor.state;
+  const [, two, three] = linesOf(doc);
+  if (!two || !three) throw new Error("There are three lines");
+  const range = TextSelection.create(doc, two.start + 3, three.start + 5);
+  pair.b.editor.view.dispatch(tr.setSelection(range).deleteSelection());
   stopCapturing(pair.b);
-  runAt(pair.a, 1, 0, moveUp);
-  // It is in the middle of being put back when Bob splits it off, and Ana deletes that block.
-  pair.sync();
-  runAt(pair.b, 1, 5, splitBlock);
-  pair.sync();
+  runAt(pair.a, 1, 0, deleteBlocks);
+  expect(pair.merged()).toBe("one |  four");
+  pair.b.editor.commands.undo();
+  expect(pair.merged()).toContain("three four");
+  // Ana tidies up the empty block that this has left.
   runAt(pair.a, 1, 0, deleteBlocks);
   pair.sync();
-  pair.b.editor.commands.undo();
-  expect(pair.merged()).toContain("ore");
+  pair.b.editor.commands.redo();
+  expect(pair.merged()).toContain(" four");
 });

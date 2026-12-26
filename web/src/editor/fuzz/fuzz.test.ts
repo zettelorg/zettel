@@ -106,6 +106,7 @@ const KNOWN: readonly (readonly [why: string, variant: string, mix: MixName, see
   ["the last copy of a text", "afterCommitCrash", "undoing", 300_873],
   ["the last copy of a part of a text", "afterCommitCrash", "undoing", 100_468],
   ["a block that Yjs has cleared", "afterCommitCrash", "undoing", 5718],
+  ["a redo of text that was put back", "afterCommitCrash", "undoing", 47_983],
   ["two blocks of one name", "afterCommitCrash", "undoing", 125_428],
 ];
 

@@ -123,14 +123,27 @@ export class MergeGuard {
     const taken = collectTaken(undoing, this.fragment, undone, this.lineage);
     this.doc.transact(() => {
       // Nobody but this client knows of them, so there is nothing of the server's to look for.
-      const runs = taken.map((run) => ({ ...run, client: null }));
-      placeRuns(this.fragment, runs, this.createId);
+      for (const run of taken) this.place([{ ...run, client: null }], run.client);
       for (const block of blocksOf(this.fragment)) {
         if (blockId(block) === null) block.setAttribute("id", this.createId());
       }
       this.copies.resolve();
     }, mergeGuardOrigin);
     return taken;
+  }
+
+  /** Puts text back, and remembers of what `author` typed it is the copy. */
+  private place(runs: readonly LostRun[], author: number | null): PutBack[] {
+    const putBack = placeRuns(this.fragment, runs, this.createId);
+    if (author === null) return putBack;
+    for (const { original, written } of putBack.flatMap(({ copies }) => copies)) {
+      const [[from, len], [to]] = [original, written];
+      this.lineage.add(
+        { client: author, clock: from, len },
+        { client: this.doc.clientID, clock: to, len },
+      );
+    }
+    return putBack;
   }
 
   /** To be called when everything this client changed so far is stored, its repairs included. */
@@ -161,7 +174,7 @@ export class MergeGuard {
       runs.filter((run) => !isOwn(run)),
       this.createId,
     );
-    const putBack = placeRuns(this.fragment, runs.filter(isOwn), this.createId);
+    const putBack = this.place(runs.filter(isOwn), this.doc.clientID);
     if (putBack.length > 0) for (const tell of this.listeners) tell(putBack);
   }
 
