@@ -1,5 +1,17 @@
 //! The order and the structure of pages.
 
+mod create;
+mod duplicate;
+mod edit;
 mod fixtures;
+mod model;
+mod moves;
 mod positions;
+mod purge;
+mod random;
+mod read;
 mod search_version;
+mod steps;
+mod support;
+mod trash;
+mod worlds;

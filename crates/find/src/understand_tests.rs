@@ -118,13 +118,17 @@ fn compounds_are_taken_apart_but_not_numbers() {
     };
     let some = |parts: &[&str]| Some(parts.iter().map(|part| (*part).to_owned()).collect());
     assert_eq!(parts("restore-wifi now"), some(&["restore", "wifi", "now"]));
-    assert_eq!(parts("app-v2.4.1"), some(&["app", "v2+4+1*"]));
+    assert_eq!(parts("app-v2.4.1"), some(&["app", "v2+4+1"]));
     assert_eq!(
         parts("postgres-16.2-upgrade"),
         some(&["postgres", "16+2", "upgrade"])
     );
+    assert_eq!(parts("emma/liam"), some(&["emma", "liam"]));
+    assert_eq!(parts("emma/東京都"), some(&["emma", "東京+京都"]));
     for text in [
         "2026-03-14",
+        "18,000",
+        "3月",
         "10.0.0.1",
         "restore wifi",
         "\"wi-fi\"",
@@ -213,7 +217,11 @@ proptest! {
             prop_assert_eq!(first.credit, Share::ALL);
             match asked.single() {
                 Some(word) => prop_assert_eq!(&first.form, &Form::Word(Pattern { end: WordEnd::Whole, ..word.clone() })),
-                None => prop_assert_eq!(&first.form, &Form::Phrase(asked.words.clone())),
+                None => {
+                    let mut words = asked.words.clone();
+                    words.last_mut().unwrap().pattern.end = WordEnd::Whole;
+                    prop_assert_eq!(&first.form, &Form::Phrase(words));
+                }
             }
         }
     }
