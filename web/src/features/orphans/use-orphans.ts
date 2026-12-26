@@ -1,10 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { OrphanedAccess } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { refusals, settle, useChange } from "@/features/settings";
+import { refusals } from "@/features/settings";
+import { useSureChange } from "@/features/sharing";
 import { showToast } from "@/ui";
 
 const W = "/api/workspaces/{workspace_id}";
@@ -36,13 +37,13 @@ export interface TakingOver {
 /** Gives the admin full access to orphaned pages. The line goes when the server says so. */
 export function useTakeover() {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
+  return useSureChange({
     send: ({ orphan, reason }: TakingOver) =>
       request(`POST ${W}/orphans/{access_list_id}/takeover`, {
         path: { workspace_id: id, access_list_id: orphan.access_list_id },
         body: { reason },
       }),
+    lists: [keys.orphans(id)],
     notDone: () => "Nothing was taken over.",
     known: () => takeoverRefusals,
     done: (_nothing, { orphan }) =>
@@ -50,7 +51,5 @@ export function useTakeover() {
         title: `You now have full access to ${pageCount(orphan.page_count)}`,
         tone: "success",
       }),
-    // After a refusal too: the list was out of date, and now shows why.
-    settled: (_nothing, error) => settle(client, error, keys.orphans(id)),
   });
 }

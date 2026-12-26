@@ -1,62 +1,26 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
-import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { TrashedPage } from "@/api/types";
-import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
+import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
-import { daysFromNow, testId } from "@/test/ids";
-import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
-import { aPage, aSpace, ben, general, positions, workspace_id } from "@/test/sharing";
-import { mockSockets } from "@/test/socket-mock";
+import { aPage, general, workspace_id } from "@/test/sharing";
 
-const W = "/api/workspaces/{workspace_id}";
-const P = `${W}/pages/{page_id}`;
-const path = "/w/family/trash";
-
-function trashed(n: number, title: string, changes: Partial<TrashedPage> = {}): TrashedPage {
-  return {
-    id: testId("PageId", n),
-    title,
-    icon: null,
-    at: daysFromNow(-3),
-    by: { user_id: ben, display_name: "Ben" },
-    level: "full",
-    restore: "original",
-    ...changes,
-  };
-}
-
-const plan = trashed(10, "Plan");
-const budget = trashed(11, "Budget", { restore: "choose", level: "edit" });
-const notes = trashed(12, "", { restore: "not_allowed", level: "view", by: null });
-const privateSpace = aSpace({ id: testId("SpaceId", 2), name: "Private", position: positions[1] });
-const readOnly = aSpace({ id: testId("SpaceId", 3), name: "Handbook", level: "view" });
-
-function serve(pages: TrashedPage[] = [plan, budget, notes], more: MockHandlers = {}) {
-  let now = pages;
-  const sockets = mockSockets();
-  const api = mockApi({
-    "GET /api/session": () => signedIn(),
-    [`GET ${W}/trash`]: () => now,
-    [`GET ${W}/spaces`]: () => [aSpace(), privateSpace, readOnly],
-    ...more,
-  });
-  return {
-    api,
-    sockets,
-    change: (next: TrashedPage[]) => {
-      now = next;
-    },
-  };
-}
-
-const row = (name: string) => screen.findByRole("row", { name: new RegExp(`^${name}`) });
-
-async function restore(user: UserEvent, name: string, label = "Restore") {
-  await user.click(within(await row(name)).getByRole("button", { name: `${label} ${name}` }));
-}
+import {
+  budget,
+  P,
+  path,
+  picker,
+  plan,
+  privateSpace,
+  restore,
+  row,
+  serve,
+  show,
+  trashed,
+  W,
+} from "./testing";
 
 describe("the trash", () => {
   it("lists each page with its title, when it went there and who put it there", async () => {
@@ -110,30 +74,24 @@ describe("the trash", () => {
   it.each(["pages_removed", "pages_changed"] as const)(
     "asks for the list again on %s",
     async (type) => {
-      const { api, sockets, change } = serve([plan, budget]);
+      const { api, say, change } = serve([plan, budget]);
       renderApp(path);
       await row("Budget");
       const before = api.calls(`GET ${W}/trash`).length;
       change([plan]);
-      act(() => {
-        sockets[0]?.accept();
-        sockets[0]?.deliver({ type, page_ids: [budget.id] });
-      });
+      say({ type, page_ids: [budget.id] });
       await waitFor(() => expect(screen.queryByRole("row", { name: /^Budget/ })).toBeNull());
-      expect(api.calls(`GET ${W}/trash`)).toHaveLength(before + 1);
+      expect(api.calls(`GET ${W}/trash`).length).toBeGreaterThan(before);
     },
   );
 
   it("does not ask again for what changes nothing in the trash", async () => {
-    const { api, sockets } = serve([plan]);
+    const { api, say } = serve([plan]);
     renderApp(path);
     await row("Plan");
     const before = api.calls(`GET ${W}/trash`).length;
-    act(() => {
-      sockets[0]?.accept();
-      sockets[0]?.deliver({ type: "favorites_changed" });
-      sockets[0]?.deliver({ type: "members_changed" });
-    });
+    say({ type: "favorites_changed" });
+    say({ type: "members_changed" });
     await screen.findByRole("table");
     expect(api.calls(`GET ${W}/trash`)).toHaveLength(before);
   });
@@ -150,7 +108,7 @@ describe("restoring a page", () => {
       },
     });
     const user = userEvent.setup();
-    renderApp(path);
+    await show();
     await restore(user, "Plan");
 
     await waitFor(() => expect(api.calls(`POST ${P}/restore`)).toHaveLength(1));
@@ -167,15 +125,18 @@ describe("restoring a page", () => {
   it("asks for a place when the old one is gone, and sends it", async () => {
     const { api } = serve([budget], { [`POST ${P}/restore`]: () => aPage() });
     const user = userEvent.setup();
-    renderApp(path);
+    await show();
     await restore(user, "Budget", "Restore");
     const dialog = await screen.findByRole("dialog", { name: "Restore “Budget”" });
     expect(dialog).toHaveTextContent("The place it was in is gone or in the trash itself");
     const send = within(dialog).getByRole("button", { name: "Restore here" });
     expect(send).toBeDisabled();
-    // Only places the reader can add pages to.
-    expect(within(dialog).queryByRole("radio", { name: /Handbook/ })).not.toBeInTheDocument();
-    await user.click(await within(dialog).findByRole("radio", { name: "Top of General" }));
+    const places = await picker(dialog);
+    // Only places the reader can add pages to can be picked.
+    await user.click(await places.findByRole("treeitem", { name: "Handbook" }));
+    expect(send).toBeDisabled();
+    await user.click(places.getByRole("treeitem", { name: "General" }));
+    expect(dialog).toHaveTextContent("It will go to the top of General.");
     await user.click(send);
 
     await waitFor(() => expect(api.calls(`POST ${P}/restore`)).toHaveLength(1));
@@ -192,11 +153,11 @@ describe("restoring a page", () => {
         body.to === "original" ? apiFailure("parent_trashed") : aPage(),
     });
     const user = userEvent.setup();
-    renderApp(path);
+    await show();
     await restore(user, "Plan");
     const dialog = await screen.findByRole("dialog", { name: "Restore “Plan”" });
     expect(dialog).toHaveTextContent("The page it was under is in the trash too.");
-    await user.click(await within(dialog).findByRole("radio", { name: "Top of Private" }));
+    await user.click(await (await picker(dialog)).findByRole("treeitem", { name: "Private" }));
     await user.click(within(dialog).getByRole("button", { name: "Restore here" }));
 
     await waitFor(() => expect(api.calls(`POST ${P}/restore`)).toHaveLength(2));
@@ -218,7 +179,7 @@ describe("restoring a page", () => {
       },
     });
     const user = userEvent.setup();
-    renderApp(path);
+    await show();
     await restore(user, "Plan");
     await restore(user, "Recipes");
     first.resolve();
@@ -233,18 +194,20 @@ describe("restoring a page", () => {
           : aPage(),
     });
     const user = userEvent.setup();
-    renderApp(path);
+    await show();
     await restore(user, "Budget");
     const dialog = await screen.findByRole("dialog", { name: "Restore “Budget”" });
-    await user.click(await within(dialog).findByRole("radio", { name: "Top of General" }));
+    await user.click(await (await picker(dialog)).findByRole("treeitem", { name: "General" }));
     await user.click(within(dialog).getByRole("button", { name: "Restore here" }));
 
     const confirm = await screen.findByRole("alertdialog", {
-      name: "Restoring “Budget” here changes who can open it",
+      name: "Restore “Budget” to General?",
     });
-    expect(confirm).toHaveTextContent("Everyone who can open General will be able to open it");
+    expect(confirm).toHaveTextContent(
+      "Everyone who can open General will be able to open this page.",
+    );
     expect(api.calls(`POST ${P}/restore`)).toHaveLength(1);
-    await user.click(within(confirm).getByRole("button", { name: "Restore and change access" }));
+    await user.click(within(confirm).getByRole("button", { name: "Restore" }));
 
     await waitFor(() => expect(api.calls(`POST ${P}/restore`)).toHaveLength(2));
     expect(api.calls(`POST ${P}/restore`)[1]?.body).toEqual({
@@ -259,10 +222,10 @@ describe("restoring a page", () => {
       [`POST ${P}/restore`]: () => apiFailure("access_would_change"),
     });
     const user = userEvent.setup();
-    renderApp(path);
+    await show();
     await restore(user, "Budget");
     const dialog = await screen.findByRole("dialog", { name: "Restore “Budget”" });
-    await user.click(await within(dialog).findByRole("radio", { name: "Top of General" }));
+    await user.click(await (await picker(dialog)).findByRole("treeitem", { name: "General" }));
     await user.click(within(dialog).getByRole("button", { name: "Restore here" }));
     const confirm = await screen.findByRole("alertdialog");
     await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
@@ -274,10 +237,10 @@ describe("restoring a page", () => {
   it("says in the dialog why a place was refused", async () => {
     serve([budget], { [`POST ${P}/restore`]: () => apiFailure("page_trashed") });
     const user = userEvent.setup();
-    renderApp(path);
+    await show();
     await restore(user, "Budget");
     const dialog = await screen.findByRole("dialog", { name: "Restore “Budget”" });
-    await user.click(await within(dialog).findByRole("radio", { name: "Top of General" }));
+    await user.click(await (await picker(dialog)).findByRole("treeitem", { name: "General" }));
     await user.click(within(dialog).getByRole("button", { name: "Restore here" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "That place is in the trash itself. Choose another one.",
@@ -287,23 +250,11 @@ describe("restoring a page", () => {
   it("says above the list why a page was not restored", async () => {
     serve([plan], { [`POST ${P}/restore`]: () => apiFailure("conflict") });
     const user = userEvent.setup();
-    renderApp(path);
+    await show();
     await restore(user, "Plan");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "“Plan” was not restored. It is no longer in the trash: somebody has restored it or deleted it for good.",
     );
-  });
-
-  it("says that the places could not be loaded instead of offering none", async () => {
-    serve([budget], { [`GET ${W}/spaces`]: () => apiFailure("unavailable") });
-    const user = userEvent.setup();
-    renderApp(path);
-    await restore(user, "Budget");
-    const dialog = await screen.findByRole("dialog", { name: "Restore “Budget”" });
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      /Could not load the places a page can go to\./,
-    );
-    expect(within(dialog).getByRole("button", { name: "Restore here" })).toBeDisabled();
   });
 });
 

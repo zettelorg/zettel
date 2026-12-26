@@ -7,26 +7,19 @@ import {
   Confirm,
   Failures,
   ListSection,
+  onSingleClick,
   RowMenu,
   RowTitle,
   SettingsPage,
   When,
   type Column,
 } from "@/features/settings";
-import { atLeastLevel } from "@/features/sharing";
+import { atLeastLevel, isOutOfDate, OutOfDate } from "@/features/sharing";
+import { AccessChangeConfirm } from "@/features/tree";
 import { Button, Icon, MenuItem } from "@/ui";
 
-import { AccessConsent } from "./destination";
 import { ChoosePlace, type NoWayBack } from "./restore";
-import {
-  called,
-  deleteRefusals,
-  restoreRefusals,
-  useDeleteForGood,
-  useRestore,
-  useTrash,
-  type RestoreQuestion,
-} from "./use-trash";
+import { called, useDeleteForGood, useRestore, useTrash, type RestoreQuestion } from "./use-trash";
 
 /** The most pages the server lists. */
 const mostListed = 500;
@@ -103,7 +96,9 @@ export function TrashPage() {
           <Button
             aria-label={`Restore ${name}`}
             loading={busy}
-            onClick={() => restore.mutate({ page, to: { to: "original" } })}
+            // The row below moves up when this one goes: the second click of a double click
+            // would land on its button.
+            onClick={onSingleClick(() => restore.mutate({ page, to: { to: "original" } }))}
           >
             Restore
           </Button>
@@ -118,7 +113,7 @@ export function TrashPage() {
           <Button
             aria-label={`Restore ${name}`}
             loading={busy}
-            onClick={() => setAsking({ kind: "place", page: page.id, why: "gone" })}
+            onClick={onSingleClick(() => setAsking({ kind: "place", page: page.id, why: "gone" }))}
           >
             Restore…
           </Button>
@@ -143,6 +138,7 @@ export function TrashPage() {
         title="Trash"
         description={`Pages of ${workspace.name} that were moved to the trash, with the pages under them. Nothing here is deleted until somebody deletes it for good.`}
       >
+        <OutOfDate query={trash} what="The trash" />
         <Failures of={failed} />
         <ListSection
           query={trash}
@@ -150,7 +146,8 @@ export function TrashPage() {
           caption={`Pages in the trash of ${workspace.name}`}
           columns={columns}
           rowKey={(page) => page.id}
-          actions={actions}
+          // Nothing is restored or deleted on the strength of a list that may be out of date.
+          actions={isOutOfDate(trash) ? undefined : actions}
           empty={{
             icon: Trash2,
             title: "The trash is empty",
@@ -169,16 +166,16 @@ export function TrashPage() {
         <ChoosePlace page={asked} why={asking.why} restore={restore} onClose={close} />
       )}
       {asked !== undefined && asking.kind === "consent" && (
-        <AccessConsent
+        <AccessChangeConfirm
+          action="restore"
           title={asked.title}
           destination={asking.parent}
           onConfirm={() =>
-            restore.mutateAsync({
+            restore.confirmed({
               page: asked,
               to: { to: "into", parent: asking.parent, access_change: "accept" },
             })
           }
-          refusals={restoreRefusals}
           onClose={close}
         />
       )}
@@ -188,9 +185,8 @@ export function TrashPage() {
           title={`Delete ${called(asked)} for good?`}
           description="It is deleted for everybody, with the pages under it. Pages under it that you do not have full access to are kept, and stay in the trash for the people who can open them. This cannot be undone."
           confirmLabel="Delete for good"
-          notDone={`${asked.title === "" ? "The page" : called(asked)} was not deleted.`}
-          onConfirm={() => remove.mutateAsync(asked)}
-          refusals={deleteRefusals}
+          change={remove}
+          input={asked}
           onClose={close}
         />
       )}

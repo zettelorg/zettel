@@ -7,14 +7,15 @@ import type { SetGrant, Space, SpaceSharing } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { refusals } from "@/features/settings";
 import {
-  AccessLines,
-  AddPeople,
   atLeastLevel,
-  grantEditing,
+  GrantEditor,
+  isOutOfDate,
+  OutOfDate,
   spaceAccessQuery,
   spaceLine,
   useDirectory,
   useGrants,
+  type Asked,
 } from "@/features/sharing";
 import { Button, Callout, Dialog, DialogClose, FormError, Spinner } from "@/ui";
 
@@ -26,9 +27,11 @@ const grantRefusals = refusals([
 interface ListProps {
   space: Space;
   sharing: SpaceSharing;
+  /** The request behind `sharing`, which says whether it is what the server said last. */
+  access: Asked;
 }
 
-function Sharing({ space, sharing }: ListProps) {
+function Sharing({ space, sharing, access }: ListProps) {
   const me = useMe();
   const { id } = useWorkspace();
   const people = useDirectory();
@@ -43,32 +46,24 @@ function Sharing({ space, sharing }: ListProps) {
     lists: [keys.spaceAccess(id, space.id), keys.spaces(id)],
     known: grantRefusals,
   });
-  const lines = sharing.entries.map(spaceLine);
-  const { listed, taken, editing, add } = grantEditing(lines, grants, {
-    removeLabel: "Remove from this space",
-  });
   return (
-    <div className="flex flex-col gap-4">
-      {mayChange ? (
-        <AddPeople
-          people={people}
-          taken={taken}
-          listed={listed}
-          pending={grants.pending}
-          failures={grants.failures}
-          onAdd={add}
-        />
-      ) : (
-        <Callout>Only people with full access to this space can change who can open it.</Callout>
-      )}
-      <AccessLines
+    <>
+      <OutOfDate query={access} what="Who can open this space" />
+      <GrantEditor
         label="Who can open this space"
-        lines={lines}
-        directory={people.directory}
+        place={{ name: "this space", reach: " and the pages in it" }}
+        lines={sharing.entries.map(spaceLine)}
+        people={people}
         me={me.user_id}
-        editing={mayChange ? editing : null}
-      />
-    </div>
+        grants={grants}
+        editable={mayChange && !isOutOfDate(access)}
+        removeLabel="Remove from this space"
+      >
+        {!mayChange && (
+          <Callout>Only people with full access to this space can change who can open it.</Callout>
+        )}
+      </GrantEditor>
+    </>
   );
 }
 
@@ -80,7 +75,9 @@ export interface SpaceAccessDialogProps {
 function Body({ space }: Pick<SpaceAccessDialogProps, "space">) {
   const { id } = useWorkspace();
   const access = useQuery(spaceAccessQuery(id, space.id));
-  if (access.data !== undefined) return <Sharing space={space} sharing={access.data} />;
+  if (access.data !== undefined) {
+    return <Sharing space={space} sharing={access.data} access={access} />;
+  }
   if (access.error === null) {
     return <Spinner label="Loading who can open this space" className="mx-auto my-6" />;
   }

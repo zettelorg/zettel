@@ -303,10 +303,58 @@ describe("changing a space", () => {
     await choose(user, "Design", "Delete…");
     await user.click(await screen.findByRole("button", { name: "Delete space" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The space “Design” was not deleted. It still has pages, counting the ones in the trash. Move them or delete them for good, then delete the space.",
+      "The space “Design” was not deleted. It still has pages, counting the ones in the trash and pages you cannot see. Move them or delete them for good, then delete the space.",
     );
     // Behind the open question, which hides the page from a screen reader.
     expect(screen.getByRole("row", { name: /^Design/, hidden: true })).toBeInTheDocument();
+  });
+
+  it("does not say that only the owner can open a private space once they are a guest", async () => {
+    serveSpaces("guest", [mine]);
+    renderApp(path);
+    const line = await row("Private");
+    expect(line).toHaveTextContent(
+      "Your private space from before you were a guest. An admin may have taken it over.",
+    );
+    expect(line).not.toHaveTextContent("Only you can open it");
+  });
+
+  it("marks the list as out of date when it could not be read after a change, and offers nothing", async () => {
+    const user = userEvent.setup();
+    let down = false;
+    serveSpaces("owner", [general, designSpace], {
+      [`DELETE ${S}`]: () => {
+        down = true;
+        return null;
+      },
+      [`GET ${W}/spaces`]: () => (down ? apiFailure("unavailable") : [general, designSpace]),
+    });
+    renderApp(path);
+    await choose(user, "Design", "Delete…");
+    await user.click(await screen.findByRole("button", { name: "Delete space" }));
+    expect(
+      await screen.findByText(
+        "The list of spaces could not be reloaded, so it may be out of date. Nothing can be changed here until it is.",
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("says that a deletion is not known to have happened when no answer came", async () => {
+    const user = userEvent.setup();
+    serveSpaces("owner", [general, designSpace], {
+      [`DELETE ${S}`]: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    renderApp(path);
+    await choose(user, "Design", "Delete…");
+    await user.click(await screen.findByRole("button", { name: "Delete space" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We don't know if this went through.");
+    expect(alert).not.toHaveTextContent("was not deleted");
   });
 
   it("does not let a private space be told apart only by its menu", async () => {

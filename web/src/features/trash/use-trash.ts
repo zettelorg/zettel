@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { RestorePage, TrashedPage, WorkspaceEvent } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { refusals, settle, useChange } from "@/features/settings";
-import { useWorkspaceEvents } from "@/features/sharing";
+import { refusals } from "@/features/settings";
+import { useSureChange, useWorkspaceEvents } from "@/features/sharing";
 import { showToast } from "@/ui";
 
 const W = "/api/workspaces/{workspace_id}";
@@ -80,16 +81,27 @@ export interface RestoreEvents {
   onRestored: (page: TrashedPage) => void;
 }
 
+const places: Record<RestoreQuestion, string> = {
+  parent_trashed: "The page above it is in the trash too, so it needs a new place.",
+  access_would_change: "Putting it there changes who can open it, which has to be agreed to.",
+};
+
 /**
  * Takes a page out of the trash. It leaves the list when the server has restored it and the list
  * was asked for again, not before. Several pages can be on their way at once, so what comes of
- * each is told through `events`, and a failure is said by the name of its page.
+ * each is told through `events`, and a failure is said by the name of its page. A question that
+ * arrives when the trash is no longer on the screen is said as what it is: not restored, and why.
  */
 export function useRestore({ onQuestion, onRestored }: RestoreEvents) {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
-    // On its way until the list is back, so that a row is never offered again after its restore.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return useSureChange({
     send: async (asked: Restoring) => {
       try {
         await request(`POST ${W}/pages/{page_id}/restore`, {
@@ -97,17 +109,20 @@ export function useRestore({ onQuestion, onRestored }: RestoreEvents) {
           body: asked.to,
         });
       } catch (error) {
-        await settle(client, error, keys.trash(id));
         const question = questionIn(error);
-        if (question !== null) onQuestion(question, asked);
+        if (question !== null && here.current) onQuestion(question, asked);
+        if (question !== null && !here.current) {
+          const title = `${sentenceStart(called(asked.page))} was not restored. ${places[question]} Open the trash to restore it.`;
+          showToast({ title, tone: "danger", timeout: 0 });
+        }
         throw error;
       }
-      await settle(client, null, keys.trash(id));
     },
+    lists: [keys.trash(id)],
     row: ({ page }) => page.id,
     notDone: ({ page }) => `${sentenceStart(called(page))} was not restored.`,
     known: () => restoreRefusals,
-    // A question is put to the person, and is no failure to report.
+    // A question is put to the person, and is no failure to report a second time.
     wanted: ["parent_trashed", "access_would_change"],
     done: (_nothing, { page }) => {
       showToast({ title: `Restored ${called(page)}`, tone: "success" });
@@ -123,11 +138,11 @@ export const deleteRefusals = refusals(["conflict", notInTrash], ["not_found", n
 /** Deletes a page in the trash for good, from its dialog. The row goes when the server says so. */
 export function useDeleteForGood() {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
+  return useSureChange({
     send: (page: TrashedPage) =>
       request(`DELETE ${W}/pages/{page_id}`, { path: { workspace_id: id, page_id: page.id } }),
-    notDone: "said_by_dialog",
-    settled: (_nothing, error) => settle(client, error, keys.trash(id)),
+    lists: [keys.trash(id)],
+    notDone: (page) => `${page.title === "" ? "The page" : called(page)} was not deleted.`,
+    known: () => deleteRefusals,
   });
 }

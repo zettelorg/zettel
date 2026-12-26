@@ -84,6 +84,16 @@ describe("who can open a space", () => {
       within(dialog).getByRole("combobox", { name: "Access for Everyone in Family" }),
     );
     await user.click(await screen.findByRole("option", { name: "Remove from this space" }));
+    // Everybody at once is asked about first.
+    expect(api.calls(`PUT ${S}/access`)).toHaveLength(0);
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Remove Everyone in Family from this space?",
+    });
+    expect(confirm).toHaveTextContent(
+      "Members can then open this space only if they are on the list by name or through a group.",
+    );
+    await user.click(within(confirm).getByRole("button", { name: "Remove everyone" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await user.type(within(dialog).getByRole("textbox", { name: "Add people or groups" }), "cy");
     await user.click(await within(dialog).findByRole("button", { name: "Add Cy" }));
 

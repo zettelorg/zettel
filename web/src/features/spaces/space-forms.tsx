@@ -4,6 +4,7 @@ import { messageAt } from "@/api/form-problem";
 import type { AccessLevel, Space } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { FormDialog, problemIn } from "@/features/settings";
+import { unknownOutcome } from "@/features/sharing";
 import { Select, TextField } from "@/ui";
 
 import { editRefusals, useCreateSpace, useSpaceEdit } from "./use-spaces";
@@ -83,7 +84,7 @@ export function NewSpaceDialog({ onClose }: { onClose: () => void }) {
       submitLabel="Create space"
       pending={create.isPending}
       ready={name.trim() !== ""}
-      error={messageAt(problem, "form")}
+      error={unknownOutcome(create.error) ?? messageAt(problem, "form")}
       onSubmit={submit}
       onClose={onClose}
     >
@@ -123,7 +124,7 @@ export function RenameSpaceDialog({ space, onClose }: SpaceDialogProps) {
       submitLabel="Rename"
       pending={change.isPending}
       ready={typed !== "" && typed !== space.name}
-      error={messageAt(problem, "form")}
+      error={unknownOutcome(change.error) ?? messageAt(problem, "form")}
       onSubmit={() =>
         change.mutate({ space, edit: { edit: "rename", name: typed } }, { onSuccess: onClose })
       }
@@ -153,7 +154,7 @@ export function SpaceIconDialog({ space, onClose }: SpaceDialogProps) {
       submitLabel="Save icon"
       pending={change.isPending}
       ready={typed !== (space.icon ?? "")}
-      error={messageAt(problem, "form")}
+      error={unknownOutcome(change.error) ?? messageAt(problem, "form")}
       onSubmit={() =>
         change.mutate(
           {

@@ -9,6 +9,7 @@ import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { emptySettings } from "@/test/settings";
 import { ben, workspace_id } from "@/test/sharing";
+import { mockSockets } from "@/test/socket-mock";
 
 const W = "/api/workspaces/{workspace_id}";
 const path = "/w/family/settings/orphans";
@@ -28,6 +29,8 @@ const ofSpace: OrphanedAccess = {
 
 function serve(role: WorkspaceRole, orphans = [ofPage, ofSpace], more: MockHandlers = {}) {
   let now = orphans;
+  // The sidebar listens to the workspace. Nothing is said on it here.
+  mockSockets();
   const api = mockApi({
     ...emptySettings,
     "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role })] }),
@@ -142,6 +145,32 @@ describe("taking over", () => {
     expect(await within(form).findByRole("alert")).toHaveTextContent(
       "Somebody has full access to these pages again, so there is nothing to take over.",
     );
+  });
+
+  it("names what is taken over by its id and its last owner, never by a title", async () => {
+    const user = userEvent.setup();
+    serve("admin", [ofPage]);
+    renderApp(path);
+    const form = await ask(user);
+    expect(form).toHaveTextContent(
+      `A page and what is under it, ${testId("PageId", 10)}. Its last owner was Ben.`,
+    );
+  });
+
+  it("says that it is not known whether the takeover happened when no answer came", async () => {
+    const user = userEvent.setup();
+    serve("admin", [ofPage], {
+      [`POST ${W}/orphans/{access_list_id}/takeover`]: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    renderApp(path);
+    const form = await ask(user);
+    await user.type(within(form).getByLabelText("Reason"), "Cleaning up");
+    await user.click(within(form).getByRole("button", { name: "Take over" }));
+    const alert = await within(form).findByRole("alert");
+    expect(alert).toHaveTextContent("We don't know if this went through.");
+    expect(alert).not.toHaveTextContent("Nothing was taken over");
   });
 
   it("keeps the reason and says what is wrong with it when the server refuses it", async () => {

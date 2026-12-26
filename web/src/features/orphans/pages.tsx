@@ -13,6 +13,7 @@ import {
   SettingsPage,
   type Column,
 } from "@/features/settings";
+import { isOutOfDate, OutOfDate, unknownOutcome } from "@/features/sharing";
 import { Button, Callout, TextField } from "@/ui";
 
 import { pageCount, takeoverRefusals, useOrphans, useTakeover } from "./use-orphans";
@@ -63,14 +64,19 @@ function TakeoverDialog({ orphan, onClose }: TakeoverProps) {
   const takeover = useTakeover();
   const problem = problemIn(takeover.error, { inputs: { reason: "reason" } }, takeoverRefusals);
   const typed = reason.trim();
+  const { what, id } = placeOf(orphan.place);
+  const owner =
+    orphan.last_owner === null
+      ? "Its last owner is not known."
+      : `Its last owner was ${orphan.last_owner.display_name}.`;
   return (
     <FormDialog
       title={`Take over ${pageCount(orphan.page_count)}?`}
-      description={`You get full access: you can then open them, share them and delete them. The audit log of ${workspace.name} records that you did, with your reason.`}
+      description={`${what}, ${id}. ${owner} You get full access: you can then open, share and delete what is in it. The audit log of ${workspace.name} records that you did, with your reason.`}
       submitLabel="Take over"
       pending={takeover.isPending}
       ready={typed !== ""}
-      error={messageAt(problem, "form")}
+      error={unknownOutcome(takeover.error) ?? messageAt(problem, "form")}
       onSubmit={() => takeover.mutate({ orphan, reason: typed }, { onSuccess: onClose })}
       onClose={onClose}
     >
@@ -98,20 +104,26 @@ function Orphans() {
       title={title}
       description="When the last person with full access to a page or a space leaves, nobody can share it or delete it for good any more. An admin can take it over here. Titles are not shown, because you cannot open these pages yet."
     >
+      <OutOfDate query={orphans} what="This list" />
       <ListSection
         query={orphans}
         what="the pages without an owner"
         caption={`Pages without an owner in ${workspace.name}`}
         columns={columns}
         rowKey={({ access_list_id }) => access_list_id}
-        actions={(orphan) => (
-          <Button
-            aria-label={`Take over ${placeOf(orphan.place).id}`}
-            onClick={() => setAsking(orphan.access_list_id)}
-          >
-            Take over…
-          </Button>
-        )}
+        // Nothing is taken over on the strength of a list that may be out of date.
+        actions={
+          isOutOfDate(orphans)
+            ? undefined
+            : (orphan) => (
+                <Button
+                  aria-label={`Take over ${placeOf(orphan.place).id}`}
+                  onClick={() => setAsking(orphan.access_list_id)}
+                >
+                  Take over…
+                </Button>
+              )
+        }
         empty={{
           icon: UserRoundCheck,
           title: "Every page has an owner",

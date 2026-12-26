@@ -4,8 +4,9 @@ import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { NewSpace, Space, SpaceEdit, SpaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { refusals, settle, showAtOnce, useChange } from "@/features/settings";
-import { spacesQuery } from "@/features/sharing";
+import { refusals, showAtOnce } from "@/features/settings";
+import { useSureChange } from "@/features/sharing";
+import { spacesQuery } from "@/features/tree";
 
 const W = "/api/workspaces/{workspace_id}";
 
@@ -17,12 +18,11 @@ export function useSpaces() {
 /** Makes a team space. It is in the list once the server has made it. */
 export function useCreateSpace() {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
+  return useSureChange({
     send: (space: NewSpace) =>
       request(`POST ${W}/spaces`, { path: { workspace_id: id }, body: space }),
+    lists: [keys.spaces(id)],
     notDone: () => "The space was not made.",
-    settled: (_space, error) => settle(client, error, keys.spaces(id)),
   });
 }
 
@@ -55,23 +55,21 @@ export const editRefusals = refusals([
 /** What changing a space shares, whether a form asked for it or a row did it at once. */
 function useSpaceChange() {
   const { id } = useWorkspace();
-  const client = useQueryClient();
   return {
     send: ({ space, edit }: SpaceChange) =>
       request(`PATCH ${W}/spaces/{space_id}`, {
         path: { workspace_id: id, space_id: space.id },
         body: edit,
       }),
+    lists: [keys.spaces(id)],
     notDone: ({ space }: SpaceChange) => `“${space.name}” was not changed.`,
     known: () => editRefusals,
-    settled: (_space: Space | undefined, error: Error | null) =>
-      settle(client, error, keys.spaces(id)),
   };
 }
 
 /** A new name or icon for a space, from its form, which says how it went. */
 export function useSpaceEdit() {
-  return useChange(useSpaceChange());
+  return useSureChange(useSpaceChange());
 }
 
 /**
@@ -81,7 +79,7 @@ export function useSpaceEdit() {
 export function useSpaceMove() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useChange({
+  return useSureChange({
     ...useSpaceChange(),
     row: ({ space }) => space.id,
     early: ({ space, edit }) => {
@@ -96,17 +94,17 @@ export function useSpaceMove() {
 /** Why a space stays although somebody asked to delete it. */
 export const deleteRefusals = refusals([
   "conflict",
-  "It still has pages, counting the ones in the trash. Move them or delete them for good, then delete the space.",
+  "It still has pages, counting the ones in the trash and pages you cannot see. Move them or delete them for good, then delete the space.",
 ]);
 
 /** Deletes a space, from its dialog. The row goes when the server says so, not before. */
 export function useDeleteSpace() {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  return useChange({
+  return useSureChange({
     send: (space: Space) =>
       request(`DELETE ${W}/spaces/{space_id}`, { path: { workspace_id: id, space_id: space.id } }),
-    notDone: "said_by_dialog",
-    settled: (_nothing, error) => settle(client, error, keys.spaces(id)),
+    lists: [keys.spaces(id)],
+    notDone: (space) => `The space “${space.name}” was not deleted.`,
+    known: () => deleteRefusals,
   });
 }

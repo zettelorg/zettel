@@ -13,12 +13,12 @@ import {
   SettingsPage,
   type Column,
 } from "@/features/settings";
-import { atLeastLevel, levelNames } from "@/features/sharing";
+import { atLeastLevel, isOutOfDate, levelNames, OutOfDate } from "@/features/sharing";
 import { Button, Icon, MenuItem } from "@/ui";
 
 import { SpaceAccessDialog } from "./space-access";
 import { NewSpaceDialog, RenameSpaceDialog, SpaceIconDialog } from "./space-forms";
-import { deleteRefusals, useDeleteSpace, useSpaceMove, useSpaces } from "./use-spaces";
+import { useDeleteSpace, useSpaceMove, useSpaces } from "./use-spaces";
 
 type Action = "access" | "rename" | "icon" | "up" | "down" | "delete";
 
@@ -29,15 +29,20 @@ type Asking =
 
 const nothing: Asking = { kind: "nothing" };
 
-/** What a space is, under its name. */
-function kindOf({ kind }: Space, me: UserId): string {
+/**
+ * What a space is, under its name. A private space is opened by its owner alone for as long as
+ * they are a member: nobody can share it, and it is taken over only once its owner has left or is
+ * a guest. So "only you" is said to an owner who is neither.
+ */
+function kindOf({ kind }: Space, me: UserId, role: WorkspaceRole): string {
   switch (kind.kind) {
     case "team":
       return "Team space";
     case "private":
-      return kind.owner === me
-        ? "Your private space. Only you can open it, and it keeps its name."
-        : "A private space whose owner has left or is a guest now.";
+      if (kind.owner !== me) return "A private space whose owner has left or is a guest now.";
+      return role === "guest"
+        ? "Your private space from before you were a guest. An admin may have taken it over."
+        : "Your private space. Only you can open it, and it keeps its name.";
   }
 }
 
@@ -134,7 +139,7 @@ export function SpacesPage() {
       cell: (space) => (
         <span className="flex min-w-0 items-center gap-3">
           <Tile space={space} />
-          <RowTitle title={space.name} detail={kindOf(space, me.user_id)} />
+          <RowTitle title={space.name} detail={kindOf(space, me.user_id, workspace.role)} />
         </span>
       ),
     },
@@ -160,6 +165,7 @@ export function SpacesPage() {
         )
       }
     >
+      <OutOfDate query={spaces} what="The list of spaces" />
       <Failures of={change.failures} />
       <ListSection
         query={spaces}
@@ -168,7 +174,8 @@ export function SpacesPage() {
         columns={columns}
         rowKey={(space) => space.id}
         actions={(space) => {
-          const actions = actionsFor(space, all, workspace.role);
+          // Nothing is changed on the strength of a list that may be out of date.
+          const actions = isOutOfDate(spaces) ? [] : actionsFor(space, all, workspace.role);
           return (
             actions.length > 0 && (
               <RowMenu subject={space.name} busy={change.pending(space.id)}>
@@ -199,9 +206,8 @@ export function SpacesPage() {
           title={`Delete the space “${asked.name}”?`}
           description="Only a space without pages can be deleted. This cannot be undone."
           confirmLabel="Delete space"
-          notDone={`The space “${asked.name}” was not deleted.`}
-          onConfirm={() => remove.mutateAsync(asked)}
-          refusals={deleteRefusals}
+          change={remove}
+          input={asked}
           onClose={close}
         />
       )}

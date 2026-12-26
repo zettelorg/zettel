@@ -7,6 +7,7 @@ import { testId } from "@/test/ids";
 import { aWorkspace, signedIn } from "@/test/people";
 import { emptySettings } from "@/test/settings";
 import { ana, aSpace, family, groups, positions } from "@/test/sharing";
+import { mockSockets } from "@/test/socket-mock";
 
 export const W = "/api/workspaces/{workspace_id}";
 export const S = `${W}/spaces/{space_id}`;
@@ -38,6 +39,8 @@ export function serveSpaces(
   more: MockHandlers = {},
 ) {
   let now = spaces;
+  // The sidebar listens to the workspace. Nothing is said on it here.
+  mockSockets();
   const api = mockApi({
     ...emptySettings,
     "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role })] }),
