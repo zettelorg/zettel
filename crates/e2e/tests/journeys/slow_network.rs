@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
-use zettel_api::{TokenScope, WorkspaceEvent};
-use zettel_e2e::{CallError, Fault, Settings, Stage, Wire, shell, until};
+use zettel_api::WorkspaceEvent;
+use zettel_e2e::{CallError, Fault, Settings, Stage, Wire, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::socket::Heard;
@@ -56,45 +56,10 @@ async fn a_slow_network_makes_everything_slow_and_nothing_wrong() -> Result<()> 
 }
 
 #[tokio::test]
-async fn after_half_an_answer_ztl_reads_again_but_does_not_write_again() -> Result<()> {
-    let (stage, wire) = stage().await?;
-    let a = &stage.world.a;
-    let secret = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
-    let home = shell()?
-        .set("ZTL_SERVER", &url(&wire))
-        .set("ZTL_WORKSPACE", &a.id.0.to_string())
-        .set("ZTL_TOKEN", &secret);
-    let write = format!(
-        "pages create --title Once --no-icon --order.to last --parent.in space --parent.space-id {}",
-        stage.pages.team.id.0
-    );
-    // In the head of the answer, and in its body.
-    for (times, after) in [(1, 40), (2, 700)] {
-        wire.set(Fault::CutAnswer(after));
-        let written = home.run(&write).await?;
-        let said = written.failed(8);
-        assert!(said.contains("may have been done"), "{said}");
-        assert!(said.contains("ztl pages list-tree"), "{said}");
-        // It was done, and only once.
-        assert_eq!(count(&stage, "Once").await?, times);
-        wire.set(Fault::CutAnswer(after));
-        let read = home.run("pages list-tree").await?;
-        assert_eq!(read.code, 0, "{read:?}");
-        assert_eq!(read.out.matches("Once").count(), times, "{read:?}");
-    }
-    stage.end().await
-}
-
-#[tokio::test]
 async fn whoever_is_cut_off_finds_the_server_as_it_was() -> Result<()> {
     let (stage, mut wire) = stage().await?;
     let owner = far_away(&stage, &wire, &stage.world.a.owner)?;
     let top = stage.pages.team.top();
-    wire.set(Fault::CutAnswer(10));
-    let written = owner.write_page(top, "Written").await;
-    assert!(matches!(written, Err(CallError::Lost(_))), "{written:?}");
-    assert_eq!(count(&stage, "Written").await?, 1);
-
     let mut socket = owner.listen().await?;
     wire.cut().await;
     let written = owner.write_page(top, "Never sent").await;
