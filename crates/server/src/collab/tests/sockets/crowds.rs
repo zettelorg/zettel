@@ -74,12 +74,12 @@ async fn stay_until_saved(
 }
 
 /// After a restart, everybody comes back at the same moment, each with what they had and something typed. All of it is
-/// saved in the end, once, however long that takes.
+/// saved in the end, once, however long that takes. `typing/measure.rs` in `crates/e2e` does it with 300.
 #[tokio::test]
-async fn a_hundred_people_come_back_at_once() -> Result<()> {
+async fn forty_people_come_back_at_once() -> Result<()> {
     let rig = Rig::new().await?;
     let mut people = Vec::new();
-    for number in 0..100 {
+    for number in 0..40 {
         let name = format!("Person {number}");
         let person = rig
             .world

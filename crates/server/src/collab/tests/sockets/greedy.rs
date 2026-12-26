@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
-use futures_util::future::try_join_all;
+use futures_util::future::{select_all, try_join_all};
 use reqwest::Method;
 use serde_json::json;
 use zettel_api::WorkspaceRole;
@@ -57,7 +57,7 @@ async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
     assert_eq!(others[0].lines().len(), 3);
     rig.open(rig.pages.child, &a.admin, 1).await?;
     // And when he reads, he gets it too.
-    his[7].until(|tab| tab.level().is_some()).await?;
+    until_ready(&mut his[7]).await?;
     assert_eq!(his[7].lines().len(), 3);
     rig.stop().await
 }
@@ -88,7 +88,7 @@ async fn an_account_reads_for_two_of_its_tabs_at_a_time() -> Result<()> {
     }
     rig.store.hold_reads(false);
     for tab in &mut tabs {
-        tab.until(|tab| tab.level().is_some()).await?;
+        until_ready(tab).await?;
     }
     rig.stop().await
 }
@@ -128,9 +128,7 @@ async fn whoever_reads_too_slowly_is_cut_off_when_others_need_the_memory() -> Re
     let ben = rig.open(rig.pages.root, &a.admin, 30).await?;
     assert_eq!(ben.lines(), ana.lines());
     // One tab of his after the other has it.
-    let reading = more
-        .iter_mut()
-        .map(|tab| tab.until(|tab| tab.level().is_some()));
+    let reading = more.iter_mut().map(until_ready);
     try_join_all(reading).await?;
     rig.stop().await
 }
@@ -149,9 +147,7 @@ async fn nobody_loses_a_tab_to_another_one_of_their_own() -> Result<()> {
     let mut tabs = try_join_all(coming).await?;
     // Longer than others would wait for them.
     tokio::time::sleep(ms(7_000)).await;
-    let reading = tabs
-        .iter_mut()
-        .map(|tab| tab.until(|tab| tab.level().is_some()));
+    let reading = tabs.iter_mut().map(until_ready);
     try_join_all(reading).await?;
     rig.stop().await
 }
@@ -162,28 +158,44 @@ async fn nobody_loses_a_tab_to_another_one_of_their_own() -> Result<()> {
 async fn whoever_types_waits_for_one_document_and_not_for_all() -> Result<()> {
     let rig = Rig::new().await?;
     let (page, a) = (rig.pages.root, &rig.world.a);
-    let mut ana = large_page(&rig).await?;
+    let mut ana = rig.open(page, &a.owner, 100).await?;
+    ana.write(&"x".repeat(MIB + 1)).await?;
+    ana.saved().await?;
     let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
     let making = rooms.budgets.documents_of_page.line(page).turn().await?;
-    let mut tabs = Vec::new();
-    for client in 0..16 {
-        let person = [&a.member, &a.admin][client as usize / 8];
-        tabs.push(PageClient::join(rig.at(page), person, Browser::new(client + 1)?).await?);
-    }
-    for number in 0..100 {
-        ana.browser.type_line(&format!("in between {number}"))?;
-        ana.send_all().await?;
-        ana.saved().await?;
-    }
-    for tab in &mut tabs {
-        tab.listen(ms(1)).await?;
-        assert_eq!(tab.level(), None, "one more was made at the same time");
+    let coming = (1..=6).map(|client| come(&rig, &a.member, client));
+    let mut tabs = try_join_all(coming).await?;
+    let typing = async {
+        for number in 0..100 {
+            ana.browser.type_line(&format!("in between {number}"))?;
+            ana.send_all().await?;
+            ana.saved().await?;
+        }
+        anyhow::Ok(())
+    };
+    let somebody_has_it = select_all(tabs.iter_mut().map(|tab| Box::pin(until_ready(tab))));
+    tokio::select! {
+        typed = typing => typed?,
+        _ = somebody_has_it => anyhow::bail!("one more was made at the same time"),
     }
     drop(making);
     for tab in &mut tabs {
-        tab.until(|tab| tab.level().is_some()).await?;
+        until_ready(tab).await?;
     }
     rig.stop().await
+}
+
+async fn come(rig: &Rig, actor: &Actor, client: u32) -> Result<PageClient> {
+    PageClient::join(rig.at(rig.pages.root), actor, Browser::new(client)?).await
+}
+
+/// However long that takes.
+async fn until_ready(tab: &mut PageClient) -> Result<()> {
+    while tab.level().is_none() {
+        tab.listen(ms(20)).await?;
+        anyhow::ensure!(tab.gone.is_none(), "it is gone: {:?}", tab.gone);
+    }
+    Ok(())
 }
 
 /// He opens as many tabs as he can, and then his friends do.

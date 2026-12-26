@@ -11,8 +11,11 @@ use zettel_api::{AccessLevel, EditRefusal, WorkspaceRole};
 use zettel_db::Committed;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
 
-use super::{Rig, ms};
+use super::{Rig, ms, patient};
+use crate::collab::Setup;
+use crate::collab::socket::PagePace;
 use crate::collab::tests::store::Fate;
+use crate::http::Pace;
 use zettel_test_support::Browser;
 use zettel_test_support::page_client::{Gone, PageClient, ROOMY, connect};
 
@@ -311,24 +314,26 @@ async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
     rig.stop().await
 }
 
-/// Nobody announces that a session expires. Every five minutes, each socket looks by itself.
+/// Nobody announces that a session expires. So everybody is looked at from time to time, here more often than by a
+/// server.
 #[tokio::test]
-async fn a_session_that_expires_is_noticed_within_five_minutes() -> Result<()> {
-    let rig = Rig::new().await?;
+async fn a_session_that_expires_is_noticed() -> Result<()> {
+    let setup = patient();
+    assert_eq!(setup.pace.open.check, Duration::from_secs(5 * 60));
+    let open = Pace {
+        check: ms(100),
+        ..setup.pace.open
+    };
+    let pace = PagePace { open, ..setup.pace };
+    let rig = Rig::with(Setup { pace, ..setup }).await?;
     let mut ben = rig.open(rig.pages.root, &rig.world.a.member, 1).await?;
+    ben.write("still signed in").await?;
+    ben.saved().await?;
+    ben.listen(ms(300)).await?;
+    assert_eq!(ben.gone, None);
     let expired = "UPDATE sessions SET expires_at = now()";
     rig.test_db.run(expired, &[]).await?;
-    let mut minutes = 0.0;
-    while ben.gone.is_none() {
-        tokio::time::pause();
-        tokio::time::advance(Duration::from_secs(15)).await;
-        tokio::time::resume();
-        ben.listen(ms(30)).await?;
-        minutes += 0.25;
-        assert!(minutes < 6.0, "it goes on");
-    }
-    assert_eq!(ben.gone, Some(Gone::Closed(4401)));
-    assert!(minutes >= 4.75, "after {minutes} minutes");
+    assert_eq!(ben.end().await?, Gone::Closed(4401));
     rig.stop().await
 }
 
