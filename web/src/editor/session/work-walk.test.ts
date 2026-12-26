@@ -65,6 +65,7 @@ const STEPS_BY_NAME: Record<string, (world: World) => void | Promise<void>> = {
   },
   "the page stops": ({ site }) => site.server(P).closeAll(4400),
   "the page is gone": ({ site }) => site.server(P).closeAll(4404),
+  "the page is too large for this server": ({ site }) => site.server(P).closeAll(4507),
   "there is no room": ({ site }) => site.server(P).closeAll(4429),
   "the network is back": (world) => sessionOf(world).wake(),
   "the server stops answering": ({ site }) => {

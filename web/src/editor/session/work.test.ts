@@ -87,6 +87,15 @@ const STATES: Record<string, { words: boolean; make: () => Promise<Made> }> = {
       return made;
     },
   },
+  "the page too large for this server (4507)": {
+    words: true,
+    make: async () => {
+      const made = await typed(false);
+      made.site.server(P).closeAll(4507);
+      await made.site.quiet(false);
+      return made;
+    },
+  },
   "the document given up (4412)": {
     words: true,
     make: async () => {
@@ -218,6 +227,11 @@ const THEN: Record<keyof typeof STATES, (made: Made) => Promise<void>> = {
     made.site.server(P).closeAll(4400);
     await made.site.quiet(false);
   },
+  "the page too large for this server (4507)": async (made) => {
+    await back(made);
+    made.site.server(P).closeAll(4507);
+    await made.site.quiet(false);
+  },
   "the document given up (4412)": async (made) => {
     await back(made);
     made.site.server(P).startOver();
@@ -254,8 +268,9 @@ function safe(pool: Pool): boolean {
 }
 
 /** A page that has stopped is dealt with by putting its offer away: that is its own test, below. */
+const STOPPED = ["the page stopped (4400)", "the page too large for this server (4507)"];
 const GOES_ON = Object.entries(STATES).filter(
-  ([name, { words }]) => words && name !== "the page stopped (4400)",
+  ([name, { words }]) => words && !STOPPED.includes(name),
 );
 
 describe.each(GOES_ON)("unsaved: %s, and its offer was put away", (_name, { make }) => {

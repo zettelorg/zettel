@@ -102,6 +102,7 @@ describe("a document that was given up a moment ago", () => {
     "the page stops (4400)": (server) => server.closeAll(4400),
     "the text cannot be read (4410)": (server) => server.closeAll(4410),
     "the page is full (4413)": (server) => server.closeAll(4413),
+    "the page is too large for this server (4507)": (server) => server.closeAll(4507),
     "the app is too old (4426)": (server) => server.closeAll(4426),
     "there is no room (4429)": (server) => server.closeAll(4429),
     "the connection breaks (1006)": (server) => server.closeAll(1006),
