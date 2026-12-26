@@ -9,7 +9,7 @@ use super::runs::{Class, Run, Runs};
 
 /// Longest folded word or character that is kept, in bytes. Anything longer (encoded data, a
 /// letter with hundreds of marks) is cut to this length on both the page and the query side, so
-/// it is still found. Far below the 2046 bytes Postgres allows, to keep such junk cheap.
+/// it is still found. It keeps such junk cheap.
 pub(super) const MAX_WORD_BYTES: usize = 255;
 
 /// One position of a text.

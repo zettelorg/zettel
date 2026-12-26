@@ -4573,6 +4573,7 @@ version = "0.0.0"
 name = "zettel-find"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "zettel-text",
 ]
 
@@ -4618,6 +4619,16 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "zettel-search-eval"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "toml",
+ "zettel-find",
 ]
 
 [[package]]
