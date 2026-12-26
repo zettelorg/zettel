@@ -119,7 +119,12 @@ fn what_was_stored_is_there_after_opening_it_again() {
         panic!("nothing is wrong with it");
     };
     assert_eq!(found(&index, "garden"), [1]);
-    let Size { pages, bytes } = index.size().unwrap();
+    let Size {
+        pages,
+        bytes,
+        in_part,
+    } = index.size().unwrap();
+    assert_eq!(in_part, 0);
     assert_eq!(pages, 1);
     assert!(bytes > 100);
     let mut writer = index.writer().unwrap();
