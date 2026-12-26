@@ -5,7 +5,7 @@ use serde_json::json;
 use zettel_test_support::fixtures::PASSWORD;
 
 use super::world::Caller;
-use super::{Area, Case, id_of, no_body, no_params, no_query};
+use super::{Area, Case, before_the_end, id_of, no_body, no_params, no_query};
 
 /// Whether requests from other sites are refused yet. Set it together with the rule itself.
 pub(super) const CROSS_SITE_RULE_IN_FORCE: bool = true;
@@ -163,7 +163,7 @@ fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/admin/audit",
             path: no_params,
-            query: no_query,
+            query: before_the_end,
             body: no_body,
             caller: Caller::InstanceAdmin,
             success: StatusCode::OK,

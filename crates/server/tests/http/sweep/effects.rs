@@ -1,4 +1,4 @@
-//! `x-effect`, by what happens. A route after which people can see or do more or less than before has
+//! `x-effect`, by what happens. A route that only reads changes nothing in the workspace. A route after which people can see or do more or less than before has
 //! the effect `share`, or `destroy`. Whoever asks a person before such a route is called goes by that
 //! word, and a name or a body does not always tell.
 
@@ -7,17 +7,36 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, ensure};
 use zettel_ops::Effect;
 use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::Fixture;
+
+use super::world::tenant_rows;
+
+/// What is stored, at one moment.
+pub(super) struct Rows {
+    access: Access,
+    /// Everything in workspace A.
+    all: Vec<Option<String>>,
+}
+
+impl Rows {
+    pub(super) async fn read(db: &TestDb, workspace: &Fixture) -> Result<Self> {
+        Ok(Self {
+            access: Access::read(db).await?,
+            all: tenant_rows(db, workspace).await?,
+        })
+    }
+}
 
 /// Who can do what, at one moment.
-pub(super) struct AccessRows {
+struct Access {
     /// Each with the ids of what it is about after the `|`.
     rows: BTreeSet<String>,
     /// Every workspace, person, space, page and group.
     ids: BTreeSet<String>,
 }
 
-impl AccessRows {
-    pub(super) async fn read(db: &TestDb) -> Result<Self> {
+impl Access {
+    async fn read(db: &TestDb) -> Result<Self> {
         let rows = db
             .texts(
                 "SELECT concat_ws(' ', 'grant', g.access_list_id, g.user_id, g.group_id, g.level) || '|' ||
@@ -66,9 +85,15 @@ impl AccessRows {
     }
 }
 
-/// Fails if access changed between `before` and `after` and `effect` does not say so.
-pub(super) fn check(effect: Option<Effect>, before: &AccessRows, after: &AccessRows) -> Result<()> {
-    let changed = before.changed(after)?;
+/// Fails if something changed between `before` and `after` that `effect` does not say.
+pub(super) fn check(effect: Option<Effect>, before: &Rows, after: &Rows) -> Result<()> {
+    ensure!(
+        effect != Some(Effect::Read) || before.all == after.all,
+        "it reads, and something has changed: {:?} became {:?}",
+        before.all,
+        after.all
+    );
+    let changed = before.access.changed(&after.access)?;
     ensure!(
         changed.is_empty() || effect >= Some(Effect::Share),
         "who can do what has changed, and the effect is {effect:?}: {changed:?}"
@@ -79,9 +104,12 @@ pub(super) fn check(effect: Option<Effect>, before: &AccessRows, after: &AccessR
 #[test]
 fn a_route_that_does_not_say_that_it_shares_is_found() -> Result<()> {
     let set = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
-    let state = |rows: &[&str], ids: &[&str]| AccessRows {
-        rows: set(rows),
-        ids: set(ids),
+    let state = |rows: &[&str], ids: &[&str]| Rows {
+        access: Access {
+            rows: set(rows),
+            ids: set(ids),
+        },
+        all: Vec::new(),
     };
     let before = state(
         &["page p uses l|w,p", "member u guest|w,u"],
@@ -131,4 +159,19 @@ fn a_route_that_does_not_say_that_it_shares_is_found() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn a_route_that_reads_and_changes_something_is_found() {
+    let state = |row: &str| Rows {
+        access: Access {
+            rows: BTreeSet::new(),
+            ids: BTreeSet::new(),
+        },
+        all: vec![Some(row.to_owned())],
+    };
+    let (before, after) = (state("a"), state("b"));
+    assert!(check(Some(Effect::Read), &before, &before).is_ok());
+    assert!(check(Some(Effect::Read), &before, &after).is_err());
+    assert!(check(Some(Effect::Change), &before, &after).is_ok());
 }
