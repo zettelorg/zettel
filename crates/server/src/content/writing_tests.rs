@@ -6,7 +6,7 @@ use zettel_test_support::fixtures::{PageWorld, World, paragraph};
 
 use super::*;
 use crate::collab::{Collab, WriterDb};
-use crate::{Config, Cpu};
+use crate::{Config, Cpu, Memory};
 
 const MIB: usize = 1 << 20;
 
@@ -34,7 +34,11 @@ async fn what_is_added_and_what_is_kept_counts_before_it_is_stored() -> Result<(
     let world = World::create(&test_db).await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let Started { db, lock, writer } = zettel_db::body::start(&test_db.url()).await?;
-    let collab = Collab::new(WriterDb::new(db.clone(), writer), Cpu::default());
+    let collab = Collab::new(
+        WriterDb::new(db.clone(), writer),
+        Cpu::default(),
+        Memory::from_mib(1024),
+    );
     let state = AppState::new(db, Config::for_tests()).with_collab(collab);
     let secret = SessionSecret::parse(&world.a.member.session_token).context("no secret")?;
     let secret = SecretHash::of(&secret);

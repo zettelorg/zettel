@@ -9,12 +9,13 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 use zettel_api::UserId;
+use zettel_doc::engine::Remains;
 
 use crate::batch::{
     Batch, BatchOutcome, BodyId, EditTicket, Group, Row, SaveResult, Settled, StoredBatch, Unsaved,
 };
 use crate::close::CloseReason;
-use crate::note::{Note, NoteBook};
+use crate::note::{Note, NoteBook, NoteStep};
 use crate::policy::Policy;
 use crate::position::LogSeq;
 
@@ -164,6 +165,11 @@ impl SaveSlot {
         content.out.is_none() && content.pending.is_empty()
     }
 
+    /// Whether there is a batch whose numbers are fixed: it is being saved, or has to be tried again.
+    pub(crate) fn is_out(&self) -> bool {
+        self.content().out.is_some()
+    }
+
     /// Whether [`SaveSlot::freeze`] would give something.
     pub(crate) fn is_ready(&self) -> bool {
         let content = self.content();
@@ -225,6 +231,34 @@ impl SaveSlot {
         last.follow(content.pending.iter().flat_map(|group| &group.notes));
         content.notes = book;
         last
+    }
+
+    /// Every text that something in here says was lost, as it was then.
+    pub(crate) fn lost_texts(&self) -> Vec<Remains> {
+        let content = self.content();
+        let out = content.out.iter().flat_map(|out| &out.batch().groups);
+        let steps = out.chain(&content.pending).flat_map(|group| &group.notes);
+        let new = steps.filter_map(|step| match step {
+            NoteStep::New(_, text) => Some(text.clone()),
+            NoteStep::Less(..) | NoteStep::Gone(_) => None,
+        });
+        new.collect()
+    }
+
+    /// Leaves these steps for the save that stores the entry `seq`, or for the next one after it: what is out
+    /// cannot be changed. Gives them back if nothing waits.
+    pub(crate) fn add_notes(&self, seq: LogSeq, steps: Vec<NoteStep>) -> Option<Vec<NoteStep>> {
+        let mut content = self.content();
+        let has_it = |group: &Group| group.rows.last().is_some_and(|row| row.seq >= seq);
+        let Some(at) = content.pending.iter().position(has_it) else {
+            return Some(steps);
+        };
+        let mut group = content.pending.remove(at)?;
+        content.discount(&group);
+        group.notes.extend(steps);
+        content.count(&group);
+        content.pending.insert(at, group);
+        None
     }
 
     /// The memory that all of this takes. A note that is open for longer is here as the database has it.

@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use zettel_collab::{Batch, BatchOutcome, SaveResult, SaveSlot};
 
+use super::out::{Out, Sent};
+
 /// How many transactions there are at a time: for pages without trouble, and in all.
 const AT_ONCE: usize = 4;
 /// How many of these may be for one page each.
@@ -102,6 +104,8 @@ pub(super) struct Save {
     pub(super) lane: Lane,
     pub(super) pages: Vec<(RoomId, Arc<Batch>)>,
     pub(super) started: Instant,
+    /// The same pages, for as long as this save goes on.
+    _sent: Sent,
 }
 
 /// How it ended for the pages in it: each by itself, or all of them.
@@ -152,6 +156,7 @@ pub(super) struct Queue {
     entries: BTreeMap<RoomId, Entry>,
     places: u64,
     running: Running,
+    out: Out,
     /// When a save last ended that stored something.
     succeeded: Option<Instant>,
 }
@@ -165,6 +170,10 @@ impl Queue {
             trouble: Trouble::None,
         };
         self.entries.insert(id, entry);
+    }
+
+    pub(super) fn out(&self) -> &Out {
+        &self.out
     }
 
     pub(super) fn forget(&mut self, id: RoomId) {
@@ -181,8 +190,10 @@ impl Queue {
         }
     }
 
-    /// The next save, or when to ask again. Saves of many pages start at `together_from` at the earliest.
+    /// The next save, or when to ask again. While one of many pages is on its way, the next one of those starts at
+    /// `together_from` at the earliest. With none on its way, there is nothing to wait for.
     pub(super) fn next(&mut self, now: Instant, together_from: Option<Instant>) -> Next {
+        let together_from = together_from.filter(|_| self.running.together > 0);
         let is_time = together_from.is_none_or(|at| at <= now);
         for lane in [Lane::Together, Lane::Alone, Lane::Retry] {
             let may_start = self.running.has_room(lane) && (is_time || lane != Lane::Together);
@@ -194,11 +205,13 @@ impl Queue {
                 let pages = self.take(chosen, now);
                 if !pages.is_empty() {
                     *self.running.count(lane) += 1;
-                    let started = now;
+                    // While the lock on this queue is held, so nobody finds a batch gone and its page back.
+                    let sent = pages.iter().map(|(_, batch)| batch.body().page);
                     return Next::Start(Save {
                         lane,
+                        _sent: self.out.send(sent),
                         pages,
-                        started,
+                        started: now,
                     });
                 }
             }

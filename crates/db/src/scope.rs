@@ -12,7 +12,7 @@ use crate::approval::{Approver, Deed};
 use crate::audit::{VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::codec::decode;
 use crate::tenancy::ActivityLine;
-use crate::{Channel, Credential, Db, DbError, Principal, Reach, Refusal};
+use crate::{Channel, Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
 
 /// How far the credential of a request goes, whatever the person behind it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +21,17 @@ pub enum Authority {
     Session,
     /// A program, with the scope of its API token.
     Token(TokenScope),
+}
+
+impl Authority {
+    /// The highest level that it allows on any page.
+    pub(crate) fn ceiling(self) -> AccessLevel {
+        match self {
+            Self::Token(TokenScope::Read) => AccessLevel::View,
+            Self::Token(TokenScope::Write) => AccessLevel::Edit,
+            Self::Session | Self::Token(TokenScope::Full | TokenScope::Admin) => AccessLevel::Full,
+        }
+    }
 }
 
 /// A member of a workspace. Its fields are private and only [`Db::enter`] makes one, so holding it
@@ -33,6 +44,8 @@ pub struct Scope {
     entered_with: EnteredWith,
     /// Who has to agree to what this caller changes, before it is committed.
     approver: Option<Arc<dyn Approver>>,
+    /// How this caller names what they ask for.
+    change: Option<NamedChange>,
 }
 
 /// What a [`Scope`] rests on, and what has to be valid still when it writes.
@@ -143,6 +156,20 @@ impl Scope {
         }
     }
 
+    pub(crate) fn change(&self) -> Option<NamedChange> {
+        self.change
+    }
+
+    /// The same caller, for a transaction that is not the change that they ask for but comes before it: it
+    /// takes room, or asks somebody. It must not store the name of the change, which may still fail.
+    #[must_use]
+    pub(crate) fn beforehand(&self) -> Self {
+        Self {
+            change: None,
+            ..self.clone()
+        }
+    }
+
     /// Whether somebody has to agree to what this caller changes.
     #[must_use]
     pub fn needs_approval(&self) -> bool {
@@ -193,13 +220,7 @@ impl Scope {
     /// The highest level the credential allows on any page.
     #[must_use]
     pub fn ceiling(&self) -> AccessLevel {
-        match self.authority() {
-            Authority::Token(TokenScope::Read) => AccessLevel::View,
-            Authority::Token(TokenScope::Write) => AccessLevel::Edit,
-            Authority::Session | Authority::Token(TokenScope::Full | TokenScope::Admin) => {
-                AccessLevel::Full
-            }
-        }
+        self.authority().ceiling()
     }
 
     /// Whether the caller acts with `role` or more: see [`Scope::acting_role`].
@@ -253,6 +274,7 @@ impl Scope {
             role,
             entered_with: EnteredWith::Joining,
             approver: None,
+            change: None,
         }
     }
 
@@ -440,6 +462,7 @@ impl Db {
             role: decode(role.ok_or(Refusal::NO_WORKSPACE)?.as_str())?,
             entered_with,
             approver: None,
+            change: principal.change(),
         })
     }
 }

@@ -7,9 +7,10 @@ use zettel_api::{BodyPoint, UserId};
 use zettel_collab::{CloseReason, EditRefused, Plan};
 use zettel_db::body::BodyRef;
 
+use super::memory::{FOR_SAVES, Payer, Purpose};
 use super::registry::Seat;
 use super::room::ToRoom;
-use super::{Collab, now};
+use super::{Collab, USUALLY, now};
 
 /// The room of a page, which stays open while somebody has this. So nothing has to be loaded any more between
 /// the last look at whether they may do something and the change itself.
@@ -48,7 +49,7 @@ impl OpenPage {
     /// How long it takes until there is room for so much again.
     pub(crate) fn spend(&self, bytes: usize) -> Result<(), Duration> {
         let kib = u32::try_from(bytes.div_ceil(1 << 10)).unwrap_or(u32::MAX);
-        self.seat.budgets().store(self.author, kib, now())
+        self.seat.rooms().budgets.store(self.author, kib, now())
     }
 
     /// Changes the page. The answer is the version with that change, once it is stored: its last entry is the
@@ -60,10 +61,23 @@ impl OpenPage {
     /// See [`EditRefused`]. The page is then as if nobody had asked, unless the plan was made and the room
     /// ended after that.
     pub(crate) async fn edit(&self, plan: Plan) -> Result<BodyPoint, EditRefused> {
+        let rooms = self.seat.rooms();
+        let payer = Payer {
+            workspace: self.seat.workspace(),
+            account: Some(self.author),
+        };
+        let on_its_way = rooms.claim_moving(payer, plan.bytes(), FOR_SAVES).await;
+        // If that is more than a page may have, the room refuses it.
+        let bytes = (plan.bytes() * USUALLY).min(rooms.pools.most_of_page());
+        let in_page = rooms.claim(payer, Purpose::Write, bytes).await;
+        let (Ok(on_its_way), Ok(in_page)) = (on_its_way, in_page) else {
+            return Err(EditRefused::Busy);
+        };
         let (reply, answer) = oneshot::channel();
         let edit = ToRoom::Edit {
             plan,
             author: self.author,
+            loads: vec![on_its_way, in_page],
             reply,
         };
         self.seat.send(edit).await.map_err(EditRefused::Ended)?;

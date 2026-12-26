@@ -1,5 +1,6 @@
 //! Who is calling: a session or an API token, looked up by its secret.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
 
 use sqlx::PgConnection;
@@ -11,7 +12,7 @@ use zettel_api::{
 
 use crate::codec::decode;
 use crate::last_used::{NOTE_USE_AFTER, Used};
-use crate::{Db, DbError, Refusal, SecretHash, SessionSecret};
+use crate::{Authority, Db, DbError, NamedChange, Refusal, SecretHash, SessionSecret};
 
 /// A person signed in with a browser, never an API token. Its fields are private and only a lookup
 /// makes one, so holding it proves that the session was valid a moment ago.
@@ -23,9 +24,20 @@ pub struct SessionPrincipal {
     user_id: UserId,
     session_id: SessionId,
     instance_role: InstanceRole,
+    change: Option<NamedChange>,
 }
 
 impl SessionPrincipal {
+    /// The same person, who gives what they ask for a name.
+    #[must_use]
+    pub fn naming(self, change: Option<NamedChange>) -> Self {
+        Self { change, ..self }
+    }
+
+    pub(crate) fn change(&self) -> Option<NamedChange> {
+        self.change
+    }
+
     #[must_use]
     pub fn user_id(&self) -> UserId {
         self.user_id
@@ -50,6 +62,7 @@ impl SessionPrincipal {
             InstanceRole::Admin => Some(InstanceAdmin {
                 user_id: self.user_id,
                 session_id: self.session_id,
+                change: self.change,
             }),
             InstanceRole::User => None,
         }
@@ -62,9 +75,14 @@ impl SessionPrincipal {
 pub struct InstanceAdmin {
     user_id: UserId,
     session_id: SessionId,
+    change: Option<NamedChange>,
 }
 
 impl InstanceAdmin {
+    pub(crate) fn change(&self) -> Option<NamedChange> {
+        self.change
+    }
+
     #[must_use]
     pub fn user_id(&self) -> UserId {
         self.user_id
@@ -76,6 +94,7 @@ impl InstanceAdmin {
 pub struct Principal {
     user_id: UserId,
     credential: Credential,
+    change: Option<NamedChange>,
 }
 
 /// Where a credential may go, whatever the person behind it can open.
@@ -112,6 +131,16 @@ pub enum Credential {
 }
 
 impl Principal {
+    /// See [`SessionPrincipal::naming`].
+    #[must_use]
+    pub fn naming(self, change: Option<NamedChange>) -> Self {
+        Self { change, ..self }
+    }
+
+    pub(crate) fn change(&self) -> Option<NamedChange> {
+        self.change
+    }
+
     #[must_use]
     pub fn user_id(&self) -> UserId {
         self.user_id
@@ -120,6 +149,20 @@ impl Principal {
     #[must_use]
     pub fn credential(&self) -> &Credential {
         &self.credential
+    }
+
+    pub(crate) fn authority(&self) -> Authority {
+        match self.credential {
+            Credential::Session { .. } => Authority::Session,
+            Credential::Token { scope, .. } => Authority::Token(scope),
+        }
+    }
+
+    pub(crate) fn reach(&self) -> Reach {
+        match self.credential {
+            Credential::Session { .. } => Reach::Workspace,
+            Credential::Token { reach, .. } => reach,
+        }
     }
 }
 
@@ -131,6 +174,7 @@ impl From<SessionPrincipal> for Principal {
                 id: session.session_id,
                 instance_role: session.instance_role,
             },
+            change: session.change,
         }
     }
 }
@@ -192,7 +236,7 @@ macro_rules! token_where {
     };
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 struct SessionRow {
     id: Uuid,
     user_id: Uuid,
@@ -226,7 +270,7 @@ pub(crate) async fn still_admin(
     }
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 struct TokenRow {
     id: Uuid,
     workspace_id: Uuid,
@@ -245,6 +289,7 @@ impl TryFrom<SessionRow> for SessionPrincipal {
             user_id: UserId(row.user_id),
             session_id: SessionId(row.id),
             instance_role: decode(row.instance_role.as_str())?,
+            change: None,
         })
     }
 }
@@ -293,6 +338,7 @@ impl TokenRow {
                 reach,
                 channel,
             },
+            change: None,
         })
     }
 }
@@ -380,5 +426,49 @@ impl Db {
                 row.map(|row| row.on(channel)).transpose()
             }
         }
+    }
+
+    /// The same for many callers of one workspace together, in their order.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub(crate) async fn revalidate_all(
+        &self,
+        workspace: WorkspaceId,
+        callers: &[&Principal],
+    ) -> Result<Vec<Option<Principal>>, DbError> {
+        let (mut sessions, mut tokens) = (Vec::new(), Vec::new());
+        for caller in callers {
+            match caller.credential {
+                Credential::Session { id, .. } => sessions.push(id.0),
+                Credential::Token { id, .. } => tokens.push(id.0),
+            }
+        }
+        let sessions = sqlx::query_as(session_where!("s.id = ANY($2)"))
+            .bind(NOTE_USE_AFTER)
+            .bind(sessions)
+            .fetch_all(&self.pool);
+        let tokens = sqlx::query_as(token_where!("t.id = ANY($2) AND t.workspace_id = $3"))
+            .bind(NOTE_USE_AFTER)
+            .bind(tokens)
+            .bind(workspace.0)
+            .fetch_all(&self.pool);
+        let (sessions, tokens): (Vec<SessionRow>, Vec<TokenRow>) =
+            tokio::try_join!(sessions, tokens)?;
+        let sessions: HashMap<_, _> = sessions.into_iter().map(|row| (row.id, row)).collect();
+        let tokens: HashMap<_, _> = tokens.into_iter().map(|row| (row.id, row)).collect();
+        let still = callers.iter().map(|caller| match caller.credential {
+            Credential::Session { id, .. } => {
+                let row = sessions.get(&id.0).cloned();
+                let person = row.map(SessionPrincipal::try_from).transpose()?;
+                Ok(person.map(Principal::from))
+            }
+            Credential::Token { id, channel, .. } => {
+                let row = tokens.get(&id.0).cloned();
+                row.map(|row| row.on(channel)).transpose()
+            }
+        });
+        still.collect()
     }
 }

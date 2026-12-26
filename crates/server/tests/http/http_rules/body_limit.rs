@@ -9,7 +9,7 @@ use zettel_test_support::fixtures::{PageWorld, World};
 use crate::support::App;
 
 /// The largest body the server reads: 1 MiB.
-const LIMIT: usize = 1024 * 1024;
+pub(super) const LIMIT: usize = 1024 * 1024;
 
 #[tokio::test]
 async fn a_body_over_the_limit_is_a_typed_413() -> Result<()> {

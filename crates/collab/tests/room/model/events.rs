@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
-use zettel_api::{AccessLevel, BodyPoint, PageServerMessage};
+use zettel_api::{AccessLevel, BodyPoint, EditRefusal, PageServerMessage};
 use zettel_collab::frames::{ClientFrame, ServerFrame};
 use zettel_collab::{
-    EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
+    CloseReason, EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
 };
 use zettel_doc::engine::{DocEngine, Edit, Element, MessageLimits, NodePath, TextRun};
 
@@ -140,8 +140,35 @@ impl World {
         Ok(())
     }
 
+    /// A room that was passed cannot know whose a client id is, nor what somebody has read whom it did not send
+    /// it. Until it notices, it may turn away an honest browser, which then offers what is not saved.
+    fn excused(&self, down: Down) -> Option<Down> {
+        if !self.was_passed {
+            return Some(down);
+        }
+        match down {
+            Down::Close(CloseReason::ClientIdTaken | CloseReason::Invalid) => {
+                Some(Down::Close(CloseReason::StartedOver))
+            }
+            Down::Frame(frame) => {
+                let is_refused = matches!(
+                    ServerFrame::decode(&frame),
+                    Ok(ServerFrame::Message(PageServerMessage::Refused {
+                        reason: EditRefusal::Invalid,
+                        ..
+                    }))
+                );
+                (!is_refused).then_some(Down::Frame(frame))
+            }
+            Down::Close(_) => Some(down),
+        }
+    }
+
     pub(crate) fn down(&mut self, who: usize) -> Checked {
         let Some(down) = self.browsers[who].down.pop_front() else {
+            return Ok(());
+        };
+        let Some(down) = self.excused(down) else {
             return Ok(());
         };
         let fresh = self.fresh_client();
@@ -332,6 +359,45 @@ impl World {
         self.browsers.iter_mut().for_each(Browser::disconnect);
     }
 
+    /// Everybody joins, and the server does what the room asks for meanwhile. After some tries whoever is not
+    /// there yet stays away.
+    pub(crate) fn everybody_comes(&mut self) -> Checked {
+        for _ in 0..10 {
+            for who in 0..self.browsers.len() {
+                self.join(who)?;
+                while !self.browsers[who].down.is_empty() {
+                    self.down(who)?;
+                }
+            }
+            while self.work()? {}
+        }
+        Ok(())
+    }
+
+    /// The same server opens the page again before the last commit of the room has ended.
+    pub(crate) fn room_dies(&mut self) -> Checked {
+        for who in 0..self.browsers.len() {
+            self.browsers[who].flush();
+            self.bury(who)?;
+            while self.can_send(who) {
+                self.up(who)?;
+            }
+        }
+        self.take();
+        let saving = self.saving.take().filter(|saving| saving.ended.is_none());
+        let batch = saving.map(|saving| saving.batch);
+        // Only that says what becomes of them.
+        let asked = batch.as_ref().map(|_| std::mem::take(&mut self.api));
+        self.leave_room();
+        if let Some(asked) = asked {
+            self.count("died in a save");
+            self.asked_of_the_dead = asked.into_values().collect();
+        }
+        self.of_the_dead = batch;
+        self.browsers.iter_mut().for_each(Browser::disconnect);
+        Ok(())
+    }
+
     pub(crate) fn set_down(&mut self, is_down: bool) {
         self.is_down = is_down;
     }
@@ -418,11 +484,18 @@ impl World {
         bytes + notes.sum::<usize>() < self.document_bytes
     }
 
+    /// Whether the room was passed and has not noticed yet.
+    fn is_behind(&self) -> bool {
+        let stored = self.room.as_ref().map(|room| room.stored());
+        self.was_passed && stored.is_some_and(|stored| stored != self.db.point(self.db.last()))
+    }
+
     /// Everything works again, and everybody stays until nothing is left to do.
     pub(crate) fn finish(&mut self) -> Checked {
         self.set_down(false);
         self.allow_everybody()?;
-        for _ in 0..200 {
+        self.commit_of_the_dead()?;
+        for round in 0..200 {
             for who in 0..self.browsers.len() {
                 self.join(who)?;
                 self.sync(who)?;
@@ -432,8 +505,12 @@ impl World {
             self.save()?;
             while self.work()? {}
             self.notice()?;
-            if self.is_quiet() {
+            if self.is_quiet() && !self.is_behind() {
                 return self.check_end();
+            }
+            if self.is_behind() && round % 10 == 9 {
+                // It finds out with the next edit, whoever makes it, unless it is just starting over.
+                self.api(0, true)?;
             }
             self.wait(Duration::from_secs(1))?;
         }

@@ -133,19 +133,11 @@ describe("flatten", () => {
     ]);
   });
 
-  it("lists 10,000 open pages in under 20 ms", () => {
-    const nodes = manyNodes(10_000);
-    const big = buildTree(nodes);
+  // Without a clock, which other work on the machine would upset: what looks at every page for every page takes
+  // minutes here, and runs into the limit of a test. How long a person waits is measured in `e2e/perf.spec.ts`.
+  it("lists 100,000 open pages, each looked at a few times", () => {
+    const nodes = manyNodes(100_000);
     const open = new Set(nodes.map((node) => parentKey({ in: "page", page_id: node.id })));
-    const times: number[] = [];
-    let rows: readonly Row[] = [];
-    for (let round = 0; round < 7; round += 1) {
-      const started = performance.now();
-      rows = flatten(big, sections, open);
-      times.push(performance.now() - started);
-    }
-    expect(rows).toHaveLength(10_000 + 3);
-    // The best of a few: other work on the machine must not fail the test.
-    expect(Math.min(...times)).toBeLessThan(20);
+    expect(flatten(buildTree(nodes), sections, open)).toHaveLength(100_000 + 3);
   });
 });

@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { REMAKE } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
 import type { McpWrites, TokenLifetime, TokenScope } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -7,47 +8,54 @@ import { Select, TextField } from "@/ui";
 
 import { FormDialog } from "../shared/form-dialog";
 import { problemIn } from "../shared/refusals";
-import type { Secret } from "../shared/secret";
 import { useWhileHere } from "../shared/viewer";
-import { chosenReach, ReachFields } from "./reach";
-import { lifetimeOrder, lifetimes, scopes, scopesFor } from "./scopes";
-import { scopeRefusals, useCreateToken } from "./use-tokens";
+import { chosenReach, ReachFields, type Where } from "./reach";
+import { fitsInSpace, lifetimeOrder, lifetimes, scopes, scopesFor } from "./scopes";
+import { useSpaceChoices } from "./use-spaces";
+import { scopeRefusals, useCreateToken, type Made } from "./use-tokens";
 
 export interface NewTokenDialogProps {
-  /** Takes the secret of the token that was made, and closes this form. */
-  onCreated: (secret: Secret) => void;
+  /** Takes the token that was made, with its secret, and closes this form. */
+  onCreated: (made: Made) => void;
   onClose: () => void;
 }
 
 /**
- * A name, what the token may do, where, and for how long. It starts with the least it can do,
- * and an AI assistant writes with it only if its maker says so.
+ * A name, what the token may do, where, and for how long. It starts with the least it can do, the
+ * place has to be chosen, and an AI assistant writes everywhere with it only if its maker says so.
  */
 export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const workspace = useWorkspace();
   const [name, setName] = useState("");
   const [scope, setScope] = useState<TokenScope>("read");
+  const [where, setWhere] = useState<Where>({ kind: "unset" });
   const [mcp, setMcp] = useState<McpWrites>("refused");
+  const spaces = useSpaceChoices(true);
+  // A place that was chosen counts only while the spaces are there to choose from.
+  const reach =
+    fitsInSpace[scope] && spaces.status !== "ready" ? null : chosenReach(scope, where, mcp);
   const [lifetime, setLifetime] = useState<TokenLifetime>("quarter");
   const create = useCreateToken(onCreated);
   const whileHere = useWhileHere();
   const problem = problemIn(
     create.error,
     { inputs: { name: "name", reach: "reach" } },
-    whileHere(scopeRefusals.about(workspace.name)),
+    whileHere(
+      scopeRefusals.about({ workspace: workspace.name, reach: reach?.kind ?? "workspace" }),
+    ),
   );
   const typed = name.trim();
   return (
     <FormDialog
       title="New token"
       description={`For a script or a program that uses ${workspace.name} as you. It can never do more than you may.`}
-      submitLabel="Create token"
+      submitLabel={create.remakes ? REMAKE : "Create token"}
       pending={create.isPending}
-      ready={typed !== ""}
+      ready={typed !== "" && reach !== null}
       error={messageAt(problem, "form")}
-      onSubmit={() =>
-        create.mutate({ name: typed, scope, reach: chosenReach(scope, mcp), lifetime })
-      }
+      onSubmit={() => {
+        if (reach !== null) create.mutate({ name: typed, scope, reach, lifetime });
+      }}
       onClose={onClose}
     >
       <TextField
@@ -67,10 +75,20 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
           value,
           label: scopes[value].label,
         }))}
-        description={scopes[scope].means(workspace.name)}
+        description={
+          <>
+            {scopes[scope].means(workspace.name)}
+            {scopes[scope].forAssistants !== null && (
+              <strong className="block font-medium text-ink">{scopes[scope].forAssistants}</strong>
+            )}
+          </>
+        }
       />
       <ReachFields
         scope={scope}
+        where={where}
+        onWhereChange={setWhere}
+        spaces={spaces}
         mcp={mcp}
         onMcpChange={setMcp}
         error={messageAt(problem, "reach")}

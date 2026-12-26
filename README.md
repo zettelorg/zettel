@@ -71,7 +71,17 @@ counts as unset.
 | `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port  |
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
 | `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
+| `ZETTEL_MEMORY`          | what the container may use  | memory for the server, such as `2GiB`; see below      |
 | `RUST_LOG`               | `info`                      | log filter                                            |
+
+**Memory.** Open pages take up to half of the memory that the server may use, and it stays below the rest. It finds
+out by itself what the limit of its container is, or else what the machine has. Set `ZETTEL_MEMORY` if other programs
+need part of that, such as Postgres on the same machine. Without the container image, also set `MALLOC_ARENA_MAX=2`, as
+the image does. 1 GiB is enough for a small team. When there is no room for
+another page, those that nobody has open any more are closed first.
+
+The server needs sessions of its own in Postgres. Between the two there can be a pooler only in session mode:
+with PgBouncer's `pool_mode = transaction` it does not start.
 
 **AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).
 

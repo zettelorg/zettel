@@ -239,6 +239,26 @@ async fn the_clean_up_takes_only_what_is_old_and_needed_by_nobody() -> Result<()
     server.close().await
 }
 
+/// The snapshot is broken, and all of the log is there. It is what is left of the page, so the clean-up may
+/// not take it, however old it is.
+#[tokio::test]
+async fn the_log_of_a_page_that_cannot_be_read_is_kept() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Told saved"]).await?;
+    let new = snapshot_of(&server.read(page).await?, 0)?;
+    assert!(store(&server, page, &new).await?);
+    for sql in [
+        "UPDATE page_doc SET damage = 'checksum' WHERE page_id = $1",
+        "UPDATE page_doc_update SET created_at = now() - interval '8 days' WHERE page_id = $1",
+    ] {
+        server.run(sql, page).await?;
+    }
+    assert_eq!(server.db().clean_log(server.writer()).await?, 0);
+    assert_eq!(server.log(page).await?.len(), 3);
+    server.close().await
+}
+
 /// The clock of the server jumps ahead by a year and everything is old at once.
 #[tokio::test]
 async fn a_clock_that_jumps_deletes_nothing_that_is_only_in_the_log() -> Result<()> {

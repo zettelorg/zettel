@@ -241,6 +241,15 @@ description = "Random requests by everybody, for longer than CI does: ZETTEL_LEA
 # ZETTEL_LEAK_FIRST is the number of the first world: one that failed is made again by its number.
 run = 'ZETTEL_LEAK_WORLDS="${ZETTEL_LEAK_WORLDS:-200}" cargo nextest run --locked --profile journeys --no-capture -p zettel-server --test http -E "test(leaks::whatever_happens)"'
 
+[tasks."test:memory"]
+description = "A server that may take 1 GiB, and accounts that take all they can: ZETTEL_MEMORY_SECONDS=60 mise run test:memory. Needs systemd and Docker"
+# The system kills the server if it takes more.
+run = '''
+cargo build --release --locked -p zettel-server --bin zettel
+target=$(realpath "${CARGO_TARGET_DIR:-target}")
+ZETTEL_E2E_PROGRAMS="$target/release" cargo nextest run --release --locked --profile journeys --no-capture --run-ignored only -p zettel-e2e -E "test(memory::)"
+'''
+
 # ── Ratchets (see docs/ratchets.md) ───────────────────────────────────────────────────────────
 # Each ratchet only tightens: exception lists live in crates/xtask as frozen numbers, and a
 # number that improved without being lowered ("slack") fails just like a regression.

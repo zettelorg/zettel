@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use anyhow::{Context as _, anyhow, bail};
+use anyhow::{anyhow, bail};
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{Connection as _, PgConnection, PgExecutor};
 use tokio::time::Instant;
@@ -11,9 +11,11 @@ use uuid::Uuid;
 use zettel_collab::WriterEpoch;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
+use super::sessions::require_sessions;
 use crate::connect::{
     SIGN_OF_LIFE, connect_one, connect_pools, migrate, read_url, refuse_old_server,
 };
+use crate::error::is_locked;
 use crate::{Db, DbError};
 
 /// "ZETTEL". The key is per database.
@@ -33,12 +35,14 @@ const PATIENCE: Patience = Patience {
     ask: Duration::from_millis(250),
 };
 
-/// Has Postgres end the lock's session some 20 s after the machine at the other end has vanished. By
-/// default it would notice after two hours, and until then no other server could start.
-const KEEPALIVE: [(&str, u32); 3] = [
+/// Has Postgres end the lock's session some 20 s after the machine at the other end has vanished: the first
+/// three if it was silent, and the last one, in milliseconds, if an answer was on its way. By default it would
+/// notice after two hours, and until then no other server could start.
+const VANISHED: [(&str, u32); 4] = [
     ("tcp_keepalives_idle", 5),
     ("tcp_keepalives_interval", 5),
     ("tcp_keepalives_count", 3),
+    ("tcp_user_timeout", 20_000),
 ];
 
 /// The right to write bodies, for as long as nobody starts another server on the same database. Every
@@ -69,21 +73,42 @@ impl Writer {
 
     /// Makes sure that this is the server which may write, and stays so until the transaction is over: a new
     /// one waits for it. It has to be the first statement of a transaction that writes a body.
+    ///
+    /// If this server stops answering in the middle of it, Postgres gives the transaction up after 10 s, on
+    /// whatever connection it is, or a new server would wait for longer than it does.
     pub(super) async fn hold(&self, conn: &mut PgConnection) -> Result<(), DbError> {
-        let found = sqlx::query("SELECT 1 FROM server_writer WHERE epoch = $1 FOR SHARE")
-            .bind(self.epoch.0)
-            .fetch_optional(conn)
-            .await?;
+        let holding = sqlx::query(
+            "SELECT set_config('idle_in_transaction_session_timeout', '10s', TRUE)
+               FROM server_writer WHERE epoch = $1 FOR SHARE",
+        );
+        let found = holding.bind(self.epoch.0).fetch_optional(conn).await?;
         found.map(drop).ok_or_else(|| Fenced.into())
     }
+}
 
-    /// Whether this is the server which may write, at this moment.
-    pub(super) async fn check(&self, conn: impl PgExecutor<'_>) -> Result<(), DbError> {
-        if stored_epoch(conn).await? == Some(self.epoch) {
-            Ok(())
-        } else {
-            Err(Fenced.into())
-        }
+impl Writer {
+    /// Makes this the server that may write.
+    ///
+    /// The lock on the table is for its queue. Whoever holds the right to write shares the row, and Postgres
+    /// lets others share it as well who come later than an `UPDATE` that waits. An old server that saves all
+    /// the time would keep a new one waiting for as long as it does.
+    async fn announce(&self, conn: &mut PgConnection, limit: Duration) -> Result<(), sqlx::Error> {
+        let mut tx = conn.begin().await?;
+        sqlx::query("SELECT set_config('lock_timeout', $1, TRUE)")
+            .bind(format!("{}ms", limit.as_millis()))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("LOCK TABLE server_writer IN EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO server_writer (epoch) VALUES ($1)
+             ON CONFLICT (singleton) DO UPDATE SET epoch = EXCLUDED.epoch, started_at = now()",
+        )
+        .bind(self.epoch.0)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
     }
 }
 
@@ -127,45 +152,49 @@ pub enum TakenBack {
 
 /// Connects to `database_url` as the only server of this database.
 ///
-/// It waits up to 30 s for the lock and says so every 5 s. Then it stores a new epoch, and applies the
-/// migrations after that: a server that has lost its lock without knowing it cannot save any more once
-/// the tables change under it. On the very first start there is no table for the epoch yet, and it goes the
-/// other way round.
+/// It waits up to 30 s for the server before it, and says every 5 s what for: first for its lock, and then for
+/// what it is still storing, because a server can have lost its lock without knowing it. Then it stores a new
+/// epoch, and applies the migrations after that: the old one cannot save any more once the tables change under
+/// it. On the very first start there is no table for the epoch yet, and it goes the other way round.
 ///
 /// All of it runs on the connection that holds the lock, so nothing is done without it.
 ///
 /// # Errors
 ///
-/// Fails as [`connect_and_migrate`](crate::connect_and_migrate) does, and if another server keeps the lock.
+/// Fails as [`connect_and_migrate`](crate::connect_and_migrate) does, if another server does not make way, and
+/// if a connection is not a session of its own, as behind a pooler in transaction mode.
 pub async fn start(database_url: &str) -> anyhow::Result<Started> {
     start_with(database_url, PATIENCE).await
 }
 
 pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow::Result<Started> {
     let options = read_url(database_url)?;
-    let for_lock = options.clone().options(KEEPALIVE);
+    let for_lock = options.clone().options(VANISHED);
     let mut lock = ServerLock {
         conn: connect_one(for_lock.clone()).await?,
         options: for_lock,
     };
+    let db = connect_pools(options).await?;
+    require_sessions(&mut lock.conn, &mut *db.body_pool.acquire().await?).await?;
     refuse_old_server(&mut lock.conn).await?;
-    lock.wait(patience).await?;
-    let writer = take_over(&mut lock.conn).await?;
-    Ok(Started {
-        db: connect_pools(options).await?,
-        lock,
-        writer,
-    })
+    let began = Instant::now();
+    lock.wait(began, patience).await?;
+    let writer = take_over(&mut lock.conn, began, patience).await?;
+    Ok(Started { db, lock, writer })
 }
 
-async fn take_over(conn: &mut PgConnection) -> anyhow::Result<Writer> {
+async fn take_over(
+    conn: &mut PgConnection,
+    began: Instant,
+    patience: Patience,
+) -> anyhow::Result<Writer> {
     let is_first: bool = sqlx::query_scalar("SELECT to_regclass('server_writer') IS NULL")
         .fetch_one(&mut *conn)
         .await?;
     if is_first {
         migrate(conn).await?;
     }
-    let writer = new_epoch(conn).await?;
+    let writer = new_epoch(conn, began, patience).await?;
     if !is_first {
         migrate(conn).await?;
     }
@@ -175,27 +204,42 @@ async fn take_over(conn: &mut PgConnection) -> anyhow::Result<Writer> {
 
 /// Nobody can save after this who has started before. It waits for the saves that are being stored, and those
 /// that come meanwhile wait behind it.
-///
-/// The lock on the table is for its queue. Whoever holds the right to write shares the row, and Postgres lets
-/// others share it as well who come later than an `UPDATE` that waits. An old server that saves all the time
-/// would keep a new one waiting for as long as it does.
-async fn new_epoch(conn: &mut PgConnection) -> anyhow::Result<Writer> {
-    let epoch = Uuid::now_v7();
-    let mut tx = conn.begin().await?;
-    sqlx::query("LOCK TABLE server_writer IN EXCLUSIVE MODE")
-        .execute(&mut *tx)
-        .await
-        .context("waiting for the saves of another server")?;
-    sqlx::query(
-        "INSERT INTO server_writer (epoch) VALUES ($1)
-         ON CONFLICT (singleton) DO UPDATE SET epoch = EXCLUDED.epoch, started_at = now()",
+async fn new_epoch(
+    conn: &mut PgConnection,
+    began: Instant,
+    patience: Patience,
+) -> anyhow::Result<Writer> {
+    let writer = Writer {
+        epoch: WriterEpoch(Uuid::now_v7()),
+    };
+    while let Err(error) = writer.announce(conn, patience.say).await {
+        if !is_locked(&error) {
+            return Err(anyhow::Error::from(error).context("telling other servers to stop writing"));
+        }
+        let holders = holders_of_the_right(conn).await?;
+        if began.elapsed() >= patience.limit {
+            bail!(
+                "another Zettel server has not finished what it was writing in this database. Stop it \
+                 first. Its sessions: {holders}"
+            );
+        }
+        tracing::warn!(%holders, "waiting for what another server is writing in this database");
+    }
+    Ok(writer)
+}
+
+/// The sessions that have the right to write, and how long their transactions are open.
+async fn holders_of_the_right(conn: &mut PgConnection) -> Result<String, sqlx::Error> {
+    let holders: Option<String> = sqlx::query_scalar(
+        "SELECT string_agg(format('%s (%s for %s s)', a.pid, a.state,
+                                  round(EXTRACT(EPOCH FROM now() - a.xact_start))), ', ' ORDER BY a.pid)
+           FROM pg_stat_activity a
+          WHERE a.pid IN (SELECT l.pid FROM pg_locks l
+                           WHERE l.relation = 'server_writer'::regclass AND l.granted)",
     )
-    .bind(epoch)
-    .execute(&mut *tx)
+    .fetch_one(conn)
     .await?;
-    tx.commit().await?;
-    let epoch = WriterEpoch(epoch);
-    Ok(Writer { epoch })
+    Ok(holders.unwrap_or_else(|| "none any more".to_owned()))
 }
 
 /// Pages that an older server could not read, because a newer one had written them, are not damaged for one
@@ -221,8 +265,7 @@ async fn try_lock(conn: &mut PgConnection) -> Result<bool, DbError> {
 }
 
 impl ServerLock {
-    async fn wait(&mut self, patience: Patience) -> anyhow::Result<()> {
-        let began = Instant::now();
+    async fn wait(&mut self, began: Instant, patience: Patience) -> anyhow::Result<()> {
         let mut said = began;
         while !try_lock(&mut self.conn).await? {
             if began.elapsed() >= patience.limit {

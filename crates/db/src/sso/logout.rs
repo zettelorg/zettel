@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::SessionId;
 
+use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{AccountSignal, Db, DbError};
 
@@ -85,7 +86,7 @@ impl Db {
         issued_at: SystemTime,
     ) -> Result<u64, DbError> {
         let before = OffsetDateTime::from(issued_at) + CLOCK_SKEW;
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::Machine).await?;
         lock_accounts(tx.conn(), issuer, ended).await?;
         let sessions: Vec<Uuid> = sqlx::query_scalar(
             "DELETE FROM sessions s USING sso_sessions o

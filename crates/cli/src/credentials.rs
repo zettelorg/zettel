@@ -223,6 +223,11 @@ fn read_secret<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>,
     }
 }
 
+/// The token that `ztl login` kept for a profile, if there is one for its server.
+pub(crate) fn kept_token(profile: &Profile) -> Result<Option<ApiTokenSecret>, Problem> {
+    stored_token(profile)
+}
+
 fn stored_token(profile: &Profile) -> Result<Option<ApiTokenSecret>, Problem> {
     let mut file: TokenFile = read_secret(&token_path()?)?.unwrap_or_default();
     let stored = file.profiles.remove(profile.name.as_str());

@@ -8,6 +8,8 @@ use axum::http::{HeaderMap, HeaderName, Request, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
+use zettel_api::CHANGE_KEY;
+use zettel_ops::Method;
 
 use crate::Caller;
 use crate::failure::Failure;
@@ -48,12 +50,17 @@ impl Api<'_> {
             extensions,
             ..
         } = self.outer;
+        let changes = call.method != Method::Get;
         let mut request = Request::builder()
             .method(call.method.to_string().as_str())
             .uri(call.uri)
             .header(header::AUTHORIZATION, &self.caller.authorization);
         for proxy in headers.get_all(FORWARDED_FOR) {
             request = request.header(FORWARDED_FOR, proxy);
+        }
+        // One message is one call, so its key names what that call changes.
+        if let Some(key) = headers.get(CHANGE_KEY).filter(|_| changes) {
+            request = request.header(CHANGE_KEY, key);
         }
         if let Some(address) = extensions.get::<Address>() {
             request = request.extension(*address);

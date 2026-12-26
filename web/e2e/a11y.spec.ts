@@ -2,13 +2,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type BrowserContext, expect, test, type Page } from "@playwright/test";
+import { type BrowserContext, expect, request, test, type Page } from "@playwright/test";
 
 import {
   call,
   claim,
   expectFits,
   newPerson,
+  ORIGIN,
   pathOf,
   read,
   setupLink,
@@ -22,6 +23,7 @@ import { ana, type Made, type Screen, screens } from "./support/screens.ts";
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
 const gus = { name: "Gus", email: "gus@example.org", password: "only here for the menu" };
 const dan = { name: "Dan", email: "dan@example.org", password: "gone before the evening" };
+const eve = { name: "Eve", email: "eve@example.org", password: "disabled for a while" };
 
 const W = "/api/workspaces/{workspace_id}";
 
@@ -84,12 +86,51 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     },
   });
   expect(token.status).toBe(201);
+  await importInto(page, path, general, plan);
   return {
     invite: pathOf(read(invite.body, "link", "url")),
     page: pageAddress(plan),
     trashed: pageAddress(old),
     restricted: pageAddress(mine),
   };
+}
+
+/**
+ * What a program did with a token of Ana's, for the list of that: it made a page in General and
+ * moved it below another one.
+ */
+async function importInto(
+  page: Page,
+  path: { workspace_id: string },
+  space: { in: "space"; space_id: string },
+  below: string,
+): Promise<void> {
+  const token = await call(page, `POST ${W}/tokens`, {
+    path,
+    body: {
+      name: "Importer",
+      scope: "write",
+      reach: { kind: "space", space_id: space.space_id },
+      lifetime: "week",
+    },
+  });
+  expect(token.status).toBe(201);
+  const program = await request.newContext({
+    baseURL: ORIGIN,
+    extraHTTPHeaders: { authorization: `Bearer ${read(token.body, "secret")}` },
+  });
+  const pages = `/api/workspaces/${path.workspace_id}/pages`;
+  const order = { to: "last" };
+  const made = await program.post(pages, {
+    data: { parent: space, order, title: "Imported", icon: null },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const body: unknown = await made.json();
+  const moved = await program.post(`${pages}/${read(body, "node", "id")}/move`, {
+    data: { parent: { in: "page", page_id: below }, order, access_change: "ask" },
+  });
+  expect(moved.status(), await moved.text()).toBe(200);
+  await program.dispose();
 }
 
 test("the setup screen, and everything that the others show", async ({ page, browser }) => {
@@ -117,6 +158,8 @@ test("the setup screen, and everything that the others show", async ({ page, bro
   const { id: user_id } = await whoAmI(dans);
   const left = await call(dans, `DELETE ${W}/members/{user_id}`, { path: { ...path, user_id } });
   expect(left.status).toBe(204);
+  // Somebody whose account the screens disable and enable.
+  const eves = await joinFamily(page, browser, eve, "member");
   const reset = await call(page, "POST /api/admin/users/{user_id}/reset-link", {
     path: { user_id: (await whoAmI(bobs)).id },
   });
@@ -128,7 +171,7 @@ test("the setup screen, and everything that the others show", async ({ page, bro
     nobody: { cookies: [], origins: [] },
   };
   // A failure of another test shows the browsers that are still open, and these are not its own.
-  for (const other of [bobs, guests, dans]) await other.context().close();
+  for (const other of [bobs, guests, dans, eves]) await other.context().close();
   const all: World = { sessions, made: { ...made, reset: pathOf(read(reset.body, "url")) } };
   writeFileSync(world, JSON.stringify(all));
 });

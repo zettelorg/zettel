@@ -213,18 +213,32 @@ impl<E: DocEngine> Room<E> {
         }
     }
 
-    /// When a room that nobody is in may go. Never with something unsaved or unfinished.
-    fn evict_at(&self) -> Option<Instant> {
-        let is_done = self.peers.is_empty()
+    /// Whether nobody is here, and everything that was taken is saved. Such a room can be dropped at any moment,
+    /// without waiting for [`Output::Evict`], when others need its memory. What was still to be made of the page
+    /// can be told from what is stored.
+    #[must_use]
+    pub fn may_go(&self) -> bool {
+        self.peers.is_empty()
+            && !self.is_waiting()
             && self.starting_over.is_open()
             && self.log.is_all_stored()
             && !self.notes.is_waiting()
-            && self.settling.is_done(&self.settings.policy);
+    }
+
+    /// Whether nothing is to be made of the page any more: see [`Output::Settle`].
+    #[must_use]
+    pub fn is_settled(&self) -> bool {
+        self.settling.is_done(&self.settings.policy)
+    }
+
+    /// When a room that nobody is in goes by itself. Never with something unsaved or unfinished.
+    fn evict_at(&self) -> Option<Instant> {
+        let is_done = self.may_go() && self.is_settled();
         is_done.then(|| self.empty_since + self.settings.policy.empty)
     }
 
     fn evict(&mut self) {
-        if !self.is_waiting() && self.evict_at().is_some_and(|at| at <= self.now) {
+        if self.evict_at().is_some_and(|at| at <= self.now) {
             self.empty_since = self.now;
             self.out.push(Output::Evict);
         }

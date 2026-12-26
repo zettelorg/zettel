@@ -64,7 +64,7 @@ impl Running {
             .route("/never", get(std::future::pending::<()>))
             .route("/large", get(|| async { "x".repeat(LARGE) }))
             .route("/echo", get(echo).with_state(state.clone()));
-        let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let listener = listen((Ipv4Addr::UNSPECIFIED, 0).into()).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tell, told) = oneshot::channel();
         let mut server = JoinSet::new();
@@ -176,6 +176,64 @@ async fn an_upgraded_connection_outlives_the_limits() {
     }
     drop(socket);
     assert!(server.stop().await < Duration::from_millis(900));
+}
+
+/// Two answers directly after each other. The second must not wait until the client has confirmed the first.
+#[tokio::test]
+async fn small_answers_do_not_wait_for_each_other() {
+    let server = Running::start(5000, 1000).await;
+    let ask = "GET /echo HTTP/1.1\r\nHost: x\r\nConnection: upgrade\r\nUpgrade: echo\r\n\r\n";
+    let mut socket = server.send(1, ask.as_bytes()).await;
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(socket.read_u8().await.unwrap());
+    }
+    let mut took = Vec::new();
+    for _ in 0..41 {
+        let sent = Instant::now();
+        socket.write_all(b"pingpong").await.unwrap();
+        let mut answer = [0; 8];
+        within(5000, socket.read_exact(&mut answer)).await.unwrap();
+        took.push(sent.elapsed());
+    }
+    took.sort_unstable();
+    let usual = took[took.len() / 2];
+    assert!(usual < Duration::from_millis(20), "{took:?}");
+    drop(socket);
+    server.stop().await;
+}
+
+/// Everybody comes back at once, and the server has not come to the first of them yet.
+#[tokio::test]
+async fn many_connections_can_wait_to_be_accepted() {
+    let listener = listen((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut waiting = Vec::new();
+    for _ in 0..500 {
+        // Without room, this would only be tried again.
+        let connected = within(5000, TcpStream::connect(address)).await;
+        waiting.push(connected.unwrap());
+    }
+}
+
+/// What the system holds for a client counts for the server.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn little_waits_in_the_system_for_a_client_that_does_not_read() {
+    let listener = listen((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    let client = TcpSocket::new_v4().unwrap();
+    client.set_recv_buffer_size(4096).unwrap();
+    let address = listener.local_addr().unwrap();
+    let (_client, accepted) = tokio::join!(client.connect(address), listener.accept());
+    let (stream, _) = accepted.unwrap();
+    prepare(&stream).unwrap();
+    let mut taken = 0;
+    let waits = Duration::from_millis(200);
+    while let Ok(writable) = tokio::time::timeout(waits, stream.writable()).await {
+        writable.unwrap();
+        taken += stream.try_write(&[0; 16 << 10]).unwrap_or_default();
+    }
+    assert!((64 << 10..512 << 10).contains(&taken), "{taken}");
 }
 
 /// Somebody asks for something large and does not read it.

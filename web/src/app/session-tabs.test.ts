@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
 import { keys } from "@/api/keys";
 import { leaveFor, reload } from "@/lib/leave";
+import { markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { readStored, writeStored } from "@/lib/storage";
 import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
@@ -55,6 +56,20 @@ describe("other tabs", () => {
     await waitFor(() => expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out"));
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
     expect(heard).not.toHaveBeenCalled();
+  });
+
+  // Both erase the disk, and this one may be the last: the server would never be told.
+  it("leave the note that the server has still to hear of the sign-out", async () => {
+    await claimBrowser(aPerson());
+    writeStored("last-workspace", "anas");
+    markSignOutOwed();
+    otherTab.postMessage({ person: null });
+    await waitFor(() => expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out"));
+    expect(readStored("last-workspace")).toBeNull();
+    expect(signOutOwed()).toBe(true);
+    // It ends when somebody signs in, and does not sign them out.
+    await claimBrowser(bob);
+    expect(signOutOwed()).toBe(false);
   });
 
   it("start again when someone else signed in", async () => {

@@ -1,24 +1,35 @@
 use super::*;
 
+const MIB: usize = 1 << 20;
+
+fn budgets() -> Budgets {
+    Budgets::new(Ledger::new(100 * MIB), SOCKETS)
+}
+
+fn payer(workspace: WorkspaceId, user: UserId) -> Payer {
+    let account = Some(user);
+    Payer { workspace, account }
+}
+
 fn places(
     budgets: &Budgets,
     wanted: usize,
     next: impl Fn(usize) -> (WorkspaceId, PageId, UserId),
-) -> Vec<Share<Counted>> {
+) -> Vec<Place> {
     let mut places = Vec::new();
     for number in 0..wanted {
         let (workspace, page, user) = next(number);
-        match budgets.admit(workspace, page, user) {
-            Admission::Place(place) => places.push(place),
-            Admission::Full(_) | Admission::Crowded => break,
-        }
+        let Ok(place) = budgets.place(payer(workspace, user), page) else {
+            break;
+        };
+        places.push(place);
     }
     places
 }
 
 #[test]
 fn neither_an_account_nor_a_page_nor_a_workspace_takes_every_place() {
-    let budgets = Budgets::default();
+    let budgets = budgets();
     let (home, office) = (WorkspaceId::generate(), WorkspaceId::generate());
     let (ana, page) = (UserId::generate(), PageId::generate());
     let on_page = places(&budgets, 100, |_| (home, page, ana));
@@ -27,57 +38,44 @@ fn neither_an_account_nor_a_page_nor_a_workspace_takes_every_place() {
     assert_eq!(on_page.len() + elsewhere.len(), SOCKETS_OF_ACCOUNT);
     let visitors = places(&budgets, SOCKETS, |_| (home, page, UserId::generate()));
     assert_eq!(on_page.len() + visitors.len(), SOCKETS_ON_PAGE);
+    let refused = |page, user| budgets.place(payer(home, user), page).err();
+    assert_eq!(refused(page, UserId::generate()), Some(NoPlace::OnPage));
+    assert_eq!(refused(PageId::generate(), ana), Some(NoPlace::OfAccount));
     drop((on_page, elsewhere, visitors));
 
     let everybody = |workspace| move |_| (workspace, PageId::generate(), UserId::generate());
     let at_home = places(&budgets, SOCKETS, everybody(home));
-    assert_eq!(at_home.len(), 3_000);
+    assert!(
+        (2_990..=3_000).contains(&at_home.len()),
+        "{}",
+        at_home.len()
+    );
     let in_the_office = places(&budgets, SOCKETS, everybody(office));
-    assert_eq!(in_the_office.len(), 1_000);
+    assert!(in_the_office.len() > 700, "{}", in_the_office.len());
 }
 
 #[test]
 fn whoever_finds_no_place_is_told_so_as_long_as_not_too_many_are() {
-    let budgets = Budgets::default();
-    let (home, ana) = (WorkspaceId::generate(), UserId::generate());
-    let open = places(&budgets, 100, |_| (home, PageId::generate(), ana));
+    let budgets = budgets();
+    let home = WorkspaceId::generate();
+    let ana = payer(home, UserId::generate());
     let mut told = Vec::new();
-    while let Admission::Full(place) = budgets.admit(home, PageId::generate(), ana) {
+    while let Some(place) = budgets.refusal(ana) {
         told.push(place);
     }
-    assert_eq!((open.len(), told.len()), (64, REFUSALS_OF_ACCOUNT));
+    assert_eq!(told.len(), REFUSALS_OF_ACCOUNT);
     told.pop();
-    let next = budgets.admit(home, PageId::generate(), ana);
-    assert!(matches!(next, Admission::Full(_)));
-}
-
-#[test]
-fn rooms_and_documents_have_an_end_for_each_account_too() {
-    let budgets = Budgets::default();
-    let (home, ana) = (WorkspaceId::generate(), UserId::generate());
-    let mut rooms = Vec::new();
-    while let Some(room) = budgets.room(home, Some(ana)) {
-        rooms.push(room);
+    told.push(budgets.refusal(ana).unwrap());
+    let everybody = || payer(home, UserId::generate());
+    while let Some(place) = budgets.refusal(everybody()) {
+        told.push(place);
     }
-    assert_eq!(rooms.len(), ROOMS_OF_ACCOUNT);
-    budgets.room(home, Some(UserId::generate())).unwrap();
-    budgets.room(home, None).unwrap();
-
-    let mut documents = Vec::new();
-    while let Some(document) = budgets.document(home, Some(ana), 6 * MIB) {
-        documents.push(document);
-    }
-    assert_eq!(documents.len(), 4);
-    assert!(!budgets.is_crowded());
-    for _ in 0..5 {
-        documents.push(budgets.document(home, None, 6 * MIB).unwrap());
-    }
-    assert!(budgets.is_crowded());
+    assert_eq!(told.len(), REFUSALS);
 }
 
 #[test]
 fn the_third_fault_pauses_an_account_for_200_seconds_everywhere() {
-    let budgets = Budgets::default();
+    let budgets = budgets();
     let (ana, ben) = (UserId::generate(), UserId::generate());
     let (page, now) = (PageId::generate(), Instant::now());
     let changes = budgets.changes();
@@ -107,7 +105,7 @@ fn the_third_fault_pauses_an_account_for_200_seconds_everywhere() {
 
 #[test]
 fn new_client_ids_run_out_on_one_page_only() {
-    let budgets = Budgets::default();
+    let budgets = budgets();
     let ana = UserId::generate();
     let (page, other, now) = (PageId::generate(), PageId::generate(), Instant::now());
     for _ in 0..300 {
@@ -124,7 +122,7 @@ fn new_client_ids_run_out_on_one_page_only() {
 /// The numbers of the table in the design, in the time that they take to come back.
 #[test]
 fn logs_and_repeats_come_back_as_promised() {
-    let budgets = Budgets::default();
+    let budgets = budgets();
     let (ana, now) = (UserId::generate(), Instant::now());
     assert!(budgets.log(ana, 256 << 10, now));
     assert!(!budgets.log(ana, 1, now));

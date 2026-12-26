@@ -9,7 +9,7 @@ import { Button, Callout, Skeleton } from "@/ui";
 
 import { pageEditorOptions, pageExtensions } from "./extensions";
 import { mayWrite } from "./session/document";
-import type { StopReason } from "./session/machine";
+import type { StopReason, Waiting } from "./session/machine";
 import { pool } from "./session/pages";
 import type { Body, Session, View } from "./session/session";
 import "./session/session.css";
@@ -25,8 +25,16 @@ export interface PageBodyProps {
   pages: PageDirectory;
 }
 
+/** What an opening page says while it waits to try again. */
+const waitingWords = {
+  retry: "The text of this page has not arrived yet. Trying again.",
+  answer: "The text of this page has not arrived yet. Trying again.",
+  sign_in: "The text of this page has not arrived yet. Trying again.",
+  room: "You have so many pages open that there is no room for this one. Close some, in other tabs too. Trying again in a while.",
+} as const satisfies Record<Waiting, string>;
+
 /** In place of the text until it is there. Drawn only when that takes a moment. */
-function Opening({ waiting }: { waiting: boolean }) {
+function Opening({ waiting }: { waiting: Waiting | null }) {
   return (
     <div className="mt-8">
       <div
@@ -41,7 +49,7 @@ function Opening({ waiting }: { waiting: boolean }) {
         <Skeleton className="w-3/5" />
       </div>
       <p role="status" className="mt-6 text-sm text-ink-muted">
-        {waiting && "The text of this page has not arrived yet. Trying again."}
+        {waiting !== null && waitingWords[waiting]}
       </p>
     </div>
   );
@@ -155,6 +163,10 @@ function stoppedFor(view: View): StopReason | null {
   return phase.is === "stopped" ? phase.why : null;
 }
 
+function waitingFor({ phase }: View): Waiting | null {
+  return phase.is === "offline" ? phase.waiting : null;
+}
+
 interface OpenProps extends PageBodyProps {
   session: Session;
 }
@@ -177,7 +189,7 @@ function Open({ session, workspace, page, level, pages }: OpenProps) {
     <>
       {stopped !== null && <Stopped why={stopped} />}
       {view.body === null ? (
-        stopped === null && <Opening waiting={view.phase.is === "offline"} />
+        stopped === null && <Opening waiting={waitingFor(view)} />
       ) : (
         <Text
           body={view.body}
@@ -208,6 +220,6 @@ export function PageBody(props: PageBodyProps) {
       held.release();
     };
   }, [workspace, page]);
-  if (session === null) return <Opening waiting={false} />;
+  if (session === null) return <Opening waiting={null} />;
   return <Open key={page} session={session} {...props} />;
 }

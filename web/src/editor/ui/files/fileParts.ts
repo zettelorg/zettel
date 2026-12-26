@@ -10,7 +10,7 @@ export { pageFilesOf } from "./context";
 export { nameDuplicates } from "./duplicated";
 export { FileBlock } from "./FileBlock";
 export { ImageBlock } from "./ImageBlock";
-export { insertFiles, pickFiles } from "./insert";
 export { attend } from "./keyboard";
 export { passOn } from "./record";
+export { sendFiles } from "./send";
 export { uploadsOf } from "./uploads";

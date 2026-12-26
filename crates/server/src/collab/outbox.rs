@@ -4,24 +4,45 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::body::Bytes;
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use zettel_collab::CloseReason;
+use zettel_collab::frames::is_document;
 
-use super::budgets::Unread;
-use super::ledger::Load;
+use super::memory::{Amounts, Ledger, Load, Owner, Payer, Purpose};
 
-/// How many frames may wait for a client that does not read. How many bytes, the budget of the account says.
+/// How many frames may wait for a client that does not read.
 const MOST_FRAMES: usize = 256;
+/// So much may wait for each socket of what everybody on the page gets, however much its account has. The memory for
+/// that is there anyway.
+const SHARED: usize = 1 << 20;
+/// A frame that always finds room: what somebody types, and what says how the socket is doing.
+const SMALL: usize = 4 << 10;
 
 /// What a room has for a socket, in this order.
 #[derive(Debug)]
 pub(super) enum Outgoing {
-    /// It counts against the account until it is written.
-    Frame(Bytes, Load),
+    Frame(Bytes, Waits),
     /// Entries are missing: read the log again, and enter again.
     JoinGap,
     Close(CloseReason),
+}
+
+/// Counts a frame until it is written.
+#[derive(Debug)]
+pub(super) struct Waits {
+    _load: Load,
+    shared: usize,
+    waiting: Arc<Waiting>,
+}
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        self.waiting
+            .shared
+            .fetch_sub(self.shared, Ordering::Relaxed);
+        self.waiting.frames.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// The client reads too slowly.
@@ -31,9 +52,8 @@ pub(super) struct TooSlow;
 #[derive(Debug, Default)]
 struct Waiting {
     frames: AtomicUsize,
-    bytes: AtomicUsize,
-    /// The first frame of a room is here.
-    queued: Notify,
+    /// Bytes of frames that others get too.
+    shared: AtomicUsize,
 }
 
 /// The room's end. A room never waits for a socket.
@@ -44,43 +64,42 @@ pub(super) struct Outbox {
     /// Too much is waiting, so nobody has to wait until the client has read the rest.
     cut: CancellationToken,
     reading: watch::Sender<bool>,
-    unread: Unread,
+    ledger: Ledger,
+    payer: Payer,
+    /// Memory that was claimed for the document.
+    room: Option<Load>,
 }
 
 /// The socket's end.
 #[derive(Debug)]
 pub(super) struct Mail {
     queue: mpsc::Receiver<Outgoing>,
-    waiting: Arc<Waiting>,
 }
 
 /// What else a socket hears of its room, beside the mail.
 #[derive(Debug, Clone)]
 pub(super) struct Signs {
-    waiting: Arc<Waiting>,
     cut: CancellationToken,
     reading: watch::Receiver<bool>,
 }
 
-pub(super) fn outbox(unread: Unread) -> (Outbox, Mail, Signs) {
+/// What waits there counts for `payer`.
+pub(super) fn outbox(ledger: Ledger, payer: Payer) -> (Outbox, Mail, Signs) {
     // One more for `JoinGap`, and one for the end, which always find room.
     let (sender, receiver) = mpsc::channel(MOST_FRAMES + 2);
-    let waiting = Arc::<Waiting>::default();
     let cut = CancellationToken::new();
     let (reading, is_reading) = watch::channel(true);
     let outbox = Outbox {
         queue: sender,
-        waiting: Arc::clone(&waiting),
+        waiting: Arc::default(),
         cut: cut.clone(),
         reading,
-        unread,
+        ledger,
+        payer,
+        room: None,
     };
-    let mail = Mail {
-        queue: receiver,
-        waiting: Arc::clone(&waiting),
-    };
+    let mail = Mail { queue: receiver };
     let signs = Signs {
-        waiting,
         cut,
         reading: is_reading,
     };
@@ -88,24 +107,62 @@ pub(super) fn outbox(unread: Unread) -> (Outbox, Mail, Signs) {
 }
 
 impl Outbox {
-    /// Leaves a frame for the socket. If too much is waiting, the socket ends at once.
-    pub(super) fn send(&self, frame: Bytes) -> Result<(), TooSlow> {
-        let has_room = self.waiting.frames.load(Ordering::Relaxed) < MOST_FRAMES;
-        let load = has_room.then(|| self.unread.take(frame.len())).flatten();
-        let Some(load) = load else {
+    /// The document that comes has its memory already.
+    pub(super) fn make_room(&mut self, room: Load) {
+        self.room = Some(room);
+    }
+
+    /// Leaves a frame that only this socket gets. If too much is waiting, the socket ends at once.
+    pub(super) fn send(&mut self, frame: Bytes) -> Result<(), TooSlow> {
+        let bytes = frame.len();
+        let load = match self.room.take_if(|_| is_document(&frame)) {
+            Some(mut room) => {
+                room.set(bytes);
+                Some(room)
+            }
+            None => self.ledger.take(self.payer, Purpose::Have, bytes).ok(),
+        };
+        let is_small = bytes <= SMALL;
+        let owners = || self.payer.owners(Purpose::Have);
+        let load = load.or_else(|| is_small.then(|| self.ledger.weigh(owners(), bytes)));
+        self.push_frame(frame, load, 0)
+    }
+
+    /// Leaves a frame that others on the page get too. The room counts it for everybody together.
+    pub(super) fn share(&mut self, frame: Bytes) -> Result<(), TooSlow> {
+        let bytes = frame.len();
+        let waits = self.shared() + bytes;
+        let owners = self.payer.account.map(Owner::Account);
+        let owners: Vec<_> = owners.into_iter().collect();
+        let fits = || {
+            self.ledger
+                .would_fit(self.payer, Purpose::Have, bytes, Amounts::default())
+        };
+        let has_room = waits <= SHARED || fits().is_ok();
+        let load = has_room.then(|| self.ledger.weigh(owners, bytes));
+        self.push_frame(frame, load, bytes)
+    }
+
+    fn push_frame(&self, frame: Bytes, load: Option<Load>, shared: usize) -> Result<(), TooSlow> {
+        let has_place = self.waiting.frames.load(Ordering::Relaxed) < MOST_FRAMES;
+        let Some(load) = load.filter(|_| has_place) else {
             self.cut.cancel();
             return Err(TooSlow);
         };
-        self.waiting.bytes.fetch_add(frame.len(), Ordering::Relaxed);
+        self.waiting.shared.fetch_add(shared, Ordering::Relaxed);
         self.waiting.frames.fetch_add(1, Ordering::Relaxed);
-        self.push(Outgoing::Frame(frame, load));
-        self.waiting.queued.notify_one();
+        let waits = Waits {
+            _load: load,
+            shared,
+            waiting: Arc::clone(&self.waiting),
+        };
+        self.push(Outgoing::Frame(frame, waits));
         Ok(())
     }
 
-    /// The bytes that wait.
-    pub(super) fn waiting(&self) -> usize {
-        self.waiting.bytes.load(Ordering::Relaxed)
+    /// The bytes that wait, of what others get too.
+    pub(super) fn shared(&self) -> usize {
+        self.waiting.shared.load(Ordering::Relaxed)
     }
 
     pub(super) fn join_gap(&self) {
@@ -133,12 +190,6 @@ impl Mail {
     pub(super) async fn next(&mut self) -> Option<Outgoing> {
         self.queue.recv().await
     }
-
-    /// This frame is with the client, or on its way.
-    pub(super) fn written(&self, bytes: usize) {
-        self.waiting.bytes.fetch_sub(bytes, Ordering::Relaxed);
-        self.waiting.frames.fetch_sub(1, Ordering::Relaxed);
-    }
 }
 
 impl Signs {
@@ -147,9 +198,8 @@ impl Signs {
         self.cut.cancelled().await;
     }
 
-    /// Ready when the room has left something since the last time.
-    pub(super) async fn queued(&self) {
-        self.waiting.queued.notified().await;
+    pub(super) fn cut_token(&self) -> &CancellationToken {
+        &self.cut
     }
 
     /// Waits until something may be read from the client.
@@ -166,19 +216,32 @@ impl Signs {
 
 #[cfg(test)]
 mod tests {
-    use zettel_api::UserId;
+    use zettel_api::{UserId, WorkspaceId};
 
     use super::*;
-    use crate::collab::budgets::Budgets;
 
-    const HALF: Bytes = Bytes::from_static(&[0; 16 << 20]);
+    const MIB: usize = 1 << 20;
+
+    fn somebody() -> Payer {
+        Payer {
+            workspace: WorkspaceId::generate(),
+            account: Some(UserId::generate()),
+        }
+    }
+
+    fn frame(bytes: usize) -> Bytes {
+        vec![0; bytes].into()
+    }
 
     #[tokio::test]
     async fn the_end_comes_after_everything_and_always_finds_room() {
-        let budgets = Budgets::default();
-        let (outbox, mut mail, signs) = outbox(budgets.unread(UserId::generate()));
-        for _ in 0..MOST_FRAMES {
-            outbox.send(Bytes::from_static(b"a")).unwrap();
+        let (mut outbox, mut mail, signs) = outbox(Ledger::new(MIB), somebody());
+        for number in 0..MOST_FRAMES {
+            if number % 2 == 0 {
+                outbox.send(frame(1)).unwrap();
+            } else {
+                outbox.share(frame(1)).unwrap();
+            }
         }
         outbox.join_gap();
         outbox.close(CloseReason::Stopping);
@@ -195,34 +258,63 @@ mod tests {
 
     #[tokio::test]
     async fn whoever_does_not_read_is_cut_off() {
-        let budgets = Budgets::default();
-        let (outbox, _mail, signs) = outbox(budgets.unread(UserId::generate()));
+        let (mut outbox, mut mail, signs) = outbox(Ledger::new(MIB), somebody());
         for _ in 0..MOST_FRAMES {
-            outbox.send(Bytes::from_static(b"a")).unwrap();
+            outbox.share(frame(1)).unwrap();
         }
-        assert_eq!(outbox.send(Bytes::from_static(b"a")), Err(TooSlow));
+        drop(mail.next().await);
+        outbox.share(frame(1)).unwrap();
+        assert_eq!(outbox.share(frame(1)), Err(TooSlow));
         signs.cut().await;
     }
 
-    /// However many sockets it has. Otherwise 64 of them would hold 2 GiB.
+    /// However many sockets it has. Otherwise 64 of them would fill the server.
     #[tokio::test]
     async fn what_waits_for_one_account_has_an_end_on_all_pages_together() {
-        let budgets = Budgets::default();
-        let ana = UserId::generate();
-        let (here, mut mail, _signs) = outbox(budgets.unread(ana));
-        let (there, _mail, signs) = outbox(budgets.unread(ana));
-        here.send(HALF).unwrap();
-        there.send(HALF).unwrap();
-        assert_eq!((here.waiting(), there.waiting()), (HALF.len(), HALF.len()));
+        let ledger = Ledger::new(80 * MIB);
+        let ana = somebody();
+        let (mut here, mut mail, _signs) = outbox(ledger.clone(), ana);
+        let (mut there, _other_mail, signs) = outbox(ledger.clone(), ana);
+        here.send(frame(20 * MIB)).unwrap();
+        there.send(frame(8 * MIB)).unwrap();
         // What was written makes room again.
-        let written = mail.next().await;
-        mail.written(HALF.len());
-        drop(written);
-        there.send(HALF).unwrap();
-        assert_eq!(there.send(Bytes::from_static(b"a")), Err(TooSlow));
+        drop(mail.next().await);
+        there.share(frame(40 * MIB)).unwrap();
+        assert_eq!(there.send(frame(8 * MIB)), Err(TooSlow));
         signs.cut().await;
-        let (of_ben, _mail, _signs) = outbox(budgets.unread(UserId::generate()));
-        let huge = Bytes::from(vec![0; 3 * HALF.len()]);
-        of_ben.send(huge).unwrap();
+        let (mut of_ben, _mail, _signs) = outbox(ledger, somebody());
+        of_ben.send(frame(16 * MIB)).unwrap();
+    }
+
+    /// Somebody pastes a picture's worth of text on a page with many readers, while the server is full.
+    #[tokio::test]
+    async fn what_everybody_gets_is_no_reason_to_cut_somebody_off() {
+        let ledger = Ledger::new(MIB);
+        let _full = ledger.weigh(vec![Owner::All], MIB);
+        let (mut outbox, mut mail, signs) = outbox(ledger, somebody());
+        outbox.share(frame(MIB)).unwrap();
+        assert_eq!(outbox.shared(), MIB);
+        drop(mail.next().await);
+        assert_eq!(outbox.shared(), 0);
+        outbox.share(frame(MIB)).unwrap();
+        assert!(!signs.cut.is_cancelled());
+        assert_eq!(outbox.share(frame(1)), Err(TooSlow));
+    }
+
+    #[tokio::test]
+    async fn a_document_finds_the_memory_that_was_claimed_for_it() {
+        let ledger = Ledger::new(4 * MIB);
+        let ana = somebody();
+        let (mut outbox, mut mail, _signs) = outbox(ledger.clone(), ana);
+        outbox.make_room(ledger.take(ana, Purpose::Have, 2 * MIB).unwrap());
+        // Something small before it does not take that.
+        outbox.send(frame(100)).unwrap();
+        let mut document = vec![0; 2 * MIB - 1_000];
+        // As every frame with a document begins.
+        document[0] = 0x67;
+        outbox.send(document.into()).unwrap();
+        assert_eq!(ledger.taken(Owner::All), 2 * MIB - 900);
+        drop((mail.next().await, mail.next().await));
+        assert_eq!(ledger.taken(Owner::All), 0);
     }
 }

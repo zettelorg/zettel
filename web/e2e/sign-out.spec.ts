@@ -83,3 +83,30 @@ test("nor does an answer that another tab of the browser still waits for", async
   await expect(first.getByRole("button", { name: "Account: Bob" })).toBeVisible();
   await first.context().close();
 });
+
+test("a browser whose storage is full signs Ana out all the same, in every tab", async ({
+  browser,
+}) => {
+  const first = await newPerson(browser, { baseURL: line.origin });
+  await first.context().addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+  });
+  await signIn(first, ana);
+  await expect(tree(first)).toBeVisible();
+  const second = await first.context().newPage();
+  await second.goto("/");
+  await expect(tree(second)).toBeVisible();
+  // Slow enough for either tab to be at the login page before the server has heard of it.
+  line.hold(LOGOUT, 1000);
+  await signOut(first, "Ana");
+  await expect(second).toHaveURL(/\/login/);
+  line.hold(LOGOUT, 0);
+  for (const tab of [first, second]) {
+    await tab.goto("/");
+    await expect(tab).toHaveURL(/\/login/);
+    await expect(tab.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  }
+  await first.context().close();
+});

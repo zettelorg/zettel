@@ -1,4 +1,11 @@
-import { expect, type Browser, type FileChooser, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  type Browser,
+  type FileChooser,
+  type Locator,
+  type Page,
+  type Route,
+} from "@playwright/test";
 
 import {
   call,
@@ -12,8 +19,8 @@ import {
 } from "./support/app.ts";
 
 /**
- * What the browser tests of the blocks share: `blocks`, `blocks-edits`, `blocks-together` and
- * `blocks-typing`. They run against the page of the app, in the image. Until a page has its text they
+ * What the browser tests of the blocks share: `blocks`, `blocks-caret`, `blocks-edits`,
+ * `blocks-late`, `blocks-pasted`, `blocks-together` and `blocks-typing`. They run against the page of the app, in the image. Until a page has its text they
  * run on the editor's own page of a development server:
  *
  *   ZETTEL_EDITOR_PAGE='http://127.0.0.1:5227/__gallery?view=editor&page=empty' playwright test blocks
@@ -66,6 +73,53 @@ export async function openPage(page: Page, room?: string): Promise<Locator> {
   await expect(text).toBeVisible({ timeout: 20_000 });
   await text.click();
   return text;
+}
+
+const TEXT = `document.querySelector('[role="textbox"][aria-label="Page text"]')`;
+
+/** Leaves the page for a new, empty one in the same tab, and puts the caret in it. */
+export async function openAnother(page: Page): Promise<void> {
+  if (TEST_PAGE !== undefined) {
+    await page.goto(TEST_PAGE);
+  } else {
+    const left = page.url();
+    await page.getByRole("button", { name: "New page", exact: true }).click();
+    await expect(page).not.toHaveURL(left);
+  }
+  const text = page.getByRole("textbox", { name: "Page text" });
+  // The page that was left is gone when the text is that of a new one: none.
+  await expect(text).toHaveText("");
+  await text.click();
+}
+
+/** The files of the editor that are fetched after its first one, by their names, built or not. */
+const LATER = /\/(fileParts|formatParts|tokenizer)(-[^/]*)?\.(js|ts)(\?.*)?$/;
+
+/**
+ * Holds back what the editor fetches after its first file, as a slow network does. It is asked for
+ * before the page is opened. What it gives back lets them through, and waits until they have come.
+ */
+export async function holdParts(page: Page): Promise<() => Promise<void>> {
+  const held: Route[] = [];
+  let isHeld = true;
+  await page.route(LATER, async (route) => {
+    if (isHeld) held.push(route);
+    else await route.continue();
+  });
+  return async () => {
+    isHeld = false;
+    await Promise.all(
+      held.splice(0).map(async (route) => {
+        const answer = route.request().response();
+        await route.continue();
+        await (await answer)?.finished();
+      }),
+    );
+    // What waited for them is done before anything is drawn with them: two frames later all is.
+    await page.evaluate(
+      "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))",
+    );
+  };
 }
 
 /** A second tab of the same browser on the page that `first` shows. */
@@ -133,18 +187,58 @@ export async function shown(page: Page): Promise<string[]> {
   );
 }
 
+/** One frame: the editor hears of a caret that the browser moved a moment after the key. */
+const FRAME = "new Promise(requestAnimationFrame)";
+
+/** Runs a script in the page, once the editor knows where the caret is, and waits for it. */
+async function inPage(page: Page, script: string): Promise<void> {
+  await page.evaluate(FRAME);
+  await page.evaluate(script);
+}
+
 /**
  * Pastes as a browser does when something was copied in another program. The page runs this as text:
  * these tests are compiled without the types of a browser.
  */
-export const paste = (page: Page, html: string, plain: string): Promise<unknown> =>
-  page.evaluate(`(() => {
+export const paste = (page: Page, html: string, plain: string): Promise<void> =>
+  inPage(
+    page,
+    `(() => {
     const data = new DataTransfer();
     data.setData("text/html", ${JSON.stringify(html)});
     data.setData("text/plain", ${JSON.stringify(plain)});
-    const text = document.querySelector('[role="textbox"][aria-label="Page text"]');
-    text.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
-  })()`);
+    ${TEXT}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+  })()`,
+  );
+
+/**
+ * Copies what is marked or chosen, as Ctrl and C does, and keeps it in the tab for `pasteCopied`:
+ * the clipboard of the machine is one for every test that runs on it.
+ */
+export const copy = (page: Page): Promise<void> =>
+  inPage(
+    page,
+    `(() => {
+    const data = new DataTransfer();
+    const event = new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true });
+    ${TEXT}.dispatchEvent(event);
+    const kept = [data.getData("text/html"), data.getData("text/plain")];
+    sessionStorage.setItem("copied", JSON.stringify(kept));
+  })()`,
+  );
+
+/** Pastes what `copy` kept, on this page or on the next one in the same tab. */
+export const pasteCopied = (page: Page): Promise<void> =>
+  inPage(
+    page,
+    `(() => {
+    const [html, plain] = JSON.parse(sessionStorage.getItem("copied"));
+    const data = new DataTransfer();
+    data.setData("text/html", html);
+    data.setData("text/plain", plain);
+    ${TEXT}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+  })()`,
+  );
 
 export const menu = (page: Page) => page.getByRole("listbox", { name: "Blocks" });
 
@@ -160,6 +254,23 @@ const DOT = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
   "base64",
 );
+
+/**
+ * Pastes a file as a browser does when one was copied: the red dot under that name and type, with
+ * the HTML that came with it, if any.
+ */
+export const pasteFile = (page: Page, name: string, type: string, html = ""): Promise<void> =>
+  inPage(
+    page,
+    `(() => {
+    const bytes = Uint8Array.from(atob("${DOT.toString("base64")}"), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
+    if (${JSON.stringify(html)} !== "") data.setData("text/html", ${JSON.stringify(html)});
+    const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    ${TEXT}.dispatchEvent(event);
+  })()`,
+  );
 
 /** Asks for a picture in the line with the caret, which has to be empty, and gives it a file. */
 export async function addPicture(page: Page): Promise<Locator> {
@@ -186,8 +297,7 @@ export async function refuseUploads(page: Page): Promise<void> {
 /** Marks so many letters before the caret. */
 export async function markBack(page: Page, letters: number): Promise<void> {
   for (let step = 0; step < letters; step++) await page.keyboard.press("Shift+ArrowLeft");
-  // The editor hears of a caret that the browser moved a moment after the key.
-  await page.evaluate("new Promise(requestAnimationFrame)");
+  await page.evaluate(FRAME);
 }
 
 /** Chooses from the menu of the block with the caret, which the keyboard opens. */

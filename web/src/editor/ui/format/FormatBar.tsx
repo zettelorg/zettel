@@ -16,7 +16,7 @@ import { Button, Icon, IconButton, Menu, MenuGroup, MenuItem, Tag, Tooltip } fro
 
 import { turnInto } from "../../flat/turnInto";
 import { displayKind, displayLevel } from "../../schema/kinds";
-import { floating, isTouch, useFloating, type Where } from "../floating";
+import { floating, isTouch, useFloating } from "../floating";
 import { TEXT_CHOICES } from "../slash/catalogue";
 import { runAsStep } from "../steps";
 import { useStore } from "../store";
@@ -32,7 +32,7 @@ import {
   withMod,
 } from "./marks";
 import { useCanEdit } from "../useCanEdit";
-import { editLink, type FormatState, formattingOf } from "./range";
+import { editLink, type FormatState, formattingOf, markedText } from "./range";
 
 const ICONS: Record<SimpleMark, LucideIcon> = {
   bold: Bold,
@@ -124,8 +124,6 @@ function onBarKey(event: KeyboardEvent<HTMLDivElement>, editor: Editor): void {
   } else return;
   event.preventDefault();
 }
-
-const markedText: Where = (state) => formattingOf(state).marked;
 
 /**
  * The bar over marked text: what kind of block it is, the marks, a link and the colours. Each

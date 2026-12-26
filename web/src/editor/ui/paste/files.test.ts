@@ -203,7 +203,8 @@ describe("blocks with files, copied from page to page", () => {
     paste(a, pictureOf(pageA, cat));
     await allSettled();
     expect(copies).toHaveLength(1);
-    expect(fileIds(a)).toEqual([firstCopy, undefined, firstCopy]);
+    // A picture that is pasted last gets a line below it, to go on writing in.
+    expect(fileIds(a)).toEqual([firstCopy, undefined, firstCopy, undefined]);
   });
 
   it("leave alone what the person marks while the server is asked", async () => {
@@ -263,7 +264,7 @@ describe("blocks with files, copied from page to page", () => {
     await allSettled();
     sync();
     for (const page of [a, b]) {
-      expect(shown(page)).toEqual(["one", "two", "image:"]);
+      expect(shown(page)).toEqual(["one", "two", "image:", ""]);
       expect(fileIds(page)[2]).toBe(cat);
       expect(drawn(page).queryByRole("button", { name: "Add an image" })).toBeNull();
       expect(drawn(page).getByRole("img")).toHaveAttribute("src", `/files/${cat}`);

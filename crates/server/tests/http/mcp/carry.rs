@@ -204,7 +204,7 @@ impl Scene {
         }
     }
 
-    /// A new one each time, so that the limit for changes is not what stops anything.
+    /// A new one each time, at a new server, so that the limits for changes are not what stops anything.
     async fn assistant(&self, kind: Kind) -> Result<Assistant> {
         let (db, a, member) = (&self.db, &self.world.a, &self.world.a.member);
         let token = match kind {
@@ -215,7 +215,7 @@ impl Scene {
             Kind::Silent(scope) => a.api_token(db, member, scope).await?,
             Kind::Agreed(scope) => trusted(db, a, member, scope).await?,
         };
-        Ok(Assistant::new(&self.app, token))
+        Ok(Assistant::new(&App::new(db), token))
     }
 
     /// Every tool there is that does more than read, whether a token is offered it or not.

@@ -1,4 +1,5 @@
-//! Blocks as JSON, without keeping others waiting. A page may have megabytes of them.
+//! Blocks as JSON, and other work on a whole page, without keeping others waiting. A page may have megabytes of
+//! them.
 //!
 //! The driver is built without JSON, so it goes as text: write `$1::jsonb` and read `blocks::text`.
 
@@ -52,7 +53,7 @@ pub(super) async fn read_blocks(json: String) -> Result<Vec<Block>, DbError> {
     .await
 }
 
-async fn beside_others<T: Send + 'static>(
+pub(super) async fn beside_others<T: Send + 'static>(
     size: usize,
     work: impl FnOnce() -> Result<T, DbError> + Send + 'static,
 ) -> Result<T, DbError> {

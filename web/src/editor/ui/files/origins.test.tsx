@@ -108,7 +108,8 @@ describe("the blocks that wait for one upload", () => {
     // Into the line below the upload: the pasted block stands where a duplicate would stand.
     caretAt(a, [at + 1, 0]);
     paste(a, other.dom.innerHTML);
-    expect(shown(a)).toEqual(["file:", "one", "file:", "file:"]);
+    // The pasted block took the place of the line, and gets one below it to go on writing in.
+    expect(shown(a)).toEqual(["file:", "one", "file:", "file:", ""]);
     expect(bars(a)).toHaveLength(1);
     expect(empty(a)).toHaveLength(2);
   });

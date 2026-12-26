@@ -12,7 +12,7 @@ import { markSignedOut, markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
-import { startSettlingSignOut } from "./owed-sign-out";
+import { settleSignOut, startSettlingSignOut } from "./owed-sign-out";
 import { pagesClosed } from "./pages-closed";
 import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
@@ -300,16 +300,19 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
  * The server is told on the way out and nobody waits for its answer: the person is signed out here
  * whatever it does. A note says that it is owed the news until it has answered. The login page tells
  * it again if it must, says so when it cannot, and holds every sign-in until the session is ended.
+ * Only a browser that cannot keep the note waits for the answer.
  */
 export async function signOut(): Promise<void> {
   // First of all: a page may hold changes that the server has not stored, and they would be gone.
   if (!(await pagesClosed())) return;
+  // A disk that is somebody else's by now is theirs, and so is the session behind the cookie.
+  const isMine = comparePerson(idOf(currentPerson()), diskOwner()) !== "replaced";
+  // Before the other tabs hear of it: they go to the login page in their own time, maybe first.
+  // Without the note they would find the session, and go straight back in: the server is told first.
+  if (isMine && !markSignOutOwed()) await settleSignOut().catch(() => undefined);
   announcePerson(null);
   try {
-    // A disk that is somebody else's by now is theirs, and so is the session behind the cookie.
-    if (!(await eraseMine())) return;
-    markSignOutOwed();
-    startSettlingSignOut();
+    if (await eraseMine()) startSettlingSignOut();
   } finally {
     markSignedOut();
     leaveFor(signedOut);

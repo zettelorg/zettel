@@ -74,6 +74,7 @@ impl<E: DocEngine> Room<E> {
         // since, somebody says so.
         let level = told.map_or(level, |told| level.min(told));
         match have {
+            Have::Through(at) if self.log.is_passed_by(at) => self.passed(peer),
             Have::Through(at) => match self.log.since(at) {
                 Some(rows) => self.go_live(peer, level, at, &rows),
                 None => self.gap(peer, gaps + 1, level),
@@ -82,6 +83,16 @@ impl<E: DocEngine> Room<E> {
                 state_vector,
                 history,
             } => self.send_or_keep_document(peer, level, &state_vector, history),
+        }
+    }
+
+    /// Nobody could ever join, for this room does not find out by itself before it saves something. If a batch
+    /// is out, that ends as a conflict, and the numbers in it cannot change before.
+    fn passed(&mut self, peer: PeerId) {
+        if self.log.slot().is_out() {
+            self.close(peer, CloseReason::Restarting);
+        } else {
+            self.renumber(ReloadReason::Passed);
         }
     }
 

@@ -13,13 +13,11 @@ import { sharedFiles } from "./files/lazy";
 import { sharedFormat } from "./format/lazy";
 import { blockUi } from "./index";
 import { fetched } from "./lazy";
-import { sharedCleaning } from "./paste/lazy";
 
 // A test finds pictures and files fetched, as a page does a moment after it has opened. One that
 // is about that moment gives its page a way of its own to fetch them.
 await fetched(sharedFiles);
 await fetched(sharedFormat);
-await fetched(sharedCleaning);
 
 /** `">>todo:text"`: a level per `>`, the kind unless it is a paragraph, the text. */
 export function blockOf(line: string, index: number): JSONContent {

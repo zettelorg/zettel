@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SessionInfo } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
-import { signedIn } from "@/test/people";
+import { aPerson, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
 const path = "/account/security";
@@ -82,6 +82,34 @@ describe("changing the password", () => {
     );
     expect(screen.getByLabelText("Current password")).toHaveValue("");
     expect(screen.getByLabelText("New password")).toHaveValue("");
+  });
+
+  it("signs in with the new password when the answer with the new session got lost", async () => {
+    const user = userEvent.setup();
+    const { api } = serve({
+      "PUT /api/me/password": () => apiFailure("already_done"),
+      "POST /api/auth/login": () => aPerson(),
+    });
+    renderApp(path);
+    await fillPassword(user, "old secret", "a much longer one");
+    expect(await screen.findByText(/^Password changed\./)).toBeInTheDocument();
+    expect(api.calls("POST /api/auth/login")).toMatchObject([
+      { body: { email: "ana@example.org", password: "a much longer one", kind: "browser" } },
+    ]);
+  });
+
+  it("says to sign in with the new password when that does not work", async () => {
+    const user = userEvent.setup();
+    serve({
+      "PUT /api/me/password": () => apiFailure("already_done"),
+      "POST /api/auth/login": () => apiFailure("unavailable"),
+    });
+    renderApp(path);
+    await fillPassword(user, "old secret", "a much longer one");
+    expect(await screen.findByText(/^Your password was changed, and/)).toHaveTextContent(
+      "sign in with the new password.",
+    );
+    expect(document.body).not.toHaveTextContent("was not changed");
   });
 
   it("tells a password manager which field is which", async () => {
