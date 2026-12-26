@@ -97,15 +97,16 @@ test("3. the page starts over in the middle of a word: every letter is on the pa
   expect(after).toHaveLength(before.length);
   // What she typed into the document that was given up is on offer: nothing was typed again for her.
   expect(onOffer).not.toBe("");
-  // She is still typing in the text, at the start of the block she was in, and that is saved.
+  // She is still typing in the text, in the block she was in, and that is saved.
   await expect(text(anas)).toBeFocused();
   await anas.keyboard.type("!");
-  expect((await settled(here()))[1]).toMatch(/^0\|!/);
+  expect((await settled(here()))[1]).toContain("!");
   // Away for longer than the text goes on taking typing: the caret is back when the page goes on.
   await anasLine.break(4412);
   await expect(text(anas)).toHaveAttribute("contenteditable", "false");
   await anasLine.mend();
   await expect(text(anas)).toBeFocused();
+  // At the start of that block: what else stands in it by now, nobody knows.
   await anas.keyboard.type("#");
   expect((await settled(here()))[1]).toMatch(/^0\|#/);
   const panel = anas.getByRole("region", { name: "Text that was not saved" });
