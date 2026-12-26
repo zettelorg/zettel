@@ -3300,6 +3300,37 @@
         ],
         "type": "string"
       },
+      "TrashCursor": {
+        "description": "A place in the trash. Send back what `next` says. It holds the time as well as the page, so it still\nworks when that page has left the trash.",
+        "format": "trash-cursor",
+        "type": "string"
+      },
+      "TrashPart": {
+        "description": "Up to 500 lines of the trash, newest first.",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrashCursor",
+                "description": "Where this part ends, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/TrashedPage"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
       "TrashedPage": {
         "description": "A line of the trash. Pages that went there together with one above them are not listed, unless\nthe reader cannot see that one.",
         "properties": {
@@ -8503,6 +8534,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TrashCursor"
+            }
           }
         ],
         "responses": {
@@ -8510,14 +8550,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TrashedPage"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TrashPart"
                 }
               }
             },
-            "description": "The pages in the trash"
+            "description": "One part of the trash"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -8541,7 +8578,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists what the caller can see of the trash, newest first, at most 500 pages.",
+        "summary": "Lists what the caller can see of the trash, newest first and 500 pages at a time.",
         "tags": [
           "pages"
         ],
