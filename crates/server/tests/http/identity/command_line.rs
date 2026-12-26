@@ -9,7 +9,7 @@ use tokio::process::Command;
 use zettel_api::{InstanceRole, ResetToken, SetupToken};
 use zettel_db::{Db, SecretHash};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::Actor;
+use zettel_test_support::fixtures::{Actor, ISSUER};
 
 const URL: &str = "https://notes.example.org";
 
@@ -139,5 +139,27 @@ async fn a_reset_link_is_printed_without_starting_a_server() -> Result<()> {
         let said = String::from_utf8(output.stderr)?;
         assert!(said.contains(why), "{arguments:?}: {said}");
     }
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn people_stay_connected_when_the_provider_gets_a_new_address() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let ana = Actor::create(test_db.pool(), "Ana", InstanceRole::User).await?;
+    ana.connect(test_db.pool(), ISSUER, None).await?;
+    let new = "https://new.example.org/";
+    let bind = "127.0.0.1:0";
+    let without_slash = ["sso-move-issuer", ISSUER.trim_end_matches('/'), new];
+    let wrong = zettel(&test_db, bind, &without_slash).await?;
+    assert_eq!(wrong.status.code(), Some(1));
+    assert!(String::from_utf8(wrong.stderr)?.contains("nobody is connected"));
+
+    let moved = zettel(&test_db, bind, &["sso-move-issuer", ISSUER, new]).await?;
+    assert!(moved.status.success(), "{moved:?}");
+    let said = String::from_utf8(moved.stdout)?;
+    assert_eq!(said, "Accounts moved to https://new.example.org/: 1\n");
+    let issuer = "SELECT issuer FROM identities";
+    let issuer = test_db.texts(issuer, &[]).await?;
+    assert_eq!(issuer, [Some(new.to_owned())]);
     test_db.close().await
 }
