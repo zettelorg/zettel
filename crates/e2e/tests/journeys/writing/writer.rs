@@ -7,15 +7,15 @@ use proptest::test_runner::{RngAlgorithm, TestRng};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, DuplicatePage, DuplicatedPage, Grantee, Group,
-    GroupInput, MovePage, Page, PageEdit, PageId, PageOrder, ParentRef, RestorePage, RestrictKeep,
-    RestrictPage, SubpageCopy, TokenScope,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, DuplicatePage, DuplicatedPage,
+    Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageOrder, ParentRef,
+    RestorePage, RestrictKeep, RestrictPage, SubpageCopy, Tag, TagEdit, TokenScope,
 };
 use zettel_e2e::{Assistant, CallError, Member, Person, Speaks, Stage, refused, typed, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
-use super::book::{Book, Change, PICTURE};
+use super::book::{Book, Change, Made, PICTURE, TagChange};
 use super::by_assistant;
 
 /// What became of a change that was not answered.
@@ -99,8 +99,8 @@ impl Writer {
         while !*is_over.borrow() {
             let change = self.book.change(&mut dice);
             match self.send(change).await {
-                Ok(id) => {
-                    self.book = self.book.after(change, id);
+                Ok(made) => {
+                    self.book = self.book.after(change, made);
                     answered.send_modify(|count| *count += 1);
                 }
                 // A promise: nothing was done.
@@ -133,14 +133,15 @@ impl Writer {
         db: &TestDb,
         lose_answer: impl Fn(),
     ) -> Result<Vec<Fate>> {
-        if self.secret.is_some() {
-            // One token makes only so many changes in a row.
-            self.get_token().await?;
-        }
         self.connect().await?;
         let mut dice = dice(0);
         let mut fates = Vec::new();
         for kind in 0..Book::KINDS {
+            // One token makes only so many changes in a row.
+            if self.secret.is_some() && kind % 8 == 0 {
+                self.get_token().await?;
+                self.connect().await?;
+            }
             // Until there is something that it can be done with.
             let change = loop {
                 if let Some(change) = self.book.think_of(kind, &mut dice) {
@@ -177,8 +178,8 @@ impl Writer {
         Ok(())
     }
 
-    /// Asks the server for a change. The id of the page that is new with it.
-    async fn send(&self, change: Change) -> Result<Option<PageId>, CallError> {
+    /// Asks the server for a change, and says what is new with it.
+    async fn send(&self, change: Change) -> Result<Option<Made>, CallError> {
         if let Some(assistant) = &self.assistant {
             return by_assistant::send(assistant, &self.book, self.space.top(), change).await;
         }
@@ -193,7 +194,7 @@ impl Writer {
         match change {
             Change::Write { below } => {
                 let page = self.member.write_page(place(below), &title);
-                return page.await.map(Some);
+                return page.await.map(|page| Some(Made::Page(page)));
             }
             Change::Rename(page) => {
                 let title = typed(&title)?;
@@ -233,6 +234,39 @@ impl Writer {
                 let group = self.member.call("create_group", &[]);
                 group.body(&GroupInput { name }).get::<Group>().await?;
             }
+            Change::Tag(change) => return self.send_tag(change).await,
+        }
+        Ok(None)
+    }
+
+    async fn send_tag(&self, change: TagChange) -> Result<Option<Made>, CallError> {
+        let title = self.book.next_title();
+        let on_page = |operation, page, tag| {
+            let (page, tag) = (self.book.id(page), self.book.tag_id(tag));
+            self.member.call(operation, &[&page, &tag])
+        };
+        match change {
+            TagChange::Make => {
+                let new = NewTag {
+                    name: typed(&title)?,
+                    color: BlockColor::Blue,
+                };
+                let tag = self.member.call("create_tag", &[]).body(&new);
+                let tag: Tag = tag.get().await?;
+                return Ok(Some(Made::Tag(tag.id)));
+            }
+            TagChange::Rename(tag) => {
+                let name = typed(&title)?;
+                let rename = self.member.call("change_tag", &[&self.book.tag_id(tag)]);
+                let rename = rename.body(&TagEdit::Rename { name });
+                rename.get::<Tag>().await?;
+            }
+            TagChange::Delete(tag) => {
+                let delete = self.member.call("delete_tag", &[&self.book.tag_id(tag)]);
+                delete.done().await?;
+            }
+            TagChange::Put { page, tag } => on_page("tag_page", page, tag).done().await?,
+            TagChange::TakeOff { page, tag } => on_page("untag_page", page, tag).done().await?,
         }
         Ok(None)
     }

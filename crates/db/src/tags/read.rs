@@ -2,7 +2,7 @@
 
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
-use zettel_api::{PageId, PageList, Tag, TagId};
+use zettel_api::{PageId, PageList, Tag, TagId, WorkspaceId};
 
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
@@ -65,6 +65,21 @@ pub(super) async fn knows(
     found
         .map(drop)
         .ok_or_else(|| Constraint::TagUnknown.refusal().into())
+}
+
+/// The access lists of all pages that have a tag, in the trash or not.
+pub(crate) async fn lists_with_tag(
+    conn: impl PgExecutor<'_>,
+    workspace: WorkspaceId,
+    tag: TagId,
+) -> Result<Vec<Uuid>, DbError> {
+    let lists = sqlx::query_scalar(
+        "SELECT DISTINCT p.access_list_id FROM property_values v
+           JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
+          WHERE v.workspace_id = $1 AND v.option_id = $2",
+    );
+    let lists = lists.bind(workspace.0).bind(tag.0);
+    Ok(lists.fetch_all(conn).await?)
 }
 
 impl Db {

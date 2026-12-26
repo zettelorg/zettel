@@ -14,7 +14,7 @@ use zettel_api::{
 use super::deed::{Hidden, Label, Mark, Opens, People, Place, Reader, Readers, Who};
 use crate::access::{as_person, as_reader, chain_cte, people_cte, readable_cte};
 use crate::codec::decode;
-use crate::tags::seen_tags;
+use crate::tags::{lists_with_tag, seen_tags};
 use crate::write::WorkspaceTx;
 use crate::{Constraint, DbError, Refusal, Scope};
 
@@ -259,15 +259,8 @@ pub(super) async fn label_of_tag(
 /// Everybody who knows of a tag: the members who are no guests, and the guests who can read a page with it.
 pub(super) async fn who_sees(tx: &mut WorkspaceTx, tag: TagId) -> Result<Readers, DbError> {
     let all = members(tx, None).await?;
-    let lists: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT p.access_list_id FROM property_values v
-           JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
-          WHERE v.workspace_id = $1 AND v.option_id = $2",
-    )
-    .bind(tx.scope().workspace_id().0)
-    .bind(tag.0)
-    .fetch_all(tx.conn())
-    .await?;
+    let workspace = tx.scope().workspace_id();
+    let lists = lists_with_tag(tx.conn(), workspace, tag).await?;
     let guests = Readers::of(&people_on_any(tx, &lists).await?).guests;
     Ok(Readers {
         people: all.people.saturating_sub(all.guests).saturating_add(guests),

@@ -209,6 +209,7 @@ ids!(
     zettel_api::GroupId,
     zettel_api::PageId,
     zettel_api::SpaceId,
+    zettel_api::TagId,
     zettel_api::UserId
 );
 

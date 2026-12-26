@@ -130,7 +130,7 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
             let name = new(&format!("Common {knows} {round}"))?.name;
             db.edit_tag(&owner, common, &TagEdit::Rename { name })
                 .await?;
-            costs("renaming", 0).await?;
+            costs("renaming", 3 * all).await?;
         }
     }
     let mut left = counter.read().await?;

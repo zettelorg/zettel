@@ -26,7 +26,10 @@ async fn a_tag_is_made_changed_and_deleted() -> Result<()> {
     assert_eq!(db.tags(member).await?, []);
     let mut signals = db.signals();
     let soup = db.create_tag(member, &new("Soup")?).await?;
-    assert_eq!(announced(&mut signals)?, [WorkspaceSignal::TagsChanged]);
+    assert_eq!(
+        announced(&mut signals)?,
+        [WorkspaceSignal::TagsChanged(Vec::new())]
+    );
     db.create_tag(member, &new("bread")?).await?;
     announced(&mut signals)?;
     assert_eq!(names(&db.tags(member).await?), ["bread", "Soup"]);
@@ -37,19 +40,28 @@ async fn a_tag_is_made_changed_and_deleted() -> Result<()> {
         ..soup.clone()
     };
     assert_eq!(edited, renamed);
-    assert_eq!(announced(&mut signals)?, [WorkspaceSignal::TagsChanged]);
+    assert_eq!(
+        announced(&mut signals)?,
+        [WorkspaceSignal::TagsChanged(Vec::new())]
+    );
     let color = BlockColor::Rose;
     let edit = TagEdit::SetColor { color };
     let edited = db.edit_tag(member, soup.id, &edit);
     assert_eq!(edited.await?, Tag { color, ..renamed });
-    assert_eq!(announced(&mut signals)?, [WorkspaceSignal::TagsChanged]);
+    assert_eq!(
+        announced(&mut signals)?,
+        [WorkspaceSignal::TagsChanged(Vec::new())]
+    );
     // It is called that already, so there is nothing to tell anybody.
     db.edit_tag(member, soup.id, &rename("Broth")?).await?;
     assert!(signals.try_recv().is_err());
 
     db.delete_tag(admin, soup.id).await?;
     assert_eq!(names(&db.tags(member).await?), ["bread"]);
-    assert_eq!(announced(&mut signals)?, [WorkspaceSignal::TagsChanged]);
+    assert_eq!(
+        announced(&mut signals)?,
+        [WorkspaceSignal::TagsChanged(Vec::new())]
+    );
     db.delete_tag(admin, soup.id).await?;
     assert!(signals.try_recv().is_err());
     let gone = db.edit_tag(member, soup.id, &rename("Soup")?).await;
@@ -152,7 +164,19 @@ async fn a_deleted_tag_goes_off_every_page() -> Result<()> {
     }
     assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());
 
+    // Whoever knows a tag only from its pages is told by who can read those.
     let mut signals = db.signals();
+    db.edit_tag(&stage.member, tags.read_me, &rename("Begin")?)
+        .await?;
+    let mut lists = vec![pages.team.list, pages.extended_list];
+    lists.sort_unstable();
+    let mut told = announced(&mut signals)?;
+    for signal in &mut told {
+        if let WorkspaceSignal::TagsChanged(lists) = signal {
+            lists.sort_unstable();
+        }
+    }
+    assert_eq!(told, [WorkspaceSignal::TagsChanged(lists)]);
     db.delete_tag(admin, tags.internal).await?;
     let both = BTreeSet::from([pages.child, pages.trashed]);
     assert_eq!(touched(&stage, &mut known).await?, both);
@@ -160,7 +184,7 @@ async fn a_deleted_tag_goes_off_every_page() -> Result<()> {
     let told = same_list(pages.team.list, &[pages.child]);
     assert_eq!(
         announced(&mut signals)?,
-        [told, WorkspaceSignal::TagsChanged]
+        [told, WorkspaceSignal::TagsChanged(vec![pages.team.list])]
     );
     // The admin cannot see the page with this one.
     db.delete_tag(admin, tags.personnel).await?;

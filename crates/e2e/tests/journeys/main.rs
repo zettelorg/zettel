@@ -4,6 +4,7 @@ mod access_ends;
 mod command_line;
 mod database_gone;
 mod dying;
+mod family;
 mod harness;
 mod mcp;
 mod new_server;
@@ -13,6 +14,7 @@ mod settings;
 mod slow_network;
 mod sso;
 mod stopping;
+mod tags;
 mod two_servers;
 mod upgrade;
 #[cfg(test)]

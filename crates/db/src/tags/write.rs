@@ -3,6 +3,8 @@
 //! Search has the ids of the tags of each page, so whoever changes which pages have a tag calls
 //! [`touch_search`] for them in the same transaction. A new name or colour changes nothing there.
 
+use std::collections::BTreeSet;
+
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 use zettel_api::{
@@ -10,7 +12,7 @@ use zettel_api::{
     WorkspaceRole,
 };
 
-use super::read::{TagRow, knows};
+use super::read::{TagRow, knows, lists_with_tag};
 use crate::codec::decode;
 use crate::search::touch_search;
 use crate::tree::{LivePage, announce_changed, position};
@@ -112,7 +114,7 @@ pub async fn ensure_tags(tx: &mut WorkspaceTx, names: &[TagName]) -> Result<Vec<
     .execute(tx.conn())
     .await?;
     if made.rows_affected() > 0 {
-        tx.signal(WorkspaceSignal::TagsChanged);
+        tx.signal(WorkspaceSignal::TagsChanged(Vec::new()));
     }
     let tags: Vec<Uuid> = sqlx::query_scalar(
         "SELECT o.id FROM unnest($3::text[]) WITH ORDINALITY AS wanted (name, nth)
@@ -172,7 +174,7 @@ impl Db {
         .await?;
         tx.tell_made(id.0);
         tx.tell_new_tag().await?;
-        tx.signal(WorkspaceSignal::TagsChanged);
+        tx.signal(WorkspaceSignal::TagsChanged(Vec::new()));
         tx.commit().await?;
         Ok(Tag {
             id,
@@ -224,7 +226,9 @@ impl Db {
         .bind(after.color.as_str())
         .execute(tx.conn())
         .await?;
-        tx.signal(WorkspaceSignal::TagsChanged);
+        let lists = lists_with_tag(tx.conn(), scope.workspace_id(), tag).await?;
+        let lists = lists.into_iter().map(AccessListId).collect();
+        tx.signal(WorkspaceSignal::TagsChanged(lists));
         tx.commit().await?;
         Ok(after)
     }
@@ -261,10 +265,14 @@ impl Db {
             .bind(tag.0)
             .execute(tx.conn())
             .await?;
+        let lists: BTreeSet<_> = pages
+            .iter()
+            .map(|(_, list, _)| AccessListId(*list))
+            .collect();
         let live = pages.into_iter().filter(|(_, _, is_live)| *is_live);
         let live = live.map(|(page, list, _)| (PageId(page), AccessListId(list)));
         announce_changed(&mut tx, live);
-        tx.signal(WorkspaceSignal::TagsChanged);
+        tx.signal(WorkspaceSignal::TagsChanged(lists.into_iter().collect()));
         tx.commit().await
     }
 

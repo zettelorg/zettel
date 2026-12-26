@@ -44,7 +44,7 @@ async fn tags_that_are_there_are_found_and_the_others_made() -> Result<()> {
     let announced = signals.try_recv()?;
     let expected = crate::Committed::Workspace {
         id: world.a.id,
-        signals: vec![WorkspaceSignal::TagsChanged],
+        signals: vec![WorkspaceSignal::TagsChanged(Vec::new())],
     };
     assert_eq!(*announced, expected);
 
