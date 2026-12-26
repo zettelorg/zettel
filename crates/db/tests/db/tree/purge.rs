@@ -104,7 +104,7 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     }
     assert_eq!(told.len(), 4, "{told:?}");
 
-    let trash = db.trash(member).await?;
+    let trash = db.trash(member, None).await?.pages;
     let mut shown: Vec<_> = trash
         .iter()
         .map(|page| (page.title.as_str(), page.restore))
@@ -125,7 +125,7 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     assert_eq!(kept, ["Mine", "Salaries"]);
     // The owner sees what they may edit, and is told of nothing else that is left.
     assert_eq!(stage.read(owner, pages.restricted).await, None);
-    let trash = db.trash(owner).await?;
+    let trash = db.trash(owner, None).await?.pages;
     let mut shown: Vec<_> = trash.iter().map(|page| page.title.as_str()).collect();
     shown.sort_unstable();
     assert_eq!(shown, ["Mine", "Old plan"]);

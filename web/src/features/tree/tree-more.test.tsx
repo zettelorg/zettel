@@ -99,6 +99,7 @@ describe("the menu of a page", () => {
           mine: { level: "full", source: { from: "here" } },
           entries: [],
         }),
+        [`GET ${P}/{page_id}/guest-invites`]: () => [],
         [`GET ${W}/members`]: () => [],
         [`GET ${W}/groups`]: () => [],
       },
