@@ -393,7 +393,12 @@ impl Db {
                 drop(tx);
                 self.find_corrupted(body).await
             }
-            found => found,
+            found => {
+                // The lock ends here. If this were only dropped, it would end a moment later, and the first save
+                // would find the page locked and come back after a pause.
+                tx.commit().await?;
+                found
+            }
         }
     }
 
