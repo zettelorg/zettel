@@ -17,6 +17,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 image=${ZETTEL_IMAGE:-zettel:dev}
+# The id, so that every spec runs against the same image even if the name moves to another meanwhile.
+if ! image_id=$(docker image inspect --format '{{.Id}}' "$image"); then
+  echo "e2e: there is no image ${image}; \`mise run build:image\` builds it" >&2
+  exit 2
+fi
 
 specs=("$@")
 if [[ ${#specs[@]} -eq 0 ]]; then
@@ -46,6 +51,9 @@ cleanup() {
   docker network rm "$run" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+# Without these an interrupt ends the browser of one spec, and the next spec starts.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Runs a command up to 60 times, a second apart, until it succeeds.
 retry() {
@@ -95,7 +103,7 @@ run_spec() {
   if ! docker exec "${run}-pg" createdb --username zettel "$spec" ||
     ! docker run --detach --name "$server" --network "$run" \
       -e "DATABASE_URL=postgres://zettel:zettel@${run}-pg:5432/${spec}" \
-      -e ZETTEL_PUBLIC_URL=http://localhost:8080 "$image" >/dev/null; then
+      -e ZETTEL_PUBLIC_URL=http://localhost:8080 "$image_id" >/dev/null; then
     report "the server for ${spec} did not start"
     return 1
   fi
@@ -121,6 +129,8 @@ failed=()
 for spec in "${specs[@]}"; do
   echo "== ${spec}"
   run_spec "$spec" || failed+=("$spec")
+  # Its server would keep its connections, and Postgres allows 100 in all.
+  docker rm --force --volumes "${run}-browser-${spec}" "${run}-server-${spec}" >/dev/null 2>&1 || true
 done
 
 if [[ ${#failed[@]} -gt 0 ]]; then

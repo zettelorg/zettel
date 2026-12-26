@@ -8,7 +8,7 @@ export default defineConfig({
   forbidOnly: true,
   // The tests of a file share one server and one database, so they run in order.
   workers: 1,
-  reporter: "list",
+  reporter: [["list"], ["./support/all-passed.ts"]],
   use: {
     ...devices["Desktop Chrome"],
     baseURL: ORIGIN,
