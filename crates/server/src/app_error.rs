@@ -14,6 +14,7 @@ use zettel_db::{DbError, Refusal};
 
 use crate::ApiError;
 use crate::auth::HashError;
+use crate::stub::NotBuilt;
 
 /// Why a request failed.
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +44,9 @@ pub(crate) enum AppError {
         parent: &'static str,
         error: Box<AppError>,
     },
+    /// The handler is a stub: see `stub.rs`.
+    #[error("this route is not built yet")]
+    NotBuilt,
     /// A failure that only a bug or a broken machine can cause.
     #[error("request failed")]
     Internal(#[source] anyhow::Error),
@@ -64,6 +68,17 @@ impl AppError {
         Self::Within {
             parent,
             error: Box::new(self),
+        }
+    }
+
+    fn is_stub(&self) -> bool {
+        match self {
+            Self::NotBuilt => true,
+            Self::Within { error, .. } => error.is_stub(),
+            Self::BadRequest { .. }
+            | Self::Database(_)
+            | Self::RateLimited { .. }
+            | Self::Internal(_) => false,
         }
     }
 
@@ -143,6 +158,10 @@ impl From<AppError> for ApiError {
         match error {
             AppError::BadRequest { message, field } => Self::bad_request(message).about(field),
             AppError::RateLimited { wait } => Self::rate_limited(wait),
+            AppError::NotBuilt => {
+                tracing::error!("a route that is not built yet was called");
+                Self::internal()
+            }
             AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
@@ -168,7 +187,12 @@ impl From<AppError> for ApiError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        ApiError::from(self).into_response()
+        let is_stub = self.is_stub();
+        let mut response = ApiError::from(self).into_response();
+        if is_stub {
+            response.extensions_mut().insert(NotBuilt);
+        }
+        response
     }
 }
 

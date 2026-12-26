@@ -8,7 +8,7 @@ use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
 use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Schema};
 use utoipa::{OpenApi, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
-use zettel_ops::{Catalog, Effect, Problems};
+use zettel_ops::{Body, Catalog, Effect, Operation, Problems};
 
 use crate::ApiError;
 use crate::app_error::AppError;
@@ -29,6 +29,13 @@ use crate::router::documented;
             zettel_api::SsoFailure,
             // On the event socket.
             zettel_api::WorkspaceEvent,
+            // On the socket of a page, inside its frames.
+            zettel_api::PageServerMessage,
+            zettel_api::PresentPerson,
+            // In the query, where the types of a route are not found by themselves.
+            zettel_api::FileDisposition,
+            // The values of `kind` on a text in a document.
+            zettel_api::TextKind,
         ),
         responses(ApiError)
     )
@@ -99,18 +106,36 @@ pub fn document() -> Document {
 /// The document as operations, which is read once.
 static CATALOG: LazyLock<Result<Catalog, Problems>> = LazyLock::new(|| Catalog::read(&document()));
 
-/// What `method` on `route`, the path that axum matched, does to things. `None` for what is not in the
-/// document.
+/// What the document says about `method` on `route`, the path that axum matched. `None` for what is not in
+/// it.
 ///
 /// # Errors
 ///
 /// If the document breaks a rule, which `gen` and the tests do not let pass.
-pub(crate) fn effect(method: &http::Method, route: &str) -> Result<Option<Effect>, AppError> {
+fn operation(method: &http::Method, route: &str) -> Result<Option<&'static Operation>, AppError> {
     let catalog = CATALOG.as_ref();
     let catalog = catalog.map_err(|problems| AppError::Internal(problems.clone().into()))?;
     let method = zettel_ops::Method::from_name(method.as_str());
-    let operation = method.and_then(|method| catalog.at(&method, route));
-    Ok(operation.map(|operation| operation.effect))
+    Ok(method.and_then(|method| catalog.at(&method, route)))
+}
+
+/// What a route does to things.
+///
+/// # Errors
+///
+/// As for `operation`.
+pub(crate) fn effect(method: &http::Method, route: &str) -> Result<Option<Effect>, AppError> {
+    Ok(operation(method, route)?.map(|operation| operation.effect))
+}
+
+/// Whether a route is sent a file: bytes of any number, which take as long as they take.
+///
+/// # Errors
+///
+/// As for `operation`.
+pub(crate) fn takes_a_file(method: &http::Method, route: &str) -> Result<bool, AppError> {
+    let operation = operation(method, route)?;
+    Ok(operation.is_some_and(|operation| operation.body == Body::Bytes))
 }
 
 /// Renders the OpenAPI document exactly as it is committed to

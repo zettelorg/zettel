@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::{Indent, LinkHref};
+use crate::{FileName, Indent, LinkHref};
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
 /// its types are generated.
@@ -35,7 +35,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     update_bytes: 8 * MIB,
     document_bytes: 16 * MIB,
     body_request_bytes: 8 * MIB,
-    file_name_chars: 255,
+    file_name_chars: FileName::MAX_CHARS,
     link_chars: LinkHref::MAX_CHARS,
     tag_name_chars: 100,
 };

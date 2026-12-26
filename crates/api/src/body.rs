@@ -1,0 +1,199 @@
+//! What is on a page, as programs read and write it.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use utoipa::ToSchema;
+
+use crate::{Block, BodyPoint, MarkdownLoss, PageId, PageNode, TextExchange, Timestamp};
+
+/// The content of a page at one moment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct PageBody {
+    pub version: BodyPoint,
+    /// From top to bottom. What is inside a block comes right after it, with a larger `indent`.
+    pub blocks: Vec<Block>,
+}
+
+/// What to do with the content of a page. A block that has the id of one on the page takes its place; one
+/// without an id is new, unless it equals a block that is there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum WriteBody {
+    /// Adds them at the end.
+    Append { blocks: Vec<Block> },
+    /// Makes them all there is. `expected` is the version that was read, and nothing is written if the
+    /// page has another one by now; `null` replaces whatever is there.
+    Replace {
+        blocks: Vec<Block>,
+        expected: Option<BodyPoint>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct WrittenBody {
+    pub version: BodyPoint,
+}
+
+crate::newtypes::wire_bytes! {
+    /// Which Markdown of a page somebody has read: the version of the page, and which titles of pages
+    /// and names of people stood in it. Those belong to the text too: written back after such a title has
+    /// changed, the old one would be taken for words of the author.
+    MarkdownVersion {
+        bytes: 32,
+        digits: 64,
+        pattern: "^[0-9a-f]{64}$",
+        what: "a version of the Markdown of a page",
+    }
+}
+
+impl MarkdownVersion {
+    /// `names` is the fingerprint of the names in the text.
+    #[must_use]
+    pub fn new(body: BodyPoint, names: [u8; 8]) -> Self {
+        let mut bytes = [0; Self::BYTES];
+        bytes[..BodyPoint::BYTES].copy_from_slice(body.as_bytes());
+        bytes[BodyPoint::BYTES..].copy_from_slice(&names);
+        Self(bytes)
+    }
+
+    /// The version of the page.
+    #[must_use]
+    pub fn body(self) -> BodyPoint {
+        let [body @ .., _, _, _, _, _, _, _, _] = self.0;
+        body.into()
+    }
+
+    /// The fingerprint of the names.
+    #[must_use]
+    pub fn names(self) -> [u8; 8] {
+        let [.., a, b, c, d, e, f, g, h] = self.0;
+        [a, b, c, d, e, f, g, h]
+    }
+}
+
+/// The content of a page as Markdown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct MarkdownBody {
+    pub version: MarkdownVersion,
+    pub markdown: String,
+    /// What this page has and Markdown cannot say. It stays on every block that is not changed.
+    pub loses: Vec<MarkdownLoss>,
+}
+
+/// What to do with the content of a page, in Markdown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum WriteMarkdown {
+    /// Adds it at the end.
+    Append { markdown: String },
+    /// Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.
+    /// `expected` is the version that was read, and nothing is written if the page or a name in it has
+    /// changed since; `null` replaces whatever is there.
+    Replace {
+        markdown: String,
+        expected: Option<MarkdownVersion>,
+    },
+    /// Changes 1 to 50 pieces of the text and leaves the rest alone. Each `old` has to occur exactly once
+    /// in the Markdown that was read, and no two may overlap.
+    Exchange {
+        pieces: Vec<TextExchange>,
+        expected: MarkdownVersion,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct WrittenMarkdown {
+    pub version: MarkdownVersion,
+    /// What the Markdown said and a page cannot hold, and what changed blocks had to give up.
+    pub lost: Vec<MarkdownLoss>,
+}
+
+/// The newest content of a damaged page that can still be read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct LastGoodBody {
+    pub version: BodyPoint,
+    pub at: Timestamp,
+    pub blocks: Vec<Block>,
+}
+
+/// What a damaged page starts again with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct RecoverBody {
+    /// The version that was offered, or `null` to start with an empty page.
+    pub from: Option<BodyPoint>,
+}
+
+/// One part of a list of pages, by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct PageList {
+    pub pages: Vec<PageNode>,
+    /// The last id of this part, to ask for the next one with; `null` on the last part.
+    pub next: Option<PageId>,
+}
+
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    PageBody::export_all(config)?;
+    WriteBody::export_all(config)?;
+    WrittenBody::export_all(config)?;
+    MarkdownBody::export_all(config)?;
+    WriteMarkdown::export_all(config)?;
+    WrittenMarkdown::export_all(config)?;
+    LastGoodBody::export_all(config)?;
+    RecoverBody::export_all(config)?;
+    PageList::export_all(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn version() -> MarkdownVersion {
+        let body = BodyPoint::new(1, 42, Uuid::from_u128(7));
+        MarkdownVersion::new(body, [1, 2, 3, 4, 5, 6, 7, 8])
+    }
+
+    #[test]
+    fn a_version_of_markdown_holds_the_one_of_the_page_and_the_names() {
+        assert_eq!(version().body(), BodyPoint::new(1, 42, Uuid::from_u128(7)));
+        assert_eq!(version().names(), [1, 2, 3, 4, 5, 6, 7, 8]);
+        let text = String::from(version());
+        assert_eq!(text.len(), 64);
+        assert!(text.starts_with(&String::from(version().body())), "{text}");
+        assert_eq!(MarkdownVersion::try_from(text.clone()), Ok(version()));
+        for bad in [&text[..48], &text.to_uppercase(), &format!("{text}00")] {
+            assert!(MarkdownVersion::try_from(bad.to_owned()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn what_to_do_is_named_beside_its_data() {
+        let piece = TextExchange {
+            old: "a".to_owned(),
+            new: "b".to_owned(),
+        };
+        let exchange = WriteMarkdown::Exchange {
+            pieces: vec![piece],
+            expected: version(),
+        };
+        let expected = json!({
+            "mode": "exchange",
+            "pieces": [{ "old": "a", "new": "b" }],
+            "expected": String::from(version()),
+        });
+        assert_eq!(serde_json::to_value(&exchange).unwrap(), expected);
+        assert_eq!(
+            serde_json::from_value::<WriteMarkdown>(expected).unwrap(),
+            exchange
+        );
+    }
+
+    /// Whoever leaves it out may not know that they replace what somebody else has written.
+    #[test]
+    fn the_pieces_of_a_text_need_the_version_they_are_from() {
+        let pieces = json!({ "mode": "exchange", "pieces": [], "expected": null });
+        assert!(serde_json::from_value::<WriteMarkdown>(pieces).is_err());
+    }
+}

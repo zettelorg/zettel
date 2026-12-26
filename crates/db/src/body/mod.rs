@@ -1,0 +1,104 @@
+//! What is on a page: a document, kept as one snapshot and a log of the updates after it.
+//!
+//! `zettel-collab` decides what is saved and when, and the types here that say so are its own. This module
+//! stores it. Two rules hold everywhere:
+//!
+//! - **Whoever writes shows a [`Writer`].** Only one start of a server has the right to, the newest. Each
+//!   transaction that writes reads `server_writer` again `FOR SHARE` and compares, so a server that lost its
+//!   place without knowing it cannot commit.
+//! - **A [`BodyRef`] comes from somebody who may see the page**, or from the database itself. So no room can
+//!   be open for a page that nobody was allowed to open.
+//!
+//! What is written here takes no lock of the workspace: an import, or a move of a thousand pages, must not
+//! keep anybody's text from being saved. The locks come in this order: `server_writer`, those of
+//! `write.rs`, `page_doc`. All of it runs on connections of its own, so that requests cannot keep it waiting.
+
+mod behind;
+mod catch_up;
+mod cleanup;
+mod damage;
+mod open;
+mod projection;
+mod revisions;
+mod save;
+mod seed;
+mod snapshot;
+mod start_over;
+mod writer;
+
+pub use behind::{Behind, Needs};
+pub use catch_up::LogPage;
+pub use damage::{Damage, DamagedBody};
+pub use open::{Opened, ReadBody};
+pub use projection::{PROJECTOR_VERSION, PageContent, Projection};
+pub use revisions::{NewRevision, RevisionCause};
+pub use save::SaveError;
+pub use seed::seed_body;
+pub use snapshot::NewSnapshot;
+pub use start_over::{NewBody, Restart};
+pub use writer::{ServerLock, Started, TakenBack, Writer, start};
+
+use zettel_api::{PageId, WorkspaceId};
+use zettel_collab::{BodyId, Generation};
+
+use crate::PageAccess;
+
+/// The body of a page that somebody was allowed to open.
+///
+/// Only [`PageAccess::body`] and this module make one. The first of these two compiles, so nothing but the
+/// private fields can be what is wrong with the second.
+///
+/// ```
+/// # use zettel_api::PageId;
+/// # use zettel_db::body::BodyRef;
+/// fn which(body: BodyRef) -> PageId {
+///     body.page_id()
+/// }
+/// ```
+///
+/// ```compile_fail,E0451
+/// # use zettel_api::PageId;
+/// # use zettel_db::body::BodyRef;
+/// fn forge(body: BodyRef, page: PageId) -> BodyRef {
+///     BodyRef { page, ..body }
+/// }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BodyRef {
+    workspace: WorkspaceId,
+    page: PageId,
+}
+
+impl BodyRef {
+    #[must_use]
+    pub fn workspace_id(self) -> WorkspaceId {
+        self.workspace
+    }
+
+    #[must_use]
+    pub fn page_id(self) -> PageId {
+        self.page
+    }
+
+    /// One of the documents that the page has had.
+    #[must_use]
+    pub fn at(self, generation: Generation) -> BodyId {
+        BodyId {
+            workspace: self.workspace,
+            page: self.page,
+            generation,
+        }
+    }
+}
+
+impl PageAccess {
+    /// The body of this page, for whoever serves the reader. It says nothing about what they may do with
+    /// it, nor whether they still may.
+    #[must_use]
+    pub fn body(&self) -> BodyRef {
+        BodyRef {
+            workspace: self.scope().workspace_id(),
+            page: self.page_id(),
+        }
+    }
+}

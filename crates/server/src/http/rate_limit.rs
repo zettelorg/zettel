@@ -2,10 +2,8 @@
 //!
 //! What is counted is held in memory, so a restart forgets it.
 
-use std::collections::HashMap;
 use std::hash::Hash;
 use std::net::{IpAddr, Ipv6Addr};
-use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::extract::{MatchedPath, Request, State};
@@ -15,20 +13,10 @@ use axum::response::Response;
 use zettel_api::{ApiTokenId, EmailAddress, UserId};
 
 use super::Client;
+use super::buckets::{Buckets, Rate};
 use super::connections::Connections;
 use crate::AppState;
 use crate::app_error::AppError;
-
-/// How many keys one kind of limit remembers. Whoever can send from many addresses must not fill
-/// the memory.
-const MAX_KEYS: usize = 10_000;
-
-/// `size` attempts at once, and after that one every `refill`.
-#[derive(Debug, Clone, Copy)]
-struct Rate {
-    size: u32,
-    refill: Duration,
-}
 
 /// For one address, whatever it tries.
 const PER_ADDRESS: Rate = Rate {
@@ -257,74 +245,9 @@ impl<K: Clone + Eq + Hash> PerNetwork<K> {
     }
 }
 
-/// One bucket of attempts per key. An attempt takes one out, and time puts them back.
-///
-/// Of each bucket only the moment is stored at which it is full again. Every attempt moves it by
-/// `refill`, so it also says how many are left.
-#[derive(Debug)]
-struct Buckets<K> {
-    rate: Rate,
-    full_at: Mutex<HashMap<K, Instant>>,
-}
-
-impl<K: Clone + Eq + Hash> Buckets<K> {
-    fn new(rate: Rate) -> Self {
-        Self {
-            rate,
-            full_at: Mutex::default(),
-        }
-    }
-
-    /// Takes one attempt out, or says how long it is until there is one. That does not get longer
-    /// by asking.
-    fn take(&self, key: &K, now: Instant) -> Result<(), Duration> {
-        let mut buckets = self.lock();
-        let full_at = buckets.get(key).map_or(now, |full_at| (*full_at).max(now));
-        let missing = full_at.duration_since(now);
-        let wait = missing.saturating_sub(self.rate.refill * (self.rate.size - 1));
-        if !wait.is_zero() {
-            return Err(wait);
-        }
-        if buckets.len() >= MAX_KEYS && !buckets.contains_key(key) {
-            make_room(&mut buckets, now);
-        }
-        buckets.insert(key.clone(), full_at + self.rate.refill);
-        Ok(())
-    }
-
-    fn give_back(&self, key: &K) {
-        if let Some(full_at) = self.lock().get_mut(key) {
-            *full_at -= self.rate.refill;
-        }
-    }
-
-    /// Nothing that holds the lock can leave the map half changed, so a panic does not spoil it.
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<K, Instant>> {
-        self.full_at.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// Forgets every bucket that is full, or else the fullest one: whoever has tried most often is
-/// remembered longest.
-fn make_room<K: Clone + Eq + Hash>(buckets: &mut HashMap<K, Instant>, now: Instant) {
-    buckets.retain(|_, full_at| *full_at > now);
-    if buckets.len() < MAX_KEYS {
-        return;
-    }
-    let fullest = buckets.iter().min_by_key(|(_, full_at)| **full_at);
-    if let Some(key) = fullest.map(|(key, _)| key.clone()) {
-        buckets.remove(&key);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const RATE: Rate = Rate {
-        size: 3,
-        refill: Duration::from_secs(10),
-    };
 
     fn seconds(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -341,27 +264,6 @@ mod tests {
             Err(AppError::RateLimited { wait }) => Some(wait),
             Err(other) => panic!("{other}"),
         }
-    }
-
-    #[test]
-    fn after_the_last_attempt_one_comes_back_at_a_time() {
-        let buckets = Buckets::new(RATE);
-        let now = Instant::now();
-        for _ in 0..RATE.size {
-            assert_eq!(buckets.take(&"ana", now), Ok(()));
-        }
-        assert_eq!(buckets.take(&"ana", now), Err(seconds(10)));
-        assert_eq!(buckets.take(&"ben", now), Ok(()), "somebody else");
-        // Being refused does not make the wait longer.
-        assert_eq!(buckets.take(&"ana", now + seconds(4)), Err(seconds(6)));
-        assert_eq!(buckets.take(&"ana", now + seconds(10)), Ok(()));
-        assert_eq!(buckets.take(&"ana", now + seconds(10)), Err(seconds(10)));
-        // A long time later it is full, and not fuller than that.
-        let later = now + seconds(1000);
-        for _ in 0..RATE.size {
-            assert_eq!(buckets.take(&"ana", later), Ok(()));
-        }
-        assert_eq!(buckets.take(&"ana", later), Err(seconds(10)));
     }
 
     #[test]
@@ -410,37 +312,6 @@ mod tests {
             assert_eq!(buckets.take(&token, now + wait), Ok(()));
             assert_eq!(buckets.take(&token, now + wait), Err(wait));
         }
-    }
-
-    #[test]
-    fn success_never_gives_more_than_a_full_bucket() {
-        let buckets = Buckets::new(RATE);
-        let now = Instant::now();
-        buckets.take(&"ana", now).unwrap();
-        for _ in 0..5 {
-            buckets.give_back(&"ana");
-        }
-        for _ in 0..RATE.size {
-            assert_eq!(buckets.take(&"ana", now), Ok(()));
-        }
-        assert_eq!(buckets.take(&"ana", now), Err(seconds(10)));
-    }
-
-    #[test]
-    fn many_keys_do_not_fill_the_memory_or_free_the_worst() {
-        let buckets = Buckets::new(RATE);
-        let now = Instant::now();
-        for _ in 0..RATE.size {
-            buckets.take(&0, now).unwrap();
-        }
-        for key in 1..MAX_KEYS + 500 {
-            assert_eq!(buckets.take(&key, now), Ok(()));
-        }
-        assert_eq!(buckets.lock().len(), MAX_KEYS);
-        assert_eq!(buckets.take(&0, now), Err(seconds(10)), "it was forgotten");
-        // Full buckets say nothing, so all of them go.
-        buckets.take(&(2 * MAX_KEYS), now + seconds(100)).unwrap();
-        assert_eq!(buckets.lock().len(), 1);
     }
 
     #[test]

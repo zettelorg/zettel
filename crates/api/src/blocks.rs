@@ -434,6 +434,11 @@ impl HeadingLevel {
     }
 }
 
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    Block::export_all(config)?;
+    TextKind::export_all(config)
+}
+
 #[cfg(test)]
 #[path = "blocks_tests.rs"]
 mod tests;

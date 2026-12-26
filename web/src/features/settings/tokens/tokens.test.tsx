@@ -100,7 +100,7 @@ describe("a new token", () => {
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Read and write" }));
     expect(form).toHaveTextContent(
-      "Reads what you can read in Family. Also makes and changes pages, moves them and puts them in the trash.",
+      "Reads what you can read in Family. Also makes and changes pages with their files, moves them and puts them in the trash.",
     );
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Read, write, share and delete" }));

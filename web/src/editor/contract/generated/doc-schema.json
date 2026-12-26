@@ -1,27 +1,6 @@
 {
   "version": 1,
   "nodes": {
-    "textBlock": {
-      "group": "block",
-      "content": "inline*",
-      "marks": true,
-      "attributes": {
-        "id": null,
-        "indent": 0,
-        "kind": "paragraph",
-        "level": null,
-        "start": null,
-        "checked": null,
-        "icon": null,
-        "color": null
-      }
-    },
-    "doc": {
-      "group": null,
-      "content": "block*",
-      "marks": false,
-      "attributes": {}
-    },
     "codeBlock": {
       "group": "block",
       "content": "text*",
@@ -41,27 +20,48 @@
         "indent": 0
       }
     },
-    "image": {
-      "group": "block",
-      "content": "",
+    "doc": {
+      "group": null,
+      "content": "block*",
       "marks": false,
-      "attributes": {
-        "id": null,
-        "indent": 0,
-        "fileId": null,
-        "alt": null,
-        "width": null
-      }
+      "attributes": {}
     },
     "file": {
       "group": "block",
       "content": "",
       "marks": false,
       "attributes": {
+        "fileId": null,
         "id": null,
         "indent": 0,
-        "fileId": null,
         "name": null
+      }
+    },
+    "hardBreak": {
+      "group": "inline",
+      "content": "",
+      "marks": false,
+      "attributes": {}
+    },
+    "image": {
+      "group": "block",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "alt": null,
+        "fileId": null,
+        "id": null,
+        "indent": 0,
+        "width": null
+      }
+    },
+    "mention": {
+      "group": "inline",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "userId": null
       }
     },
     "pageBlock": {
@@ -74,6 +74,14 @@
         "pageId": null
       }
     },
+    "pageLink": {
+      "group": "inline",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "pageId": null
+      }
+    },
     "table": {
       "group": "block",
       "content": "tableRow*",
@@ -83,20 +91,14 @@
         "indent": 0
       }
     },
-    "tableRow": {
-      "group": null,
-      "content": "(tableCell | tableHeader)*",
-      "marks": false,
-      "attributes": {}
-    },
     "tableCell": {
       "group": null,
       "content": "inline*",
       "marks": true,
       "attributes": {
         "colspan": 1,
-        "rowspan": 1,
-        "colwidth": null
+        "colwidth": null,
+        "rowspan": 1
       }
     },
     "tableHeader": {
@@ -105,73 +107,85 @@
       "marks": true,
       "attributes": {
         "colspan": 1,
-        "rowspan": 1,
-        "colwidth": null
+        "colwidth": null,
+        "rowspan": 1
       }
     },
-    "hardBreak": {
-      "group": "inline",
-      "content": "",
+    "tableRow": {
+      "group": null,
+      "content": "(tableCell | tableHeader)*",
       "marks": false,
       "attributes": {}
     },
-    "mention": {
-      "group": "inline",
-      "content": "",
-      "marks": false,
+    "textBlock": {
+      "group": "block",
+      "content": "inline*",
+      "marks": true,
       "attributes": {
+        "checked": null,
+        "color": null,
+        "icon": null,
         "id": null,
-        "userId": null
-      }
-    },
-    "pageLink": {
-      "group": "inline",
-      "content": "",
-      "marks": false,
-      "attributes": {
-        "pageId": null
+        "indent": 0,
+        "kind": "paragraph",
+        "level": null,
+        "start": null
       }
     }
   },
   "marks": {
-    "link": {
-      "attributes": {
-        "href": null
-      },
-      "excludes": ["link"]
-    },
     "bold": {
       "attributes": {},
-      "excludes": ["bold"]
-    },
-    "italic": {
-      "attributes": {},
-      "excludes": ["italic"]
-    },
-    "underline": {
-      "attributes": {},
-      "excludes": ["underline"]
-    },
-    "strike": {
-      "attributes": {},
-      "excludes": ["strike"]
+      "excludes": [
+        "bold"
+      ]
     },
     "code": {
       "attributes": {},
-      "excludes": ["code"]
+      "excludes": [
+        "code"
+      ]
     },
     "color": {
       "attributes": {
-        "text": null,
-        "background": null
+        "background": null,
+        "text": null
       },
-      "excludes": ["color"]
+      "excludes": [
+        "color"
+      ]
     },
     "comment": {
       "attributes": {
         "threadId": null
       },
       "excludes": []
+    },
+    "italic": {
+      "attributes": {},
+      "excludes": [
+        "italic"
+      ]
+    },
+    "link": {
+      "attributes": {
+        "href": null
+      },
+      "excludes": [
+        "link"
+      ]
+    },
+    "strike": {
+      "attributes": {},
+      "excludes": [
+        "strike"
+      ]
+    },
+    "underline": {
+      "attributes": {},
+      "excludes": [
+        "underline"
+      ]
     }
   },
   "text_kinds": [

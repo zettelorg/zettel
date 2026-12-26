@@ -23,7 +23,7 @@ const andAlso = (before: TokenScope, more: string) =>
 const means: Record<TokenScope, (workspace: string) => string> = {
   read: (workspace) => `Reads what you can read in ${workspace}. Changes nothing.`,
   write: (workspace) =>
-    `Reads what you can read in ${workspace}. Also makes and changes pages, moves them and puts them in the trash.`,
+    `Reads what you can read in ${workspace}. Also makes and changes pages with their files, moves them and puts them in the trash.`,
   full: () =>
     andAlso(
       "write",
@@ -44,6 +44,7 @@ export const adds: Record<TokenScope, readonly string[]> = {
   read: [],
   write: [
     "copy anything you can read into any page you can write, also one that guests read",
+    "replace or remove what is written on pages",
     "move pages or put them in the trash",
   ],
   full: ["share pages and spaces with other people", "delete pages and spaces for good"],

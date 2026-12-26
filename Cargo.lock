@@ -4926,9 +4926,12 @@ name = "zettel-db"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "bytes",
+ "futures-util",
  "hex",
  "password-auth",
  "proptest",
+ "serde_json",
  "sha2 0.11.3",
  "sqlx",
  "subtle",
@@ -4939,6 +4942,8 @@ dependencies = [
  "tracing",
  "uuid",
  "zettel-api",
+ "zettel-collab",
+ "zettel-doc",
  "zettel-test-support",
 ]
 
@@ -5037,6 +5042,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.23.1",
  "futures-util",
  "getrandom 0.4.4",
  "hyper",
@@ -5062,7 +5068,9 @@ dependencies = [
  "utoipa-swagger-ui",
  "uuid",
  "zettel-api",
+ "zettel-collab",
  "zettel-db",
+ "zettel-doc",
  "zettel-oidc",
  "zettel-oidc-mock",
  "zettel-ops",
@@ -5075,11 +5083,13 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "hex",
+ "serde_json",
  "sha2 0.11.3",
  "sqlx",
  "testcontainers-modules",
  "tokio",
  "zettel-api",
+ "zettel-doc",
 ]
 
 [[package]]

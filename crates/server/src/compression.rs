@@ -14,7 +14,7 @@ const MIN_BYTES: u64 = 1024;
 /// Compresses responses of at least [`MIN_BYTES`] whose type is known to
 /// shrink. The features of `tower-http` decide the encodings.
 pub(crate) fn layer() -> CompressionLayer<impl Predicate> {
-    CompressionLayer::new().compress_when(SizeAbove::new(MIN_BYTES).and(has_compressible_type))
+    CompressionLayer::new().compress_when(SizeAbove::new(MIN_BYTES).and(may_be_compressed))
 }
 
 /// Request middleware, to run before [`layer`]: a client that refuses an
@@ -66,7 +66,14 @@ fn refuses_identity(entry: &str) -> bool {
     is_zero && (coding == "*" || coding.eq_ignore_ascii_case("identity"))
 }
 
-fn has_compressible_type(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
+/// A file that can be asked for in parts stays as it is: its length and its `ETag` are those of the bytes
+/// that the parts are cut from.
+fn may_be_compressed(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
+    let has_parts = headers.contains_key(header::ACCEPT_RANGES);
+    !has_parts && has_compressible_type(headers)
+}
+
+fn has_compressible_type(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -150,6 +157,23 @@ mod tests {
         ] {
             assert!(!is_compressible(no), "{no}");
         }
+    }
+
+    #[test]
+    fn a_file_that_can_come_in_parts_is_sent_as_it_is() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/css"));
+        let is_compressed = |headers: &HeaderMap| {
+            may_be_compressed(
+                StatusCode::OK,
+                Version::HTTP_11,
+                headers,
+                &Extensions::new(),
+            )
+        };
+        assert!(is_compressed(&headers));
+        headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        assert!(!is_compressed(&headers));
     }
 
     #[tokio::test]

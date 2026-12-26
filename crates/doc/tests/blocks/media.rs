@@ -1,5 +1,6 @@
 //! What a file is, by its first bytes.
 
+use zettel_api::FileKind;
 use zettel_doc::media::{MediaType, SNIFF_BYTES, sniff};
 
 /// The first bytes of a real file of each format, as common programs write them.
@@ -150,4 +151,19 @@ fn mime_types_are_ones_that_browsers_know() {
     assert!(mimes.iter().all(|mime| *mime != MediaType::Unknown.mime()));
     assert_eq!(MediaType::Unknown.mime(), "application/octet-stream");
     assert_eq!(MediaType::Svg.mime(), "image/svg+xml");
+}
+
+#[test]
+fn what_is_stored_says_how_a_file_is_shown() {
+    for (what, media, _) in heads() {
+        assert_eq!(MediaType::from_mime(media.mime()), media, "{what}");
+        let kind = match media.mime().split_once('/') {
+            Some(("image", _)) => FileKind::Image,
+            Some(("audio", _)) => FileKind::Audio,
+            Some(("video", _)) => FileKind::Video,
+            _ => FileKind::Document,
+        };
+        assert_eq!(media.kind(), kind, "{what}");
+    }
+    assert_eq!(MediaType::from_mime("text/html"), MediaType::Unknown);
 }

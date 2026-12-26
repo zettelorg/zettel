@@ -1,6 +1,6 @@
 //! The ways to declare a wire newtype: `wire_id!` for identifiers, `wire_name!` for short
-//! validated text and `wire_secret!` for secrets. Each takes one line per type and always derives
-//! serde, utoipa and ts-rs together, so no such type can leave one of them, or its validation, out.
+//! validated text, `wire_secret!` for secrets and `wire_bytes!` for bytes that only the server reads.
+//! Each takes one line per type and always derives serde, utoipa and ts-rs together, so no such type can leave one of them, or its validation, out.
 //! Text with rules of its own is in `text.rs`.
 
 use serde::de::{Deserialize as _, Deserializer, Error as _};
@@ -290,7 +290,78 @@ pub fn is_hex_secret(raw: &str) -> bool {
     raw.len() == 64 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-pub(crate) use {branded, redacted_debug, wire_id, wire_name, wire_secret};
+/// Why a string is not the hex form of a `wire_bytes!` type; `what` names the type for the message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("this is not {what}")]
+pub struct BytesError {
+    pub(crate) what: &'static str,
+}
+
+/// Declares a fixed number of bytes that say something to the server and to nobody else: lower-case hex
+/// digits in JSON, two for each byte, and a branded string in TypeScript.
+///
+/// ```ignore
+/// wire_bytes! {
+///     /// One stored state of the body of a page.
+///     BodyPoint { bytes: 24, digits: 48, pattern: "^[0-9a-f]{48}$", what: "a version of a page" }
+/// }
+/// ```
+macro_rules! wire_bytes {
+    ($(#[$meta:meta])* $name:ident {
+        bytes: $bytes:tt,
+        digits: $digits:tt,
+        pattern: $pattern:literal,
+        what: $what:literal $(,)?
+    }) => {
+        $(#[$meta])*
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, Hash,
+            serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS,
+        )]
+        #[serde(try_from = "String", into = "String")]
+        #[schema(value_type = String, min_length = $digits, max_length = $digits, pattern = $pattern)]
+        #[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
+        pub struct $name([u8; Self::BYTES]);
+
+        impl $name {
+            pub const BYTES: usize = $bytes;
+
+            #[must_use]
+            pub fn as_bytes(&self) -> &[u8; Self::BYTES] {
+                &self.0
+            }
+        }
+
+        impl From<[u8; Self::BYTES]> for $name {
+            fn from(bytes: [u8; Self::BYTES]) -> Self {
+                Self(bytes)
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = crate::newtypes::BytesError;
+
+            fn try_from(text: String) -> Result<Self, Self::Error> {
+                let mut bytes = [0; Self::BYTES];
+                let is_lower_case = !text.bytes().any(|byte| byte.is_ascii_uppercase());
+                match hex::decode_to_slice(&text, &mut bytes) {
+                    Ok(()) if is_lower_case => Ok(Self(bytes)),
+                    Ok(()) | Err(_) => Err(crate::newtypes::BytesError { what: $what }),
+                }
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(value: $name) -> Self {
+                hex::encode(value.0)
+            }
+        }
+
+        crate::newtypes::branded!($name);
+    };
+}
+
+pub(crate) use {branded, redacted_debug, wire_bytes, wire_id, wire_name, wire_secret};
 
 #[cfg(test)]
 mod tests {

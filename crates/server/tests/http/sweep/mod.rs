@@ -6,8 +6,11 @@
 //! Each operation has one [`Case`] with ids that exist and a body that is valid, so a refusal can only
 //! come from who is calling.
 //!
-//! A new route needs a case in the file of its area.
+//! A new route needs a case in the file of its area. While its handler is a stub, the case is also in
+//! that file's `NOT_BUILT`; take it out when the handler is written.
 
+mod cases_bodies;
+mod cases_files;
 mod cases_identity;
 mod cases_live;
 mod cases_pages;
@@ -26,7 +29,7 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
 use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
-use zettel_ops::{Answer as Documented, Audience, Place};
+use zettel_ops::{Answer as Documented, Audience, Body, Place};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
@@ -43,7 +46,7 @@ struct Case {
     path: fn(&World) -> Vec<(&'static str, String)>,
     /// With its `?`, or empty.
     query: fn(&World) -> String,
-    /// `null` for none.
+    /// `null` for none. For a route that takes bytes, a string of them.
     body: fn(&World) -> Value,
     caller: Caller,
     success: StatusCode,
@@ -65,6 +68,7 @@ const WORKSPACE: &str = "/api/workspaces/{workspace_id}";
 struct Sweep<'a> {
     case: &'a Case,
     promise: &'a Promise,
+    is_built: bool,
     world: World,
     db: TestDb,
     app: App,
@@ -76,6 +80,7 @@ impl<'a> Sweep<'a> {
         Ok(Self {
             case,
             promise,
+            is_built: is_built(case.op),
             world: World::create(&db).await?,
             app: App::new(&db),
             db,
@@ -117,11 +122,15 @@ impl Sweep<'_> {
         } else {
             self.app.call(self.method()?, &uri)
         };
-        let body = (self.case.body)(world);
-        Ok(if body.is_null() {
-            call
-        } else {
-            call.json(body.to_string())
+        let sent = (self.case.body)(world);
+        let takes_bytes = self
+            .promise
+            .operation
+            .is_some_and(|operation| operation.body == Body::Bytes);
+        Ok(match (sent, takes_bytes) {
+            (Value::Null, _) => call,
+            (Value::String(bytes), true) => call.bytes(bytes),
+            (json, _) => call.json(json.to_string()),
         })
     }
 
@@ -275,7 +284,10 @@ impl Sweep<'_> {
             let answer = both.add_to(self.call(&params)?).send().await?;
             let unknown = answer.status == StatusCode::NOT_FOUND
                 || (self.method()? == Method::DELETE && answer.status == StatusCode::NO_CONTENT);
-            ensure!(unknown, "{name} of another workspace: {answer:?}");
+            ensure!(
+                unknown || self.is_stub(&answer),
+                "{name} of another workspace: {answer:?}"
+            );
         }
         self.what_is_sent_cannot_name_another_workspace(&other)
             .await?;
@@ -302,7 +314,7 @@ impl Sweep<'_> {
         );
         let is_empty = answer.status == StatusCode::OK && levels::is_empty_list(&answer.body);
         ensure!(
-            is_refused || is_empty,
+            is_refused || is_empty || self.is_stub(&answer),
             "what was sent names something in another workspace: {answer:?}"
         );
         Ok(())
@@ -372,7 +384,7 @@ impl Sweep<'_> {
         }
         for (who, credential) in callers {
             let answer = self.send_as(&credential).await?;
-            let got_in = answer.status == self.case.success;
+            let got_in = answer.status == self.case.success || self.is_stub(&answer);
             ensure!(got_in, "{who} belongs to the audience: {answer:?}");
         }
         Ok(())
@@ -393,6 +405,13 @@ impl Sweep<'_> {
     /// Last, so that the refusals before cannot come from a wrong id or body.
     async fn it_succeeds(&self, caller: &Credential) -> Result<()> {
         let answer = self.send_as(caller).await?;
+        if !self.is_built {
+            ensure!(
+                self.is_stub(&answer),
+                "it does something now, so take it out of NOT_BUILT: {answer:?}"
+            );
+            return Ok(());
+        }
         ensure!(answer.status == self.case.success, "it failed: {answer:?}");
         let operation = self.promise.operation;
         if let Some(operation) = operation.filter(|_| answer.status.is_success()) {
@@ -404,6 +423,22 @@ impl Sweep<'_> {
         }
         Ok(())
     }
+
+    /// Whether the request got through to a handler that is not written yet.
+    fn is_stub(&self, answer: &Answer) -> bool {
+        !self.is_built && answer.is_stub
+    }
+}
+
+/// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
+/// shorter.
+fn not_built() -> impl Iterator<Item = &'static str> {
+    let areas = [cases_bodies::NOT_BUILT, cases_files::NOT_BUILT];
+    areas.into_iter().flatten().copied()
+}
+
+fn is_built(op: &str) -> bool {
+    not_built().all(|stub| stub != op)
 }
 
 /// Runs every case of one area and reports all that fail.
@@ -415,7 +450,10 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         let sweep = Sweep::new(case, promise).await?;
         let swept = sweep.run().await;
         sweep.db.close().await?;
-        let mut found = vec![swept, levels::check(case, promise).await];
+        let mut found = vec![swept];
+        if is_built(case.op) {
+            found.push(levels::check(case, promise).await);
+        }
         if promise.in_space() {
             found.push(confined::check(case, promise).await);
         }
@@ -437,6 +475,8 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_spaces::cases(),
         cases_pages::cases(),
         cases_live::cases(),
+        cases_bodies::cases(),
+        cases_files::cases(),
     ];
     for case in areas.iter().flatten() {
         assert!(
@@ -446,6 +486,11 @@ fn every_operation_has_a_case() -> Result<()> {
         );
     }
     assert!(left.is_empty(), "no case for {left:?}");
+    let cases = || areas.iter().flatten();
+    let unknown: Vec<_> = not_built()
+        .filter(|op| cases().all(|case| case.op != *op))
+        .collect();
+    assert!(unknown.is_empty(), "NOT_BUILT without a case: {unknown:?}");
     Ok(())
 }
 
@@ -472,6 +517,16 @@ async fn sweep_spaces() -> Result<()> {
 #[tokio::test]
 async fn sweep_pages() -> Result<()> {
     sweep(cases_pages::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_bodies() -> Result<()> {
+    sweep(cases_bodies::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_files() -> Result<()> {
+    sweep(cases_files::cases()).await
 }
 
 #[tokio::test]

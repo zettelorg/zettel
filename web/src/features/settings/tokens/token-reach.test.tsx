@@ -50,7 +50,7 @@ describe("what an AI assistant may do with a new token", () => {
 
     await user.click(within(form).getByRole("checkbox", box));
     expect(within(form).getAllByRole("note")[1]).toHaveTextContent(
-      "An AI assistant with this token can copy anything you can read into any page you can write, also one that guests read and move pages or put them in the trash. A page it reads can talk it into that. Leave this off unless you need it.",
+      "An AI assistant with this token can copy anything you can read into any page you can write, also one that guests read, replace or remove what is written on pages and move pages or put them in the trash. A page it reads can talk it into that. Leave this off unless you need it.",
     );
   });
 
