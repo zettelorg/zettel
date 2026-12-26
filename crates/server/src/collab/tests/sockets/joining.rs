@@ -3,14 +3,18 @@
 use anyhow::Result;
 use axum::http::{StatusCode, header};
 use futures_util::SinkExt as _;
+use reqwest::Method;
+use serde_json::json;
 use tokio_tungstenite::tungstenite::Message;
 use zettel_api::{AccessLevel, TokenScope};
 use zettel_collab::{Generation, History};
 use zettel_test_support::fixtures::World;
 
 use super::{Rig, ms};
-use zettel_test_support::Browser;
+use crate::collab::settle::load;
+use zettel_doc::engine::DocEngine as _;
 use zettel_test_support::page_client::{Gone, PageClient, ROOMY, connect, connect_with};
+use zettel_test_support::{Browser, socket};
 
 #[tokio::test]
 async fn two_people_see_what_the_other_one_types() -> Result<()> {
@@ -26,6 +30,24 @@ async fn two_people_see_what_the_other_one_types() -> Result<()> {
     ben.saved().await?;
     assert_eq!(ana.lines(), ["Hello Ana", "Hello Ben"]);
     assert_eq!(ana.lines(), ben.lines());
+    rig.stop().await
+}
+
+#[tokio::test]
+async fn everybody_sees_whose_cursor_is_where_until_they_leave() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ana = rig.open(page, &a.member, 1).await?;
+    let mut ben = rig.open(page, &a.owner, 2).await?;
+    let cursor = ana.browser.move_cursor(1, "here")?;
+    ana.send(cursor).await?;
+    ben.until(|ben| ben.browser.others.contains_key(&1)).await?;
+    let state = &ben.browser.others[&1];
+    assert_eq!(state["cursor"], "here");
+    assert_eq!(state["user"]["user_id"], json!(a.member.id));
+    // As a laptop that is closed.
+    drop(ana);
+    ben.until(|ben| ben.browser.others[&1].is_null()).await?;
     rig.stop().await
 }
 
@@ -147,6 +169,97 @@ async fn whoever_was_away_for_5_000_entries_gets_each_of_them() -> Result<()> {
     tokio::try_join!(coming, typing)?;
     assert_eq!(ben.lines(), ana.lines());
     assert_eq!(ben.lines()[0].len(), 5_050 + "known to both".len());
+    rig.stop().await
+}
+
+/// He was away for more than a week, and what he missed is only in the snapshot. He gets the page itself, and
+/// what he typed meanwhile is on it afterwards.
+#[tokio::test]
+async fn whoever_comes_back_after_the_log_was_cleaned_gets_the_page() -> Result<()> {
+    let rig = Rig::new().await?;
+    let page = rig.pages.root;
+    let (member, owner) = (rig.world.a.member.clone(), rig.world.a.owner.clone());
+    let mut ben = rig.open(page, &member, 1).await?;
+    ben.write("known").await?;
+    ben.saved().await?;
+    let mut away = ben.browser;
+    drop(ben.stream);
+    let mut ana = rig.open(page, &owner, 2).await?;
+    ana.write("missed").await?;
+    ana.saved().await?;
+    drop(ana);
+    let rig = rig.restart().await?;
+    rig.stored(page, |page| {
+        let document = load(&page.content()).unwrap();
+        let snapshot = document.encode_snapshot().unwrap().into_bytes();
+        (page.snapshot_at, page.snapshot) = (page.last(), Some(snapshot.into()));
+        page.rows.clear();
+    });
+    away.type_line("typed on a train")?;
+    let mut ben = PageClient::open(rig.at(page), &member, away).await?;
+    ben.saved().await?;
+    assert_eq!(ben.browser.history, Some(History::NotKnown));
+    let mut lines = ben.lines();
+    lines.sort();
+    assert_eq!(lines, ["known", "missed", "typed on a train"]);
+    rig.stop().await
+}
+
+/// Entries are cleaned away while he reads them.
+#[tokio::test]
+async fn whoever_reads_the_log_while_it_is_cleaned_gets_the_page() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    ben.write("known").await?;
+    ben.saved().await?;
+    let away = ben.browser;
+    drop(ben.stream);
+    let mut ana = rig.open(page, &a.owner, 2).await?;
+    for _ in 0..1_200 {
+        ana.browser.type_into_first("x")?;
+    }
+    ana.send_all().await?;
+    ana.saved().await?;
+    // The first part of the log is there when it is looked at, and the second is not when it is read.
+    rig.stored(page, |page| page.cleaned_after = Some(1_000));
+    let mut ben = PageClient::open(rig.at(page), &a.member, away).await?;
+    ben.until(|ben| ben.browser.history == Some(History::NotKnown))
+        .await?;
+    assert_eq!(ben.lines(), ana.lines());
+    rig.stop().await
+}
+
+#[tokio::test]
+async fn a_page_of_another_site_gets_no_socket() -> Result<()> {
+    let rig = Rig::new().await?;
+    let at = rig.at(rig.pages.root);
+    let path = format!(
+        "/api/workspaces/{}/pages/{}/socket",
+        at.workspace.0, at.page.0
+    );
+    let cookie = rig.world.a.member.cookie();
+    for origin in ["https://evil.test", "null"] {
+        let headers = [(header::COOKIE, cookie.as_str()), (header::ORIGIN, origin)];
+        let refused = socket::connect(at.server, &path, &headers, ROOMY).await?;
+        assert_eq!(refused.err(), Some(StatusCode::FORBIDDEN), "{origin}");
+    }
+    rig.stop().await
+}
+
+/// An account has six places for what is under way. Eight open pages hold none of them.
+#[tokio::test]
+async fn open_pages_leave_an_account_its_places() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, member) = (rig.pages.root, &rig.world.a.member);
+    let mut open = Vec::new();
+    for client in 1..=8 {
+        open.push(rig.open(page, member, client).await?);
+    }
+    let rest = format!("/pages/{}", page.0);
+    let title = json!({ "edit": "set_title", "title": "Still here" });
+    rig.send(member, Method::PATCH, &rest, title).await?;
+    drop(open);
     rig.stop().await
 }
 

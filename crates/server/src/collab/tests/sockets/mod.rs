@@ -3,6 +3,7 @@
 
 mod access;
 mod crowds;
+mod fairness;
 mod joining;
 mod slow;
 

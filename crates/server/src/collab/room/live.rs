@@ -27,6 +27,9 @@ use crate::collab::{Rooms, now, sleep_until, stored_bytes};
 /// The ends of saves that may wait. There is one batch out at a time, and one more if one was given up.
 const OUTCOMES: usize = 4;
 
+/// The first byte of a frame with an update. Cursors do not stay in the document.
+const UPDATE: u8 = 0;
+
 #[derive(Debug)]
 pub(super) struct Peer {
     pub(super) account: UserId,
@@ -176,7 +179,11 @@ impl Live {
                     client: ClientId::random(),
                 }
             }
-            Ok(Done::Settled(wish, news)) => Input::Settled(wish, news),
+            Ok(Done::Settled(wish, news)) => {
+                // Which the job has looked up. Until the next one, this counts what comes in.
+                self.resize(self.handle.bytes());
+                Input::Settled(wish, news)
+            }
             Ok(Done::StartedOver(result)) => Input::StartedOver(result),
             Ok(Done::Ended(why)) => Input::End(why),
             Err(error) => {
@@ -202,8 +209,9 @@ impl Live {
             ToRoom::Frame { peer, frame, load } => {
                 let bytes = frame.len();
                 if self.count(peer, bytes) {
+                    let is_update = frame.first() == Some(&UPDATE);
                     self.input(Input::Frame { peer, frame }).await?;
-                    self.grow(bytes);
+                    self.grow(if is_update { bytes } else { 0 });
                 } else {
                     self.close(peer, CloseReason::Busy).await?;
                 }

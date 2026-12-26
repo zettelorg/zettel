@@ -144,6 +144,9 @@ async fn job(rooms: &Rooms, body: BodyRef, work: Work) -> Result<Settled, Troubl
     if last.seq < work.through {
         return Err(Trouble::Behind);
     }
+    if let Some((room, _)) = &work.room {
+        room.resize(stored_bytes(&content));
+    }
     let at = Position::new(id.generation, last);
     let replaces = snapshot_end(&content, last);
     let wants_snapshot = work.snapshot && !content.log.is_empty();

@@ -155,7 +155,18 @@ async fn write(store: Arc<dyn BodyStore>, save: Save) -> Finished {
         .iter()
         .map(|(_, batch)| Arc::clone(batch))
         .collect();
-    let answer = tokio::time::timeout(LIMIT, store.save_bodies(batches)).await;
+    // In a task of its own: whatever a fault in there does, this save ends, and gives its connection back.
+    let mut saving = JoinSet::new();
+    saving.spawn(async move { store.save_bodies(batches).await });
+    let answer = match tokio::time::timeout(LIMIT, saving.join_next()).await {
+        Ok(Some(Ok(answer))) => Ok(answer),
+        Ok(Some(Err(fault))) => {
+            report(&save, fault.into(), "saving pages has a fault");
+            return (save, Answer::Ended(Ended::All(SaveResult::Unclear)));
+        }
+        Ok(None) => return (save, Answer::Ended(Ended::All(SaveResult::Unclear))),
+        Err(late) => Err(late),
+    };
     let ended = match answer {
         Ok(Ok(outcomes)) => each(outcomes, save.pages.len()),
         Ok(Err(SaveError::Fenced)) => return (save, Answer::Replaced),

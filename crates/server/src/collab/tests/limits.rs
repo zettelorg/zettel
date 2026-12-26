@@ -229,6 +229,14 @@ async fn what_rooms_hold_is_counted_and_comes_back() -> Result<()> {
     assert!(documents.taken(Owner::All) >= 20 * 100_000);
     let of_one = documents.taken(Owner::Account(tabs[0].account));
     assert!((100_000..110_000).contains(&of_one), "{of_one}");
+    // Cursors are not in the document, though they come all day long.
+    for clock in 1..=200 {
+        let cursor = tabs[0].browser.move_cursor(clock, &"x".repeat(900))?;
+        tabs[0].send(cursor).await?;
+    }
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let now = documents.taken(Owner::Account(tabs[0].account));
+    assert!(now <= of_one, "{now} instead of {of_one}");
     drop(tabs);
     tokio::time::sleep(Duration::from_secs(120)).await;
     assert_eq!(

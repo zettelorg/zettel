@@ -213,6 +213,25 @@ async fn an_unclear_save_goes_again_with_the_same_bytes_and_is_stored_once() -> 
     Ok(())
 }
 
+/// More often than there are connections.
+#[tokio::test]
+async fn a_fault_in_a_save_takes_no_connection_away() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ana = rig.open(0, 1).await?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    rig.store.decide(move |_| {
+        if calls.fetch_add(1, Ordering::Relaxed) < 6 {
+            Fate::Panics
+        } else {
+            Fate::Stored
+        }
+    });
+    ana.write("saved in the end").await?;
+    ana.saved().await?;
+    assert_eq!(stored(&rig, 0), 1);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_server_that_was_replaced_closes_every_page() -> Result<()> {
     let rig = Rig::new(2).await?;

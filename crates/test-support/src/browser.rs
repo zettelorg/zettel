@@ -1,9 +1,10 @@
 //! What a browser does with the frames of a page: it holds a document, keeps its own edits until they are
 //! confirmed, and joins again with what it has. No socket is in here: see [`PageClient`](crate::PageClient).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use anyhow::{Context as _, Result, bail, ensure};
+use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Bytes;
 use zettel_api::{BodyPoint, PageServerMessage};
 use zettel_collab::frames::{ClientFrame, Join, ServerFrame};
@@ -11,7 +12,8 @@ use zettel_collab::{History, OriginalUpdate, StateVector};
 use zettel_doc::blocks::write;
 use zettel_doc::engine::lib0::Reader;
 use zettel_doc::engine::{
-    ApplyError, ClientId, DocEngine as _, Edit, Node, NodePath, OctoEngine, Stored, TextRun,
+    ApplyError, AwarenessEntry, AwarenessUpdate, ClientId, DocEngine as _, Edit, Node, NodePath,
+    OctoEngine, Stored, TextRun,
 };
 use zettel_doc::schema::{DOC_SCHEMA_VERSION, engine_config};
 
@@ -31,6 +33,8 @@ pub struct Browser {
     confirmed: u32,
     /// What the server said, but for the page itself.
     pub said: Vec<PageServerMessage>,
+    /// Who else is on the page, by their client ids, as the server says it. `null` for somebody who has left.
+    pub others: BTreeMap<u64, Value>,
     /// What the last document said about the point that this browser came with.
     pub history: Option<History>,
     /// How many entries of others came in.
@@ -51,6 +55,7 @@ impl Browser {
             sent: 0,
             confirmed: 0,
             said: Vec::new(),
+            others: BTreeMap::new(),
             history: None,
             entries: 0,
         })
@@ -80,7 +85,13 @@ impl Browser {
 
     pub fn hear(&mut self, frame: &Bytes) -> Result<()> {
         match ServerFrame::decode(frame)? {
-            ServerFrame::Awareness(_) => {}
+            ServerFrame::Awareness(update) => {
+                for entry in update.entries {
+                    let state = entry.state().unwrap_or("null");
+                    let state = serde_json::from_str(state)?;
+                    self.others.insert(entry.client().get(), state);
+                }
+            }
             ServerFrame::Message(message) => self.said.push(message),
             ServerFrame::Document(document) => {
                 self.point = Some(document.through);
@@ -164,6 +175,18 @@ impl Browser {
         let last = self.known.last().context("it knows nothing")?;
         self.unsettled.push_back(OriginalUpdate::new(last.clone()));
         Ok(())
+    }
+
+    /// A frame that says where its cursor is. `clock` has to go up each time.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a browser cannot say this.
+    pub fn move_cursor(&self, clock: u64, cursor: &str) -> Result<Bytes> {
+        let state = json!({ "cursor": cursor }).to_string();
+        let entry = AwarenessEntry::new(self.client, clock, Some(state))?;
+        let entries = vec![entry];
+        Ok(ClientFrame::Awareness(AwarenessUpdate { entries }).encode())
     }
 
     /// How many of its edits it still has to send, or to hear of.

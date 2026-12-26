@@ -40,6 +40,8 @@ pub(in crate::collab) enum Fate {
     CommitLost,
     /// Another server writes there.
     Fenced,
+    /// A bug.
+    Panics,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +66,8 @@ pub(in crate::collab) struct Page {
     /// Another transaction has it.
     pub(in crate::collab) is_locked: bool,
     pub(in crate::collab) is_gone: bool,
+    /// Whoever reads the log finds nothing after this entry, though it was there a moment ago.
+    pub(in crate::collab) cleaned_after: Option<u32>,
     /// How often it was read for a room.
     pub(in crate::collab) opened: usize,
 }
@@ -85,6 +89,7 @@ impl Page {
             revisions: Vec::new(),
             is_locked: false,
             is_gone: false,
+            cleaned_after: None,
             opened: 0,
         }
     }
@@ -320,6 +325,7 @@ impl FakeStore {
             }
             Fate::CommitLost => Err(lost()),
             Fate::Fenced => Err(SaveError::Fenced),
+            Fate::Panics => panic!("a bug in saving"),
         }
     }
 }
@@ -396,6 +402,9 @@ impl BodyStore for FakeStore {
     fn log_after(&self, body: BodyRef, _: Generation, after: LogSeq) -> Stored<'_, LogPage> {
         Box::pin(self.read(body, move |page| {
             let next = after.get() + 1;
+            if page.cleaned_after.is_some_and(|last| after.get() >= last) {
+                return LogPage::Hole;
+            }
             if page.last().seq <= after {
                 return LogPage::End;
             }
