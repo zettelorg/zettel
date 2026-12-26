@@ -32,7 +32,36 @@ export function setMediaQuery(query: string, matches: boolean): void {
   for (const target of queryLists.get(query) ?? []) target.dispatchEvent(new Event("change"));
 }
 
+const channels = new Set<BroadcastChannelStub>();
+
+/**
+ * Tabs of one browser, all in this window: another `new BroadcastChannel(name)` is another tab.
+ * Node's own reaches across test files that run at the same time.
+ */
+class BroadcastChannelStub extends EventTarget {
+  readonly name: string;
+
+  constructor(name: string) {
+    super();
+    this.name = name;
+    channels.add(this);
+  }
+
+  postMessage(data: unknown): void {
+    for (const other of channels) {
+      if (other !== this && other.name === this.name) {
+        other.dispatchEvent(new MessageEvent("message", { data }));
+      }
+    }
+  }
+
+  close(): void {
+    channels.delete(this);
+  }
+}
+
 export function resetDom(): void {
+  channels.clear();
   matching.clear();
   queryLists.clear();
   resizeCallbacks.clear();
@@ -77,6 +106,7 @@ export function installDom(): void {
   };
   define(window, "matchMedia", mediaQueryList);
   define(globalThis, "ResizeObserver", ResizeObserverStub);
+  define(globalThis, "BroadcastChannel", BroadcastChannelStub);
   define(Element.prototype, "scrollTo", scrollTo);
   // The router scrolls to the top after a navigation.
   define(window, "scrollTo", () => undefined);

@@ -1,3 +1,5 @@
+import { onErase } from "@/lib/erasers";
+
 import { socketEvent } from "./boundary";
 import { openSocket } from "./client";
 import { behaviourOf } from "./errors";
@@ -83,7 +85,7 @@ async function whyRefused(workspace: WorkspaceId): Promise<EventsEnd | null> {
  * Listens to what changes in a workspace, and reconnects by itself until `close()` or one of the
  * reasons in `closed`. A message it cannot read counts as `resync`: something changed, and only a
  * full refetch is sure to include it. Load data on `ready`, not before, so that no change is lost
- * in between.
+ * in between. It also ends, without a word, when the person's data is erased from this browser.
  */
 export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): { close(): void } {
   const stop = new AbortController();
@@ -103,8 +105,19 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
     failures += 1;
   };
 
+  /** The wait is for a server that is down. A network or a person that is back ends it. */
+  const stopWaiting = () => {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    connect();
+  };
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") stopWaiting();
+  };
+
   function connect(): void {
     let openedAt: number | null = null;
+    timer = undefined;
     socket = openSocket(`/api/workspaces/${encodeURIComponent(workspace)}/events`);
     const { signal } = stop;
     socket.addEventListener("open", () => (openedAt = Date.now()), { signal });
@@ -116,12 +129,16 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
     socket.addEventListener("close", ({ code }) => void ended(code, openedAt), { signal });
   }
 
-  connect();
-  return {
-    close() {
-      stop.abort();
-      clearTimeout(timer);
-      socket?.close(1000);
-    },
+  const close = () => {
+    stop.abort();
+    clearTimeout(timer);
+    socket?.close(1000);
+    forget();
   };
+  const forget = onErase(close);
+
+  window.addEventListener("online", stopWaiting, { signal: stop.signal });
+  document.addEventListener("visibilitychange", onVisibility, { signal: stop.signal });
+  connect();
+  return { close };
 }

@@ -1,30 +1,126 @@
 import { clear } from "idb-keyval";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keys } from "@/api/keys";
+import { onErase } from "@/lib/erasers";
 import { readStored, writeStored } from "@/lib/storage";
-import { signedIn } from "@/test/people";
+import { testId } from "@/test/ids";
+import { aPerson, signedIn } from "@/test/people";
 
-import { eraseLocalData } from "./erase";
+import { claimBrowser, eraseLocalData, eraseMemory, eraseSavedData } from "./erase";
 import { queryClient } from "./query-client";
 
 vi.mock("idb-keyval", () => ({ clear: vi.fn(() => Promise.resolve()) }));
 
-beforeEach(() => {
+const ana = aPerson();
+const bob = aPerson({ user_id: testId("UserId", 2), display_name: "Bob" });
+
+/** A browser whose database opens, or fails to open as named. */
+function database(failure?: string) {
+  const open = () => {
+    const request = Object.assign(new EventTarget(), {
+      result: { close: vi.fn() },
+      error: failure === undefined ? null : new DOMException("no", failure),
+    });
+    queueMicrotask(() => request.dispatchEvent(new Event(failure ? "error" : "success")));
+    return request;
+  };
+  vi.stubGlobal("indexedDB", { open, deleteDatabase: vi.fn() });
+}
+
+beforeEach(async () => {
+  vi.mocked(clear).mockReset().mockResolvedValue();
+  database();
+  await claimBrowser(ana);
   queryClient.setQueryData(keys.session, signedIn());
   writeStored("last-workspace", "family");
 });
 
-it("erases the query cache, IndexedDB and what is stored under the prefix", async () => {
-  await eraseLocalData();
-  expect(queryClient.getQueryCache().getAll()).toEqual([]);
-  expect(clear).toHaveBeenCalledOnce();
-  expect(readStored("last-workspace")).toBeNull();
+describe("eraseLocalData", () => {
+  it("erases memory, IndexedDB, local storage and what features registered", async () => {
+    const drafts = vi.fn();
+    onErase(drafts);
+    await eraseLocalData();
+    expect(drafts).toHaveBeenCalledOnce();
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(clear).toHaveBeenCalledOnce();
+    expect(Object.keys(window.localStorage)).toEqual([]);
+  });
+
+  it.each(["InvalidStateError", "SecurityError"])(
+    "erases the rest when the browser has no database to open (%s)",
+    async (name) => {
+      database(name);
+      await eraseLocalData();
+      expect(clear).not.toHaveBeenCalled();
+      expect(readStored("last-workspace")).toBeNull();
+    },
+  );
+
+  it("does the same when there is no IndexedDB at all", async () => {
+    vi.unstubAllGlobals();
+    await eraseLocalData();
+    expect(readStored("last-workspace")).toBeNull();
+  });
+
+  it("fails when a database is there and could not be emptied", async () => {
+    vi.mocked(clear).mockRejectedValue(new DOMException("closing", "InvalidStateError"));
+    await expect(eraseLocalData()).rejects.toThrow("closing");
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+
+    database("UnknownError");
+    await expect(eraseLocalData()).rejects.toMatchObject({ name: "UnknownError" });
+  });
 });
 
-it("erases the rest when there is no IndexedDB, as in a private window", async () => {
-  vi.mocked(clear).mockRejectedValueOnce(new DOMException("no database", "InvalidStateError"));
-  await eraseLocalData();
-  expect(queryClient.getQueryCache().getAll()).toEqual([]);
-  expect(readStored("last-workspace")).toBeNull();
+describe("eraseMemory", () => {
+  it("leaves the disk to whoever it belongs to", async () => {
+    const socket = vi.fn();
+    onErase(socket);
+    await eraseMemory();
+    expect(socket).toHaveBeenCalledOnce();
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(readStored("last-workspace")).toBe("family");
+    expect(clear).not.toHaveBeenCalled();
+  });
+});
+
+describe("claimBrowser", () => {
+  it("leaves the same person's data alone", async () => {
+    await claimBrowser(ana);
+    expect(readStored("last-workspace")).toBe("family");
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it("erases what another person left, before anything of it can be read", async () => {
+    await claimBrowser(bob);
+    expect(readStored("last-workspace")).toBeNull();
+    expect(clear).toHaveBeenCalledOnce();
+    writeStored("last-workspace", "work");
+    await claimBrowser(bob);
+    expect(readStored("last-workspace")).toBe("work");
+  });
+
+  it("says when the disk changed hands, which it never does where storage is blocked", async () => {
+    expect(await claimBrowser(ana)).toBe(false);
+    expect(await claimBrowser(bob)).toBe(true);
+    // Two tabs that each believed so on every load would keep telling each other.
+    vi.spyOn(Storage.prototype, "getItem").mockReturnValue(null);
+    expect(await claimBrowser(bob)).toBe(false);
+  });
+
+  it("tries again next time when it could not erase", async () => {
+    vi.mocked(clear).mockRejectedValueOnce(new Error("disk"));
+    await expect(claimBrowser(bob)).rejects.toThrow("disk");
+    await claimBrowser(bob);
+    expect(clear).toHaveBeenCalledTimes(2);
+  });
+
+  it("still knows the person after a sign-out that did not reach the server", async () => {
+    await eraseSavedData();
+    expect(readStored("last-workspace")).toBeNull();
+    vi.mocked(clear).mockClear();
+    await claimBrowser(bob);
+    expect(clear).toHaveBeenCalledOnce();
+  });
 });

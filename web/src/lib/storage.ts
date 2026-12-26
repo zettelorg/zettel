@@ -13,15 +13,18 @@ function attempt<T>(access: () => T, otherwise: T): T {
   }
 }
 
-export function readStored(name: string): string | null {
-  return attempt(() => window.localStorage.getItem(prefix + name), null);
+/** `localStorage` is shared by all tabs and lasts; `sessionStorage` is this tab's and ends with it. */
+type Area = "localStorage" | "sessionStorage";
+
+export function readStored(name: string, area: Area = "localStorage"): string | null {
+  return attempt(() => window[area].getItem(prefix + name), null);
 }
 
 /** Keeps `value` until sign-out. `null` forgets it. */
-export function writeStored(name: string, value: string | null): void {
+export function writeStored(name: string, value: string | null, area: Area = "localStorage") {
   attempt(() => {
-    if (value === null) window.localStorage.removeItem(prefix + name);
-    else window.localStorage.setItem(prefix + name, value);
+    if (value === null) window[area].removeItem(prefix + name);
+    else window[area].setItem(prefix + name, value);
   }, undefined);
 }
 

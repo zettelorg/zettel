@@ -7,8 +7,10 @@ import {
 } from "@tanstack/react-router";
 
 import type { SessionState } from "@/api/pending";
+import { safeNext } from "@/lib/local-path";
 
-import { landing, safeNext } from "./landing";
+import { wasSignedOut } from "./erase";
+import { landing } from "./landing";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
 import { sessionQuery } from "./session";
@@ -26,8 +28,11 @@ function requireMe(session: SessionState, href: string) {
     case "setup_required":
       throw redirect({ to: "/setup" });
     case "anonymous": {
-      const next = safeNext(href);
-      throw redirect({ to: "/login", search: next === null || next === "/" ? {} : { next } });
+      const next = safeNext(href)?.href ?? "/";
+      throw redirect({
+        to: "/login",
+        search: { ...(next !== "/" && { next }), ...(wasSignedOut() && { signed_out: true }) },
+      });
     }
     case "authenticated":
       return session.me;
@@ -35,9 +40,8 @@ function requireMe(session: SessionState, href: string) {
 }
 
 const root = createRootRoute({
-  beforeLoad: async () => ({
-    session: await queryClient.query({ ...sessionQuery, staleTime: "static" }),
-  }),
+  // From the cache, or from the server once it was invalidated.
+  beforeLoad: async () => ({ session: await queryClient.query(sessionQuery) }),
   component: RootLayout,
 });
 
@@ -58,10 +62,14 @@ const setup = createRoute({
 const login = createRoute({
   getParentRoute: () => root,
   path: "/login",
-  // All that the login page reads from its address. `next` is where to go afterwards.
-  validateSearch: (search): { next?: string } => {
+  // All that the login page reads from its address. `next` is where to go afterwards. With
+  // `signed_out` the page waits for the person, and sends nobody to a provider by itself.
+  validateSearch: (search): { next?: string; signed_out?: true } => {
     const next = safeNext(search["next"]);
-    return next === null ? {} : { next };
+    return {
+      ...(next !== null && { next: next.href }),
+      ...("signed_out" in search && { signed_out: true }),
+    };
   },
   beforeLoad: ({ context, search }) => {
     const { state } = context.session;

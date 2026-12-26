@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { runErasers } from "../lib/erasers";
 import { testId } from "../test/ids";
 import { mockSockets, type MockSocket } from "../test/socket-mock";
 import { openWorkspaceEvents, type EventHandlers } from "./events";
@@ -168,6 +169,71 @@ describe("openWorkspaceEvents", () => {
     expect(on.ready).not.toHaveBeenCalled();
     expect(on.closed).not.toHaveBeenCalled();
   });
+});
+
+describe("a wait that has become pointless", () => {
+  function waiting() {
+    const events = openWorkspaceEvents(workspace, on);
+    for (const seconds of [1, 2, 4, 8, 16]) {
+      last().accept();
+      last().drop(1011);
+      vi.advanceTimersByTime(seconds * 1000);
+    }
+    last().accept();
+    last().drop(1011);
+    expect(sockets).toHaveLength(6);
+    return events;
+  }
+  const show = (state: DocumentVisibilityState) => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+
+  it("ends when the network is back", () => {
+    waiting();
+    window.dispatchEvent(new Event("online"));
+    expect(sockets).toHaveLength(7);
+    vi.advanceTimersByTime(60_000);
+    expect(sockets).toHaveLength(7);
+  });
+
+  it("ends when the network is back in a tab nobody looks at", () => {
+    waiting();
+    show("hidden");
+    window.dispatchEvent(new Event("online"));
+    expect(sockets).toHaveLength(7);
+  });
+
+  it("ends when someone looks at the tab again, not when they turn away", () => {
+    waiting();
+    show("hidden");
+    expect(sockets).toHaveLength(6);
+    show("visible");
+    expect(sockets).toHaveLength(7);
+  });
+
+  it("changes nothing while connected or after close()", () => {
+    const events = openWorkspaceEvents(workspace, on);
+    last().accept();
+    window.dispatchEvent(new Event("online"));
+    show("visible");
+    expect(sockets).toHaveLength(1);
+    last().drop(1011);
+    events.close();
+    window.dispatchEvent(new Event("online"));
+    show("visible");
+    expect(sockets).toHaveLength(1);
+  });
+});
+
+it("ends when this browser's copy of the data is erased", async () => {
+  openWorkspaceEvents(workspace, on);
+  const socket = last();
+  socket.accept();
+  await runErasers();
+  expect(socket.closedWith).toBe(1000);
+  socket.deliver({ type: "ready" });
+  expect(on.ready).not.toHaveBeenCalled();
 });
 
 describe("a connection that is refused", () => {
