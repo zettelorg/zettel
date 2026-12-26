@@ -47,14 +47,35 @@ describe("listening for it from the start", () => {
     expect(quickOpen.get().open).toBe(false);
   });
 
-  it("hears the key before a field that keeps its keys to itself", () => {
+  it.each<[string, AddEventListenerOptions]>([
+    ["on its way down", { capture: true }],
+    ["on its way up", {}],
+  ])("opens nothing for a key that something has prevented %s", (_, options) => {
+    // As an editor does that makes a link of the marked text with the same key.
+    const editor = document.body.appendChild(document.createElement("div"));
+    editor.addEventListener("keydown", (event) => event.preventDefault(), options);
     const stop = listenForSwitcherKey(() => true);
-    const field = document.body.appendChild(document.createElement("input"));
-    field.addEventListener("keydown", (event) => event.stopPropagation());
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    editor.dispatchEvent(key({ key: "k", ctrlKey: true, bubbles: true }));
+    expect(quickOpen.get().open).toBe(false);
+    // The same key from the same place, when nothing has a use for it.
+    const text = editor.appendChild(document.createElement("p"));
+    editor.replaceWith(text);
+    text.dispatchEvent(key({ key: "k", ctrlKey: true, bubbles: true }));
     stop();
-    field.remove();
+    text.remove();
     expect(quickOpen.get().open).toBe(true);
+  });
+
+  it("opens nothing for a prevented key when the window prevented it first", () => {
+    const first = (event: KeyboardEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", first, { capture: true });
+    const stop = listenForSwitcherKey(() => true);
+    window.dispatchEvent(key({ key: "k", ctrlKey: true }));
+    stop();
+    window.removeEventListener("keydown", first, { capture: true });
+    expect(quickOpen.get().open).toBe(false);
   });
 
   it("leaves the key to the browser where nobody is signed in", () => {

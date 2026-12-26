@@ -4,7 +4,15 @@ import { call, claim, expectFits, read, signIn, workspaceId } from "./support/ap
 import { expectAccessible } from "./support/axe.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
-const titles = ["Budget 2026", "Budget plan", "Apple pie", "Crème brûlée", "Übersicht Straße"];
+const titles = [
+  "Budget 2026",
+  "Budget plan",
+  "Apple pie",
+  "Crème brûlée",
+  "Übersicht Straße",
+  "Zebra crossing",
+  "Yak shaving",
+];
 
 const box = (page: Page) => page.getByRole("combobox", { name: "Find a page" });
 const group = (page: Page, name: string) => page.getByRole("group", { name });
@@ -153,12 +161,15 @@ test("a text that finds nothing keeps the last rows, and then says so", async ({
 test("a text and Enter in one burst open the page that was typed", async ({ page }) => {
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
-  // Twelve times, as fast as the browser takes keys: never a row that was listed before.
+  // Twelve times, as fast as the browser takes keys, and each time the other of two pages: the
+  // first row before anything is typed is always the page of the round before.
   for (let round = 0; round < 12; round += 1) {
+    const [typed, title] =
+      round % 2 === 0 ? ["zebra cros", "Zebra crossing"] : ["yak", "Yak shaving"];
     await page.keyboard.press("Control+k");
-    await page.keyboard.type("creme brulee");
+    await page.keyboard.type(typed);
     await page.keyboard.press("Enter");
-    await expect(tree(page).locator('[aria-current="page"]')).toHaveAccessibleName("Crème brûlée");
+    await expect(tree(page).locator('[aria-current="page"]')).toHaveAccessibleName(title);
     await page.goBack();
     await expect(page).toHaveURL(/\/w\/family$/);
   }

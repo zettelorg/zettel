@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import type { PageTitle } from "@/api/types";
+import { isSwitcherKey } from "@/lib/quick-open";
 
 import { LONGEST_TITLE } from "./names";
 
@@ -39,8 +40,9 @@ export function RenameField({ title, onDone }: RenameFieldProps) {
   };
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    // The keys are the field's: the tree around it must not move, open or rename anything.
-    event.stopPropagation();
+    // The keys are the field's: the tree around it must not move, open or rename anything. The
+    // key of the quick switcher is nobody's here, and goes on to whoever listens for it.
+    if (!isSwitcherKey(event.nativeEvent)) event.stopPropagation();
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter") finish(event.currentTarget.value.trim());
     if (event.key === "Escape") finish(null);

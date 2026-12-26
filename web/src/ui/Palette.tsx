@@ -79,6 +79,10 @@ const viewport =
 const option =
   "grid min-h-9 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-sm px-2 py-1.5 text-base text-ink outline-none select-none aria-selected:bg-hover pointer-coarse:min-h-11";
 
+const takeFocus = (box: HTMLInputElement | null) => {
+  box?.focus();
+};
+
 /** A click that asks the browser for a tab or a window of its own. */
 const opensElsewhere = (event: MouseEvent) =>
   event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0;
@@ -183,6 +187,9 @@ export function Palette<Row>({
             <div className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-3.5">
               <Icon icon={Search} size="lg" className="text-ink-faint" />
               <input
+                // Focus at once, in the same step in which the box is drawn: a key that follows
+                // the one that opened the palette must not fall between.
+                ref={takeFocus}
                 role="combobox"
                 aria-label={label}
                 aria-expanded="true"
