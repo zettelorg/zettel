@@ -17,7 +17,7 @@ import { mayWrite } from "./session/document";
 import type { StopReason, Waiting } from "./session/machine";
 import { pool } from "./session/pages";
 import type { Body, Session, View } from "./session/session";
-import type { Typing } from "./session/view";
+import type { Maker, Typing } from "./session/view";
 import "./session/session.css";
 import type { FileStore, PageDirectory } from "./ui";
 import { pageFiles } from "./ui/files/pageFiles";
@@ -30,6 +30,11 @@ export interface PageBodyProps {
   level: AccessLevel;
   /** The pages of the workspace, for links to them. Keep it the same object while it is the same. */
   pages: PageDirectory;
+  /**
+   * Who made the page, once the page itself has said: `null` until then. Of a page that turns out
+   * to be gone, only whoever made it gets all of its text to copy.
+   */
+  maker: Maker | null;
 }
 
 const NO_ROOM = "You have too many pages open";
@@ -354,12 +359,15 @@ function Shown({ body, last, children }: { body: Body; last: boolean; children: 
  * open in the pool when this is gone, so that coming back to it shows its text at once.
  */
 export function PageBody(props: PageBodyProps) {
-  const { workspace, page } = props;
+  const { workspace, page, maker } = props;
   const session = useSyncExternalStore(
     (listener) => pool.subscribe(listener),
     () => pool.get(page),
   );
   useEffect(() => pool.hold(workspace, page).release, [workspace, page]);
+  useEffect(() => {
+    if (maker !== null) pool.heard(page, maker);
+  }, [page, maker]);
   if (session === null) return <Opening waiting={null} />;
   // A page that is opened anew has another session, and starts as a page that is opened.
   return <Open key={numberOf(session)} session={session} {...props} />;

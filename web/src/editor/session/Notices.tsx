@@ -64,6 +64,10 @@ const words = {
     text: "You can no longer open the page they were typed on. This is what the server did not get.",
   },
   gone: {
+    title: NOT_SAVED,
+    text: "You can no longer open the page they were typed on. This is what the server did not get.",
+  },
+  gone_own: {
     title: NO_PAGE,
     text: "This is its text as this tab had it, with what was never saved. Copy what you need.",
   },
@@ -132,9 +136,9 @@ function Unsent({ unsent, label }: { unsent: UnsentText; label: string }) {
   );
 }
 
-/** What the box of an offer holds. Of a page that is gone it is all of it, saved or not. */
+/** What the box of an offer holds. Of an own page that is gone it is all of it, saved or not. */
 const boxOf = ({ why }: CopyOffer): string =>
-  why === "gone" || why === "gone_saved" ? "Text of the page" : NOT_SAVED_TEXT;
+  why === "gone_own" || why === "gone_saved" ? "Text of the page" : NOT_SAVED_TEXT;
 
 /** What the offers are, in a word. Text that was saved before its page went is not called unsaved. */
 const nameOf = (offers: readonly CopyOffer[]): string =>

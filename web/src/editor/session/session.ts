@@ -95,6 +95,7 @@ export class Session {
       updates: () => this.outbox.list.updates(),
       revision: () => this.outbox.revision,
       seen: () => this.bodies.wasSeen,
+      maker: hooks.maker,
       offer: hooks.offer,
     });
     this.late = new Late({ page, offer: hooks.offer, changed: () => this.changed() });

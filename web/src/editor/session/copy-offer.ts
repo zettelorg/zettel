@@ -215,13 +215,20 @@ export function wholeText(body: Listed): string {
   return lines.join("\n");
 }
 
-/** The reasons for which all of a page is offered: this tab has what the server has not. */
-const WHOLE: ReadonlySet<OfferReason> = new Set<OfferReason>(["restored", "gone", "gone_saved"]);
+/**
+ * The reasons for which all of a page is offered: this tab has what the server has not. Of a page
+ * that is gone only to whoever made it, which `Offering` decides.
+ */
+const WHOLE: ReadonlySet<OfferReason> = new Set<OfferReason>([
+  "restored",
+  "gone_own",
+  "gone_saved",
+]);
 
 /**
- * What is shown for copying: of a page that the server was put back under, or that is gone, all of
- * it, since stored text is missing there too. Else what `updates`, the changes that are not stored,
- * would have brought.
+ * What is shown for copying: of a page that the server was put back under, or of an own page that
+ * is gone, all of it, since stored text is missing there too. Else what `updates`, the changes that
+ * are not stored, would have brought.
  */
 export function textToOffer(
   body: Y.XmlFragment,

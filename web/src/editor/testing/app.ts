@@ -54,7 +54,8 @@ export async function openApp({
   // Before anything can connect: a socket that is open by then would have its answer already.
   site.server(at.node.id).isAnswering = answering;
   const sockets = site.install();
-  const known = new Map([plan, notes].map((page) => [page.node.id, page]));
+  // The page that is opened as it was given: it may be "Plan" with something else said of it.
+  const known = new Map([plan, notes, at].map((page) => [page.node.id, page]));
   const api = mockApi({
     "GET /api/session": () => signedIn(),
     [`GET ${W}/tree`]: () => ({ pages: [...known.values()].map(({ node }) => node), next: null }),

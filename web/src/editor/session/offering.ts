@@ -6,6 +6,7 @@ import { bodyOf } from "../collab/body";
 import { type CopyOffer, textToOffer, unsentIn, type UnsentText, wholeText } from "./copy-offer";
 import { givesUp } from "./given-up";
 import type { OfferReason } from "./machine";
+import type { Maker } from "./view";
 
 export interface OfferHost {
   page: PageId;
@@ -17,6 +18,7 @@ export interface OfferHost {
   revision: () => number;
   /** Whether text of the page has been on screen in this tab. */
   seen: () => boolean;
+  maker: () => Maker;
   /** Shows text for copying until the person closes it. */
   offer: (offer: Omit<CopyOffer, "id">) => void;
 }
@@ -72,13 +74,19 @@ export class Offering {
   }
 
   /**
-   * How a page that is gone is offered. With something that was never saved: as that. Else as text
-   * that was saved, and only if it has been on screen here: nobody is shown a page out of nowhere.
-   * It need not be on screen now. A request may have found no page a moment before the socket did,
-   * and the page view is gone by then.
+   * How a page that is gone is offered. The server says "gone" also of a page that the person may
+   * not read any more, so all of its text is only for whoever made it. Of anybody else's page the
+   * unsent words are offered and no more, as when it may not be read.
+   *
+   * Of an own page: with something that was never saved, as that. Else as text that was saved, and
+   * only if it has been on screen here: nobody is shown a page out of nowhere. It need not be on
+   * screen now. A request may have found no page a moment before the socket did, and the page view
+   * is gone by then.
    */
   private gone(): OfferReason | null {
-    if (this.host.updates().length > 0) return "gone";
+    const isUnsent = this.host.updates().length > 0;
+    if (this.host.maker() !== "me") return isUnsent ? "gone" : null;
+    if (isUnsent) return "gone_own";
     return this.host.seen() && wholeText(bodyOf(this.host.doc())) !== "" ? "gone_saved" : null;
   }
 

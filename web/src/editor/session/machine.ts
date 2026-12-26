@@ -30,7 +30,9 @@ export type OfferReason =
   | "started_over"
   | "restored"
   | "refused"
-  /** The page is gone, and all that this tab had of it was saved. */
+  /** The page is gone, and the person made it: all that this tab had of it, saved or not. */
+  | "gone_own"
+  /** As `gone_own`, and all of it was saved. */
   | "gone_saved";
 
 /** Whether the socket that is open takes this page view's changes. */
@@ -162,8 +164,9 @@ export const initial: State = {
 const stay = (state: State): Step => ({ state, effects: [] });
 
 /**
- * The offer, if there is anything to offer. It always comes first. Of a page that is gone, all of
- * its text is offered, saved or not: this tab has the last copy of it.
+ * The offer, if there is anything to offer. It always comes first. A page that is gone always asks
+ * for one: whoever made it is offered all of its text, saved or not, since this tab has the last
+ * copy of it.
  */
 const offered = (why: OfferReason, { unsent }: Having): Effect[] =>
   unsent || why === "gone" ? [{ do: "offer", why }] : [];

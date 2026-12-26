@@ -210,14 +210,15 @@ test("7. Bob may only read for a while: his text takes no typing then, says noth
   expect(after).not.toContain("ignored");
 });
 
-test("8. the page is not there any more when both come back: each has all of its text to copy, and only unsaved words are asked about", async () => {
+test("8. the page is not there any more when both come back: Ana, who made it, has all of its text to copy, and Bob only his unsaved words", async () => {
   const { anas, bobs, anasLine, bobsLine } = here();
   const all = await settled(here());
-  await caretAtEndOf(anas, 0);
-  anasLine.hold();
-  await anas.keyboard.type(" never-saved");
+  await caretAtEndOf(bobs, 2);
+  bobsLine.hold();
+  await bobs.keyboard.type(" bobs-unsaved");
   // The rooms are away, as in a restart, and the page is deleted for good meanwhile: what a tab
-  // finds after a backup was restored that is older than its page.
+  // finds after a backup was restored that is older than its page. The server says the same to
+  // somebody who may not read a page any more, so only its maker is shown all of it again.
   await anasLine.break();
   await bobsLine.break();
   const path = { workspace_id: await workspaceId(anas, "family"), page_id: pageIdOf(anas) };
@@ -228,36 +229,43 @@ test("8. the page is not there any more when both come back: each has all of its
   await bobsLine.mend();
   // A tab finds out by itself, after two tries with a wait between them. News of the network makes
   // it try at once.
-  const noPage = async (page: Page): Promise<Locator> => {
-    const offer = page.getByRole("region", { name: /^A page that was open here does not exist/ });
+  const finds = async (page: Page, offer: Locator): Promise<void> => {
     await expect(async () => {
       await page.evaluate("window.dispatchEvent(new Event('online'))");
       await expect(offer).toBeVisible({ timeout: 1000 });
     }).toPass();
-    return offer;
+  };
+  const whole = (page: Page) =>
+    page.getByRole("region", { name: /^A page that was open here does not exist/ });
+  const asked = (page: Page): string[] => {
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      void dialog.accept();
+    });
+    return dialogs;
   };
 
-  // Bob had saved everything. He has the whole text, and may go without a question.
-  const his = await noPage(bobs);
-  await expect(his.getByRole("textbox")).toHaveValue(
+  // Ana made the page and had saved everything. She has the whole text, and may go without a question.
+  await finds(anas, whole(anas));
+  await expect(whole(anas).getByRole("textbox", { name: "Text of the page" })).toHaveValue(
     all.map((line) => line.replace(/^\d+\|/, "")).join("\n"),
   );
-  await expect(text(bobs)).toBeHidden();
-  await expectAccessible(bobs);
-  const asked: string[] = [];
-  bobs.on("dialog", (dialog) => {
-    asked.push(dialog.type());
-    void dialog.accept();
-  });
-  await bobs.reload();
-  await expect(bobs.getByRole("button", { name: /^Account/ })).toBeVisible();
-  expect(asked).toEqual([]);
+  await expect(text(anas)).toBeHidden();
+  await expectAccessible(anas);
+  const hers = asked(anas);
+  await anas.reload();
+  await expect(anas.getByRole("button", { name: /^Account/ })).toBeVisible();
+  expect(hers).toEqual([]);
 
-  // Ana has it too, with the words that never reached the server, and she is asked before she goes.
-  const hers = await noPage(anas);
-  await expect(hers.getByRole("textbox")).toHaveValue(/ never-saved/);
-  await expect(hers.getByRole("textbox")).toHaveValue(/three/);
-  const question = anas.waitForEvent("dialog");
-  void anas.reload({ timeout: 5000 }).catch(() => undefined);
+  // Bob did not make it. He has his own unsaved words and nothing else of the page, and is asked
+  // before he goes.
+  const his = bobs.getByRole("textbox", { name: "Text that was not saved" });
+  await finds(bobs, his);
+  await expect(his).toHaveValue(" bobs-unsaved");
+  await expect(whole(bobs)).toBeHidden();
+  await expect(text(bobs)).toBeHidden();
+  const question = bobs.waitForEvent("dialog");
+  void bobs.reload({ timeout: 5000 }).catch(() => undefined);
   expect((await question).type()).toBe("beforeunload");
 });

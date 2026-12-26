@@ -2,10 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouter } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useState, type RefObject } from "react";
 
-import type { PageId, PageNode, PageState } from "@/api/types";
-import { useWorkspace } from "@/app/session";
+import type { Page, PageId, PageNode, PageState, UserId } from "@/api/types";
+import { useMe, useWorkspace } from "@/app/session";
 import { TopbarSlot } from "@/app/topbar-slot";
-import { PageBody } from "@/editor";
+import { PageBody, type Maker } from "@/editor";
 import { Failures } from "@/features/settings";
 import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
 import { pageIdOf, pageRef, useTree } from "@/features/tree";
@@ -115,7 +115,16 @@ function Unknown() {
   );
 }
 
-function LivePage({ node }: { node: PageNode }) {
+/**
+ * Who made the page, as its own answer says. `null` while only the tree has told of it: the tree
+ * does not say who made a page.
+ */
+function makerOf(page: Page | undefined, me: UserId): Maker | null {
+  if (page === undefined) return null;
+  return page.created_by?.user_id === me ? "me" : "another";
+}
+
+function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
   const editable = atLeastLevel(node.level, "edit");
   const menu = usePageMenu(node);
   const workspace = useWorkspace();
@@ -135,7 +144,13 @@ function LivePage({ node }: { node: PageNode }) {
         {/* The code of the editor is fetched when a page is first asked for. Until it is there,
             nothing stands in its place: its own skeleton follows at once. */}
         <Suspense>
-          <PageBody workspace={workspace.id} page={node.id} level={node.level} pages={pages} />
+          <PageBody
+            workspace={workspace.id}
+            page={node.id}
+            level={node.level}
+            pages={pages}
+            maker={maker}
+          />
         </Suspense>
         <Subpages node={node} editable={editable} />
       </article>
@@ -169,13 +184,14 @@ interface OpenPageProps {
   asked: Asked;
   /** The part of the address that stands for the page. */
   address: string;
+  maker: Maker | null;
 }
 
-function OpenPage({ node, state, asked, address }: OpenPageProps) {
+function OpenPage({ node, state, asked, address, maker }: OpenPageProps) {
   useAddressOf(node, address);
   switch (state.state) {
     case "live":
-      return <LivePage node={node} />;
+      return <LivePage node={node} maker={maker} />;
     case "trashed":
       return <TrashedPage node={node} state={state} asked={asked} />;
   }
@@ -191,6 +207,7 @@ function PageOf({ id, address }: { id: PageId; address: string }) {
   const workspace = useWorkspace();
   const tree = useTree();
   const asked = useQuery(pageQuery(workspace.id, id));
+  const maker = makerOf(asked.data, useMe().user_id);
   useVisit(workspace.id, id);
   const node = tree.status === "ready" ? tree.tree.byId.get(id) : undefined;
   const view = pageView({ id, node, asked });
@@ -202,7 +219,7 @@ function PageOf({ id, address }: { id: PageId; address: string }) {
       <VisuallyHidden>
         <span role="status">{became}</span>
       </VisuallyHidden>
-      <PageIn view={view} asked={asked} id={id} address={address} />
+      <PageIn view={view} asked={asked} id={id} address={address} maker={maker} />
     </div>
   );
 }
@@ -212,9 +229,10 @@ interface PageInProps {
   asked: Asked;
   id: PageId;
   address: string;
+  maker: Maker | null;
 }
 
-function PageIn({ view, asked, id, address }: PageInProps) {
+function PageIn({ view, asked, id, address, maker }: PageInProps) {
   switch (view.status) {
     case "loading":
       return <Unknown />;
@@ -224,7 +242,15 @@ function PageIn({ view, asked, id, address }: PageInProps) {
       // The screen that stands in for one that could not be loaded says it, and tries again.
       throw view.error;
     case "open":
-      return <OpenPage node={view.node} state={view.state} asked={asked} address={address} />;
+      return (
+        <OpenPage
+          node={view.node}
+          state={view.state}
+          asked={asked}
+          address={address}
+          maker={maker}
+        />
+      );
   }
 }
 

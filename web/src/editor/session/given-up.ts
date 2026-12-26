@@ -12,6 +12,7 @@ const GIVEN_UP: ReadonlySet<OfferReason> = new Set<OfferReason>([
   "restored",
   "forbidden",
   "gone",
+  "gone_own",
   "gone_saved",
 ]);
 
