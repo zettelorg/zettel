@@ -5,6 +5,7 @@ const PATHS = {
   chevron: ["m9 6 6 6-6 6"],
   check: ["m5 12.5 4.5 4.5L19 7.5"],
   info: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 11v5M12 7.8v.2"],
+  file: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5M9 13h6M9 17h4"],
 } as const;
 
 export type GlyphName = keyof typeof PATHS;

@@ -2,6 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { idOf } from "../../flat/model";
+import type { PageDirectory } from "../pages/directory";
 import { openMenu } from "../suggest/suggest";
 import {
   caret,
@@ -17,6 +18,16 @@ import {
 
 closePagesAfterEach();
 
+/** A workspace without pages: enough for links to pages to be offered. */
+const pages: PageDirectory = {
+  find: () => null,
+  subscribe: () => () => undefined,
+  search: () => [],
+  href: () => "",
+  open: () => undefined,
+  createSubpage: () => Promise.reject(new Error("There is no workspace")),
+};
+
 const menu = () => screen.queryByRole("listbox", { name: "Blocks" });
 const options = () => within(screen.getByRole("listbox")).getAllByRole("option");
 const labels = () => options().map((option) => option.querySelector("span.block")?.textContent);
@@ -24,7 +35,7 @@ const marked = () => options().find((option) => option.getAttribute("aria-select
 
 /** An empty line, "/" and the words, then Enter. */
 function ask(words: string, lines: readonly string[] = [""], at: [number, number] = [0, 0]) {
-  const page = openPage(lines);
+  const page = openPage(lines, { ui: [{ pages }] });
   caretAt(page, at);
   typeText(page, `/${words}`);
   press(page, "Enter");
@@ -89,7 +100,7 @@ describe("the menu behind /", () => {
   });
 
   it("is found by a part of a name, by another word and by the Markdown for it", () => {
-    const page = openPage([""]);
+    const page = openPage([""], { ui: [{ pages }] });
     caretAt(page, [0, 0]);
     typeText(page, "/");
     expect(labels()).toContain("Sub-page");

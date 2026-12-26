@@ -7,19 +7,28 @@ import { BLOCK_CHOICES, type BlockChoice, choiceOf, type Make } from "./catalogu
 import { find } from "./filter";
 import { insertLeaf, insertTable, makeText } from "./insert";
 
-/** What the blocks need that the text alone cannot give: a file, a page. */
-export interface BlockMakers {
-  image: (editor: Editor) => void;
-  file: (editor: Editor) => void;
-  pageLink: (editor: Editor) => void;
-  subpage: (editor: Editor) => void;
-}
+type Outside = Exclude<Make["is"], "text" | "divider" | "table">;
+
+/**
+ * What the blocks need that the text alone cannot give: a file, a page. One that is missing is not
+ * offered: a document without a server has no files.
+ */
+export type BlockMakers = Partial<Record<Outside, (editor: Editor) => void>>;
+
+const OUTSIDE: readonly Outside[] = ["image", "file", "pageLink", "subpage"];
+
+/** The kind of block as one that needs something from outside, or `null` for one that does not. */
+const outsideOf = (is: Make["is"]): Outside | null => OUTSIDE.find((name) => name === is) ?? null;
 
 /** In a table cell there is room for text only. */
 const fitsCell = ({ make }: BlockChoice): boolean => make.is === "pageLink";
 
-function offered(state: EditorState): readonly BlockChoice[] {
-  return state.selection.$from.depth > 1 ? BLOCK_CHOICES.filter(fitsCell) : BLOCK_CHOICES;
+function offered(state: EditorState, makers: BlockMakers): readonly BlockChoice[] {
+  const possible = BLOCK_CHOICES.filter(({ make }) => {
+    const needed = outsideOf(make.is);
+    return needed === null || makers[needed] !== undefined;
+  });
+  return state.selection.$from.depth > 1 ? possible.filter(fitsCell) : possible;
 }
 
 const toEntry = ({ id, label, hint, group, icon, shortcut }: BlockChoice): Entry => ({
@@ -47,9 +56,8 @@ export function makeBlock(editor: Editor, make: Make, typed: Asked | null, maker
     if (command) chain.command(({ state, dispatch }) => command(state, dispatch));
     chain.run();
   });
-  if (!command && make.is !== "text" && make.is !== "divider" && make.is !== "table") {
-    makers[make.is](editor);
-  }
+  const needed = outsideOf(make.is);
+  if (needed !== null) makers[needed]?.(editor);
 }
 
 /** The menu behind "/": every block, found by a part of its name. */
@@ -57,7 +65,7 @@ export const slashSource = (makers: BlockMakers): Source => ({
   name: "blocks",
   sign: "/",
   label: "Blocks",
-  entries: (query, state) => find(offered(state), query).map(toEntry),
+  entries: (query, state) => find(offered(state, makers), query).map(toEntry),
   pick: (id, asked, editor) => {
     const choice = choiceOf(id);
     if (choice) makeBlock(editor, choice.make, asked, makers);
