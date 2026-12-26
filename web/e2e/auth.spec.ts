@@ -82,6 +82,12 @@ test("a reset link sets a new password once, and ends the sessions that were ope
   expect(made.status).toBe(201);
   const link = pathOf(read(made.body, "url"));
 
+  // She has a dialog open, with a name typed into it, when her session ends under her.
+  await page.getByRole("button", { name: /switch workspace$/ }).click();
+  await page.getByRole("menuitem", { name: "New workspace…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New workspace" });
+  await dialog.getByLabel("Name").fill("Garden");
+
   const elsewhere = await newPerson(browser);
   await elsewhere.goto(link);
   await expect(
@@ -112,14 +118,9 @@ test("a reset link sets a new password once, and ends the sessions that were ope
   ).toBeVisible();
   await expectAccessible(again);
 
-  // Ana's page is still open, on a session that the reset has ended. What she does next is
-  // refused, the dialog asks her to sign in above the page, and the page keeps what she typed.
-  await page.getByRole("button", { name: /switch workspace$/ }).click();
-  await page.getByRole("menuitem", { name: "New workspace…" }).click();
-  const dialog = page.getByRole("dialog", { name: "New workspace" });
-  await dialog.getByLabel("Name").fill("Garden");
-  await dialog.getByRole("button", { name: "Create workspace" }).click();
-
+  // Ana's page is still open, on a session that the reset has ended. The workspace's socket tells
+  // it so at once: it asks her to sign in above the dialog, without her doing anything, and the
+  // dialog keeps what she typed.
   const prompt = page.getByRole("dialog", { name: "Sign in again" });
   await expect(prompt).toBeVisible();
   await expect(prompt.getByLabel("Email address")).toHaveValue(ana.email);
@@ -132,7 +133,7 @@ test("a reset link sets a new password once, and ends the sessions that were ope
   await prompt.getByLabel("Password", { exact: true }).fill(newPassword);
   await prompt.getByRole("button", { name: "Sign in" }).click();
   await expect(prompt).toBeHidden();
-  // Nothing was sent again by itself: the workspace is made when she asks once more.
+  // The dialog is as she left it, and nothing was sent by itself: the workspace is made when she asks.
   await expect(dialog.getByLabel("Name")).toHaveValue("Garden");
   await expect(page).toHaveURL(/\/w\/family$/);
   await dialog.getByRole("button", { name: "Create workspace" }).click();
