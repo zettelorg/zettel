@@ -32,6 +32,16 @@ struct Open {
     db: Db,
     /// The turn in the workspace that this writes in. It ends when the change is announced.
     turn: Option<Turn>,
+    row: Row,
+}
+
+/// Whether others can see the row of the workspace that a transaction writes in.
+#[derive(Debug, Clone, Copy)]
+enum Row {
+    /// It holds the row's lock, if it writes in a workspace at all.
+    Shared,
+    /// The transaction made it. Until it is committed, asking for the lock finds nothing.
+    New,
 }
 
 impl Open {
@@ -50,7 +60,7 @@ impl Open {
             let _ = tell.send(Err(undone));
             return;
         }
-        let Self { tx, db, turn } = self;
+        let Self { tx, db, turn, row } = self;
         let mut commit = Box::pin(tx.commit());
         let answer = tokio::time::timeout(COMMIT_LIMIT, &mut commit).await;
         let answer = answer.map(|answer| answer.map_err(DbError::from));
@@ -73,7 +83,11 @@ impl Open {
         db.hub.announce(Committed::Resync);
         drop(turn);
         let _ = tell.send(Err(outcome));
-        let over = settle(&db, committed.workspace_id());
+        let locked = match row {
+            Row::Shared => committed.workspace_id(),
+            Row::New => None,
+        };
+        let over = settle(&db, locked);
         if answered {
             over.await;
         } else {
@@ -119,9 +133,10 @@ async fn answer_or_over(
     }
 }
 
-/// Waits until a commit that did not answer is over, one way or the other.
-async fn settle(db: &Db, workspace_id: Option<WorkspaceId>) {
-    let Some(workspace_id) = workspace_id else {
+/// Waits until a commit that did not answer is over, one way or the other. `locked` is the workspace
+/// whose lock it holds.
+async fn settle(db: &Db, locked: Option<WorkspaceId>) {
+    let Some(workspace_id) = locked else {
         // There is no lock to ask for. It is over at the latest when Postgres stops the statement,
         // and most likely much sooner, so tell everyone once more on the way.
         let soon = STATEMENT_LIMIT / 6;
@@ -185,6 +200,7 @@ impl WriteTx {
             .await?;
         // Nobody else knows the id yet, so this does not wait.
         self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
+        self.open.row = Row::New;
         let entry = InstanceAudit::WorkspaceCreated { workspace, name };
         entry.record(self.conn(), Actor::Account(creator)).await?;
         Ok(LockedTx {
@@ -313,6 +329,7 @@ impl Db {
             tx: self.pool.begin().await?,
             db: self.clone(),
             turn,
+            row: Row::Shared,
         })
     }
 
