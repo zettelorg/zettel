@@ -1,3 +1,4 @@
+import { backoff, onWake, wasGood } from "@/lib/backoff";
 import { onErase } from "@/lib/erasers";
 
 import { socketEvent } from "./boundary";
@@ -20,17 +21,6 @@ const endings: Partial<Record<number, EventsEnd>> = {
   4403: "removed",
   4404: "deleted",
 };
-
-const longestWait = 30_000;
-/** A connection that held this long was a good one, so the next failure is a first one again. */
-const goodConnection = 60_000;
-const wasGood = (openedAt: number | null) =>
-  openedAt !== null && Date.now() - openedAt >= goodConnection;
-
-/** 1, 2, 4, 8, 16, 30 s, each times a random 0.5 to 1.5, so that clients do not return as one. */
-function backoff(failures: number): number {
-  return Math.min(1000 * 2 ** failures, longestWait) * (0.5 + Math.random());
-}
 
 function dispatch(on: EventHandlers, event: WorkspaceEvent): void {
   switch (event.type) {
@@ -80,15 +70,6 @@ async function whyRefused(workspace: WorkspaceId): Promise<EventsEnd | null> {
     if (behaviour === "sign_in") return "signed_out";
     return behaviour === "page" ? "removed" : null;
   }
-}
-
-/** Calls `wake` when the network is back, and when someone looks at the tab again. */
-function onWake(wake: () => void, signal: AbortSignal): void {
-  const onVisibility = () => {
-    if (document.visibilityState === "visible") wake();
-  };
-  window.addEventListener("online", wake, { signal });
-  document.addEventListener("visibilitychange", onVisibility, { signal });
 }
 
 /** How to open the sockets again that ended with their session. */
