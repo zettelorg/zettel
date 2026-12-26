@@ -105,9 +105,9 @@ pub use page::{
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};
 pub use sharing::{
-    AccessEntry, AccessLevel, AccessSource, GrantChange, Grantee, NewGuestInvite, OrphanPlace,
-    OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant, SharingMode,
-    SpaceAccessEntry, SpaceSharing, Takeover,
+    AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
+    NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
+    SharingMode, SpaceSharing, Takeover,
 };
 pub use space::{NewSpace, Space, SpaceEdit, SpaceKind, SpaceOrder};
 pub use sso::{

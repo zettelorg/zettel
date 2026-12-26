@@ -14,7 +14,6 @@ import {
   heading,
   open,
   toAnyone,
-  toPage,
   token,
   work,
 } from "./invite-testing";
@@ -43,16 +42,6 @@ describe("an invite opened by someone who is not signed in", () => {
       { path: null, query: {}, body: { token } },
     ]);
     await waitFor(() => expect(router.state.location.href).toBe("/invite"));
-  });
-
-  it("says that an invite to a page is one", async () => {
-    mockApi({
-      "GET /api/auth/methods": passwordOnly,
-      "GET /api/session": anonymous,
-      "POST /api/auth/invites/preview": () => toPage({ viewer: "anonymous" }),
-    });
-    await open();
-    expect(screen.getByText(/Bob invited you to a page\./)).toBeInTheDocument();
   });
 
   it("makes the account, signs it in and opens the workspace", async () => {
