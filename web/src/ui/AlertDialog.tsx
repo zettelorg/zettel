@@ -77,6 +77,15 @@ function useConfirm(options: ConfirmOptions) {
   const watching = useRef(false);
   const busy = pending || options.confirming === true;
   const overdue = useOverdue(busy);
+  // A dialog closed by its owner, or taken off the page, is no longer watched either: what the
+  // action does next is reported by a toast, and an old failure is not there on reopening.
+  if (!open && failure !== null) setFailure(null);
+  useEffect(() => {
+    if (!open) watching.current = false;
+    return () => {
+      watching.current = false;
+    };
+  }, [open]);
 
   const settle = (outcome: { failed: false } | { failed: true; error: unknown }) => {
     setPending(false);
@@ -94,6 +103,8 @@ function useConfirm(options: ConfirmOptions) {
     open,
     busy,
     overdue,
+    /** Whether the dialog itself runs the action, and so can report how it ends. */
+    reports: pending,
     failure,
     /** Escape, Cancel and the trigger. A running action holds the dialog, but not for ever. */
     requestOpen: (next: boolean) => {
@@ -144,7 +155,7 @@ export function AlertDialog({
   ref,
   ...state
 }: AlertDialogProps) {
-  const { open, busy, overdue, failure, requestOpen, confirm } = useConfirm(state);
+  const { open, busy, overdue, reports, failure, requestOpen, confirm } = useConfirm(state);
   const cancelRef = useRef<HTMLButtonElement>(null);
   return (
     <BaseAlertDialog.Root open={open} onOpenChange={requestOpen}>
@@ -164,8 +175,9 @@ export function AlertDialog({
               </BaseAlertDialog.Description>
               <FormError className="mt-3">{failure}</FormError>
               <p role="status" className={overdue ? "mt-3 text-sm text-ink-muted" : "sr-only"}>
-                {overdue &&
-                  "This is taking longer than usual. You can close this and carry on: you will be told if it fails."}
+                {overdue && "This is taking longer than usual. You can close this and carry on."}
+                {/* Only a dialog that runs the action itself can keep this promise. */}
+                {overdue && reports && " You will be told if it fails."}
               </p>
             </div>
             <footer className={overlayFooter}>

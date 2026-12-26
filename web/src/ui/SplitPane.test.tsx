@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -152,6 +152,31 @@ describe("SplitPane", () => {
 
     fireEvent.pointerUp(handle(), { pointerId: 1 });
     expect(saved("test.sidebar")).toBe("300");
+  });
+
+  it("saves where the drag ended when the last move and the release arrive together", () => {
+    writeStored("test.sidebar", "230");
+    render(<Split storageKey="test.sidebar" />);
+    fireEvent.pointerDown(handle(), { button: 0, clientX: 230, pointerId: 1 });
+
+    // One batch: the release is handled before the move has been rendered.
+    act(() => {
+      fireEvent.pointerMove(handle(), { clientX: 330, pointerId: 1 });
+      fireEvent.pointerUp(handle(), { pointerId: 1 });
+    });
+
+    expect(saved("test.sidebar")).toBe("330");
+    expect(handle()).toHaveAttribute("aria-valuenow", "330");
+  });
+
+  it("saves the width it had when a press ends without a move", () => {
+    writeStored("test.sidebar", "230");
+    render(<Split storageKey="test.sidebar" />);
+
+    fireEvent.pointerDown(handle(), { button: 0, clientX: 230, pointerId: 1 });
+    fireEvent.pointerUp(handle(), { pointerId: 1 });
+
+    expect(saved("test.sidebar")).toBe("230");
   });
 
   it("saves a reset by double click", async () => {
