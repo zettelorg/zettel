@@ -1,14 +1,35 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 const app = "Zettel";
 
-/** The address whose heading last had its turn, per router. */
+/** What the heading of each router last announced: an address, or what a screen said it shows. */
 const announced = new WeakMap<object, string>();
+
+/** How large the heading is drawn. */
+const sizes = {
+  /** The name of a screen of the app. */
+  screen: "text-h2 leading-tight",
+  /** The title of a page of the person's own writing. */
+  page: "text-h1 leading-[1.15] shell:text-title",
+} as const;
 
 export interface PageHeadingProps {
   /** The name of the screen. It is also the title of the window. */
   title: string;
+  /**
+   * What the heading holds when that is more than its name, as a title that can be typed over.
+   * The heading is then called `title` all the same.
+   */
+  children?: ReactNode;
+  /**
+   * What the screen shows, for a screen whose address can change under it: a page keeps its turn
+   * when it is renamed and its address follows the new title. Without it the address decides.
+   */
+  place?: string;
+  /** What takes focus on arrival in place of the heading: the field of a page without a title. */
+  arrival?: RefObject<HTMLElement | null>;
+  size?: keyof typeof sizes;
   className?: string;
 }
 
@@ -16,12 +37,23 @@ export interface PageHeadingProps {
  * The one `h1` of a screen. It names the window, and gets focus when a navigation leads to the
  * screen, so that a screen reader says where one has arrived and Tab goes on from there. It may
  * come late, once the data for it is loaded. On the first page of a visit focus stays put.
+ *
+ * The window is named after the heading only while the heading is drawn: when it goes, as it does
+ * when a page is taken away from the reader, the window is called by the app's name again.
  */
-export function PageHeading({ title, className }: PageHeadingProps) {
+export function PageHeading({
+  title,
+  children,
+  place,
+  arrival,
+  size = "screen",
+  className,
+}: PageHeadingProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const router = useRouter();
   // The address whose screens are drawn, not the one a navigation is still on its way to.
   const path = useRouterState({ select: ({ resolvedLocation }) => resolvedLocation?.pathname });
+  const here = place ?? path;
 
   useEffect(() => {
     document.title = `${title} · ${app}`;
@@ -31,19 +63,20 @@ export function PageHeading({ title, className }: PageHeadingProps) {
   }, [title]);
 
   useEffect(() => {
-    if (path === undefined) return;
+    if (here === undefined) return;
     const before = announced.get(router);
-    announced.set(router, path);
-    if (before !== undefined && before !== path) heading.current?.focus();
-  }, [path, router]);
+    announced.set(router, here);
+    if (before !== undefined && before !== here) (arrival?.current ?? heading.current)?.focus();
+  }, [here, router, arrival]);
 
   return (
     <h1
       ref={heading}
       tabIndex={-1}
-      className={`text-h2 leading-tight font-bold tracking-title outline-none ${className ?? ""}`}
+      aria-label={children === undefined ? undefined : title}
+      className={`${sizes[size]} font-bold tracking-title outline-none ${className ?? ""}`}
     >
-      {title}
+      {children ?? title}
     </h1>
   );
 }
