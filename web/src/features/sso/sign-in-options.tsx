@@ -1,19 +1,20 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import type { PasswordSignIn, ProviderName, SignInMethods, StartSso } from "@/api/types";
-import { signedOutHere } from "@/lib/signed-out";
-import { Button, cx, FormError, Icon, Skeleton, Spinner, VisuallyHidden } from "@/ui";
+import type { PasswordSignIn, ProviderName, StartSso } from "@/api/types";
 import { textLink } from "@/lib/auth-page";
+import { signedOutHere } from "@/lib/signed-out";
+import { Button, cx, FormError, Icon, Spinner } from "@/ui";
 
 import { useSignInAddress, type Place, type SignInAddress } from "./address";
-import { useAutomaticStart } from "./automatic";
+import { choseToStay, useAutomaticStart } from "./automatic";
 import { FailureNotice } from "./failures";
-import { Or, ProviderButtons } from "./parts";
+import { AskAgain, Asking, FormPlace, Or, ProviderButtons } from "./parts";
 import { returnPath } from "./return-path";
 import { LastUserWarning } from "./signed-out-notice";
-import { useEver, useReveal, useSlow } from "./use-reveal";
-import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
+import { methodsOf, providerNameOf, useStanding, type Standing } from "./standing";
+import { useEver, useReveal } from "./use-reveal";
+import { useStartSso } from "./use-sign-in-methods";
 
 /** `fresh`: the provider has to ask who it is now, also of somebody it still knows. */
 export type SignInProof = "any" | "fresh";
@@ -52,55 +53,23 @@ const formBeside = {
   admins: false,
 } as const satisfies Record<PasswordSignIn, boolean>;
 
-/** What the server has said about signing in, so far. */
-interface Standing {
-  /** What it last said it offers, also when asking again has failed since. */
-  known: SignInMethods | null;
-  /** The same, if there is a provider among it. */
-  offered: SignInMethods | null;
-  /** It was asked and did not say. */
-  failed: boolean;
-  /** It has not answered yet. */
-  asking: boolean;
-  /** What "the provider" is called in the sentences here. */
-  name: ProviderName;
-}
-
-function standingOf(data: SignInMethods | undefined, isError: boolean): Standing {
-  const known = data ?? null;
-  const failed = known === null && isError;
-  const offered = known !== null && known.providers.length > 0 ? known : null;
-  const name = offered?.providers[0]?.name ?? "the sign-in provider";
-  return { known, offered, failed, asking: known === null && !failed, name };
-}
-
 /**
  * Whether the page puts the password form on the screen. It never waits for the server for
  * long: a password must work on a day when everything else about signing in does not.
  * `slow`: the server has taken long enough that the form shows without its answer.
  */
-function wantsForm(address: SignInAddress, { known, failed }: Standing, slow: boolean): boolean {
-  if (address.password || slow || failed) return true;
-  if (known === null) return false;
-  if (known.providers.length === 0 || formBeside[known.password]) return true;
-  // Where the form is folded away, a failure whose way on is the password opens it.
-  return address.failure?.next === "password";
-}
-
-/** While the server is asked what it offers: the shape of what may come. */
-function Asking({ formShown }: { formShown: boolean }) {
-  return (
-    <div aria-busy="true" className="grid gap-4">
-      <VisuallyHidden>Checking how you can sign in</VisuallyHidden>
-      <Skeleton shape="block" className="h-control-lg" />
-      {!formShown && (
-        <>
-          <Skeleton shape="block" className="h-field" />
-          <Skeleton shape="block" className="h-field" />
-        </>
-      )}
-    </div>
-  );
+function wantsForm(address: SignInAddress, standing: Standing, slow: boolean): boolean {
+  if (address.password) return true;
+  switch (standing.state) {
+    case "asking":
+      return slow;
+    case "failed":
+    case "plain":
+      return true;
+    case "offered":
+      // Where the form is folded away, a failure whose way on is the password opens it.
+      return formBeside[standing.methods.password] || address.failure?.next === "password";
+  }
 }
 
 interface FoldProps {
@@ -157,58 +126,58 @@ interface ChoicesProps extends Pick<SignInOptionsProps, "place" | "passwordForm"
   onAskAgain: () => void;
 }
 
-/**
- * Everything there is to choose from. The password form is drawn in one place whatever changes
- * around it, so that what somebody typed stays when the server answers late, or differently.
- */
-function Choices(props: ChoicesProps) {
-  const { place, passwordForm, address, standing, sso, purpose, form, onAskAgain } = props;
-  const { offered, failed, asking, name } = standing;
-  const formId = useId();
+/** The provider's buttons, with what has to be said about pressing them here. */
+function Providers({ place, address, standing, sso, purpose }: ChoicesProps) {
+  if (standing.state !== "offered") return null;
+  const { methods, first } = standing;
   // On the sign-in page, unless its address says that the person signed out just now: the page
   // then tells them what that leaves open. A dialog is for somebody who is still at work.
   const warns = place === "page" && !address.signedOut;
   return (
     <>
-      {asking ? (
-        <Asking formShown={form.shown} />
+      {warns && <LastUserWarning providers={methods.providers} verb="Continue" />}
+      <div className="grid gap-2">
+        <ProviderButtons methods={methods} sso={sso} purpose={purpose} verb="Continue" />
+        {place === "dialog" && (
+          <p className="text-xs text-pretty text-ink-muted">
+            Continuing leaves this page for {first.name} and returns to it afterwards. What you have
+            not saved here is lost.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Everything there is to choose from. The password form is drawn in one place whatever changes
+ * around it, so that what somebody typed stays when the server answers late, or differently.
+ */
+function Choices(props: ChoicesProps) {
+  const { passwordForm, address, standing, sso, form, onAskAgain } = props;
+  const formId = useId();
+  const name = providerNameOf(standing);
+  return (
+    <>
+      {standing.state === "asking" ? (
+        <Asking formShown={form.shown}>Checking how you can sign in</Asking>
       ) : (
         <FailureNotice words={address.failure} provider={name} />
       )}
-      {offered !== null && warns && (
-        <LastUserWarning providers={offered.providers} verb="Continue" />
-      )}
-      {offered !== null && (
-        <div className="grid gap-2">
-          <ProviderButtons methods={offered} sso={sso} purpose={purpose} verb="Continue" />
-          {place === "dialog" && (
-            <p className="text-xs text-pretty text-ink-muted">
-              Continuing leaves this page for {name} and returns to it afterwards. What you have not
-              saved here is lost.
-            </p>
-          )}
-        </div>
-      )}
+      <Providers {...props} />
       <FormError>{sso.failure}</FormError>
-      {offered !== null &&
-        dividers[offered.password]({
+      {standing.state === "offered" &&
+        dividers[standing.methods.password]({
           open: form.shown,
           controls: formId,
           provider: name,
           connects: address.failure?.next === "password",
           onToggle: form.toggle,
         })}
-      <div id={formId} hidden={!form.shown} className="grid gap-4">
-        {form.mounted && passwordForm}
-      </div>
-      {failed && (
-        <p className="text-sm text-pretty text-ink-muted">
-          The server could not say whether there are other ways to sign in.{" "}
-          <button type="button" className={textLink} onClick={onAskAgain}>
-            Ask again
-          </button>
-        </p>
-      )}
+      <FormPlace id={formId} form={form}>
+        {passwordForm}
+      </FormPlace>
+      {standing.state === "failed" && <AskAgain onAskAgain={onAskAgain} />}
     </>
   );
 }
@@ -219,37 +188,46 @@ function Choices(props: ChoicesProps) {
  * it is the password form and nothing else.
  */
 export function SignInOptions({ place, proof, returnTo, passwordForm }: SignInOptionsProps) {
-  const methods = useSignInMethods();
+  const { standing, slow, askAgain } = useStanding();
   const address = useSignInAddress(place);
   const sso = useStartSso();
   const group = useRef<HTMLDivElement>(null);
   const [stayed, setStayed] = useState(false);
 
-  const standing = standingOf(methods.data, methods.isError);
-  const slow = useSlow(standing.asking);
   const form = useReveal(wantsForm(address, standing, slow));
   const purpose = { purpose: purposes[proof], return_to: returnPath(returnTo) };
 
   // Not `form.shown`: with a provider next to it, the form shows in the same moment the server
   // answers, and that is no reason to stay.
-  const formCameFirst = useEver(slow || standing.failed);
-  const arrival = { place, address, signedOut: signedOutHere(), formCameFirst };
-  const { known } = standing;
-  const automatic = useAutomaticStart(known && { ...arrival, methods: known }, (provider) => {
-    // Nobody pressed anything, so this page does not stay in the history: Back would land on a
-    // page that leaves again.
-    sso.start({ provider: provider.key, name: provider.name, purpose, how: "replace" });
-  });
+  const formCameFirst = useEver(slow || standing.state === "failed");
+  const methods = methodsOf(standing);
+  const arrival = methods && {
+    place,
+    address,
+    signedOut: signedOutHere(),
+    stayed: choseToStay(),
+    formCameFirst,
+    methods,
+  };
+  const automatic = useAutomaticStart(
+    arrival,
+    (provider) => {
+      // Nobody pressed anything, so this page does not stay in the history: Back would land on
+      // a page that leaves again.
+      sso.start({ provider: provider.key, name: provider.name, purpose, how: "replace" });
+    },
+    sso.tried,
+  );
 
   // The button that had focus is gone. What takes its place says what the choice is now.
   useEffect(() => {
     if (stayed) group.current?.focus();
   }, [stayed]);
 
-  if (automatic.going !== null && !sso.tried) {
+  if (automatic.going !== null) {
     const stay = () => {
       sso.stay();
-      automatic.wait();
+      automatic.stay();
       setStayed(true);
     };
     return <OnTheWay name={automatic.going.name} onStay={stay} />;
@@ -270,7 +248,7 @@ export function SignInOptions({ place, proof, returnTo, passwordForm }: SignInOp
         sso={sso}
         purpose={purpose}
         form={form}
-        onAskAgain={() => void methods.refetch()}
+        onAskAgain={askAgain}
       />
     </div>
   );

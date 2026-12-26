@@ -6,9 +6,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { markSignedOut } from "@/lib/signed-out";
 import { apiFailure, mockApi } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 
 import { leaveForProvider, stopLeaving } from "./leave";
-import { METHODS, options, passwordForm, providerButton, START } from "./sign-in-options.fixtures";
+import {
+  METHODS,
+  options,
+  passwordForm,
+  providerButton,
+  typed,
+  START,
+} from "./sign-in-options.fixtures";
 import { authorize, methods, renderAt } from "./testing";
 
 vi.mock("./leave");
@@ -90,6 +98,47 @@ describe("going to the provider without a click", () => {
     expect(await providerButton()).toBeEnabled();
     expect(api.calls(START)).toHaveLength(1);
     expect(leaveForProvider).not.toHaveBeenCalled();
+  });
+
+  it("is over once it has failed: a click afterwards keeps the form, and what was typed into it", async () => {
+    const user = userEvent.setup();
+    const answer = deferred();
+    const api = mockApi({ [METHODS]: redirecting, [START]: () => apiFailure("unavailable") });
+    renderAt("/login", options());
+    await screen.findByRole("alert");
+    await user.type(typed(), "ana@");
+
+    api.mock({
+      [START]: async () => {
+        await answer.promise;
+        return { url: authorize };
+      },
+    });
+    const button = await providerButton();
+    await user.click(button);
+
+    await waitFor(() => expect(button).toHaveAttribute("aria-busy", "true"));
+    expect(screen.queryByText(/Taking you to/)).not.toBeInTheDocument();
+    expect(typed()).toHaveValue("ana@");
+    expect(button).toHaveFocus();
+    answer.resolve();
+    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
+  });
+
+  it("stays stopped in this tab: coming back to the page does not leave again", async () => {
+    const user = userEvent.setup();
+    const api = mockApi({ [METHODS]: redirecting, [START]: () => ({ url: authorize }) });
+    const first = renderAt("/login", options());
+    await user.click(await screen.findByRole("button", { name: "Stay here" }));
+    await providerButton();
+    first.unmount();
+
+    // Back from the provider, to a page that the browser draws anew.
+    renderAt("/login", options());
+
+    expect(await providerButton()).toBeEnabled();
+    expect(screen.queryByText(/Taking you to/)).not.toBeInTheDocument();
+    expect(api.calls(START)).toHaveLength(1);
   });
 
   it("does not happen in a tab that is reloaded after somebody signed out in another one", async () => {
