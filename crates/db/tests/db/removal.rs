@@ -2,7 +2,6 @@
 //! it, and in the end nothing is left.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
@@ -14,7 +13,7 @@ use zettel_db::{Channel, Db, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree};
 
-use crate::support::{eventually, handle, principal, refusal, refused_as, scope, session, world};
+use crate::support::{handle, principal, refusal, refused_as, scope, session, world};
 use crate::tenancy::{tenant_rows, until_waiting};
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
@@ -78,14 +77,14 @@ async fn left(test_db: &TestDb) -> Result<usize> {
     .await
 }
 
-/// Removes some of what was deleted, and is stopped in the middle, as when the server ends.
-async fn remove_a_part(test_db: &TestDb, db: &Db) -> Result<()> {
+/// Removes some of what was deleted, and ends in the middle. A look at it later goes on.
+async fn remove_a_part(test_db: &TestDb, tree: &Tree<'_>, db: &Db) -> Result<()> {
     let before = left(test_db).await?;
-    let begun = eventually(async || Ok(left(test_db).await? < before));
-    tokio::select! {
-        done = db.remove_deleted() => anyhow::bail!("it was done at once: {done:?}"),
-        begun = begun => begun?,
-    }
+    tree.stop_removing().await?;
+    ensure!(db.remove_deleted().await.is_err(), "it was not stopped");
+    // The clean-up of the server says so, and is asked again.
+    ensure!(!db.clean_up_dropped().await, "nobody was told");
+    tree.go_on_removing().await?;
     let now = left(test_db).await?;
     ensure!(0 < now && now < before, "{now} of {before} are left");
     Ok(())
@@ -182,7 +181,7 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
         Ok(())
     };
     look("at once").await?;
-    remove_a_part(&test_db, &db).await?;
+    remove_a_part(&test_db, &tree, &db).await?;
     look("with a part removed").await?;
 
     // Its address is free, also while its rows are there.
@@ -275,7 +274,7 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
         Ok(())
     };
     look("at once").await?;
-    remove_a_part(&test_db, &db).await?;
+    remove_a_part(&test_db, &tree, &db).await?;
     look("with a part removed").await?;
 
     // Theirs alone are left in a space.

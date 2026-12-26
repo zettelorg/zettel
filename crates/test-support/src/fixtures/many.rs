@@ -25,7 +25,41 @@ const ON_EACH: [&str; 6] = [
      SELECT workspace_id, id, parent_id FROM pages WHERE title LIKE 'Page %'",
 ];
 
+/// From now on no page can be deleted once there are only 60, in all workspaces together. So the removal of
+/// many of them ends in the middle, always at the same place.
+const STOP: &str = "
+    CREATE FUNCTION stop_removing() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+        IF (SELECT count(*) FROM pages) <= 60 THEN
+            RAISE 'the test stops here';
+        END IF;
+        RETURN NULL;
+    END $$;
+    CREATE TRIGGER stop_removing BEFORE DELETE ON pages FOR EACH STATEMENT EXECUTE FUNCTION stop_removing()";
+
 impl Tree<'_> {
+    /// Has whoever removes pages fail as soon as only 60 are left, in all workspaces together.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it was called before.
+    pub async fn stop_removing(&self) -> anyhow::Result<()> {
+        sqlx::raw_sql(STOP).execute(self.pool).await?;
+        Ok(())
+    }
+
+    /// Takes [`Tree::stop_removing`] back.
+    ///
+    /// # Errors
+    ///
+    /// Fails if that was never called.
+    pub async fn go_on_removing(&self) -> anyhow::Result<()> {
+        sqlx::raw_sql("DROP FUNCTION stop_removing CASCADE")
+            .execute(self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// So many pages below `top`, ten in each, called `Page 1` and so on.
     ///
     /// # Errors
