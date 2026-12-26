@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { deferred } from "../test/deferred";
 import { ALERT_DIALOG_PATIENCE_MS, AlertDialog } from "./AlertDialog";
 import { Button } from "./Button";
 import { dismissToast, Toaster } from "./Toast";
@@ -30,17 +31,6 @@ async function expectClosed() {
   await waitFor(() => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
-}
-
-/** A promise settled by the test, standing in for a request. */
-function deferred() {
-  let resolve: () => void = () => undefined;
-  let reject: (reason: Error) => void = () => undefined;
-  const promise = new Promise<void>((onResolve, onReject) => {
-    resolve = onResolve;
-    reject = onReject;
-  });
-  return { promise, resolve, reject };
 }
 
 describe("AlertDialog", () => {
@@ -301,7 +291,9 @@ describe("AlertDialog, when the action never answers", () => {
   it("lets the user leave after a while, and says so", async () => {
     const user = await waitOutPatience();
 
-    expect(screen.getByRole("status")).toHaveTextContent("This is taking longer than usual.");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This is taking longer than usual. You can close this and carry on. You will be told if it fails.",
+    );
     const close = screen.getByRole("button", { name: "Close" });
     expect(close).toBeEnabled();
     expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute("aria-busy", "true");

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
 import { clamp } from "../lib/clamp";
 import { readStored, writeStored } from "../lib/storage";
@@ -54,17 +54,21 @@ function useResize({ limits, storageKey, collapsed }: ResizeOptions) {
   // The handle is gone while collapsed, and with it the pointerup that would end the drag.
   if (collapsed && drag !== null) setDrag(null);
   const { size } = sized;
+  // The width the drag has reached. The last move and the release can arrive before React has
+  // rendered the move, and the rendered `size` is then one step behind.
+  const reached = useRef(size);
 
   /** Only what the user did is saved: nothing is written on mount or when the key changes. */
   const resize = (next: number, save: boolean) => {
     const clamped = clampSize(next, limits);
+    reached.current = clamped;
     setSized({ key: storageKey, size: clamped });
     if (save && storageKey !== undefined) writeStored(storageKey, String(clamped));
   };
   const endDrag = () => {
     if (drag === null) return;
     setDrag(null);
-    resize(size, true);
+    resize(reached.current, true);
   };
 
   return {
@@ -73,6 +77,7 @@ function useResize({ limits, storageKey, collapsed }: ResizeOptions) {
     onPointerDown(event: PointerEvent<HTMLDivElement>) {
       if (event.button !== 0) return;
       event.currentTarget.setPointerCapture(event.pointerId);
+      reached.current = size;
       setDrag({ x: event.clientX, from: size });
     },
     onPointerMove(event: PointerEvent<HTMLDivElement>) {
