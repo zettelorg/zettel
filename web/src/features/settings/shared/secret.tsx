@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Timestamp } from "@/api/types";
 import { Button, Callout, CopyField, Dialog } from "@/ui";
 
+import { onSingleClick } from "./once";
 import { formatMoment } from "./time";
 
 export type SecretKind = "invite_link" | "reset_link" | "api_token";
@@ -92,7 +93,8 @@ function Reveal({ secret, onClose }: RevealProps) {
             </Button>
           </>
         ) : (
-          <Button variant="primary" onClick={onClose}>
+          // It may open under a finger that has just tapped the button that asked for it.
+          <Button variant="primary" onClick={onSingleClick(onClose)}>
             I have copied it
           </Button>
         )

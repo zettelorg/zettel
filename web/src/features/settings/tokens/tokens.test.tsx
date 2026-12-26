@@ -178,9 +178,29 @@ describe("a new token", () => {
     expect(await row("Sync")).toBeInTheDocument();
   });
 
+  it("takes the form away the moment the secret is there, not when the list is back", async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    serve("member", {
+      [`POST ${W}/tokens`]: () => ({ token: backup, secret }),
+      [`GET ${W}/tokens`]: () => {
+        asked += 1;
+        return asked === 1 ? [backup] : new Promise(() => undefined);
+      },
+    });
+    renderApp(path);
+
+    const form = await openForm(user);
+    await user.type(within(form).getByLabelText("Name"), "Sync");
+    await user.click(within(form).getByRole("button", { name: "Create token" }));
+
+    expect(await screen.findByRole("dialog", { name: "Copy your new token" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "New token", hidden: true })).toBeNull();
+  });
+
   it("says what to do when the role no longer allows the scope", async () => {
     const user = userEvent.setup();
-    serve("admin", { [`POST ${W}/tokens`]: () => apiFailure("forbidden") });
+    const { api } = serve("admin", { [`POST ${W}/tokens`]: () => apiFailure("forbidden") });
     renderApp(path);
 
     const form = await openForm(user);
@@ -191,6 +211,31 @@ describe("a new token", () => {
       "Your role in Family does not allow a token that may do this. Choose a narrower one.",
     );
     expect(queryToast("Mocked forbidden")).not.toBeInTheDocument();
+    // The role has changed, so the session is asked who the viewer is now.
+    await waitFor(() => expect(api.calls("GET /api/session").length).toBeGreaterThan(1));
+  });
+});
+
+describe("revoking a token that is gone", () => {
+  it("says so, without a toast, and shows the list as it is", async () => {
+    const user = userEvent.setup();
+    const { api, change } = serve("member", {
+      [`DELETE ${W}/tokens/{token_id}`]: () => {
+        change([unused, old]);
+        return apiFailure("not_found");
+      },
+    });
+    renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "Revoke Backup script" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Revoke token" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This token is gone already.",
+    );
+    expect(queryToast("Mocked not_found")).not.toBeInTheDocument();
+    expect(api.calls(`GET ${W}/tokens`)).toHaveLength(2);
   });
 });
 

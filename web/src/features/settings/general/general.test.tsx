@@ -115,6 +115,26 @@ describe("deleting the workspace", () => {
     ]);
   });
 
+  // After "Cancel" the workspace would be deleted all the same: the request cannot be called back.
+  it("cannot be left while the request is on its way", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/session": () => anaAs("owner"),
+      [`DELETE ${W}`]: () => new Promise(() => undefined),
+    });
+    renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "Delete workspace…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Type family to confirm"), "family");
+    await user.click(within(dialog).getByRole("button", { name: "Delete workspace" }));
+
+    expect(await within(dialog).findByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("dialog", { name: "Delete Family for everyone?" })).toBeInTheDocument();
+  });
+
   it("stays open and says why when the server refuses", async () => {
     const user = userEvent.setup();
     mockApi({

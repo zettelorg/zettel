@@ -182,6 +182,31 @@ describe("a new invite", () => {
     expect(within(shown).getByLabelText("Invite link")).toHaveValue(url);
   });
 
+  it("takes the form away the moment the link is there, not when the list is back", async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    serve({
+      [`POST ${W}/invites`]: () => ({
+        invite: pending,
+        link: { url, expires_at: pending.expires_at },
+      }),
+      // The list after the invite was made never arrives.
+      [`GET ${W}/invites`]: () => {
+        asked += 1;
+        return asked === 1 ? [pending] : new Promise(() => undefined);
+      },
+    });
+    renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "New invite" }));
+    await user.click(await screen.findByRole("button", { name: "Create invite" }));
+
+    expect(await screen.findByRole("dialog", { name: "Copy the invite link" })).toBeInTheDocument();
+    // Not behind the link either, where a second tap would land on it.
+    expect(screen.queryByRole("dialog", { name: "New invite", hidden: true })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create invite", hidden: true })).toBeNull();
+  });
+
   it("starts as a member's invite for a week, with an empty note", async () => {
     const user = userEvent.setup();
     const { api } = serve({
@@ -228,6 +253,8 @@ describe("a new link for an invite", () => {
       { path: { workspace_id, invite_id: pending.id }, query: {}, body: null },
     ]);
     expect(remembered(queryClient)).not.toContain(secret);
+    // The invite counts as made by the viewer now, so the list is asked for again.
+    expect(api.calls(`GET ${W}/invites`)).toHaveLength(2);
   });
 
   it("says what to do when the invite was used or ran out meanwhile", async () => {
@@ -243,6 +270,21 @@ describe("a new link for an invite", () => {
       "This invite was accepted or has run out in the meantime. Make a new invite instead.",
     );
     expect(queryToast("Mocked conflict")).not.toBeInTheDocument();
+  });
+
+  it("says that the invite is gone when somebody else revoked it", async () => {
+    const user = userEvent.setup();
+    serve({ [`POST ${W}/invites/{invite_id}/link`]: () => apiFailure("not_found") });
+    renderApp(path);
+
+    await choose(user, "For Dee", "Make a new link…");
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Make new link" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This invite is gone: someone has revoked it in the meantime. Make a new invite instead.",
+    );
+    expect(queryToast("Mocked not_found")).not.toBeInTheDocument();
   });
 });
 
@@ -270,6 +312,47 @@ describe("revoking", () => {
     expect(api.calls(`DELETE ${W}/invites/{invite_id}`)).toEqual([
       { path: { workspace_id, invite_id: pending.id }, query: {}, body: null },
     ]);
+  });
+
+  it("says that there is nothing to revoke once the invite was accepted, and what to do instead", async () => {
+    const user = userEvent.setup();
+    const { api, change } = serve({
+      [`DELETE ${W}/invites/{invite_id}`]: () => {
+        change([{ ...pending, status: { status: "accepted", at: daysFromNow(0), by: null } }]);
+        return apiFailure("conflict");
+      },
+    });
+    renderApp(path);
+
+    await choose(user, "For Dee", "Revoke…");
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Revoke invite" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This invite has been accepted in the meantime, so there is nothing left to revoke. To take the person out again, remove them on the Members page.",
+    );
+    expect(queryToast("Mocked conflict")).not.toBeInTheDocument();
+    // Behind the dialog the list says so as well.
+    expect(api.calls(`GET ${W}/invites`)).toHaveLength(2);
+    expect(screen.getByText("Accepted")).toBeInTheDocument();
+  });
+
+  it("takes an expired one that is gone already off the list without a word", async () => {
+    const user = userEvent.setup();
+    const { change } = serve({
+      [`DELETE ${W}/invites/{invite_id}`]: () => {
+        change([pending, accepted]);
+        return apiFailure("not_found");
+      },
+    });
+    renderApp(path);
+
+    await choose(user, "Old one", "Remove from the list");
+
+    await waitFor(() =>
+      expect(screen.queryByRole("row", { name: /^Old one/ })).not.toBeInTheDocument(),
+    );
+    expect(queryToast("Mocked not_found")).not.toBeInTheDocument();
   });
 
   it("removes an expired one without asking: nothing is lost", async () => {

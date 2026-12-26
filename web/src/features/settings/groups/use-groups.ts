@@ -5,8 +5,10 @@ import { request } from "@/api/request";
 import type { Group, GroupId, UserId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
+import { useAttempts } from "../shared/attempts";
 import { showAtOnce } from "../shared/optimistic";
-import { refusals } from "../shared/refusals";
+import { refusals, refusalsAbout } from "../shared/refusals";
+import { settle } from "../shared/settle";
 
 export function useGroups() {
   const { id } = useWorkspace();
@@ -17,9 +19,22 @@ export function useGroups() {
   });
 }
 
-export function nameRefusals(name: string) {
-  return refusals(["conflict", `A group called ${name} exists already. Choose another name.`]);
-}
+const groupGone = "This group is gone: someone has deleted it in the meantime.";
+
+/**
+ * What saving a name is refused for, about the name that was sent. The server answers `conflict`
+ * for a name that is taken, naming the field, and for a workspace that is full, naming none.
+ */
+export const nameRefusals = refusalsAbout<string>(
+  [
+    "conflict",
+    (name, field) =>
+      field === "name"
+        ? `A group called ${name} exists already. Choose another name.`
+        : "A workspace has at most 200 groups. Delete one that is no longer needed, then make this one.",
+  ],
+  ["not_found", () => groupGone],
+);
 
 /** Makes a group, or renames `group` when there is one. */
 export function useSaveGroup(group: Group | null) {
@@ -36,10 +51,12 @@ export function useSaveGroup(group: Group | null) {
             path: { workspace_id: id, group_id: group.id },
             body: { name },
           }),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.groups(id) }),
-    meta: { handles: ["conflict"] },
+    onSettled: (_group, error) => settle(client, error, keys.groups(id)),
+    meta: { handles: nameRefusals.handles },
   });
 }
+
+export const deleteRefusals = refusals(["not_found", "This group is gone already."]);
 
 /** Deletes a group. It waits for the server: its members lose access with it. */
 export function useDeleteGroup() {
@@ -50,7 +67,8 @@ export function useDeleteGroup() {
       request("DELETE /api/workspaces/{workspace_id}/groups/{group_id}", {
         path: { workspace_id: id, group_id: group },
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.groups(id) }),
+    onSettled: (_nothing, error) => settle(client, error, keys.groups(id)),
+    meta: { handles: deleteRefusals.handles },
   });
 }
 
@@ -65,17 +83,29 @@ function withMembership(group: Group, { user_id, inGroup }: Membership): Group {
   return { ...group, member_ids: inGroup ? [...others, user_id] : others };
 }
 
+export const membershipRefusals = refusals([
+  "not_found",
+  "The group or the person is gone: someone has removed one of them in the meantime.",
+]);
+
 /**
  * Puts someone into a group or takes them out. The list shows it at once and takes it back if the
- * server refuses. Both requests may be repeated, so a second click does no harm.
+ * server refuses. Changes to one group are sent one after another, in the order they were made:
+ * ticking and unticking the same person must not arrive the other way round. `attempts` says,
+ * person by person, whose change was refused: several can be on their way at once.
  */
 export function useGroupMembership(group: GroupId) {
   const { id } = useWorkspace();
   const client = useQueryClient();
   const mutationKey = ["group-membership", group];
   const path = { workspace_id: id, group_id: group };
-  return useMutation({
+  const groups = keys.groups(id);
+  const within = (change: Membership) => (all: Group[]) =>
+    all.map((one) => (one.id === group ? withMembership(one, change) : one));
+  const { attempts, began, succeeded, failed } = useAttempts<UserId>();
+  const mutation = useMutation({
     mutationKey,
+    scope: { id: mutationKey.join(":") },
     mutationFn: ({ user_id, inGroup }: Membership) =>
       inGroup
         ? request("PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}", {
@@ -84,16 +114,23 @@ export function useGroupMembership(group: GroupId) {
         : request("DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}", {
             path: { ...path, user_id },
           }),
-    onMutate: (change) =>
-      showAtOnce<Group[]>(client, keys.groups(id), (groups) =>
-        groups.map((one) => (one.id === group ? withMembership(one, change) : one)),
-      ),
-    onError: (_error, _change, undo) => undo?.(),
-    onSettled: () => {
-      // While another change of this group is on its way, the server's list would undo it on
-      // the screen. The last one to settle asks.
-      if (client.isMutating({ mutationKey }) > 1) return;
-      return client.invalidateQueries({ queryKey: keys.groups(id) });
+    onMutate: (change) => {
+      began(change.user_id);
+      const back = within({ ...change, inGroup: !change.inGroup });
+      return showAtOnce(client, groups, within(change), back);
     },
+    onSuccess: (_nothing, { user_id }) => succeeded(user_id),
+    onError: (error, { user_id }, takeBack) => {
+      takeBack?.();
+      failed(user_id, error);
+    },
+    onSettled: (_nothing, error) => {
+      // While another change of this group is waiting, the server's list would undo it on the
+      // screen. The last one to settle asks.
+      const last = client.isMutating({ mutationKey }) <= 1;
+      return settle(client, error, ...(last ? [groups] : []));
+    },
+    meta: { handles: membershipRefusals.handles },
   });
+  return { ...mutation, attempts };
 }

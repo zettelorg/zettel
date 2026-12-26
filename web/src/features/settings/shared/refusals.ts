@@ -3,7 +3,8 @@ import type { ApiErrorCode } from "@/api/types";
 
 /**
  * The refusals a screen explains itself, each with what to do next. `handles` goes into the
- * mutation's `meta`, so that no toast repeats what the screen says already.
+ * mutation's `meta`, so that no toast repeats what the screen says already: sentence and "no
+ * toast" come from the same list, and cannot drift apart.
  */
 export interface Refusals {
   readonly handles: readonly ApiErrorCode[];
@@ -11,16 +12,45 @@ export interface Refusals {
   explain(error: unknown): string | null;
 }
 
+/** Refusals whose sentences name somebody or something that is known only on the screen. */
+export interface RefusalsAbout<About> {
+  readonly handles: readonly ApiErrorCode[];
+  /** The same refusals, with `what` they are about filled in. */
+  about(what: About): Refusals;
+}
+
+/**
+ * A sentence for a code. `field` is the part of the request the server named, or `null`: the one
+ * way to tell two refusals with the same code apart.
+ */
+type Sentence<About> = (what: About, field: string | null) => string;
+
+function fieldOf(error: unknown): string | null {
+  return error instanceof ApiError ? (error.body?.field ?? null) : null;
+}
+
+/** `refusalsAbout<string>(["last_owner", (workspace) => `${workspace} needs an owner.`])` */
+export function refusalsAbout<About>(
+  ...entries: readonly (readonly [ApiErrorCode, Sentence<About>])[]
+): RefusalsAbout<About> {
+  const sentences = new Map(entries);
+  const handles = [...sentences.keys()];
+  return {
+    handles,
+    about: (what) => ({
+      handles,
+      explain: (error) => {
+        const code = errorCode(error);
+        const sentence = code === null ? undefined : sentences.get(code);
+        return sentence?.(what, fieldOf(error)) ?? null;
+      },
+    }),
+  };
+}
+
 /** `refusals(["last_owner", "Make someone else an owner first."])` */
 export function refusals(...entries: readonly (readonly [ApiErrorCode, string])[]): Refusals {
-  const sentences = new Map(entries);
-  return {
-    handles: [...sentences.keys()],
-    explain: (error) => {
-      const code = errorCode(error);
-      return code === null ? null : (sentences.get(code) ?? null);
-    },
-  };
+  return refusalsAbout(...entries.map(([code, text]) => [code, () => text] as const)).about(null);
 }
 
 const none = refusals();
@@ -44,7 +74,7 @@ function waitFor(seconds: number | null): string {
  */
 export function failureOf(error: unknown, known: Refusals = none): Failure | null {
   if (error == null) return null;
-  const field = error instanceof ApiError ? (error.body?.field ?? null) : null;
+  const field = fieldOf(error);
   const explained = known.explain(error);
   if (explained !== null) return { message: explained, field };
   if (behaviourOf(error) !== "inline") return null;

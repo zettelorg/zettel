@@ -23,7 +23,7 @@ const lifetimeOptions = (["day", "week", "month"] as const satisfies InviteLifet
 );
 
 export interface NewInviteDialogProps {
-  /** Takes the link of the invite that was made. */
+  /** Takes the link of the invite that was made, and closes this form. */
   onCreated: (secret: Secret) => void;
   onClose: () => void;
 }
@@ -43,9 +43,7 @@ export function NewInviteDialog({ onCreated, onClose }: NewInviteDialogProps) {
       submitLabel="Create invite"
       pending={create.isPending}
       error={errorBeside(failure, ["label"])}
-      onSubmit={() =>
-        create.mutate({ role, label: label.trim(), lifetime }, { onSuccess: onClose })
-      }
+      onSubmit={() => create.mutate({ role, label: label.trim(), lifetime })}
       onClose={onClose}
     >
       <Select

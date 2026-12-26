@@ -3,11 +3,13 @@ import { useState } from "react";
 
 import type { Group, Member } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { Button, Checkbox, Dialog, DialogClose, FormError, Icon, TextField } from "@/ui";
+import { Button, Checkbox, Dialog, DialogClose, FormError, Icon, Spinner, TextField } from "@/ui";
 
+import { failures } from "../shared/attempts";
+import { LoadFailure, type ListState } from "../shared/list";
 import { failureOf } from "../shared/refusals";
 import { RowTitle } from "../shared/row";
-import { useGroupMembership } from "./use-groups";
+import { membershipRefusals, useGroupMembership } from "./use-groups";
 
 const trust = "Whoever is in the group can open the pages shared with it.";
 
@@ -27,8 +29,12 @@ function Picker({ group, people }: PickerProps) {
   const [filter, setFilter] = useState("");
   const membership = useGroupMembership(group.id);
   const shown = people.filter((person) => matches(person, filter));
-  const undone = people.find(({ user_id }) => user_id === membership.variables?.user_id);
-  const wasAdding = membership.variables?.inGroup === true;
+  // Each change that was taken back, person by person. Whoever is in the group after that was
+  // to be removed, and whoever is not was to be added.
+  const undone = failures(membership.attempts).flatMap(([user_id, error]) => {
+    const person = people.find((one) => one.user_id === user_id);
+    return person === undefined ? [] : [{ person, error }];
+  });
   return (
     <div className="flex flex-col gap-3">
       <TextField
@@ -40,12 +46,13 @@ function Picker({ group, people }: PickerProps) {
         onValueChange={setFilter}
         autoComplete="off"
       />
-      {membership.isError && undone !== undefined && (
-        <FormError>
-          {undone.display_name} was not {wasAdding ? "added to" : "removed from"} {group.name}.{" "}
-          {failureOf(membership.error)?.message}
+      {undone.map(({ person, error }) => (
+        <FormError key={person.user_id}>
+          {person.display_name} was not{" "}
+          {group.member_ids.includes(person.user_id) ? "removed from" : "added to"} {group.name}.{" "}
+          {failureOf(error, membershipRefusals)?.message}
         </FormError>
-      )}
+      ))}
       {shown.length === 0 ? (
         <p className="py-6 text-center text-sm text-ink-muted">
           Nobody in {workspace.name} matches “{filter.trim()}”.
@@ -93,14 +100,36 @@ function Readers({ group, people }: PickerProps) {
 
 export interface GroupMembersDialogProps {
   group: Group;
-  people: readonly Member[];
+  /** The request for the workspace's members. Without its answer nobody can be listed. */
+  members: ListState<Member>;
   /** Whether the viewer may change who is in the group. */
   editable: boolean;
   onClose: () => void;
 }
 
+function People({ group, members, editable }: Omit<GroupMembersDialogProps, "onClose">) {
+  // Not "nobody matches": the people are not known, which is something else.
+  if (members.data === undefined) {
+    return members.error === null ? (
+      <Spinner label="Loading the members" className="mx-auto my-6" />
+    ) : (
+      <LoadFailure
+        what="the members"
+        error={members.error}
+        onRetry={() => void members.refetch()}
+        retrying={members.isRefetching}
+      />
+    );
+  }
+  return editable ? (
+    <Picker group={group} people={members.data} />
+  ) : (
+    <Readers group={group} people={members.data} />
+  );
+}
+
 /** Who is in a group. An admin changes it here, one checkbox at a time; a member reads it. */
-export function GroupMembersDialog({ group, people, editable, onClose }: GroupMembersDialogProps) {
+export function GroupMembersDialog({ group, members, editable, onClose }: GroupMembersDialogProps) {
   return (
     <Dialog
       open
@@ -116,11 +145,7 @@ export function GroupMembersDialog({ group, people, editable, onClose }: GroupMe
         </DialogClose>
       }
     >
-      {editable ? (
-        <Picker group={group} people={people} />
-      ) : (
-        <Readers group={group} people={people} />
-      )}
+      <People group={group} members={members} editable={editable} />
     </Dialog>
   );
 }

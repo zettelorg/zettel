@@ -4,7 +4,14 @@ import { ApiError } from "@/api/errors";
 import type { ApiErrorCode } from "@/api/types";
 import { errorStatuses } from "@/test/error-statuses";
 
-import { dialogFailure, errorAt, errorBeside, failureOf, refusals } from "./refusals";
+import {
+  dialogFailure,
+  errorAt,
+  errorBeside,
+  failureOf,
+  refusals,
+  refusalsAbout,
+} from "./refusals";
 
 function refused(
   code: ApiErrorCode,
@@ -26,6 +33,30 @@ describe("refusals", () => {
     expect(known.explain(refused("last_owner"))).toBe("Make someone else an owner first.");
     expect(known.explain(refused("conflict"))).toBeNull();
     expect(known.explain(new TypeError("Failed to fetch"))).toBeNull();
+  });
+});
+
+describe("refusalsAbout", () => {
+  const about = refusalsAbout<string>(
+    ["last_owner", (workspace) => `${workspace} needs an owner.`],
+    ["conflict", (_workspace, field) => (field === "name" ? "The name is taken." : "It is full.")],
+  );
+
+  it("lists its codes without being told what they are about, for the mutation's meta", () => {
+    expect(about.handles).toEqual(["last_owner", "conflict"]);
+    expect(about.about("Family").handles).toBe(about.handles);
+  });
+
+  it("fills in what the sentence is about", () => {
+    expect(about.about("Family").explain(refused("last_owner"))).toBe("Family needs an owner.");
+    expect(about.about("Work").explain(refused("last_owner"))).toBe("Work needs an owner.");
+    expect(about.about("Family").explain(refused("forbidden"))).toBeNull();
+  });
+
+  it("tells two refusals with one code apart by the field the server names", () => {
+    const known = about.about("Family");
+    expect(known.explain(refused("conflict", "name"))).toBe("The name is taken.");
+    expect(known.explain(refused("conflict"))).toBe("It is full.");
   });
 });
 

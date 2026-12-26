@@ -15,7 +15,7 @@ import { SecretDialog, type Secret } from "../shared/secret";
 import { daysAfter, fromNow, useNow, When } from "../shared/time";
 import { NewTokenDialog } from "./new-token";
 import { scopes } from "./scopes";
-import { useRevokeToken, useTokens } from "./use-tokens";
+import { revokeRefusals, useRevokeToken, useTokens } from "./use-tokens";
 
 type Asking = { kind: "nothing" } | { kind: "create" } | { kind: "revoke"; token: ApiToken };
 
@@ -49,6 +49,7 @@ function RevokeDialog({ token, onClose }: { token: ApiToken; onClose: () => void
       description="Programs that use it stop working at once. This cannot be undone: they need a new token to go on."
       confirmLabel="Revoke token"
       onConfirm={() => revoke.mutateAsync(token.id)}
+      refusals={revokeRefusals}
       onClose={onClose}
     />
   );
@@ -63,6 +64,11 @@ export function TokensPage() {
   // The one place a secret is kept, until its dialog is closed.
   const [secret, setSecret] = useState<Secret | null>(null);
   const close = () => setAsking(nothing);
+  // The form goes the moment its token is there: the token's dialog must not open over it.
+  const showNew = (token: Secret) => {
+    setSecret(token);
+    close();
+  };
   const mayCreate = atLeast(workspace.role, "member");
 
   const newToken = mayCreate && (
@@ -140,7 +146,7 @@ export function TokensPage() {
             "Make one when a script or another program should read or write here for you.",
         }}
       />
-      {asking.kind === "create" && <NewTokenDialog onCreated={setSecret} onClose={close} />}
+      {asking.kind === "create" && <NewTokenDialog onCreated={showNew} onClose={close} />}
       {asking.kind === "revoke" && <RevokeDialog token={asking.token} onClose={close} />}
       <SecretDialog secret={secret} onClose={() => setSecret(null)} />
     </SettingsPage>

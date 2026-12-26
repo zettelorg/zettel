@@ -6,7 +6,8 @@ import { request } from "@/api/request";
 import type { WorkspaceId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 
-import { refusals } from "../shared/refusals";
+import { refusalsAbout } from "../shared/refusals";
+import { settle } from "../shared/settle";
 
 /** Saves a new name. The session is asked again, so that every screen shows it. */
 export function useRenameWorkspace() {
@@ -18,7 +19,7 @@ export function useRenameWorkspace() {
         path: { workspace_id: id },
         body: { name },
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.session }),
+    onSettled: (_workspace, error) => settle(client, error, keys.session),
   });
 }
 
@@ -36,13 +37,12 @@ function useDeparture(workspace: WorkspaceId) {
   };
 }
 
-/** What the screen says itself when leaving is refused. */
-export function leaveRefusals(workspace: string) {
-  return refusals([
-    "last_owner",
+/** What the screen says itself when leaving is refused, about the workspace by name. */
+export const leaveRefusals = refusalsAbout<string>([
+  "last_owner",
+  (workspace) =>
     `You are the only owner of ${workspace}. Make someone else an owner first, on the Members page, then leave.`,
-  ]);
-}
+]);
 
 /** Takes the person out of the workspace. It waits for the server: there is no way back in. */
 export function useLeaveWorkspace() {
@@ -54,19 +54,23 @@ export function useLeaveWorkspace() {
         path: { workspace_id: id, user_id },
       }),
     onSuccess: useDeparture(id),
-    meta: { handles: ["last_owner"] },
+    meta: { handles: leaveRefusals.handles },
   });
 }
 
 /** Deletes the workspace for everyone. The server wants its address repeated. */
 export function useDeleteWorkspace() {
   const { id, slug } = useWorkspace();
+  const client = useQueryClient();
+  const depart = useDeparture(id);
   return useMutation({
     mutationFn: () =>
       request("DELETE /api/workspaces/{workspace_id}", {
         path: { workspace_id: id },
         query: { confirm: slug },
       }),
-    onSuccess: useDeparture(id),
+    onSuccess: depart,
+    // Refused for lack of rights: somebody has taken the owner's role away meanwhile.
+    onError: (error) => settle(client, error),
   });
 }

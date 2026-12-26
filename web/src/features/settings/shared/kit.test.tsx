@@ -1,11 +1,13 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRouter,
   RouterProvider,
+  type RouterHistory,
 } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -14,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/errors";
 import { testTime } from "@/test/ids";
 import { freshQueryClient } from "@/test/render-app";
-import { TextField } from "@/ui";
+import { ALERT_DIALOG_PATIENCE_MS, TextField } from "@/ui";
 
 import { FormDialog } from "./form-dialog";
 import { ListSection } from "./list";
@@ -118,10 +120,10 @@ const link: Secret = {
 };
 
 /** The dialog holds the address still while it is open, so it needs a router around it. */
-async function renderAtAnAddress(ui: ReactNode) {
+async function renderAtAnAddress(ui: ReactNode, history: RouterHistory = createMemoryHistory()) {
   const router = createRouter({
     routeTree: createRootRoute({ component: () => ui }),
-    history: createMemoryHistory(),
+    history,
   });
   render(<RouterProvider router={router} />);
   await screen.findByRole("dialog");
@@ -187,6 +189,37 @@ describe("SecretDialog", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  // The dialog can open where the button that asked for the secret was a moment ago.
+  it("does not take the second tap of a double tap for 'I have copied it'", async () => {
+    const onClose = vi.fn();
+    await renderAtAnAddress(<Shown onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }), { detail: 2 });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Invite link")).toHaveValue(link.value);
+  });
+
+  it("makes the browser ask before the tab is closed or reloaded", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    // Only the history of a real address bar listens to the window.
+    const history = createBrowserHistory();
+    try {
+      expect(leave()).toBe(false);
+      const user = userEvent.setup();
+      await renderAtAnAddress(<Shown onClose={() => undefined} />, history);
+      expect(leave()).toBe(true);
+
+      await user.click(screen.getByRole("button", { name: "I have copied it" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(leave()).toBe(false);
+    } finally {
+      history.destroy();
+    }
+  });
+
   it("is not there without a secret", () => {
     render(<SecretDialog secret={null} onClose={() => undefined} />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -243,6 +276,36 @@ describe("FormDialog", () => {
     await user.type(screen.getByLabelText("Name"), "x{Enter}");
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Create group" })).toBeDisabled();
+  });
+
+  // A request that was sent cannot be called back, so nothing may look as if it had been.
+  it("stays while its request is on its way, whatever is pressed", async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderForm({ pending: true });
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "New group" })).toBeInTheDocument();
+  });
+
+  it("lets go of a request that takes too long, and says that it may still go through", () => {
+    vi.useFakeTimers();
+    try {
+      const { onClose } = renderForm({ pending: true });
+      act(() => {
+        vi.advanceTimersByTime(ALERT_DIALOG_PATIENCE_MS);
+      });
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This is taking longer than usual. You can close this, but the request may still go through.",
+      );
+      const [leave] = screen.getAllByRole("button", { name: "Close" });
+      expect(leave).toBeEnabled();
+      if (leave !== undefined) fireEvent.click(leave);
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows a failure and closes with Cancel", async () => {

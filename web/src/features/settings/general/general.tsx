@@ -60,7 +60,7 @@ function LeaveSection({ workspace }: { workspace: WorkspaceSummary }) {
           description={`You lose access to every page in ${name} at once, and your pages stay there. To come back, someone has to invite you again.`}
           confirmLabel="Leave workspace"
           onConfirm={() => leave.mutateAsync()}
-          refusals={leaveRefusals(name)}
+          refusals={leaveRefusals.about(name)}
           onClose={() => setAsking(false)}
         />
       )}

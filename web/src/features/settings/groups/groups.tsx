@@ -12,11 +12,17 @@ import type { Column } from "../shared/data-table";
 import { FormDialog } from "../shared/form-dialog";
 import { SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
-import { failureOf } from "../shared/refusals";
+import { errorAt, errorBeside, failureOf } from "../shared/refusals";
 import { atLeast } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
 import { GroupMembersDialog } from "./group-members";
-import { nameRefusals, useDeleteGroup, useGroups, useSaveGroup } from "./use-groups";
+import {
+  deleteRefusals,
+  nameRefusals,
+  useDeleteGroup,
+  useGroups,
+  useSaveGroup,
+} from "./use-groups";
 
 /** What the page is showing above the list. A group is held by its id: the list may change. */
 type Asking =
@@ -38,7 +44,7 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
   const [name, setName] = useState(group?.name ?? "");
   const save = useSaveGroup(group);
   const typed = name.trim();
-  const failure = failureOf(save.error, nameRefusals(save.variables ?? typed));
+  const failure = failureOf(save.error, nameRefusals.about(save.variables ?? typed));
   return (
     <FormDialog
       title={group === null ? "New group" : `Rename ${group.name}`}
@@ -50,6 +56,7 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
       submitLabel={group === null ? "Create group" : "Save name"}
       pending={save.isPending}
       ready={typed !== "" && typed !== group?.name}
+      error={errorBeside(failure, ["name"])}
       onSubmit={() => save.mutate(typed, { onSuccess: onClose })}
       onClose={onClose}
     >
@@ -59,7 +66,7 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
         onValueChange={setName}
         maxLength={100}
         autoComplete="off"
-        error={failure?.message}
+        error={errorAt(failure, "name")}
       />
     </FormDialog>
   );
@@ -76,6 +83,7 @@ function DeleteDialog({ group, onClose }: { group: Group; onClose: () => void })
       description={`${who} access to every page that is shared with them only through ${group.name}. This cannot be undone.`}
       confirmLabel="Delete group"
       onConfirm={() => remove.mutateAsync(group.id)}
+      refusals={deleteRefusals}
       onClose={onClose}
     />
   );
@@ -168,7 +176,7 @@ function Groups() {
       {asking.kind === "rename" && <NameDialog group={asking.group} onClose={close} />}
       {asking.kind === "delete" && <DeleteDialog group={asking.group} onClose={close} />}
       {opened !== undefined && (
-        <GroupMembersDialog group={opened} people={people} editable={admin} onClose={close} />
+        <GroupMembersDialog group={opened} members={members} editable={admin} onClose={close} />
       )}
     </SettingsPage>
   );

@@ -8,6 +8,7 @@ import type {
   Invite,
   Member,
   SessionState,
+  SignInMethods,
   WorkspaceRole,
 } from "@/api/types";
 import { daysFromNow, testId, testTime } from "@/test/ids";
@@ -18,6 +19,11 @@ export function anaAs(role: WorkspaceRole): SessionState {
   return signedIn({ workspaces: [aWorkspace({ role })] });
 }
 
+/** A server where people sign in with a password only. */
+export function noProviders(): SignInMethods {
+  return { password: "everyone", new_accounts: "invited", providers: [], redirect_to: null };
+}
+
 export function aMember(changes: Partial<Member> = {}): Member {
   return {
     user_id: testId("UserId", 1),
@@ -25,6 +31,7 @@ export function aMember(changes: Partial<Member> = {}): Member {
     email: "ana@example.org",
     role: "owner",
     joined_at: testTime("2026-11-02T09:00:00Z"),
+    account: "enabled",
     ...changes,
   };
 }
@@ -88,6 +95,7 @@ export function anEntry(n: number, changes: Partial<AuditEntry> = {}): AuditEntr
     actor: { user_id: testId("UserId", 1), display_name: "Ana" },
     action: "workspace_renamed",
     subject: null,
+    subject_name: null,
     detail: "Family",
     ...changes,
   };

@@ -1,10 +1,8 @@
 import type { AuditAction, AuditEntry } from "@/api/types";
 
-/** What a log knows about the people in its entries. */
+/** How a log calls the people its entries cannot name. */
 export interface AuditNames {
-  /** The name behind an id in an entry, when the screen has it. */
-  nameOf: (id: string) => string | null;
-  /** How to call a person whose id it cannot name: "someone who is no longer a member". */
+  /** Whom an entry is about, once their account is deleted: "an account that was deleted". */
   unknownPerson: string;
   /** How to call whoever acted when the entry names nobody, at the start of a sentence. */
   nobody: string;
@@ -37,6 +35,15 @@ export const sentences = {
     `${actor} took the server admin role from ${subject}.`,
   reset_link_created: ({ actor, subject }) => `${actor} made a password reset link for ${subject}.`,
   password_reset: ({ subject }) => `${subject} chose a new password with a reset link.`,
+  sso_account_created: ({ subject }) =>
+    `${subject} got an account by signing in with single sign-on.`,
+  sso_connected: ({ subject }) => `${subject} connected their account to single sign-on.`,
+  sso_disconnected: ({ subject }) =>
+    `The account of ${subject} was disconnected from single sign-on.`,
+  sso_admin_granted: ({ subject }) =>
+    `${subject} became a server admin through a group at the sign-in provider.`,
+  sso_admin_revoked: ({ subject }) =>
+    `${subject} stopped being a server admin through the sign-in provider.`,
   workspace_renamed: ({ actor, detail }) => `${actor} renamed the workspace to ${detail}.`,
   member_joined: ({ subject, detail }) => `${subject} joined as ${a(detail)}.`,
   member_role_changed: ({ actor, subject, detail }) =>
@@ -64,12 +71,14 @@ export const sentences = {
     `${actor} took over pages that nobody could manage any more. Reason given: ${detail}`,
 } satisfies Record<AuditAction, (told: Told) => string>;
 
-/** What happened, in one sentence. Ids become names where `names` has them. */
+/**
+ * What happened, in one sentence. The entry brings the name of whom it is about as they are
+ * called now, also when they have left since.
+ */
 export function sentence(entry: AuditEntry, names: AuditNames): string {
-  const known = entry.subject === null ? null : names.nameOf(entry.subject);
   const text = sentences[entry.action]({
     actor: entry.actor?.display_name ?? names.nobody,
-    subject: known ?? names.unknownPerson,
+    subject: entry.subject_name ?? names.unknownPerson,
     detail: entry.detail ?? "(no name)",
   });
   // Some sentences start with whom they are about, who may be "someone who has left".

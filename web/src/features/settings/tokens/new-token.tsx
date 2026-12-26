@@ -11,7 +11,7 @@ import { lifetimeOrder, lifetimes, scopes, scopesFor } from "./scopes";
 import { scopeRefusals, useCreateToken } from "./use-tokens";
 
 export interface NewTokenDialogProps {
-  /** Takes the secret of the token that was made. */
+  /** Takes the secret of the token that was made, and closes this form. */
   onCreated: (secret: Secret) => void;
   onClose: () => void;
 }
@@ -23,7 +23,7 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const [scope, setScope] = useState<TokenScope>("read");
   const [lifetime, setLifetime] = useState<TokenLifetime>("quarter");
   const create = useCreateToken(onCreated);
-  const failure = failureOf(create.error, scopeRefusals(workspace.name));
+  const failure = failureOf(create.error, scopeRefusals.about(workspace.name));
   const typed = name.trim();
   return (
     <FormDialog
@@ -33,7 +33,7 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
       pending={create.isPending}
       ready={typed !== ""}
       error={errorBeside(failure, ["name"])}
-      onSubmit={() => create.mutate({ name: typed, scope, lifetime }, { onSuccess: onClose })}
+      onSubmit={() => create.mutate({ name: typed, scope, lifetime })}
       onClose={onClose}
     >
       <TextField

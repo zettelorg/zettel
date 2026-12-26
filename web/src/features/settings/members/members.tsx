@@ -4,15 +4,23 @@ import { useState } from "react";
 
 import type { Member, WorkspaceRole, WorkspaceSummary } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
-import { Badge, FormError, Icon, MenuItem, Select } from "@/ui";
+import { Badge, Callout, FormError, Icon, MenuItem, Select, Spinner } from "@/ui";
 
 import { Only } from "../only";
-import { Confirm } from "../shared/confirm";
+import { failures } from "../shared/attempts";
+import { Confirm, type Question } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
 import { pageLink, SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
 import { failureOf } from "../shared/refusals";
-import { allowedRoles, atLeast, roleMeans, roleNames } from "../shared/roles";
+import {
+  allowedRoles,
+  atLeast,
+  ownersOf,
+  roleMeans,
+  roleNames,
+  type Owners,
+} from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
 import { When } from "../shared/time";
 import {
@@ -20,54 +28,110 @@ import {
   roleRefusals,
   useChangeRole,
   useMembers,
+  useProviderNames,
   useRemoveMember,
 } from "./use-members";
 
 /** What the page is asking the viewer to confirm. */
 type Asking =
   | { kind: "nothing" }
-  | { kind: "lower_own_role"; role: WorkspaceRole }
+  | { kind: "lower"; member: Member; role: WorkspaceRole; question: Question }
   | { kind: "remove"; member: Member };
 
 const nothing: Asking = { kind: "nothing" };
 
+interface Lowering {
+  member: Member;
+  /** The role they are to get. */
+  role: WorkspaceRole;
+  /** Whether the member is the viewer. */
+  own: boolean;
+  workspace: string;
+}
+
+/**
+ * The question before a role is lowered, when lowering it loses something: the viewer's own
+ * rights, or the open invites of someone who stops being an admin. `null` for a change that the
+ * same click could undo.
+ */
+function loweringQuestion({ member, role, own, workspace }: Lowering): Question | null {
+  if (atLeast(role, member.role)) return null;
+  const endsInvites = atLeast(member.role, "admin") && !atLeast(role, "admin");
+  if (own) {
+    const invites = endsInvites ? " The invites you made that are still open stop working." : "";
+    return {
+      tone: "danger",
+      title: `Lower your own role to ${roleNames[role]}?`,
+      description: `You lose what your role lets you do in ${workspace} now, these settings included.${invites} You cannot undo this yourself: someone with a higher role has to change it back.`,
+      confirmLabel: "Lower my role",
+    };
+  }
+  if (!endsInvites) return null;
+  return {
+    tone: "danger",
+    title: `Lower the role of ${member.display_name} to ${roleNames[role]}?`,
+    description:
+      "The invites they made that are still open stop working at once. You can give the role back, but not those invites.",
+    confirmLabel: "Lower role",
+  };
+}
+
 interface RoleCellProps {
   member: Member;
   viewer: WorkspaceRole;
+  owners: Owners;
   /** A change of this person's role is on its way. */
   pending: boolean;
   onChange: (role: WorkspaceRole) => void;
 }
 
-function RoleCell({ member, viewer, pending, onChange }: RoleCellProps) {
-  const offered = allowedRoles(viewer, member.role);
+function RoleCell({ member, viewer, owners, pending, onChange }: RoleCellProps) {
+  const offered = allowedRoles(viewer, member.role, owners);
   if (offered.length === 0) return roleNames[member.role];
   return (
-    <Select
-      label={`Role of ${member.display_name}`}
-      hideLabel
-      variant="ghost"
-      className="w-28"
-      value={member.role}
-      options={offered.map((role) => ({ value: role, label: roleNames[role] }))}
-      disabled={pending}
-      onValueChange={onChange}
-    />
+    <span className="inline-flex items-center gap-2">
+      {/* Not disabled while it waits: that would take the focus away from whoever chose. */}
+      <Select
+        label={`Role of ${member.display_name}`}
+        hideLabel
+        variant="ghost"
+        className="w-28"
+        value={member.role}
+        options={offered.map((role) => ({ value: role, label: roleNames[role] }))}
+        onValueChange={(role) => {
+          if (!pending && role !== member.role) onChange(role);
+        }}
+      />
+      {pending && <Spinner size="sm" label={`Changing the role of ${member.display_name}`} />}
+    </span>
   );
 }
 
-function RemoveDialog({ member, onClose }: { member: Member; onClose: () => void }) {
+interface RemoveDialogProps {
+  member: Member;
+  /** The sign-in providers of this server, by name. */
+  providers: readonly string[];
+  onClose: () => void;
+}
+
+/** What a removal does not undo: a rule at a provider that puts people into this workspace. */
+function comesBack(providers: readonly string[]): string {
+  if (providers.length === 0) return "";
+  return ` If a group at ${providers.join(" or ")} adds them here, take them out of that group first, or they are back at their next sign-in.`;
+}
+
+function RemoveDialog({ member, providers, onClose }: RemoveDialogProps) {
   const workspace = useWorkspace();
   const remove = useRemoveMember();
-  const name = member.display_name;
+  const person = member.display_name;
   return (
     <Confirm
       tone="danger"
-      title={`Remove ${name} from ${workspace.name}?`}
-      description={`They lose access to every page in ${workspace.name} at once, and invite links they made stop working. Pages they wrote stay. To bring them back, send a new invite.`}
+      title={`Remove ${person} from ${workspace.name}?`}
+      description={`They lose access to every page in ${workspace.name} at once, and invite links they made stop working. Pages they wrote stay. To bring them back, send a new invite.${comesBack(providers)}`}
       confirmLabel="Remove from workspace"
       onConfirm={() => remove.mutateAsync(member.user_id)}
-      refusals={removalRefusals(name, workspace.name)}
+      refusals={removalRefusals.about({ person, workspace: workspace.name })}
       onClose={onClose}
     />
   );
@@ -102,17 +166,28 @@ function Members() {
   const me = useMe();
   const members = useMembers();
   const changeRole = useChangeRole();
+  // Asked for with the list, so that the sentence is there when the dialog opens.
+  const providers = useProviderNames();
   const [asking, setAsking] = useState<Asking>(nothing);
-  const refused = roleRefusals(workspace.name);
-  const changing = changeRole.isPending ? changeRole.variables.user_id : null;
-  const failure = asking.kind === "nothing" ? failureOf(changeRole.error, refused) : null;
-  const unchanged = members.data?.find(({ user_id }) => user_id === changeRole.variables?.user_id);
+  const close = () => setAsking(nothing);
+  // Until the list is there, nothing says that the owners are locked out.
+  const owners = members.data === undefined ? "can_sign_in" : ownersOf(members.data);
+  const about = (member: Member) =>
+    roleRefusals.about({ person: member.display_name, workspace: workspace.name });
 
   const askFor = (member: Member, role: WorkspaceRole) => {
-    const lowersSelf = member.user_id === me.user_id && !atLeast(role, member.role);
-    if (lowersSelf) setAsking({ kind: "lower_own_role", role });
-    else changeRole.mutate({ user_id: member.user_id, role });
+    const own = member.user_id === me.user_id;
+    const question = loweringQuestion({ member, role, own, workspace: workspace.name });
+    if (question === null) changeRole.mutate({ user_id: member.user_id, role });
+    else setAsking({ kind: "lower", member, role, question });
   };
+
+  // Every refused change, person by person: a second one does not take the first one's away.
+  const refused = failures(changeRole.attempts).flatMap(([user_id, error]) => {
+    const member = members.data?.find((one) => one.user_id === user_id);
+    const failure = member === undefined ? null : failureOf(error, about(member));
+    return member === undefined || failure === null ? [] : [{ member, failure }];
+  });
 
   const columns: Column<Member>[] = [
     {
@@ -123,7 +198,12 @@ function Members() {
           person={member.display_name}
           title={member.display_name}
           detail={member.email}
-          badges={member.user_id === me.user_id && <Badge tone="neutral">You</Badge>}
+          badges={
+            <>
+              {member.user_id === me.user_id && <Badge tone="neutral">You</Badge>}
+              {member.account === "disabled" && <Badge tone="warn">Account disabled</Badge>}
+            </>
+          }
         />
       ),
     },
@@ -134,7 +214,8 @@ function Members() {
         <RoleCell
           member={member}
           viewer={workspace.role}
-          pending={changing === member.user_id}
+          owners={owners}
+          pending={changeRole.attempts.get(member.user_id)?.status === "pending"}
           onChange={(role) => askFor(member, role)}
         />
       ),
@@ -148,7 +229,7 @@ function Members() {
   ];
 
   const canRemove = (member: Member) =>
-    member.user_id !== me.user_id && allowedRoles(workspace.role, member.role).length > 0;
+    member.user_id !== me.user_id && allowedRoles(workspace.role, member.role, owners).length > 0;
 
   return (
     <SettingsPage
@@ -156,11 +237,17 @@ function Members() {
       description={`Everyone in ${workspace.name}, and what their role lets them do.`}
       action={atLeast(workspace.role, "admin") && <InviteLink workspace={workspace} />}
     >
-      {failure !== null && unchanged !== undefined && (
-        <FormError className="mb-4">
-          {unchanged.display_name}'s role was not changed. {failure.message}
-        </FormError>
+      {owners === "locked_out" && workspace.role === "admin" && (
+        <Callout tone="warn" className="mb-4 max-w-[64ch]">
+          No owner of {workspace.name} can sign in: their accounts are disabled. Until one can, you
+          may make someone else an owner, with the role next to their name.
+        </Callout>
       )}
+      {refused.map(({ member, failure }) => (
+        <FormError key={member.user_id} className="mb-4">
+          {member.display_name}'s role was not changed. {failure.message}
+        </FormError>
+      ))}
       <ListSection
         query={members}
         what="the members"
@@ -180,17 +267,16 @@ function Members() {
       />
       <RoleLegend />
       {asking.kind === "remove" && (
-        <RemoveDialog member={asking.member} onClose={() => setAsking(nothing)} />
+        <RemoveDialog member={asking.member} providers={providers} onClose={close} />
       )}
-      {asking.kind === "lower_own_role" && (
+      {asking.kind === "lower" && (
         <Confirm
-          tone="danger"
-          title={`Lower your own role to ${roleNames[asking.role]}?`}
-          description={`You lose what your role lets you do in ${workspace.name} now, these settings included. You cannot undo this yourself: someone with a higher role has to change it back.`}
-          confirmLabel="Lower my role"
-          onConfirm={() => changeRole.mutateAsync({ user_id: me.user_id, role: asking.role })}
-          refusals={refused}
-          onClose={() => setAsking(nothing)}
+          {...asking.question}
+          onConfirm={() =>
+            changeRole.mutateAsync({ user_id: asking.member.user_id, role: asking.role })
+          }
+          refusals={about(asking.member)}
+          onClose={close}
         />
       )}
     </SettingsPage>

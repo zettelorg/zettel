@@ -15,7 +15,13 @@ import { RowMenu, RowTitle } from "../shared/row";
 import { SecretDialog, type Secret } from "../shared/secret";
 import { formatDate, When } from "../shared/time";
 import { NewInviteDialog } from "./new-invite";
-import { renewRefusals, useInvites, useRenewLink, useRevokeInvite } from "./use-invites";
+import {
+  renewRefusals,
+  revokeRefusals,
+  useInvites,
+  useRenewLink,
+  useRevokeInvite,
+} from "./use-invites";
 
 type State = InviteStatus["status"];
 
@@ -136,6 +142,7 @@ function RevokeDialog({ invite, onClose }: ConfirmProps) {
       description="Its link stops working at once. This cannot be undone: to invite the person after all, make a new invite."
       confirmLabel="Revoke invite"
       onConfirm={() => revoke.mutateAsync(invite.id)}
+      refusals={revokeRefusals}
       onClose={onClose}
     />
   );
@@ -149,6 +156,11 @@ function Invites() {
   // The one place a link is kept, until its dialog is closed.
   const [secret, setSecret] = useState<Secret | null>(null);
   const close = () => setAsking(nothing);
+  // The form goes the moment its link is there: the link's dialog must not open over it.
+  const showNew = (link: Secret) => {
+    setSecret(link);
+    close();
+  };
 
   const items: Record<Action, (invite: Invite) => ReactNode> = {
     renew: (invite) => (
@@ -206,7 +218,7 @@ function Invites() {
           description: `An invite is a link that lets one person join ${workspace.name} with the role you choose. Accepted ones stay here for 30 days.`,
         }}
       />
-      {asking.kind === "create" && <NewInviteDialog onCreated={setSecret} onClose={close} />}
+      {asking.kind === "create" && <NewInviteDialog onCreated={showNew} onClose={close} />}
       {asking.kind === "renew" && (
         <RenewDialog invite={asking.invite} onShow={setSecret} onClose={close} />
       )}

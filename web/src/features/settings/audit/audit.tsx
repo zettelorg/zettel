@@ -1,10 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
-
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import { useWorkspace } from "@/app/session";
 
-import { membersQuery } from "../members/use-members";
 import { Only } from "../only";
 import { AuditLog, useAuditLog } from "../shared/audit-log";
 import { SettingsPage } from "../shared/frame";
@@ -18,8 +15,6 @@ function Audit() {
       signal,
     ),
   );
-  // Asked for at the same time, and only for the names: the log is told without them as well.
-  const members = useQuery({ ...membersQuery(id), meta: { handles: "all" } });
   return (
     <SettingsPage
       title="Audit log"
@@ -29,12 +24,7 @@ function Audit() {
         log={log}
         caption={`Audit log of ${name}`}
         logs="Changes to members, groups, invites, tokens and spaces will be listed here."
-        names={{
-          nameOf: (subject) =>
-            members.data?.find(({ user_id }) => user_id === subject)?.display_name ?? null,
-          unknownPerson: "someone who is no longer a member",
-          nobody: "A deleted account",
-        }}
+        names={{ unknownPerson: "an account that was deleted", nobody: "A deleted account" }}
       />
     </SettingsPage>
   );

@@ -1,5 +1,5 @@
-import { Link, type LinkProps } from "@tanstack/react-router";
-import { useId, type ReactNode } from "react";
+import { Link, useLocation, type LinkProps } from "@tanstack/react-router";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { PageHeading } from "@/lib/page-heading";
 
@@ -27,6 +27,17 @@ const tab =
  */
 export function SettingsFrame({ area, items, children }: SettingsFrameProps) {
   const areaId = useId();
+  const row = useRef<HTMLUListElement>(null);
+  const path = useLocation({ select: ({ pathname }) => pathname });
+  // On a narrow screen the row is wider than the window, and the open page's link may be out of
+  // sight at its far end.
+  useEffect(() => {
+    const current = row.current?.querySelector('[aria-current="page"]');
+    // The document of the tests cannot scroll an element.
+    if (current != null && "scrollIntoView" in current) {
+      current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [path]);
   return (
     <div className="@container mx-auto w-full max-w-[62rem] px-gutter pt-6 pb-24 shell:pt-10">
       {/* Pulled out by the padding of a tab, so that its text starts where the page's does. */}
@@ -34,7 +45,7 @@ export function SettingsFrame({ area, items, children }: SettingsFrameProps) {
         <p id={areaId} className="mb-1 truncate px-2.5 text-sm font-medium text-ink-muted">
           {area}
         </p>
-        <ul className="-mb-px flex gap-1 overflow-x-auto">
+        <ul ref={row} className="-mb-px flex gap-1 overflow-x-auto">
           {items.map(({ label, link, onIntent }) => (
             <li key={label} className="shrink-0">
               <Link
@@ -68,10 +79,40 @@ export interface SettingsPageProps {
   children?: ReactNode;
 }
 
+/**
+ * Gives focus a place to go when what had it is taken off the page: a row that was removed, the
+ * button of a menu in it. Without this the next Tab would start at the top of the document.
+ * Spread `watch` on an element around the page; it also hears the dialogs the page opens, because
+ * React passes their events up to whoever rendered them.
+ */
+function useFocusKept(fallback: () => HTMLElement | null | undefined) {
+  // Whether focus was last seen in the page. Leaving it for somewhere else says so; vanishing
+  // does not, and that is the case to catch.
+  const inside = useRef(false);
+  useEffect(() => {
+    if (!inside.current) return;
+    // After the browser and the dialog have settled where focus goes.
+    const frame = requestAnimationFrame(() => {
+      if (inside.current && document.activeElement === document.body) fallback()?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  return {
+    onFocus: () => {
+      inside.current = true;
+    },
+    onBlur: ({ relatedTarget }: { relatedTarget: EventTarget | null }) => {
+      if (relatedTarget !== null) inside.current = false;
+    },
+  };
+}
+
 /** A settings page: its heading, a sentence about it, its main action, and its content. */
 export function SettingsPage({ title, description, action, children }: SettingsPageProps) {
+  const page = useRef<HTMLDivElement>(null);
+  const watch = useFocusKept(() => page.current?.querySelector("h1"));
   return (
-    <>
+    <div ref={page} {...watch}>
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="max-w-[64ch] min-w-0 flex-1 basis-80">
           <PageHeading title={title} className="break-words" />
@@ -82,7 +123,7 @@ export function SettingsPage({ title, description, action, children }: SettingsP
         {action}
       </header>
       <div className="mt-7">{children}</div>
-    </>
+    </div>
   );
 }
 

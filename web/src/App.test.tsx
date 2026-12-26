@@ -26,6 +26,13 @@ const emptyLists: MockHandlers = {
   [`GET ${W}/tokens`]: () => [],
   [`GET ${W}/audit`]: noEntries,
   "GET /api/me/sessions": () => [],
+  "GET /api/me/sign-in": () => ({ password: "set", providers: [] }),
+  "GET /api/auth/methods": () => ({
+    password: "everyone",
+    new_accounts: "invited",
+    providers: [],
+    redirect_to: null,
+  }),
   "GET /api/admin/users": () => [],
   "GET /api/admin/audit": noEntries,
 };

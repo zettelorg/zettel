@@ -1,21 +1,26 @@
 import { Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Avatar, IconButton, Menu } from "@/ui";
+import { Avatar, IconButton, Menu, Spinner } from "@/ui";
 
 export interface RowMenuProps {
   /** What the actions are for, by name: "Ben". It becomes "Actions for Ben". */
   subject: string;
+  /** A change to the row is on its way. The button keeps its place and focus, and says so. */
+  busy?: boolean;
   /** `MenuItem`s. */
   children: ReactNode;
 }
 
 /** The actions of one row behind a "more" button, named after the row for screen readers. */
-export function RowMenu({ subject, children }: RowMenuProps) {
+export function RowMenu({ subject, busy = false, children }: RowMenuProps) {
   return (
-    <Menu align="end" trigger={<IconButton icon={Ellipsis} label={`Actions for ${subject}`} />}>
-      {children}
-    </Menu>
+    <span className="inline-flex items-center gap-2">
+      {busy && <Spinner size="sm" label={`Saving the change to ${subject}`} />}
+      <Menu align="end" trigger={<IconButton icon={Ellipsis} label={`Actions for ${subject}`} />}>
+        {children}
+      </Menu>
+    </span>
   );
 }
 

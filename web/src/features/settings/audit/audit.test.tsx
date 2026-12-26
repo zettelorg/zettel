@@ -6,22 +6,27 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 
-import { anaAs, anEntry, family, findToast } from "../test-data";
+import { anaAs, anEntry, findToast } from "../test-data";
 
 const W = "/api/workspaces/{workspace_id}";
 const path = "/w/family/settings/audit";
 const workspace_id = testId("WorkspaceId", 1);
 
-const first = anEntry(3, { action: "member_removed", subject: testId("UserId", 3), detail: null });
+const first = anEntry(3, {
+  action: "member_removed",
+  subject: testId("UserId", 3),
+  subject_name: "Cy",
+  detail: null,
+});
 const second = anEntry(2, { action: "group_created", detail: "Design" });
 const third = anEntry(1, { action: "workspace_renamed", detail: "Family" });
 
 describe("the audit log of a workspace", () => {
-  it("tells each entry as a sentence, with names from the list of members", async () => {
+  // Cy was removed, so no list of members has the name any more: the entry brings it.
+  it("tells each entry as a sentence, with the names the entries bring", async () => {
     mockApi({
       "GET /api/session": () => anaAs("admin"),
       [`GET ${W}/audit`]: () => ({ entries: [first, second], next: null }),
-      [`GET ${W}/members`]: () => [...family],
     });
     renderApp(path);
 
@@ -44,7 +49,6 @@ describe("the audit log of a workspace", () => {
         query["before"] === undefined
           ? { entries: [first, second], next: second.id }
           : { entries: [third], next: null },
-      [`GET ${W}/members`]: () => [...family],
     });
     renderApp(path);
 
@@ -72,7 +76,6 @@ describe("the audit log of a workspace", () => {
         query["before"] === undefined
           ? { entries: [first], next: first.id }
           : apiFailure("unavailable"),
-      [`GET ${W}/members`]: () => [...family],
     });
     renderApp(path);
 
@@ -83,16 +86,15 @@ describe("the audit log of a workspace", () => {
     expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
   });
 
-  it("still tells the entries when the names cannot be loaded", async () => {
+  it("says that an account was deleted when the entry cannot name it", async () => {
     mockApi({
       "GET /api/session": () => anaAs("admin"),
-      [`GET ${W}/audit`]: () => ({ entries: [first], next: null }),
-      [`GET ${W}/members`]: () => apiFailure("unavailable"),
+      [`GET ${W}/audit`]: () => ({ entries: [{ ...first, subject_name: null }], next: null }),
     });
     renderApp(path);
     expect(
       await screen.findByRole("rowheader", {
-        name: "Ana removed someone who is no longer a member from the workspace.",
+        name: "Ana removed an account that was deleted from the workspace.",
       }),
     ).toBeInTheDocument();
   });
@@ -101,7 +103,6 @@ describe("the audit log of a workspace", () => {
     mockApi({
       "GET /api/session": () => anaAs("admin"),
       [`GET ${W}/audit`]: () => ({ entries: [], next: null }),
-      [`GET ${W}/members`]: () => [...family],
     });
     renderApp(path);
     expect(await screen.findByText("Nothing has been logged yet")).toBeInTheDocument();
