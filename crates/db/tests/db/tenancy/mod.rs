@@ -17,10 +17,16 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
-use zettel_api::{ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId};
-use zettel_db::{Committed, Db, DbError, Scope, SecretHash, WorkspaceSignal};
+use zettel_api::{ApiErrorCode, McpWrites, TokenReach, WorkspaceId};
+use zettel_db::{Committed, DbError, WorkspaceSignal};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture};
+
+use crate::support::token_scope;
+
+/// The reach of most tokens here.
+pub(crate) const EVERYWHERE: TokenReach = TokenReach::Workspace {
+    mcp: McpWrites::Refused,
+};
 
 const DISABLE: &str = "UPDATE users SET disabled_at = now() WHERE id = $1";
 const ENABLE: &str = "UPDATE users SET disabled_at = NULL WHERE id = $1";
@@ -102,20 +108,4 @@ async fn until_waiting(db: &TestDb, count: i64) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(3), waiting)
         .await
         .with_context(|| format!("{count} statements should wait for a lock"))?
-}
-
-/// `actor` through an API token.
-async fn token_scope(
-    test_db: &TestDb,
-    db: &Db,
-    fixture: &Fixture,
-    actor: &Actor,
-    scope: TokenScope,
-) -> Result<Scope> {
-    let secret = fixture.api_token(test_db, actor, scope).await?;
-    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
-    let program = db.principal_by_token(&secret).await?;
-    Ok(db
-        .enter(&program.context("not a valid token")?, fixture.id)
-        .await?)
 }

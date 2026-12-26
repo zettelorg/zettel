@@ -3,7 +3,7 @@
 use std::ops::{ControlFlow, Range};
 
 use super::block::Block;
-use super::excerpt::{self, Excerpt};
+use super::excerpt::Excerpt;
 use super::matcher::{Match, Matcher};
 use super::query::SearchQuery;
 use super::window::{Densest, Search, widen};
@@ -88,33 +88,15 @@ pub fn highlight_title(title: &str, query: &SearchQuery) -> Vec<Segment> {
 /// Only the first 64 KB of the body are read, so the cost of a result is bounded.
 #[must_use]
 pub fn build_snippet(body: &[Block<'_>], query: &SearchQuery, width: SnippetWidth) -> Snippet {
-    let excerpt = Excerpt::read(body, 0);
-    from_excerpt(&excerpt, &Matcher::new(&query.required), query, width)
-}
+    let SnippetWidth(width) = width;
+    let excerpt = Excerpt::read(body);
 
-/// Like [`build_snippet`], but around the offset `place` of the body, however far that is.
-pub(super) fn snippet_around(
-    place: usize,
-    body: &[Block<'_>],
-    query: &SearchQuery,
-    width: SnippetWidth,
-) -> Snippet {
-    let excerpt = Excerpt::read(body, place.saturating_sub(excerpt::MAX_BYTES / 2));
-    from_excerpt(&excerpt, &Matcher::new(&query.required), query, width)
-}
-
-fn from_excerpt(
-    excerpt: &Excerpt,
-    matcher: &Matcher<'_>,
-    query: &SearchQuery,
-    SnippetWidth(width): SnippetWidth,
-) -> Snippet {
     let text = excerpt.text.as_str();
     let mut densest = Densest::new(text, query.required.len(), width);
     let mut found: Vec<Match> = Vec::new();
     // Set once every phrase was found close together.
     let mut stop_at: Option<usize> = None;
-    matcher.scan(excerpt.blocks(), |at, matches| {
+    Matcher::new(&query.required).scan(excerpt.blocks(), |at, matches| {
         if stop_at.is_some_and(|stop_at| at >= stop_at) {
             return ControlFlow::Break(());
         }
@@ -129,7 +111,7 @@ fn from_excerpt(
     });
     let window = widen(text, densest.core(), width);
     Snippet {
-        start: excerpt.start.max(Edge::of(&text[..window.start])),
+        start: Edge::of(&text[..window.start]),
         end: excerpt.end.max(Edge::of(&text[window.end..])),
         segments: segments(text, window, found),
     }

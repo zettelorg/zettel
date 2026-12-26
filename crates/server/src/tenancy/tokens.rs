@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{ApiToken, ApiTokenId, ApiTokenSecret, CreatedApiToken, NewApiToken, WorkspaceId};
+use zettel_db::Refusal;
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -41,7 +42,10 @@ pub(crate) async fn api_tokens(
 /// Makes an API token: access to this workspace for a program, in the caller's
 /// name.
 ///
-/// `forbidden`: the `admin` scope needs an admin.
+/// It goes to one space or to the whole workspace, which cannot be changed
+/// later. `forbidden`: the `admin` scope needs an admin. `bad_request` about
+/// `reach`: a token for one space reads or writes and does no more.
+/// `not_found`: the caller cannot open that space.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/tokens",
@@ -61,6 +65,12 @@ pub(crate) async fn create_api_token(
     Scoped(scope, _): Scoped<FullMemberSession>,
     Body(new): Body<NewApiToken>,
 ) -> Result<(StatusCode, Json<CreatedApiToken>), AppError> {
+    if !new.reach.fits(new.scope) {
+        return Err(AppError::BadRequest {
+            message: Refusal::WRONG_REACH.message.to_owned(),
+            field: Some("reach".to_owned()),
+        });
+    }
     let secret = ApiTokenSecret::from_bytes(&random_bytes()?);
     let token = state.db().create_api_token(&scope, &new, &secret).await?;
     Ok((StatusCode::CREATED, Json(CreatedApiToken { token, secret })))

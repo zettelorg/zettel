@@ -14,6 +14,7 @@ import { RowTitle } from "../shared/row";
 import { SecretDialog, type Secret } from "../shared/secret";
 import { daysAfter, fromNow, useNow, When } from "../shared/time";
 import { NewTokenDialog } from "./new-token";
+import { ReachCell, writesByAi } from "./reach";
 import { scopes } from "./scopes";
 import { revokeRefusals, useRevokeToken, useTokens } from "./use-tokens";
 
@@ -48,7 +49,8 @@ function RevokeDialog({ token, onClose }: { token: ApiToken; onClose: () => void
       title={`Revoke “${token.name}”?`}
       description="Programs that use it stop working at once. This cannot be undone: they need a new token to go on."
       confirmLabel="Revoke token"
-      onConfirm={() => revoke.mutateAsync(token.id)}
+      notDone={`“${token.name}” was not revoked.`}
+      onConfirm={() => revoke.mutateAsync(token)}
       refusals={revokeRefusals}
       onClose={onClose}
     />
@@ -94,9 +96,20 @@ export function TokensPage() {
               <span className="font-mono">{token.last_four}</span>
             </>
           }
-          badges={<ExpiryBadge token={token} now={now} />}
+          badges={
+            <>
+              <ExpiryBadge token={token} now={now} />
+              {writesByAi(token.reach) && <Badge tone="warn">AI may write</Badge>}
+            </>
+          }
         />
       ),
+    },
+    {
+      id: "where",
+      header: "Where",
+      show: "wide",
+      cell: (token) => <ReachCell reach={token.reach} />,
     },
     {
       id: "used",

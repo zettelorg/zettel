@@ -40,11 +40,18 @@ struct Allowed {
 
 /// Every file that may use the wrapper. An entry is a reviewed decision, not a way past the gate:
 /// bind the value instead unless Postgres takes no parameter in that position.
-const ALLOWED: &[Allowed] = &[Allowed {
-    path: "crates/test-support/src/template.rs",
-    reason: "CREATE/ALTER/DROP DATABASE take no bind parameters; the only value formatted in is \
-             a DbName, whose characters are checked",
-}];
+const ALLOWED: &[Allowed] = &[
+    Allowed {
+        path: "crates/db/src/sql.rs",
+        reason: "puts statements together from literals; a value only ever becomes `$n`, which a \
+                 property test holds it to",
+    },
+    Allowed {
+        path: "crates/test-support/src/template.rs",
+        reason: "CREATE/ALTER/DROP DATABASE take no bind parameters; the only value formatted in is \
+                 a DbName, whose characters are checked",
+    },
+];
 
 /// The uses of the wrapper in one file.
 #[derive(Debug, Clone, PartialEq, Eq)]

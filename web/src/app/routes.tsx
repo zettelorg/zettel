@@ -153,7 +153,15 @@ const login = createRoute({
   beforeLoad: ({ context, search }) => {
     const { state } = context.session;
     if (state === "setup_required") throw redirect({ to: "/setup" });
-    if (state === "authenticated") throw redirect({ href: search.next ?? "/" });
+    if (state !== "authenticated") return;
+    // Still signed in, so nobody sees the sign-in page that would say why signing in again failed.
+    const { sso: failure } = search;
+    if (failure !== undefined) {
+      void sso()
+        .then(({ announceFailure }) => announceFailure(failure, queryClient))
+        .catch(() => undefined);
+    }
+    throw redirect({ href: search.next ?? "/" });
   },
   component: lazyRouteComponent(auth, "LoginPage"),
 });

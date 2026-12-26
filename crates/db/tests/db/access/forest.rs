@@ -10,9 +10,9 @@ use proptest::test_runner::TestRunner;
 use zettel_api::{
     AccessLevel, AccessListId, Grantee, GroupId, PageId, ParentRef, TokenScope, UserId,
 };
-use zettel_db::{Db, Scope, SecretHash};
+use zettel_db::{Channel, Db, Reach, Scope, SecretHash};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture, Tree};
+use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
 use crate::support::{scope, world};
 
@@ -53,6 +53,9 @@ struct List {
 /// What the test knows about one workspace.
 struct Forest {
     lists: HashMap<AccessListId, List>,
+    /// The default list of each space.
+    spaces: Vec<TestSpace>,
+    people: Vec<UserId>,
     pages: Vec<(PageId, AccessListId)>,
     members: HashMap<GroupId, Vec<UserId>>,
     guest: UserId,
@@ -89,14 +92,30 @@ impl Forest {
         grantees.push(Grantee::Everyone);
 
         let tree = Tree::new(db, workspace);
-        let space = tree.team_space("Forest").await?;
         let mut forest = Self {
-            lists: HashMap::from([(space.list, List::default())]),
+            lists: HashMap::new(),
+            spaces: Vec::new(),
+            people: people.iter().map(|actor| actor.id).collect(),
             pages: Vec::new(),
             members,
             guest: guest.id,
         };
-        let mut places = vec![(space.top(), space.list)];
+        let mut places = Vec::new();
+        let some = Grantee::User { user_id: owner.id };
+        for (name, who) in [
+            ("Forest", [some, grantees[people.len()]]),
+            ("Grove", [some, Grantee::Everyone]),
+        ] {
+            let space = tree.team_space(name).await?;
+            let mut list = List::default();
+            for grantee in who {
+                tree.grant(space.list, grantee, AccessLevel::Edit).await?;
+                list.grants.insert(grantee, AccessLevel::Edit);
+            }
+            forest.lists.insert(space.list, list);
+            forest.spaces.push(space);
+            places.push((space.top(), space.list));
+        }
         for sketch in sketches(120)? {
             let (parent, above) = places[sketch.below % places.len()];
             let page_id = tree.page(parent, "tree").await?;
@@ -148,6 +167,51 @@ impl Forest {
             }
         })
     }
+
+    /// Who can read the pages of `written` and not those of a list in `read`, if anybody.
+    fn told_something_new(
+        &self,
+        written: AccessListId,
+        read: &[AccessListId],
+    ) -> Vec<(UserId, AccessListId)> {
+        let can_read = |person: &UserId, list| self.level(*person, list).is_some();
+        let readers = self.people.iter().filter(|who| can_read(who, written));
+        readers
+            .flat_map(|who| read.iter().map(move |list| (*who, *list)))
+            .filter(|(who, list)| !can_read(who, *list))
+            .collect()
+    }
+
+    /// The same for a program that goes no further than `reach`. Up to the top: a list that starts
+    /// afresh on the way is not in the space, and one below the space's own has more readers than that.
+    fn level_within(
+        &self,
+        reach: Reach,
+        person: UserId,
+        list: AccessListId,
+    ) -> Option<AccessLevel> {
+        let level = self.level(person, list)?;
+        let Reach::Space(space) = reach else {
+            return Some(level);
+        };
+        let mut top = list;
+        while let Some(above) = self.lists[&top].above {
+            top = above;
+        }
+        let default = self.spaces.iter().find(|known| known.id == space)?.list;
+        match (top == default, list == default) {
+            (false, _) => None,
+            (true, true) => Some(level),
+            (true, false) => Some(level.min(AccessLevel::View)),
+        }
+    }
+}
+
+/// Whoever holds the API token with this secret.
+async fn program(db: &Db, workspace: &Fixture, secret: String) -> Result<Scope> {
+    let secret = SecretHash::of(&zettel_api::ApiTokenSecret::try_from(secret)?);
+    let token = db.principal_by_token(&secret, Channel::Rest).await?;
+    Ok(db.enter(&token.context("no token")?, workspace.id).await?)
 }
 
 /// `person` in `here`, against what they should see there and that they see nothing of `elsewhere`.
@@ -162,7 +226,8 @@ async fn compare(
     let lists = db.readable_lists(scope).await?;
     let mut seen = 0;
     for list in here.lists.keys() {
-        let expected = here.level(person, *list).map(|level| level.min(ceiling));
+        let expected = here.level_within(scope.reach(), person, *list);
+        let expected = expected.map(|level| level.min(ceiling));
         assert_eq!(lists.level(*list), expected, "{person:?} on {list:?}");
         seen += usize::from(expected.is_some());
     }
@@ -209,19 +274,62 @@ async fn long_chains_give_what_a_walk_gives_and_nothing_of_another_workspace() -
 }
 
 #[tokio::test]
-async fn a_token_that_can_only_read_never_gets_more_than_view() -> Result<()> {
+async fn a_token_never_gets_more_than_its_scope_allows() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let a = Forest::grow(&test_db, &world.a, &world.both).await?;
     let b = Forest::grow(&test_db, &world.b, &world.both).await?;
     for (word, ceiling) in [
         (TokenScope::Read, AccessLevel::View),
-        (TokenScope::Write, AccessLevel::Full),
+        (TokenScope::Write, AccessLevel::Edit),
+        (TokenScope::Full, AccessLevel::Full),
     ] {
         let secret = world.a.api_token(&test_db, &world.a.member, word).await?;
-        let secret = zettel_api::ApiTokenSecret::try_from(secret)?;
-        let token = db.principal_by_token(&SecretHash::of(&secret)).await?;
-        let scope = db.enter(&token.context("no token")?, world.a.id).await?;
+        let scope = program(&db, &world.a, secret).await?;
         compare(&db, &scope, &a, &b, ceiling).await?;
     }
+    test_db.close().await
+}
+
+/// What a token for one space is for: a program that writes down what it reads tells nobody anything
+/// they could not read before.
+#[tokio::test]
+async fn whoever_reads_what_a_confined_token_writes_can_read_all_that_it_reads() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = Forest::grow(&test_db, &world.a, &world.both).await?;
+    let b = Forest::grow(&test_db, &world.b, &world.both).await?;
+    let people = [
+        &world.a.owner,
+        &world.a.admin,
+        &world.a.member,
+        &world.a.guest,
+        &world.both,
+    ];
+    let (mut writable, mut read_only) = (0, 0);
+    for actor in people {
+        for space in &a.spaces {
+            let secret = world
+                .a
+                .space_token(&test_db, actor, TokenScope::Write, space.id)
+                .await?;
+            let scope = program(&db, &world.a, secret).await?;
+            compare(&db, &scope, &a, &b, AccessLevel::Edit).await?;
+            let lists = db.readable_lists(&scope).await?;
+            let read = a.lists.keys().copied();
+            let read: Vec<_> = read.filter(|list| lists.level(*list).is_some()).collect();
+            for written in &read {
+                if lists.level(*written) < Some(AccessLevel::Edit) {
+                    read_only += 1;
+                    continue;
+                }
+                writable += 1;
+                let told = a.told_something_new(*written, &read);
+                assert_eq!(told, [], "{} writes to {written:?}", actor.email);
+            }
+        }
+    }
+    assert!(
+        writable > 3 && read_only > 20,
+        "{writable} and {read_only} prove little"
+    );
     test_db.close().await
 }

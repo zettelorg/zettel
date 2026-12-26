@@ -5,7 +5,8 @@ use std::net::IpAddr;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    ApiTokenId, ApiTokenSecret, InstanceRole, SessionId, TokenScope, UserId, WorkspaceId,
+    ApiTokenId, ApiTokenSecret, InstanceRole, McpWrites, SessionId, SpaceId, TokenReach,
+    TokenScope, UserId, WorkspaceId,
 };
 
 use crate::codec::decode;
@@ -77,6 +78,22 @@ pub struct Principal {
     credential: Credential,
 }
 
+/// Where a credential may go, whatever the person behind it can open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Reach {
+    Workspace,
+    /// This space only, without its restricted pages.
+    Space(SpaceId),
+}
+
+/// Which way a request came. Only the server says so: nothing in a request can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Channel {
+    Rest,
+    /// From an AI client. What it reads may tell it what to write.
+    Mcp,
+}
+
 /// What a caller showed.
 #[derive(Debug, Clone)]
 pub enum Credential {
@@ -87,7 +104,10 @@ pub enum Credential {
     Token {
         id: ApiTokenId,
         workspace_id: WorkspaceId,
+        /// The one that counts on this channel, which may be less than the token's own.
         scope: TokenScope,
+        reach: Reach,
+        channel: Channel,
     },
 }
 
@@ -163,7 +183,7 @@ macro_rules! session_where {
 macro_rules! token_where {
     ($which:literal) => {
         concat!(
-            "SELECT t.id, t.workspace_id, t.user_id, t.scope,
+            "SELECT t.id, t.workspace_id, t.user_id, t.scope, t.space_id, t.mcp_writes_everywhere,
                     coalesce(t.last_used_at, '-infinity') < now() - $1 AS stale
                FROM api_tokens t JOIN users u ON u.id = t.user_id
               WHERE t.expires_at > now() AND u.disabled_at IS NULL AND ",
@@ -212,6 +232,8 @@ struct TokenRow {
     workspace_id: Uuid,
     user_id: Uuid,
     scope: String,
+    space_id: Option<Uuid>,
+    mcp_writes_everywhere: bool,
     stale: bool,
 }
 
@@ -227,16 +249,49 @@ impl TryFrom<SessionRow> for SessionPrincipal {
     }
 }
 
-impl TryFrom<TokenRow> for Principal {
-    type Error = DbError;
+/// What a token's owner agreed to, from the columns `space_id` and `mcp_writes_everywhere`.
+pub(crate) fn stored_reach(space_id: Option<Uuid>, mcp_writes_everywhere: bool) -> TokenReach {
+    let mcp = if mcp_writes_everywhere {
+        McpWrites::Allowed
+    } else {
+        McpWrites::Refused
+    };
+    space_id.map_or(TokenReach::Workspace { mcp }, |space| TokenReach::Space {
+        space_id: SpaceId(space),
+    })
+}
 
-    fn try_from(row: TokenRow) -> Result<Self, DbError> {
-        Ok(Self {
-            user_id: UserId(row.user_id),
+impl TokenRow {
+    /// Whoever sent a request with this token by `channel`.
+    ///
+    /// An AI client reads what other people wrote, and may do what that says. So a token for the whole
+    /// workspace only reads there, unless whoever made it agreed otherwise. This is the one place that
+    /// says so: everything further down goes by the scope it finds.
+    fn on(self, channel: Channel) -> Result<Principal, DbError> {
+        let agreed = stored_reach(self.space_id, self.mcp_writes_everywhere);
+        let own_scope = decode(self.scope.as_str())?;
+        let (reach, scope) = match (agreed, channel) {
+            (TokenReach::Space { space_id }, Channel::Rest | Channel::Mcp) => {
+                (Reach::Space(space_id), own_scope)
+            }
+            (
+                TokenReach::Workspace {
+                    mcp: McpWrites::Refused,
+                },
+                Channel::Mcp,
+            ) => (Reach::Workspace, TokenScope::Read),
+            (TokenReach::Workspace { .. }, Channel::Rest | Channel::Mcp) => {
+                (Reach::Workspace, own_scope)
+            }
+        };
+        Ok(Principal {
+            user_id: UserId(self.user_id),
             credential: Credential::Token {
-                id: ApiTokenId(row.id),
-                workspace_id: WorkspaceId(row.workspace_id),
-                scope: decode(row.scope.as_str())?,
+                id: ApiTokenId(self.id),
+                workspace_id: WorkspaceId(self.workspace_id),
+                scope,
+                reach,
+                channel,
             },
         })
     }
@@ -266,7 +321,7 @@ impl Db {
         row.try_into().map(Some)
     }
 
-    /// The API token with this secret, if it is valid. When it was used is written down afterwards, at
+    /// The API token with this secret, if it is valid, for a request that came by `channel`. When it was used is written down afterwards, at
     /// most once in 5 minutes.
     ///
     /// # Errors
@@ -275,6 +330,7 @@ impl Db {
     pub async fn principal_by_token(
         &self,
         secret: &SecretHash<ApiTokenSecret>,
+        channel: Channel,
     ) -> Result<Option<Principal>, DbError> {
         let row: Option<TokenRow> = sqlx::query_as(token_where!("t.token_sha256 = $2"))
             .bind(NOTE_USE_AFTER)
@@ -286,7 +342,7 @@ impl Db {
             let used = Used::Token(WorkspaceId(row.workspace_id), ApiTokenId(row.id));
             self.note_use(used, ClientInfo::default());
         }
-        row.try_into().map(Some)
+        row.on(channel).map(Some)
     }
 
     /// Looks the same credential up again by its id, for a connection that outlives a request.
@@ -309,7 +365,10 @@ impl Db {
                     .map(Principal::from))
             }
             Credential::Token {
-                id, workspace_id, ..
+                id,
+                workspace_id,
+                channel,
+                ..
             } => {
                 let row: Option<TokenRow> =
                     sqlx::query_as(token_where!("t.id = $2 AND t.workspace_id = $3"))
@@ -318,7 +377,7 @@ impl Db {
                         .bind(workspace_id.0)
                         .fetch_optional(&self.pool)
                         .await?;
-                row.map(Principal::try_from).transpose()
+                row.map(|row| row.on(channel)).transpose()
             }
         }
     }

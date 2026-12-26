@@ -1,11 +1,11 @@
 import { useId, useState, type ReactNode } from "react";
 
 import type { Disconnect, PasswordState, ProviderLink } from "@/api/types";
+import { Section } from "@/features/settings";
 import { AlertDialog, Badge, Button, FormError } from "@/ui";
 
 import { useSignInAddress } from "./address";
 import { FailureNotice } from "./failures";
-import { Section } from "./frame";
 import { lastUsed } from "./last-used";
 import { LoadFailure } from "./parts";
 import {

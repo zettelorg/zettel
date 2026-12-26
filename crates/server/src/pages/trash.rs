@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use zettel_api::{Page, PageId, RestorePage, TrashedPage, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, Scoped};
+use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
@@ -22,6 +22,7 @@ use crate::{ApiError, AppState};
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -33,7 +34,7 @@ use crate::{ApiError, AppState};
 )]
 pub(crate) async fn list_trashed_pages(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<Vec<TrashedPage>>, AppError> {
     Err(not_built())
 }
@@ -50,6 +51,7 @@ pub(crate) async fn list_trashed_pages(
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -63,7 +65,7 @@ pub(crate) async fn list_trashed_pages(
 )]
 pub(crate) async fn trash_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
     Err(not_built())
@@ -83,6 +85,7 @@ pub(crate) async fn trash_page(
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -97,7 +100,7 @@ pub(crate) async fn trash_page(
 )]
 pub(crate) async fn restore_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
     Body(_body): Body<RestorePage>,
 ) -> Result<Json<Page>, AppError> {
@@ -114,7 +117,7 @@ pub(crate) async fn restore_page(
     tag = "pages",
     extensions(
         ("x-audience" = json!("member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),
         ("x-level" = json!("full")),
     ),
@@ -130,7 +133,7 @@ pub(crate) async fn restore_page(
 )]
 pub(crate) async fn delete_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
     Err(not_built())

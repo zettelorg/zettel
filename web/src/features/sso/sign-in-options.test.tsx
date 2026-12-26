@@ -1,38 +1,20 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { markSignedOut } from "@/lib/signed-out";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { leaveForProvider, stopLeaving } from "./leave";
-import { SignInOptions, type SignInOptionsProps } from "./sign-in-options";
+import { METHODS, options, passwordForm, providerButton, START } from "./sign-in-options.fixtures";
 import { authorize, methods, renderAt } from "./testing";
 
 vi.mock("./leave");
-
-const METHODS = "GET /api/auth/methods";
-const START = "POST /api/auth/sso/{provider}/start";
 
 beforeEach(() => {
   vi.mocked(leaveForProvider).mockReset();
   vi.mocked(stopLeaving).mockReset();
 });
-
-const form = (
-  <form aria-label="Password sign-in">
-    <button type="submit">Sign in</button>
-  </form>
-);
-
-function options(changes: Partial<SignInOptionsProps> = {}) {
-  return <SignInOptions place="page" proof="any" returnTo="/" passwordForm={form} {...changes} />;
-}
-
-const passwordForm = () => screen.queryByRole("form", { name: "Password sign-in" });
-const providerButton = () => screen.findByRole("button", { name: "Continue with authentik" });
 
 describe("the ways to sign in", () => {
   it("are the password form alone on a server without a provider", async () => {
@@ -80,7 +62,7 @@ describe("the ways to sign in", () => {
     renderAt("/login?password", options());
 
     expect(await screen.findByRole("form", { name: "Password sign-in" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Sign in with a password" })).toHaveAttribute(
+    expect(await screen.findByRole("button", { name: "Sign in with a password" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
@@ -229,98 +211,5 @@ describe("what the last attempt failed with", () => {
 
     await providerButton();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-});
-
-describe("going to the provider without a click", () => {
-  const redirecting = () => methods({ redirect_to: "oidc" });
-
-  it("happens on the plain sign-in page, once, and says where it is going", async () => {
-    const api = mockApi({ [METHODS]: redirecting, [START]: () => ({ url: authorize }) });
-    // Strict mode runs every effect twice, as a second drawing of the page would.
-    const { router } = renderAt(
-      "/login",
-      <StrictMode>{options({ returnTo: "/w/family" })}</StrictMode>,
-    );
-
-    expect(await screen.findByRole("status")).toHaveTextContent("Taking you to authentik…");
-    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
-    await router.invalidate();
-
-    expect(api.calls(START)).toEqual([
-      {
-        path: { provider: "oidc" },
-        query: {},
-        body: { purpose: "sign_in", return_to: "/w/family" },
-      },
-    ]);
-    // Nobody pressed anything: Back must not land on a page that leaves again.
-    expect(vi.mocked(leaveForProvider).mock.calls[0]?.[1]).toBe("replace");
-    expect(passwordForm()).not.toBeInTheDocument();
-  });
-
-  it("starts at once at /login?with=oidc, wherever the server stands on going by itself", async () => {
-    const api = mockApi({ [METHODS]: () => methods(), [START]: () => ({ url: authorize }) });
-    renderAt("/login?with=oidc", options());
-
-    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
-    expect(api.calls(START)).toHaveLength(1);
-  });
-
-  it("can be stopped: the page then waits, and a page on its way is called off", async () => {
-    const user = userEvent.setup();
-    const api = mockApi({ [METHODS]: redirecting, [START]: () => ({ url: authorize }) });
-    renderAt("/login", options());
-    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
-
-    await user.click(screen.getByRole("button", { name: "Stay here" }));
-
-    expect(stopLeaving).toHaveBeenCalledOnce();
-    expect(await providerButton()).toBeEnabled();
-    expect(passwordForm()).toBeInTheDocument();
-    expect(screen.queryByText(/Taking you to/)).not.toBeInTheDocument();
-    expect(api.calls(START)).toHaveLength(1);
-  });
-
-  it("is given up when the provider does not answer: the page says so and waits", async () => {
-    const api = mockApi({ [METHODS]: redirecting, [START]: () => apiFailure("unavailable") });
-    renderAt("/login", options());
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/authentik does not answer\./);
-    expect(passwordForm()).toBeInTheDocument();
-    expect(await providerButton()).toBeEnabled();
-    expect(api.calls(START)).toHaveLength(1);
-    expect(leaveForProvider).not.toHaveBeenCalled();
-  });
-
-  it("does not happen in a tab that is reloaded after somebody signed out in another one", async () => {
-    // The other tab, as `signOut()` leaves it.
-    markSignedOut();
-    const api = mockApi({ [METHODS]: redirecting, [START]: () => ({ url: authorize }) });
-    renderAt("/login", options());
-
-    expect(await providerButton()).toBeEnabled();
-    expect(passwordForm()).toBeInTheDocument();
-    expect(api.calls(START)).toEqual([]);
-  });
-
-  it.each(["/login?signed_out=true", "/login?sso=cancelled", "/login?password"])(
-    "does not happen at %s",
-    async (address) => {
-      const api = mockApi({ [METHODS]: redirecting, [START]: () => ({ url: authorize }) });
-      renderAt(address, options());
-
-      await providerButton();
-      expect(api.calls(START)).toEqual([]);
-    },
-  );
-
-  it("never happens in the dialog, which says instead that the button leaves the page", async () => {
-    const api = mockApi({ [METHODS]: redirecting, [START]: () => ({ url: authorize }) });
-    renderAt("/w/family", options({ place: "dialog", returnTo: "/w/family" }));
-
-    await providerButton();
-    expect(screen.getByText(/leaves this page.*not saved/)).toBeInTheDocument();
-    expect(api.calls(START)).toEqual([]);
   });
 });

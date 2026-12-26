@@ -1,63 +1,26 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent, { type UserEvent } from "@testing-library/user-event";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { ApiToken, WorkspaceRole } from "@/api/types";
-import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
+import { apiFailure } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 
 import { formatDate } from "../shared/time";
-import { anaAs, aToken, queryToast, remembered } from "../test-data";
-
-const W = "/api/workspaces/{workspace_id}";
-const path = "/w/family/settings/tokens";
-const workspace_id = testId("WorkspaceId", 1);
-const secret = `ztl_pat_${"cd".repeat(32)}12345678`;
-
-const backup = aToken();
-const unused = aToken({
-  id: testId("ApiTokenId", 2),
-  name: "Importer",
-  scope: "write",
-  last_four: "9f0c",
-  last_used_at: null,
-});
-const old = aToken({
-  id: testId("ApiTokenId", 3),
-  name: "Old sync",
-  scope: "admin",
-  expires_at: daysFromNow(-3),
-});
-
-function serve(role: WorkspaceRole, more: MockHandlers = {}) {
-  let tokens: ApiToken[] = [backup, unused, old];
-  const api = mockApi({
-    "GET /api/session": () => anaAs(role),
-    [`GET ${W}/tokens`]: () => tokens,
-    ...more,
-  });
-  return {
-    api,
-    change: (next: ApiToken[]) => {
-      tokens = next;
-    },
-  };
-}
-
-const row = (name: string) => screen.findByRole("row", { name: new RegExp(`^${name}`) });
-
-async function openForm(user: UserEvent) {
-  await user.click(await screen.findByRole("button", { name: "New token" }));
-  return screen.findByRole("dialog", { name: "New token" });
-}
-
-async function scopesOffered(user: UserEvent, form: HTMLElement) {
-  await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
-  const options = within(await screen.findByRole("listbox")).getAllByRole("option");
-  await user.keyboard("{Escape}");
-  return options.map((option) => option.textContent);
-}
+import { aToken, queryToast, remembered } from "../test-data";
+import {
+  backup,
+  old,
+  openForm,
+  path,
+  row,
+  scopesOffered,
+  secret,
+  serve,
+  unused,
+  W,
+  workspace_id,
+} from "./tokens-setup";
 
 describe("the list of tokens", () => {
   it("tells tokens apart by name, ending and scope, and says when each was used and ends", async () => {
@@ -114,6 +77,7 @@ describe("a new token", () => {
     expect(await scopesOffered(user, await openForm(user))).toEqual([
       "Read only",
       "Read and write",
+      "Read, write, share and delete",
     ]);
     member.unmount();
 
@@ -122,7 +86,8 @@ describe("a new token", () => {
     expect(await scopesOffered(user, await openForm(user))).toEqual([
       "Read only",
       "Read and write",
-      "Read, write and administer",
+      "Read, write, share and delete",
+      "Everything, and administer",
     ]);
   });
 
@@ -133,9 +98,20 @@ describe("a new token", () => {
     const form = await openForm(user);
     expect(form).toHaveTextContent("Reads what you can read in Family. Changes nothing.");
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
-    await user.click(await screen.findByRole("option", { name: "Read, write and administer" }));
+    await user.click(await screen.findByRole("option", { name: "Read and write" }));
     expect(form).toHaveTextContent(
-      "Also does what only admins may: members, groups, the workspace's name and the audit log.",
+      "Reads what you can read in Family. Also makes and changes pages, moves them and puts them in the trash.",
+    );
+    await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
+    await user.click(await screen.findByRole("option", { name: "Read, write, share and delete" }));
+    // What it adds, and to what.
+    expect(form).toHaveTextContent(
+      "Everything “Read and write” does. Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
+    );
+    await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
+    await user.click(await screen.findByRole("option", { name: "Everything, and administer" }));
+    expect(form).toHaveTextContent(
+      "Everything “Read, write, share and delete” does. Also does what only admins may: members, groups, the workspace's name and the audit log.",
     );
   });
 
@@ -167,7 +143,13 @@ describe("a new token", () => {
       {
         path: { workspace_id },
         query: {},
-        body: { name: "Sync", scope: "write", lifetime: "year" },
+        body: {
+          name: "Sync",
+          scope: "write",
+          // Nobody ticked the box, so an AI assistant with this token only reads.
+          reach: { kind: "workspace", mcp: "refused" },
+          lifetime: "year",
+        },
       },
     ]);
     expect(remembered(queryClient)).not.toContain(secret);

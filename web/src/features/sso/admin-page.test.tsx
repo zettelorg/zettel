@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -57,12 +57,19 @@ describe("the page about single sign-on", () => {
 });
 
 describe("whether the provider works", () => {
-  it("says that it answers, and who it is", async () => {
+  it("says that it answers, who it is, and what this does not show", async () => {
     open(() => overview());
 
     const provider = await region("authentik");
-    expect(provider).toHaveTextContent("Working");
-    expect(provider).toHaveTextContent(/This server reached authentik just now/);
+    expect(provider).toHaveTextContent("Answers");
+    expect(provider).not.toHaveTextContent("Working");
+    expect(provider).toHaveTextContent(
+      /This server reached authentik just now and read its settings and signing keys\./,
+    );
+    // Only a sign-in sends the secret, so only a sign-in shows whether it is right.
+    expect(provider).toHaveTextContent(
+      /The client secret was not tried: only a sign-in does that\./,
+    );
     expect(provider).toHaveTextContent("https://sso.example.org/application/o/zettel/");
     expect(provider).toHaveTextContent("zettel");
   });
@@ -86,6 +93,24 @@ describe("whether the provider works", () => {
     expect(provider).not.toHaveTextContent(/reached authentik just now/);
   });
 
+  it("says so when asking again fails, and that what it shows is from before", async () => {
+    const { api, user } = open(() => overview());
+    const check = within(await region("authentik")).getByRole("button", { name: "Check again" });
+
+    api.mock({ [OVERVIEW]: () => apiFailure("unavailable") });
+    await user.click(check);
+
+    const provider = await region("authentik");
+    expect(await within(provider).findByRole("alert")).toHaveTextContent(
+      "Could not ask again. Something went wrong on the server. Try again. What this page shows is from the last time it worked.",
+    );
+    expect(provider).toHaveTextContent("Answers");
+
+    api.mock({ [OVERVIEW]: () => overview() });
+    await user.click(check);
+    await waitFor(() => expect(within(provider).queryByRole("alert")).not.toBeInTheDocument());
+  });
+
   it("asks the provider again on request", async () => {
     let check: SsoOverview["providers"][number]["check"] = {
       state: "failing",
@@ -101,7 +126,7 @@ describe("whether the provider works", () => {
       within(await region("authentik")).getByRole("button", { name: "Check again" }),
     );
 
-    expect(await within(await region("authentik")).findByText("Working")).toBeInTheDocument();
+    expect(await within(await region("authentik")).findByText("Answers")).toBeInTheDocument();
     expect(api.calls(OVERVIEW).length).toBeGreaterThanOrEqual(3);
   });
 
@@ -146,11 +171,16 @@ describe("the rules, in words", () => {
     );
   });
 
-  it("name the group that makes admins, and where that counts", async () => {
+  it("name the group that makes admins, where that counts, and how long leaving it takes", async () => {
     open(() => overview({ providers: [settings({ admin_group: "zettel-admins" })] }));
-    expect(await rules()).toHaveTextContent(
+    const list = await rules();
+    expect(list).toHaveTextContent(
       /Members of the group zettel-admins are admins of this server while they are signed in through authentik\./,
     );
+    expect(list).toHaveTextContent(
+      /Somebody taken out of the group stays an admin in a session that is open, until they next sign in through authentik: 7 days at most\./,
+    );
+    expect(list).toHaveTextContent(/To end it at once, also remove their admin role under Users\./);
   });
 
   it("say who joins which workspace, and that leaving a group removes nobody", async () => {
@@ -178,7 +208,11 @@ describe("the rules, in words", () => {
     expect(list).toHaveTextContent(
       /Members of the group ops join the workspace infra as an admin\./,
     );
-    expect(list).toHaveTextContent(/Leaving a group removes nobody from a workspace/);
+    expect(list).toHaveTextContent(/Leaving the group alone removes nobody from a workspace/);
+    expect(list).toHaveTextContent(
+      /somebody removed only from the workspace joins again at their next sign-in/,
+    );
+    expect(list).toHaveTextContent(/take them out of both/);
     expect(list).not.toHaveTextContent(/adds anyone to a workspace/);
   });
 

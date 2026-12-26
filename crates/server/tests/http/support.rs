@@ -4,13 +4,13 @@
 //! call.
 
 use anyhow::{Context as _, Result};
-use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode, header};
+use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
 use tower::ServiceExt as _;
 use zettel_api::{ApiErrorBody, ApiErrorCode};
-use zettel_db::Db;
+use zettel_db::{Channel, Db};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::{AppState, Config, NotBuilt};
 use zettel_test_support::fixtures::Actor;
@@ -51,6 +51,15 @@ impl App {
         let db = Db::from_pool(db.pool().clone());
         let state = AppState::new(db, Config::for_tests());
         Self::with_state(state.with_hasher(PasswordHasher::new(no_room)))
+    }
+
+    /// One in which every request comes from an AI client, as the server passes one on.
+    pub(crate) fn for_ai_clients(db: &TestDb) -> Self {
+        let db = Db::from_pool(db.pool().clone());
+        let app = Self::with_state(AppState::new(db, Config::for_tests()));
+        Self {
+            router: app.router.layer(Extension(Channel::Mcp)),
+        }
     }
 
     /// One whose database never answers.

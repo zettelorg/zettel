@@ -1,11 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { ApiTokenId, NewApiToken } from "@/api/types";
+import type { ApiToken, NewApiToken } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
-import { refusals, refusalsAbout, shownHere } from "../shared/refusals";
+import { useChange } from "../shared/change";
+import { refusals, refusalsAbout } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
 import { settle } from "../shared/settle";
 
@@ -28,18 +29,19 @@ export const scopeRefusals = refusalsAbout<string>([
 
 /** Makes a token. Its secret is handed to `show`; the mutation itself keeps nothing of it. */
 export function useCreateToken(show: (secret: Secret) => void) {
-  const { id } = useWorkspace();
+  const { id, name: workspace } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (token: NewApiToken) => {
+  return useChange({
+    send: async (token: NewApiToken) => {
       const created = await request("POST /api/workspaces/{workspace_id}/tokens", {
         path: { workspace_id: id },
         body: token,
       });
       show({ kind: "api_token", value: created.secret, expiresAt: created.token.expires_at });
     },
-    onSettled: (_nothing, error) => settle(client, error, keys.tokens(id)),
-    meta: shownHere,
+    notDone: ({ name }) => `The token “${name}” was not made.`,
+    known: () => scopeRefusals.about(workspace),
+    settled: (_nothing, error) => settle(client, error, keys.tokens(id)),
   });
 }
 
@@ -49,12 +51,12 @@ export const revokeRefusals = refusals(["not_found", "This token is gone already
 export function useRevokeToken() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (token: ApiTokenId) =>
+  return useChange({
+    send: (token: ApiToken) =>
       request("DELETE /api/workspaces/{workspace_id}/tokens/{token_id}", {
-        path: { workspace_id: id, token_id: token },
+        path: { workspace_id: id, token_id: token.id },
       }),
-    onSettled: (_nothing, error) => settle(client, error, keys.tokens(id)),
-    meta: shownHere,
+    notDone: "said_by_dialog",
+    settled: (_nothing, error) => settle(client, error, keys.tokens(id)),
   });
 }

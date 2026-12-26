@@ -12,6 +12,7 @@ use uuid::Uuid;
 use zettel_api::{InviteToken, ReturnPath, UserId};
 
 use super::proof::{Connecting, Proof, hold_own_session, is_recent};
+use crate::cleanup::{SSO_ATTEMPTS, SSO_QUESTIONS};
 use crate::codec::decode;
 use crate::identity::sessions::lock_if_unchanged;
 use crate::write::retry;
@@ -247,20 +248,8 @@ async fn by_password(
 /// Whoever begins an attempt clears away some that nobody finished, and never waits for somebody who
 /// does the same.
 async fn delete_expired(conn: &mut PgConnection) -> Result<(), DbError> {
-    sqlx::query(
-        "DELETE FROM sso_attempts WHERE state_sha256 IN (
-           SELECT state_sha256 FROM sso_attempts WHERE expires_at <= now()
-            LIMIT 100 FOR UPDATE SKIP LOCKED)",
-    )
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "DELETE FROM sso_pending_links WHERE secret_sha256 IN (
-           SELECT secret_sha256 FROM sso_pending_links WHERE expires_at <= now()
-            LIMIT 100 FOR UPDATE SKIP LOCKED)",
-    )
-    .execute(conn)
-    .await?;
+    SSO_ATTEMPTS.delete(&mut *conn, 100).await?;
+    SSO_QUESTIONS.delete(conn, 100).await?;
     Ok(())
 }
 
