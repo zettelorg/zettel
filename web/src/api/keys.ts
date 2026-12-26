@@ -1,4 +1,4 @@
-import type { PageId, SpaceId, WorkspaceId } from "./types";
+import type { ImportId, PageId, SpaceId, TagId, WorkspaceId } from "./types";
 
 /**
  * Every query key. All keys of a workspace start with `keys.workspace(id)`, so invalidating that
@@ -30,6 +30,16 @@ export const keys = {
   pageFiles: (w: WorkspaceId, p: PageId) => ["w", w, "page-files", p] as const,
   backlinks: (w: WorkspaceId, p: PageId) => ["w", w, "backlinks", p] as const,
   recovery: (w: WorkspaceId, p: PageId) => ["w", w, "recovery", p] as const,
+  /** Everything about tags starts with this: the tags themselves, and which pages have them. */
+  tags: (w: WorkspaceId) => ["w", w, "tags"] as const,
+  taggedPages: (w: WorkspaceId, t: TagId) => ["w", w, "tags", "pages", t] as const,
+  pageTags: (w: WorkspaceId, p: PageId) => ["w", w, "tags", "on-page", p] as const,
+  /** And these with that one. */
+  imports: (w: WorkspaceId) => ["w", w, "imports"] as const,
+  import: (w: WorkspaceId, i: ImportId) => ["w", w, "imports", i] as const,
+  importItems: (w: WorkspaceId, i: ImportId) => ["w", w, "imports", i, "items"] as const,
+  search: (w: WorkspaceId) => ["w", w, "search"] as const,
+  searchState: (w: WorkspaceId) => ["w", w, "search-state"] as const,
   trash: (w: WorkspaceId) => ["w", w, "trash"] as const,
   orphans: (w: WorkspaceId) => ["w", w, "orphans"] as const,
   favorites: (w: WorkspaceId) => ["w", w, "favorites"] as const,

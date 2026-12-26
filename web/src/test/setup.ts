@@ -23,7 +23,7 @@ installDom();
 // limit costs passing tests nothing. A screen's code is fetched when it is first shown, so the first
 // test of a file takes much longer than the rest, and longer still on a busy machine.
 // So never let one run out to show that something is not there: ask with `queryBy…`.
-configure({ asyncUtilTimeout: 25_000 });
+configure({ asyncUtilTimeout: 10_000 });
 
 installServer();
 watchTimers();

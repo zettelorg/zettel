@@ -270,7 +270,8 @@ describe("a text that finds nothing", () => {
     await user.keyboard("{Backspace}");
     const option = await screen.findByRole("option", { name: /Packing list/ });
     expect(option).not.toHaveAttribute("aria-disabled", "true");
-    expect(screen.queryByText(/Nothing found/)).not.toBeInTheDocument();
+    // A screen reader is told a moment later than the eye.
+    await waitFor(() => expect(screen.queryByText(/Nothing found/)).not.toBeInTheDocument());
   });
 });
 

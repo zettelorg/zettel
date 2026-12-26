@@ -1,9 +1,11 @@
+import type { Editor } from "@tiptap/core";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { IconButton, Select, type SelectOption, Tooltip } from "@/ui";
 
 import type { BlockPartProps } from "../blocks/portals";
+import { useCanEdit } from "../useCanEdit";
 import { LANGUAGES, languageOf } from "./languages";
 
 /** Stands for "no language" in the list, which cannot hold a value that is none. */
@@ -83,12 +85,15 @@ function CopyCode({ code, onSelect }: CopyCodeProps) {
 }
 
 export interface CodeHeadProps extends BlockPartProps {
+  editor: Editor;
   onSelect: () => void;
 }
 
 /** What stands above the code: its language, which is one attribute of the block, and a way to copy it. */
-export function CodeHead({ node, setAttribute, onSelect }: CodeHeadProps) {
+export function CodeHead({ node, editor, setAttribute, onSelect }: CodeHeadProps) {
   const { options, value } = choices(node.attrs["language"]);
+  // Somebody who may only read the page sees the language, and can still copy the code.
+  const mayEdit = useCanEdit(editor);
   return (
     <div className="flex items-center gap-2 pt-1.5 pr-2 pl-2 font-sans text-ink-muted">
       <Select
@@ -98,6 +103,7 @@ export function CodeHead({ node, setAttribute, onSelect }: CodeHeadProps) {
         className="mr-auto"
         options={options}
         value={value}
+        disabled={!mayEdit}
         onValueChange={(next) => setAttribute("language", next === PLAIN ? null : next)}
       />
       <CopyCode code={node.textContent} onSelect={onSelect} />

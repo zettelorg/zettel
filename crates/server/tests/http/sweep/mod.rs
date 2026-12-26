@@ -12,10 +12,13 @@
 mod cases_bodies;
 mod cases_files;
 mod cases_identity;
+mod cases_imports;
 mod cases_live;
 mod cases_pages;
+mod cases_search;
 mod cases_spaces;
 mod cases_sso;
+mod cases_tags;
 mod cases_tenancy;
 mod confined;
 mod effects;
@@ -30,7 +33,7 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
 use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
-use zettel_ops::{Answer as Documented, Audience, Body, Place};
+use zettel_ops::{Answer as Documented, Audience, Body, Effect, Place};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
@@ -171,7 +174,7 @@ impl Sweep<'_> {
         }
         self.people_outside_the_audience_are_forbidden().await?;
         self.tokens_need_their_scope().await?;
-        if self.method()? == Method::GET {
+        if self.promise.effect() == Some(Effect::Read) {
             self.the_whole_audience_gets_in().await?;
         }
         let caller = self.caller().await?;
@@ -370,8 +373,8 @@ impl Sweep<'_> {
         Ok(())
     }
 
-    /// The document must not promise more than the route gives. Only for GET, which can be repeated
-    /// without changing what the last step finds. Where more than `view` is needed on a page, being in
+    /// The document must not promise more than the route gives. Only for what reads, a GET or a search, which
+    /// can be repeated without changing what the last step finds. A token that reads is enough for either. Where more than `view` is needed on a page, being in
     /// the audience is not enough; see `levels.rs`.
     async fn the_whole_audience_gets_in(&self) -> Result<()> {
         if self.promise.level > Some(AccessLevel::View) {
@@ -439,7 +442,13 @@ impl Sweep<'_> {
 /// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
 /// shorter.
 fn not_built() -> impl Iterator<Item = &'static str> {
-    let areas = [cases_bodies::NOT_BUILT, cases_files::NOT_BUILT];
+    let areas = [
+        cases_bodies::NOT_BUILT,
+        cases_files::NOT_BUILT,
+        cases_tags::NOT_BUILT,
+        cases_imports::NOT_BUILT,
+        cases_search::NOT_BUILT,
+    ];
     areas.into_iter().flatten().copied()
 }
 
@@ -483,6 +492,9 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_live::cases(),
         cases_bodies::cases(),
         cases_files::cases(),
+        cases_tags::cases(),
+        cases_imports::cases(),
+        cases_search::cases(),
     ];
     for case in areas.iter().flatten() {
         assert!(
@@ -533,6 +545,21 @@ async fn sweep_bodies() -> Result<()> {
 #[tokio::test]
 async fn sweep_files() -> Result<()> {
     sweep(cases_files::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_tags() -> Result<()> {
+    sweep(cases_tags::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_imports() -> Result<()> {
+    sweep(cases_imports::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_search() -> Result<()> {
+    sweep(cases_search::cases()).await
 }
 
 #[tokio::test]

@@ -7,12 +7,14 @@ use anyhow::{Result, ensure};
 use axum::http::header;
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{self, Actor, BodyWorld, Fixture, PageWorld};
+use zettel_test_support::fixtures::{
+    self, Actor, BodyWorld, Fixture, ImportWorld, Imports, PageWorld, TagWorld,
+};
 
 use crate::support::Call;
 
 /// The people and workspaces of [`fixtures::World`], which it can be used as, and pages with content in
-/// both. A case finds the ids it needs in `a`, `pages` and `bodies`.
+/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `tags` and `imports`.
 #[derive(Debug, Clone)]
 pub(super) struct World {
     people: fixtures::World,
@@ -22,6 +24,12 @@ pub(super) struct World {
     /// What is on `pages`.
     pub(super) bodies: BodyWorld,
     bodies_of_b: BodyWorld,
+    /// On `pages`.
+    pub(super) tags: TagWorld,
+    tags_of_b: TagWorld,
+    /// None of them runs, so another one can be started.
+    pub(super) imports: ImportWorld,
+    imports_of_b: ImportWorld,
 }
 
 impl Deref for World {
@@ -42,6 +50,10 @@ impl World {
         let world = Self {
             bodies: BodyWorld::create(db, &people.a, &pages).await?,
             bodies_of_b: BodyWorld::create(db, &people.b, &pages_of_b).await?,
+            tags: TagWorld::create(db, &people.a, &pages).await?,
+            tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
+            imports: imports(db, &people.a, &pages).await?,
+            imports_of_b: imports(db, &people.b, &pages_of_b).await?,
             pages,
             pages_of_b,
             people,
@@ -75,6 +87,12 @@ impl World {
         .await?;
         Ok(world)
     }
+}
+
+async fn imports(db: &TestDb, workspace: &Fixture, pages: &PageWorld) -> Result<ImportWorld> {
+    let made = ImportWorld::create(db, workspace, pages).await?;
+    Imports::new(db, workspace).finish(made.running).await?;
+    Ok(made)
 }
 
 /// Who a case is called by when it should succeed. In workspace A.
@@ -183,6 +201,10 @@ pub(super) fn swapped(world: &World) -> World {
         pages_of_b: world.pages.clone(),
         bodies: world.bodies_of_b.clone(),
         bodies_of_b: world.bodies.clone(),
+        tags: world.tags_of_b,
+        tags_of_b: world.tags,
+        imports: world.imports_of_b,
+        imports_of_b: world.imports,
     }
 }
 

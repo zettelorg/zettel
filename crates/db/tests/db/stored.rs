@@ -7,12 +7,12 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use sqlx::PgPool;
 use zettel_api::{
-    AccessLevel, DisplayName, EmailAddress, GroupName, GuestLevel, Icon, InstanceRole, InviteLabel,
-    InviteRole, PageTitle, Position, ReturnPath, SpaceName, TokenName, TokenScope, WorkspaceName,
-    WorkspaceRole, WorkspaceSlug,
+    AccessLevel, BlockColor, DisplayName, EmailAddress, FileName, GroupName, GuestLevel, Icon,
+    ImportItemFilter, InstanceRole, InviteLabel, InviteRole, PageTitle, Position, ReturnPath,
+    SpaceName, TagName, TokenName, TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 
-use zettel_test_support::fixtures::PageWorld;
+use zettel_test_support::fixtures::{Imports, PageWorld, Tags};
 
 use crate::support::world;
 
@@ -67,6 +67,10 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
     .execute(pool)
     .await?;
     PageWorld::create(&db, &world.a).await?;
+    let tags = Tags::new(&db, &world.a).await?;
+    tags.tag("Soup", BlockColor::Blue, &[]).await?;
+    let imports = Imports::new(&db, &world.a);
+    imports.ready(&world.a.member, "notes.zip").await?;
     let email = format!("{}@example.org", "a".repeat(EmailAddress::MAX_CHARS - 12));
     // Characters, not bytes, on both sides.
     let wide = |chars| "é".repeat(chars);
@@ -112,6 +116,18 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         column::<Position>(
             "UPDATE pages SET position = $1 WHERE id = (SELECT id FROM pages LIMIT 1)",
             "a".repeat(Position::MAX_CHARS),
+        )?,
+        column::<TagName>(
+            "UPDATE property_options SET name = $1",
+            wide(TagName::MAX_CHARS),
+        )?,
+        column::<Position>(
+            "UPDATE property_options SET position = $1",
+            "a".repeat(Position::MAX_CHARS),
+        )?,
+        column::<FileName>(
+            "UPDATE imports SET file_name = $1",
+            wide(FileName::MAX_CHARS),
         )?,
     ];
     for column in columns {
@@ -185,6 +201,14 @@ async fn enums_have_the_same_words_in_both_places() -> Result<()> {
         (
             "api_tokens_scope_check",
             known(TokenScope::ALL, TokenScope::as_str),
+        ),
+        (
+            "property_options_color_check",
+            known(BlockColor::ALL, BlockColor::as_str),
+        ),
+        (
+            "import_items_state_check",
+            known(ImportItemFilter::ALL, ImportItemFilter::as_str),
         ),
     ] {
         assert_eq!(words(db.pool(), constraint).await?, known, "{constraint}");

@@ -1,25 +1,24 @@
 import { type Editor, Extension } from "@tiptap/core";
-import { DOMSerializer, type Fragment, type Schema } from "@tiptap/pm/model";
+import { DOMSerializer, type Fragment } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 
+import { docOf, recordOf } from "../files/record";
 import type { FileStore } from "../files/store";
 import { cleanHtml } from "./clean";
-import {
-  filesIn,
-  KnownFiles,
-  markSource,
-  pasteWithFiles,
-  readSources,
-  type Sources,
-} from "./files";
+import { copyPasted, markSource, readSources, type Sources } from "./files";
 import { pasteAddress } from "./link";
 
 /** Writes copied blocks as the schema does, and says on those with a file which page they are from. */
 class SourceSerializer extends DOMSerializer {
+  private readonly editor: Editor;
   private readonly store: FileStore;
 
-  constructor(schema: Schema, store: FileStore) {
-    super(DOMSerializer.nodesFromSchema(schema), DOMSerializer.marksFromSchema(schema));
+  constructor(editor: Editor, store: FileStore) {
+    super(
+      DOMSerializer.nodesFromSchema(editor.schema),
+      DOMSerializer.marksFromSchema(editor.schema),
+    );
+    this.editor = editor;
     this.store = store;
   }
 
@@ -29,7 +28,8 @@ class SourceSerializer extends DOMSerializer {
     target?: HTMLElement | DocumentFragment,
   ): HTMLElement | DocumentFragment {
     const copied = super.serializeFragment(fragment, options, target);
-    markSource(copied, this.store.page);
+    const doc = docOf(this.editor);
+    markSource(copied, this.store.page, doc && recordOf(doc));
     return copied;
   }
 }
@@ -41,7 +41,6 @@ export interface PasteOptions {
 
 /** The plugin of `PasteCleaning`, for an editor that is open already. */
 export function pastePlugin(editor: Editor, files: FileStore | null): Plugin {
-  const known = new KnownFiles();
   // Read from the HTML of a paste, for the blocks that are made of it a moment later.
   let sources: Sources = new Map();
   return new Plugin({
@@ -51,21 +50,22 @@ export function pastePlugin(editor: Editor, files: FileStore | null): Plugin {
         return cleanHtml(html);
       },
       handlePaste: (_view, _event, slice) => {
+        const from = sources;
+        sources = new Map();
         if (pasteAddress(editor, slice)) return true;
-        const named = filesIn(slice);
-        if (!files || known.missing(named).length === 0) return false;
-        void pasteWithFiles(editor, files, slice, sources, known);
-        return true;
+        copyPasted(editor, files, slice, from);
+        // The blocks themselves are pasted like anything else, now.
+        return false;
       },
-      ...(files && { clipboardSerializer: new SourceSerializer(editor.schema, files) }),
+      ...(files && { clipboardSerializer: new SourceSerializer(editor, files) }),
     },
   });
 }
 
 /**
  * What is pasted arrives as blocks of ours: HTML of other programs is said in our words first, an
- * address that is pasted alone becomes a link, and blocks copied from another page get their files
- * copied to this one before they are inserted.
+ * address that is pasted alone becomes a link, and blocks copied from another page are inserted at
+ * once and get their files copied to this page behind them.
  */
 export const PasteCleaning = Extension.create<PasteOptions>({
   name: "pasteCleaning",

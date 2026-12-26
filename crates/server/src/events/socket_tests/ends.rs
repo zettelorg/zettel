@@ -242,6 +242,24 @@ async fn a_client_that_answers_no_ping_is_gone() -> Result<()> {
     rig.close().await
 }
 
+/// Somebody was signed out while their laptop was closed, and then the server is told to stop.
+#[tokio::test]
+async fn a_goodbye_that_nobody_hears_does_not_keep_the_server() -> Result<()> {
+    let rig = Rig::new().await?;
+    let member = &rig.world.a.member;
+    let _asleep = rig.ready(member).await?;
+    let mut witness = rig.ready(member).await?;
+    rig.announce_all(ended(member));
+    witness.ends_with(4401).await?;
+    let before = Instant::now();
+    rig.state.shutdown().cancel();
+    rig.state.sockets().close();
+    rig.state.sockets().wait().await;
+    let took = before.elapsed();
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    rig.close().await
+}
+
 #[tokio::test]
 async fn a_server_that_stops_says_so() -> Result<()> {
     let rig = Rig::new().await?;

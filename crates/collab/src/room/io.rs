@@ -86,20 +86,30 @@ type PlanFn = Box<dyn FnOnce(&Tree, Option<BodyPoint>) -> Result<Vec<Edit>, Edit
 /// It is also told which stored version that content is. `None` means that there are edits in it
 /// which are not stored yet, so it is no version that anybody can have seen: somebody who expects a
 /// certain version has to be refused then too.
-pub struct Plan(pub(super) PlanFn);
+pub struct Plan {
+    pub(super) make: PlanFn,
+    /// The memory that it takes until it is made.
+    pub(super) bytes: usize,
+}
 
 impl Plan {
+    /// `bytes` is what the plan has with it on the heap: the texts that it writes, mostly. While the page
+    /// is being loaded the plan waits, and that counts against its author.
     #[must_use]
     pub fn new(
+        bytes: usize,
         plan: impl FnOnce(&Tree, Option<BodyPoint>) -> Result<Vec<Edit>, EditRefused> + Send + 'static,
     ) -> Self {
-        Self(Box::new(plan))
+        Self {
+            bytes: bytes + size_of_val(&plan),
+            make: Box::new(plan),
+        }
     }
 }
 
 impl fmt::Debug for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Plan(..)")
+        write!(f, "Plan({} bytes)", self.bytes)
     }
 }
 
@@ -140,7 +150,8 @@ pub enum Input {
         allowance: Allowance,
     },
     Saved(BatchOutcome),
-    /// A change by the server. All its edits are made and stored, or none.
+    /// A change by the server. All its edits are made and stored, or none. It is refused with
+    /// [`EditRefused::Busy`] when too much waits because of its author already.
     Edit {
         plan: Plan,
         author: UserId,

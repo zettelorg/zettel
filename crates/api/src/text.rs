@@ -34,6 +34,12 @@ wire_name! {
     ProviderName, "provider name", max = 40
 }
 
+wire_name! {
+    /// Something else that people call a page, such as "Vacation" for "Annual leave". Search treats it like the
+    /// title.
+    OtherName, "other name", max = 200
+}
+
 /// Why text was refused. It never repeats the text, which may be a password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{what} must be {min} to {max} {rule}")]
@@ -276,7 +282,7 @@ fn trimmed(raw: String) -> String {
     raw.trim().to_owned()
 }
 
-fn is_single_line(text: &str) -> bool {
+pub(crate) fn is_single_line(text: &str) -> bool {
     !text.chars().any(is_forbidden)
 }
 
@@ -371,6 +377,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     EmailAddress::export_all(config)?;
     WorkspaceSlug::export_all(config)?;
     PageTitle::export_all(config)?;
+    OtherName::export_all(config)?;
     InviteLabel::export_all(config)?;
     Icon::export_all(config)?;
     Position::export_all(config)?;

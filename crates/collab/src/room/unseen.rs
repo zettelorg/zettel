@@ -196,10 +196,10 @@ impl<E: DocEngine> Room<E> {
         let texts = self.notes.of(taken.client);
         let texts = texts.filter(|text| !text.among(&named).is_empty());
         let texts: Vec<_> = texts.map(Remains::text).collect();
-        let clocks = arrived(rescue, &taken.added, &texts);
+        let (clocks, compared) = arrived(rescue, &taken.added, &texts);
         let changed = self.notes.settle(taken.client, &clocks);
         let read: usize = texts.iter().map(UnseenText::bytes).sum();
-        self.charge(taken.account, read + changed.rewritten);
+        self.charge(taken.account, read + compared + changed.rewritten);
         changed.steps
     }
 

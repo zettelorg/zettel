@@ -2,7 +2,17 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { caretAt, closePagesAfterEach, openPage, press, typeText, type OpenPage } from "../testing";
+import {
+  caretAt,
+  closePagesAfterEach,
+  openPage,
+  openPair,
+  press,
+  run,
+  shown,
+  typeText,
+  type OpenPage,
+} from "../testing";
 
 closePagesAfterEach();
 
@@ -84,5 +94,38 @@ describe("a table", () => {
     const page = tablePage();
     await fromMenu(page, "Delete table");
     expect(page.editor.state.doc.children.map((node) => node.type.name)).toEqual(["textBlock"]);
+  });
+
+  it("is changed from a menu that stayed open while somebody put a line above it", async () => {
+    const { a, b, sync } = openPair([""]);
+    caretAt(a, [0, 0]);
+    typeText(a, "/table");
+    press(a, "Enter");
+    sync();
+    press(a, "Mod-/");
+    await userEvent.click(await item("Table"));
+    run(b, (state, dispatch) => {
+      dispatch?.(
+        state.tr.insert(0, state.schema.node("textBlock", null, state.schema.text("above"))),
+      );
+      return true;
+    });
+    sync();
+    expect(a.editor.state.doc.child(1).type.name).toBe("table");
+    await userEvent.click(await item("Add row below"));
+    sync();
+    expect(b.editor.state.doc.child(1).childCount).toBe(4);
+    press(a, "Mod-/");
+    await userEvent.click(await item("Table"));
+    run(b, (state, dispatch) => {
+      dispatch?.(
+        state.tr.insert(0, state.schema.node("textBlock", null, state.schema.text("top"))),
+      );
+      return true;
+    });
+    sync();
+    await userEvent.click(await item("Delete table"));
+    sync();
+    expect(shown(b)).toEqual(["top", "above", ""]);
   });
 });

@@ -40,6 +40,10 @@ fn flags_make_the_body_that_the_route_takes() {
             json!({ "edit": "set_title", "title": "Money" }),
         ),
         (
+            "pages change ID --edit set_title --title Money --expected Budget --expected=",
+            json!({ "edit": "set_title", "title": "Money", "expected": ["Budget", ""] }),
+        ),
+        (
             "pages move ID --parent.in space --parent.space-id ID --order.to first --access-change ask",
             json!({ "parent": { "in": "space", "space_id": ID }, "order": { "to": "first" }, "access_change": "ask" }),
         ),
@@ -91,7 +95,7 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
         ),
         (
             "pages change ID",
-            "say --edit <set_title|set_icon|clear_icon>",
+            "say --edit <set_title|set_icon|clear_icon|set_other_names>",
         ),
         ("pages change ID --edit set_title", "say --title <TITLE>"),
         (

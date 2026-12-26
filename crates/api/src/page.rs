@@ -7,9 +7,11 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::lists::a_few;
 use crate::newtypes::branded;
 use crate::{
-    AccessLevel, Icon, PageId, PageNode, PageOrder, PageTitle, ParentRef, Person, Timestamp,
+    AccessLevel, Icon, OtherName, PageId, PageNode, PageOrder, PageTitle, ParentRef, Person,
+    Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -45,9 +47,78 @@ pub struct NewPage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, TS)]
 #[serde(tag = "edit", rename_all = "snake_case")]
 pub enum PageEdit {
-    SetTitle { title: PageTitle },
-    SetIcon { icon: Icon },
+    SetTitle {
+        title: PageTitle,
+        /// The titles that this may replace. If the page has another one by now, nothing is changed, and the
+        /// answer is `title_changed`. Left out, the last change wins.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        expected: Option<KnownTitles>,
+    },
+    SetIcon {
+        icon: Icon,
+    },
     ClearIcon,
+    /// Makes these, at most 10, all there are. The date of the last edit stays.
+    SetOtherNames {
+        names: Vec<OtherName>,
+    },
+}
+
+impl PageEdit {
+    pub const MAX_OTHER_NAMES: usize = 10;
+}
+
+fn some_names<'de, D: Deserializer<'de>>(json: D) -> Result<Option<Vec<OtherName>>, D::Error> {
+    a_few(json, 0..=PageEdit::MAX_OTHER_NAMES, "other names").map(Some)
+}
+
+/// At most 20 titles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(try_from = "Vec<PageTitle>", into = "Vec<PageTitle>")]
+#[schema(max_items = 20)]
+pub struct KnownTitles(Vec<PageTitle>);
+
+/// Why a list is no [`KnownTitles`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("name at most {} titles", KnownTitles::MAX)]
+pub struct KnownTitlesError;
+
+impl KnownTitles {
+    pub const MAX: usize = 20;
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[PageTitle] {
+        &self.0
+    }
+}
+
+impl TryFrom<Vec<PageTitle>> for KnownTitles {
+    type Error = KnownTitlesError;
+
+    fn try_from(titles: Vec<PageTitle>) -> Result<Self, KnownTitlesError> {
+        if titles.len() <= Self::MAX {
+            Ok(Self(titles))
+        } else {
+            Err(KnownTitlesError)
+        }
+    }
+}
+
+impl From<KnownTitles> for Vec<PageTitle> {
+    fn from(titles: KnownTitles) -> Self {
+        titles.0
+    }
+}
+
+/// Reads a field that may be left out, and may not be null: whoever sends null meant to say something.
+fn given<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 /// Written out for the same reason as that of [`SpaceEdit`](crate::SpaceEdit): so that a value that is wrong
@@ -60,13 +131,18 @@ impl<'de> Deserialize<'de> for PageEdit {
             SetTitle,
             SetIcon,
             ClearIcon,
+            SetOtherNames,
         }
 
         #[derive(Deserialize)]
         struct Fields {
             edit: Edit,
             title: Option<PageTitle>,
+            #[serde(default, deserialize_with = "given")]
+            expected: Option<KnownTitles>,
             icon: Option<Icon>,
+            #[serde(default, deserialize_with = "some_names")]
+            names: Option<Vec<OtherName>>,
         }
 
         let fields = Fields::deserialize(deserializer)?;
@@ -74,11 +150,15 @@ impl<'de> Deserialize<'de> for PageEdit {
         Ok(match fields.edit {
             Edit::SetTitle => Self::SetTitle {
                 title: fields.title.ok_or_else(|| missing("title"))?,
+                expected: fields.expected,
             },
             Edit::SetIcon => Self::SetIcon {
                 icon: fields.icon.ok_or_else(|| missing("icon"))?,
             },
             Edit::ClearIcon => Self::ClearIcon,
+            Edit::SetOtherNames => Self::SetOtherNames {
+                names: fields.names.ok_or_else(|| missing("names"))?,
+            },
         })
     }
 }
@@ -244,10 +324,13 @@ mod tests {
     fn every_edit_is_read_as_it_is_written_and_needs_what_belongs_to_it() {
         let title = PageTitle::try_from("Fish".to_owned()).unwrap();
         let icon = Icon::try_from("\u{1f41f}".to_owned()).unwrap();
+        let expected = None;
+        let names = vec![OtherName::try_from("Pisces".to_owned()).unwrap()];
         for (edit, belongs) in [
-            (PageEdit::SetTitle { title }, Some("title")),
+            (PageEdit::SetTitle { title, expected }, Some("title")),
             (PageEdit::SetIcon { icon }, Some("icon")),
             (PageEdit::ClearIcon, None),
+            (PageEdit::SetOtherNames { names }, Some("names")),
         ] {
             let mut written = serde_json::to_value(&edit).unwrap();
             let read: PageEdit = serde_json::from_value(written.clone()).unwrap();
@@ -263,6 +346,40 @@ mod tests {
         }
         for not_an_edit in [json!({}), json!({ "edit": "delete" }), json!("clear_icon")] {
             assert!(serde_json::from_value::<PageEdit>(not_an_edit).is_err());
+        }
+    }
+
+    /// The type trims them, so they are compared in the form in which titles are stored.
+    #[test]
+    fn a_change_of_a_title_may_name_up_to_twenty_titles() {
+        let read = |expected| {
+            let edit = json!({ "edit": "set_title", "title": "New", "expected": expected });
+            serde_json::from_value::<PageEdit>(edit)
+        };
+        let PageEdit::SetTitle { expected, .. } = read(json!([" Fish ", ""])).unwrap() else {
+            panic!("it is a title");
+        };
+        let expected = expected.unwrap();
+        let known: Vec<&str> = expected.as_slice().iter().map(PageTitle::as_str).collect();
+        assert_eq!(known, ["Fish", ""]);
+        for (count, is_fine) in [(0, true), (20, true), (21, false)] {
+            assert_eq!(read(json!(vec!["x"; count])).is_ok(), is_fine, "{count}");
+        }
+        for bad in [json!(null), json!("x"), json!(["a\nb"])] {
+            assert!(read(bad.clone()).is_err(), "{bad}");
+        }
+        // Whoever does not say it sends what was sent before there was this field.
+        let without = json!({ "edit": "set_title", "title": "New" });
+        let edit: PageEdit = serde_json::from_value(without.clone()).unwrap();
+        assert_eq!(serde_json::to_value(edit).unwrap(), without);
+    }
+
+    #[test]
+    fn a_page_has_a_bounded_number_of_other_names() {
+        for (count, is_fine) in [(0, true), (10, true), (11, false)] {
+            let edit = json!({ "edit": "set_other_names", "names": vec!["Fish"; count] });
+            let read = serde_json::from_value::<PageEdit>(edit);
+            assert_eq!(read.is_ok(), is_fine, "{count}: {read:?}");
         }
     }
 

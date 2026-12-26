@@ -110,6 +110,9 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         ApiErrorCode::AccessWouldChange => {
             Some("If other people may see it there, repeat it with --access-change accept")
         }
+        ApiErrorCode::TitleChanged => {
+            Some("Look at the page with `ztl pages get`, then say that title with --expected")
+        }
         ApiErrorCode::InheritedAccessIsWider => {
             Some("Restrict the page first, with `ztl sharing restrict-page`")
         }

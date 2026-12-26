@@ -46,6 +46,7 @@ function changesTrash(event: WorkspaceEvent, loaded: Parts | undefined): boolean
     case "members_changed":
     case "workspace_changed":
     case "favorites_changed":
+    case "tags_changed":
       return false;
   }
 }

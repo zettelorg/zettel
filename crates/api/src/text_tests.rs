@@ -4,6 +4,7 @@ use ts_rs::Config;
 use utoipa::PartialSchema as _;
 
 use super::*;
+use crate::SearchText;
 
 /// `accepted` as it is stored, or the message.
 fn read<T>(raw: &str) -> Result<String, String>
@@ -269,7 +270,11 @@ fn the_pattern_of_a_single_line_accepts_what_the_server_accepts() {
 
 #[test]
 fn a_single_line_is_documented_under_the_format_that_its_pattern_is_for() {
-    for schema in [PageTitle::schema(), InviteLabel::schema()] {
+    for schema in [
+        PageTitle::schema(),
+        InviteLabel::schema(),
+        SearchText::schema(),
+    ] {
         let schema = serde_json::to_value(schema).unwrap();
         assert_eq!(schema["format"], SINGLE_LINE, "{schema}");
     }

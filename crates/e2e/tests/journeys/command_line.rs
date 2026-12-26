@@ -255,6 +255,10 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     let title = format!("pages change {soup} --edit set_title --title Broth");
     let title: Page = json(&admin, &title).await?;
     assert_eq!(title.node.title.as_str(), "Broth");
+    // Somebody who last saw it as "Soup" does not replace that unseen.
+    let late = format!("pages change {soup} --edit set_title --title Stew --expected Soup");
+    let late = admin.run(&late).await?;
+    assert!(late.failed(6).contains("ztl pages get"), "{late:?}");
 
     // Sharing asks first, and there is nobody to answer.
     let to = a.guest.id.0;

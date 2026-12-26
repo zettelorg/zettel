@@ -216,6 +216,24 @@ impl Editor {
             .collect()
     }
 
+    /// The letters of every text as they read, each with its client and its clock.
+    pub(crate) fn named_letters(&self) -> Vec<Vec<(u64, u64, char)>> {
+        let named = |text: XMLText| {
+            let mut letters = Vec::new();
+            for run in text.identity_runs().unwrap() {
+                let mut clock = run.id.clock;
+                if let TextInsert::Text(text) = run.insert {
+                    for letter in text.chars() {
+                        letters.push((run.id.client, clock, letter));
+                        clock += letter.len_utf16() as u64;
+                    }
+                }
+            }
+            letters
+        };
+        self.elements().iter().flat_map(texts).map(named).collect()
+    }
+
     /// How many letters of each client can be seen.
     pub(crate) fn letters(&self) -> BTreeMap<u64, usize> {
         let mut letters = BTreeMap::new();

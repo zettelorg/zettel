@@ -384,3 +384,28 @@ fn what_was_typed_at_both_ends_of_a_dead_block_is_put_back_once() {
     assert!(rig.db.notes.is_empty(), "{:?}", rig.db.notes);
     assert_eq!(in_the_end(&mut rig), ["second", "hello  world"]);
 }
+
+/// Ana types one letter into her sentence before she hears that it is gone. Her page puts back what she
+/// sees, names the sentence and the letter, and nothing comes a second time.
+#[test]
+fn a_letter_typed_into_a_lost_sentence_is_put_back_with_it() {
+    // " UNSEEN" has an "E" twice, and she types a third.
+    for (offset, copy) in [(3, " UNESEEN"), (5, " UNSEEEN"), (7, " UNSEENE")] {
+        let mut rig = Rig::new();
+        let (ana, bob) = apart(&mut rig);
+        let update = bob.editor.move_block(0, 1);
+        rig.send(&bob, update);
+        rig.save_all();
+        let sentence = unseen(&rig)[0].clone();
+        let letter = ana.editor.clocks()[&1];
+        let typed = ana.editor.type_at(0, 5 + offset, "E");
+        let again = ana.editor.add_block(1, "again", copy);
+        rig.rescue(&ana, vec![sentence, letter..letter + 1]);
+        send_merged(&mut rig, &ana, vec![typed, again]);
+        rig.save_all();
+        assert!(rig.db.notes.is_empty(), "{copy}: {:?}", rig.db.notes);
+        let mut all = in_the_end(&mut rig);
+        all.sort_unstable();
+        assert_eq!(all, [copy, "first", "second"]);
+    }
+}

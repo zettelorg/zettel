@@ -41,6 +41,7 @@ export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): Pa
     placement: parent.in === "space" ? { at: "root" } : { at: "child", parent_id: parent.page_id },
     position: null,
     title,
+    other_names: [],
     icon: null,
     // Nothing can be done with it before the server has made it.
     level: "view",

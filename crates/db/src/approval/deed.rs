@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, DisplayName, EmailAddress, GroupName, PageTitle, SharingMode, SpaceName,
+    AccessLevel, DisplayName, EmailAddress, GroupName, PageTitle, SharingMode, SpaceName, TagName,
     Timestamp, WorkspaceName, WorkspaceRole,
 };
 
@@ -158,6 +158,8 @@ pub enum Named {
     Workspace(WorkspaceName),
     Group(Label<GroupName>),
     NewGroup,
+    Tag(Label<TagName>),
+    NewTag,
 }
 
 /// Somebody who goes into a group, or out of it.
@@ -275,5 +277,27 @@ pub enum Deed {
         to: WorkspaceRole,
         opens: Opens,
         returned: Option<Returned>,
+    },
+    /// These people see the new colour.
+    ColorTag {
+        tag: Label<TagName>,
+        seen_by: Readers,
+    },
+    /// Off every page that has it.
+    DeleteTag {
+        tag: Label<TagName>,
+        /// How many of those the caller can see.
+        pages: u32,
+        hidden: Hidden,
+    },
+    TagPage {
+        tag: Label<TagName>,
+        to: Place,
+        readers: Readers,
+    },
+    UntagPage {
+        tag: Label<TagName>,
+        from: Place,
+        readers: Readers,
     },
 }

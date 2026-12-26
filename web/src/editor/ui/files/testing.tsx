@@ -10,6 +10,7 @@ import { BlockPortals, createPortals } from "../blocks/portals";
 import { type OpenPage, openPair, openStored, pageFrom } from "../testing";
 import { createFiles, type FilesContext } from "./context";
 import { filePlugin } from "./fileBlocks";
+import { type PageRecord, recordOf } from "./record";
 import type { FileStore } from "./store";
 
 /** An upload that the test ends when it wants to. */
@@ -54,6 +55,21 @@ export function fakeFiles(listed: StoredFile[] = []) {
 
 export type FakeFiles = ReturnType<typeof fakeFiles>;
 
+/** A paste as the browser sends it: files, and the HTML that came with them. jsdom has no such event. */
+export function pasteFiles({ editor }: OpenPage, files: File[], html = ""): boolean {
+  const event = new Event("paste", { cancelable: true });
+  const clipboardData = { files, getData: (type: string) => (type === "text/html" ? html : "") };
+  Object.assign(event, { clipboardData });
+  act(() => {
+    editor.view.dom.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+}
+
+/** The file that each block of the page names. */
+export const filesOf = ({ editor }: OpenPage): unknown[] =>
+  editor.state.doc.children.map((node): unknown => node.attrs["fileId"] ?? null);
+
 /** jsdom keeps no pictures in memory. */
 export function stubPreviews() {
   const revoked = vi.fn<(url: string) => void>();
@@ -64,6 +80,8 @@ export function stubPreviews() {
 
 export interface FilesPage extends OpenPage {
   context: FilesContext;
+  /** What the document knows of its files, and what is on its way to it. */
+  record: PageRecord;
 }
 
 /** Gives an open page its pictures and files. */
@@ -79,7 +97,7 @@ function withFiles(page: OpenPage, files: FileStore | null): FilesPage {
     ]);
   });
   render(<BlockPortals portals={portals} />);
-  return { ...page, context };
+  return { ...page, context, record: recordOf(page.doc) };
 }
 
 export const openFiles = (page: Uint8Array, files: FileStore | null): FilesPage =>

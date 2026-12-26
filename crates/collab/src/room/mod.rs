@@ -17,6 +17,7 @@ mod saved;
 mod settling;
 mod start_over;
 mod timers;
+mod unchanged;
 mod unseen;
 mod updates;
 mod work;
@@ -41,7 +42,6 @@ use crate::close::CloseReason;
 use crate::document::Document;
 use crate::frames::{ClientFrame, ServerFrame};
 use crate::policy::Policy;
-use crate::position::LogSeq;
 use crate::slot::SaveSlot;
 use crate::update::StateVector;
 use claims::Claims;
@@ -53,6 +53,7 @@ use presence::Presence;
 use put_backs::PutBacks;
 use settling::Settling;
 use start_over::StartingOver;
+use unchanged::Unchanged;
 use work::Work;
 
 /// An input over this size, or a document over that one, can keep a thread busy for more than a
@@ -94,7 +95,7 @@ pub struct Room<E> {
     notes: Notes,
     put_backs: PutBacks,
     /// Edits of the server that changed nothing, and the entry they wait for.
-    unchanged_edits: Vec<(EditTicket, LogSeq)>,
+    unchanged_edits: Unchanged,
     settling: Settling,
     starting_over: StartingOver,
     storage: timers::Storage,
@@ -139,7 +140,7 @@ impl<E: DocEngine> Room<E> {
             presence: Presence::default(),
             notes,
             put_backs: PutBacks::default(),
-            unchanged_edits: Vec::new(),
+            unchanged_edits: Unchanged::default(),
             settling: settling(&body, now, &settings.policy),
             starting_over: StartingOver::default(),
             storage: timers::Storage::default(),
@@ -394,8 +395,7 @@ impl<E: DocEngine> Room<E> {
     fn end(&mut self, why: CloseReason) {
         self.close_all(why);
         self.body = Body::Over(why);
-        let unchanged = std::mem::take(&mut self.unchanged_edits);
-        let unchanged = unchanged.into_iter().map(|(ticket, _)| ticket);
+        let unchanged = self.unchanged_edits.take_all();
         for ticket in self.log.slot().clear().into_iter().chain(unchanged) {
             self.answer(ticket, Err(EditRefused::Ended(why)));
         }
