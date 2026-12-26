@@ -199,8 +199,9 @@ impl WriteTx {
         self.open.commit(Committed::Account(self.signals)).await
     }
 
-    /// Makes a workspace with a space and without members, and goes on inside it: call [`LockedTx::join`] next. Nobody
-    /// else sees the new row before the commit, so it is as good as locked.
+    /// Makes a workspace with a space and without members, and goes on inside it: call
+    /// [`LockedTx::join`] next. Nobody else sees the new row before the commit, so it is as good as
+    /// locked.
     ///
     /// A transaction announces one kind of change, so this fails if it has signals already.
     pub(crate) async fn new_workspace(
@@ -278,8 +279,8 @@ impl LockedTx {
         role.as_deref().map(decode).transpose()
     }
 
-    /// Makes `user` a member with what comes with that, logs and announces it, and goes on in their name. The only place that
-    /// adds a membership, so none can be added unseen.
+    /// Makes `user` a member with what comes with that, logs and announces it, and goes on in their
+    /// name. The only place that adds a membership, so none can be added unseen.
     ///
     /// Refuses someone who is a member already as [`Refusal::ALREADY_A_MEMBER`]. The caller has
     /// established that the person behind the request is `user`, or has just made that account.
@@ -356,8 +357,9 @@ impl LockedTx {
 /// A write by a member of the workspace, whose role was read after its lock was taken.
 ///
 /// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`],
-/// [`LockedTx::join`] and [`LockedTx::go_on_as`] make one, and nothing outside this crate can call those. The first of these two
-/// compiles, so nothing but `write_in` can be what is wrong with the second.
+/// [`LockedTx::join`] and [`LockedTx::go_on_as`] make one, and nothing outside this crate can call
+/// those. The first of these two examples compiles, so nothing but `write_in` can be what is wrong with
+/// the second.
 ///
 /// ```
 /// # use zettel_db::{Db, Scope};

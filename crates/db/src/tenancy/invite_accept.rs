@@ -226,7 +226,8 @@ impl Db {
     ) -> Result<InvitePreview, DbError> {
         let mut conn = self.pool.acquire().await?;
         let row: Option<PreviewRow> = sqlx::query_as(usable_invite!(
-            "i.workspace_id, i.id, i.created_by, i.role, i.page_id, i.level, i.expires_at, w.name AS workspace_name, w.slug AS workspace_slug,
+            "i.workspace_id, i.id, i.created_by, i.role, i.page_id, i.level, i.expires_at,
+             w.name AS workspace_name, w.slug AS workspace_slug,
              c.display_name AS invited_by, v.display_name AS viewer_name,
              vm.user_id IS NOT NULL AS is_member",
             "LEFT JOIN users v ON v.id = $2
