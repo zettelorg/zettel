@@ -10,7 +10,6 @@ use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
 use zettel_test_support::{Proxy, TestDb};
 
 use super::*;
-use crate::connect::DURABLE;
 
 const A_MOMENT: Duration = Duration::from_millis(300);
 
@@ -368,9 +367,13 @@ async fn a_lock_behind_a_silent_connection_is_missed_and_not_given_away() -> Res
 async fn the_connection_of_the_lock_has_its_settings() -> Result<()> {
     let test_db = TestDb::new().await?;
     let mut started = start(&test_db.url()).await?;
-    let vanished = VANISHED.map(|(name, wanted)| (name, wanted.to_string()));
-    let (durable, on) = DURABLE;
-    for (name, wanted) in vanished.into_iter().chain([(durable, on.to_owned())]) {
+    for (name, wanted) in [
+        ("tcp_keepalives_idle", "5"),
+        ("tcp_keepalives_interval", "5"),
+        ("tcp_keepalives_count", "3"),
+        ("tcp_user_timeout", "20000"),
+        ("synchronous_commit", "on"),
+    ] {
         let set: String = sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")
             .bind(name)
             .fetch_one(&mut started.lock.conn)

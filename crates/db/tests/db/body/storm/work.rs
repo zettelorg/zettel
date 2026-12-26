@@ -44,6 +44,26 @@ pub(super) async fn save(
     batches.into_iter().zip(results).collect()
 }
 
+/// Whether the rows of this batch are gone because a snapshot has them, or some are. Then nobody can see any more
+/// that they were stored. That takes a week in which nobody hears of the save, and here it is only said to have
+/// passed.
+pub(super) async fn was_cleaned(test_db: &TestDb, batch: &Batch) -> Result<bool> {
+    let sql = "SELECT 'yes' FROM page_doc d
+                WHERE d.page_id = $1::uuid AND d.snapshot_seq >= $2::bigint
+                  AND (SELECT count(*) FROM page_doc_update u
+                        WHERE u.page_id = d.page_id AND u.generation = d.generation
+                          AND u.seq >= $2::bigint AND u.seq < $2::bigint + $3::bigint) < $3::bigint";
+    let page = batch.body().page.0.to_string();
+    let (first, rows) = (
+        batch.first().get().to_string(),
+        batch.rows().count().to_string(),
+    );
+    Ok(!test_db
+        .texts(sql, &[&page, &first, &rows])
+        .await?
+        .is_empty())
+}
+
 /// Work in the background.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Work {
