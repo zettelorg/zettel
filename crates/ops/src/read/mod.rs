@@ -129,7 +129,11 @@ impl Route<'_> {
         let (token, effect, group) = (token?, effect?, group?);
         let body = body?;
         let (status, answer) = answer?;
-        let answer = self.kept(content::in_parts(answer, &parameters, self.schemas))?;
+        let answer = self.kept(content::in_parts(
+            answer,
+            (&parameters, &body),
+            self.schemas,
+        ))?;
         let id = OperationId::new(id);
         let operation = Operation {
             verb: command(&id, &group),

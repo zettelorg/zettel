@@ -138,7 +138,7 @@ pub enum Broken {
     #[error("`x-in-space` is for a route that takes API tokens and neither shares nor destroys")]
     InSpace,
     #[error(
-        "its answer has a `next`: it needs one list beside it, and `before` or `after` in the query, of the same type"
+        "its answer has a `next`: it needs one list beside it, and `before` or `after` in the query, of the same type. For a search, that is in the body"
     )]
     Next,
     #[error("API tokens may call it, and its answer has the secret {0}")]
