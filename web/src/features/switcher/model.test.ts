@@ -1,91 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { Favorite, PageId, PageNode, RecentPage } from "@/api/types";
-import { buildTree } from "@/features/tree";
-import type { IndexState, TitleHit } from "@/lib/title-index";
-import { testId, testTime } from "@/test/ids";
-import { aNode, aSpace, testPosition } from "@/test/pages";
+import type { PageNode } from "@/api/types";
 
-import type { Action } from "./actions";
 import { REST_MS } from "./last-rows";
-import { ANNOUNCE_MS, SwitcherModel, type Clock, type Lists } from "./model";
-
-const me = testId("UserId", 1);
-const budget = aNode(1, { title: "Budget" });
-const plan = aNode(2, { title: "Budget plan" });
-const pie = aNode(3, { title: "Apple pie" });
-const all = [budget, plan, pie];
-
-const visit = (page: PageNode): RecentPage => ({
-  page_id: page.id,
-  visited_at: testTime("2026-12-25T09:00:00Z"),
-  score_milli: 1000,
-});
-const favourite = (page: PageNode): Favorite => ({
-  page_id: page.id,
-  position: testPosition("a0"),
-});
-const actions: Action[] = [
-  { id: "new_page", label: "New page", run: () => undefined },
-  { id: "theme", label: "Dark theme", run: () => undefined },
-];
-
-function lists(changes: Partial<Lists> = {}, pages: readonly PageNode[] = all): Lists {
-  return {
-    sources: { tree: buildTree(pages), spaces: [aSpace(1, { name: "Home" })], me },
-    recent: [],
-    favourites: [],
-    actions,
-    onScreen: null,
-    complete: true,
-    ...changes,
-  };
-}
-
-/** A clock the test turns, and an index whose answers the test gives. */
-function setUp(first: Lists = lists()) {
-  let now = 1000;
-  const timers = new Set<{ at: number; run: () => void }>();
-  const clock: Clock = {
-    now: () => now,
-    after: (ms, run) => {
-      const timer = { at: now + ms, run };
-      timers.add(timer);
-      return () => timers.delete(timer);
-    },
-  };
-  const pass = (ms: number) => {
-    now += ms;
-    for (const timer of [...timers]) {
-      if (timer.at > now) continue;
-      timers.delete(timer);
-      timer.run();
-    }
-  };
-  let state: IndexState<PageId> = { status: "ready", answer: null, titles: 3 };
-  const listeners = new Set<() => void>();
-  const titles = {
-    ask: vi.fn<(text: string) => void>(),
-    state: () => state,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-  const say = (change: Partial<IndexState<PageId>>) => {
-    state = { ...state, ...change };
-    for (const listener of listeners) listener();
-  };
-  const answer = (text: string, ...pages: PageNode[]) => {
-    const hits: TitleHit<PageId>[] = pages.map(({ id }) => ({ id, marks: [0, 3] }));
-    say({ answer: { text, hits } });
-  };
-  const model = new SwitcherModel(titles, clock);
-  model.connect();
-  model.setLists(first);
-  const keys = () => model.view().rows.map((row) => `${row.group}:${row.key.slice(-2)}`);
-  return { model, titles, say, answer, pass, keys };
-}
+import { ANNOUNCE_MS } from "./model";
+import { budget, favourite, lists, pie, plan, setUp, visit } from "./model-testing";
 
 describe("before anything is typed", () => {
   it("lists the recent pages, then the favourites that are not among them, and asks nothing", () => {

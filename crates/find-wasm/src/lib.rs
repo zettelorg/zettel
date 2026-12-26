@@ -52,16 +52,24 @@ pub struct TitleHit {
 #[wasm_bindgen]
 impl TitleRow {
     /// `number` comes back in a hit. Equal pages are ordered by it, so number them in the order of
-    /// their ids. `age` is in days since the last edit.
+    /// their ids. `age` is in days since the last edit. `above` is the number of the row of the page
+    /// this one is in, or `undefined` at the top and below a page that has no row.
     #[wasm_bindgen(constructor)]
     #[must_use]
-    pub fn new(number: u32, title: String, names: Vec<String>, age: f64) -> Self {
+    pub fn new(
+        number: u32,
+        title: String,
+        names: Vec<String>,
+        age: f64,
+        above: Option<u32>,
+    ) -> Self {
         let age = Days::new(age);
         Self(zettel_find::TitleRow {
             number,
             title,
             names,
             age,
+            above,
         })
     }
 }

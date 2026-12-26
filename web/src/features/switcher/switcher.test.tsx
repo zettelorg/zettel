@@ -1,12 +1,23 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { PageNode, RecentPage } from "@/api/types";
-import { daysFromNow, testId } from "@/test/ids";
-import { aChild, aDetached, aNode } from "@/test/pages";
-import { addressOf, openApp, P, W, type Opening } from "@/test/workspace";
+import { aNode } from "@/test/pages";
+import { aWorkspace } from "@/test/people";
+import { addressOf, openApp, P, W } from "@/test/workspace";
 
 import { openTitles } from "./open-titles";
+import {
+  acks,
+  backup,
+  group,
+  highlighted,
+  openSwitcher,
+  options,
+  packing,
+  pageOf,
+  pages,
+  visit,
+} from "./screen-testing";
 import { fakeTitleIndex, noTitleIndex } from "./testing";
 
 vi.mock(import("./open-titles"));
@@ -14,36 +25,6 @@ vi.mock(import("./open-titles"));
 beforeEach(() => {
   vi.mocked(openTitles).mockImplementation(fakeTitleIndex);
 });
-
-const architecture = aNode(1, { title: "Architecture" });
-const acks = aChild(2, 1, { title: "Save acknowledgements" });
-const backup = aNode(3, { title: "Backup and restore", icon: "🌱" });
-const packing = aNode(4, { title: "Packing list", space_id: testId("SpaceId", 2) });
-const shared = aDetached(5, { title: "Shared plan" });
-const pages = [architecture, acks, backup, packing, shared];
-
-const visit = (page: PageNode, daysAgo: number): RecentPage => ({
-  page_id: page.id,
-  visited_at: daysFromNow(-daysAgo),
-  score_milli: 1000,
-});
-
-/** Opens the workspace, waits for its pages, and opens the switcher with its key. */
-async function openSwitcher(opening: Partial<Opening> = {}) {
-  const app = await openApp({ pages, ...opening });
-  await screen.findByRole("button", { name: /Search/ });
-  await waitFor(() => expect(app.api.calls(`GET ${W}/tree`)).not.toHaveLength(0));
-  // The answers of the first questions are on their way: let them land before anything is counted.
-  await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
-  await app.user.keyboard("{Control>}k{/Control}");
-  const box = await screen.findByRole("combobox", { name: "Find a page" });
-  await waitFor(() => expect(box).toHaveFocus());
-  return { ...app, box };
-}
-
-const options = () => screen.queryAllByRole("option").map((option) => option.textContent);
-const highlighted = () => document.querySelector("[role=option][data-highlighted]")?.textContent;
-const group = (name: string) => screen.getByRole("group", { name });
 
 describe("the quick switcher, opened", () => {
   it("lists the recent pages with the time, then the other favourites, without a request", async () => {
@@ -57,7 +38,7 @@ describe("the quick switcher, opened", () => {
         ],
       },
     });
-    await screen.findByRole("button", { name: /Search/ });
+    await screen.findByRole("button", { name: /^Search ?Ctrl K$/ });
     await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
     await waitFor(() => expect(app.api.calls(`GET ${W}/recent`)).toHaveLength(1));
     // Every route the workspace may ask. A request to any other fails the test by itself.
@@ -81,7 +62,7 @@ describe("the quick switcher, opened", () => {
 
   it("opens from the sidebar too, and its key closes it again", async () => {
     const app = await openApp({ pages });
-    await app.user.click(await screen.findByRole("button", { name: /Search/ }));
+    await app.user.click(await screen.findByRole("button", { name: /^Search ?Ctrl K$/ }));
     const box = await screen.findByRole("combobox", { name: "Find a page" });
     await waitFor(() => expect(box).toHaveFocus());
     await app.user.keyboard("{Control>}k{/Control}");
@@ -100,6 +81,15 @@ function never(): never {
 }
 
 describe("typing in the switcher", () => {
+  it("shows a long title from its match on, and still names it whole", async () => {
+    const long = "Minutes of the quarterly meeting of the allotment society about water pipes";
+    const { user } = await openSwitcher({ pages: [aNode(7, { title: long })] });
+    await user.keyboard("pipes");
+    const option = await screen.findByRole("option", { name: new RegExp(`^${long}`) });
+    expect(option.querySelector("mark")).toHaveTextContent("pipes");
+    expect(option.querySelector("mark")?.parentElement).toHaveTextContent("…about water pipes");
+  });
+
   it("marks what the index found, and names only what the reader can open as the place", async () => {
     const { user } = await openSwitcher();
     await user.keyboard("ack");
@@ -216,36 +206,61 @@ describe("actions in the switcher", () => {
     });
     await user.keyboard(">");
     await screen.findByRole("group", { name: "Actions" });
-    expect(options()).toEqual(["New page", "Settings", "Trash", "Dark theme"]);
+    expect(options()).toEqual([
+      "New page in Private",
+      "Home",
+      "Settings",
+      "Trash",
+      "Your account",
+      "Dark theme",
+      "Sign out",
+    ]);
     await user.keyboard("tr{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/trash"));
   });
 
+  it("leads an admin to the invites, and offers that to nobody else", async () => {
+    const { user, router } = await openSwitcher({
+      me: { workspaces: [aWorkspace({ role: "admin" })] },
+    });
+    await user.keyboard("> invite");
+    await screen.findByRole("option", { name: "Invite people" });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/settings/invites"));
+  });
+
   it("switches the theme", async () => {
     const { user } = await openSwitcher();
-    await user.keyboard("dark theme");
+    await user.keyboard("> dark theme");
     await screen.findByRole("option", { name: "Dark theme" });
     await user.keyboard("{Enter}");
     await waitFor(() => expect(document.documentElement.dataset["theme"]).toBe("dark"));
   });
 
-  it("makes a page", async () => {
-    const { user, api } = await openSwitcher({
+  it("makes a page for words after a >, and never for Enter among titles", async () => {
+    const { user, api, router } = await openSwitcher({
       more: { [`POST ${P}`]: () => ({ ...pageOf(aNode(9, { title: "" })) }) },
     });
-    await user.keyboard("new page{Enter}");
+    // Among titles the action is listed, and Enter leaves it alone: also for the name of its place.
+    for (const words of ["new page", "private", "add"]) {
+      await user.keyboard(`{Control>}a{/Control}${words}`);
+      await screen.findByRole("option", { name: `New page “${words}” in Private` });
+      await user.keyboard("{Enter}{Enter}");
+    }
+    // After a > alone the list is all actions, and none was asked for yet.
+    await user.keyboard("{Control>}a{/Control}>");
+    await screen.findByRole("option", { name: "New page in Private" });
+    expect(highlighted()).toBe("");
+    await user.keyboard("{Enter}");
+    expect(api.calls(`POST ${P}`)).toHaveLength(0);
+    expect(router.state.location.pathname).toBe("/w/family");
+
+    await user.keyboard(" new");
+    await waitFor(() => expect(highlighted()).toBe("New page in Private"));
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
   });
 });
-
-function pageOf(node: PageNode) {
-  return {
-    node,
-    state: { state: "live" } as const,
-    created_by: null,
-    created_at: node.updated_at,
-  };
-}
 
 describe("a text that finds nothing", () => {
   it("keeps the last rows dimmed, where Enter does nothing, and then says so", async () => {

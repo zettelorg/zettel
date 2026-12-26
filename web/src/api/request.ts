@@ -12,4 +12,38 @@ export type RequestInput<Route extends RouteKey> = RouteInput<ApiRoutes[Route]>;
  * answer that is not 2xx. Pass a query's `signal`, so that a query nobody needs any more is
  * cancelled; leave it out for a write.
  */
-export const request = createRequest<ApiRoutes>();
+const send = createRequest<ApiRoutes>();
+
+/** The requests that sign somebody in to this browser, or begin to. */
+const signIns: ReadonlySet<RouteKey> = new Set<RouteKey>([
+  "POST /api/auth/login",
+  "POST /api/auth/sso/{provider}/start",
+  "POST /api/auth/connect",
+  "POST /api/auth/invites/accept",
+  "POST /api/setup",
+]);
+
+/**
+ * The server answers a sign-out by taking the browser's cookie away, whoever it belongs to by the
+ * time the answer arrives. So the request ends with its page: kept alive, its answer could come
+ * after somebody else has signed in, and sign them out.
+ */
+const endWithPage: ReadonlySet<RouteKey> = new Set<RouteKey>(["POST /api/auth/logout"]);
+
+/** Sends a request that signs somebody in, when and if it may be sent. */
+type AroundSignIn = <Answer>(send: () => Promise<Answer>) => Promise<Answer>;
+
+let aroundSignIn: AroundSignIn = (send) => send();
+
+/**
+ * Every request that signs somebody in is handed to `around`, which sends it when nothing of the
+ * last person is on its way to the server any more, or not at all.
+ */
+export function holdSignIns(around: AroundSignIn): void {
+  aroundSignIn = around;
+}
+
+export const request: typeof send = (route, input, signal) => {
+  const sending = () => send(route, input, signal, { endsWithPage: endWithPage.has(route) });
+  return signIns.has(route) ? aroundSignIn(sending) : sending();
+};

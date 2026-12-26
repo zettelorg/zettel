@@ -28,9 +28,32 @@ function subscribe(notify: () => void): () => void {
  */
 export const signInPrompt = {
   isOpen: () => wanted !== null,
-  open: (proof: SignInProof = "any") => set(wanted === "fresh" ? "fresh" : proof),
+  /** The session is over, whether or not the dialog is still open. */
+  hasEnded: () => ended,
+  open: (proof: SignInProof = "any") => {
+    // Asked for any proof, the server knows no session: it has ended.
+    if (proof === "any") ended = true;
+    set(wanted === "fresh" ? "fresh" : proof);
+  },
+  /** The dialog was put away. A session that has ended is still ended. */
   close: () => set(null),
+  /** The person has a session again. */
+  signedIn: () => {
+    ended = false;
+    set(null);
+  },
 };
+
+/**
+ * The server has said that the session is over, and nobody has signed in since. The dialog may
+ * have been put away: what the page still shows is then to read and copy, and nothing more.
+ */
+let ended = false;
+
+/** Whether the session has ended under this page. */
+export function useSessionEnded(): boolean {
+  return useSyncExternalStore(subscribe, () => ended);
+}
 
 /** The proof to ask for, or `null` while nothing asks. */
 export function useSignInPrompt(): SignInProof | null {

@@ -4,7 +4,7 @@ import { useId, type KeyboardEvent } from "react";
 import type { Favorite, PageNode, PageOrder } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
-import { Failures } from "@/features/settings";
+import { Failures } from "@/features/changes";
 import { PageGlyph, pageRef, RowTitle, UNTITLED, useTree } from "@/features/tree";
 import { cx, IconButton, Menu, MenuItem, sidebarRow } from "@/ui";
 

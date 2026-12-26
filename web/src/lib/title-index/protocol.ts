@@ -17,6 +17,8 @@ export interface TitleColumns<Id> {
   titles: string[];
   /** When each was last edited, as the server writes times. */
   edited: string[];
+  /** The page each one is in, or `null` at the top of a space. */
+  above: (Id | null)[];
 }
 
 /** A page the person opened: `RecentPage` as the server sends it. */

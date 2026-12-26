@@ -5,6 +5,7 @@ import { testId } from "@/test/ids";
 import { testPosition } from "@/test/pages";
 
 import { moved, orderAt, putBack, without } from "./favourites";
+import { edgeAt } from "./use-reorder";
 
 const page = (n: number) => testId("PageId", n);
 const favourite = (n: number): Favorite => ({ page_id: page(n), position: testPosition(`a${n}`) });
@@ -61,5 +62,16 @@ describe("where a favourite goes when it is moved by one place or dropped", () =
     ["to its own place", 2, 1, null],
   ])("says how to move one %s", (_, which, to, expected) => {
     expect(orderAt(list, page(which), to)).toEqual(expected);
+  });
+});
+
+describe("where a dragged favourite would land on a row", () => {
+  it.each<[number, string]>([
+    [100, "before"],
+    [114, "before"],
+    [115, "after"],
+    [129, "after"],
+  ])("with the pointer at %i of a row from 100 to 130: %s it", (y, edge) => {
+    expect(edgeAt(100, 30, y)).toBe(edge);
   });
 });

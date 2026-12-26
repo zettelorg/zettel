@@ -9,6 +9,7 @@ import { useMe } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
+import { AwayFinder } from "./away-finder";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
 
@@ -45,7 +46,8 @@ export function Shell() {
   const me = useMe();
   const { slug } = useParams({ strict: false });
   const open = me.workspaces.find((one) => one.slug === slug);
-  const workspace = open ?? homeWorkspace(me);
+  const home = homeWorkspace(me);
+  const workspace = open ?? home;
   const [drawer, setDrawer] = useDrawer();
   const [topbar, setTopbar] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
@@ -94,6 +96,7 @@ export function Shell() {
           >
             <Outlet />
           </AppShell>
+          {open === undefined && <AwayFinder workspace={home} />}
           {creating && (
             <Suspense>
               <NewWorkspaceDialog onClose={() => setCreating(false)} />

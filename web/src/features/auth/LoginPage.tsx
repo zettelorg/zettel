@@ -1,6 +1,7 @@
 import { useSearch } from "@tanstack/react-router";
 
 import { SignedOutNotice, SignInOptions } from "@/features/sso";
+import { useSignOutStanding } from "@/lib/signed-out";
 import { Callout } from "@/ui";
 import { AuthPage } from "@/lib/auth-page";
 
@@ -30,14 +31,19 @@ export function LoginPage() {
   // Somebody whom the provider knows and this server does not is told by the sign-in options
   // already to ask for an invite.
   const told = sso === "no_account";
+  // A sign-out that the server has not confirmed, although this page has tried to tell it again.
+  const owed = useSignOutStanding() === "untold";
   return (
     <AuthPage title="Sign in" footer={told ? null : <HowToGetAnAccount />}>
-      {signedOut === true && (
-        <>
-          <Callout tone="ok">You are signed out of Zettel.</Callout>
-          <SignedOutNotice />
-        </>
+      {owed ? (
+        <Callout tone="warn" title="You are signed out in this browser">
+          The server could not be told, and may still hold your session. This browser ends it as
+          soon as it reaches the server again, and before anybody signs in here.
+        </Callout>
+      ) : (
+        signedOut === true && <Callout tone="ok">You are signed out of Zettel.</Callout>
       )}
+      {signedOut === true && <SignedOutNotice />}
       <SignInOptions
         place="page"
         proof="any"
