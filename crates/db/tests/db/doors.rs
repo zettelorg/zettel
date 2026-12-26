@@ -79,6 +79,10 @@ fn a_transaction_begins_in_one_place() -> Result<()> {
         "body/snapshot.rs: store_snapshot_now",
         "body/start_over.rs: keep_damaged",
         "body/writer.rs: new_epoch",
+        // Looks whose session a connection has, at the start of the server, and changes nothing.
+        "body/sessions.rs: require_sessions",
+        // Removes what somebody has deleted before, in a transaction of `Db::write_in`.
+        "removal.rs: step",
     ]);
     assert_eq!(found, listed, "use `Db::write` or `Db::write_in`");
     Ok(())
