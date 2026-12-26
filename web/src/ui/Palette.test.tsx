@@ -197,6 +197,19 @@ it("keeps the focus in its box when a press lands on nothing to press", async ()
   expect(fireEvent.mouseDown(await box())).toBe(true);
 });
 
+it("lets Tab go around: from its last stop to its first, and back", async () => {
+  const user = userEvent.setup();
+  render(<Screen />);
+  const field = await box();
+  const close = screen.getByRole("button", { name: /Close|Esc/ });
+  await user.tab();
+  expect(close).toHaveFocus();
+  await user.tab();
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.tab({ shift: true });
+  await waitFor(() => expect(close).toHaveFocus());
+});
+
 it("makes no stop of the list on the way through with Tab", async () => {
   render(<Screen />);
   await box();

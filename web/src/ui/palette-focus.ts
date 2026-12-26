@@ -51,12 +51,17 @@ export function stayInBox(event: MouseEvent<HTMLElement>): void {
   }
 }
 
+/** What the dialog puts before and after itself, to take Tab from its last stop to its first. */
+const GUARD = "data-base-ui-focus-guard";
+
 /**
  * Gives the focus back to what lost it, unless it went to another dialog, which is above this
- * one. The screen behind may ask for the focus while the palette is open, as the heading of a
- * screen does when a navigation ends there, and the keys typed next would be nobody's.
+ * one, or is on its way around the palette with Tab. The screen behind may ask for the focus
+ * while the palette is open, as the heading of a screen does when a navigation ends there, and
+ * the keys typed next would be nobody's.
  */
 export function keepFocus({ target, relatedTarget, currentTarget }: FocusEvent<HTMLElement>): void {
   if (relatedTarget === null || currentTarget.contains(relatedTarget)) return;
+  if (relatedTarget.hasAttribute(GUARD)) return;
   if (relatedTarget.closest('[role="dialog"], [role="alertdialog"]') === null) target.focus();
 }

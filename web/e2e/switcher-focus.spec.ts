@@ -120,6 +120,8 @@ test("the focus stays in its box, and Tab finds only the box and the close butto
   await expect(page.getByRole("button", { name: "Esc to close" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(box(page)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: "Esc to close" })).toBeFocused();
 });
 
 test("put away, it gives the focus back: to a title, a heading, and the tree", async ({ page }) => {
