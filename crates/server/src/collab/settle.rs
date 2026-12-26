@@ -235,16 +235,17 @@ async fn store_content(
     content: PageContent,
     wants_revision: bool,
 ) -> Result<(), DbError> {
-    let blocks = wants_revision.then(|| content.blocks().to_vec());
+    // A copy costs nothing: the projection and the version share it.
+    let version = wants_revision.then(|| content.clone());
     let projection = Projection { at, content };
     rooms.store.store_projection(body, projection).await?;
-    let Some(blocks) = blocks else {
+    let Some(content) = version else {
         return Ok(());
     };
     let revision = NewRevision {
         at,
         cause: RevisionCause::Auto,
-        blocks,
+        content,
     };
     rooms.store.capture_revision(body, revision).await
 }

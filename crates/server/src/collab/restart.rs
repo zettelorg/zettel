@@ -74,7 +74,7 @@ async fn replace(
     let revision = NewRevision {
         at: from,
         cause: RevisionCause::BeforeRestart,
-        blocks: new.content.blocks().to_vec(),
+        content: new.content.clone(),
     };
     rooms.store.capture_revision(body, revision).await?;
     let restart = Restart::Room { reason, from };

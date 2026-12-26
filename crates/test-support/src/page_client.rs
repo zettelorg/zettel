@@ -135,6 +135,25 @@ impl PageClient {
         Ok(true)
     }
 
+    /// Waits for `ready` without looking at the page that comes before it. Of no use after that but to be
+    /// there: it does not know the page.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the socket ends before.
+    pub async fn skip_to_ready(&mut self) -> Result<()> {
+        // The first byte of a frame says what it is.
+        const MESSAGE: u8 = 0x65;
+        while let Some(message) = self.stream.next().await {
+            if let Message::Binary(frame) = message?
+                && frame.first() == Some(&MESSAGE)
+            {
+                return self.browser.hear(&frame);
+            }
+        }
+        bail!("it is gone")
+    }
+
     /// Hears everything until something is so.
     pub async fn until(&mut self, is_so: impl Fn(&Self) -> bool) -> Result<()> {
         let hearing = async {

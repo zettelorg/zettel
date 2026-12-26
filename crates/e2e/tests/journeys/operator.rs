@@ -20,19 +20,22 @@ fn with_provider(settings: Settings) -> Settings {
         .set("ZETTEL_OIDC_CLIENT_SECRET", "hunter2")
 }
 
-/// Somebody who starts it a second time by mistake still gets the link, and is told what is wrong.
+/// By a server for another database, for example. Somebody still gets the link, and is told what is wrong.
 #[tokio::test]
 async fn a_server_whose_address_is_taken_says_so() -> Result<()> {
     let db = TestDb::new().await?;
     let settings = Settings::new(&db.url())?;
     let server = settings.start().await?;
-    let second = settings.run(&[]).await?;
+    let other = TestDb::new().await?;
+    let second = settings.clone().set("DATABASE_URL", other.url());
+    let second = second.run(&[]).await?;
     ensure!(second.code == 1, "{second:?}");
     let said = &second.err;
     let address = settings.address();
     assert!(said.contains(&format!("binding {address}")), "{said}");
     assert!(said.contains("/setup#"), "{said}");
     server.stop().await?;
+    other.close().await?;
     db.close().await
 }
 

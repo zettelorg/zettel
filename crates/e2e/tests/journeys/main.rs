@@ -14,6 +14,7 @@ mod slow_network;
 mod sso;
 mod stopping;
 mod two_servers;
+mod typing;
 mod upgrade;
 #[cfg(test)]
 mod writing;
