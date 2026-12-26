@@ -1,0 +1,125 @@
+//! Whoever pastes a title, or types it to its end, finds that page first, in a workspace of any size.
+
+use std::collections::BTreeMap;
+
+use zettel_find::{TitleIndex, TitleRow};
+use zettel_search_eval::corpus::Corpus;
+use zettel_search_eval::random::Random;
+use zettel_search_eval::titles::{index, readable};
+use zettel_text::{TitleWord, title_words};
+
+/// Pages of all workspaces, of which about seven in ten are readable.
+const PAGES: u32 = 29_000;
+/// How many titles of the workspace are tried, besides those of [`shapes`].
+const SAMPLE: u32 = 100;
+
+/// Titles of every shape that the query language or the cut to the best candidates could trip over,
+/// each among many others like it.
+fn shapes(random: &mut Random) -> Vec<String> {
+    let mut titles = Vec::new();
+    for day in 1..=28 {
+        for month in 1..=12 {
+            for year in 2020..=2026 {
+                titles.push(format!("{year}-{month:02}-{day:02}"));
+            }
+            titles.push(format!("{day:02}.{month:02}.2025"));
+            titles.push(format!("Standup {day}/{month}/2026"));
+        }
+    }
+    for a in 0..12 {
+        for b in 0..12 {
+            for c in 0..6 {
+                titles.push(format!("Release v{a}.{b}.{c}"));
+                titles.push(format!("{a}.{b}.{c}"));
+                titles.push(format!("192.168.{a}.{b}{c}"));
+            }
+            titles.push(format!("Notes - Emma {a} -old {b}"));
+            titles.push(format!("-draft {a}-{b}"));
+            titles.push(format!("How to do the {a} of {b}, and what it is"));
+            titles.push(format!("Say \"hello {a}\" to \"all {b}"));
+            titles.push(format!("wi-fi_pass-word-{a} get{b}UserName"));
+            titles.push(format!("東京都の会議{a}・メモ{b}"));
+            titles.push(format!("🎄 Party {a} 🎉{b}"));
+            titles.push(format!("Größe & Café №{a}: C++ / C# {b}"));
+            titles.push(format!("18 000 {a} 18,{b}00 Don't"));
+        }
+    }
+    for length in [40, 200, 255, 256, 400] {
+        titles.push("x".repeat(length));
+        titles.push(format!("Key {}", "Ab9".repeat(length)));
+    }
+    let words = [
+        "plan", "report", "the", "-", "a", "2025", "\"annual", "review", "wi-fi", "to",
+    ];
+    for _ in 0..20 {
+        let mut long = String::new();
+        while long.len() < 500 {
+            long.push_str(random.pick(&words));
+            long.push(' ');
+        }
+        titles.push(long);
+    }
+    titles
+}
+
+/// The words of a title. Titles with the same words cannot be told apart by them.
+fn words(title: &str) -> Vec<String> {
+    let words = title_words(title).words;
+    words
+        .iter()
+        .map(TitleWord::text)
+        .map(str::to_owned)
+        .collect()
+}
+
+fn first(index: &TitleIndex, text: &str) -> Option<u32> {
+    index.search(text).first().map(|hit| hit.number)
+}
+
+#[test]
+fn every_title_finds_itself() {
+    let corpus = Corpus::new(1, PAGES).unwrap();
+    let pages: Vec<_> = readable(&corpus).collect();
+    assert!(pages.len() > 20_000);
+    let mut index = index(&pages);
+    let mut random = Random::for_item(7, 7);
+    let shapes = shapes(&mut random);
+    let mut titles: BTreeMap<u32, String> = pages
+        .iter()
+        .map(|page| (page.number, page.title.clone()))
+        .collect();
+    titles.extend((PAGES..).zip(shapes.iter().cloned()));
+    let added = (PAGES..).zip(&shapes).map(|(number, title)| TitleRow {
+        number,
+        title: title.clone(),
+        names: Vec::new(),
+        age: zettel_find::Days::new(500.0),
+    });
+    index.patch(added, []);
+
+    let sampled = (0..SAMPLE).map(|_| random.pick(&pages).title.clone());
+    let sample: Vec<String> = sampled
+        .chain(shapes.iter().step_by(31).cloned())
+        .chain(shapes.iter().rev().take(40).cloned())
+        .collect();
+    let mut lost = Vec::new();
+    for (at, title) in sample.iter().enumerate() {
+        let wanted = words(title);
+        let mut texts = vec![title.clone()];
+        if at % 5 == 0 {
+            texts.extend([format!("  {title} "), title.to_uppercase()]);
+        }
+        for text in texts.into_iter().filter(|_| !wanted.is_empty()) {
+            let found = first(&index, &text).and_then(|number| titles.get(&number));
+            if found.is_none_or(|found| words(found) != wanted) {
+                lost.push((text, found));
+            }
+        }
+    }
+    let shown = lost.get(..20).unwrap_or(&lost);
+    assert!(
+        lost.is_empty(),
+        "{} titles were lost: {shown:#?}",
+        lost.len()
+    );
+}

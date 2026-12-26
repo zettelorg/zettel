@@ -1,6 +1,6 @@
 //! Dates: "14 march 2026", "March 14" and `2026-03-14` find each other.
 
-use zettel_text::{Pattern, QueryTerm, Quoting, WordEnd};
+use zettel_text::{QueryTerm, Quoting, WordEnd};
 
 use crate::constants::DATE_IN_PART;
 use crate::quality::is_number;
@@ -58,8 +58,14 @@ impl Month {
     }
 }
 
-/// Lets the terms that make up a date also mean its other spellings.
+/// Lets the terms that make up a date also mean its other spellings. Optional words between them, as
+/// in "14th of March", are no obstacle.
 pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm]) {
+    let required = terms
+        .iter_mut()
+        .zip(typed)
+        .filter(|(term, _)| term.is_required());
+    let (mut terms, typed): (Vec<&mut Term>, Vec<&QueryTerm>) = required.unzip();
     let mut start = 0;
     while let Some(rest) = typed.get(start..).filter(|rest| !rest.is_empty()) {
         let Some((date, length)) = read(rest) else {
@@ -77,14 +83,15 @@ pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm]) {
 }
 
 /// The date at the beginning of `typed`, and how many terms it takes.
-fn read(typed: &[QueryTerm]) -> Option<(Date, usize)> {
+fn read(typed: &[&QueryTerm]) -> Option<(Date, usize)> {
     let first = typed.first()?;
     if first.quoting == Quoting::Plain
-        && let [year, month, day] = first.words.as_slice()
+        && let [a, b, c] = first.words.as_slice()
     {
-        return Some((iso(&year.pattern, &month.pattern, &day.pattern)?, 1));
+        let [a, b, c] = [a, b, c].map(|word| word.pattern.text.as_str());
+        return Some((iso(a, b, c).or_else(|| day_first(a, b, c))?, 1));
     }
-    let words = [first, typed.get(1)?].map(plain_word);
+    let words = [*first, *typed.get(1)?].map(plain_word);
     let [Some(first), Some(second)] = words else {
         return None;
     };
@@ -93,7 +100,7 @@ fn read(typed: &[QueryTerm]) -> Option<(Date, usize)> {
         .or_else(|| day(second).zip(Month::named(first)))?;
     let year = typed
         .get(2)
-        .and_then(plain_word)
+        .and_then(|typed| plain_word(typed))
         .filter(|year| is_year(year));
     let length = if year.is_some() { 3 } else { 2 };
     let year = year.map(str::to_owned);
@@ -107,14 +114,21 @@ fn plain_word(typed: &QueryTerm) -> Option<&str> {
     }
 }
 
-fn iso(year: &Pattern, month: &Pattern, day: &Pattern) -> Option<Date> {
-    if !is_year(&year.text) || [month, day].iter().any(|part| part.text.len() != 2) {
-        return None;
-    }
+/// `2026-03-14`.
+fn iso(year: &str, month: &str, day: &str) -> Option<Date> {
+    (month.len() == 2 && day.len() == 2).then(|| in_digits(day, month, year))?
+}
+
+/// `14.03.2026` and `14.3.2026`, as in most of Europe.
+fn day_first(day: &str, month: &str, year: &str) -> Option<Date> {
+    (month.len() <= 2 && day.len() <= 2).then(|| in_digits(day, month, year))?
+}
+
+fn in_digits(day: &str, month: &str, year: &str) -> Option<Date> {
     Some(Date {
-        day: day_number(&day.text)?,
-        month: Month::new(month.text.parse().ok()?)?,
-        year: Some(year.text.clone()),
+        day: day_number(day)?,
+        month: Month::new(month.parse().ok().filter(|_| is_number(month))?)?,
+        year: Some(is_year(year).then(|| year.to_owned())?),
     })
 }
 

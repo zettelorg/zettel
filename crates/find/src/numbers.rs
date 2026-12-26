@@ -1,27 +1,42 @@
-//! Numbers with and without separators: `18000` and `18,000` are one.
+//! Numbers with and without separators, and versions with and without a `v`: `18000` and `18,000` are
+//! one, and so are `v2.4.1` and `2.4.1`.
 
-use zettel_text::{QueryTerm, Quoting, WordEnd};
+use zettel_text::{Pattern, QueryTerm, Quoting, WordEnd};
 
-use crate::constants::JOINED;
+use crate::constants::{JOINED, PREFIX};
 use crate::quality::is_number;
 use crate::share::Share;
-use crate::terms::{Alternative, Term};
+use crate::terms::{Alternative, Form, Term};
+use crate::understand::offer_word;
 
-/// The digits between two separators.
+/// The digits between two separators. A fact, not a choice.
 const GROUP: usize = 3;
 
-/// Lets a number also mean its other spelling.
+/// Lets a number also mean its other spellings.
 pub(crate) fn add(term: &mut Term, typed: &QueryTerm) {
     if typed.quoting == Quoting::Quoted {
         return;
     }
-    let digits: Vec<&str> = typed
-        .words
-        .iter()
-        .map(|w| w.pattern.text.as_str())
-        .collect();
+    let texts = typed.words.iter().map(|word| word.pattern.text.as_str());
+    let mut digits: Vec<&str> = texts.collect();
+    let version = digits.first_mut().and_then(|first| {
+        *first = first.strip_prefix('v')?;
+        Some(())
+    });
     if !digits.iter().all(|digits| is_number(digits)) {
         return;
+    }
+    if version.is_some() {
+        without_v(term, typed, digits.first().copied().unwrap_or_default());
+        return;
+    }
+    if let Some(joined) = &typed.joined {
+        // Version 2.4.1 is often written v2.4.1.
+        let version = Pattern {
+            text: format!("v{}", joined.text),
+            end: joined.end,
+        };
+        offer_word(term, &version, JOINED, PREFIX);
     }
     match digits.as_slice() {
         [number] if number.len() > GROUP => term.offer(in_groups(number, JOINED)),
@@ -34,6 +49,21 @@ pub(crate) fn add(term: &mut Term, typed: &QueryTerm) {
         }
         _ => {}
     }
+}
+
+/// Lets `v2.4.1` also mean 2.4.1. One number alone means too little for that.
+fn without_v(term: &mut Term, typed: &QueryTerm, first: &str) {
+    if typed.words.len() < 2 {
+        return;
+    }
+    let mut words = typed.words.clone();
+    if let Some(word) = words.first_mut() {
+        first.clone_into(&mut word.pattern.text);
+    }
+    term.offer(Alternative {
+        form: Form::Phrase(words),
+        credit: JOINED,
+    });
 }
 
 fn in_groups(number: &str, credit: Share) -> Alternative {

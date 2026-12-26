@@ -1,4 +1,5 @@
 use proptest::prelude::*;
+use zettel_text::Need;
 
 use super::*;
 use crate::terms::{Rarity, Reading, Term};
@@ -7,6 +8,7 @@ fn terms(pages: &[u32]) -> Terms {
     let term = |pages: &u32| Term {
         typed: None,
         alternatives: Vec::new(),
+        need: Need::Required,
         pages: *pages,
         rarity: Rarity::new(*pages, 1_000),
     };
@@ -159,6 +161,40 @@ fn a_score_of_now_is_the_same_as_one_of_the_last_visit() {
     // Long ago is no reason for a number that is not one.
     let ancient = Visits::as_of_now(0, Days::new(1e9));
     assert_eq!(ancient.weight(), 0.0);
+}
+
+#[test]
+fn differences_in_the_last_digits_are_none() {
+    // What a browser and a server make of the same logarithm.
+    let [here, there] = [5.123_456_789_012, 5.123_456_789_013].map(Score::new);
+    assert_eq!(here, there);
+    assert!(Score::new(5.123_457) > here);
+}
+
+#[test]
+fn nothing_comes_before_the_title_itself() {
+    let title = |whole, standing| Signals {
+        whole,
+        standing,
+        ..page(&[1.0], 1.0)
+    };
+    let loved = Standing {
+        age: Days::new(0.0),
+        visits: Some(Visits::new(1e9, Days::new(0.0))),
+        favourite: Favourite::Yes,
+        author: Authorship::Own,
+        depth: 0,
+    };
+    let deep = Standing { depth: 9, ..PLAIN };
+    assert!(points(&title(Whole::Title, deep), &[1]) > points(&title(Whole::AsTyped, loved), &[1]));
+}
+
+#[test]
+fn an_optional_term_neither_helps_nor_harms_by_itself() {
+    let mut terms = terms(&[1, 1]);
+    terms.terms[1].need = Need::Optional;
+    let [with, without] = [[1.0, 1.0], [1.0, 0.0]].map(|shares| score(&page(&shares, 0.5), &terms));
+    assert_eq!(with, without);
 }
 
 proptest! {
