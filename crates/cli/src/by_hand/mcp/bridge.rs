@@ -9,7 +9,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::task::{AbortHandle, Id, JoinError, JoinSet};
 
-use super::message::{Message, Passed, no_answer};
+use super::message::{Kind, Message, Passed, no_answer};
+use crate::aftermath::Aftermath;
 use crate::client::{Client, ClientError, Reply, deliver};
 use crate::output::note;
 use crate::problem::Problem;
@@ -144,45 +145,72 @@ impl<'a> Bridge<'a> {
     fn answer(&mut self, done: Result<(Id, Answered), JoinError>) -> Option<String> {
         // Only a request that was cancelled ends without an answer.
         let (work, Answered { passed, reply }) = done.ok()?;
-        let answer = reply.and_then(|reply| self.read(&passed, &reply));
-        let Some(id) = passed.id else {
-            if let Err(error) = answer {
+        let Some(id) = passed.id.clone() else {
+            // Nobody waits for the answer to a notification.
+            if let Err(why) = reply.and_then(|reply| self.taken(&reply)) {
                 note(&format!(
-                    "ztl: the server did not take a notification: {error}"
+                    "ztl: the server did not take a notification: {why}"
                 ));
             }
             return None;
         };
+        let answer = reply.and_then(|reply| self.read(&passed, &id, &reply));
         // It may have been cancelled just after it came, or a second request has the same id.
         if self.open.get(&id).is_none_or(|open| open.id() != work) {
             return None;
         }
         self.open.remove(&id);
+        let after = match passed.kind {
+            Kind::Call => Aftermath::Changed { check: None },
+            Kind::First | Kind::Other => Aftermath::Harmless,
+        };
         Some(match answer {
             Ok(answer) => answer,
             Err(ClientError::TooOld { .. }) => no_answer(&id, NO_MCP),
-            Err(error) => no_answer(&id, &report::line(&error.into(), None)),
+            Err(error) => no_answer(&id, &report::line(&after.unanswered(error), None)),
         })
     }
 
+    fn taken(&self, reply: &Reply) -> Result<(), ClientError> {
+        if reply.status.is_success() {
+            return Ok(());
+        }
+        Err(self.client.refused(reply))
+    }
+
     /// The JSON-RPC message in an answer, whatever its status: an error of the protocol has one too.
-    fn read(&mut self, passed: &Passed, reply: &Reply) -> Result<String, ClientError> {
+    fn read(&mut self, passed: &Passed, id: &str, reply: &Reply) -> Result<String, ClientError> {
         let message: Option<Value> = serde_json::from_slice(&reply.body).ok();
         let message = message.filter(|message| message["jsonrpc"] == "2.0");
-        let Some(message) = message else {
-            // Nothing is the right answer to a notification.
-            if passed.id.is_none() && reply.status.is_success() {
-                return Ok(String::new());
-            }
-            return Err(self.client.refused(reply));
-        };
-        if passed.is_first
+        let message = message.ok_or_else(|| self.client.refused(reply))?;
+        let is_answer = message.get("result").or(message.get("error")).is_some();
+        let answers = message.get("id").map(Value::to_string);
+        if !is_answer || answers.as_deref() != Some(id) {
+            return Ok(not_for(id, &message));
+        }
+        if passed.kind == Kind::First
             && let Some(version) = message["result"]["protocolVersion"].as_str()
         {
             self.agreed = Some(version.to_owned());
         }
         self.client.json(reply)
     }
+}
+
+/// The answer to a request when the server's names another or none. The client would wait for ever for its
+/// own. An error without an id is about this request: the server could not read who asked.
+fn not_for(id: &str, message: &Value) -> String {
+    let said = message["error"]["message"].as_str();
+    let said = said
+        .filter(|_| message["id"].is_null())
+        .unwrap_or("nothing about this request");
+    no_answer(
+        id,
+        &format!(
+            "ztl: the server answered: {}",
+            Clean::line(said).cut(1000).as_str()
+        ),
+    )
 }
 
 async fn write(output: &mut (impl AsyncWrite + Unpin), answer: &str) -> io::Result<()> {

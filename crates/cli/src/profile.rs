@@ -21,9 +21,9 @@ impl ProfileName {
         if (1..=64).contains(&name.len()) && name.bytes().all(is_plain) {
             return Ok(Self(name.to_owned()));
         }
-        Err(Problem::usage(format!(
-            "{name:?} cannot be the name of a profile: use up to 64 letters, digits, - and _"
-        )))
+        Err(Problem::usage(
+            "the name of a profile has up to 64 letters, digits, - and _",
+        ))
     }
 
     pub(crate) fn as_str(&self) -> &str {
@@ -87,8 +87,8 @@ impl ConfigFile {
             return Ok(Self::default());
         };
         toml_edit::de::from_str(&text).map_err(|error| {
-            let why = error.message();
-            Problem::Other(format!("cannot read {}: {why}", path.display()))
+            let at = error.span().map_or(0, |span| span.start);
+            Problem::Other(format!("{}, {}", path.display(), mistake(&text, at)))
         })
     }
 
@@ -112,6 +112,26 @@ impl ConfigFile {
             name,
         }))
     }
+}
+
+/// Says where a mistake in the settings is, and never what is written there: it may be a token.
+fn mistake(text: &str, at: usize) -> String {
+    let before = text.get(..at).unwrap_or(text);
+    let number = before.matches('\n').count() + 1;
+    let line = text.lines().nth(number - 1).unwrap_or_default();
+    let key = line.split_once('=').map(|(key, _)| key.trim());
+    // A name that is longer than any of ours, or has other characters, may be anything.
+    let is_name = |key: &&str| {
+        let is_plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+        (1..=20).contains(&key.len()) && key.bytes().all(is_plain)
+    };
+    let key = key
+        .filter(is_name)
+        .map_or_else(String::new, |key| format!(" ({key})"));
+    format!(
+        "line {number}{key}: this cannot be read. A profile has server = \"…\", workspace = \"…\", \
+         token_command = [\"program\", \"argument\"] and insecure_http = true"
+    )
 }
 
 /// What a command is about.
@@ -206,5 +226,23 @@ fn chosen(flags: &ArgMatches) -> Result<Option<Profile>, Problem> {
         None => Err(Problem::SignedOut(format!(
             "there is no profile {name}: make it with `ztl login --profile {name}`"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mistake_is_found_and_not_repeated() {
+        let text = "default = 'a'\n[profiles.a]\ntoken_command = \"echo s3cret\"\ns3cretlongerthananykey = 1\n";
+        let at = |what: &str| mistake(text, text.find(what).unwrap());
+        assert!(at("\"echo").starts_with("line 3 (token_command): "));
+        assert!(at("s3cretlong").starts_with("line 4: "));
+        assert!(mistake(text, 0).starts_with("line 1 (default): "));
+        assert!(mistake(text, 1000).starts_with("line 5: "));
+        for at in 0..=text.len() {
+            assert!(!mistake(text, at).contains("s3cret"), "{at}");
+        }
     }
 }

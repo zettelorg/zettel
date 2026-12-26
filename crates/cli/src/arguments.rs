@@ -20,11 +20,25 @@ pub(crate) enum Said {
     /// `--ids ID --ids ID`
     Several(Kind),
     /// `--password-file FILE`, or typed without showing it. Never as an argument, which everybody on the
-    /// machine can read. `json`: the file has JSON in it.
-    Hidden { json: bool },
+    /// machine can read.
+    Hidden(Secret),
     /// Only by its parts, `--parent.in` and so on.
     Parts,
 }
+
+/// What a hidden value is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Secret {
+    /// Typed once: a mistake is noticed at once, because the server refuses it.
+    Once,
+    /// A new password. Nobody would notice a mistake before the next time it is needed.
+    Twice,
+    /// JSON with a secret in it, which is only read from a file.
+    Json,
+}
+
+/// The type of a password that somebody chooses.
+const NEW_PASSWORD: &str = "NewPassword";
 
 /// One value in the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +58,7 @@ impl Flag {
     pub(crate) fn name(&self) -> String {
         let name = flag(&self.path);
         match self.said {
-            Said::Hidden { .. } => name + "-file",
+            Said::Hidden(_) => name + "-file",
             Said::Value(_) | Said::Several(_) | Said::Parts => name,
         }
     }
@@ -71,7 +85,7 @@ impl Flag {
     fn placeholder(&self) -> String {
         match &self.said {
             Said::Value(kind) | Said::Several(kind) => placeholder(kind, &self.path),
-            Said::Hidden { .. } => "FILE".to_owned(),
+            Said::Hidden(_) => "FILE".to_owned(),
             Said::Parts => String::new(),
         }
     }
@@ -80,7 +94,7 @@ impl Flag {
     pub(crate) fn how(&self) -> String {
         let value = match &self.said {
             Said::Parts => format!("{}.…", self.name()),
-            Said::Value(_) | Said::Several(_) | Said::Hidden { .. } => {
+            Said::Value(_) | Said::Several(_) | Said::Hidden(_) => {
                 format!("{} <{}>", self.name(), self.placeholder())
             }
         };
@@ -94,7 +108,7 @@ impl Flag {
         let how = self.how().replace(" or --no-", " | --no-");
         let how = match self.said {
             Said::Several(_) => format!("{how}..."),
-            Said::Value(_) | Said::Hidden { .. } | Said::Parts => how,
+            Said::Value(_) | Said::Hidden(_) | Said::Parts => how,
         };
         if self.is_conditional || self.need == Need::Nothing {
             format!("[{how}]")
@@ -108,7 +122,7 @@ impl Flag {
     fn help(&self) -> String {
         let help = one_line(&self.help);
         let help = match self.said {
-            Said::Hidden { .. } => {
+            Said::Hidden(_) => {
                 format!("{help} From a file, or - for standard input. Asked for if left out")
             }
             Said::Value(_) | Said::Several(_) | Said::Parts => help,
@@ -140,7 +154,7 @@ impl Flag {
         let value = match &self.said {
             Said::Value(kind) => Some(self.argument(kind)),
             Said::Several(kind) => Some(self.argument(kind).action(ArgAction::Append)),
-            Said::Hidden { .. } => Some(self.argument(&Kind::Text)),
+            Said::Hidden(_) => Some(self.argument(&Kind::Text)),
             Said::Parts => None,
         };
         let none = self.none_name().map(|name| {
@@ -232,7 +246,12 @@ fn collect(schemas: &Schemas, schema: &SchemaRef, within: &Within<'_>, all: &mut
         let is_optional = is_conditional || field.need != Need::Value;
         all.push(Flag {
             path: path.clone(),
-            said: said(field.kind),
+            said: match (said(field.kind), field.of) {
+                (Said::Hidden(Secret::Once), Some(of)) if of.name() == NEW_PASSWORD => {
+                    Said::Hidden(Secret::Twice)
+                }
+                (said, _) => said,
+            },
             need: field.need,
             asked: field.asked,
             is_conditional,
@@ -260,12 +279,12 @@ pub(crate) fn inside(within: &str, name: &str) -> String {
 
 fn said(kind: Kind) -> Said {
     match kind {
-        Kind::Secret => Said::Hidden { json: false },
-        Kind::Json { has_secret: true } => Said::Hidden { json: true },
+        Kind::Secret => Said::Hidden(Secret::Once),
+        Kind::Json { has_secret: true } => Said::Hidden(Secret::Json),
         Kind::Fields(_) => Said::Parts,
         Kind::List(items) => match *items {
             // A secret in a list has no flag of its own, so the list is one value.
-            Kind::Secret | Kind::Json { has_secret: true } => Said::Hidden { json: true },
+            Kind::Secret | Kind::Json { has_secret: true } => Said::Hidden(Secret::Json),
             Kind::Fields(_) | Kind::List(_) => Said::Several(Kind::Json { has_secret: false }),
             simple @ (Kind::Words(_)
             | Kind::Id(_)

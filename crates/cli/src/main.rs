@@ -4,21 +4,24 @@
 //! What it prints is the result, on standard output; everything else goes to standard error. How it ended
 //! is in its exit code (`exit.rs`).
 
+mod aftermath;
 mod arguments;
 mod body;
 mod by_hand;
 mod client;
-mod confirm;
 mod credentials;
 mod document;
 mod exit;
 mod files;
 mod generated;
 mod output;
+mod path;
 mod problem;
 mod profile;
+mod question;
 mod report;
 mod server;
+mod stop;
 mod table;
 mod terminal;
 mod text;
@@ -42,8 +45,8 @@ pub(crate) const VERSION: &str = match option_env!("ZETTEL_VERSION") {
 };
 
 fn main() -> ExitCode {
-    let ended = start().unwrap_or_else(|problem| report::failure(&problem, Form::Text, None));
-    ended.into()
+    let work = || start().unwrap_or_else(|problem| report::failure(&problem, Form::Text, None));
+    stop::unless_stopped(work).into()
 }
 
 fn start() -> Result<Exit, Problem> {

@@ -4,6 +4,9 @@
 
 use std::fmt::Write as _;
 
+/// How every API token begins.
+const TOKEN: &str = "ztl_pat_";
+
 /// Text without anything that a terminal obeys or that nobody can see. Only this can be written out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Clean(String);
@@ -34,6 +37,28 @@ impl Clean {
             }
         }
         Self(line)
+    }
+
+    /// Puts `ztl_pat_…` in the place of every API token. For messages: somebody may have written one where
+    /// it does not belong, and the message about that repeats it.
+    pub(crate) fn without_tokens(self) -> Self {
+        let mut parts = self.0.split(TOKEN);
+        let mut text = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            text.push_str(TOKEN);
+            let rest = part.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+            text.push_str(if rest.len() == part.len() { "" } else { "…" });
+            text.push_str(rest);
+        }
+        Self(text)
+    }
+
+    /// At most this many characters. For what a server says, which could be of any length.
+    pub(crate) fn cut(self, max: usize) -> Self {
+        match self.0.char_indices().nth(max) {
+            Some((end, _)) => Self(format!("{}…", &self.0[..end])),
+            None => self,
+        }
     }
 
     pub(crate) fn as_str(&self) -> &str {
@@ -93,6 +118,21 @@ mod tests {
     fn a_line_is_one_line() {
         let text = Clean::line("a\nrole: owner\r\nb\u{2028}c\n");
         assert_eq!(text.as_str(), "a role: owner  b c");
+    }
+
+    #[test]
+    fn a_message_has_no_token_and_an_end() {
+        let clean = |text: &str| Clean::line(text).without_tokens().0;
+        assert_eq!(
+            clean("a \"ztl_pat_01ab9\", ztl_pat_ff"),
+            "a \"ztl_pat_…\", ztl_pat_…"
+        );
+        assert_eq!(
+            clean("it begins with ztl_pat_ and"),
+            "it begins with ztl_pat_ and"
+        );
+        assert_eq!(Clean::line("äbc").cut(3).0, "äbc");
+        assert_eq!(Clean::line("äbcd").cut(3).0, "äbc…");
     }
 
     #[test]

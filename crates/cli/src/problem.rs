@@ -18,11 +18,28 @@ pub(crate) enum Problem {
     Declined,
     #[error("{0}")]
     Client(#[from] ClientError),
+    /// The server may have done it, and nobody knows. `check` is the command that shows it.
+    #[error("{error}")]
+    Unsure {
+        error: ClientError,
+        check: Option<String>,
+    },
+    /// The server did it, but its answer went nowhere.
+    #[error("it was done, but its answer is lost: {why}{}", checked(.check.as_deref()))]
+    Unseen {
+        why: Box<Problem>,
+        check: Option<String>,
+    },
     /// Something on this machine.
     #[error("{what}: {source}")]
     Here { what: String, source: io::Error },
     #[error("{0}")]
     Other(String),
+}
+
+/// How to find out what happened.
+pub(crate) fn checked(check: Option<&str>) -> String {
+    check.map_or_else(String::new, |command| format!(". See `{command}`"))
 }
 
 impl Problem {
@@ -36,7 +53,8 @@ impl Problem {
         move |source| Self::Here { what, source }
     }
 
-    /// Whoever reads our output has seen enough, as `head` does. That is no failure.
+    /// Whoever reads our output has seen enough, as `head` does. That is no failure, unless the server
+    /// changed something: then its answer mattered, and this is [`Problem::Unseen`].
     pub(crate) fn is_closed_pipe(&self) -> bool {
         matches!(self, Self::Here { source, .. } if source.kind() == io::ErrorKind::BrokenPipe)
     }
@@ -45,8 +63,10 @@ impl Problem {
         match self {
             Self::Usage(_) => Exit::Usage,
             Self::SignedOut(_) => Exit::SignedOut,
-            Self::Client(error) => error.exit(),
-            Self::Declined | Self::Here { .. } | Self::Other(_) => Exit::Other,
+            Self::Client(error) | Self::Unsure { error, .. } => error.exit(),
+            Self::Declined | Self::Unseen { .. } | Self::Here { .. } | Self::Other(_) => {
+                Exit::Other
+            }
         }
     }
 }

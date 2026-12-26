@@ -12,6 +12,7 @@ use zettel_ops::Catalog;
 use self::bridge::Bridge;
 use crate::client::Client;
 use crate::credentials::{self, Wanted};
+use crate::path::ApiPath;
 use crate::problem::Problem;
 use crate::profile::Target;
 
@@ -34,11 +35,8 @@ pub(super) async fn run(catalog: &Catalog, matches: &ArgMatches) -> Result<(), P
     let target = Target::find(matches)?;
     let credential = credentials::find(&target, Wanted::Token)?;
     let tools = matches.get_one::<String>(TOOLS);
-    let path = tools.map_or("/api/mcp".to_owned(), |tools| {
-        format!("/api/mcp?tools={tools}")
-    });
-    let url = target.server.at(&path);
-    let url = url.ok_or_else(|| Problem::Other(format!("{path} is not on {}", target.server)))?;
+    let mut url = target.server.at(&ApiPath::parse("/api/mcp")?);
+    url.set_query(tools.map(|tools| format!("tools={tools}")).as_deref());
     let client = Client::new(target.server, credential, catalog)?;
     let input = BufReader::new(tokio::io::stdin());
     Bridge::new(&client, url)

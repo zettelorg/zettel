@@ -48,7 +48,7 @@ async fn a_route_that_refuses_tokens_gets_the_session() {
 
 #[tokio::test]
 async fn parameters_go_into_the_address() {
-    let server = Fake::always(200, "[]").await;
+    let server = Fake::always(200, "[1]").await;
     let home = Home::with_token(&server);
     let other = ID.replace("0192", "0193");
     home.run(&format!("pages list --ids {ID} --ids {other}"))
@@ -56,24 +56,203 @@ async fn parameters_go_into_the_address() {
         .printed();
     let pages = format!("GET /api/workspaces/{ID}/pages?ids={ID}%2C{other}");
     assert_eq!(server.lines(), [pages]);
-    // A value never becomes two parts of a path, or leads to another route.
+}
+
+#[tokio::test]
+async fn a_path_leads_to_the_route_that_was_meant_or_nowhere() {
+    let server = Fake::always(204, "").await;
     let home = Home::with_profile(&server.address);
+    home.keep_token(&server.address);
     home.keep_session(&server.address);
-    home.run("me disconnect-provider a/../b%2F?x --yes").await;
-    assert_eq!(
-        server.lines()[1],
-        "DELETE /api/me/sign-in/a%2F..%2Fb%252F%3Fx"
-    );
-    for up in ["..", "."] {
+    for value in [
+        "..", ".", "", ".\n.", ".\t.", "goo\tgle", "google\n", "a/../b", "%2e%2e", "a?b", "a#b",
+        "a\\b",
+    ] {
         let ran = home
-            .run(&format!("me disconnect-provider {up} --yes"))
+            .run_words(&["me", "disconnect-provider", value, "--yes"])
             .await;
-        assert_eq!(
-            ran.failed(2),
-            format!("ztl: {up:?} cannot be a part of an address\n")
+        let said = ran.failed(2);
+        assert!(
+            said.contains("cannot be a part of an address"),
+            "{value:?}: {said}"
         );
     }
-    assert_eq!(server.seen().len(), 2);
+    let group = format!("/api/workspaces/{ID}/groups");
+    for path in [
+        format!("{group}/G/members/../../G2"),
+        format!("{group}/G/members/%2e%2e/%2E%2e/G2"),
+        format!("{group}/G/.\t./G2"),
+        format!("{group}/G2\n"),
+        format!("{group}//G2"),
+        format!("{group}/G\\..\\G2"),
+        format!("{group}/G2#x"),
+        format!("{group}/G2?a=\nb"),
+    ] {
+        let ran = home.run_words(&["raw", "DELETE", &path, "--yes"]).await;
+        ran.failed(2);
+    }
+    assert_eq!(server.lines(), Vec::<String>::new());
+    home.run("me disconnect-provider google --yes")
+        .await
+        .printed();
+    assert_eq!(server.lines(), ["DELETE /api/me/sign-in/google"]);
+}
+
+/// A server that takes a request and closes the connection.
+async fn takes_and_closes() -> (String, JoinSet<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let mut serving = JoinSet::new();
+    serving.spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 4096]).await;
+        }
+    });
+    (address, serving)
+}
+
+#[tokio::test]
+async fn a_lost_answer_says_whether_to_look_first() {
+    let (address, _serving) = takes_and_closes().await;
+    let home = Home::new()
+        .set("ZTL_SERVER", &address)
+        .set("ZTL_TOKEN", &token())
+        .set("ZTL_WORKSPACE", ID);
+    let look = "It may have been done: check first, and do not simply repeat it";
+    for (command, want) in [
+        (
+            "groups create --name x",
+            format!("{look}. See `ztl groups list`\n"),
+        ),
+        (
+            "pages trash ID",
+            format!("{look}. See `ztl pages get {ID}`\n"),
+        ),
+        ("raw PUT /api/new", format!("{look}\n")),
+        (
+            "raw PUT /api/workspaces/W/pages/P/access",
+            format!("{look}. See `ztl sharing page-access P`\n"),
+        ),
+        ("raw GET /api/new", ". Try again\n".to_owned()),
+        ("groups list", ". Try again\n".to_owned()),
+    ] {
+        let command = command.replace("ID", ID);
+        let ran = home
+            .run(&format!(
+                "{command}{}",
+                if command.contains("access") {
+                    " --yes"
+                } else {
+                    ""
+                }
+            ))
+            .await;
+        let said = ran.failed(8);
+        assert!(
+            said.starts_with(&format!("ztl: no answer from {address}")),
+            "{said}"
+        );
+        assert!(said.ends_with(&want), "{command}: {said}");
+    }
+    // A server or a proxy that gives up may have begun.
+    for (status, body) in [
+        (503, r#"{"code":"unavailable","message":"no","field":null}"#),
+        (500, r#"{"code":"internal","message":"no","field":null}"#),
+        (504, "<html>"),
+        (201, "<html>"),
+    ] {
+        let server = Fake::always(status, body).await;
+        let ran = Home::with_token(&server)
+            .run("groups create --name x")
+            .await;
+        assert!(ran.err.contains(look), "{status}: {ran:?}");
+    }
+    // Whoever says no has done nothing.
+    for (status, body) in [
+        (409, r#"{"code":"conflict","message":"no","field":null}"#),
+        (404, "<html>"),
+    ] {
+        let server = Fake::always(status, body).await;
+        let ran = Home::with_token(&server)
+            .run("groups create --name x")
+            .await;
+        assert!(!ran.err.contains(look), "{status}: {ran:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_nobody_read_is_no_success_after_a_change() {
+    let long = format!(r#"{{"secret":"{}"}}"#, "x".repeat(1024 * 1024));
+    let server = Fake::start(move |_, _| json(201, &long)).await;
+    let home = Home::with_profile(&server.address);
+    home.keep_token(&server.address);
+    home.keep_session(&server.address);
+    let ztl = env!("CARGO_BIN_EXE_ztl");
+    let made = "tokens create --name x --scope read --lifetime week --reach.kind workspace \
+                --reach.mcp refused --yes";
+    for command in [made, "raw POST /api/new"] {
+        // The code of `ztl`, and not that of `true`.
+        let line = format!("{{ {ztl} {command}; echo $? >&2; }} | true");
+        let ran = home.shell(&line).await;
+        assert!(
+            ran.err
+                .starts_with("ztl: it was done, but its answer is lost: "),
+            "{ran:?}"
+        );
+        assert!(ran.err.ends_with("\n1\n"), "{ran:?}");
+        assert_eq!(
+            ran.err.contains("See `ztl tokens list`"),
+            command == made,
+            "{ran:?}"
+        );
+    }
+    let ran = home
+        .shell(&format!(
+            "{{ {ztl} raw GET /api/new; echo $? >&2; }} | true"
+        ))
+        .await;
+    assert_eq!(ran.err, "0\n");
+}
+
+#[tokio::test]
+async fn a_session_does_where_there_is_no_token() {
+    let server = Fake::always(200, "[1]").await;
+    let home = Home::with_profile(&server.address);
+    home.keep_session(&server.address);
+    home.run("groups list").await.printed();
+    let cookie = format!("zettel_session={SESSION}");
+    assert_eq!(server.seen()[0].header("cookie"), Some(cookie.as_str()));
+    // The token can do less, so it comes first.
+    home.keep_token(&server.address);
+    home.run("groups list").await.printed();
+    assert_eq!(server.seen()[1].header("cookie"), None);
+    assert!(server.seen()[1].header("authorization").is_some());
+}
+
+#[tokio::test]
+async fn an_answer_without_end_is_left() {
+    let endless = "x".repeat(64 * 1024 * 1024 + 1);
+    let body = axum::body::Bytes::from(endless);
+    let server = Fake::start(move |_, _| body.clone().into_response()).await;
+    let ran = Home::with_token(&server).run("groups list").await;
+    assert!(
+        ran.failed(1).contains("larger than 67108864 bytes"),
+        "{ran:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_server_that_talks_for_ever_is_cut_short() {
+    let message = "long ".repeat(10_000);
+    let server = Fake::start(move |_, _| error(409, "conflict", &message, None)).await;
+    let ran = Home::with_token(&server).run("groups list").await;
+    let said = ran.failed(6);
+    assert!(said.len() < 1100 && said.ends_with("…\n"), "{said}");
+    let message = "long ".repeat(100_000);
+    let server = Fake::start(move |_, _| error(409, "conflict", &message, None)).await;
+    let ran = Home::with_token(&server).run("groups list -o json").await;
+    assert!(ran.failed(1).contains("larger than 65536 bytes"), "{ran:?}");
 }
 
 #[tokio::test]
@@ -117,7 +296,7 @@ async fn a_long_pause_is_not_waited_for() {
 async fn only_a_request_that_reads_is_sent_again_when_the_server_is_busy() {
     let server = Fake::start(|_, before| match before {
         0 => error(503, "unavailable", "the database does not answer", None),
-        _ => json(200, "[]"),
+        _ => json(200, "[1]"),
     })
     .await;
     let home = Home::with_token(&server);
@@ -130,7 +309,8 @@ async fn only_a_request_that_reads_is_sent_again_when_the_server_is_busy() {
         .await;
     assert_eq!(
         ran.failed(8),
-        "ztl: unavailable: it is down. Try again later\n"
+        "ztl: unavailable: it is down. It may have been done: check first, and do not simply repeat it. \
+         See `ztl groups list`\n"
     );
     assert_eq!(server.seen().len(), 1);
 }
@@ -157,17 +337,21 @@ async fn a_page_of_a_proxy_is_one_line_and_not_the_page() {
             let ran = home.run(&command.replace("ID", ID)).await;
             let want = format!(
                 "ztl: {} answered {name} with something that is not from Zettel (text/html). Check \
-                 the address, and the proxy in front of it if there is one\n",
+                 the address, and the proxy in front of it if there is one",
                 server.address
             );
-            assert_eq!(ran.failed(code), want);
+            let said = ran.failed(code);
+            assert!(
+                said.starts_with(&want) && said.lines().count() == 1,
+                "{said}"
+            );
         }
     }
 }
 
 #[tokio::test]
 async fn a_redirect_is_not_followed_and_gets_no_token() {
-    let elsewhere = Fake::always(200, "[]").await;
+    let elsewhere = Fake::always(200, "[1]").await;
     let to = format!("{}/api/x?y", elsewhere.address);
     for status in [301, 302, 303, 307, 308] {
         let to = to.clone();
@@ -250,7 +434,7 @@ async fn a_newer_server_is_understood_as_far_as_possible() {
 #[tokio::test]
 async fn no_answer_says_so() {
     // Nobody listens there: the port was free a moment ago.
-    let gone = Fake::always(200, "[]").await.address;
+    let gone = Fake::always(200, "[1]").await.address;
     let home = Home::new()
         .set("ZTL_SERVER", &gone)
         .set("ZTL_TOKEN", &token());
@@ -261,6 +445,22 @@ async fn no_answer_says_so() {
         "{said}"
     );
     assert_eq!(said.lines().count(), 1, "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_is_not_shown_at_a_terminal() {
+    let file = Fake::start(|_, _| {
+        let kind = [(header::CONTENT_TYPE, "application/octet-stream")];
+        (kind, "\u{1b}[31mx").into_response()
+    })
+    .await;
+    let mut terminal = Home::with_token(&file).at_terminal("raw GET /api/new");
+    assert_eq!(terminal.ends(), 1);
+    let screen = terminal.screen();
+    assert!(
+        !screen.contains('\u{1b}') && screen.contains("> FILE"),
+        "{screen}"
+    );
 }
 
 #[tokio::test]
@@ -290,6 +490,21 @@ async fn raw_reaches_what_no_command_does() {
         let ran = home.run(&format!("raw GET {elsewhere}")).await;
         assert!(ran.failed(2).contains("begins with /api/"), "{ran:?}");
     }
+    // A page of a proxy is no answer, and a file is written as it is.
+    let html =
+        Fake::start(|_, _| ([(header::CONTENT_TYPE, "text/html")], "<html>").into_response()).await;
+    let ran = Home::with_token(&html).run("raw GET /api/new").await;
+    assert!(
+        ran.failed(1).contains("not from Zettel (text/html)"),
+        "{ran:?}"
+    );
+    let file = Fake::start(|_, _| {
+        let kind = [(header::CONTENT_TYPE, "application/octet-stream")];
+        (kind, "\u{1b}[31mx").into_response()
+    })
+    .await;
+    let ran = Home::with_token(&file).run("raw GET /api/new").await;
+    assert_eq!(ran.printed(), "\u{1b}[31mx");
     // A known route asks for what its command asks for.
     let group = format!("/api/workspaces/{ID}/groups/{ID}");
     let ran = home.run(&format!("raw DELETE {group}")).await;
@@ -349,6 +564,14 @@ async fn help_is_a_result_and_needs_no_server() {
     for line in ["--help", "groups --help", "groups create -h", "--version"] {
         assert!(home.run(line).await.printed().contains("ztl"), "{line}");
     }
+    let ran = home.run("groups create --name -x").await;
+    assert!(ran.failed(2).contains("--name=-x"), "{ran:?}");
+    assert!(
+        home.run("help groups")
+            .await
+            .printed()
+            .contains("add-member")
+    );
     for line in ["", "groups", "nothing", "groups create --nam x"] {
         assert!(home.run(line).await.failed(2).contains("ztl"), "{line}");
     }

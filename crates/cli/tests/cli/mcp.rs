@@ -6,7 +6,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use serde_json::{Value, json};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
 
 use crate::support::{Fake, Home, Seen, error, json, token};
 
@@ -249,6 +249,140 @@ async fn an_error_of_the_protocol_is_passed_on_and_any_other_is_explained() {
     }
     talk.say("nonsense").await;
     assert_eq!(read(&talk.hear().await.unwrap())["error"]["code"], -32700);
+}
+
+#[tokio::test]
+async fn an_answer_to_somebody_else_is_none() {
+    let server = Fake::start(|request, _| {
+        json(
+            200,
+            match request.header("mcp-name") {
+                Some("null") => {
+                    r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"not read"}}"#
+                }
+                Some("without") => {
+                    r#"{"jsonrpc":"2.0","error":{"code":-32600,"message":"not taken"}}"#
+                }
+                Some("other") => r#"{"jsonrpc":"2.0","id":99,"result":{}}"#,
+                Some("text") => r#"{"jsonrpc":"2.0","id":"5","result":{}}"#,
+                _ => r#"{"jsonrpc":"2.0","id":5}"#,
+            },
+        )
+    })
+    .await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    for (name, text) in [
+        ("null", "the server answered: not read"),
+        ("without", "the server answered: not taken"),
+        ("other", "nothing about this request"),
+        ("text", "nothing about this request"),
+        ("empty", "nothing about this request"),
+    ] {
+        talk.say(&call(5, name)).await;
+        let answer = read(&talk.hear().await.unwrap());
+        assert_eq!(
+            (&answer["id"], &answer["error"]["code"]),
+            (&json!(5), &json!(-32000)),
+            "{name}"
+        );
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.contains(text), "{name}: {message}");
+    }
+    assert_eq!(talk.leave().await.out, "");
+}
+
+/// An endpoint that answers `slow` calls only when it is told to.
+async fn patient() -> (Fake, Arc<Semaphore>) {
+    let gate = Arc::new(Semaphore::new(0));
+    let held = Arc::clone(&gate);
+    let server = Fake::start_slow(move |request, _| {
+        let held = Arc::clone(&held);
+        async move {
+            if request
+                .header("mcp-name")
+                .is_some_and(|name| name.starts_with("slow"))
+            {
+                held.acquire().await.unwrap().forget();
+            }
+            echo(&request)
+        }
+    })
+    .await;
+    (server, gate)
+}
+
+#[tokio::test]
+async fn only_so_many_requests_wait_at_once() {
+    let (server, gate) = patient().await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    for id in 0..64 {
+        talk.say(&call(id, "slow")).await;
+    }
+    talk.say(&call(64, "slow")).await;
+    let refused = read(&talk.hear().await.unwrap());
+    assert_eq!(refused["id"], 64);
+    let message = refused["error"]["message"].as_str().unwrap();
+    assert!(message.contains("too many requests"), "{message}");
+    gate.add_permits(64);
+    let mut answered = Vec::new();
+    for _ in 0..64 {
+        let answer = read(&talk.hear().await.unwrap());
+        assert!(answer.get("result").is_some(), "{answer}");
+        answered.push(answer["id"].as_u64().unwrap());
+    }
+    answered.sort_unstable();
+    assert!(answered.into_iter().eq(0..64));
+    // There is room again.
+    talk.say(&call(65, "quick")).await;
+    assert_eq!(read(&talk.hear().await.unwrap())["id"], 65);
+}
+
+#[tokio::test]
+async fn two_requests_with_one_id_get_the_answer_to_the_second() {
+    let (server, gate) = patient().await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    for (count, name) in [(1, "slow 1"), (2, "slow 2")] {
+        talk.say(&call(1, name)).await;
+        // The server lets them go on in the order in which they came.
+        while server.seen().len() < count {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    gate.add_permits(1);
+    talk.say(&call(3, "quick")).await;
+    assert_eq!(read(&talk.hear().await.unwrap())["id"], 3);
+    gate.add_permits(1);
+    let ran = talk.leave().await;
+    assert_eq!(ran.out.lines().count(), 1, "{ran:?}");
+    assert_eq!(read(&ran.out)["result"]["asked"]["name"], "slow 2");
+}
+
+#[tokio::test]
+async fn a_refused_notification_is_noted_and_not_answered() {
+    let server = Fake::start(|_, _| error(401, "unauthenticated", "sign in first", None)).await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    talk.say(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        .await;
+    let ran = talk.leave().await;
+    assert_eq!((ran.code, ran.out.as_str()), (0, ""));
+    assert!(
+        ran.err
+            .contains("did not take a notification: unauthenticated: sign in first"),
+        "{ran:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_lost_call_may_have_been_done() {
+    let server = Fake::start(|_, _| (StatusCode::GATEWAY_TIMEOUT, "").into_response()).await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    talk.say(&call(1, "create_page")).await;
+    let answer = talk.hear().await.unwrap();
+    assert!(answer.contains("It may have been done"), "{answer}");
+    talk.say(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        .await;
+    let answer = talk.hear().await.unwrap();
+    assert!(!answer.contains("It may have been done"), "{answer}");
 }
 
 #[tokio::test]

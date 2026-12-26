@@ -1,17 +1,21 @@
 //! Runs a command that was made from a route.
 
+use std::collections::HashSet;
+
 use clap::ArgMatches;
 use serde_json::Value;
 use zettel_ops::{Answer, Catalog, Named, Operation, Parameter, Place, Shape};
 
+use crate::aftermath::Aftermath;
 use crate::arguments::{ALL, WORKSPACE, flag, parameter_how};
 use crate::body::Draft;
 use crate::client::Client;
-use crate::confirm::agreed;
 use crate::credentials::{self, Wanted};
 use crate::output::{self, Form};
+use crate::path::Segment;
 use crate::problem::Problem;
 use crate::profile::Target;
+use crate::question::{Detail, Question};
 use crate::tree::{asks_first, is_in_workspace};
 use crate::value::Json;
 use crate::workspace;
@@ -23,10 +27,12 @@ pub(crate) async fn run(
     form: Form,
 ) -> Result<(), Problem> {
     let mut given = Given::new(catalog, operation, matches)?;
-    let draft = Draft::new(catalog.schemas(), &operation.body, matches)?;
+    let schemas = catalog.schemas();
+    let draft = Draft::new(schemas, &operation.body, matches)?;
     let target = Target::find(matches)?;
     if asks_first(operation) {
-        agreed(matches, &question(operation, &given, &target))?;
+        let details = draft.details(schemas, &operation.body);
+        question(operation, &given, &target, details).agreed(matches)?;
     }
     let credential = credentials::find(&target, Wanted::by(operation))?;
     let client = Client::new(target.server.clone(), credential.clone(), catalog)?;
@@ -36,14 +42,21 @@ pub(crate) async fn run(
     }
     let body = draft.complete()?;
     let part = Part::of(operation);
+    let after = Aftermath::of(catalog, operation, &given.path);
     loop {
-        let (path, query) = (pairs(&given.path), pairs(&given.query));
-        let answer = client.call(operation, &path, &query, body.clone()).await?;
-        let Some(json) = answer else {
+        let query: Vec<_> = given
+            .query
+            .iter()
+            .map(|(name, it)| (*name, it.as_str()))
+            .collect();
+        let answer = client.call(operation, &given.path, &query, body.clone());
+        let Some(json) = answer.await.map_err(|error| after.unanswered(error))? else {
             return Ok(());
         };
         let Some(part) = &part else {
-            return form.answer(&json);
+            return form
+                .answer(&json)
+                .map_err(|problem| after.unwritten(problem));
         };
         let Some(next) = part.write(form, &json)? else {
             return Ok(());
@@ -61,8 +74,10 @@ pub(crate) async fn run(
 
 /// What stands in the address.
 struct Given<'a> {
-    path: Vec<(&'a str, String)>,
+    path: Vec<(&'a str, Segment)>,
     query: Vec<(&'a str, String)>,
+    /// Which parts of a long list were asked for.
+    parts: HashSet<String>,
 }
 
 impl<'a> Given<'a> {
@@ -74,6 +89,7 @@ impl<'a> Given<'a> {
         let mut given = Self {
             path: Vec::new(),
             query: Vec::new(),
+            parts: HashSet::new(),
         };
         for parameter in operation
             .parameters
@@ -82,7 +98,7 @@ impl<'a> Given<'a> {
         {
             let name = parameter.name.as_str();
             match (value(parameter, matches)?, parameter.place) {
-                (Some(value), Place::Path) => given.path.push((name, value)),
+                (Some(value), Place::Path) => given.path.push((name, Segment::new(&value)?)),
                 (Some(value), Place::Query) => given.query.push((name, value)),
                 (None, _) if parameter.required => {
                     let how = parameter_how(catalog.schemas(), parameter);
@@ -96,29 +112,16 @@ impl<'a> Given<'a> {
 
     /// Asks for the next part from now on.
     fn go_on(&mut self, parameter: &'a str, next: String) -> Result<(), Problem> {
-        let before = self.query.iter_mut().find(|(name, _)| *name == parameter);
-        match before {
-            // Following it would never end.
-            Some((_, value)) if *value == next => Err(Problem::Other(
+        // Following it would never end.
+        if !self.parts.insert(next.clone()) {
+            return Err(Problem::Other(
                 "the server sent the same part twice, so this stops here".to_owned(),
-            )),
-            Some((_, value)) => {
-                *value = next;
-                Ok(())
-            }
-            None => {
-                self.query.push((parameter, next));
-                Ok(())
-            }
+            ));
         }
+        self.query.retain(|(name, _)| *name != parameter);
+        self.query.push((parameter, next));
+        Ok(())
     }
-}
-
-fn pairs<'v>(owned: &'v [(&'v str, String)]) -> Vec<(&'v str, &'v str)> {
-    owned
-        .iter()
-        .map(|(name, value)| (*name, value.as_str()))
-        .collect()
 }
 
 /// A list is `a,b,c` in the address, so a value with a comma would be taken for two.
@@ -145,23 +148,27 @@ fn plain(value: &Value) -> String {
         .map_or_else(|| value.to_string(), str::to_owned)
 }
 
-fn question(operation: &Operation, given: &Given<'_>, target: &Target) -> String {
-    let values = given
-        .path
-        .iter()
-        .chain(&given.query)
-        .map(|(_, value)| value.as_str());
-    let command = [operation.group.as_str(), &operation.verb]
-        .into_iter()
-        .chain(values);
-    let command = command.collect::<Vec<_>>().join(" ");
-    let place = match &target.workspace {
-        Some(workspace) if is_in_workspace(operation) => {
-            format!("{} in the workspace {workspace}", target.server)
-        }
-        Some(_) | None => target.server.to_string(),
-    };
-    format!("{}\n  {command}\n  at {place}", operation.summary)
+fn question<'a>(
+    operation: &'a Operation,
+    given: &Given<'_>,
+    target: &Target,
+    body: Vec<Detail>,
+) -> Question<'a> {
+    let mut words = vec!["ztl", operation.group.as_str(), &operation.verb];
+    words.extend(given.path.iter().map(|(_, value)| value.as_str()));
+    let query = given.query.iter();
+    let query = query.map(|(name, value)| ((*name).to_owned(), value.clone()));
+    Question {
+        what: &operation.summary,
+        how: words.join(" "),
+        place: match &target.workspace {
+            Some(workspace) if is_in_workspace(operation) => {
+                format!("{} in the workspace {workspace}", target.server)
+            }
+            Some(_) | None => target.server.to_string(),
+        },
+        details: query.chain(body).collect(),
+    }
 }
 
 /// Where the list is in an answer that is one part of a longer one, and how to ask for the next.

@@ -1,9 +1,12 @@
 //! The real `ztl`, run as a program against a server that answers whatever a test wants.
 
+#[cfg(test)]
 mod asking;
+#[cfg(test)]
 mod credentials;
 #[cfg(test)]
 mod mcp;
+#[cfg(test)]
 mod output;
 #[cfg(test)]
 mod requests;

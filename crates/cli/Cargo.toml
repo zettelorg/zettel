@@ -20,11 +20,12 @@ base64 = { workspace = true }
 clap = { workspace = true, features = ["string"] }
 clap_complete = { workspace = true }
 reqwest = { workspace = true, features = ["rustls-no-provider"] }
-rustix = { workspace = true }
+# `process`: whose files these are.
+rustix = { workspace = true, features = ["process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["io-std", "io-util", "time"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "sync", "time"] }
 toml_edit = { workspace = true }
 unicode-width = { workspace = true }
 zettel-api = { workspace = true }
@@ -35,5 +36,5 @@ zettel-tls = { workspace = true }
 axum = { workspace = true }
 # `pty`: some tests sit at a terminal.
 rustix = { workspace = true, features = ["pty"] }
-tokio = { workspace = true, features = ["process", "sync"] }
+tokio = { workspace = true, features = ["process"] }
 utoipa = { workspace = true }

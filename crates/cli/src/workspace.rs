@@ -4,6 +4,7 @@ use zettel_api::SessionState;
 
 use crate::client::{Client, GET_SESSION};
 use crate::credentials::Credential;
+use crate::path::Segment;
 use crate::problem::Problem;
 use crate::profile::Target;
 
@@ -12,14 +13,14 @@ pub(crate) async fn id(
     client: &Client<'_>,
     target: &Target,
     credential: Option<&Credential>,
-) -> Result<String, Problem> {
+) -> Result<Segment, Problem> {
     let Some(workspace) = &target.workspace else {
         return Err(Problem::usage(
             "say which --workspace, by its address or its id",
         ));
     };
     if crate::arguments::is_id(workspace) {
-        return Ok(workspace.clone());
+        return Ok(Segment::new(workspace)?);
     }
     let unknown = || {
         Problem::usage(format!(
@@ -37,7 +38,7 @@ pub(crate) async fn id(
                 let ours = all
                     .find(|it| it.slug.as_str() == workspace)
                     .ok_or_else(unknown)?;
-                Ok(ours.id.0.to_string())
+                Ok(Segment::new(&ours.id.0.to_string())?)
             }
             SessionState::Anonymous | SessionState::SetupRequired => Err(Problem::SignedOut(
                 "the session has ended: sign in again with `ztl login --password`".to_owned(),

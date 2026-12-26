@@ -168,10 +168,14 @@ impl Home {
         for inner in ["config/ztl", "run/ztl"] {
             fs::create_dir_all(folder.join(inner)).unwrap();
         }
-        Self {
+        let home = Self {
             folder,
             variables: Vec::new(),
-        }
+        };
+        // Whatever the umask is here.
+        home.allow("config/ztl", 0o700);
+        home.allow("run/ztl", 0o700);
+        home
     }
 
     /// Somebody whose token is in a variable, with a server and a workspace.
@@ -242,6 +246,12 @@ impl Home {
         ];
         all.extend(self.variables.iter().cloned());
         all
+    }
+
+    /// Runs `ztl` with exactly these arguments.
+    pub(crate) async fn run_words(&self, words: &[&str]) -> Ran {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ztl"));
+        self.finish(command.args(words), "").await
     }
 
     /// Runs `ztl` with the words of `line` in a pipe.
@@ -411,6 +421,12 @@ impl Terminal {
     pub(crate) fn types(&self, keys: &str) {
         let mut keyboard = fs::File::from(self.keys.try_clone().unwrap());
         keyboard.write_all(keys.as_bytes()).unwrap();
+    }
+
+    /// Tells the program to end, as `kill` does.
+    pub(crate) fn is_told_to_end(&self) {
+        let id = rustix::process::Pid::from_child(&self.child);
+        rustix::process::kill_process(id, rustix::process::Signal::TERM).unwrap();
     }
 
     /// Whether the terminal shows what is typed.

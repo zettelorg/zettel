@@ -5,9 +5,10 @@ use clap::ArgMatches;
 use serde_json::{Map, Value};
 use zettel_ops::{Asked, Body, Field, Kind, Need, SchemaRef, Schemas};
 
-use crate::arguments::{BODY, Flag, Said, flag, flags, inside};
+use crate::arguments::{BODY, Flag, Said, Secret, flag, flags, inside};
 use crate::files;
 use crate::problem::Problem;
+use crate::question::{Detail, details};
 use crate::terminal;
 
 /// A body that has everything but its secrets.
@@ -22,7 +23,7 @@ pub(crate) struct Draft {
 struct Hidden {
     path: String,
     source: Source,
-    is_json: bool,
+    secret: Secret,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +79,12 @@ impl Draft {
         })
     }
 
+    /// What somebody has to know before they agree to send this. The secrets are not read yet.
+    pub(crate) fn details(&self, schemas: &Schemas, body: &Body) -> Vec<Detail> {
+        let given = self.body.as_ref();
+        given.map_or_else(Vec::new, |it| details(&flags(schemas, body), it))
+    }
+
     /// Reads or asks for the secrets, and returns the body as it is sent.
     pub(crate) fn complete(mut self) -> Result<Option<String>, Problem> {
         for hidden in std::mem::take(&mut self.hidden) {
@@ -93,7 +100,10 @@ impl Draft {
 impl Hidden {
     fn read(&self) -> Result<Value, Problem> {
         let text = match &self.source {
-            Source::Person => terminal::secret(&self.path.replace(['_', '.'], " "))?,
+            Source::Person => {
+                let question = self.path.replace(['_', '.'], " ");
+                terminal::secret(&question, self.secret)?
+            }
             Source::File(from) => {
                 let text = files::input(from)?;
                 // An editor and `echo` end a file with a line break that nobody means.
@@ -101,8 +111,9 @@ impl Hidden {
                 line.strip_suffix('\r').unwrap_or(line).to_owned()
             }
         };
-        if !self.is_json {
-            return Ok(Value::String(text));
+        match self.secret {
+            Secret::Once | Secret::Twice => return Ok(Value::String(text)),
+            Secret::Json => {}
         }
         // The error would say where, never what.
         let place =
@@ -224,7 +235,7 @@ impl Reading<'_> {
         let is_none = flag.is_none(self.matches);
         let is_said = match flag.said {
             Said::Parts => self.first_part(path).is_some(),
-            Said::Value(_) | Said::Several(_) | Said::Hidden { .. } => flag.is_given(self.matches),
+            Said::Value(_) | Said::Several(_) | Said::Hidden(_) => flag.is_given(self.matches),
         };
         match (is_said, is_none, field.need) {
             (true, true, _) => {
@@ -250,9 +261,9 @@ impl Reading<'_> {
                 let several = self.matches.get_many::<Value>(path)?;
                 Some(Value::Array(several.cloned().collect()))
             }
-            Said::Hidden { json } => {
+            Said::Hidden(secret) => {
                 let from = self.matches.get_one::<Value>(path)?.as_str()?;
-                Some(self.hide(path, *json, Source::File(from.to_owned())))
+                Some(self.hide(path, *secret, Source::File(from.to_owned())))
             }
         }
     }
@@ -261,10 +272,10 @@ impl Reading<'_> {
     fn asked_for(&mut self, field: &Field, flag: &Flag, path: &str) -> Option<Value> {
         match &flag.said {
             Said::Parts => self.parts(field, path),
-            Said::Hidden { json: false } if self.can_ask => {
-                Some(self.hide(path, false, Source::Person))
+            Said::Hidden(secret @ (Secret::Once | Secret::Twice)) if self.can_ask => {
+                Some(self.hide(path, *secret, Source::Person))
             }
-            Said::Value(_) | Said::Several(_) | Said::Hidden { .. } => {
+            Said::Value(_) | Said::Several(_) | Said::Hidden(_) => {
                 self.missing.push(flag.how());
                 None
             }
@@ -279,11 +290,11 @@ impl Reading<'_> {
     }
 
     /// Keeps the place of a secret.
-    fn hide(&mut self, path: &str, is_json: bool, source: Source) -> Value {
+    fn hide(&mut self, path: &str, secret: Secret, source: Source) -> Value {
         self.hidden.push(Hidden {
             path: path.to_owned(),
             source,
-            is_json,
+            secret,
         });
         Value::Null
     }

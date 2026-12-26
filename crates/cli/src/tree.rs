@@ -24,6 +24,13 @@ pub(crate) fn command(catalog: &Catalog) -> Command {
         let group = at.map_or_else(|| group(name), |at| groups.swap_remove(at));
         groups.push(group.subcommand(generated(catalog, operation)));
     }
+    let groups = groups.into_iter().map(|group| {
+        // What can be done says more than any sentence about it, and no new route is forgotten.
+        let verbs: Vec<_> = group.get_subcommands().map(Command::get_name).collect();
+        let verbs = verbs.join(", ");
+        group.about(verbs)
+    });
+    let mut groups: Vec<_> = groups.collect();
     groups.sort_by(|one, other| one.get_name().cmp(other.get_name()));
     root().subcommands(by_hand::commands()).subcommands(groups)
 }
@@ -39,7 +46,6 @@ fn root() -> Command {
         .color(ColorChoice::Never)
         .subcommand_required(true)
         .arg_required_else_help(true)
-        .disable_help_subcommand(true)
         .arg(everywhere(
             "profile",
             "NAME",
@@ -75,7 +81,6 @@ fn everywhere(name: &'static str, value: &'static str, help: &'static str) -> Ar
 
 fn group(name: &str) -> Command {
     Command::new(name.to_owned())
-        .about(format!("Commands about {name}"))
         .subcommand_required(true)
         .arg_required_else_help(true)
 }

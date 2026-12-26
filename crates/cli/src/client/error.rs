@@ -5,6 +5,7 @@ use serde::Deserialize;
 use zettel_api::ApiErrorCode;
 
 use crate::exit::Exit;
+use crate::path::PathError;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ClientError {
@@ -37,7 +38,11 @@ pub(crate) enum ClientError {
     },
     /// Network, TLS or time.
     #[error("no answer from {address}: {why}")]
-    Unreachable { address: String, why: String },
+    Unreachable {
+        address: String,
+        why: String,
+        sent: Sent,
+    },
     #[error("the answer of {address} is larger than {limit} bytes")]
     TooLarge { address: String, limit: usize },
     /// The answer has another form than the one this program was built for.
@@ -45,12 +50,21 @@ pub(crate) enum ClientError {
         "the answer to {id} is not what this ztl expects ({why}). It may be older than the server"
     )]
     NotUnderstood { id: &'static str, why: String },
-    #[error("{0:?} cannot be a part of an address")]
-    NoSegment(String),
+    #[error("{0}")]
+    Path(#[from] PathError),
     #[error("this ztl has no route called {0}")]
     NoRoute(&'static str),
     #[error("the HTTP client did not start: {0}")]
     NoClient(String),
+}
+
+/// How far a request came that has no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sent {
+    /// There was no connection.
+    Nothing,
+    /// The server may have it and may have done what it says.
+    Perhaps,
 }
 
 /// The body of a refused request.
@@ -122,25 +136,33 @@ impl ClientError {
             Self::TooOld { .. } => Exit::TooOld,
             // What a proxy says about its own trouble is as good as no answer. Anything else it says is
             // not about our pages, so 404 does not mean that one is gone.
-            Self::Foreign { status, .. } => match Exit::of_status(*status) {
-                Exit::NoAnswer => Exit::NoAnswer,
-                Exit::TooFast => Exit::TooFast,
-                Exit::Done
-                | Exit::Other
-                | Exit::Usage
-                | Exit::SignedOut
-                | Exit::Forbidden
-                | Exit::NotThere
-                | Exit::Clash
-                | Exit::TooOld => Exit::Other,
+            Self::Foreign { status, .. } => match status.as_u16() {
+                429 | 502..=504 => Exit::of_status(*status),
+                _ => Exit::Other,
             },
             Self::Unreachable { .. } => Exit::NoAnswer,
-            Self::NoSegment(_) => Exit::Usage,
+            Self::Path(_) => Exit::Usage,
             Self::Redirected { .. }
             | Self::TooLarge { .. }
             | Self::NotUnderstood { .. }
             | Self::NoRoute(_)
             | Self::NoClient(_) => Exit::Other,
+        }
+    }
+
+    /// Whether the server may have done what it was asked for, although there is no answer that says so.
+    pub(crate) fn may_be_done(&self) -> bool {
+        match self {
+            Self::Unreachable { sent, .. } => *sent == Sent::Perhaps,
+            // It gave up, perhaps after it had begun to store.
+            Self::Refused(refusal) => refusal.status.is_server_error(),
+            Self::Foreign { status, .. } => status.is_success() || status.is_server_error(),
+            Self::TooLarge { .. } | Self::NotUnderstood { .. } => true,
+            Self::TooOld { .. }
+            | Self::Redirected { .. }
+            | Self::Path(_)
+            | Self::NoRoute(_)
+            | Self::NoClient(_) => false,
         }
     }
 
@@ -153,7 +175,7 @@ impl ClientError {
             | Self::Unreachable { .. }
             | Self::TooLarge { .. }
             | Self::NotUnderstood { .. }
-            | Self::NoSegment(_)
+            | Self::Path(_)
             | Self::NoRoute(_)
             | Self::NoClient(_) => None,
         }

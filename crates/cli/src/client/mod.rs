@@ -4,10 +4,11 @@ mod call;
 mod error;
 mod patience;
 
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use reqwest::header::{self, HeaderMap, HeaderValue};
-use reqwest::{Method, RequestBuilder, StatusCode, Url, redirect};
+use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use zettel_api::ApiErrorCode;
@@ -15,9 +16,10 @@ use zettel_ops::{Answer, Catalog, Operation};
 
 pub(crate) use self::call::{Call, GET_INFO, GET_SESSION};
 use self::error::chain;
-pub(crate) use self::error::{ClientError, Code, Refusal};
+pub(crate) use self::error::{ClientError, Code, Refusal, Sent};
 use self::patience::Patience;
 use crate::credentials::Credential;
+use crate::path::{ApiPath, Segment};
 use crate::server::Server;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -25,6 +27,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// The largest answer that is kept in memory.
 const MAX_ANSWER: usize = 64 * 1024 * 1024;
+/// The same for an answer that says why there is none.
+const MAX_REFUSAL: usize = 64 * 1024;
 
 pub(crate) struct Client<'a> {
     http: reqwest::Client,
@@ -48,8 +52,8 @@ pub(crate) struct Reply {
     pub(crate) body: Vec<u8>,
 }
 
-/// Name and value of what goes into the path or the query.
-pub(crate) type Pairs<'a> = [(&'a str, &'a str)];
+/// The values of the placeholders in a path.
+pub(crate) type Places<'a> = [(&'a str, Segment)];
 
 impl<'a> Client<'a> {
     /// Reads the certificates of this machine if the server is reached through TLS.
@@ -59,19 +63,7 @@ impl<'a> Client<'a> {
         catalog: &'a Catalog,
     ) -> Result<Self, ClientError> {
         zettel_tls::use_ring();
-        let builder = reqwest::Client::builder()
-            .user_agent(format!("ztl/{}", crate::VERSION))
-            .connect_timeout(CONNECT_TIMEOUT)
-            .read_timeout(READ_TIMEOUT)
-            // A token must not follow to wherever somebody points.
-            .redirect(redirect::Policy::none())
-            .referer(false);
-        // A proxy would get to read the token, which is not encrypted on this machine.
-        let builder = if server.is_this_machine() {
-            builder.no_proxy()
-        } else {
-            builder
-        };
+        let builder = builder(&server);
         let http = builder
             .build()
             .map_err(|error| ClientError::NoClient(chain(error)))?;
@@ -88,11 +80,11 @@ impl<'a> Client<'a> {
     pub(crate) async fn call(
         &self,
         operation: &Operation,
-        path: &Pairs<'_>,
-        query: &Pairs<'_>,
+        path: &Places<'_>,
+        query: &[(&str, &str)],
         body: Option<String>,
     ) -> Result<Option<String>, ClientError> {
-        let mut url = self.address(operation, path)?;
+        let mut url = self.server.at(&ApiPath::of(&operation.path, path)?);
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
@@ -109,7 +101,7 @@ impl<'a> Client<'a> {
     pub(crate) async fn send<B: Serialize, A: DeserializeOwned>(
         &self,
         call: &Call<B, A>,
-        path: &Pairs<'_>,
+        path: &Places<'_>,
         body: &B,
     ) -> Result<A, ClientError> {
         let id = call.id;
@@ -236,6 +228,16 @@ impl<'a> Client<'a> {
         text.map(str::to_owned).ok_or_else(|| self.foreign(reply))
     }
 
+    /// What is in an answer that is not JSON. Only a file has this type: anything else comes from a proxy
+    /// or from another site.
+    pub(crate) fn file<'r>(&self, reply: &'r Reply) -> Result<&'r [u8], ClientError> {
+        let kind = reply.headers.get(header::CONTENT_TYPE);
+        if kind.is_some_and(|kind| kind == "application/octet-stream") {
+            return Ok(&reply.body);
+        }
+        Err(self.foreign(reply))
+    }
+
     /// Asks a server that is too old how old it is.
     async fn with_version(&self, error: ClientError) -> ClientError {
         let ClientError::TooOld { refusal, .. } = error else {
@@ -250,38 +252,32 @@ impl<'a> Client<'a> {
     async fn version(&self) -> Option<String> {
         let operation = self.catalog.find(GET_INFO.id)?;
         let method = method(operation);
-        let url = self.address(operation, &[]).ok()?;
+        let url = self.server.at(&ApiPath::of(&operation.path, &[]).ok()?);
         let body = None;
         let reply = self.once(&Outgoing { method, url, body }).await.ok()?;
         let info: zettel_api::Info = serde_json::from_slice(&reply.body).ok()?;
         Some(info.version)
     }
+}
 
-    /// The address of a route. A value is always one whole part of the path.
-    fn address(&self, operation: &Operation, path: &Pairs<'_>) -> Result<Url, ClientError> {
-        let mut url = self.server.url().clone();
-        let parts = operation.path.as_str().trim_start_matches('/').split('/');
-        let filled = parts.map(|part| {
-            let Some(name) = part
-                .strip_prefix('{')
-                .and_then(|part| part.strip_suffix('}'))
-            else {
-                return Ok(part);
-            };
-            let value = path.iter().find(|(given, _)| *given == name);
-            let value = value.map_or("", |(_, value)| value);
-            // Whoever reads an address takes these for "stay here" and "go up", also percent-encoded.
-            if matches!(value, "" | "." | "..") {
-                return Err(ClientError::NoSegment(value.to_owned()));
-            }
-            Ok(value)
-        });
-        let filled = filled.collect::<Result<Vec<_>, _>>()?;
-        if let Ok(mut segments) = url.path_segments_mut() {
-            segments.clear().extend(filled);
-        }
-        Ok(url)
+fn builder(server: &Server) -> ClientBuilder {
+    let builder = reqwest::Client::builder()
+        .user_agent(format!("ztl/{}", crate::VERSION))
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
+        // A token must not follow to wherever somebody points.
+        .redirect(redirect::Policy::none())
+        .referer(false);
+    if !server.is_this_machine() {
+        return builder;
     }
+    // The token is not encrypted on this machine. A proxy would get to read it, and so would another
+    // machine that the network calls `localhost`.
+    let here = [
+        SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        SocketAddr::from((Ipv6Addr::LOCALHOST, 0)),
+    ];
+    builder.no_proxy().resolve_to_addrs("localhost", &here)
 }
 
 /// A request without a complete answer.
@@ -300,14 +296,20 @@ impl From<Failed> for ClientError {
 
 impl Failed {
     fn new(error: reqwest::Error, address: &str) -> Self {
-        let lost = !error.is_connect() && !error.is_timeout() && !error.is_builder();
+        let error_is_early = error.is_connect() || error.is_builder();
+        let lost = !error_is_early && !error.is_timeout();
         let why = if error.is_timeout() {
             "it took too long".to_owned()
         } else {
             chain(error)
         };
+        let sent = if error_is_early {
+            Sent::Nothing
+        } else {
+            Sent::Perhaps
+        };
         let address = address.to_owned();
-        let error = ClientError::Unreachable { address, why };
+        let error = ClientError::Unreachable { address, why, sent };
         Self { error, lost }
     }
 }
@@ -318,12 +320,17 @@ pub(crate) async fn deliver(request: RequestBuilder, address: &str) -> Result<Re
     let mut response = request.send().await.map_err(failed)?;
     let status = response.status();
     let headers = std::mem::take(response.headers_mut());
+    let limit = if status.is_success() {
+        MAX_ANSWER
+    } else {
+        MAX_REFUSAL
+    };
     let mut body = Vec::new();
     while let Some(piece) = response.chunk().await.map_err(failed)? {
-        if body.len() + piece.len() > MAX_ANSWER {
+        if body.len() + piece.len() > limit {
             let error = ClientError::TooLarge {
                 address: address.to_owned(),
-                limit: MAX_ANSWER,
+                limit,
             };
             return Err(Failed { error, lost: false });
         }
@@ -351,4 +358,25 @@ fn secret(value: &str) -> HeaderValue {
     let mut value = HeaderValue::from_str(value).unwrap_or(HeaderValue::from_static(""));
     value.set_sensitive(true);
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn localhost_is_this_machine_whatever_the_network_says() {
+        zettel_tls::use_ring();
+        let shown = |address| format!("{:?}", builder(&Server::parse(address).unwrap()));
+        for here in ["http://localhost:1", "https://localhost"] {
+            let shown = shown(here);
+            assert!(shown.contains("127.0.0.1:0, [::1]:0"), "{shown}");
+        }
+        assert!(!shown("https://notes.example.org").contains("127.0.0.1"));
+    }
+
+    #[test]
+    fn no_debug_output_shows_a_credential() {
+        assert_eq!(format!("{:?}", secret("Bearer x")), "Sensitive");
+    }
 }

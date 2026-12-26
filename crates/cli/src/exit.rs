@@ -23,6 +23,8 @@ pub(crate) enum Exit {
     NoAnswer,
     /// The server is older than the command.
     TooOld,
+    /// Somebody ended the program with SIGTERM. The number is the one that a shell shows for that.
+    Stopped,
 }
 
 impl Exit {
@@ -38,6 +40,7 @@ impl Exit {
             Self::TooFast => 7,
             Self::NoAnswer => 8,
             Self::TooOld => 9,
+            Self::Stopped => 143,
         }
     }
 

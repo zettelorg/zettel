@@ -17,8 +17,8 @@ fn token_command(home: &Home, server: &str, script: &str) {
 
 #[tokio::test]
 async fn a_token_goes_only_to_the_server_of_its_profile() {
-    let ours = Fake::always(200, "[]").await;
-    let other = Fake::always(200, "[]").await;
+    let ours = Fake::always(200, "[1]").await;
+    let other = Fake::always(200, "[1]").await;
     let home = Home::with_profile(&ours.address);
     home.keep_token(&ours.address);
     home.keep_session(&ours.address);
@@ -58,8 +58,8 @@ async fn a_token_goes_only_to_the_server_of_its_profile() {
 
 #[tokio::test]
 async fn a_token_command_is_not_even_started_for_another_server() {
-    let ours = Fake::always(200, "[]").await;
-    let other = Fake::always(200, "[]").await;
+    let ours = Fake::always(200, "[1]").await;
+    let other = Fake::always(200, "[1]").await;
     let home = Home::new();
     token_command(&home, &ours.address, &format!("echo {}", token()));
     let line = format!("groups list --workspace {ID} --server {}", other.address);
@@ -75,8 +75,8 @@ async fn a_token_command_is_not_even_started_for_another_server() {
 
 #[tokio::test]
 async fn a_changed_address_in_the_settings_takes_no_token_along() {
-    let ours = Fake::always(200, "[]").await;
-    let other = Fake::always(200, "[]").await;
+    let ours = Fake::always(200, "[1]").await;
+    let other = Fake::always(200, "[1]").await;
     let home = Home::with_profile(&other.address);
     home.keep_token(&ours.address);
     home.keep_session(&ours.address);
@@ -87,7 +87,7 @@ async fn a_changed_address_in_the_settings_takes_no_token_along() {
 
 #[tokio::test]
 async fn a_variable_comes_before_the_profile_and_a_flag_before_both() {
-    let server = Fake::always(200, "[]").await;
+    let server = Fake::always(200, "[1]").await;
     let home = Home::with_profile("https://notes.example.org");
     home.keep_token("https://notes.example.org");
     let (variable, flag) = (ID.replace("0192", "0193"), ID.replace("0192", "0194"));
@@ -105,7 +105,7 @@ async fn a_variable_comes_before_the_profile_and_a_flag_before_both() {
 
 #[tokio::test]
 async fn a_workspace_of_another_server_is_not_used() {
-    let server = Fake::always(200, "[]").await;
+    let server = Fake::always(200, "[1]").await;
     let home = Home::with_profile("https://notes.example.org")
         .set("ZTL_SERVER", &server.address)
         .set("ZTL_TOKEN", &token());
@@ -116,7 +116,7 @@ async fn a_workspace_of_another_server_is_not_used() {
 
 #[tokio::test]
 async fn a_file_that_others_can_read_is_refused() {
-    let server = Fake::always(200, "[]").await;
+    let server = Fake::always(200, "[1]").await;
     let home = Home::with_profile(&server.address);
     home.keep_token(&server.address);
     home.keep_session(&server.address);
@@ -132,6 +132,12 @@ async fn a_file_that_others_can_read_is_refused() {
         home.allow(file, 0o600);
         home.run(command).await.printed();
     }
+    for mode in [0o777, 0o770, 0o707] {
+        home.allow("config/ztl", mode);
+        let ran = home.run("groups list").await;
+        assert!(ran.failed(1).contains("chmod 700"), "{ran:?}");
+    }
+    home.allow("config/ztl", 0o755);
     // Whoever can change the settings can choose what is run for a token.
     home.allow("config/ztl/config.toml", 0o664);
     let ran = home.run("groups list").await;
@@ -141,7 +147,7 @@ async fn a_file_that_others_can_read_is_refused() {
 
 #[tokio::test]
 async fn no_message_repeats_a_secret() {
-    let server = Fake::always(200, "[]").await;
+    let server = Fake::always(200, "[1]").await;
     let mut said = Vec::new();
     // Broken in ways whose error would quote the line.
     let home = Home::with_profile(&server.address);
@@ -165,6 +171,36 @@ async fn no_message_repeats_a_secret() {
     let command = Home::new();
     token_command(&command, &server.address, &format!("echo x{token}"));
     said.push(command.run("groups list").await.failed(3).to_owned());
+    // In the wrong place.
+    for settings in [
+        format!("token_command = \"echo {token}\""),
+        format!("token_command = [\"{token}\"]"),
+        format!("token = \"{token}\""),
+        format!("workspace = [\"{token}\"]"),
+        format!("token_command = [\"{token}\""),
+    ] {
+        let home = Home::with_profile(&server.address);
+        let profile = std::fs::read_to_string(home.path("config/ztl/config.toml")).unwrap();
+        let profile = profile.replace(&format!("workspace = \"{ID}\"\n"), "");
+        home.write("config/ztl/config.toml", &format!("{profile}{settings}\n"));
+        let ran = home.run(&format!("groups list --workspace {ID}")).await;
+        assert!(ran.code == 1 || ran.code == 3, "{ran:?}");
+        said.push(ran.err);
+    }
+    let home = Home::with_profile(&server.address);
+    for words in [
+        ["--profile", &token, "groups", "list"],
+        ["--server", &token, "groups", "list"],
+        ["groups", "list", "--workspace", &token],
+        ["groups", "list", &token, "x"],
+        ["groups", "create", "--token", &token],
+        ["raw", "GET", &token, "--session"],
+    ] {
+        let ran = home.run_words(&words).await;
+        assert_ne!(ran.code, 0, "{ran:?}");
+        let lines = ran.err.lines().filter(|line| !line.is_empty());
+        said.extend(lines.map(str::to_owned));
+    }
     for text in said {
         assert_eq!(text.lines().count(), 1, "{text}");
         assert!(
@@ -177,12 +213,12 @@ async fn no_message_repeats_a_secret() {
 
 #[tokio::test]
 async fn a_token_command_that_fails_says_so() {
-    let server = Fake::always(200, "[]").await;
+    let server = Fake::always(200, "[1]").await;
     let home = Home::new();
     // What it printed until then is not used and not shown.
     token_command(&home, &server.address, &format!("echo {}; exit 3", token()));
     let ran = home.run("groups list").await;
-    let failed = "ztl: the token_command of the profile home failed: sh: exit status: 3\n";
+    let failed = "ztl: the token_command of the profile home failed: exit status: 3\n";
     assert_eq!(ran.failed(3), failed);
     assert_eq!(server.seen().len(), 0);
 }
@@ -217,7 +253,7 @@ async fn plain_http_leaves_this_machine_only_when_it_was_accepted() {
     }
     // Nobody is at that address, so accepting it is seen by who is asked: a proxy. Whoever accepted it
     // for one server did not do so for another.
-    let proxy = Fake::always(200, "[]").await;
+    let proxy = Fake::always(200, "[1]").await;
     let home = Home::with_profile("http://192.0.2.1").set("http_proxy", &proxy.address);
     let accepted = std::fs::read_to_string(home.path("config/ztl/config.toml")).unwrap();
     home.write(
@@ -234,8 +270,8 @@ async fn plain_http_leaves_this_machine_only_when_it_was_accepted() {
 
 #[tokio::test]
 async fn a_proxy_does_not_get_what_stays_on_this_machine() {
-    let proxy = Fake::always(200, "[]").await;
-    let server = Fake::always(200, "[]").await;
+    let proxy = Fake::always(200, "[1]").await;
+    let server = Fake::always(200, "[1]").await;
     let home = Home::with_token(&server).set("http_proxy", &proxy.address);
     home.run("groups list").await.printed();
     assert_eq!((proxy.seen().len(), server.seen().len()), (0, 1));
@@ -256,7 +292,7 @@ async fn whoever_is_not_signed_in_is_told_how() {
     );
     let ran = home.run("groups list --profile ../x").await;
     ran.failed(2);
-    let server = Fake::always(200, "[]").await;
+    let server = Fake::always(200, "[1]").await;
     let home = Home::with_profile(&server.address);
     let ran = home.run("groups list").await;
     assert!(
@@ -275,5 +311,8 @@ async fn settings_with_a_mistake_name_it() {
         "[profiles.home]\nserver = \"https://a.example\"\ntokn = 1\n",
     );
     let ran = home.run("server info").await;
-    assert!(ran.failed(1).contains("unknown field `tokn`"), "{ran:?}");
+    assert!(
+        ran.failed(1).contains("config.toml, line 3 (tokn): "),
+        "{ran:?}"
+    );
 }

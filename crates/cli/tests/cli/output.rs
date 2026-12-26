@@ -101,6 +101,19 @@ async fn nothing_is_printed_where_there_is_nothing() {
     }
 }
 
+#[tokio::test]
+async fn an_empty_list_says_so_to_people() {
+    let server = Fake::always(200, "[]").await;
+    let home = Home::with_token(&server);
+    let ran = home.run("groups list").await;
+    let note = "There is nothing in this list.\n";
+    assert_eq!(
+        (ran.code, ran.out.as_str(), ran.err.as_str()),
+        (0, "", note)
+    );
+    assert_eq!(home.run("groups list -o json").await.printed(), "[]\n");
+}
+
 /// Three parts of a list. Each names the next.
 async fn parts() -> Fake {
     Fake::start(|request, _| {
@@ -161,6 +174,14 @@ async fn a_list_that_never_ends_is_left() {
     assert_eq!(ran.code, 1);
     assert!(ran.err.contains("the same part twice"), "{ran:?}");
     assert_eq!(server.seen().len(), 2);
+    let server = Fake::start(|_, before| {
+        let next = ID.replace("0192", if before % 2 == 0 { "0001" } else { "0002" });
+        json(200, &format!(r#"{{"entries":[],"next":"{next}"}}"#))
+    })
+    .await;
+    let ran = Home::with_token(&server).run("audit list --all").await;
+    assert!(ran.err.contains("the same part twice"), "{ran:?}");
+    assert_eq!(server.seen().len(), 3);
 }
 
 #[tokio::test]

@@ -5,6 +5,8 @@ use std::net::IpAddr;
 
 use reqwest::Url;
 
+use crate::path::ApiPath;
+
 /// Scheme, host and port. Two of these are equal only if a credential for one may go to the other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Server(Url);
@@ -58,15 +60,11 @@ impl Server {
         host == "localhost" || address.is_ok_and(|address: IpAddr| address.is_loopback())
     }
 
-    /// An address on this server for `path`, which begins with `/api/` and may have a query. `None` if
-    /// it leads anywhere else, whatever tricks it was written with.
-    pub(crate) fn at(&self, path: &str) -> Option<Url> {
-        let url = self.0.join(path).ok()?;
-        // A path that begins like this cannot name a host, but it can still go up again.
-        let is_ours = path.starts_with("/api/")
-            && url.path().starts_with("/api/")
-            && url.fragment().is_none();
-        is_ours.then_some(url)
+    /// The address of a route here.
+    pub(crate) fn at(&self, path: &ApiPath) -> Url {
+        let mut url = self.0.clone();
+        url.set_path(&path.to_string());
+        url
     }
 }
 
@@ -155,23 +153,9 @@ mod tests {
     }
 
     #[test]
-    fn a_path_never_leads_to_another_host() {
-        let server = server("https://a.example");
-        let good = server.at("/api/pages?after=1").unwrap();
-        assert_eq!(good.as_str(), "https://a.example/api/pages?after=1");
-        for bad in [
-            "//evil.example/api/x",
-            "/\\evil.example/api/x",
-            "https://evil.example/api/x",
-            "/\t/evil.example/api/x",
-            "/api/../x",
-            "/api/%2e%2e/x",
-            "/api",
-            "api/x",
-            "/api/x#a",
-            "",
-        ] {
-            assert_eq!(server.at(bad), None, "{bad}");
-        }
+    fn an_address_has_the_path_that_was_meant() {
+        let path = ApiPath::parse("/api/pages/..a~").unwrap();
+        let url = server("https://a.example:8443").at(&path);
+        assert_eq!(url.as_str(), "https://a.example:8443/api/pages/..a~");
     }
 }

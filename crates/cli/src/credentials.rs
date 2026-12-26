@@ -169,10 +169,10 @@ fn ask_command(profile: &Profile, command: &[String]) -> Result<ApiTokenSecret, 
         .stdin(stdin)
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|error| Problem::SignedOut(format!("{from} did not start: {program}: {error}")))?;
+        .map_err(|error| Problem::SignedOut(format!("{from} did not start: {error}")))?;
     if !output.status.success() {
         return Err(Problem::SignedOut(format!(
-            "{from} failed: {program}: {}",
+            "{from} failed: {}",
             output.status
         )));
     }

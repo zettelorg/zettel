@@ -1,9 +1,11 @@
 //! Files of our own: where they are, who may read them, and how they are replaced.
 
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read as _};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+
+use rustix::process::geteuid;
 
 use crate::problem::Problem;
 
@@ -59,19 +61,36 @@ pub(crate) fn read(path: &Path, guard: Guard) -> Result<Option<String>, Problem>
         Err(error) => return Err(failed()(error)),
     };
     // Of the file that is open, so that nobody can put another in its place meanwhile.
-    let mode = file.metadata().map_err(failed())?.mode();
+    is_ours(path, &file.metadata().map_err(failed())?, guard)?;
+    // Whoever can change the folder can.
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let about = fs::metadata(folder).map_err(failed())?;
+    is_ours(folder, &about, Guard::Settings)?;
+    let mut text = String::new();
+    file.read_to_string(&mut text).map_err(failed())?;
+    Ok(Some(text))
+}
+
+/// Refuses a file or a folder that somebody else has a hand in.
+fn is_ours(path: &Path, about: &Metadata, guard: Guard) -> Result<(), Problem> {
+    let shown = path.display();
+    // What root owns, root may change anyway: some systems keep all settings that way.
+    if ![geteuid().as_raw(), 0].contains(&about.uid()) {
+        return Err(Problem::Other(format!(
+            "{shown} belongs to somebody else, so it is not used"
+        )));
+    }
     let (others, may) = match guard {
         Guard::Secret => (0o077, "read"),
         Guard::Settings => (0o022, "change"),
     };
-    if mode & others != 0 {
+    if about.mode() & others != 0 {
+        let mode = if about.is_dir() { "700" } else { "600" };
         return Err(Problem::Other(format!(
-            "other people may {may} {shown}, so it is not used. Run: chmod 600 {shown}"
+            "other people may {may} {shown}, so it is not used. Run: chmod {mode} {shown}"
         )));
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text).map_err(failed())?;
-    Ok(Some(text))
+    Ok(())
 }
 
 /// Reads what somebody named on the command line, `-` for standard input.

@@ -30,8 +30,17 @@ pub(super) struct Passed {
     /// The id as JSON. `None` for a notification, which has no answer.
     pub(super) id: Option<String>,
     pub(super) headers: Vec<(&'static str, String)>,
-    /// Whether the answer says which version of the protocol both speak from now on.
-    pub(super) is_first: bool,
+    pub(super) kind: Kind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// Its answer says which version of the protocol both speak from now on.
+    First,
+    /// It calls a tool, which may change something.
+    Call,
+    /// It only reads.
+    Other,
 }
 
 impl Message {
@@ -62,7 +71,11 @@ impl Message {
         Self::Pass(Passed {
             id,
             headers,
-            is_first: method == "initialize",
+            kind: match method {
+                "initialize" => Kind::First,
+                "tools/call" => Kind::Call,
+                _ => Kind::Other,
+            },
         })
     }
 }
@@ -123,18 +136,18 @@ mod tests {
                     (VERSION, "2026-07-28".to_owned()),
                     (NAME, "get_page".to_owned()),
                 ],
-                is_first: false,
+                kind: Kind::Call,
             }
         );
         let older = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
         let older = passed(older, Some("2025-06-18"));
-        assert_eq!(older.id, None);
+        assert_eq!((older.id, older.kind), (None, Kind::Other));
         assert_eq!(older.headers[1], (VERSION, "2025-06-18".to_owned()));
         let first = passed(
             r#"{"id":"a","method":"initialize","params":{"name":"x"}}"#,
             None,
         );
-        assert!(first.is_first);
+        assert_eq!(first.kind, Kind::First);
         assert_eq!(first.headers, [(METHOD, "initialize".to_owned())]);
     }
 

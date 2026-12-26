@@ -44,6 +44,9 @@ impl Form {
 
 /// Writes a value for people as the result.
 pub(crate) fn text(value: &Json) -> Result<(), Problem> {
+    if *value == Json::List(Vec::new()) {
+        note("There is nothing in this list.");
+    }
     lines(&table::shown(value))
 }
 
@@ -76,18 +79,18 @@ pub(crate) fn file(content: &[u8]) -> Result<(), Problem> {
 
 /// Tells the person something that is not the result.
 pub(crate) fn note(text: &str) {
-    let line = format!("{}\n", Clean::line(text).as_str());
+    let line = format!("{}\n", Clean::line(text).without_tokens().as_str());
     // There is nobody left to tell if this fails.
     let _ = io::stderr().write_all(line.as_bytes());
 }
 
 /// The same with line breaks.
 pub(crate) fn notes(text: &str) {
-    let _ = io::stderr().write_all(Clean::lines(text).as_str().as_bytes());
+    let _ = io::stderr().write_all(Clean::lines(text).without_tokens().as_str().as_bytes());
 }
 
 /// The same for JSON, one line.
 pub(crate) fn note_json(json: &str) {
-    let line = format!("{}\n", Clean::json(json).as_str());
+    let line = format!("{}\n", Clean::json(json).without_tokens().as_str());
     let _ = io::stderr().write_all(line.as_bytes());
 }
