@@ -52,7 +52,8 @@ function ask(
     const show = (there: Elsewhere) => {
       const here = sessions();
       const { uploads } = workOf(here);
-      const waits = mayStillSave(here) || !isNoWork(there);
+      // A tab that does not answer may wake up and save: that is worth a wait as well.
+      const waits = mayStillSave(here) || !isClear(there);
       board.setLeaving({ way, unsent: unsentOf(here), uploads, elsewhere: there, waits, decide });
       timer = setTimeout(() => void look(), LOOK_AGAIN_MS);
     };

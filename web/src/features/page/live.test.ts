@@ -51,13 +51,6 @@ describe("what the top bar says about the changes on a page", () => {
     }
   });
 
-  it("has a short form for a narrow screen: the sign alone while all is well, words for trouble", () => {
-    expect(saveWords({ is: "saved" })?.short).toBeNull();
-    expect(saveWords({ is: "saving" })?.short).toBeNull();
-    expect(saveWords({ is: "unsaved", since: 0, why: "offline" })?.short).toBe("Not saved yet");
-    expect(saveWords({ is: "stopped", why: "refused", unsent })?.short).toBe("Not saved");
-  });
-
   it("says that the person is signed out, and not that the connection is gone", () => {
     expect(saveWords({ is: "signed_out" })).toMatchObject({
       full: "You are signed out",

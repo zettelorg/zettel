@@ -346,7 +346,9 @@ const overlapsInTheTopBar = `(() => {
       if (!apart) bad.push(name(a.part) + " over " + name(b.part));
     }
   }
-  return bad;
+  // With a fault, where everything is: the next reader need not measure again.
+  const where = parts.map(({ part, box }) => name(part) + " " + Math.round(box.left) + "-" + Math.round(box.right));
+  return bad.length === 0 ? bad : [...bad, where.join(", ")];
 })()`;
 
 const cy = { name: "Cy", email: "cy@example.org", password: "an admin with a passphrase" };
@@ -429,11 +431,11 @@ test("10. text on offer that is nowhere else is asked about before a reload and 
 
   // The browser asks before the tab is loaded anew, and she stays.
   const asked = anas.waitForEvent("dialog");
-  const reloading = anas.reload().catch(() => undefined);
+  // It never ends: she stays, and nothing is loaded.
+  void anas.reload({ timeout: 5000 }).catch(() => undefined);
   const question = await asked;
   expect(question.type()).toBe("beforeunload");
   await question.dismiss();
-  await reloading;
   await expect(panel.getByRole("textbox")).toHaveValue(" only-on-offer");
 
   // Signing out shows it once more, and waits for nothing: it can never be saved.
@@ -496,7 +498,7 @@ test("12. the session ends: the page says so, takes no typing, offers what was u
   await panel.getByRole("button", { name: "Close", exact: true }).click();
   const dialog = anas.getByRole("dialog", { name: "Sign in again" });
   await dialog.getByLabel("Email address").fill(ana.email);
-  await dialog.getByLabel("Password").fill(ana.password);
+  await dialog.getByRole("textbox", { name: "Password", exact: true }).fill(ana.password);
   await anasLine.mend();
   await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(dialog).toBeHidden();
