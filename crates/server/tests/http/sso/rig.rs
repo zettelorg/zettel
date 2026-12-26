@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{InstanceRole, NewAccounts, ProviderName, SessionState, SsoRedirect};
+use zettel_api::{
+    ConnectionId, InstanceRole, NewAccounts, PendingConnection, ProviderName, SessionState,
+    SsoRedirect,
+};
 use zettel_oidc::{Registration, Settings};
 use zettel_oidc_mock::{CLIENT_ID, MockProvider, Persona};
 use zettel_server::Config;
@@ -116,6 +119,12 @@ impl Rig {
         browser.follow(&self.app, &back).await
     }
 
+    /// Says yes to the question that the browser is asked now.
+    pub(super) async fn say_yes(&self, browser: &mut Browser) -> Result<Answer> {
+        let question: PendingConnection = browser.get(&self.app, CONNECT).await?.json()?;
+        browser.post(&self.app, CONNECT, yes(question.id)).await
+    }
+
     pub(super) async fn count(&self, sql: &'static str) -> Result<usize> {
         Ok(self.db.texts(sql, &[]).await?.len())
     }
@@ -128,6 +137,10 @@ impl Rig {
             SessionState::Anonymous | SessionState::SetupRequired => None,
         })
     }
+}
+
+pub(super) fn yes(question: ConnectionId) -> Value {
+    json!({ "id": question })
 }
 
 pub(super) fn sign_in(return_to: &str) -> Value {

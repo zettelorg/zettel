@@ -1,10 +1,10 @@
 //! What people do about their own account: where it is signed in, and its password.
 
-use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, SessionDevice, SessionId, SessionInfo};
 
+use super::locks::lock_own_account;
 use super::resets::{forget_links_made_by, forget_own_link, set_password};
 use super::sessions::lock_if_unchanged;
 use crate::sso::accounts::forget_attempts;
@@ -166,36 +166,6 @@ impl Refusal {
         ApiErrorCode::InvalidCredentials,
         "the current password is wrong",
     );
-}
-
-/// Locks the account and the session that asks, and refuses one that has ended since the request began.
-/// Every change of one's own account begins with this: a body may take a while to arrive, and whoever
-/// was signed out meanwhile must not change anything any more, least of all sign the others out.
-///
-/// Whatever ends the session either comes first, or waits until this transaction is over. So may a
-/// deletion of several sessions, each with a lock that the other wants: use [`retry`] when you delete
-/// others than this one.
-pub(super) async fn lock_own_account(
-    conn: &mut PgConnection,
-    principal: &SessionPrincipal,
-) -> Result<(), DbError> {
-    let is_enabled: Option<bool> =
-        sqlx::query_scalar("SELECT disabled_at IS NULL FROM users WHERE id = $1 FOR NO KEY UPDATE")
-            .bind(principal.user_id().0)
-            .fetch_optional(&mut *conn)
-            .await?;
-    // The weakest lock that a `DELETE` waits for.
-    let session: Option<i32> = sqlx::query_scalar(
-        "SELECT 1 FROM sessions WHERE id = $1 AND expires_at > now() FOR KEY SHARE",
-    )
-    .bind(principal.session_id().0)
-    .fetch_optional(conn)
-    .await?;
-    if is_enabled == Some(true) && session.is_some() {
-        Ok(())
-    } else {
-        Err(Refusal::SIGN_IN_FIRST.into())
-    }
 }
 
 /// Gives a session another secret, and with it another id, and announces both ids.

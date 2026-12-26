@@ -46,6 +46,8 @@ export const sentences = {
     `${subject} stopped being a server admin through the sign-in provider.`,
   workspace_renamed: ({ actor, detail }) => `${actor} renamed the workspace to ${detail}.`,
   member_joined: ({ subject, detail }) => `${subject} joined as ${a(detail)}.`,
+  member_joined_by_group: ({ subject, detail }) =>
+    `${subject} joined as ${a(detail)} through a group at the sign-in provider.`,
   member_role_changed: ({ actor, subject, detail }) =>
     `${actor} changed the role of ${subject} from ${detail.replace(" → ", " to ")}.`,
   member_removed: ({ actor, subject }) => `${actor} removed ${subject} from the workspace.`,

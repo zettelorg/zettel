@@ -376,8 +376,7 @@ async fn the_log_holds_nothing_that_opens_anything() -> Result<()> {
     let answer = browser.follow(&rig.app, &back).await?;
     assert_eq!(landed(&answer)?, "/connect");
     cookies.extend(browser.cookies.values().cloned());
-    let shown = json!({ "provider_email": rig.who.email });
-    let yes = browser.post(&rig.app, super::rig::CONNECT, shown).await?;
+    let yes = rig.say_yes(&mut browser).await?;
     assert_eq!(yes.status, StatusCode::NO_CONTENT);
     for rule in [None, Some(Misbehaviour::EchoedRequest)] {
         if let Some(rule) = rule {

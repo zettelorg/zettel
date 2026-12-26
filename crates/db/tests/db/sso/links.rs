@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, ConnectionKind, InstanceRole, SsoFailure};
+use zettel_api::{ApiErrorCode, ConnectionId, ConnectionKind, InstanceRole, SsoFailure};
 use zettel_db::sso::{Admit, ConfirmedBy, NewPurpose, SsoSession};
 use zettel_db::{AccountSignal, Committed};
 use zettel_test_support::fixtures::{Actor, ISSUER};
@@ -13,7 +13,6 @@ use crate::support::{refused_as, run, session_hash};
 
 const IDENTITIES: &str = "SELECT subject FROM identities";
 const QUESTIONS: &str = "SELECT subject FROM sso_pending_links";
-const SHOWN: Option<&str> = Some("ana@example.org");
 
 #[tokio::test]
 async fn nothing_is_connected_before_the_yes_and_a_yes_counts_once() -> Result<()> {
@@ -28,7 +27,8 @@ async fn nothing_is_connected_before_the_yes_and_a_yes_counts_once() -> Result<(
     let held = held.context("no question")?;
     assert_eq!(held.kind, ConnectionKind::Link);
     assert_eq!(held.account_email.as_str(), "ana@example.org");
-    assert_eq!(held.provider_email.as_deref(), SHOWN);
+    assert_eq!(held.provider_email.as_deref(), Some("ana@example.org"));
+    assert_eq!(held.id, server.question().await?);
     assert!(db.pending_connection(&pending(2), ISSUER).await?.is_none());
     assert!(db.pending_connection(&pending(1), "other").await?.is_none());
 
@@ -37,7 +37,8 @@ async fn nothing_is_connected_before_the_yes_and_a_yes_counts_once() -> Result<(
         let (db, ana) = (db.clone(), ana.clone());
         both.spawn(async move {
             let by = ConfirmedBy::Session(&ana);
-            db.confirm_connection(&pending(1), ISSUER, SHOWN, by).await
+            db.confirm_connection(&pending(1), ISSUER, held.id, by)
+                .await
         });
     }
     let mut refused = Vec::new();
@@ -69,27 +70,32 @@ async fn a_yes_counts_only_from_who_asked_and_for_what_was_shown() -> Result<()>
         session: session(&token),
     };
     let unauthenticated = ApiErrorCode::Unauthenticated;
-    for (n, shown, by, expected) in [
-        (2, SHOWN, ConfirmedBy::Session(&ana), ApiErrorCode::NotFound),
-        (1, None, ConfirmedBy::Session(&ana), ApiErrorCode::Conflict),
+    let (question, other) = (server.question().await?, ConnectionId::generate());
+    for (n, id, by, expected) in [
+        (
+            2,
+            question,
+            ConfirmedBy::Session(&ana),
+            ApiErrorCode::NotFound,
+        ),
+        (1, other, ConfirmedBy::Session(&ana), ApiErrorCode::NotFound),
         (
             1,
-            Some("eve@example.org"),
-            ConfirmedBy::Session(&ana),
-            ApiErrorCode::Conflict,
+            question,
+            ConfirmedBy::Session(&elsewhere),
+            unauthenticated,
         ),
-        (1, SHOWN, ConfirmedBy::Session(&elsewhere), unauthenticated),
-        (1, SHOWN, ConfirmedBy::Session(&root), unauthenticated),
-        (1, SHOWN, by_password, unauthenticated),
+        (1, question, ConfirmedBy::Session(&root), unauthenticated),
+        (1, question, by_password, unauthenticated),
     ] {
-        let refused = db.confirm_connection(&pending(n), ISSUER, shown, by).await;
-        assert_eq!(refused_as(refused), Some(expected), "{n} {shown:?} {by:?}");
+        let refused = db.confirm_connection(&pending(n), ISSUER, id, by).await;
+        assert_eq!(refused_as(refused), Some(expected), "{n} {id:?} {by:?}");
         assert_eq!(server.count(IDENTITIES).await?, 0);
         assert_eq!(server.count(QUESTIONS).await?, 1);
     }
     assert!(by_secret(db, &token).await?.is_none());
     let by = ConfirmedBy::Session(&ana);
-    db.confirm_connection(&pending(1), ISSUER, SHOWN, by)
+    db.confirm_connection(&pending(1), ISSUER, question, by)
         .await?;
     server.test.close().await
 }
@@ -118,11 +124,12 @@ async fn a_question_ends_with_time_with_the_session_and_with_a_no() -> Result<()
         let ana = server.principal(&server.ana).await?;
         let connecting = server.connecting(NewPurpose::Link(&ana)).await?;
         user(server.hold(&connecting, &server.claims()?).await?)?;
+        let question = server.question().await?;
         run(server.test.pool(), end, &server.ana).await?;
         let by = ConfirmedBy::Session(&ana);
         let refused = server
             .db
-            .confirm_connection(&pending(1), ISSUER, SHOWN, by)
+            .confirm_connection(&pending(1), ISSUER, question, by)
             .await;
         assert_eq!(refused_as(refused), Some(expected), "{end}");
         assert_eq!(server.count(IDENTITIES).await?, 0, "{end}");
@@ -160,11 +167,14 @@ async fn neither_side_can_be_connected_twice() -> Result<()> {
     assert_eq!(why(refused), Some(SsoFailure::AlreadyLinked));
 
     user(server.hold(&connecting, &claims).await?)?;
+    let question = server.question().await?;
     let other = "INSERT INTO identities (issuer, subject, user_id)
                  VALUES ('https://auth.example.org/application/o/zettel/', 'other', $1)";
     run(pool, other, &server.ana).await?;
     let by = ConfirmedBy::Session(&ana);
-    let refused = db.confirm_connection(&pending(1), ISSUER, SHOWN, by).await;
+    let refused = db
+        .confirm_connection(&pending(1), ISSUER, question, by)
+        .await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
     db.drop_connection(&pending(1)).await?;
     let refused = server.hold(&connecting, &claims).await?;
@@ -182,12 +192,15 @@ async fn a_yes_after_a_password_signs_in_as_if_at_the_provider() -> Result<()> {
     let purpose = NewPurpose::PasswordLink(server.ana.id, &password);
     let connecting = server.connecting(purpose).await?;
     user(server.hold(&connecting, &server.claims()?).await?)?;
+    let question = server.question().await?;
     let held = db.pending_connection(&pending(1), ISSUER).await?;
     assert_eq!(held.map(|held| held.kind), Some(ConnectionKind::SignIn));
 
     let ana = server.principal(&server.ana).await?;
     let by = ConfirmedBy::Session(&ana);
-    let refused = db.confirm_connection(&pending(1), ISSUER, SHOWN, by).await;
+    let refused = db
+        .confirm_connection(&pending(1), ISSUER, question, by)
+        .await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Unauthenticated));
 
     let (token, rules, replaced) = (secret(1), rules(), session_hash(&server.root)?);
@@ -199,7 +212,7 @@ async fn a_yes_after_a_password_signs_in_as_if_at_the_provider() -> Result<()> {
             ..session(&token)
         },
     };
-    db.confirm_connection(&pending(1), ISSUER, SHOWN, by)
+    db.confirm_connection(&pending(1), ISSUER, question, by)
         .await?;
     let ended = AccountSignal::SessionEnded(server.root.session);
     assert_eq!(*signals.try_recv()?, Committed::Account(vec![ended]));

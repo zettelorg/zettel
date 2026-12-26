@@ -19,6 +19,8 @@ const MEMBERS: &str = "SELECT u.display_name || ' ' || m.role FROM memberships m
     WHERE w.slug = 'a' AND u.display_name IN ('Cy', 'Dee', 'Outsider', 'member-a') ORDER BY 1";
 const JOINED: &str = "SELECT u.display_name FROM audit_log l JOIN users u ON u.id = l.subject_id
     WHERE l.action = 'member_joined' ORDER BY 1";
+const JOINED_BY_GROUP: &str = "SELECT u.display_name FROM audit_log l
+    JOIN users u ON u.id = l.subject_id WHERE l.action = 'member_joined_by_group' ORDER BY 1";
 const OPEN: &str = "SELECT id::text FROM invites WHERE accepted_at IS NULL";
 
 fn invite(world: &World) -> Result<SecretHash<InviteToken>> {
@@ -251,7 +253,10 @@ async fn a_group_brings_people_in_and_changes_nothing_for_members() -> Result<()
         names(&test_db, MEMBERS).await?,
         ["Outsider guest", "member-a member"]
     );
-    assert_eq!(names(&test_db, JOINED).await?, ["Outsider", "Outsider"]);
+    assert_eq!(
+        names(&test_db, JOINED_BY_GROUP).await?,
+        ["Outsider", "Outsider"]
+    );
 
     // Neither lowered nor raised, and nobody waits for anything: the workspace is locked meanwhile.
     let mut locked = test_db.pool().begin().await?;
@@ -268,7 +273,7 @@ async fn a_group_brings_people_in_and_changes_nothing_for_members() -> Result<()
         names(&test_db, MEMBERS).await?,
         ["Outsider guest", "member-a member"]
     );
-    assert_eq!(names(&test_db, JOINED).await?.len(), 2);
+    assert_eq!(names(&test_db, JOINED_BY_GROUP).await?.len(), 2);
     test_db.close().await
 }
 
@@ -284,13 +289,13 @@ async fn two_sign_ins_at_once_join_once_and_a_disabled_account_never() -> Result
     while let Some(done) = both.join_next().await {
         done??;
     }
-    assert_eq!(names(&test_db, JOINED).await?, ["Outsider"]);
+    assert_eq!(names(&test_db, JOINED_BY_GROUP).await?, ["Outsider"]);
 
     let gone = &world.b.guest;
     let disable = "UPDATE users SET disabled_at = now() WHERE id = $1";
     run(test_db.pool(), disable, gone).await?;
     let place = wanted(&[("a", InviteRole::Member)])?;
     db.join_by_group(gone.id, &place).await?;
-    assert_eq!(names(&test_db, JOINED).await?, ["Outsider"]);
+    assert_eq!(names(&test_db, JOINED_BY_GROUP).await?, ["Outsider"]);
     test_db.close().await
 }

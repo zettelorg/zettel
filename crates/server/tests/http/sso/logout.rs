@@ -1,9 +1,10 @@
 //! The provider's server says that somebody signed out there.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
+use serde_json::json;
 use tokio::task::JoinSet;
 use zettel_api::ApiErrorCode;
 use zettel_oidc_mock::{Ended, Endpoint, Misbehaviour, Persona, Trouble};
@@ -122,6 +123,41 @@ async fn the_end_of_the_session_before_does_not_disturb_a_sign_in() -> Result<()
         assert!(rig.me(&mut browser).await?.is_some());
         rig.provider.behave();
     }
+    rig.db.close().await
+}
+
+/// authentik keeps the name of a session after its end. So a message from before this login can be about
+/// a session of the same name, and arrive late, during the sign-in.
+#[tokio::test]
+async fn a_late_logout_does_not_disturb_a_sign_in() -> Result<()> {
+    let rig = Rig::new().await?;
+    rig.connect(&rig.ana, &rig.who).await?;
+    let written = SystemTime::now() - Duration::from_secs(100);
+    let written = written.duration_since(UNIX_EPOCH)?.as_secs();
+    rig.provider
+        .misbehave(Misbehaviour::Claim("iat", json!(written)));
+    let late = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+    rig.provider.behave();
+
+    let mut browser = Browser::default();
+    let back = rig
+        .at_provider(&mut browser, sign_in("/"), &rig.who)
+        .await?;
+    rig.provider
+        .misbehave(Misbehaviour::At(Endpoint::Token, Trouble::Late(1)));
+    let follow = browser.follow(&rig.app, &back);
+    let arrives = async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        send(&rig.app, format!("logout_token={late}"), None).await
+    };
+    let (answer, arrived) = tokio::join!(follow, arrives);
+    assert_eq!(arrived?.status, StatusCode::NO_CONTENT);
+    assert_eq!(landed(&answer?)?, "/");
+    assert!(rig.me(&mut browser).await?.is_some());
+    // Nor after it.
+    let again = send(&rig.app, format!("logout_token={late}"), None).await?;
+    assert_eq!(again.status, StatusCode::NO_CONTENT);
+    assert!(rig.me(&mut browser).await?.is_some());
     rig.db.close().await
 }
 

@@ -10,7 +10,7 @@ import { showToast } from "@/ui";
 
 /**
  * The connection that waits for a yes, found by a cookie the provider's answer left. Asked once
- * for each visit: what is shown is what a yes then repeats.
+ * for each visit: what is shown is the question a yes then names.
  */
 const pendingConnectionQuery = queryOptions({
   queryKey: keys.pendingConnection,
@@ -66,9 +66,9 @@ export function useConnection() {
   const pending = useQuery(pendingConnectionQuery);
 
   const confirm = useMutation({
-    // Exactly what was on screen, so that the yes can never count for another address.
-    mutationFn: ({ provider_email }: PendingConnection) =>
-      request("POST /api/auth/connect", { body: { provider_email } }),
+    // Names the question on screen: another tab may have been asked a newer one since, and a yes
+    // here must not count for it.
+    mutationFn: ({ id }: PendingConnection) => request("POST /api/auth/connect", { body: { id } }),
     onSuccess: async (_answer, { kind, provider }) => {
       // `sign_in`: signed in by this, as somebody the page knows nothing about yet. The app
       // starts anew, which also erases what another person may have left in this browser.
