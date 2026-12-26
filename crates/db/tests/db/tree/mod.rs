@@ -11,6 +11,7 @@ mod purge;
 mod random;
 mod read;
 mod search_version;
+mod steps;
 mod support;
 mod trash;
 mod worlds;
