@@ -4,15 +4,14 @@ use std::time::{Duration, SystemTime};
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
-use uuid::Uuid;
-use zettel_api::{EmailAddress, SessionId, SsoFailure, UserId, WorkspaceSlug};
+use zettel_api::{EmailAddress, SsoFailure, UserId, WorkspaceSlug};
 
 use super::person::{Known, ProviderPerson};
-use crate::identity::sessions::insert_session;
-use crate::write::{WriteTx, retry};
+use crate::identity::sessions::{end_replaced, insert_session};
+use crate::write::retry;
 use crate::{
-    AccountSignal, Actor, Db, DbError, InstanceAudit, NewSession, SESSION_LIFETIME, SecretHash,
-    SessionSecret, SetupState,
+    Actor, Db, DbError, InstanceAudit, NewSession, SESSION_LIFETIME, SecretHash, SessionSecret,
+    SetupState,
 };
 
 /// What this server makes of what the provider says.
@@ -167,25 +166,6 @@ async fn create_account(
         .record(conn, Actor::Account(user))
         .await?;
     Ok(Ok(user))
-}
-
-/// Ends the session that the browser had, if it is still there.
-pub(super) async fn end_replaced(
-    tx: &mut WriteTx,
-    replaced: Option<&SecretHash<SessionSecret>>,
-) -> Result<(), DbError> {
-    let Some(replaced) = replaced else {
-        return Ok(());
-    };
-    let ended: Option<Uuid> =
-        sqlx::query_scalar("DELETE FROM sessions WHERE token_sha256 = $1 RETURNING id")
-            .bind(replaced.as_bytes())
-            .fetch_optional(tx.conn())
-            .await?;
-    if let Some(id) = ended {
-        tx.signal(AccountSignal::SessionEnded(SessionId(id)));
-    }
-    Ok(())
 }
 
 /// Starts a session that belongs to the provider's. The caller has locked the account, and ended the

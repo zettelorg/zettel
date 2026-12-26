@@ -6,11 +6,15 @@ import {
   redirect,
 } from "@tanstack/react-router";
 
+import { parseText } from "@/api/boundary";
+import { invitePreviewQuery } from "@/api/invite-preview";
+import { signInMethodsQuery } from "@/api/sign-in-methods";
 import type { SessionState } from "@/api/types";
-import { takeLinkFragment } from "@/lib/link-fragment";
+import { heldLinkFragment, linkPaths, takeLinkFragment } from "@/lib/link-fragment";
 import { safeNext } from "@/lib/local-path";
+import { signedOutHere } from "@/lib/signed-out";
 
-import { diskOwner, wasSignedOut } from "./erase";
+import { diskOwner } from "./erase";
 import { landing } from "./landing";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
@@ -29,15 +33,38 @@ const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
 
+const entrance = ["/login", ...linkPaths];
+const withoutSignIn = ["/setup", "/reset"];
+
+/** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
+const unseen = () => undefined;
+
 /**
- * A browser that belongs to someone is about to show the shell, and one that belongs to nobody a
- * page of the entrance. Either code is asked for next to the question of who is signed in, so
- * nobody waits for the two in turn, and the sign-in page never loads the shell. A load that fails
- * is reported by the route that needs the code.
+ * What the first screen needs is asked for next to the question of who is signed in, so that
+ * nobody waits for one thing after another. Nothing here is waited for, and what fails is
+ * reported by whoever needs it.
+ *
+ * - The code: the entrance for its own addresses and for a browser that belongs to nobody, which
+ *   is about to be sent there; else the shell. The sign-in page never loads the shell.
+ * - The ways to sign in, for a browser that belongs to nobody: whatever address it opens, the
+ *   start page first of all, it nearly always ends at the sign-in page. Setting the server up and
+ *   choosing a new password offer no sign-in.
+ * - What an invite offers, as soon as its token is taken from the address. It is asked as whom
+ *   the browser belongs to, which is who the session will most likely name.
  */
-function loadFirstScreenEarly(): void {
-  const code = diskOwner() === null ? auth : shell;
-  void code().catch(() => undefined);
+function askEarly(pathname: string): void {
+  const owner = diskOwner();
+  const code = owner === null || entrance.includes(pathname) ? auth : shell;
+  void code().catch(unseen);
+  if (owner === null && !withoutSignIn.includes(pathname)) {
+    void queryClient.query(signInMethodsQuery).catch(unseen);
+  }
+  if (pathname !== "/invite") return;
+  const link = heldLinkFragment("/invite");
+  const token = parseText("InviteToken", link?.text);
+  if (link !== null && token !== null) {
+    void queryClient.query(invitePreviewQuery(token, link.serial, owner)).catch(unseen);
+  }
 }
 
 /**
@@ -85,7 +112,7 @@ function requireMe(session: SessionState, href: string) {
       const next = safeNext(href)?.href ?? "/";
       throw redirect({
         to: "/login",
-        search: { ...(next !== "/" && { next }), ...(wasSignedOut() && { signed_out: true }) },
+        search: { ...(next !== "/" && { next }), ...(signedOutHere() && { signed_out: true }) },
       });
     }
     case "authenticated":
@@ -98,7 +125,7 @@ const root = createRootRoute({
     // Before anything is asked or loaded, so that the secret of a link is gone from the address
     // even when the server does not answer.
     takeLinkFragment(location);
-    loadFirstScreenEarly();
+    askEarly(location.pathname);
     // From the cache, or from the server once it was invalidated.
     return { session: await queryClient.query(sessionQuery) };
   },

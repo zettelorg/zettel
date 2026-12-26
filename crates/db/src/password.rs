@@ -17,7 +17,7 @@ pub struct PasswordHash(String);
 ///
 /// ```compile_fail
 /// # async fn example(db: &zettel_db::Db, session: zettel_db::NewSession<'_>, user: zettel_api::UserId, stored: zettel_db::PasswordHash) {
-/// db.start_session(user, &stored, session, zettel_api::PasswordSignIn::Everyone).await;
+/// db.start_session(user, &stored, session, zettel_api::PasswordSignIn::Everyone, None).await;
 /// # }
 /// ```
 ///
@@ -25,7 +25,7 @@ pub struct PasswordHash(String);
 /// # async fn example(db: &zettel_db::Db, session: zettel_db::NewSession<'_>, user: zettel_api::UserId, stored: zettel_db::PasswordHash, typed: zettel_api::PasswordInput) {
 /// if let Some(verified) = stored.verify(&typed) {
 ///     let policy = zettel_api::PasswordSignIn::Everyone;
-///     let _ = db.start_session(user, &verified, session, policy).await;
+///     let _ = db.start_session(user, &verified, session, policy, None).await;
 /// }
 /// # }
 /// ```

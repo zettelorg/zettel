@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { Member } from "@/api/types";
+import { writeStored } from "@/lib/storage";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
@@ -10,6 +11,7 @@ import { passwordOnly } from "@/test/sign-in";
 
 import { aMember, family, queryToast } from "../test-data";
 import {
+  ana,
   askToRemove,
   ben,
   optionsFor,
@@ -34,6 +36,8 @@ describe("the list of members", () => {
   });
 
   it("is read-only for a member, and asks nothing about sign-in providers", async () => {
+    // Ana's own browser: one that belongs to nobody asks on its way in, whatever it opens.
+    writeStored("person", ana);
     const { api } = serve("member");
     renderApp(path);
     await row("Ben");

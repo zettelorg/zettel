@@ -5,6 +5,8 @@
 # `mise run web:dist:ensure` creates an empty one for lint/test builds)
 /web/dist/
 /web/node_modules/
+# crates/find-wasm, compiled for the browser (`mise run build:find`)
+/web/src/lib/title-index/wasm/
 *.tsbuildinfo
 
 # Test reports (nextest JUnit, etc.)

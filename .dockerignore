@@ -3,6 +3,8 @@
 target
 **/node_modules
 web/dist
+# The image compiles its own.
+web/src/lib/title-index/wasm
 web/coverage
 web/test-results
 # The browser tests have an image and an ignore file of their own: web/e2e/Dockerfile.dockerignore.

@@ -11,8 +11,9 @@ use zettel_api::{ApiErrorCode, ConnectionKind, EmailAddress, SsoFailure, UserId,
 
 use super::person::ProviderPerson;
 use super::proof::{Connecting, Proof, hold_own_session};
-use super::sign_in::{SsoOutcome, SsoRules, SsoSession, begin_session, end_replaced};
+use super::sign_in::{SsoOutcome, SsoRules, SsoSession, begin_session};
 use crate::codec::decode;
+use crate::identity::sessions::end_replaced;
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, Secret, SecretHash, SessionPrincipal};
 

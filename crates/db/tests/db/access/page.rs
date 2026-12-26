@@ -63,8 +63,7 @@ async fn a_page_says_where_it_is_and_which_list_it_has() -> Result<()> {
 
     for page in [pages.trashed, pages.trashed_child] {
         let access = db.page_access(&member, page, AccessLevel::Edit).await?;
-        let root = pages.trashed;
-        assert_eq!(access.place(), PagePlace::InTrash { root });
+        assert_eq!(access.place(), PagePlace::InTrash);
     }
     test_db.close().await
 }

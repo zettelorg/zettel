@@ -144,13 +144,15 @@ describe("where a path leads", () => {
   });
 
   // A provider that is asked by itself would sign the person straight in again.
-  it("keeps saying that this tab was signed out, as on the way Back, until someone signs in", async () => {
+  it("keeps saying in every tab that somebody signed out, as on the way Back, until someone signs in", async () => {
     mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/logout": () => null,
     });
     await signOut();
+    // Another tab of the browser, or one opened later: it has nothing of this one but the disk.
+    window.sessionStorage.clear();
     const { router, unmount } = renderApp("/w/family");
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ next: "/w/family", signed_out: true }),

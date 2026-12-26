@@ -8,6 +8,7 @@ use zettel_api::{
     UserChange, UserId,
 };
 
+use super::resets::{forget_links_made_by, forget_own_link};
 use crate::audit::{PAGE_ROWS, older_than, page};
 use crate::codec::decode;
 use crate::principal::still_admin;
@@ -65,15 +66,29 @@ impl TryFrom<UserRow> for AdminUser {
     }
 }
 
+/// Whether the provider's group makes the account `$user` an admin, outside any session: as far as is
+/// known, because this is what the provider said when the person last signed in there. Leaving the group
+/// shows here at the next sign-in, or when an admin takes the role away, or the person disconnects.
+macro_rules! has_admin_grant {
+    ($user:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM identities i WHERE i.user_id = ",
+            $user,
+            " AND i.admin_group IS NOT NULL)"
+        )
+    };
+}
+pub(super) use has_admin_grant;
+
 /// Reads [`UserRow`]s.
 macro_rules! select_users {
     ($which:literal) => {
         concat!(
             "SELECT u.id, u.email, u.display_name, u.disabled_at, u.created_at,
                     CASE WHEN u.instance_role = 'admin' THEN 'admin'
-                         WHEN EXISTS (SELECT 1 FROM identities i
-                                       WHERE i.user_id = u.id AND i.admin_group IS NOT NULL)
-                         THEN 'admin_by_provider'
+                         WHEN ",
+            has_admin_grant!("u.id"),
+            " THEN 'admin_by_provider'
                          ELSE 'user' END AS instance_role,
                     (SELECT max(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id)
                       AS last_seen_at
@@ -125,7 +140,8 @@ impl Db {
     /// already does nothing, and is not logged again.
     ///
     /// - `Disable` ends the account's sessions, its open reset link and its attempts to connect to a
-    ///   provider. Its API tokens stop while it is disabled.
+    ///   provider. Its API tokens and the invites it made stop while it is disabled.
+    /// - `Disable` and `RemoveAdmin` delete the open reset links that the account made for others.
     /// - `MakeAdmin` and `RemoveAdmin` also take back what the provider's group gave, until the
     ///   person signs in there again.
     /// - Nobody can make themselves an admin. Somebody who is one through the provider's group could
@@ -234,10 +250,8 @@ async fn disable(
         .bind(user.0)
         .execute(tx.conn())
         .await?;
-    sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
-        .bind(user.0)
-        .execute(tx.conn())
-        .await?;
+    forget_own_link(tx.conn(), user).await?;
+    forget_links_made_by(tx.conn(), user).await?;
     forget_attempts(tx.conn(), user).await?;
     tx.signal(AccountSignal::UserDisabled(user));
     record(tx, admin, InstanceAudit::UserDisabled { user }).await
@@ -289,6 +303,7 @@ async fn remove_admin(
         PasswordSignIn::Everyone => {}
         PasswordSignIn::Admins => end_password_sessions(tx, user).await?,
     }
+    forget_links_made_by(tx.conn(), user).await?;
     record(tx, admin, InstanceAudit::UserAdminRemoved { user }).await
 }
 

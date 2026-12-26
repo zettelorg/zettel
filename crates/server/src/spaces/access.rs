@@ -2,6 +2,7 @@
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use zettel_api::{SetGrant, SpaceId, SpaceSharing, WorkspaceId};
 
 use crate::app_error::AppError;
@@ -62,7 +63,7 @@ pub(crate) async fn get_space_access(
     ),
     request_body = SetGrant,
     responses(
-        (status = 200, description = "Who has access now", body = SpaceSharing),
+        (status = 204, description = "The access is changed"),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -74,6 +75,6 @@ pub(crate) async fn set_space_access(
         space_id: _space_id,
     }): PathParams<SpacePath>,
     Body(_body): Body<SetGrant>,
-) -> Result<Json<SpaceSharing>, AppError> {
+) -> Result<StatusCode, AppError> {
     Err(not_built())
 }

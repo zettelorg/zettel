@@ -242,3 +242,27 @@ fn an_operation_that_breaks_a_rule_is_found() {
         assert_eq!(problems(&bad).len(), 1, "{} {}", bad.id, bad.summary);
     }
 }
+
+/// Whoever takes away their own access gets no answer about the page any more, though the change was
+/// made. So these say only that it was.
+#[test]
+fn a_change_of_access_answers_without_the_new_state() -> Result<()> {
+    let document: Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let mut found = 0;
+    for (path, item) in document["paths"].as_object().context("no paths")? {
+        if !path.ends_with("/access") && !path.contains("/access/") {
+            continue;
+        }
+        for (method, operation) in item.as_object().context("not an object")? {
+            if method == "get" {
+                continue;
+            }
+            found += 1;
+            let responses = operation["responses"].as_object().context("no responses")?;
+            let successes: Vec<_> = responses.keys().filter(|s| s.starts_with('2')).collect();
+            assert_eq!(successes, ["204"], "{method} {path}");
+        }
+    }
+    assert_eq!(found, 4);
+    Ok(())
+}

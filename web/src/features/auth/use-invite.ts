@@ -1,8 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 
 import { parseText } from "@/api/boundary";
+import { invitePreviewQuery } from "@/api/invite-preview";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { ApiErrorCode, InviteeAccount, InviteToken, WorkspaceSummary } from "@/api/types";
@@ -11,25 +12,23 @@ import { addWorkspace, completeSignIn, useSession } from "@/app/session";
 import { accountProblem, readAccount } from "./AccountFields";
 import { linkToken } from "./fragment-token";
 import { useFormRequest } from "./use-form-request";
+import { useShown } from "./use-shown";
 
 /** The token of an invite link, which an admin of a workspace makes for somebody. */
 export const inviteLink = linkToken("/invite", (raw) => parseText("InviteToken", raw));
 
 /**
- * What the invite is for, and who the server takes the person at this browser for. `serial` stands
- * for the token in the key, where a secret must not be, next to who is signed in.
+ * What the invite offers to whoever is signed in. While it is being accepted, and once it is,
+ * nothing is asked: the account that joins is signed in on the way, and the server has no answer
+ * about a used invite but that it is over. The page keeps what it showed.
  */
-export function useInvitePreview(token: InviteToken, serial: number) {
+export function useInvitePreview(token: InviteToken, serial: number, joining: boolean) {
   const session = useSession();
-  // What the invite offers depends on who asks, so it is asked again for another person.
   const person = session.state === "authenticated" ? session.me.user_id : null;
   return useQuery({
-    queryKey: [...keys.invitePreview, serial, person],
-    queryFn: ({ signal }) => request("POST /api/auth/invites/preview", { body: { token } }, signal),
-    staleTime: Infinity,
-    gcTime: 0,
-    // The page says whatever happens, in place of the invite.
-    meta: { handles: "all" },
+    ...invitePreviewQuery(token, serial, person),
+    enabled: !joining,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -63,6 +62,7 @@ async function signInNewAccount(): Promise<boolean> {
 export function useAcceptInvite(token: InviteToken) {
   const router = useRouter();
   const client = useQueryClient();
+  const isShown = useShown();
   /** Joined with a new account that could not be signed in here. */
   const [stranded, setStranded] = useState<WorkspaceSummary | null>(null);
 
@@ -78,6 +78,8 @@ export function useAcceptInvite(token: InviteToken) {
         setStranded(workspace);
         return;
       }
+      // Somebody who went elsewhere while the server was answering stays there, as a member.
+      if (!isShown()) return;
       await router.navigate({ to: "/w/$slug", params: { slug: workspace.slug } });
       inviteLink.forget();
     },

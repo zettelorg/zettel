@@ -31,6 +31,8 @@ embed-ui = ["dep:rust-embed"]
 anyhow = { workspace = true }
 axum = { workspace = true }
 getrandom = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
 ipnet = { workspace = true }
 rust-embed = { workspace = true, optional = true }
 serde = { workspace = true }
@@ -41,6 +43,7 @@ thiserror = { workspace = true }
 # with a timeout.
 tokio = { workspace = true, features = ["sync", "time"] }
 tokio-util = { workspace = true }
+tower = { workspace = true, features = ["util"] }
 tower-http = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
@@ -60,4 +63,3 @@ zettel-test-support = { workspace = true }
 reqwest = { workspace = true }
 # `process`: some tests run the real binary. `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["process", "test-util"] }
-tower = { workspace = true, features = ["util"] }

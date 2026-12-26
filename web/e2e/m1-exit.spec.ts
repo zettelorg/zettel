@@ -134,7 +134,9 @@ test("3 to 5. Bob joins Family by the invite, and learns nothing of the other wo
   );
   expect(names).toEqual(["Ana", "Bob"]);
   await page.goto("/w/family/settings/members");
-  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("heading", { level: 1, name: "Members" }),
+  ).toBeVisible();
 
   // A workspace he is not in looks exactly like one that does not exist.
   const missing = await expectNotFound(page, "/w/nonexistent");

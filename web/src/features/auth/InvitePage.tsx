@@ -41,8 +41,8 @@ function AccountReady({ workspace }: { workspace: WorkspaceSummary }) {
 }
 
 function Invite({ token, serial }: { token: InviteToken; serial: number }) {
-  const preview = useInvitePreview(token, serial);
   const accept = useAcceptInvite(token);
+  const preview = useInvitePreview(token, serial, accept.pending || accept.succeeded);
 
   if (accept.stranded !== null) return <AccountReady workspace={accept.stranded} />;
   if (accept.failure === "link_invalid" || errorCode(preview.error) === "link_invalid") return dead;

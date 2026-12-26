@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 
 import { parseText } from "@/api/boundary";
 import { request } from "@/api/request";
@@ -8,6 +8,7 @@ import { addWorkspace } from "@/app/session";
 
 import { suggestSlug } from "./slug";
 import { useFormRequest } from "./use-form-request";
+import { useShown } from "./use-shown";
 
 const inputs = { name: "name", slug: "slug" } as const;
 
@@ -24,13 +25,7 @@ export function useNewWorkspace(done: () => void) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [typedSlug, setTypedSlug] = useState<string | null>(null);
-  const shown = useRef(false);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
+  const isShown = useShown();
   const slug = typedSlug ?? (name.trim() === "" ? "" : suggestSlug(name));
 
   const form = useFormRequest({
@@ -42,7 +37,7 @@ export function useNewWorkspace(done: () => void) {
       // It exists, whatever became of the dialog meanwhile.
       addWorkspace(workspace);
       // Somebody who gave up while the server was answering stays where they are.
-      if (!shown.current) return;
+      if (!isShown()) return;
       await router.navigate({ to: "/w/$slug", params: { slug: workspace.slug } });
       done();
     },

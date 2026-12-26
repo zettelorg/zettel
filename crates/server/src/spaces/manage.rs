@@ -23,7 +23,11 @@ pub(crate) struct SpacePath {
     get,
     path = "/api/workspaces/{workspace_id}/spaces",
     tag = "spaces",
-    extensions(("x-audience" = json!("member")), ("x-token" = json!("read"))),
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -68,7 +72,7 @@ pub(crate) async fn create_space(
 
 /// Renames a space, changes its icon, or moves it among the others.
 ///
-/// `conflict`: a private space keeps its name. `bad_request`: `before` or `after` names a space
+/// `conflict`: a private space keeps its name, and has no place among the others. `bad_request`: `before` or `after` names a space
 /// the caller cannot open.
 #[utoipa::path(
     patch,
