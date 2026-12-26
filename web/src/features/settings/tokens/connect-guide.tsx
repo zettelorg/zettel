@@ -12,7 +12,7 @@ import {
   remoteLines,
   type Line,
 } from "./connect-lines";
-import { reachOf, type Unreachable } from "./server-address";
+import { forZtl, reachOf, type Unreachable } from "./server-address";
 
 /** The two ways to connect a program. The first works for every server, so it comes first. */
 type Way = "here" | "internet";
@@ -79,7 +79,8 @@ const pasteFrom: Record<TokenAt, string> = {
  */
 function OnThisComputer({ tokenAt }: { tokenAt: TokenAt }) {
   const { slug } = useWorkspace();
-  const login = loginLine({ origin: window.location.origin, workspace: slug });
+  const origin = window.location.origin;
+  const login = loginLine({ origin, workspace: slug });
   return (
     <ol className="flex list-decimal flex-col gap-5 pl-5 text-sm">
       <Step title="Install ztl, Zettel's command line, where the program runs.">
@@ -93,7 +94,19 @@ function OnThisComputer({ tokenAt }: { tokenAt: TokenAt }) {
         <Copyable
           line={login}
           hideLabel
-          description={`${pasteFrom[tokenAt]} ztl keeps it in a file that only you can read, so it is in none of these lines.`}
+          description={
+            <>
+              {pasteFrom[tokenAt]} ztl keeps it in a file that only you can read, so it is in none
+              of these lines.
+              {forZtl(origin) === "needs_consent" && (
+                <span className="mt-1 block">
+                  This server has no HTTPS, so whoever is on the way can read the token and every
+                  page. ztl refuses to sign in to it unless you add{" "}
+                  <span className="font-mono">--insecure-http</span> to this line.
+                </span>
+              )}
+            </>
+          }
         />
       </Step>
       <Step title="Tell the program to start ztl.">

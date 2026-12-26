@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reachOf } from "./server-address";
+import { forZtl, reachOf } from "./server-address";
 
 describe("reachOf", () => {
   it.each([
@@ -40,5 +40,30 @@ describe("reachOf", () => {
   it("does not mind capitals, or the port that is the usual one", () => {
     expect(reachOf("https://Notes.Example.org:443")).toEqual({ from: "internet" });
     expect(reachOf("https://ZETTEL.LOCAL")).toEqual({ from: "here", why: "private_name" });
+  });
+});
+
+// The same rule as `ztl` has: crates/cli/src/profile.rs, `refuse_plain_http`.
+describe("forZtl", () => {
+  it.each([
+    "https://notes.example.org",
+    "https://192.168.1.20:8443",
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+    "http://127.8.9.10",
+    "http://[::1]:8080",
+  ])("knows that ztl signs in to %s as it is", (origin) => {
+    expect(forZtl(origin)).toBe("accepted");
+  });
+
+  it.each([
+    "http://192.168.1.20:8080",
+    "http://nas:8080",
+    "http://notes.example.org",
+    "http://app.localhost",
+    "http://[fd12:3456::1]",
+    "not an address",
+  ])("knows that ztl has to be told to accept %s", (origin) => {
+    expect(forZtl(origin)).toBe("needs_consent");
   });
 });

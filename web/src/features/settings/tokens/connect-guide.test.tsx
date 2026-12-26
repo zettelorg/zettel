@@ -73,6 +73,8 @@ describe("next to a new token", () => {
       "There is no download of ztl yet: run this in a copy of Zettel's code.",
     );
     expect(guide).toHaveTextContent("It asks for the token: paste the one from above.");
+    // The tests' browser is on this computer, where ztl needs no HTTPS.
+    expect(guide).not.toHaveTextContent("--insecure-http");
     expect(field(guide, "Claude Code")).toHaveValue("claude mcp add zettel -- ztl mcp --tools all");
     expect(field(guide, "Codex")).toHaveValue("codex mcp add zettel -- ztl mcp");
     expect(field(guide, "Claude Desktop, in its file of MCP servers")).toHaveValue(

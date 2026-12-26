@@ -57,3 +57,26 @@ export function reachOf(origin: string): Reach {
   // `port` is empty for 443, the one that these services connect to.
   return address.port === "" ? { from: "internet" } : here("other_port");
 }
+
+/**
+ * How `ztl login` takes the address of this server. It refuses one without HTTPS, where whoever is
+ * on the way reads the token, unless the server is on the same computer or it is told
+ * `--insecure-http`. The rule is its own: `refuse_plain_http` in `crates/cli`.
+ */
+export type ForZtl = "accepted" | "needs_consent";
+
+/** `localhost`, and the addresses that never leave a computer: 127.0.0.0/8 and ::1. */
+function isThisComputer(host: string): boolean {
+  return host === "localhost" || host === "[::1]" || (host.startsWith("127.") && isPrivateV4(host));
+}
+
+export function forZtl(origin: string): ForZtl {
+  let address: URL;
+  try {
+    address = new URL(origin);
+  } catch {
+    return "needs_consent";
+  }
+  const safe = address.protocol === "https:" || isThisComputer(address.hostname.toLowerCase());
+  return safe ? "accepted" : "needs_consent";
+}
