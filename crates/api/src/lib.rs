@@ -93,7 +93,7 @@ pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
     InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
 };
-pub use member::{Group, GroupInput, Member, Person, UpdateMember};
+pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
 pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
 pub use page::{
     AccessChangeConsent, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit,

@@ -106,6 +106,9 @@ pub struct AuditEntry {
     /// The id of what was changed: an account, a group, a space and so on, which is why it has no
     /// id type of its own.
     pub subject: Option<String>,
+    /// What `subject` is called now, if it is an account, also one that has left the workspace, or a
+    /// group. `null` for everything else, and once it is deleted.
+    pub subject_name: Option<String>,
     /// Never holds a page title.
     pub detail: Option<String>,
 }
