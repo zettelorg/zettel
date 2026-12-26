@@ -1,6 +1,6 @@
 //! An AI assistant works in somebody's notes: directly at the server, and by way of `ztl mcp`.
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{
     ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, TokenActivityPage, TokenScope,
