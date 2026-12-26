@@ -93,3 +93,21 @@ it("leaves a line that was moved out of it when a word is cut that says the same
   };
   expect(found(pair, both, text)).toEqual([4]);
 });
+
+it("takes a word for the one that is nowhere else, of two that say the same", () => {
+  const lines = ["abcd", "abcd", "one", "two"].map((text, index) => block(`b${index}`, text));
+  const pair = new Pair(lines);
+  const third = openClient(Y.encodeStateAsUpdate(pair.b.doc), { index: 2, clientId: 300 });
+  const own: Uint8Array[] = [];
+  onLocalUpdate(third, (update) => own.push(update));
+  const text = textOf(pair, 1);
+  const both = (bob: Client) => {
+    runAt(third, 0, 0, moveBlock(0, { before: 4, indent: 0 }));
+    pair.a.receive([Y.mergeUpdates(own)]);
+    // Bob deletes both lines, and writes one of them somewhere else.
+    runAt(bob, 0, 0, deleteBlocks);
+    runAt(bob, 0, 0, deleteBlocks);
+    type(bob, 1, 3, "abcd");
+  };
+  expect(found(pair, both, text)).toEqual([4]);
+});
