@@ -15,6 +15,11 @@ actor: Person | null, action: AuditAction,
  */
 subject: string | null, 
 /**
+ * What `subject` is called now, if it is an account, also one that has left the workspace, or a
+ * group. `null` for everything else, and once it is deleted.
+ */
+subject_name: string | null, 
+/**
  * Never holds a page title.
  */
 detail: string | null, };

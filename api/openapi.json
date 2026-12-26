@@ -499,6 +499,13 @@
               "string",
               "null"
             ]
+          },
+          "subject_name": {
+            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, or a\ngroup. `null` for everything else, and once it is deleted.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1370,6 +1377,17 @@
       },
       "Member": {
         "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberAccount",
+                "description": "For admins and owners. `null` for everybody else, who can do nothing about it and need not\nknow."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
           },
@@ -1394,6 +1412,14 @@
           "joined_at"
         ],
         "type": "object"
+      },
+      "MemberAccount": {
+        "description": "Whether a member can sign in at all. An admin of the server decides that, not the workspace.",
+        "enum": [
+          "enabled",
+          "disabled"
+        ],
+        "type": "string"
       },
       "MovePage": {
         "properties": {
