@@ -218,6 +218,21 @@ test("a new page is offered where she is, and made by an arrow key and Enter, no
   sent.length = 0;
 
   await openSwitcher(page);
+  // The name of a place finds no action that makes a page there, and Enter makes none.
+  await page.keyboard.type("private");
+  await expect(offers(page)).toHaveCount(2);
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  // After a > alone every action is listed, and none was asked for.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type(">");
+  await expect(page.getByRole("option").first()).toHaveText("New page in “Apple pie”");
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toBeFocused();
+  expect(sent).toEqual([]);
+
+  await page.keyboard.press("Control+a");
   await page.keyboard.type("tile samplez");
   await expect(page.getByText("Nothing found for “tile samplez”.")).toBeVisible();
   // The row says where: inside the page she is on first, then where she keeps her own.
