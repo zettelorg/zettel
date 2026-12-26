@@ -51,6 +51,7 @@
 
 mod account;
 mod admin;
+mod audience;
 mod audit;
 mod error;
 mod event;
@@ -82,6 +83,7 @@ pub use account::{
     ResetPassword, SessionDevice, SessionInfo, SessionKind, SessionState, UpdateProfile,
 };
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
+pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
@@ -121,7 +123,8 @@ pub use text::{
 };
 pub use time::Timestamp;
 pub use token::{
-    ApiToken, CreatedApiToken, McpWrites, NewApiToken, TokenLifetime, TokenReach, TokenScope,
+    ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
+    TokenScope,
 };
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use words::UnknownWord;
@@ -181,6 +184,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     member::export(&config)?;
     invite::export(&config)?;
     token::export(&config)?;
+    audience::export(&config)?;
     audit::export(&config)?;
     sharing::export(&config)?;
     space::export(&config)?;

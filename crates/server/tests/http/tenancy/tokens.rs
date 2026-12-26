@@ -3,7 +3,9 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, ApiToken, CreatedApiToken, TokenScope};
+use zettel_api::{
+    ApiErrorCode, ApiToken, CreatedApiToken, CurrentToken, TokenScope, WorkspaceRole,
+};
 use zettel_test_support::fixtures::PageWorld;
 
 use super::{send, send_with_token, uri, world};
@@ -212,5 +214,40 @@ async fn an_ai_client_changes_only_so_much_and_reads_on() -> Result<()> {
         let program = send_with_token(&rest, secret, Method::POST, &groups, name(n)).await?;
         assert_eq!(program.status, StatusCode::CREATED, "over REST");
     }
+    db.close().await
+}
+
+#[tokio::test]
+async fn a_program_can_ask_what_its_token_is() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let (a, member) = (&world.a, &world.a.member);
+    let reach = json!({ "kind": "workspace", "mcp": "refused" });
+    let new = json!({ "name": "Backup", "scope": "write", "reach": reach, "lifetime": "week" });
+    let made = send(&app, member, Method::POST, &uri(a, "/tokens"), new).await?;
+    let made: CreatedApiToken = made.json()?;
+    let secret = made.secret.expose();
+    let own = send_with_token(&app, secret, Method::GET, "/api/token", Value::Null).await?;
+    assert!(!String::from_utf8_lossy(&own.body).contains(secret));
+    let own: CurrentToken = own.json()?;
+    assert_eq!(
+        (own.token.id, own.token.name),
+        (made.token.id, made.token.name)
+    );
+    assert_eq!(
+        (own.token.scope, own.token.reach),
+        (made.token.scope, made.token.reach)
+    );
+    assert_eq!(
+        (own.workspace.id, own.workspace.role),
+        (a.id, WorkspaceRole::Member)
+    );
+    assert_eq!(own.user.user_id, member.id);
+
+    let person = send(&app, member, Method::GET, "/api/token", Value::Null).await?;
+    assert_eq!(person.refused_as()?, (403, ApiErrorCode::Forbidden));
+    let path = uri(a, &format!("/tokens/{}", made.token.id.0));
+    send(&app, member, Method::DELETE, &path, Value::Null).await?;
+    let ended = send_with_token(&app, secret, Method::GET, "/api/token", Value::Null).await?;
+    assert_eq!(ended.refused_as()?, (401, ApiErrorCode::Unauthenticated));
     db.close().await
 }

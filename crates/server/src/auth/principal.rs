@@ -175,6 +175,28 @@ impl FromRequestParts<AppState> for CurrentSession {
     }
 }
 
+/// The program that sent the request, with its API token. 403 for a person at a browser, who is known but
+/// no program.
+#[derive(Debug)]
+pub(crate) struct CurrentProgram(pub(crate) Principal);
+
+impl FromRequestParts<AppState> for CurrentProgram {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let caller = principal(parts, state)
+            .await?
+            .ok_or(Refusal::SIGN_IN_FIRST)?;
+        match caller.credential() {
+            Credential::Token { .. } => Ok(Self(caller)),
+            Credential::Session { .. } => Err(AppError::refused(
+                ApiErrorCode::Forbidden,
+                "only an API token can ask about itself",
+            )),
+        }
+    }
+}
+
 /// An admin of this server, at a browser. 403 for everyone else who is signed in.
 #[derive(Debug)]
 pub(crate) struct AsInstanceAdmin(pub(crate) InstanceAdmin);
