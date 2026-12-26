@@ -3,12 +3,24 @@ import { useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 
 import { errorMessage } from "@/api/errors";
+import { LOOK_FIRST, UNKNOWN } from "@/api/outcome";
 import { useWorkspace } from "@/app/session";
-import { showToast } from "@/ui";
+import { dismissToast, showToast } from "@/ui";
 
 import { treeActions, type TreeActions } from "./actions";
 import { pageRef } from "./page-ref";
 import { useLive } from "./tree";
+
+let lostToast: string | null = null;
+
+/**
+ * Says that a change may or may not have been made: never that it failed. It stays until it is
+ * read, and there is one of it however many answers were lost.
+ */
+function sayLost(): void {
+  if (lostToast !== null) dismissToast(lostToast);
+  lostToast = showToast({ title: UNKNOWN, description: LOOK_FIRST, tone: "danger", timeout: 0 });
+}
 
 /**
  * The changes to the pages of the workspace on screen: `const { rename } = useTreeActions()`, then
@@ -31,10 +43,11 @@ export function useTreeActions(): TreeActions {
             to: "/w/$slug/p/$pageRef",
             params: { slug, pageRef: pageRef(node) },
           }),
-        // A question waits its turn behind the ones before it. A newer one about the same page
-        // takes the place of the older, which that move has made pointless.
-        ask: (move) => asking.set([...asking.get().filter(({ page }) => page !== move.page), move]),
+        // A question waits its turn behind the ones before it, also behind one about the same
+        // page: what is asked on screen never changes under the button.
+        ask: (move) => asking.set([...asking.get(), move]),
         refused: (error) => showToast({ title: errorMessage(error), tone: "danger" }),
+        lost: sayLost,
       }),
     [client, router, slug, workspace, store, asking],
   );
