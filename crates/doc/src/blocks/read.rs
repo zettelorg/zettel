@@ -302,6 +302,11 @@ fn text_below(nodes: &[Node]) -> String {
     clean(&text).into_owned()
 }
 
+/// The id in an attribute of a node, if it is one.
+pub(super) fn element_id<'a, T: Deserialize<'a>>(element: &'a Element, name: &str) -> Option<T> {
+    Reader(&element.attributes).id(name)
+}
+
 /// Reads attributes. One with a wrong value is the same as none.
 #[derive(Clone, Copy)]
 struct Reader<'a>(&'a Attributes);

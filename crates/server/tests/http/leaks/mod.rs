@@ -1,13 +1,15 @@
 //! Titles, names and ids that must not reach somebody.
 //!
 //! Every page is called `SECRET-<number>.`, also by its other name, every space `ROOM-<number>.`, and so on: see
-//! `NAMES`. So an answer that names one of them can be seen, whatever the rest of it is. Who may open which page
+//! `NAMES`. And every page has the word `TEXT-<number>.` on it, wherever something of its text is kept. So an answer that names one of them can be seen, whatever the rest of it is. Who may open which page
 //! is worked out a second time in [`truth`], and everything a route says is held against that.
 
+mod assistants;
 mod people;
 mod random;
 mod reads;
 mod steps;
+mod texts;
 mod truth;
 
 use anyhow::{Context as _, Result, ensure};
@@ -44,6 +46,8 @@ const NAMES: [&str; 6] = [
 
 async fn mark(stage: &Stage) -> Result<()> {
     let db = &stage.db;
+    let last = texts::mark(db, &stage.world.a, 0).await?;
+    texts::mark(db, &stage.world.b, last).await?;
     for sql in NAMES {
         db.run(sql, &[]).await?;
     }
@@ -65,8 +69,8 @@ async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     Ok(pages)
 }
 
-#[tokio::test]
-async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
+/// Asks every route about everything there is, in the workspace whose number this is.
+async fn nobody_is_told(workspace: usize) -> Result<()> {
     let mut stage = Stage::new().await?;
     let pages = furnish(&stage.db, &stage.world.a).await?;
     let elsewhere = furnish(&stage.db, &stage.world.b).await?;
@@ -76,15 +80,25 @@ async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
     mark(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
     let mut tally = Tally::default();
-    for workspace in [stage.world.a.id.0, stage.world.b.id.0] {
-        everything(&stage, workspace, &truth, &mut tally).await?;
-    }
+    let workspace = [stage.world.a.id.0, stage.world.b.id.0][workspace];
+    everything(&stage, workspace, &truth, &mut tally).await?;
     for route in routes_with_titles(&tally) {
         let shown = tally.shown.get(&route).copied().unwrap_or(0);
         ensure!(shown > 0, "nobody read anything at {route}: {tally:?}");
     }
     ensure!(tally.refusals > 500, "{tally:?}");
     stage.db.close().await
+}
+
+// Two tests, because one takes a while.
+#[tokio::test]
+async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
+    nobody_is_told(0).await
+}
+
+#[tokio::test]
+async fn nor_does_one_when_it_is_asked_in_another_workspace() -> Result<()> {
+    nobody_is_told(1).await
 }
 
 /// A number from the environment, for a longer run by hand.
@@ -156,6 +170,9 @@ fn stage_is_varied(changes: &Changes) -> Result<()> {
         "tag",
         "untag",
         "delete a tag",
+        "write",
+        "write anew",
+        "duplicate",
     ] {
         let made = changes.get(what).is_some_and(|(made, _)| *made > 0);
         ensure!(made, "no `{what}` succeeded: {changes:?}");

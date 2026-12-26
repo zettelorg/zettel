@@ -1,6 +1,16 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { blocks, compose, lines, menu, openPage, shown } from "./blocks-page.ts";
+import {
+  addPicture,
+  blocks,
+  compose,
+  dragBlock,
+  lines,
+  menu,
+  openPage,
+  shown,
+} from "./blocks-page.ts";
+import { comeToRest } from "./support/rest.ts";
 
 /** What goes wrong easily: a slash that is no question, keys that take too much, a drag that leaves the screen. */
 
@@ -83,33 +93,44 @@ test("a block is dragged past the edge of the screen, and the handle is there ag
   await expect(grip.locator("..")).toHaveCSS("opacity", "1");
 });
 
+/**
+ * How far the menu of blocks stands from the line it was asked in, both read in one look: read one
+ * after the other, a page that is still scrolling gives each from another moment.
+ */
+const GAP = `(() => {
+  const menu = document.querySelector('[role="listbox"][aria-label="Blocks"]');
+  const line = document.querySelectorAll(".ProseMirror > .blk")[29];
+  if (!menu || !line) return null;
+  return Math.round(menu.getBoundingClientRect().top - line.getBoundingClientRect().top);
+})()`;
+
 test("a menu and a bar stay with their text when the page scrolls", async ({ page }) => {
   await openPage(page);
-  await lines(page, ...Array.from({ length: 45 }, (_, index) => `line ${index}`));
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("/");
-  const gap = async (floating: Locator) => {
-    const [text, box] = await Promise.all([
-      blocks(page).last().boundingBox(),
-      floating.boundingBox(),
-    ]);
-    if (!text || !box) throw new Error("Not drawn");
-    return Math.round(box.y - text.y);
-  };
-  const before = await gap(menu(page));
-  // A little further down, where the line stays in view: one that leaves it takes its menu along.
-  // The pointer is over the text, so that it is the page that the wheel turns.
-  const line = await blocks(page).last().boundingBox();
+  await lines(page, ...Array.from({ length: 60 }, (_, index) => `line ${index}`));
+  // A line in the middle of the page, so that there is room to scroll both ways. Going up to it
+  // leaves it just inside the top of what is seen, with its menu below it.
+  for (let step = 0; step < 30; step++) await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" /");
+  await expect(menu(page)).toBeVisible();
+  const gap = (): Promise<unknown> => page.evaluate(GAP);
+  // Measured once the page has come to rest after the keys, which scrolled it.
+  await comeToRest(page);
+  const before = await gap();
+  // The pointer is on the line itself, at its far end: over the menu the wheel would turn the
+  // menu's list and never the page.
+  const line = await blocks(page).nth(29).boundingBox();
   if (!line) throw new Error("Not drawn");
-  await page.mouse.move(line.x + line.width / 2, line.y - 40);
+  await page.mouse.move(line.x + line.width - 8, line.y + line.height / 2);
   const scrolled = () => page.evaluate("document.querySelector('main')?.scrollTop ?? 0");
   const from = await scrolled();
-  await page.mouse.wheel(0, 60);
-  await expect.poll(scrolled).toBeGreaterThan(Number(from));
+  // The page moves down under the pointer: the line stays in view, further from the top.
+  await page.mouse.wheel(0, -60);
+  await expect.poll(scrolled).toBeLessThan(Number(from));
   await expect(menu(page)).toBeVisible();
-  await expect.poll(() => gap(menu(page))).toBe(before);
+  await expect.poll(gap).toBe(before);
   // Scrolled out of view, the text takes its menu along: nothing floats over other lines.
-  await page.mouse.wheel(0, -4000);
+  await page.mouse.wheel(0, -6000);
   await expect(menu(page)).toBeHidden();
 });
 
@@ -143,4 +164,78 @@ test("a word composed with an input method does not write over chosen blocks", a
   expect(texts.join(" ")).toContain("one");
   expect(texts.join(" ")).toContain("two");
   expect(texts.join(" ")).toContain("three");
+});
+
+test("undo after a control of a block is the page's own, and the browser's never runs", async ({
+  page,
+}) => {
+  await openPage(page);
+  await page.keyboard.type("```");
+  await page.keyboard.type("let a = 1;");
+  const code = page.locator('[data-block="codeBlock"] code');
+  const copy = page.getByRole("button", { name: "Copy code" });
+  // What was typed in one go is one stretch for undo: it goes whole, and comes back whole.
+  await copy.click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(code).toHaveText("");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(code).toHaveText("let a = 1;");
+  // With the keyboard on the button itself, the keys mean the same.
+  await copy.focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(code).toHaveText("");
+  await page.keyboard.press("ControlOrMeta+y");
+  await expect(code).toHaveText("let a = 1;");
+  await expect(copy).toBeFocused();
+  // The browser's own command, as its menu gives it, without a key that a page could take.
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("Input.dispatchKeyEvent", { type: "rawKeyDown", commands: ["undo"] });
+  await page.keyboard.type("!");
+  await expect(code).toHaveText("let a = 1;!");
+});
+
+test("a block is dragged straight down on a phone, and a right-to-left one keeps its depth", async ({
+  page,
+}) => {
+  // The page is made where the sidebar is a column: on a phone the button for it is in a drawer.
+  await openPage(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await lines(page, "one", "two", "three");
+  await dragBlock(page, 0, 2);
+  expect(await shown(page)).toEqual(["two", "one", "three"]);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await lines(page, "مرحبا", "سلام", "شكرا");
+  await dragBlock(page, 2, 1);
+  expect(await shown(page)).toEqual(["مرحبا", "شكرا", "سلام"]);
+  // Let go at the side its lines begin on, it is a line of the page and nobody's child.
+  for (const index of [0, 1, 2]) {
+    await expect(blocks(page).nth(index)).toHaveCSS("padding-right", "0px");
+  }
+});
+
+test("a picture that is copied while its file is on the way gets the file as well", async ({
+  page,
+}) => {
+  await openPage(page);
+  await page.keyboard.type("one");
+  await page.keyboard.press("Enter");
+  await addPicture(page);
+  const pictures = page.locator('[data-block="image"]');
+  await pictures.first().click();
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(pictures).toHaveCount(2);
+  await expect(pictures.first().getByRole("img")).toBeVisible();
+  await expect(pictures.last().getByRole("img")).toBeVisible();
+  // Cut and pasted, it is the same picture in another place.
+  await page.keyboard.press("ControlOrMeta+x");
+  await expect(pictures).toHaveCount(1);
+  await blocks(page).first().locator(".blk-text").click();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(pictures).toHaveCount(2);
+  await expect(pictures.last().getByRole("img")).toBeVisible();
 });

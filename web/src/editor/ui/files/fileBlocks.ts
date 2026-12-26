@@ -5,8 +5,12 @@ import type { EditorView, NodeViewConstructor } from "@tiptap/pm/view";
 import type { Portals } from "../blocks/portals";
 import { blockIndexOf } from "../handle/held";
 import { parsePasted } from "../paste/depth";
+import type { CopiedFrom } from "../paste/files";
 import type { FilesContext } from "./context";
-import { insertFiles } from "./insert";
+import { CONTROLS } from "./controls";
+import { holdsFile } from "./kinds";
+import { type FileParts, type LazyFiles, sharedFiles } from "./lazy";
+import { insertFiles } from "./place";
 import { fileViews } from "./views";
 
 /** The mark ProseMirror puts on what it copies. Its own HTML is pasted as blocks, not as files. */
@@ -33,24 +37,37 @@ function filesIn(transfer: Transfer | null): File[] {
   return isPictureOnly ? files : [];
 }
 
-/** Pasted files become blocks at the caret. Tells whether the paste was files. */
-export function pasted(editor: Editor, context: FilesContext, transfer: Transfer | null): boolean {
+/**
+ * Pasted files become blocks at the caret, at once, and the caret goes on below them as after any
+ * paste. Tells whether the paste was files.
+ */
+export function pasted(
+  editor: Editor,
+  context: FilesContext,
+  transfer: Transfer | null,
+  lazy: LazyFiles = sharedFiles,
+): boolean {
   const files = filesIn(transfer);
-  if (files.length > 0) insertFiles(editor, context, files);
-  return files.length > 0;
+  if (files.length === 0) return false;
+  insertFiles(editor, context, files, undefined, lazy);
+  return true;
 }
 
-/** Dropped files become blocks below the block under the pointer, or at the end of the page. */
+/**
+ * Dropped files become blocks below the block under the pointer, or at the end of the page, at
+ * once. The caret stays where it is.
+ */
 export function dropped(
   editor: Editor,
   context: FilesContext,
   transfer: Transfer | null,
   { clientX, clientY }: { clientX: number; clientY: number },
+  lazy: LazyFiles = sharedFiles,
 ): boolean {
   const files = filesIn(transfer);
   if (files.length === 0) return false;
   const under = blockIndexOf(editor, document.elementFromPoint(clientX, clientY));
-  insertFiles(editor, context, files, under ?? editor.state.doc.childCount - 1);
+  insertFiles(editor, context, files, under ?? editor.state.doc.childCount - 1, lazy);
   return true;
 }
 
@@ -58,10 +75,9 @@ export function dropped(
 function enterBlock(view: EditorView): boolean {
   const { selection } = view.state;
   if (!(selection instanceof NodeSelection)) return false;
-  if (!["image", "file"].includes(selection.node.type.name)) return false;
+  if (!holdsFile(selection.node.type.name)) return false;
   const block = view.nodeDOM(selection.from);
-  const first =
-    block instanceof Element ? block.querySelector('button, input, a, [role="slider"]') : null;
+  const first = block instanceof Element ? block.querySelector(CONTROLS) : null;
   if (!(first instanceof HTMLElement)) return false;
   first.focus();
   return true;
@@ -70,23 +86,51 @@ function enterBlock(view: EditorView): boolean {
 /** By this name the plugin is found, to give an open editor another one. */
 const key = new PluginKey("fileBlocks");
 
-/** What makes pictures and files work in an editor: how they are drawn, dropped, pasted and entered. */
-export function filePlugin(editor: Editor, context: FilesContext, portals: Portals): Plugin {
-  const views = Object.entries(fileViews(context, portals));
+/**
+ * What makes pictures and files work in an editor: how they are drawn, dropped, pasted and entered,
+ * and that a copy of a block whose file is on its way waits for the same file. No file is on its
+ * way before what sends files has been fetched, and nothing is asked of it until then. The blocks
+ * of files that are pasted or dropped are made here, at once.
+ */
+export function filePlugin(
+  editor: Editor,
+  context: FilesContext,
+  portals: Portals,
+  lazy: LazyFiles = sharedFiles,
+): Plugin {
+  const views = Object.entries(fileViews(context, portals, lazy));
   const nodeViews = Object.fromEntries(
     views.map(([name, make]): [string, NodeViewConstructor] => [
       name,
       (node, _view, getPos) => make({ node, editor, getPos }),
     ]),
   );
+  const recordNow = (parts: FileParts) => parts.pageFilesOf(editor, context.files)?.record ?? null;
+  // Read from the HTML of a paste, for the blocks that are made of it a moment later.
+  let copiedFrom: CopiedFrom = [];
   return new Plugin({
     key,
+    appendTransaction: (transactions, _before, state) => {
+      const parts = lazy.here();
+      const record = parts && recordNow(parts);
+      return record ? parts.nameDuplicates(record, transactions, state) : null;
+    },
     props: {
       nodeViews,
-      handlePaste: (_view, event) => pasted(editor, context, event.clipboardData),
+      transformPastedHTML: (html) => {
+        copiedFrom = lazy.here()?.readCopiedFrom(html) ?? [];
+        return html;
+      },
+      transformPasted: (slice) => {
+        const [from, parts] = [copiedFrom, lazy.here()];
+        copiedFrom = [];
+        const record = parts && recordNow(parts);
+        return record ? parts.followCopied(record, slice, from) : slice;
+      },
+      handlePaste: (_view, event) => pasted(editor, context, event.clipboardData, lazy),
       // A block of the page that is dragged is moved by the text itself.
       handleDrop: (_view, event, _slice, moved) =>
-        !moved && dropped(editor, context, event.dataTransfer, event),
+        !moved && dropped(editor, context, event.dataTransfer, event, lazy),
       handleKeyDown: (view, event) => event.key === "Enter" && enterBlock(view),
     },
   });
@@ -96,17 +140,21 @@ export function filePlugin(editor: Editor, context: FilesContext, portals: Porta
  * Pictures and files as blocks: drawn with their state, put on the page by dropping, pasting or
  * choosing them, and worked with the keyboard. Their React parts are drawn by `BlockPortals` for the
  * same `portals`. What is on its way to a block is kept with the document, in its `PageRecord`, and
- * arrives whether or not this editor is still open.
+ * arrives whether or not this editor is still open. All but the room of the blocks is fetched by
+ * `lazy` when a page first needs it.
  */
 export const FileBlocks = Extension.create<{
   context: FilesContext | null;
   portals: Portals | null;
+  /** Without one, what every page fetches. */
+  lazy: LazyFiles | null;
 }>({
   name: "fileBlocks",
   priority: 970,
-  addOptions: () => ({ context: null, portals: null }),
+  addOptions: () => ({ context: null, portals: null, lazy: null }),
   addProseMirrorPlugins() {
-    const { context, portals } = this.options;
-    return context && portals ? [filePlugin(this.editor, context, portals)] : [];
+    const { context, portals, lazy } = this.options;
+    if (!context || !portals) return [];
+    return [filePlugin(this.editor, context, portals, lazy ?? sharedFiles)];
   },
 });

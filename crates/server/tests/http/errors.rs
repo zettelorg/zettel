@@ -35,6 +35,7 @@ fn every_error_code_round_trips_through_its_status() {
         (ApiErrorCode::LinkInvalid, 410, "link_invalid"),
         (ApiErrorCode::PayloadTooLarge, 413, "payload_too_large"),
         (ApiErrorCode::RateLimited, 429, "rate_limited"),
+        (ApiErrorCode::PageBusy, 429, "page_busy"),
         (ApiErrorCode::Internal, 500, "internal"),
         (ApiErrorCode::Unavailable, 503, "unavailable"),
     ] {

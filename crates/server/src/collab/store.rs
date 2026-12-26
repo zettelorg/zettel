@@ -25,6 +25,12 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
     /// This start of the server, which stands beside everything that is written.
     fn epoch(&self) -> WriterEpoch;
 
+    /// The right to write bodies itself, for a transaction that makes pages together with what is on them.
+    /// `None` for a store that is no database.
+    fn writer(&self) -> Option<&Writer> {
+        None
+    }
+
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>>;
     fn read_body(&self, body: BodyRef) -> Stored<'_, Opened<ReadBody>>;
     fn client_owner(
@@ -76,6 +82,10 @@ impl WriterDb {
 impl BodyStore for WriterDb {
     fn epoch(&self) -> WriterEpoch {
         self.writer.epoch()
+    }
+
+    fn writer(&self) -> Option<&Writer> {
+        Some(&self.writer)
     }
 
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>> {

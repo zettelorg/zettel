@@ -417,6 +417,17 @@
               "null"
             ]
           },
+          "made": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Made",
+                "description": "With `already_done`: what the change made, if it made something and you can still see it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message": {
             "type": "string"
           }
@@ -441,6 +452,7 @@
           "unknown_route",
           "method_not_allowed",
           "conflict",
+          "already_done",
           "email_taken",
           "slug_taken",
           "last_owner",
@@ -458,6 +470,7 @@
           "payload_too_large",
           "quota_exceeded",
           "rate_limited",
+          "page_busy",
           "internal",
           "outcome_unknown",
           "unavailable"
@@ -465,6 +478,7 @@
         "type": "string",
         "x-status": {
           "access_would_change": 409,
+          "already_done": 409,
           "bad_request": 400,
           "body_changed": 409,
           "conflict": 409,
@@ -482,6 +496,7 @@
           "method_not_allowed": 405,
           "not_found": 404,
           "outcome_unknown": 504,
+          "page_busy": 429,
           "page_damaged": 409,
           "page_trashed": 409,
           "parent_trashed": 409,
@@ -1222,6 +1237,11 @@
         "maximum": 100,
         "minimum": 1,
         "type": "integer"
+      },
+      "ChangeKey": {
+        "description": "Tells one change from all others of its account: a new random UUID for each, and the same one when the\nsame request is sent again.",
+        "format": "uuid",
+        "type": "string"
       },
       "ChangePassword": {
         "properties": {
@@ -3050,6 +3070,208 @@
           "kind"
         ],
         "type": "object"
+      },
+      "Made": {
+        "description": "What a change made.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of a page. How many restricted pages below it were left out.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "copy"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "skipped_restricted": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page_id",
+              "skipped_restricted",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              }
+            },
+            "required": [
+              "space_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "group_id": {
+                "$ref": "#/components/schemas/GroupId"
+              },
+              "kind": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Also one that somebody has joined.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "workspace_id": {
+                "$ref": "#/components/schemas/WorkspaceId"
+              }
+            },
+            "required": [
+              "workspace_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "file_id": {
+                "$ref": "#/components/schemas/FileId"
+              },
+              "kind": {
+                "enum": [
+                  "file"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "file_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "On a page, copied from another one.",
+            "properties": {
+              "copied": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "files"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "copied",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tag"
+                ],
+                "type": "string"
+              },
+              "tag_id": {
+                "$ref": "#/components/schemas/TagId"
+              }
+            },
+            "required": [
+              "tag_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Its link was in the answer, and nobody can see it again.",
+            "properties": {
+              "invite_id": {
+                "$ref": "#/components/schemas/InviteId"
+              },
+              "kind": {
+                "enum": [
+                  "invite"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "invite_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Its secret was in the answer, and nobody can see it again.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "token"
+                ],
+                "type": "string"
+              },
+              "token_id": {
+                "$ref": "#/components/schemas/ApiTokenId"
+              }
+            },
+            "required": [
+              "token_id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Mark": {
         "description": "The look of a piece of text. A piece has each at most once, except comments.",
@@ -5973,6 +6195,12 @@
           "at": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "attempts": {
+            "description": "How often, for a change that the token or the role of its owner did not allow: the refusals of one\nhour that are alike are one entry. Then `subject` is `null` unless it was the same every time. 1 for\neverything else.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "id": {
             "$ref": "#/components/schemas/TokenActivityId"
           },
@@ -6019,7 +6247,8 @@
           "token_name",
           "via",
           "operation",
-          "outcome"
+          "outcome",
+          "attempts"
         ],
         "type": "object"
       },
@@ -6785,7 +7014,8 @@
       "WrittenBody": {
         "properties": {
           "version": {
-            "$ref": "#/components/schemas/BodyPoint"
+            "$ref": "#/components/schemas/BodyPoint",
+            "description": "The version with the change. After `append` it does not do as `expected`: somebody else may have\nwritten something that the caller has not read. Read the page to replace it."
           }
         },
         "required": [
@@ -6803,7 +7033,8 @@
             "type": "array"
           },
           "version": {
-            "$ref": "#/components/schemas/MarkdownVersion"
+            "$ref": "#/components/schemas/MarkdownVersion",
+            "description": "The version with the change. After `append`, and when a name in the text has changed since it was read,\nit only does for the next `exchange`. Before a `replace` the page has to be read: it has something\nin it that the caller may not know."
           }
         },
         "required": [
@@ -6993,6 +7224,15 @@
             "schema": {
               "$ref": "#/components/schemas/UserId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -7068,6 +7308,15 @@
             "schema": {
               "$ref": "#/components/schemas/UserId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -7091,6 +7340,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -7119,6 +7371,17 @@
       "delete": {
         "description": "Also succeeds when there is none.",
         "operationId": "drop_connection",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "Nothing was connected"
@@ -7127,6 +7390,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -7191,6 +7457,17 @@
       "post": {
         "description": "For `sign_in`, the browser is signed in to the account afterwards.\n\n`not_found`: there is nothing to confirm, it took too long, or another tab has asked something else\nsince. `unauthenticated`: the session that asked has ended, or this is another one. `conflict`: one\nof the two is connected already.",
         "operationId": "confirm_connection",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7248,6 +7525,17 @@
       "post": {
         "description": "`link_invalid`: as for the preview. `email_taken`: sign in with that account\ninstead. `conflict`: already a member. `unauthenticated`: nobody is signed\nin; an API token does not count. `password_sign_in_off`: new accounts are made\nthrough the provider, not with a password.",
         "operationId": "accept_invite",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7312,6 +7600,17 @@
       "post": {
         "description": "Of an invite to a single page it tells that it is one, and not which page.\n\n`link_invalid`: the invite is unknown, used, expired or withdrawn, or its\ncreator could not make it any more.",
         "operationId": "preview_invite",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7337,6 +7636,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "410": {
@@ -7370,6 +7672,17 @@
       "post": {
         "description": "An unknown address, a wrong password and a disabled account give the same\nanswer, `invalid_credentials`, after the same time. `password_sign_in_off`:\nthe password is right, but the account has to sign in through the provider.",
         "operationId": "start_session",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7400,6 +7713,9 @@
           "403": {
             "$ref": "#/components/responses/ApiError"
           },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "413": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -7428,6 +7744,17 @@
       "post": {
         "description": "Also succeeds when nobody is signed in.",
         "operationId": "end_current_session",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "The session has ended"
@@ -7436,6 +7763,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -7501,6 +7831,17 @@
       "post": {
         "description": "Signs the account out everywhere, deletes its API tokens and the open invites\nit made, and disconnects it from its sign-in provider. Signs nobody in, and a\ndisabled account stays disabled, which the answer says. `link_invalid`: the token is unknown, used or\nexpired, or whoever made it is no admin any more.",
         "operationId": "reset_password",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7526,6 +7867,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "410": {
@@ -7629,6 +7973,15 @@
             "schema": {
               "$ref": "#/components/schemas/ProviderKey"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -7662,6 +8015,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -7699,6 +8055,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ProviderKey"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -7813,6 +8178,17 @@
     "/api/me": {
       "patch": {
         "operationId": "change_profile",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7846,6 +8222,9 @@
           "404": {
             "$ref": "#/components/responses/ApiError"
           },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "413": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -7875,6 +8254,17 @@
       "put": {
         "description": "Signs out every other session and deletes open reset links. This session goes\non under another id and with a new cookie.\n`invalid_credentials`: the current password is wrong.",
         "operationId": "change_password",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7899,6 +8289,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -7929,6 +8322,17 @@
     "/api/me/sessions": {
       "delete": {
         "operationId": "end_other_sessions",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "The other sessions have ended"
@@ -7943,6 +8347,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -8026,6 +8433,15 @@
             "schema": {
               "$ref": "#/components/schemas/SessionId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -8042,6 +8458,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -8124,6 +8543,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ProviderKey"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -8227,6 +8655,17 @@
       "post": {
         "description": "Needs the token from the link that an unclaimed server prints when it\nstarts. `link_invalid`: the token is wrong or was replaced by a restart.\n`conflict`: the server has been claimed.",
         "operationId": "claim_instance",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8338,6 +8777,17 @@
       "post": {
         "description": "`slug_taken`: another workspace has this address.",
         "operationId": "create_workspace",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8420,6 +8870,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceSlug"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -8436,6 +8895,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -8525,6 +8987,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -8558,6 +9029,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -8839,6 +9313,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -8921,6 +9404,15 @@
             "schema": {
               "$ref": "#/components/schemas/GroupId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -8937,6 +9429,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -8978,6 +9473,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/GroupId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -9070,6 +9574,15 @@
             "schema": {
               "$ref": "#/components/schemas/UserId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -9086,6 +9599,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -9136,6 +9652,15 @@
             "schema": {
               "$ref": "#/components/schemas/UserId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -9152,6 +9677,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -9255,6 +9783,15 @@
             "schema": {
               "$ref": "#/components/schemas/FileName"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -9340,6 +9877,15 @@
             "schema": {
               "$ref": "#/components/schemas/ImportId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -9356,6 +9902,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -9548,6 +10097,15 @@
             "schema": {
               "$ref": "#/components/schemas/ImportId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -9682,6 +10240,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -9715,6 +10282,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -9761,6 +10331,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/InviteId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -9824,6 +10403,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/InviteId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -9955,6 +10543,15 @@
             "schema": {
               "$ref": "#/components/schemas/UserId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -10015,6 +10612,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/UserId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -10160,6 +10766,15 @@
             "schema": {
               "$ref": "#/components/schemas/AccessListId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -10186,6 +10801,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -10300,6 +10918,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -10385,6 +11012,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -10513,6 +11149,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -10665,6 +11310,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -10742,6 +11396,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -10805,6 +11468,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -11079,7 +11751,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "It answers once the change is stored. People who have the page open see it at once, and what they\ntype meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`\nalso for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its\ncontent has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would\nget too large.",
+        "description": "It answers once the change is stored. People who have the page open see it at once, and what they\ntype meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`\nalso for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its\ncontent has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would\nget too large. `page_busy`: nothing was changed, and the same can be sent again.",
         "operationId": "write_page_blocks",
         "parameters": [
           {
@@ -11096,6 +11768,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -11182,6 +11863,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -11248,7 +11938,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
       "post": {
-        "description": "It takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.\n`page_trashed`: the page is in the trash.",
+        "description": "It takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\nLinks between the pages that are copied lead to the copies. Comments and older versions stay behind.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages or 64 MiB\nof text. `page_trashed`: the page is in the trash. `page_damaged`: the text of one of the pages has to be\nrecovered first.",
         "operationId": "duplicate_page",
         "parameters": [
           {
@@ -11265,6 +11955,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -11320,7 +12019,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Copies a page next to the original, with or without the pages below it.",
+        "summary": "Copies a page with its text and files next to the original, with or without the pages below it.",
         "tags": [
           "pages"
         ],
@@ -11351,6 +12050,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -11367,6 +12075,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -11410,6 +12121,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -11436,6 +12156,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -11567,6 +12290,15 @@
             "schema": {
               "$ref": "#/components/schemas/FileName"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -11653,6 +12385,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -11903,6 +12644,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -11995,6 +12745,15 @@
             "schema": {
               "$ref": "#/components/schemas/InviteId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -12067,6 +12826,15 @@
             "schema": {
               "$ref": "#/components/schemas/InviteId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -12120,7 +12888,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/markdown": {
       "get": {
-        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller\ncan see. `loses` names what the page has and Markdown cannot say. `page_damaged`: the content cannot be\nread; the last version that can is at `recovery`.",
+        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller\ncan see. `loses` names what the page has and Markdown cannot say. `page_damaged`: the content cannot be\nread; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
         "operationId": "read_page",
         "parameters": [
           {
@@ -12189,7 +12957,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its\ncolours and comments. People who have the page open see it at once, and what they type meanwhile stays.\n`body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`\nalso for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large.",
+        "description": "It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its\ncolours and comments. People who have the page open see it at once, and what they type meanwhile stays.\n`body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`\nalso for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large. `page_busy`: nothing was changed, and the same can be sent again.",
         "operationId": "write_page",
         "parameters": [
           {
@@ -12206,6 +12974,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -12291,6 +13068,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -12448,6 +13234,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -12676,6 +13471,15 @@
             "schema": {
               "$ref": "#/components/schemas/TagId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -12747,6 +13551,15 @@
             "schema": {
               "$ref": "#/components/schemas/TagId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -12811,6 +13624,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -12877,6 +13699,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -12893,6 +13724,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -12994,6 +13828,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -13027,6 +13870,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -13067,6 +13913,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -13247,6 +14102,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -13280,6 +14144,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -13326,6 +14193,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/SpaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -13388,6 +14264,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/SpaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -13536,6 +14421,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/SpaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -13743,6 +14637,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -13825,6 +14728,15 @@
             "schema": {
               "$ref": "#/components/schemas/TagId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -13841,6 +14753,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -13882,6 +14797,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/TagId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
             }
           }
         ],
@@ -14221,6 +15145,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "requestBody": {
@@ -14254,6 +15187,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "413": {
@@ -14300,6 +15236,15 @@
             "schema": {
               "$ref": "#/components/schemas/ApiTokenId"
             }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
           }
         ],
         "responses": {
@@ -14316,6 +15261,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {

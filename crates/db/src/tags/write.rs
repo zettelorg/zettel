@@ -8,8 +8,8 @@
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, BlockColor, NewTag, PageId, Position, Tag, TagEdit,
-    TagId, TagName, WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, BlockColor, Made, NewTag, PageId, Position, Tag,
+    TagEdit, TagId, TagName, WorkspaceRole,
 };
 
 use super::read::{TagRow, knows, lists_with_tag};
@@ -207,7 +207,7 @@ impl Db {
         .execute(tx.conn())
         .await?;
         has_room(&mut tx, property).await?;
-        tx.tell_made(tag.id.0);
+        tx.tell_made(Made::Tag { tag_id: tag.id });
         tx.tell_new_tag().await?;
         tx.signal(WorkspaceSignal::TagsChanged(Vec::new()));
         tx.commit().await?;

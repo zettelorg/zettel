@@ -7,10 +7,15 @@ import * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
 import type { FileStore } from "../ui/files/store";
-import { upload, uploadsOf } from "../ui/files/uploads";
+import { sharedFiles, uploadsOf } from "../ui/files/lazy";
+import { upload } from "../ui/files/uploads";
+import { fetched } from "../ui/lazy";
 import { WARM_PAGES } from "./pool";
 import type { Session } from "./session";
 import { openPool as open, page, typeInto, W } from "./testing/pool";
+
+// What sends files is fetched when a page first has one. These tests begin with it there.
+await fetched(sharedFiles);
 
 let arrived: (stored: StoredFile) => void = () => undefined;
 const stored: StoredFile = {

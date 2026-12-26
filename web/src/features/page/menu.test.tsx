@@ -34,6 +34,7 @@ describe("the menu of a page", () => {
       "Add to favourites",
       "Copy link",
       "Duplicate",
+      "Other names…",
       "Move to…",
       "Move to trash",
     ]);
@@ -51,7 +52,13 @@ describe("the menu of a page", () => {
     const mine: Page = { ...budget, node: { ...budget.node, level: "edit" } };
     const above: Page = { ...plan, node: { ...plan.node, level: "edit" } };
     const { menu } = await openMenu(mine, serve({ pages: [roadmap, above, mine], me: guest }));
-    expect(items(menu)).toEqual(["Add to favourites", "Copy link", "Move to…", "Move to trash"]);
+    expect(items(menu)).toEqual([
+      "Add to favourites",
+      "Copy link",
+      "Other names…",
+      "Move to…",
+      "Move to trash",
+    ]);
   });
 
   it("copies the address of the page", async () => {
@@ -206,5 +213,43 @@ describe("moving to the trash", () => {
     );
     expect(screen.getByText("This page was moved to the trash.")).toHaveAttribute("role", "status");
     expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
+  });
+});
+
+describe("what else a page is called", () => {
+  const named: Page = { ...plan, node: { ...plan.node, other_names: ["Roadmap 2027"] } };
+
+  it("is shown and changed in a dialog of its own, which sends the names as they are then", async () => {
+    const sent: unknown[] = [];
+    const served = serve({
+      pages: [roadmap, named, budget],
+      more: {
+        [`PATCH ${P}`]: ({ body }) => {
+          sent.push(body);
+          return named;
+        },
+      },
+    });
+    const { user, menu } = await openMenu(named, served);
+    await user.click(within(menu).getByRole("menuitem", { name: "Other names…" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: `What else “${named.node.title}” is called`,
+    });
+    expect(await within(dialog).findByRole("listitem")).toHaveTextContent("Roadmap 2027");
+    await user.type(within(dialog).getByRole("textbox", { name: "Other names" }), "Q3 plan{Enter}");
+    await waitFor(() =>
+      expect(sent).toEqual([{ edit: "set_other_names", names: ["Roadmap 2027", "Q3 plan"] }]),
+    );
+  });
+
+  it("is offered to a reader only where there is something to read, and without a way to change it", async () => {
+    const readable: Page = { ...named, node: { ...named.node, level: "view" } };
+    const plain: Page = { ...budget, node: { ...budget.node, level: "view" } };
+    const served = serve({ pages: [roadmap, readable, plain] });
+    const { user, menu } = await openMenu(readable, served);
+    await user.click(within(menu).getByRole("menuitem", { name: "Other names…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("listitem")).toHaveTextContent("Roadmap 2027");
+    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
   });
 });

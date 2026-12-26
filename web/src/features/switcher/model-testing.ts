@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 
-import type { Favorite, PageId, PageNode, RecentPage, SearchHit } from "@/api/types";
+import { parseText } from "@/api/boundary";
+import type { Favorite, PageId, PageNode, RecentPage, SearchCursor, SearchHit } from "@/api/types";
 import {
   nothingKnown,
   questionKey,
@@ -60,7 +61,15 @@ export function lists(changes: Partial<Lists> = {}, pages: readonly PageNode[] =
 
 /** The search in the text of pages, with a server whose answers the test gives. */
 export function textSource() {
-  let state: TextState = { status: "idle", answer: null, failure: null, more: false };
+  let state: TextState = {
+    status: "idle",
+    answer: null,
+    failure: null,
+    more: false,
+    moreFailed: false,
+  };
+  /** Every answer that was given since the last `forget`, as the real one keeps them. */
+  const answers: TextAnswer[] = [];
   let asked: TextQuestion | null = null;
   const listeners = new Set<() => void>();
   const set = (change: Partial<TextState>) => {
@@ -74,8 +83,15 @@ export function textSource() {
       set(question === null ? { status: "idle", answer: null } : { status: "waiting" });
     }),
     composing: vi.fn<(now: boolean) => void>(),
-    forget: vi.fn(),
-    more: vi.fn(() => Promise.resolve()),
+    forget: vi.fn(() => {
+      answers.length = 0;
+    }),
+    kept: () => new Set(answers.flatMap(({ hits }) => hits.map(({ page }) => page.id))),
+    // As the real one: busy at once, until the test gives the part or lets it fail.
+    more: vi.fn(() => {
+      set({ more: true, moreFailed: false });
+      return Promise.resolve();
+    }),
     state: () => state,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -93,12 +109,23 @@ export function textSource() {
       next: null,
       ...changes,
     };
-    set({ status: "answered", answer, failure: null });
+    answers.push(answer);
+    set({ status: "answered", answer, failure: null, more: false });
   };
   const fail = (failure: TextFailure) => {
     set({ status: "failed", answer: null, failure });
   };
-  return { source, found, fail, set, asked: () => asked };
+  /** The next part of the answer arrives, with `next` saying whether more follow. */
+  const part = (hits: SearchHit[], next: SearchCursor | null = null) => {
+    const before = state.answer;
+    if (before === null) throw new Error("there is no answer to add to");
+    set({ answer: { ...before, hits: [...before.hits, ...hits], next }, more: false });
+  };
+  /** The next part does not come. */
+  const partFailed = () => {
+    set({ more: false, moreFailed: true });
+  };
+  return { source, found, fail, part, partFailed, set, asked: () => asked };
 }
 
 /** A clock the test turns, and an index whose answers the test gives. */
@@ -151,4 +178,11 @@ export function setUp(first: Lists = lists(), texts: TextSource | null = null) {
         (row) => `${row.kind === "text" && row.stale ? "~" : ""}${row.group}:${row.key.slice(-2)}`,
       );
   return { model, titles, say, answer, pass, keys, drawn };
+}
+
+/** A place in the results, as the server gives one when more follow. */
+export function moreFollow(): SearchCursor {
+  const next = parseText("SearchCursor", "more");
+  if (next === null) throw new Error("no cursor");
+  return next;
 }

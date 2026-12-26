@@ -49,6 +49,10 @@ pub struct TokenActivity {
     /// that the reader cannot see.
     pub moved_from: Option<ParentRef>,
     pub outcome: ActivityOutcome,
+    /// How often, for a change that the token or the role of its owner did not allow: the refusals of one
+    /// hour that are alike are one entry. Then `subject` is `null` unless it was the same every time. 1 for
+    /// everything else.
+    pub attempts: u32,
 }
 
 /// Up to 100 entries, newest first. They are kept for 90 days.

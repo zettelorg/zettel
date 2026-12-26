@@ -68,26 +68,14 @@ export const outdentCode: Command = (state, dispatch) => {
   return true;
 };
 
-/** Mod-A: the code of this block first. With all of it selected, the key selects the page. */
-export const selectCode: Command = (state, dispatch) => {
-  const code = codeAround(state);
-  if (!code) return false;
-  const end = code.start + code.text.length;
-  const { from, to } = state.selection;
-  if (from === code.start && to === end) return false;
-  dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, code.start, end)));
-  return true;
-};
-
 const KEYS: Record<string, Command> = {
   Tab: indentCode,
   "Shift-Tab": outdentCode,
-  "Mod-a": selectCode,
 };
 
 /**
  * In code, Tab is a tab. Everywhere else it moves the block a level deeper, which the handle and the
- * keys for whole blocks still do for a code block.
+ * keys for whole blocks still do for a code block. Mod-A is the key of any text: `SelectText`.
  */
 export const CodeKeys = Extension.create({
   name: "codeKeys",

@@ -11,7 +11,7 @@ function refused(
   field: string | null = null,
   retryAfter: number | null = null,
 ) {
-  const body = { code, message: `the server about ${code}`, field };
+  const body = { code, message: `the server about ${code}`, field, made: null };
   return new ApiError(errorStatuses[code], body.message, body, retryAfter);
 }
 

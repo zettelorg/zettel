@@ -73,6 +73,16 @@ impl Typist {
         Ok(())
     }
 
+    /// The same with pauses, in which a program that has to read the page first gets its turn.
+    pub(crate) async fn type_at_ease(&mut self, mut open: PageClient) -> Result<()> {
+        while open.gone.is_none() {
+            self.type_one(&mut open).await?;
+            open.listen(BETWEEN_LINES * 20).await?;
+        }
+        self.leave(open);
+        Ok(())
+    }
+
     /// The lines of which the server has said that they are stored.
     pub(crate) fn confirmed(&self) -> &[String] {
         let browser = self.browser.as_ref();

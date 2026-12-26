@@ -35,13 +35,25 @@ function span(text: string): { from: Day; to: Day } | null {
   return first === null || last === null ? null : { from: first, to: last };
 }
 
+/** The day before the one that `now` is in, by the server's clock. */
+function yesterday(now: number): DateRange | null {
+  const at = new Date(now - 24 * 60 * 60 * 1000);
+  const day = parseText("Day", at.toISOString().slice(0, 10));
+  return day === null ? null : { range: "between", from: day, to: day };
+}
+
+/** What a filter by days understands, for the line that says so when it did not. */
+export const RANGES_UNDERSTOOD =
+  "today, yesterday, week, month, year, 14d, or a date such as 2026 or 2026-12";
+
 /**
- * What `today`, `week`, `month`, `year`, `14d`, a year, a month, a day, or two of those with `..`
- * between them mean. `null` for anything else.
+ * What `today`, `yesterday`, `week`, `month`, `year`, `14d`, a year, a month, a day, or two of
+ * those with `..` between them mean, at the time `now`. `null` for anything else.
  */
-export function readRange(text: string): DateRange | null {
+export function readRange(text: string, now: number = Date.now()): DateRange | null {
   const word = text.toLowerCase();
   if (word === "today") return { range: "today" };
+  if (word === "yesterday") return yesterday(now);
   const counted = /^(\d{1,4})d$/.exec(word);
   const days = DAYS[word] ?? (counted === null ? undefined : Number(counted[1]));
   if (days !== undefined) return days > 0 ? { range: "last_days", days } : null;
@@ -52,12 +64,7 @@ export function readRange(text: string): DateRange | null {
 }
 
 /** The ranges a list offers, in its order. */
-export const offeredRanges: readonly { word: string; range: DateRange }[] = [
-  { word: "today", range: { range: "today" } },
-  { word: "week", range: { range: "last_days", days: 7 } },
-  { word: "month", range: { range: "last_days", days: 30 } },
-  { word: "year", range: { range: "last_days", days: 365 } },
-];
+export const offeredRanges = ["today", "yesterday", "week", "month", "year"] as const;
 
 /** A range in words, as it reads after "Edited" or "Created". */
 export function rangeLabel(within: DateRange): string {

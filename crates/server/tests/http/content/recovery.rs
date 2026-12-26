@@ -1,0 +1,181 @@
+//! Pages whose content cannot be read any more, and how they begin again.
+
+use anyhow::{Context as _, Result};
+use axum::http::Method;
+use serde_json::{Value, json};
+use zettel_api::{ApiErrorCode, LastGoodBody, PageId, WrittenBody};
+use zettel_test_support::fixtures::{Bodies, Tree};
+use zettel_test_support::page_client::Gone;
+use zettel_test_support::{Browser, PageClient};
+
+use super::support::{Stage, append, refused};
+use crate::support::Answer;
+
+const RECOVERY: &str = "/recovery";
+const RECOVER: &str = "/body/recover";
+
+async fn offered(stage: &Stage, page: PageId) -> Result<Answer> {
+    let member = stage.member();
+    stage
+        .ask(member, Method::GET, (page, RECOVERY), Value::Null)
+        .await
+}
+
+async fn recover(stage: &Stage, page: PageId, from: Value) -> Result<Answer> {
+    let body = json!({ "from": from });
+    let member = stage.member();
+    stage.ask(member, Method::POST, (page, RECOVER), body).await
+}
+
+#[tokio::test]
+async fn a_damaged_page_begins_again_with_what_was_offered() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.bodies.damaged;
+    let good: LastGoodBody = offered(&stage, page).await?.json()?;
+    assert_eq!(good.version, stage.bodies.last_good);
+    let begun: WrittenBody = recover(&stage, page, json!(good.version)).await?.json()?;
+    let read = stage.blocks(page).await?;
+    assert_eq!(read.version, begun.version);
+    assert_eq!(stage.lines(page).await?, ["What was here"]);
+    assert_eq!(good.blocks.len(), 1);
+    // It is a page like any other.
+    stage
+        .write(page, append("and more"))
+        .await?
+        .json::<Value>()?;
+    assert_eq!(stage.lines(page).await?, ["What was here", "and more"]);
+    // The bytes that nobody can read are still there.
+    let kept = "SELECT encode(snapshot, 'escape') || damage FROM page_doc_damaged WHERE page_id = $1::uuid";
+    let kept = stage.db.texts(kept, &[&page.0.to_string()]).await?;
+    assert_eq!(kept, [Some("no documentsnapshot".to_owned())]);
+
+    let again = recover(&stage, page, json!(good.version)).await?;
+    refused(&again, ApiErrorCode::Conflict, "not damaged")?;
+    let again = offered(&stage, page).await?;
+    refused(&again, ApiErrorCode::Conflict, "not damaged")?;
+    stage.close().await
+}
+
+/// Two people look at the same offer, and one of them has decided already.
+#[tokio::test]
+async fn only_the_version_that_is_offered_is_taken() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.bodies.damaged;
+    let other = stage.blocks(stage.pages.child).await?.version;
+    let answer = recover(&stage, page, json!(other)).await?;
+    refused(&answer, ApiErrorCode::Conflict, "another version")?;
+    let read = stage.ask(stage.member(), Method::GET, (page, "/body"), Value::Null);
+    refused(&read.await?, ApiErrorCode::PageDamaged, "recovered")?;
+    // Without anything, for somebody who says so.
+    recover(&stage, page, Value::Null)
+        .await?
+        .json::<WrittenBody>()?;
+    assert_eq!(stage.lines(page).await?, [""; 0]);
+    stage.close().await
+}
+
+/// Nothing says so in the tables: the document engine finds out, when somebody reads the page.
+#[tokio::test]
+async fn damage_that_nobody_has_seen_is_found_and_recovered() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.extended;
+    let read = stage.blocks(page).await?;
+    let at = page.0.to_string();
+    for sql in [
+        "UPDATE page_doc SET snapshot = 'nonsense' WHERE page_id = $1::uuid",
+        // Or it would be read from there.
+        "UPDATE page_projection SET projector_version = 0 WHERE page_id = $1::uuid",
+    ] {
+        stage.db.run(sql, &[&at]).await?;
+    }
+    let good: LastGoodBody = offered(&stage, page).await?.json()?;
+    assert_eq!(good.blocks, read.blocks);
+    recover(&stage, page, json!(good.version))
+        .await?
+        .json::<WrittenBody>()?;
+    assert_eq!(stage.blocks(page).await?.blocks, read.blocks);
+    stage.close().await
+}
+
+#[tokio::test]
+async fn a_page_of_which_nothing_is_left_can_begin_empty() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.bodies.damaged;
+    let at = page.0.to_string();
+    for sql in [
+        "DELETE FROM page_projection WHERE page_id = $1::uuid",
+        "DELETE FROM page_revision WHERE page_id = $1::uuid",
+    ] {
+        stage.db.run(sql, &[&at]).await?;
+    }
+    refused(
+        &offered(&stage, page).await?,
+        ApiErrorCode::NotFound,
+        "nothing",
+    )?;
+    recover(&stage, page, Value::Null)
+        .await?
+        .json::<WrittenBody>()?;
+    stage.write(page, append("New")).await?.json::<Value>()?;
+    assert_eq!(stage.lines(page).await?, ["New"]);
+    stage.close().await
+}
+
+/// Whoever had the page open before it was damaged comes back with what they have. They get the new document,
+/// and do not mix the two.
+#[tokio::test]
+async fn whoever_comes_back_gets_the_new_document() -> Result<()> {
+    let stage = Stage::new().await?;
+    let tree = Tree::new(&stage.db, &stage.world.a);
+    let page = tree.page(stage.pages.team.top(), "Fragile").await?;
+    let bodies = Bodies::new(&stage.db, &stage.world.a).await?;
+    bodies
+        .write(page, &[zettel_test_support::fixtures::paragraph("Before")])
+        .await?;
+    let at = page.0.to_string();
+    let mut mia = stage.open(page, stage.member(), 7001).await?;
+    assert_eq!(mia.browser.lines()?, ["Before"]);
+    let broken =
+        "UPDATE page_doc SET snapshot = 'nonsense', damage = 'snapshot' WHERE page_id = $1::uuid";
+    stage.db.run(broken, &[&at]).await?;
+    mia.write("Too late").await?;
+    // Nothing can be saved there any more, and she is told why.
+    assert_eq!(mia.end().await?, Gone::Closed(4410));
+    let good: LastGoodBody = offered(&stage, page).await?.json()?;
+    recover(&stage, page, json!(good.version))
+        .await?
+        .json::<WrittenBody>()?;
+
+    let came = PageClient::join(stage.at(page), stage.member(), mia.browser).await?;
+    let mut came = came;
+    assert_eq!(came.end().await?, Gone::Closed(4412));
+    let mut fresh = PageClient::open(stage.at(page), stage.member(), Browser::new(7002)?).await?;
+    assert_eq!(fresh.browser.lines()?, ["Before"]);
+    fresh.write("After").await?;
+    fresh.saved().await?;
+    assert_eq!(stage.lines(page).await?, ["After", "Before"]);
+    let last = fresh.browser.point.context("no version")?;
+    assert_eq!(stage.blocks(page).await?.version, last);
+    stage.close().await
+}
+
+#[tokio::test]
+async fn it_takes_the_right_to_edit_a_page_that_is_not_in_the_trash() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.bodies.damaged;
+    let guest = &stage.world.a.guest;
+    let body = json!({ "from": stage.bodies.last_good });
+    // They see what is left, and may not decide.
+    let read = stage.ask(guest, Method::GET, (page, RECOVERY), Value::Null);
+    read.await?.json::<LastGoodBody>()?;
+    let answer = stage.ask(guest, Method::POST, (page, RECOVER), body.clone());
+    assert_eq!(answer.await?.refused_as()?, (403, ApiErrorCode::Forbidden));
+    let trash = stage.ask(stage.member(), Method::POST, (page, "/trash"), Value::Null);
+    trash.await?;
+    let answer = stage.ask(stage.member(), Method::POST, (page, RECOVER), body);
+    assert_eq!(
+        answer.await?.refused_as()?,
+        (409, ApiErrorCode::PageTrashed)
+    );
+    stage.close().await
+}

@@ -94,7 +94,9 @@ impl Ender {
             Ending::Reset => {
                 let password = NewPassword::try_from("a new password".to_owned())?;
                 let password = PasswordHash::of(&password);
-                self.db.reset_password(&self.reset_link, &password).await?;
+                self.db
+                    .reset_password(&self.reset_link, &password, None)
+                    .await?;
             }
             Ending::Revoke => {
                 let token = self.token.context("no token")?;

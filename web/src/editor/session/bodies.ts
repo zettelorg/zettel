@@ -1,6 +1,6 @@
 import type * as Y from "yjs";
 
-import { passOn } from "../ui/files/record";
+import { passOn } from "../ui/files/lazy";
 import { type Body, destroyBody } from "./document";
 
 /**

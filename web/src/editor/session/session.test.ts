@@ -4,6 +4,7 @@ import * as Y from "yjs";
 import { moveUp } from "../flat/moving";
 import { ben, FakeServer } from "./testing/fake-server";
 import { openView } from "./testing/view";
+import { DOC_SCHEMA_VERSION } from "../schema/nodes";
 
 /** A server and Ana with the page open, caught up. */
 async function opened(options: ConstructorParameters<typeof FakeServer>[0] = {}) {
@@ -22,7 +23,7 @@ describe("a session", () => {
     await server.quiet();
     expect(server.last.kinds).toEqual(["join"]);
     const [join] = server.last.joins;
-    expect(join).toMatchObject({ schemaVersion: 1, point: null });
+    expect(join).toMatchObject({ schemaVersion: DOC_SCHEMA_VERSION, point: null });
     expect(ana.lines()).toEqual(["first", "second"]);
     expect(ana.session.view.editable).toBe(true);
     expect(ana.save()).toEqual({ is: "saved" });

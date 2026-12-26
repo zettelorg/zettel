@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type KeyboardEvent,
   type MouseEvent,
@@ -32,7 +33,13 @@ export interface PaletteProps<Row> {
   label: string;
   placeholder: string;
   text: string;
-  onTextChange: (text: string) => void;
+  /** With where the caret is in it, when that is known. */
+  onTextChange: (text: string, caret: number | null) => void;
+  /**
+   * Where to put the caret, when the owner made the text another one than was typed: a text
+   * that is set from outside would have it at its end. `null` leaves it where it is.
+   */
+  caret?: number | null;
   /** What to list, as it is: the palette neither filters nor orders. */
   groups: readonly PaletteGroup<Row>[];
   /** One text per row. */
@@ -49,8 +56,8 @@ export interface PaletteProps<Row> {
   /** An input method begins to put a word together, or has finished one. */
   onComposing?: (now: boolean) => void;
   /**
-   * Escape, when the box is empty. Whoever has something else to take back first, as a filter,
-   * does so and answers `true`: the palette then stays open.
+   * Escape. Whoever has something of their own to take back first, as a filter, does so and
+   * answers `true`. Otherwise the palette empties the box, and closes when that is empty.
    */
   onEscape?: () => boolean;
   /**
@@ -134,6 +141,7 @@ export function Palette<Row>({
   below,
   onComposing,
   onEscape,
+  caret = null,
   selected,
   onSelect,
   onMove,
@@ -145,7 +153,11 @@ export function Palette<Row>({
   footer,
 }: PaletteProps<Row>) {
   const id = useId();
-  const [takeFocus, giveFocusBack, toBox] = usePaletteFocus(open);
+  const [takeFocus, giveFocusBack, toBox, caretTo] = usePaletteFocus(open);
+  // After the text was drawn, which would leave the caret at its end.
+  useLayoutEffect(() => {
+    if (caret !== null) caretTo(caret);
+  }, [caret, text, caretTo]);
   const list = useRef<HTMLDivElement>(null);
   /** When the last composition of an input method ended. */
   const composedAt = useRef(-Infinity);
@@ -190,8 +202,10 @@ export function Palette<Row>({
       open={open}
       onOpenChange={(next, { reason }) => {
         const escaped = !next && reason === "escape-key";
-        if (escaped && text !== "") onTextChange("");
-        else if (!escaped || onEscape?.() !== true) onOpenChange(next);
+        if (!escaped) onOpenChange(next);
+        else if (onEscape?.() === true) return;
+        else if (text !== "") onTextChange("", 0);
+        else onOpenChange(next);
       }}
     >
       <BaseDialog.Portal>
@@ -227,7 +241,7 @@ export function Palette<Row>({
                 // What is typed runs the way of its script. The placeholder is in English.
                 dir={text === "" ? "ltr" : "auto"}
                 value={text}
-                onChange={(event) => onTextChange(event.target.value)}
+                onChange={(event) => onTextChange(event.target.value, event.target.selectionStart)}
                 onCompositionStart={() => onComposing?.(true)}
                 onCompositionEnd={(event) => {
                   composedAt.current = event.timeStamp;

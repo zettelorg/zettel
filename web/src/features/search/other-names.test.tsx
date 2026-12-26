@@ -108,4 +108,74 @@ describe("the other names of a page", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
+
+  describe("on a slow line", () => {
+    const four = aNode(2, {
+      title: "Numbers",
+      other_names: ["One", "Two", "Three", "Four"],
+      level: "edit",
+    });
+
+    /** A server that answers each change when the test says so, with the names it was sent. */
+    function slow() {
+      const waiting: { names: string[]; answer: (refuse?: boolean) => void }[] = [];
+      mockApi({
+        [EDIT]: ({ body }) =>
+          new Promise((resolve) => {
+            const names = body.edit === "set_other_names" ? body.names : [];
+            const answer = (refuse = false) => {
+              resolve(refuse ? apiFailure("forbidden") : aPage({ ...four, other_names: names }));
+            };
+            waiting.push({ names, answer });
+          }),
+      });
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <UiProvider>
+            <OtherNames page={four} />
+          </UiProvider>
+        </QueryClientProvider>,
+      );
+      const remove = (name: string) =>
+        screen.getByRole("button", { name: `Remove the name ${name}` });
+      return { waiting, remove, user: userEvent.setup() };
+    }
+
+    it("builds each change on the one before it, and sends them one after the other", async () => {
+      const { waiting, remove, user } = slow();
+      await user.click(remove("One"));
+      await user.click(remove("Two"));
+      // Both are gone from the list at once.
+      expect(listed()).toEqual(["Three", "Four"]);
+      await waitFor(() => expect(waiting).toHaveLength(1));
+      expect(waiting[0]?.names).toEqual(["Two", "Three", "Four"]);
+      waiting[0]?.answer();
+      await waitFor(() => expect(waiting).toHaveLength(2));
+      // Without "One", which the change before it took away.
+      expect(waiting[1]?.names).toEqual(["Three", "Four"]);
+      waiting[1]?.answer();
+      // The page itself still says four names: the server's answer is what counts.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(listed()).toEqual(["Three", "Four"]);
+    });
+
+    it("takes a refused change back once nothing else is on its way", async () => {
+      const { waiting, remove, user } = slow();
+      await user.click(remove("One"));
+      expect(listed()).toEqual(["Two", "Three", "Four"]);
+      await waitFor(() => expect(waiting).toHaveLength(1));
+      waiting[0]?.answer(true);
+      expect(
+        await screen.findByText(/The other names of “Numbers” were not changed\./),
+      ).toBeVisible();
+      expect(listed()).toEqual(["One", "Two", "Three", "Four"]);
+    });
+
+    it("leaves the focus in the field after a name was taken away by a key", async () => {
+      const { remove, user } = slow();
+      remove("Two").focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("textbox", { name: "Other names" })).toHaveFocus();
+    });
+  });
 });

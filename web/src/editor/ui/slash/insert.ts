@@ -1,11 +1,18 @@
 import { getNodeType } from "@tiptap/core";
 import type { Node, Schema } from "@tiptap/pm/model";
-import { type Command, type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+  type Command,
+  type EditorState,
+  type Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 
 import type { BlockColor } from "@/api/types";
 
-import { type FlatBlock, indexAt, readBlocks, subtreeEnd } from "../../flat/model";
+import { type FlatBlock, indexAt, readBlocks } from "../../flat/model";
 import { type Target, turnInto } from "../../flat/turnInto";
+import { belowFamily } from "../steps";
 
 /** The block with the caret, if the caret is in a block of the page and not in a table. */
 export function caretBlock({ doc, selection }: EditorState): FlatBlock | null {
@@ -13,14 +20,21 @@ export function caretBlock({ doc, selection }: EditorState): FlatBlock | null {
   return $from.depth === 1 ? (readBlocks(doc)[indexAt(doc, $from.pos)] ?? null) : null;
 }
 
-/** Just below a block and all its children. A block put right after it would take them over. */
-function below(state: EditorState, block: FlatBlock): number {
-  const blocks = readBlocks(state.doc);
-  return blocks[subtreeEnd(blocks, block.index) - 1]?.end ?? block.end;
-}
+const below = (state: EditorState, block: FlatBlock): number =>
+  belowFamily(readBlocks(state.doc), block);
 
 /** `isEmpty`: the block with the caret has no text, and stays below what is made. */
 type Blocks = (schema: Schema, indent: number, isEmpty: boolean) => Node[];
+
+/** The caret in blocks that were put at `at`: in the first that has text, however many have none. */
+function caretIn(tr: Transaction, at: number, nodes: readonly Node[]): Selection {
+  let pos = at;
+  for (const node of nodes) {
+    if (node.isTextblock) return TextSelection.create(tr.doc, pos + 1);
+    pos += node.nodeSize;
+  }
+  return TextSelection.near(tr.doc.resolve(at + 1));
+}
 
 /**
  * Puts new blocks next to the one with the caret, and never in its place: somebody else may be
@@ -40,7 +54,7 @@ export function insertBeside(make: Blocks): Command {
     }
     const at = below(state, block);
     tr.insert(at, nodes);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1)));
+    tr.setSelection(caretIn(tr, at, nodes));
     dispatch?.(tr.scrollIntoView());
     return true;
   };

@@ -6,7 +6,7 @@ import { idOf, readBlocks, subtreeEnd } from "../flat/model";
 import { linkKept } from "../ui/format/marks";
 import { onBlock, type Reach } from "../ui/handle/actions";
 import { keep, type Kept } from "../ui/kept";
-import { idAt } from "../ui/steps";
+import { idAt, type StepName } from "../ui/steps";
 import { type Client, wholePosition } from "./client";
 import { TRACKED } from "./trace";
 
@@ -64,6 +64,7 @@ function family({ state }: Editor, id: string): ReadonlySet<string> {
 export function chooseFromMenu(
   client: Client,
   name: string,
+  step: StepName,
   command: Command,
   reach: Reach = "family",
 ): void {
@@ -73,7 +74,7 @@ export function chooseFromMenu(
   held.set(client, { ...heldBy(client), block: null });
   const before = portraits(editor);
   const meant = reach === "alone" ? new Set([block]) : family(editor, block);
-  onBlock(editor, block, command, reach);
+  onBlock(editor, block, step, command, reach);
   const after = portraits(editor);
   for (const [id, was] of before) {
     if (meant.has(id) || after.get(id) === was) continue;

@@ -12,6 +12,7 @@ import type {
   WorkspaceId,
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { inviteId, useRemake } from "@/features/changes";
 import { refusals, type Secret } from "@/features/settings";
 
 import { atLeastLevel } from "./levels";
@@ -141,18 +142,25 @@ export function called({ label }: Pick<Invite, "label">): string {
 /** Makes a guest invite to the page. Its link goes to `show`, and is kept nowhere else. */
 export function useCreateGuestInvite(page_id: PageId, show: Show) {
   const { id } = useWorkspace();
-  return useSureChange({
+  const remake = useRemake({
+    idOf: inviteId,
+    takeBack: (invite_id) =>
+      request(`DELETE ${P}/guest-invites/{invite_id}`, {
+        path: { workspace_id: id, page_id, invite_id },
+      }),
+  });
+  const change = useSureChange({
     send: async (invite: NewGuestInvite) => {
-      const { link } = await request(`POST ${P}/guest-invites`, {
-        path: { workspace_id: id, page_id },
-        body: invite,
-      });
+      const { link } = await remake.instead(() =>
+        request(`POST ${P}/guest-invites`, { path: { workspace_id: id, page_id }, body: invite }),
+      );
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
     lists: [keys.pageInvites(id, page_id)],
     notDone: () => "The invite was not made.",
     known: () => modeRefusals,
   });
+  return { ...change, remakes: remake.needed };
 }
 
 const inviteGone = "This invite is gone: somebody has revoked it in the meantime.";

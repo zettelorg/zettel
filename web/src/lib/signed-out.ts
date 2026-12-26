@@ -20,10 +20,16 @@ export function markSignedOut(): void {
 /** Somebody signed in: the notes have done their work. */
 export function clearSignedOut(): void {
   writeStored(mark, null);
-  writeStored(owed, null);
+  writeStored(owedNote, null);
 }
 
-const owed = "sign-out-owed";
+/**
+ * The name of the note that a sign-out is owed to the server. It holds nothing of the person's, and
+ * erasing their data leaves it: every tab does that at a sign-out, and one that is slow would take
+ * the note of the tab that was asked. The server would keep the session, and the login page would
+ * find the person signed in.
+ */
+export const owedNote = "sign-out-owed";
 
 /** Whoever shows how far a sign-out has got, and whether this page is telling the server now. */
 const watchers = new Set<() => void>();
@@ -36,16 +42,16 @@ function changed(): void {
 /**
  * Notes that the person signed out here and the server has not confirmed it: it may still hold
  * the session, and the browser its cookie. Until the server was told, this browser asks it nothing
- * else in that person's name. Call it after `eraseLocalData()`, like the note above.
+ * else in that person's name.
  */
 export function markSignOutOwed(): void {
-  writeStored(owed, "yes");
+  writeStored(owedNote, "yes");
   changed();
 }
 
 /** The server has ended the session, or says that there is none. */
 export function clearSignOutOwed(): void {
-  writeStored(owed, null);
+  writeStored(owedNote, null);
   changed();
 }
 
@@ -78,7 +84,7 @@ export function useSignOutStanding(): SignOutStanding {
 
 /** Whether a sign-out here still has to reach the server. */
 export function signOutOwed(): boolean {
-  return readStored(owed) !== null;
+  return readStored(owedNote) !== null;
 }
 
 /** Whether somebody signed out in this browser and nobody has signed in since. */

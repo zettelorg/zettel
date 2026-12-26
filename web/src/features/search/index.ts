@@ -1,17 +1,19 @@
 /**
  * Search in the text of pages: what is asked of the server, the filters, and how they are written.
  */
-export { chips, withChips, type Chip, type Named } from "./filters";
 export { knownIn, type Nameable } from "./choices";
-export { nothingKnown, type Choice, type Known } from "./known";
+export { RANGES_UNDERSTOOD } from "./dates";
+export { chips, withChips, type Chip, type ListState, type Match, type Named } from "./filters";
 export {
-  parseShorthand,
-  shorthandNames,
+  nothingKnown,
+  pickerKinds,
+  type Choice,
+  type Known,
   type Lookup,
   type OpenFilter,
   type PickerKind,
-  type Shorthand,
-} from "./shorthand";
+} from "./known";
+export { parseShorthand, shorthandNames, type Shorthand, type Unread } from "./shorthand";
 export {
   questionKey,
   TextHits,

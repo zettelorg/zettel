@@ -9,9 +9,10 @@ use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 14] = [
+const GLOBAL: [&str; 15] = [
     "_sqlx_migrations",
     "blob_stores",
+    "done_changes",
     // Of workspaces that may be gone.
     "dropped_blobs",
     "identities",
@@ -228,10 +229,10 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 
 /// Unique and foreign keys that only a bug can violate, so breaking one is a 500 and belongs in the
 /// log: the hash of a random secret, an account or workspace that was looked up in the same
-/// transaction, a row that is replaced on purpose (`password_resets_user_key`), the tree of pages and
-/// their access lists and files, which only change under the workspace's lock, or what is on a page,
-/// which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 81] = [
+/// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
+/// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
+/// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
+const ONLY_A_BUG: [&str; 83] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -252,6 +253,7 @@ const ONLY_A_BUG: [&str; 81] = [
     "blobs.blobs_content_key",
     "blobs.blobs_store_id_fkey",
     "blobs.blobs_workspace_id_fkey",
+    "done_changes.done_changes_user_id_fkey",
     "dropped_blobs.dropped_blobs_store_id_fkey",
     "files.files_blob_fkey",
     "files.files_created_by_fkey",
@@ -310,6 +312,7 @@ const ONLY_A_BUG: [&str; 81] = [
     "sso_sessions.sso_sessions_identity_fkey",
     "sso_sessions.sso_sessions_session_id_fkey",
     "token_activity.token_activity_member_fkey",
+    "token_activity.token_activity_refused",
     "token_reads.token_reads_member_fkey",
     "workspace_storage.workspace_storage_workspace_id_fkey",
     "workspaces.workspaces_created_by_fkey",

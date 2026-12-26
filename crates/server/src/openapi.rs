@@ -5,14 +5,16 @@ use std::sync::LazyLock;
 use axum::http;
 use serde_json::{Map, Value};
 use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
-use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Schema, SchemaFormat};
+use utoipa::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
+use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Required, Schema, SchemaFormat};
 use utoipa::{OpenApi, ToResponse, ToSchema as _};
-use zettel_api::{ApiErrorBody, ApiErrorCode};
+use zettel_api::{ApiErrorBody, ApiErrorCode, CHANGE_KEY, ChangeKey};
 use zettel_ops::{Body, Catalog, Operation, Problems};
 
 use crate::ApiError;
 use crate::app_error::AppError;
 use crate::error::status;
+use crate::http::is_made_once;
 use crate::router::documented;
 
 /// The parts of the document that no route brings with it. Schemas are pulled in
@@ -27,6 +29,8 @@ use crate::router::documented;
             ApiErrorBody,
             // In the address after a sign-in that failed.
             zettel_api::SsoFailure,
+            // In a header of every change.
+            zettel_api::ChangeKey,
             // On the event socket.
             zettel_api::WorkspaceEvent,
             // On the socket of a page, inside its frames.
@@ -84,8 +88,9 @@ fn statuses() -> Extensions {
     ExtensionsBuilder::new().add("x-status", table).build()
 }
 
-/// Adds what the layers around the routes answer (`http::layers`), so that no route has to remember it:
-/// 403 to a change that another site asks for, and 413 to a body that is too large.
+/// Adds what the layers around the routes read and answer (`http::layers`), so that no route has to remember
+/// it: 403 to a change that another site asks for, 413 to a body that is too large, and the key of a change,
+/// with 409 to the second one.
 pub(crate) fn describe_layers(document: &mut Document) {
     let refusal = || {
         RefOr::Ref(Ref::from_response_name(
@@ -100,13 +105,47 @@ pub(crate) fn describe_layers(document: &mut Document) {
             &mut item.delete,
         ];
         for operation in changes.into_iter().flatten() {
+            let id = operation.operation_id.as_deref().unwrap_or_default();
+            let does = if is_made_once(id) {
+                MADE_ONCE
+            } else {
+                NOT_MADE_ONCE
+            };
+            operation
+                .parameters
+                .get_or_insert_default()
+                .push(change_key(does));
             let responses = &mut operation.responses.responses;
+            responses.entry("409".to_owned()).or_insert_with(refusal);
             responses.entry("403".to_owned()).or_insert_with(refusal);
             if operation.request_body.is_some() {
                 responses.entry("413".to_owned()).or_insert_with(refusal);
             }
         }
     }
+}
+
+const MADE_ONCE: &str = "Makes sure that the change is made once. Send a new random UUID with each change, and \
+    the same one when you send the same request again. If it was done before, nothing is changed and the \
+    answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your \
+    account. With another path, query or body it is `bad_request`; of a file only the size is compared. \
+    Signing in and out and whatever only reads take no notice of it.";
+
+const NOT_MADE_ONCE: &str = "Taken, and not used here yet: a request that arrives twice is done twice. One that \
+    says which version it replaces changes nothing the second time, because there is another version then. \
+    Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page \
+    before you repeat it.";
+
+/// The header that every change takes: see `http::once`.
+fn change_key(does: &str) -> RefOr<Parameter> {
+    let schema = Ref::from_schema_name(ChangeKey::name());
+    let key = ParameterBuilder::new()
+        .name(CHANGE_KEY)
+        .parameter_in(ParameterIn::Header)
+        .required(Required::False)
+        .description(Some(does))
+        .schema(Some(schema));
+    RefOr::T(key.build())
 }
 
 /// The whole document: what `/api/openapi.json` serves. Building it needs no

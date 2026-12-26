@@ -44,6 +44,8 @@ pub enum WriteBody {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct WrittenBody {
+    /// The version with the change. After `append` it does not do as `expected`: somebody else may have
+    /// written something that the caller has not read. Read the page to replace it.
     pub version: BodyPoint,
 }
 
@@ -67,6 +69,13 @@ impl MarkdownVersion {
         bytes[..BodyPoint::BYTES].copy_from_slice(body.as_bytes());
         bytes[BodyPoint::BYTES..].copy_from_slice(&names);
         Self(bytes)
+    }
+
+    /// For somebody who does not know all that is on the page. Pieces of it can be exchanged, since whoever
+    /// names a piece has read it, but no names are those of this version, so it is never replaced as a whole.
+    #[must_use]
+    pub fn unread(body: BodyPoint) -> Self {
+        Self::new(body, [0; 8])
     }
 
     /// The version of the page.
@@ -118,6 +127,9 @@ pub enum WriteMarkdown {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct WrittenMarkdown {
+    /// The version with the change. After `append`, and when a name in the text has changed since it was read,
+    /// it only does for the next `exchange`. Before a `replace` the page has to be read: it has something
+    /// in it that the caller may not know.
     pub version: MarkdownVersion,
     /// What the Markdown said and a page cannot hold, and what changed blocks had to give up.
     pub lost: Vec<MarkdownLoss>,

@@ -256,6 +256,20 @@ describe("what the lines say about the search in the text", () => {
     expect(model.view().readAs).toEqual([]);
   });
 
+  it("that pages are missing here, only while the server has not answered for all titles", () => {
+    const { model, answer, texts } = searching(lists({ complete: false }));
+    model.type("budget");
+    answer("budget", budget);
+    expect(model.view().note).toBe("incomplete");
+    // The server looks through every title of the workspace, however many this browser holds.
+    texts.found([aHit(minutes)]);
+    expect(model.view().note).toBeNull();
+    model.type("budgets");
+    answer("budgets", budget);
+    texts.fail("refused");
+    expect(model.view().note).toBe("incomplete");
+  });
+
   it("nothing at all for one letter, for actions, or before anything is typed", () => {
     const { model, answer, texts } = searching(lists({ recent: [visit(pie)] }));
     expect(texts.asked()).toBeNull();
@@ -290,7 +304,7 @@ describe("a screen reader", () => {
     pass(ANNOUNCE_MS);
     expect(model.view().announcement).toBe("");
     texts.found([]);
-    expect(model.view().announcement).toBe("Nothing found");
+    expect(model.view().announcement).toBe("Nothing found for “zzz”.");
   });
 });
 
@@ -343,6 +357,24 @@ describe("closing the switcher", () => {
 });
 
 describe("a page that is taken from the reader while the list is open", () => {
+  it("is gone from every answer that is kept, also from one that is not on screen then", () => {
+    const secret = aNode(14, { title: "Secret" });
+    const { model, answer, texts, drawn } = searching(lists({}, [budget, secret]));
+    model.type("secret");
+    answer("secret");
+    texts.found([aHit(secret)]);
+    // She types on, and another answer is on screen when the page is restricted.
+    model.type("secretx");
+    answer("secretx");
+    texts.found([]);
+    model.setLists(lists({}, [budget]));
+    // She deletes the letter, and the answer that was kept is shown again, without a request.
+    model.type("secret");
+    answer("secret");
+    texts.found([aHit(secret)]);
+    expect(drawn()).toEqual([]);
+  });
+
   it("leaves the list, whoever found it", () => {
     const pages = [budget, plan, minutes];
     const { model, answer, texts, drawn } = searching(lists({}, pages));

@@ -23,6 +23,8 @@ export const errorBehaviour = {
   unknown_route: "page",
   method_not_allowed: "toast",
   conflict: "toast",
+  // Few ever come this far: see `done-before.ts`.
+  already_done: "inline",
   email_taken: "inline",
   slug_taken: "inline",
   last_owner: "toast",
@@ -40,6 +42,7 @@ export const errorBehaviour = {
   payload_too_large: "toast",
   quota_exceeded: "toast",
   rate_limited: "inline",
+  page_busy: "toast",
   internal: "toast",
   outcome_unknown: "toast",
   unavailable: "toast",
@@ -96,6 +99,56 @@ export function behaviourOf(error: unknown): ErrorBehaviour {
   return code === null ? "toast" : errorBehaviour[code];
 }
 
+/** What the button says that takes back what nobody has seen the secret of, and makes another. */
+export const REMAKE = "Take it back and make another";
+
+/**
+ * What was in the answer that got lost:
+ *
+ * - `link`: a new link for something that was there before, and has one at a time;
+ * - `secret`: the secret of something new, which stays valid whatever is made next;
+ * - `news`: nothing but how things are now, which any screen shows.
+ */
+export type Lost = "link" | "secret" | "news";
+
+/** A change was made by the same request before, and what that answered cannot be had again. */
+export class DoneBefore extends ApiError {
+  readonly lost: Lost;
+
+  constructor({ status, message, body }: ApiError, lost: Lost) {
+    super(status, message, body);
+    this.name = "DoneBefore";
+    this.lost = lost;
+  }
+}
+
+const lostWords: Record<Lost, string> = {
+  link: "A new link was made, but it got lost on the way to you, and it cannot be shown again. Make another one, which takes its place.",
+  secret:
+    "It was made, but its secret got lost on the way to you, and it cannot be shown again. If it is in the list, revoke it there, and make another.",
+  news: "This was done, but the answer got lost on the way to you. Look at what is there now before you do anything else.",
+};
+
+function doneWords(error: ApiError): string {
+  const lost = "but it got lost on the way to you, and it cannot be shown again.";
+  switch (error.body?.made?.kind) {
+    case "token":
+      return `The token was made, ${lost} Take it back and make another.`;
+    case "invite":
+      return `The invite was made with a link, ${lost} Take it back and make another.`;
+    case "page":
+    case "copy":
+    case "space":
+    case "group":
+    case "workspace":
+    case "file":
+    case "files":
+    case "tag":
+    case undefined:
+      return lostWords[error instanceof DoneBefore ? error.lost : "news"];
+  }
+}
+
 /** One sentence about `error` for the person at the screen. Never a status, a URL or a stack. */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -103,6 +156,7 @@ export function errorMessage(error: unknown): string {
     if (error.code === "outcome_unknown") {
       return "This took too long, and may be saved or not. Look before you try again.";
     }
+    if (error.code === "already_done") return doneWords(error);
     if (error.body === null || error.status >= 500 || error.code === "internal") {
       return "Something went wrong on the server. Try again.";
     }

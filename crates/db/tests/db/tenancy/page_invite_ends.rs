@@ -175,7 +175,7 @@ async fn an_invite_ends_with_the_page_and_with_a_new_password_of_its_maker() -> 
     test_db.run(whose, &[&maker]).await?;
     let hash = SecretHash::of(&ResetToken::try_from(world.reset_token.clone())?);
     let password = PasswordHash::of(&NewPassword::try_from("correct horse".to_owned())?);
-    db.reset_password(&hash, &password).await?;
+    db.reset_password(&hash, &password, None).await?;
     let log = log(&test_db, world.a.id).await?;
     assert_eq!(log, ["page_invite_revoked"], "without naming the page");
     assert_eq!(code(db.preview_invite(&made(&token)?, None).await), INVALID);

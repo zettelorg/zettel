@@ -1,5 +1,10 @@
 import type { Node } from "@tiptap/pm/model";
-import { type EditorState, Selection, type SelectionBookmark } from "@tiptap/pm/state";
+import {
+  type EditorState,
+  NodeSelection,
+  Selection,
+  type SelectionBookmark,
+} from "@tiptap/pm/state";
 import type { Mappable } from "@tiptap/pm/transform";
 
 import { type FlatBlock, idOf, readBlocks, subtreeEnd } from "../../flat/model";
@@ -196,4 +201,15 @@ export const blockSelection = (doc: Node, anchorIndex: number, headIndex = ancho
 export function isAmongChosen({ selection }: EditorState, index: number): boolean {
   if (!(selection instanceof BlockSelection)) return false;
   return index >= selection.$from.index(0) && index < selection.$to.index(0);
+}
+
+/**
+ * Whether whole blocks are selected, and no text: blocks that were chosen, or one block of the page
+ * that the arrow keys or a click selected, such as a picture. What is typed never takes their place.
+ */
+export function holdsBlocks({ selection }: EditorState): boolean {
+  if (selection instanceof BlockSelection) return true;
+  return (
+    selection instanceof NodeSelection && selection.node.isBlock && selection.$from.depth === 0
+  );
 }

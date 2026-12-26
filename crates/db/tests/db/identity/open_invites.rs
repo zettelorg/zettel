@@ -20,7 +20,7 @@ fn reset(db: &Db, world: &World) -> Result<JoinSet<Result<(), zettel_db::DbError
     let new = PasswordHash::of(&NewPassword::try_from("battery staple".to_owned())?);
     let db = db.clone();
     let mut resetting = JoinSet::new();
-    resetting.spawn(async move { db.reset_password(&token, &new).await.map(drop) });
+    resetting.spawn(async move { db.reset_password(&token, &new, None).await.map(drop) });
     Ok(resetting)
 }
 

@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
-use zettel_api::{ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId};
+use zettel_api::{
+    ApiErrorCode, ApiTokenSecret, DuplicatedPage, PageId, SubpageCopy, TokenScope, WorkspaceId,
+};
+use zettel_db::tree::CopiedText;
 use zettel_db::{
     Channel, ClientInfo, Db, DbError, Principal, Refusal, Scope, SecretHash, SessionPrincipal,
     SessionSecret,
@@ -104,4 +107,17 @@ pub(crate) async fn token_scope(
 ) -> Result<Scope> {
     let secret = fixture.api_token(test_db, actor, scope).await?;
     program(db, fixture, secret).await
+}
+
+/// Copies pages as the server does, but for what is on them: nothing may be.
+pub(crate) async fn copy_pages(
+    db: &Db,
+    scope: &Scope,
+    page: PageId,
+    subpages: SubpageCopy,
+) -> Result<DuplicatedPage, DbError> {
+    let plan = db.plan_copy(scope, page, subpages).await?;
+    let nothing = CopiedText::default();
+    let copied = db.duplicate_page(scope, &plan, None, &nothing);
+    copied.await?.ok_or(Refusal::SOURCES_CHANGE.into())
 }

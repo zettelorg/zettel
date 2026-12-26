@@ -84,4 +84,29 @@ describe("Markdown at the start of a line", () => {
     press(again, "Backspace");
     expect(shown(again)).toEqual([""]);
   });
+
+  it("is a step of its own between what was typed before it and what is typed behind it", () => {
+    const page = typed("first");
+    const undo = () => {
+      act(() => {
+        page.editor.commands.undo();
+      });
+    };
+    press(page, "Enter");
+    typeText(page, "- ");
+    typeText(page, "item");
+    expect(shown(page)).toEqual(["first", "bulleted:item"]);
+    undo();
+    expect(shown(page)).toEqual(["first", "bulleted:"]);
+    // The list goes, and the signs that were typed for it are there again.
+    undo();
+    expect(shown(page)).toEqual(["first", "- "]);
+    undo();
+    expect(shown(page)).toEqual([""]);
+    act(() => {
+      page.editor.commands.redo();
+      page.editor.commands.redo();
+    });
+    expect(shown(page)).toEqual(["first", "bulleted:"]);
+  });
 });

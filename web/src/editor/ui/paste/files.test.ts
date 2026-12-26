@@ -1,14 +1,24 @@
 import { act, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CopiedFile, FileId, PageId, StoredFile } from "@/api/types";
 import { testId } from "@/test/ids";
 
+import { sharedFiles } from "../files/lazy";
 import { NOT_HERE } from "../files/pieces";
 import { COPYING, UNCHECKED, UNCOPIED } from "../files/standing";
 import type { FileStore } from "../files/store";
+import { slowParts } from "../files/testing";
 import { uploadsOf } from "../files/uploads";
-import { caretAt, closePagesAfterEach, openPair, shown, typeText, type OpenPage } from "../testing";
+import {
+  caretAt,
+  closePagesAfterEach,
+  openPage,
+  openPair,
+  shown,
+  typeText,
+  type OpenPage,
+} from "../testing";
 import { attributes, openForPaste, paste } from "./testing";
 
 closePagesAfterEach();
@@ -56,8 +66,8 @@ const [cat, dog] = [testId("FileId", 1), testId("FileId", 3)];
 const firstCopy = testId("FileId", 50);
 
 /** What copying a picture and a file on a page with those files puts on the clipboard. */
-function copied(store: FileStore | null): string {
-  const page = openForPaste(["image:", "file:", "text"], store);
+function copied(store: FileStore | null, lazy = sharedFiles): string {
+  const page = openForPaste(["image:", "file:", "text"], store, lazy);
   act(() => {
     const { state, view } = page.editor;
     const tr = state.tr.setNodeAttribute(0, "fileId", cat).setNodeAttribute(0, "alt", "A cat");
@@ -85,6 +95,48 @@ const fileIds = (page: OpenPage): unknown[] => attributes(page, "fileId").flat()
 
 /** Two people on the page with those files, drawn as the app draws it. */
 const pair = (lines: readonly string[], store: FileStore) => openPair(lines, [{ files: store }]);
+
+describe("blocks with files, before what copies files has been fetched", () => {
+  it("are pasted at once, and their files are copied when it has come", async () => {
+    const html = copied(pageStore(pageA, [cat, dog]).store);
+    const { store, copies, asked } = pageStore(pageB);
+    const slow = slowParts();
+    const page = openPage(["", "here"], { ui: [{ files: store, loadFiles: slow.load }] });
+    caretAt(page, [0, 0]);
+    paste(page, html);
+    expect(shown(page)).toEqual(["image:", "file:", "here"]);
+    expect(fileIds(page)).toEqual([cat, dog, undefined]);
+    expect(copies).toHaveLength(0);
+    await slow.arrive();
+    expect(copies.map(({ from, files }) => [from, files])).toEqual([[pageA, [cat, dog]]]);
+    // They are first drawn as what they are: being copied, and not as files that this page is
+    // asked about.
+    expect(drawn(page).getAllByText(COPYING)).toHaveLength(2);
+    expect(asked.lists).toBe(0);
+    act(() => copies[0]?.answer());
+    await allSettled();
+    expect(fileIds(page)).toEqual([firstCopy, testId("FileId", 51), undefined]);
+  });
+
+  it("say on the clipboard that they are from this page", () => {
+    const slow = slowParts();
+    const html = copied(pageStore(pageA, [cat, dog]).store, slow.lazy);
+    expect(html.match(/data-from-page="[^"]+"/gu)).toEqual([
+      `data-from-page="${pageA}"`,
+      `data-from-page="${pageA}"`,
+    ]);
+    // Copying fetches nothing by itself.
+    expect(slow.lazy.here()).toBeNull();
+  });
+
+  it("are not asked about when what is pasted says nothing of pages", () => {
+    const slow = slowParts();
+    const page = openForPaste([""], pageStore(pageB).store, slow.lazy);
+    paste(page, "<p>Words of <b>another</b> program</p>");
+    expect(shown(page)).toEqual(["Words of another program"]);
+    expect(slow.load).not.toHaveBeenCalled();
+  });
+});
 
 describe("blocks with files, copied from page to page", () => {
   it("say on the clipboard which page they are from", () => {
@@ -151,7 +203,8 @@ describe("blocks with files, copied from page to page", () => {
     paste(a, pictureOf(pageA, cat));
     await allSettled();
     expect(copies).toHaveLength(1);
-    expect(fileIds(a)).toEqual([firstCopy, undefined, firstCopy]);
+    // A picture that is pasted last gets a line below it, to go on writing in.
+    expect(fileIds(a)).toEqual([firstCopy, undefined, firstCopy, undefined]);
   });
 
   it("leave alone what the person marks while the server is asked", async () => {
@@ -211,7 +264,7 @@ describe("blocks with files, copied from page to page", () => {
     await allSettled();
     sync();
     for (const page of [a, b]) {
-      expect(shown(page)).toEqual(["one", "two", "image:"]);
+      expect(shown(page)).toEqual(["one", "two", "image:", ""]);
       expect(fileIds(page)[2]).toBe(cat);
       expect(drawn(page).queryByRole("button", { name: "Add an image" })).toBeNull();
       expect(drawn(page).getByRole("img")).toHaveAttribute("src", `/files/${cat}`);
@@ -293,6 +346,7 @@ describe("a file that the server cannot be asked about", () => {
   });
 
   it("is not called missing for a picture that does not load, until the server has said so", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const files = pageStore(pageA, []);
     files.asked.list = "fails";
     const { a } = pair(["image:", "text"], files.store);
@@ -302,19 +356,28 @@ describe("a file that the server cannot be asked about", () => {
         state.tr.setNodeAttribute(0, "fileId", cat).setNodeAttribute(0, "alt", "A cat"),
       );
     });
-    act(() => {
-      drawn(a).getByRole("img").dispatchEvent(new Event("error"));
-    });
-    await allSettled();
+    const breakPicture = async () => {
+      act(() => {
+        drawn(a).getByRole("img").dispatchEvent(new Event("error"));
+      });
+      await allSettled();
+    };
+    // It is loaded again by itself a few times: the connection may be back by then.
+    for (const wait of [1_000, 3_000, 10_000]) {
+      await breakPicture();
+      expect(drawn(a).queryByText(UNCHECKED)).toBeNull();
+      expect(drawn(a).queryByText(NOT_HERE)).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(wait);
+      });
+    }
+    await breakPicture();
     expect(drawn(a).getByText(UNCHECKED)).toBeInTheDocument();
     expect(drawn(a).queryByText(NOT_HERE)).toBeNull();
     files.asked.list = "answers";
     act(() => drawn(a).getByRole("button", { name: "Try again" }).click());
     // The picture is tried again, and only when it fails once more is it what the server says.
-    act(() => {
-      drawn(a).getByRole("img").dispatchEvent(new Event("error"));
-    });
-    await allSettled();
+    await breakPicture();
     expect(drawn(a).getByText(NOT_HERE)).toBeInTheDocument();
     expect(fileIds(a)[0]).toBe(cat);
   });

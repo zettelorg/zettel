@@ -29,7 +29,8 @@ function setUp() {
       });
     },
   });
-  const hits = new TextHits(new QueryClient(), family);
+  const client = new QueryClient();
+  const hits = new TextHits(client, family);
   const changes = vi.fn();
   hits.subscribe(changes);
   const texts = () => sent.map(({ text }) => text);
@@ -38,7 +39,7 @@ function setUp() {
     return vi.advanceTimersByTimeAsync(0);
   };
   const titles = () => hits.state().answer?.hits.map(({ page }) => page.title);
-  return { api, hits, changes, sent, texts, answer, titles };
+  return { api, client, hits, changes, sent, texts, answer, titles };
 }
 const rest = () => vi.advanceTimersByTimeAsync(ASK_AFTER_MS);
 
@@ -206,6 +207,59 @@ describe("asking the server for the text of pages", () => {
     expect(texts()).toEqual(["so", "so"]);
   });
 
+  it("knows the pages of every answer it keeps, on screen or not", async () => {
+    const { hits, answer } = setUp();
+    hits.ask(asking("so"));
+    await rest();
+    await answer("so", found([aHit(soup)]));
+    hits.ask(asking("st"));
+    await rest();
+    await answer("st", found([aHit(stew)]));
+    expect([...hits.kept()].sort()).toEqual([soup.id, stew.id].sort());
+    hits.forget();
+    expect([...hits.kept()]).toEqual([stew.id]);
+  });
+
+  it("takes back the request that nobody waits for any more", async () => {
+    const { hits, api, client } = setUp();
+    api.mock({ [SEARCH]: () => new Promise<SearchResponse>(() => undefined) });
+    hits.ask(asking("so"));
+    await rest();
+    const first = client.getQueryCache().getAll()[0];
+    expect(first?.state.fetchStatus).toBe("fetching");
+    hits.ask(asking("sou"));
+    await vi.advanceTimersByTimeAsync(0);
+    // The first request is given up as soon as the next key comes, not when its answer does.
+    expect(first?.state.fetchStatus).toBe("idle");
+    expect(first?.state.data).toBeUndefined();
+  });
+
+  it("sends no more filters than the server takes", async () => {
+    const { hits, sent } = setUp();
+    const many = Array.from({ length: 25 }, (_, days): SearchFilter => ({
+      filter: "edited",
+      within: { range: "last_days", days },
+    }));
+    hits.ask(asking("so", many));
+    await rest();
+    expect(sent[0]?.filters).toHaveLength(20);
+  });
+
+  it("keeps no answer from an index that was still being built", async () => {
+    const { hits, texts, answer } = setUp();
+    hits.ask(asking("so"));
+    await rest();
+    await answer("so", found([aHit(soup)], { index: { index: "building", percent: 40 } }));
+    hits.ask(asking("sou"));
+    hits.ask(asking("so"));
+    // Asked again: by now the server may have read the rest.
+    expect(hits.state().status).toBe("waiting");
+    await rest();
+    expect(texts()).toEqual(["so", "so"]);
+    await answer("so", found([aHit(soup), aHit(stew)]));
+    expect(hits.state().answer?.index).toEqual({ index: "ready" });
+  });
+
   it("asks nothing any more once it is closed", async () => {
     const { hits, texts } = setUp();
     hits.ask(asking("so"));
@@ -243,8 +297,23 @@ describe("the next part of an answer", () => {
     await vi.advanceTimersByTimeAsync(0);
     await more;
     expect(titles()).toEqual(["Soup", "Stew"]);
-    expect(hits.state()).toMatchObject({ status: "answered", more: false });
+    expect(hits.state()).toMatchObject({ status: "answered", more: false, moreFailed: false });
     expect(hits.state().answer?.next).toBeNull();
     expect(asked).toEqual([null, "more"]);
+  });
+
+  it("says so when the next part does not come, and keeps what is listed", async () => {
+    const { hits, api, titles } = setUp();
+    api.mock({
+      [SEARCH]: ({ body }) =>
+        body.after === null ? found([aHit(soup)], { next }) : apiFailure("unavailable"),
+    });
+    hits.ask(asking("so"));
+    await rest();
+    await vi.advanceTimersByTimeAsync(0);
+    await hits.more();
+    expect(hits.state()).toMatchObject({ status: "answered", more: false, moreFailed: true });
+    expect(titles()).toEqual(["Soup"]);
+    expect(hits.state().answer?.next).toBe("more");
   });
 });

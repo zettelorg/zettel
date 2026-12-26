@@ -11,7 +11,7 @@ use zettel_api::{
 
 use crate::codec::decode;
 use crate::last_used::{NOTE_USE_AFTER, Used};
-use crate::{Db, DbError, Refusal, SecretHash, SessionSecret};
+use crate::{Db, DbError, NamedChange, Refusal, SecretHash, SessionSecret};
 
 /// A person signed in with a browser, never an API token. Its fields are private and only a lookup
 /// makes one, so holding it proves that the session was valid a moment ago.
@@ -23,9 +23,20 @@ pub struct SessionPrincipal {
     user_id: UserId,
     session_id: SessionId,
     instance_role: InstanceRole,
+    change: Option<NamedChange>,
 }
 
 impl SessionPrincipal {
+    /// The same person, who gives what they ask for a name.
+    #[must_use]
+    pub fn naming(self, change: Option<NamedChange>) -> Self {
+        Self { change, ..self }
+    }
+
+    pub(crate) fn change(&self) -> Option<NamedChange> {
+        self.change
+    }
+
     #[must_use]
     pub fn user_id(&self) -> UserId {
         self.user_id
@@ -50,6 +61,7 @@ impl SessionPrincipal {
             InstanceRole::Admin => Some(InstanceAdmin {
                 user_id: self.user_id,
                 session_id: self.session_id,
+                change: self.change,
             }),
             InstanceRole::User => None,
         }
@@ -62,9 +74,14 @@ impl SessionPrincipal {
 pub struct InstanceAdmin {
     user_id: UserId,
     session_id: SessionId,
+    change: Option<NamedChange>,
 }
 
 impl InstanceAdmin {
+    pub(crate) fn change(&self) -> Option<NamedChange> {
+        self.change
+    }
+
     #[must_use]
     pub fn user_id(&self) -> UserId {
         self.user_id
@@ -76,6 +93,7 @@ impl InstanceAdmin {
 pub struct Principal {
     user_id: UserId,
     credential: Credential,
+    change: Option<NamedChange>,
 }
 
 /// Where a credential may go, whatever the person behind it can open.
@@ -112,6 +130,16 @@ pub enum Credential {
 }
 
 impl Principal {
+    /// See [`SessionPrincipal::naming`].
+    #[must_use]
+    pub fn naming(self, change: Option<NamedChange>) -> Self {
+        Self { change, ..self }
+    }
+
+    pub(crate) fn change(&self) -> Option<NamedChange> {
+        self.change
+    }
+
     #[must_use]
     pub fn user_id(&self) -> UserId {
         self.user_id
@@ -131,6 +159,7 @@ impl From<SessionPrincipal> for Principal {
                 id: session.session_id,
                 instance_role: session.instance_role,
             },
+            change: session.change,
         }
     }
 }
@@ -245,6 +274,7 @@ impl TryFrom<SessionRow> for SessionPrincipal {
             user_id: UserId(row.user_id),
             session_id: SessionId(row.id),
             instance_role: decode(row.instance_role.as_str())?,
+            change: None,
         })
     }
 }
@@ -293,6 +323,7 @@ impl TokenRow {
                 reach,
                 channel,
             },
+            change: None,
         })
     }
 }

@@ -177,8 +177,17 @@ impl Browser {
 
     /// Types at the start of the first block, which is a paragraph with text.
     pub fn type_into_first(&mut self, text: &str) -> Result<()> {
+        self.type_into(0, text)
+    }
+
+    /// Types at the start of any block that is a paragraph with text.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is not.
+    pub fn type_into(&mut self, block: usize, text: &str) -> Result<()> {
         self.edit(&Edit::ReplaceText {
-            text: [0, 0].into(),
+            text: [block, 0].into(),
             range: 0..0,
             runs: vec![TextRun::new(text)],
         })

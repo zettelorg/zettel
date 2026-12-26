@@ -1,10 +1,11 @@
-//! The first content of a new page.
+//! The first content of a new document.
 
-use zettel_api::Block;
+use zettel_api::{Block, BlockContent, Inline};
 
-use super::write::{WriteError, write};
+use super::outline::canonical;
+use super::write::{WriteError, node, threads, write};
 use crate::engine::{
-    ClientId, DocEngine, Edit, EditError, Fault, OctoEngine, Snapshot, SnapshotError,
+    ClientId, DocEngine, Edit, EditError, Fault, Node, OctoEngine, Snapshot, SnapshotError,
 };
 use crate::schema::engine_config;
 
@@ -28,8 +29,41 @@ pub enum SeedError {
 ///
 /// When a block can only be read, or the page would be too large.
 pub fn seed(blocks: &[Block]) -> Result<Snapshot, SeedError> {
-    let nodes = write(blocks)?;
+    document_of(write(blocks)?)
+}
+
+/// The snapshot of a page that begins again with blocks that it has had, because its document is lost. All
+/// that can be read of it comes back: comments stay where they were, and of what this version does not know
+/// there is the text, which becomes a paragraph.
+///
+/// # Errors
+///
+/// When the page would be too large.
+pub fn seed_again(blocks: &[Block]) -> Result<Snapshot, SeedError> {
+    let blocks: Vec<Block> = blocks.iter().map(known).collect();
+    let blocks = canonical(&blocks);
+    let threads = threads(&blocks);
+    let nodes = blocks.iter().enumerate();
+    let nodes = nodes.map(|(place, block)| node(place, block, &threads));
+    document_of(nodes.collect::<Result<_, _>>()?)
+}
+
+fn document_of(nodes: Vec<Node>) -> Result<Snapshot, SeedError> {
     let mut page = OctoEngine::create(ClientId::random(), engine_config())?;
     page.edit(page.revision(), &Edit::ReplaceAll { nodes })?;
     Ok(page.encode_snapshot()?)
+}
+
+fn known(block: &Block) -> Block {
+    let mut block = block.clone();
+    if let BlockContent::Unsupported { text, .. } = &block.content {
+        let mut line = Vec::new();
+        for (index, text) in text.split('\n').enumerate() {
+            line.extend((index > 0).then_some(Inline::LineBreak));
+            let (text, marks) = (text.to_owned(), Vec::new());
+            line.extend((!text.is_empty()).then_some(Inline::Text { text, marks }));
+        }
+        block.content = BlockContent::Paragraph { text: line };
+    }
+    block
 }

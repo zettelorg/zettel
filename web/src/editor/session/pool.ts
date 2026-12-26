@@ -3,7 +3,7 @@ import type { PageId, WorkspaceId } from "@/api/types";
 import { onWake } from "@/lib/backoff";
 import { sessionHasEnded } from "@/lib/session-end";
 
-import { uploadsOf } from "../ui/files/uploads";
+import { uploadsOf } from "../ui/files/lazy";
 import { askPage } from "./ask";
 import { board, type Elsewhere, isNoWork, type UnsavedWork, type WayOut } from "./board";
 import { leaveWhenSaved } from "./leaving";

@@ -10,6 +10,7 @@ import { blockWithId, canEdit } from "../steps";
 import { draggedWith, dropBlocks, landingOf } from "./dragged";
 import { beforeAt, type Row } from "./drop";
 import type { DropPlace, HandleState } from "./held";
+import { depthAt, isBeside } from "./place";
 import { edgeScroll } from "./scroll";
 
 /** Names what is dragged as blocks of one editor, so that nothing else is taken for them. */
@@ -26,13 +27,6 @@ const CARRIED = "application/x-zettel-blocks";
 export const isBlockDrag = (event: DragEvent): boolean =>
   event.dataTransfer?.types.includes(CARRIED) === true;
 
-/** How wide one level of indent is drawn, in pixels. */
-export function indentStep(editor: Editor): number {
-  const styles = getComputedStyle(editor.view.dom);
-  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  return (Number.parseFloat(styles.getPropertyValue("--indent-step")) || 1.5) * rem;
-}
-
 const rowsOf = (editor: Editor): Row[] =>
   [...editor.view.dom.children].map((block) => {
     const { top, bottom, height } = block.getBoundingClientRect();
@@ -47,9 +41,7 @@ interface Pointer {
 /** Where the dragged blocks would land for a pointer there. */
 function placeAt(editor: Editor, ids: readonly string[], { clientX, clientY }: Pointer) {
   const before = beforeAt(rowsOf(editor), clientY);
-  const left = editor.view.dom.getBoundingClientRect().left;
-  const wanted = Math.max(0, Math.floor((clientX - left) / indentStep(editor)));
-  return landingOf(editor.state, ids, before, wanted);
+  return landingOf(editor.state, ids, before, depthAt(editor, before, clientX));
 }
 
 const isSame = (a: DropPlace | null, b: DropPlace | null): boolean =>
@@ -68,6 +60,34 @@ export const gripDrags = (grip: HTMLElement, state: HandleState): (() => void) =
 
 interface Source {
   source: { data: Record<string, unknown> };
+}
+
+/** Where a drag is: the pointer, and what it is over that takes a drop. */
+interface Location {
+  input: Pointer;
+  dropTargets: readonly unknown[];
+}
+
+/**
+ * The pointer, when the blocks may be let go where it is. The line is drawn and the blocks are
+ * dropped by this one answer, so there is never a line where a drop would do nothing.
+ */
+const over = ({ input, dropTargets }: Location): Pointer | null =>
+  dropTargets.length > 0 ? input : null;
+
+/**
+ * What takes the drop of dragged blocks. It lies over the whole window while blocks are dragged,
+ * and accepts them at the text and in the margin beside it: the grip that a drag begins at stands
+ * in that margin, and a block that is taken straight up or down never comes over the text itself.
+ */
+function dropZone(editor: Editor): HTMLElement {
+  const zone = document.createElement("div");
+  zone.hidden = true;
+  zone.dataset["dropZone"] = "";
+  zone.setAttribute("aria-hidden", "true");
+  zone.className = "fixed inset-0 z-(--layer-overlay)";
+  (editor.view.dom.parentElement ?? document.body).append(zone);
+  return zone;
 }
 
 /** What is known of the drag that is going on, beside the blocks it takes along. */
@@ -98,8 +118,8 @@ function drawLine(editor: Editor, state: HandleState, going: Going, hasScrolled:
   if (hasScrolled || !isSame(place, state.drop.get())) state.drop.set(place);
 }
 
-/** The pointer has moved. That counts only while blocks are dragged. */
-function moveTo(editor: Editor, state: HandleState, going: Going, pointer: Pointer): void {
+/** The pointer has moved, to where the blocks may be let go or away from there. */
+function moveTo(editor: Editor, state: HandleState, going: Going, pointer: Pointer | null): void {
   if (!state.dragged.get()) return;
   going.pointer = pointer;
   drawLine(editor, state, going, false);
@@ -112,7 +132,7 @@ function forget({ dragged, drop: line }: HandleState, going: Going): void {
   line.set(null);
 }
 
-/** The drag is over. Dropped on the page the blocks move; dropped elsewhere, or given up, they stay. */
+/** The drag is over. Let go where they may be, the blocks move; elsewhere, or given up, they stay. */
 function finish(editor: Editor, state: HandleState, going: Going, at: Pointer | null): void {
   const now = state.dragged.get();
   const place = now && at ? placeAt(editor, now.ids, at) : null;
@@ -128,24 +148,34 @@ function finish(editor: Editor, state: HandleState, going: Going, at: Pointer | 
  */
 export function watchDrags(editor: Editor, state: HandleState) {
   const going: Going = { pointer: null, grabbed: null };
+  const zone = dropZone(editor);
   const isOurs = ({ source }: Source) => source.data[OWNER] === state;
   const scrolling = edgeScroll(editor.view.dom, () => going.pointer?.clientY ?? null);
-  const end = () => {
+  const rest = () => {
     scrolling.stop();
+    zone.hidden = true;
+  };
+  const end = () => {
+    rest();
     forget(state, going);
   };
   const stop = combine(
-    dropTargetForElements({ element: editor.view.dom, canDrop: isOurs }),
+    dropTargetForElements({
+      element: zone,
+      canDrop: (drag) => isOurs(drag) && isBeside(editor, drag.input.clientX),
+    }),
     monitorForElements({
       canMonitor: isOurs,
       onDragStart: (drag) => {
-        if (begin(editor, state, going, drag)) scrolling.start();
+        if (!begin(editor, state, going, drag)) return;
+        zone.hidden = false;
+        scrolling.start();
       },
-      onDrag: ({ location }) => moveTo(editor, state, going, location.current.input),
+      onDrag: ({ location }) => moveTo(editor, state, going, over(location.current)),
       // Called however the drag ends: dropped here, dropped elsewhere, or given up with Escape.
-      onDrop: ({ location: { current } }) => {
-        scrolling.stop();
-        finish(editor, state, going, current.dropTargets.length > 0 ? current.input : null);
+      onDrop: ({ location }) => {
+        rest();
+        finish(editor, state, going, over(location.current));
       },
     }),
   );
@@ -160,6 +190,7 @@ export function watchDrags(editor: Editor, state: HandleState) {
     destroy: () => {
       end();
       stop();
+      zone.remove();
     },
   };
 }

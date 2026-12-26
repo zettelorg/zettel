@@ -14,7 +14,8 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{IntoResponses, ToResponse, ToSchema as _};
-use zettel_api::{ApiErrorBody, ApiErrorCode};
+use zettel_api::{ApiErrorBody, ApiErrorCode, Made};
+use zettel_db::Refusal;
 
 /// A failed API request: a machine-readable code plus a human message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +24,8 @@ pub struct ApiError {
     message: String,
     /// The part of the request that has to change.
     field: Option<String>,
+    /// What the change made that is not made again.
+    made: Option<Made>,
     /// Seconds, for the `Retry-After` header.
     retry_after: Option<u64>,
 }
@@ -34,7 +37,17 @@ impl ApiError {
             code,
             message: message.into(),
             field: None,
+            made: None,
             retry_after: None,
+        }
+    }
+
+    /// 409: the change was made by a request before this one, and made this.
+    pub(crate) fn already_done(made: Option<Made>) -> Self {
+        let Refusal { code, message } = Refusal::DONE_ALREADY;
+        Self {
+            made,
+            ..Self::new(code, message)
         }
     }
 
@@ -47,6 +60,17 @@ impl ApiError {
             ..Self::new(
                 ApiErrorCode::RateLimited,
                 "too many attempts, try again later",
+            )
+        }
+    }
+
+    /// 429: a page takes no change at this moment, and nothing was changed.
+    pub(crate) fn page_busy() -> Self {
+        Self {
+            retry_after: Some(1),
+            ..Self::new(
+                ApiErrorCode::PageBusy,
+                "this page is busy with other changes, try again in a moment",
             )
         }
     }
@@ -119,6 +143,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         ApiErrorCode::NotFound | ApiErrorCode::UnknownRoute => StatusCode::NOT_FOUND,
         ApiErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
         ApiErrorCode::Conflict
+        | ApiErrorCode::AlreadyDone
         | ApiErrorCode::EmailTaken
         | ApiErrorCode::SlugTaken
         | ApiErrorCode::LastOwner
@@ -136,7 +161,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         ApiErrorCode::PayloadTooLarge | ApiErrorCode::QuotaExceeded => {
             StatusCode::PAYLOAD_TOO_LARGE
         }
-        ApiErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        ApiErrorCode::RateLimited | ApiErrorCode::PageBusy => StatusCode::TOO_MANY_REQUESTS,
         ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         ApiErrorCode::OutcomeUnknown => StatusCode::GATEWAY_TIMEOUT,
         ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
@@ -193,6 +218,7 @@ impl IntoResponse for ApiError {
             code: self.code,
             message: self.message,
             field: self.field,
+            made: self.made,
         };
         let retry_after = self
             .retry_after

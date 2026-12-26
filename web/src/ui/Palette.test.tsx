@@ -308,7 +308,7 @@ it("gives the focus back to its box after a press on a button of its own, by key
   expect(field).toHaveFocus();
 });
 
-it("lets its owner take something back with Escape before it closes", async () => {
+it("lets its owner take something back with Escape first, then empties the box, then closes", async () => {
   const user = userEvent.setup();
   let filters = 1;
   const onEscape = () => {
@@ -318,11 +318,12 @@ it("lets its owner take something back with Escape before it closes", async () =
   };
   render(<Filtered onChoose={nothing} onEscape={onEscape} />);
   await box();
+  // The owner's own goes first, and what was typed stays.
   await user.keyboard("x{Escape}");
-  expect(await box()).toHaveValue("");
-  // The box is empty: the filter goes, and the palette stays.
+  expect(filters).toBe(0);
+  expect(await box()).toHaveValue("x");
   await user.keyboard("{Escape}");
-  expect(screen.getByRole("combobox", { name: "Find a page" })).toBeInTheDocument();
+  expect(await box()).toHaveValue("");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
 });
