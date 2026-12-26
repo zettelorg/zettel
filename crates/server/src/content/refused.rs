@@ -99,6 +99,11 @@ fn ended(why: CloseReason) -> AppError {
         CloseReason::Stopping => {
             AppError::refused(ApiErrorCode::Unavailable, "the server is stopping")
         }
+        CloseReason::TooMuchOpen => {
+            let message =
+                "you have so many pages open that there is no room for this one: close some";
+            AppError::refused(ApiErrorCode::PageBusy, message)
+        }
         // Another room opens as soon as somebody asks for it. The rest is about sockets.
         CloseReason::Restarting
         | CloseReason::Busy

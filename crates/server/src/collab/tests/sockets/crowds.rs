@@ -12,7 +12,7 @@ use super::{Rig, ms};
 use crate::{Collab, Cpu};
 
 #[tokio::test]
-async fn a_ninth_tab_with_the_same_page_is_told_to_wait() -> Result<()> {
+async fn a_ninth_tab_with_the_same_page_is_told_to_close_one() -> Result<()> {
     let rig = Rig::new().await?;
     let (page, a) = (rig.pages.root, &rig.world.a);
     let mut tabs = Vec::new();
@@ -20,7 +20,7 @@ async fn a_ninth_tab_with_the_same_page_is_told_to_wait() -> Result<()> {
         tabs.push(rig.open(page, &a.member, client).await?);
     }
     let mut ninth = PageClient::join(rig.at(page), &a.member, Browser::new(9)?).await?;
-    assert_eq!(ninth.end().await?, Gone::Closed(1013));
+    assert_eq!(ninth.end().await?, Gone::Closed(4429));
     // Another page, and another person.
     rig.open(rig.pages.child, &a.member, 9).await?;
     rig.open(page, &a.owner, 10).await?;

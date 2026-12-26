@@ -19,7 +19,7 @@ use utoipa_axum::routes;
 use zettel_api::WIRE_LIMITS;
 
 pub(crate) use copies::duplicate;
-pub(crate) use memory::ContentMemory;
+pub(crate) use memory::ContentTurns;
 
 use crate::AppState;
 

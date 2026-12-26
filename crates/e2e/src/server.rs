@@ -24,6 +24,8 @@ const STOP_LIMIT: Duration = Duration::from_secs(10);
 pub struct Settings {
     address: SocketAddr,
     variables: BTreeMap<String, OsString>,
+    /// The system kills the server when it takes more than so many MiB.
+    limit: Option<usize>,
 }
 
 impl Settings {
@@ -37,6 +39,7 @@ impl Settings {
         let settings = Self {
             address,
             variables: BTreeMap::new(),
+            limit: None,
         };
         Ok(settings
             .set("DATABASE_URL", database_url)
@@ -57,6 +60,14 @@ impl Settings {
         self
     }
 
+    /// Puts the server into a group of its own that may take so many MiB, as a container does. It needs systemd, so
+    /// nothing that runs everywhere can use it.
+    #[must_use]
+    pub fn limit_to(mut self, mib: usize) -> Self {
+        self.limit = Some(mib);
+        self
+    }
+
     /// Where the server listens.
     #[must_use]
     pub fn address(&self) -> SocketAddr {
@@ -64,9 +75,32 @@ impl Settings {
     }
 
     fn command(&self) -> Result<Command> {
-        let mut command = Command::new(program("zettel")?);
+        let zettel = program("zettel")?;
+        let mut command = if let Some(mib) = self.limit {
+            // It becomes the server, under the same process id.
+            let mut command = Command::new("systemd-run");
+            let scope = [
+                "--user",
+                "--scope",
+                "--quiet",
+                "-p",
+                "MemorySwapMax=0",
+                "-p",
+            ];
+            command.args(scope).arg(format!("MemoryMax={mib}M"));
+            command.arg("--").arg(zettel);
+            command
+        } else {
+            Command::new(zettel)
+        };
+        command.env_clear();
+        if self.limit.is_some() {
+            // Where systemd is.
+            let session = ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+            let found = session.map(|name| Some((name, std::env::var_os(name)?)));
+            command.envs(found.into_iter().flatten());
+        }
         command
-            .env_clear()
             .envs(&self.variables)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

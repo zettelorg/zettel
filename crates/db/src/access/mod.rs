@@ -18,6 +18,7 @@ mod restrict;
 mod space_order;
 mod spaces;
 mod standing;
+mod visits;
 
 pub(crate) use audience::people_cte;
 pub(crate) use chain::chain_cte;
@@ -32,3 +33,4 @@ pub use lists::PageList;
 pub(crate) use lists::{list_in, stored_list};
 pub(crate) use orphans::{held, stamp};
 pub(crate) use readers::readers_of;
+pub use visits::{Standing, Visit};

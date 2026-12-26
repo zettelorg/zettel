@@ -95,6 +95,38 @@ async fn a_page_opens_with_its_snapshot_and_the_entries_after_it() -> Result<()>
     server.close().await
 }
 
+/// Whoever opens a page can find out first whether there is room for it.
+#[tokio::test]
+async fn the_size_of_a_page_is_that_of_what_is_read() -> Result<()> {
+    let server = Server::start().await?;
+    let expect_size = async |page: PageId| -> Result<usize> {
+        let read = server.read(page).await?.content;
+        let log = read.log.iter().map(|entry| entry.as_bytes().len());
+        let bytes = read.snapshot.map_or(0, |bytes| bytes.len()) + log.sum::<usize>();
+        let body = server.body(page).await?;
+        assert_eq!(server.db().body_bytes(&body).await?, bytes);
+        Ok(bytes)
+    };
+    let page = server.pages.child;
+    let log_only = expect_size(page).await?;
+    let read = server.read(page).await?;
+    let new = NewSnapshot {
+        generation: read.body.generation,
+        replaces: LogSeq::START,
+        through: read.last,
+        snapshot: load(&read.content, ClientId::random())?.encode_snapshot()?,
+    };
+    let body = server.body(page).await?;
+    let stored = server.db().store_snapshot(server.writer(), &body, &new);
+    assert!(stored.await?);
+    let snapshot_only = expect_size(page).await?;
+    server.write(page, &["The third line"]).await?;
+    assert!(expect_size(page).await? > snapshot_only);
+    assert!(log_only > 0 && snapshot_only > 0);
+    assert_eq!(expect_size(server.pages.restricted).await?, 0);
+    server.close().await
+}
+
 /// A snapshot is stored between the two reads, and the rows that it holds are cleaned away. The old snapshot
 /// without them would have a hole.
 #[tokio::test]

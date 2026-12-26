@@ -7,7 +7,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
 
 use crate::collab::{Collab, WriterDb};
-use crate::{AppState, Config, Cpu};
+use crate::{AppState, Config, Cpu, Memory};
 
 pub(super) struct Stage {
     pub(super) test_db: TestDb,
@@ -24,7 +24,11 @@ impl Stage {
         let world = World::create(&test_db).await?;
         let pages = PageWorld::create(&test_db, &world.a).await?;
         let Started { db, lock, writer } = zettel_db::body::start(&test_db.url()).await?;
-        let collab = Collab::new(WriterDb::new(db.clone(), writer), Cpu::default());
+        let collab = Collab::new(
+            WriterDb::new(db.clone(), writer),
+            Cpu::default(),
+            Memory::from_mib(1024),
+        );
         let state = AppState::new(db, Config::for_tests()).with_collab(collab);
         let secret = SessionSecret::parse(&world.a.member.session_token).context("no secret")?;
         let secret = SecretHash::of(&secret);

@@ -6,9 +6,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::body::Bytes;
 use tokio::time::timeout;
-use zettel_api::{
-    AccessLevel, BodyPoint, DisplayName, PageServerMessage, PresentPerson, UserId, WorkspaceId,
-};
+use zettel_api::{AccessLevel, BodyPoint, DisplayName, PageServerMessage, PresentPerson, UserId};
 use zettel_collab::{
     CloseReason, EditRefused, Entering, Have, History, PeerId, Plan, Policy, Position, Reserve,
     StateVector,
@@ -19,11 +17,12 @@ use zettel_test_support::fixtures::{PageWorld, Tree, World};
 use zettel_test_support::{Browser, TestDb};
 
 use super::store::FakeStore;
-use crate::Cpu;
+use crate::collab::memory::Payer;
 use crate::collab::outbox::{Mail, Outgoing, Signs, outbox};
 use crate::collab::registry::Seat;
-use crate::collab::room::ToRoom;
-use crate::collab::{Collab, Rooms};
+use crate::collab::room::{Enter, ToRoom};
+use crate::collab::{Collab, Rooms, Setup};
+use crate::{Cpu, Memory};
 
 pub(super) const fn ms(number: u64) -> Duration {
     Duration::from_millis(number)
@@ -31,6 +30,9 @@ pub(super) const fn ms(number: u64) -> Duration {
 
 /// Longer than anything here takes, in a time that passes by itself.
 const PATIENCE: Duration = Duration::from_secs(300);
+
+/// A small server.
+const MEMORY: Memory = Memory::from_mib(1024);
 
 pub(super) struct Rig {
     pub(super) store: FakeStore,
@@ -45,16 +47,26 @@ impl Rig {
     }
 
     pub(super) async fn with_policy(pages: usize, policy: Policy) -> Result<Self> {
+        let setup = Setup::new(MEMORY);
+        Self::with(pages, Setup { policy, ..setup }).await
+    }
+
+    /// The same on a server that may use so much memory.
+    pub(super) async fn with_memory(pages: usize, memory: Memory) -> Result<Self> {
+        Self::with(pages, Setup::new(memory)).await
+    }
+
+    async fn with(pages: usize, setup: Setup) -> Result<Self> {
         let bodies = bodies(pages).await?;
         // The database is not needed any more.
         tokio::time::pause();
-        Ok(Self::start(FakeStore::new(), bodies, policy))
+        Ok(Self::start(FakeStore::new(), bodies, setup))
     }
 
     /// A server that starts now.
-    fn start(store: FakeStore, bodies: Vec<BodyRef>, policy: Policy) -> Self {
+    fn start(store: FakeStore, bodies: Vec<BodyRef>, setup: Setup) -> Self {
         Self {
-            collab: Collab::with_policy(store.clone(), Cpu::with_cores(4), policy),
+            collab: Collab::with(store.clone(), Cpu::with_cores(4), setup),
             store,
             bodies,
         }
@@ -63,7 +75,7 @@ impl Rig {
     /// Another one on the same database, without a word to the one before.
     pub(super) fn next_server(&self) -> Self {
         let store = self.store.next_server();
-        Self::start(store, self.bodies.clone(), Policy::default())
+        Self::start(store, self.bodies.clone(), Setup::new(MEMORY))
     }
 
     pub(super) fn rooms(&self) -> &Arc<Rooms> {
@@ -117,7 +129,11 @@ impl Rig {
         let opened = seat.opened().await;
         opened.map_err(|why| anyhow::anyhow!("the room is over: {why:?}"))?;
         let peer = PeerId(rooms.registry.next_id());
-        let (outbox, mail, signs) = outbox(rooms.budgets.unread(account));
+        let payer = Payer {
+            workspace: self.bodies[page].workspace_id(),
+            account: Some(account),
+        };
+        let (outbox, mail, signs) = outbox(rooms.pools.moving.clone(), payer);
         seat.leave_as(peer).await.unwrap();
         let name = DisplayName::try_from("Somebody".to_owned())?;
         let reserve = Reserve {
@@ -126,14 +142,17 @@ impl Rig {
             person: PresentPerson::new(account, name),
             stored_owner: None,
         };
-        seat.send(ToRoom::Reserve { reserve, outbox })
-            .await
-            .unwrap();
+        seat.send(ToRoom::Reserve {
+            reserve,
+            outbox: Box::new(outbox),
+        })
+        .await
+        .unwrap();
         Ok(Tab {
             browser,
             account,
             rooms: Arc::clone(rooms),
-            workspace: self.bodies[page].workspace_id(),
+            payer,
             seat,
             peer,
             mail,
@@ -171,7 +190,7 @@ pub(super) struct Tab {
     pub(super) browser: Browser,
     pub(super) account: UserId,
     rooms: Arc<Rooms>,
-    workspace: WorkspaceId,
+    payer: Payer,
     seat: Seat,
     pub(super) peer: PeerId,
     mail: Mail,
@@ -186,7 +205,12 @@ impl Tab {
             level: AccessLevel::Edit,
             have,
         };
-        self.say(ToRoom::Enter(entering)).await
+        let enter = Enter {
+            entering,
+            room: None,
+            turn: None,
+        };
+        self.say(ToRoom::Enter(Box::new(enter))).await
     }
 
     pub(super) async fn say(&self, letter: ToRoom) -> Result<()> {
@@ -208,11 +232,9 @@ impl Tab {
     }
 
     pub(super) async fn send(&self, frame: Bytes) -> Result<()> {
-        let budgets = &self.rooms.budgets;
-        let load = budgets.frame(self.workspace, self.account, frame.len());
-        let load = load.context("there is no room for it")?;
-        let peer = self.peer;
-        self.say(ToRoom::Frame { peer, frame, load }).await
+        let letter = self.rooms.take_in(self.payer, self.peer, frame).await;
+        let letter = letter.map_err(|why| anyhow::anyhow!("there is no room for it: {why:?}"))?;
+        self.say(letter).await
     }
 
     /// Types a line at the top, and sends it.
@@ -224,10 +246,7 @@ impl Tab {
     /// Hears the next thing. `false` when there is nothing more.
     async fn hear_one(&mut self) -> Result<bool> {
         match self.mail.next().await {
-            Some(Outgoing::Frame(frame, _)) => {
-                self.browser.hear(&frame)?;
-                self.mail.written(frame.len());
-            }
+            Some(Outgoing::Frame(frame, _waits)) => self.browser.hear(&frame)?,
             Some(Outgoing::JoinGap) => {
                 let point = self.browser.point.context("a gap without a point")?;
                 self.enter(Have::Through(point)).await?;

@@ -14,7 +14,7 @@ use zettel_doc::markdown::{
     Rewritten, parse, render, rewrite, weigh_markdown,
 };
 
-use super::memory::{Claim, check_new};
+use super::memory::{Claim, check_new, claim, whose};
 use super::names::NameBook;
 use super::refused::{BODY_CHANGED, TOO_LARGE};
 use super::stored::{self, Content};
@@ -131,10 +131,9 @@ async fn append(
     page: &Writing<'_>,
     markdown: String,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
-    let account = page.scope().user_id();
     let takes = weigh_markdown(&markdown);
-    check_new(takes)?;
-    let claim: Claim = state.content_memory().claim(account, takes).await?;
+    check_new(state, takes)?;
+    let claim: Claim = claim(state, whose(page.scope()), takes).await?;
     let markdown: Arc<str> = markdown.into();
     let mut book = NameBook::new(state.db(), page.scope());
     let Parsed { blocks, lost } = loop {

@@ -3,16 +3,16 @@
 //! Everybody on an open page sees only what is stored, so this is what they see, and it asks nothing of the
 //! page's room: whoever reads a page again and again must not slow down those who type on it.
 
-use zettel_api::{ApiErrorCode, Block, BodyPoint, UserId};
-use zettel_collab::{Position, StoredUpdate};
+use zettel_api::{ApiErrorCode, Block, BodyPoint};
+use zettel_collab::Position;
 use zettel_db::body::{BodyRef, DamagedBody, Opened, ReadBody};
 use zettel_db::{PageAccess, Refusal};
 use zettel_doc::blocks;
-use zettel_doc::engine::{DocEngine as _, LoadError, Stored, Tree, weigh_stored};
+use zettel_doc::engine::{DocEngine as _, LoadError, Tree};
 
-use super::memory::{Claim, Size, Work, check_new};
+use super::memory::{Claim, Size, Whose, Work, check_new, claim, whose};
 use crate::app_error::AppError;
-use crate::collab::{damage_of, load, stored_bytes};
+use crate::collab::{damage_of, load, stored_bytes, weigh, weigh_stored};
 use crate::{AppState, Lane};
 
 pub(super) const PAGE_DAMAGED: Refusal = Refusal::new(
@@ -49,8 +49,8 @@ pub(super) async fn read_to_change(
     page: &PageAccess,
     more: usize,
 ) -> Result<(Content, Claim), AppError> {
-    check_new(more)?;
-    let whose = (page.scope().user_id(), page.body());
+    check_new(state, more)?;
+    let whose = (whose(page.scope()), page.body());
     match look_and_claim(state, whose, more).await? {
         Found::Whole(content) => Ok(content),
         Found::Damaged(_) => Err(PAGE_DAMAGED.into()),
@@ -59,7 +59,7 @@ pub(super) async fn read_to_change(
 
 /// The same for whoever wants to know what is wrong with it.
 pub(super) async fn look(state: &AppState, page: &PageAccess) -> Result<Found<Content>, AppError> {
-    let whose = (page.scope().user_id(), page.body());
+    let whose = (whose(page.scope()), page.body());
     Ok(match look_and_claim(state, whose, 0).await? {
         Found::Whole((content, _)) => Found::Whole(content),
         Found::Damaged(damaged) => Found::Damaged(damaged),
@@ -69,18 +69,18 @@ pub(super) async fn look(state: &AppState, page: &PageAccess) -> Result<Found<Co
 /// Mostly the blocks are stored as well. While people type, and some seconds after that, the document is newer.
 async fn look_and_claim(
     state: &AppState,
-    (account, body): (UserId, BodyRef),
+    (whose, body): (Whose, BodyRef),
     more: usize,
 ) -> Result<Found<(Content, Claim)>, AppError> {
     if let Some(stored) = state.db().projected_body(&body).await? {
         let takes = Work::Blocks.takes(Size::of_json(stored.json())) + more;
-        let claim = state.content_memory().claim(account, takes).await?;
+        let claim = claim(state, whose, takes).await?;
         let at = stored.at;
         let blocks = stored.blocks().await?;
         return Ok(Found::Whole((Content { at, blocks }, claim)));
     }
     let takes = |size| Work::Document.takes(size) + more;
-    let found = document(state, (account, body), takes, |tree| blocks::read(&tree)).await?;
+    let found = document(state, (whose, body), takes, |tree| blocks::read(&tree)).await?;
     Ok(match found {
         Found::Whole(Made { at, made, claim }) => {
             let blocks = made;
@@ -103,11 +103,11 @@ pub(super) struct Made<T> {
 /// size. If it is a damaged one that nobody has marked, this does not either.
 pub(super) async fn document<T: Send + 'static>(
     state: &AppState,
-    (account, body): (UserId, BodyRef),
+    (whose, body): (Whose, BodyRef),
     takes: impl Fn(Size) -> usize,
     make: impl FnOnce(Tree) -> T + Send + 'static,
 ) -> Result<Found<Made<T>>, AppError> {
-    let claimed = open(state, (account, body), takes).await?;
+    let claimed = open(state, (whose, body), takes).await?;
     let (
         ReadBody {
             body: id,
@@ -144,44 +144,30 @@ pub(super) async fn document<T: Send + 'static>(
 /// again then.
 async fn open(
     state: &AppState,
-    (account, body): (UserId, BodyRef),
+    (whose, body): (Whose, BodyRef),
     takes: impl Fn(Size) -> usize,
 ) -> Result<Found<(ReadBody, Claim)>, AppError> {
-    let mut claim: Option<Claim> = None;
+    let mut claimed: Option<Claim> = None;
     loop {
         let stored = match state.db().read_body(&body).await? {
             Opened::Body(stored) => stored,
             Opened::Damaged(damaged) => return Ok(Found::Damaged(damaged)),
             Opened::Gone => return Err(Refusal::NO_PAGE.into()),
         };
-        let (stored, size) = weigh(state, stored).await?;
+        let (stored, size) = size(state, stored).await?;
         let bytes = takes(size);
-        if let Some(claim) = claim.take_if(|claim| claim.covers(bytes)) {
+        if let Some(claim) = claimed.take_if(|claim| claim.covers(bytes)) {
             return Ok(Found::Whole((stored, claim)));
         }
-        drop((stored, claim.take()));
-        claim = Some(state.content_memory().claim(account, bytes).await?);
+        drop((stored, claimed.take()));
+        claimed = Some(claim(state, whose, bytes).await?);
     }
 }
 
-/// Up to so many stored bytes it takes less than a millisecond.
-const QUICK: usize = 256 << 10;
-
 /// What the document takes when it is loaded.
-async fn weigh(state: &AppState, stored: ReadBody) -> Result<(ReadBody, Size), AppError> {
+async fn size(state: &AppState, stored: ReadBody) -> Result<(ReadBody, Size), AppError> {
     let bytes = stored_bytes(&stored.content);
-    let look = move || {
-        let content = &stored.content;
-        let weight = weigh_stored(&Stored {
-            snapshot: content.snapshot.as_deref(),
-            log: content.log.iter().map(StoredUpdate::as_bytes).collect(),
-        });
-        // Bytes that are no document are turned away when they are loaded.
-        let weight = weight.unwrap_or(bytes);
-        (stored, Size { weight, bytes })
-    };
-    if bytes <= QUICK {
-        return Ok(look());
-    }
-    Ok(state.cpu().run(Lane::Interactive, look).await?)
+    let of = |stored: &ReadBody| weigh_stored(&stored.content);
+    let (stored, weight) = weigh(state.cpu(), Lane::Interactive, stored, bytes, of).await?;
+    Ok((stored, Size { weight, bytes }))
 }

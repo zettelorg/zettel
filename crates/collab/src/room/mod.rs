@@ -40,7 +40,7 @@ pub use start_over::{FreshDocumentError, fresh_document};
 use crate::batch::{EditTicket, PeerId};
 use crate::close::CloseReason;
 use crate::document::Document;
-use crate::frames::{ClientFrame, ServerFrame};
+use crate::frames::{ClientFrame, ServerFrame, is_cursor};
 use crate::policy::Policy;
 use crate::slot::SaveSlot;
 use crate::update::StateVector;
@@ -109,6 +109,7 @@ pub struct Room<E> {
     /// When to look whether a batch got lost.
     save_check_at: Option<Instant>,
     document_bytes: usize,
+    grown: usize,
     out: Vec<Output>,
 }
 
@@ -151,6 +152,7 @@ impl<E: DocEngine> Room<E> {
             awaits_batch: false,
             save_check_at: None,
             document_bytes: body.content.bytes(),
+            grown: 0,
             body: Body::Open(document),
             settings,
             out: Vec::new(),
@@ -169,6 +171,13 @@ impl<E: DocEngine> Room<E> {
         self.log.stored_point()
     }
 
+    /// The memory that everything which was written since the room was opened takes in the document. It never goes
+    /// down: what was before is taken away from it. How large the document really is turns out when it is settled.
+    #[must_use]
+    pub fn grown(&self) -> usize {
+        self.grown
+    }
+
     /// Whether it waits for [`Input::Reloaded`].
     #[must_use]
     pub fn is_waiting(&self) -> bool {
@@ -183,6 +192,8 @@ impl<E: DocEngine> Room<E> {
         // The page is read to put a text back, or to find it.
         let has_notes = !self.notes.is_empty();
         match input {
+            // Where somebody is on the page has nothing to do with what is on it.
+            Input::Frame { frame, .. } if is_cursor(frame) => false,
             Input::Frame { frame, .. } => {
                 is_large || has_notes || frame.len() > LARGE_FRAME || self.can_delete_much(frame)
             }
@@ -314,7 +325,7 @@ impl<E: DocEngine> Room<E> {
     fn allow(&mut self, account: UserId, allowance: Allowance) {
         match allowance {
             Allowance::Everything => self.allowances.remove(&account),
-            Allowance::KnownClients | Allowance::Reading => {
+            Allowance::KnownClients | Allowance::Full | Allowance::Reading => {
                 self.allowances.insert(account, allowance)
             }
         };

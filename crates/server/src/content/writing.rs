@@ -24,7 +24,7 @@ use zettel_db::body::{NewRevision, PageContent, RevisionCause, TextChange};
 use zettel_db::{PageAccess, Scope};
 use zettel_doc::blocks::{Extent, held, weigh};
 
-use super::memory::{Claim, Size, Work, check_page};
+use super::memory::{Claim, Size, Work, check_page, claim, most_of_page, whose};
 use super::refused::{BODY_CHANGED, Reached, cannot_write, refused, unwritable};
 use super::stored::{self, Content};
 use crate::app_error::AppError;
@@ -109,13 +109,10 @@ impl<'a> Writing<'a> {
     /// Adds blocks at the end. The answer is the version with them, which may have more in it that nobody has
     /// told the author.
     pub(super) async fn append(&self, blocks: Vec<Block>) -> Result<BodyPoint, AppError> {
-        check_page(&blocks, 0)?;
+        // What is there already, the room adds to it.
+        check_page(most_of_page(self.state), &blocks, 0)?;
         let takes = Work::Blocks.takes(Size::of_blocks(&blocks));
-        let _claim = self
-            .state
-            .content_memory()
-            .claim(self.scope().user_id(), takes)
-            .await?;
+        let _claim = claim(self.state, whose(self.scope()), takes).await?;
         self.agree(TextChange::Append).await?;
         self.spend(held(&blocks))?;
         let edited = self.edit(|tell| Plan::append(blocks, tell));
@@ -156,9 +153,10 @@ impl<'a> Writing<'a> {
     ) -> Result<Option<BodyPoint>, AppError> {
         let have = Arc::clone(&current);
         let held_there = claim.clone();
+        let most = most_of_page(self.state);
         let measured = self.state.cpu().run(Lane::Interactive, move || {
             let _claim = held_there;
-            check_page(&wanted.blocks, weigh(&have.blocks))?;
+            check_page(most, &wanted.blocks, weigh(&have.blocks))?;
             let extent = Extent::between(&have.blocks, &wanted.blocks);
             Ok::<_, AppError>((extent, wanted))
         });

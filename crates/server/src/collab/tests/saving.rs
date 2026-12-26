@@ -26,6 +26,7 @@ async fn one_edit_is_saved_at_once_and_nothing_after_it() -> Result<()> {
     Ok(())
 }
 
+/// While one is on its way, the next one waits 20 ms for others to come along.
 #[tokio::test]
 async fn two_saves_start_20_ms_apart_and_take_everything_with_them() -> Result<()> {
     let rig = Rig::new(3).await?;
@@ -33,9 +34,10 @@ async fn two_saves_start_20_ms_apart_and_take_everything_with_them() -> Result<(
     for page in 0..3 {
         tabs.push(rig.open(page, 1).await?);
     }
+    rig.store.decide(|_| Fate::Slow(ms(30)));
     tabs[0].write("first").await?;
-    tabs[0].saved().await?;
-    for tab in &mut tabs {
+    tabs[0].listen(ms(1)).await?;
+    for tab in &mut tabs[1..] {
         tab.write("second").await?;
     }
     for tab in &mut tabs {
@@ -46,7 +48,21 @@ async fn two_saves_start_20_ms_apart_and_take_everything_with_them() -> Result<(
     // The clock of a test counts whole milliseconds.
     let gap = calls[1].at - calls[0].at;
     assert!((ms(20)..=ms(21)).contains(&gap), "{gap:?}");
-    assert_eq!((calls[1].pages.len(), calls[1].rows), (3, 3));
+    assert_eq!((calls[1].pages.len(), calls[1].rows), (2, 2));
+    Ok(())
+}
+
+#[tokio::test]
+async fn with_no_save_on_its_way_an_edit_waits_for_nothing() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ana = rig.open(0, 1).await?;
+    let before = Instant::now();
+    for _ in 0..50 {
+        ana.write("one after the other").await?;
+        ana.saved().await?;
+    }
+    assert!(before.elapsed() < ms(20), "{:?}", before.elapsed());
+    assert_eq!(rig.store.calls().len(), 50);
     Ok(())
 }
 

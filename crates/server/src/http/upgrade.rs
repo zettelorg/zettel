@@ -19,6 +19,27 @@ pub(crate) fn upgrade_required() -> Response {
     response
 }
 
+/// How often things are done on a socket that is open.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Pace {
+    /// Between two pings.
+    pub(crate) ping: Duration,
+    /// A client that has not said anything for this long, not even answered a ping, is gone.
+    pub(crate) silence: Duration,
+    /// Between two looks at whether the session or API token has expired.
+    pub(crate) check: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            ping: Duration::from_secs(20),
+            silence: Duration::from_secs(60),
+            check: Duration::from_mins(5),
+        }
+    }
+}
+
 /// How long clients have for the last word when the server stops.
 const WHEN_STOPPING: Duration = Duration::from_secs(1);
 

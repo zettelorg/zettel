@@ -1,3 +1,4 @@
+use anyhow::Result;
 use futures_util::FutureExt as _;
 use zettel_api::{BlockContent, Inline, Mark};
 use zettel_collab::{StoredBody, fresh_document};
@@ -7,7 +8,9 @@ use zettel_doc::markdown::{Names, Rewrite, render, rewrite, weigh_markdown};
 use zettel_doc::schema::engine_config;
 
 use super::*;
+use crate::Config;
 use crate::collab::load;
+use crate::content::testing::Stage;
 
 fn paragraph(text: Vec<Inline>) -> Block {
     Block::new(BlockContent::Paragraph { text })
@@ -133,69 +136,85 @@ fn nothing_takes_more_than_was_claimed_for_it() {
 }
 
 #[tokio::test]
-async fn one_account_with_large_pages_keeps_nobody_waiting() {
-    let memory = ContentMemory::default();
-    let (ana, ben) = (UserId::generate(), UserId::generate());
-    let large = FOR_LARGE / 4;
-    let first = memory.claim(ana, large).await.unwrap();
-    assert!(
-        memory.claim(ana, large).now_or_never().is_none(),
-        "two at once"
-    );
-    let of_ben = memory
-        .claim(ben, large)
-        .now_or_never()
-        .expect("he waits")
-        .unwrap();
+async fn one_account_with_large_pages_keeps_nobody_waiting() -> Result<()> {
+    let stage = Stage::new().await?;
+    let state = &stage.state;
+    let ana = whose(&stage.scope);
+    let ben = (ana.0, UserId::generate());
+    let large = state.collab().room_for_content().unwrap().all / 4;
+    assert!(Collab::is_large(large));
+    let first = claim(state, ana, large).await?;
+    let second = claim(state, ana, large).now_or_never();
+    assert!(second.is_none(), "two at once");
+    let of_ben = claim(state, ben, large).now_or_never();
+    let of_ben = of_ben.expect("he waits")?;
     // Small pages wait for nobody.
-    memory
-        .claim(ana, SMALL)
-        .now_or_never()
-        .expect("a small one waits")
-        .unwrap();
+    let small = claim(state, ana, MIB).now_or_never();
+    small.expect("a small one waits")?;
     // The claim ends with the last work that has it.
     let on_the_processor = first.clone();
     drop(first);
-    assert!(memory.claim(ana, large).now_or_never().is_none());
+    assert!(claim(state, ana, large).now_or_never().is_none());
     drop(on_the_processor);
-    memory.claim(ana, large).now_or_never().unwrap().unwrap();
+    claim(state, ana, large).now_or_never().unwrap()?;
     drop(of_ben);
+    stage.close().await
 }
 
-#[tokio::test(start_paused = true)]
-async fn all_together_take_no_more_than_there_is_and_nobody_waits_for_ever() {
-    let memory = ContentMemory::default();
+#[tokio::test]
+async fn all_together_take_no_more_than_there_is_and_nobody_waits_for_ever() -> Result<()> {
+    let stage = Stage::new().await?;
+    let state = &stage.state;
+    let all = state.collab().room_for_content().unwrap().all;
+    let somebody = || (stage.scope.workspace_id(), UserId::generate());
     let mut claims = Vec::new();
     for _ in 0..4 {
-        let claim = memory.claim(UserId::generate(), FOR_LARGE / 4);
-        claims.push(claim.await.unwrap());
+        claims.push(claim(state, somebody(), all / 4 - MIB).await?);
     }
-    let began = tokio::time::Instant::now();
-    let refused = memory.claim(UserId::generate(), FOR_LARGE / 4).await;
+    tokio::time::pause();
+    let began = Instant::now();
+    let refused = claim(state, somebody(), all / 4).await;
     assert!(matches!(refused, Err(AppError::PageBusy)), "{refused:?}");
-    assert_eq!(began.elapsed(), PATIENCE);
+    assert!(began.elapsed() >= PATIENCE && began.elapsed() < 2 * PATIENCE);
     drop(claims);
     // A page from before there was a limit can be larger than all there is. It goes alone.
-    let huge = memory
-        .claim(UserId::generate(), 10 * FOR_LARGE)
-        .await
-        .unwrap();
-    assert!(huge.covers(usize::MAX));
+    let huge = claim(state, somebody(), 10 * all).await?;
+    assert!(huge.covers(100 * all));
+    assert!(claim(state, somebody(), 9 * MIB).now_or_never().is_none());
+    tokio::time::resume();
+    drop(huge);
+    stage.close().await
+}
+
+#[tokio::test]
+async fn copies_go_one_after_the_other_for_each_account() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (state, ana) = (&stage.state, stage.scope.user_id());
+    let first = copying(state, ana).await?;
+    assert!(copying(state, ana).now_or_never().is_none());
+    let of_ben = copying(state, UserId::generate()).now_or_never().unwrap()?;
+    tokio::time::pause();
+    let refused = copying(state, ana).await;
+    assert!(matches!(refused, Err(AppError::PageBusy)));
+    tokio::time::resume();
+    drop((first, of_ben));
+    stage.close().await
+}
+
+/// It can still be read there, one large page after the other.
+#[tokio::test]
+async fn a_server_without_rooms_does_one_large_thing_at_a_time() -> Result<()> {
+    let stage = Stage::new().await?;
+    let state = AppState::new(stage.state.db().clone(), Config::for_tests());
+    let somebody = || (stage.scope.workspace_id(), UserId::generate());
+    let first = claim(&state, somebody(), 100 * MIB).await?;
+    assert!(first.covers(500 * MIB));
     assert!(
-        memory
-            .claim(UserId::generate(), 2 * SMALL)
+        claim(&state, somebody(), 100 * MIB)
             .now_or_never()
             .is_none()
     );
-}
-
-#[tokio::test(start_paused = true)]
-async fn copies_go_one_after_the_other_for_each_account() {
-    let memory = ContentMemory::default();
-    let (ana, ben) = (UserId::generate(), UserId::generate());
-    let first = memory.copying(ana).await.unwrap();
-    assert!(memory.copying(ana).now_or_never().is_none());
-    let of_ben = memory.copying(ben).now_or_never().unwrap().unwrap();
-    assert!(matches!(memory.copying(ana).await, Err(AppError::PageBusy)));
-    drop((first, of_ben));
+    claim(&state, somebody(), MIB).now_or_never().unwrap()?;
+    drop(first);
+    stage.close().await
 }

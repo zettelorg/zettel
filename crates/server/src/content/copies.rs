@@ -16,7 +16,7 @@ use zettel_doc::blocks::{Copies, copy_of, links, read};
 use zettel_doc::engine::{ClientId, OctoEngine, Tree};
 use zettel_doc::schema::engine_config;
 
-use super::memory::Work;
+use super::memory::{Work, copying, most_of_copies, whose};
 use super::refused::cannot_write;
 use super::stored::{self, Found, PAGE_DAMAGED};
 use crate::app_error::AppError;
@@ -24,10 +24,6 @@ use crate::{AppState, Lane};
 
 /// How often a copy is planned while others add and remove pages below it.
 const TRIES: usize = 3;
-
-/// The most that the copies take together, as they are stored. That is what is kept of all pages while the next
-/// one is made.
-const MOST_BYTES: usize = 64 << 20;
 
 /// So long the copies may take, so that they can still be stored before the request is given up.
 const PREPARATION: Duration = Duration::from_secs(15);
@@ -48,7 +44,7 @@ pub(crate) async fn duplicate(
 ) -> Result<DuplicatedPage, AppError> {
     let db = state.db();
     let writer = state.collab().store().and_then(|store| store.writer());
-    let _turn = state.content_memory().copying(scope.user_id()).await?;
+    let _turn = copying(state, scope.user_id()).await?;
     let until = Instant::now() + PREPARATION;
     let mut spent = 0;
     for _ in 0..TRIES {
@@ -78,7 +74,7 @@ pub(crate) async fn duplicate(
 async fn text_of(state: &AppState, scope: &Scope, plan: &CopyPlan) -> Result<CopiedText, AppError> {
     let pages = plan.pages();
     let mut text = CopiedText::default();
-    let mut bytes = 0;
+    let (mut bytes, most) = (0, most_of_copies(state));
     for source in plan.sources() {
         let Some(body) = source.body() else {
             continue;
@@ -86,7 +82,7 @@ async fn text_of(state: &AppState, scope: &Scope, plan: &CopyPlan) -> Result<Cop
         let whose = (scope, source.page(), body);
         let (first, files) = copy_text(state, (plan, &pages), whose).await?;
         bytes += first.bytes();
-        if bytes > MOST_BYTES {
+        if bytes > most {
             return Err(TOO_MUCH_AT_ONCE.into());
         }
         text.bodies.insert(source.page(), first);
@@ -100,7 +96,7 @@ async fn copy_text(
     (plan, pages): (&CopyPlan, &BTreeMap<PageId, PageId>),
     (scope, page, body): (&Scope, PageId, BodyRef),
 ) -> Result<(FirstBody, Vec<CopiedFile>), AppError> {
-    let whose = (scope.user_id(), body);
+    let whose = (whose(scope), body);
     let takes = |size| Work::Copy.takes(size);
     let read = stored::document(state, whose, takes, |tree| {
         let named = links(&read(&tree)).files;

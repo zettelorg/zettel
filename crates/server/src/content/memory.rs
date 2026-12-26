@@ -2,38 +2,26 @@
 //!
 //! **This is the only place where it is claimed.** Whoever reads a page, changes it or copies it for the API says
 //! what that takes, by the [weight](weigh) of the page, and holds the [`Claim`] for as long as anything of it is
-//! there: also in the work on the processor, which goes on when whoever asked has hung up. What the rooms hold,
-//! and what is made of a page in the background, is counted in `collab`.
+//! there: also in the work on the processor, which goes on when whoever asked has hung up. It comes out of what
+//! `collab` has for all pages, see `collab/memory`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
-use tokio::time::timeout;
-use zettel_api::{Block, UserId};
+use tokio::time::{Instant, timeout_at};
+use zettel_api::{Block, UserId, WorkspaceId};
+use zettel_db::Scope;
 use zettel_doc::blocks::{held, weigh, weigh_json};
 
 use super::refused::TOO_LARGE;
+use crate::AppState;
 use crate::app_error::AppError;
+use crate::collab::{Collab, ForContent};
 use crate::http::lines::{Lines, Places, Turn};
 
 const KIB: usize = 1 << 10;
 const MIB: usize = 1 << 20;
-
-/// What there is for work that takes at most [`SMALL`], and for all other work. Together it is a quarter of a
-/// server with one GiB. Small work never waits for large work.
-const FOR_SMALL: usize = 64 * MIB;
-const FOR_LARGE: usize = 192 * MIB;
-
-/// Up to this much, work is small. That is a page of some thousand blocks.
-const SMALL: usize = 8 * MIB;
-
-/// What a page may weigh after somebody has written to it. That is 20,000 blocks with some marks in each.
-const MOST_OF_PAGE: usize = 48 * MIB;
-
-/// What a request may bring that takes more than this is refused at once. With the page that it is for, it has to
-/// fit in what there is.
-const MOST_NEW: usize = FOR_LARGE / 2;
 
 /// So long somebody waits. The work itself, and storing what was made, has to end in time as well.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -43,11 +31,18 @@ const LARGE_THINGS: Places = Places {
     in_all: 64,
     for_each: 1,
 };
-/// Copies of pages. Each keeps what it has made, up to 64 MiB.
+/// Copies of pages. Each keeps what it has made: see [`most_of_copies`].
 const COPIES: Places = Places {
     in_all: 2,
     for_each: 1,
 };
+
+/// Who wants something, and where. All claims are for somebody.
+pub(super) type Whose = (WorkspaceId, UserId);
+
+pub(super) fn whose(scope: &Scope) -> Whose {
+    (scope.workspace_id(), scope.user_id())
+}
 
 /// How large a page is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,22 +95,40 @@ impl Work {
     }
 }
 
-/// Turns away a page that would weigh too much, and more than before: one that does so already can still be
+/// The most that a page may weigh here after somebody has written to it.
+pub(super) fn most_of_page(state: &AppState) -> usize {
+    let room = state.collab().room_for_content();
+    room.map_or(usize::MAX, |room| room.page)
+}
+
+/// Turns away a page that would weigh more than that, and more than before: one that does so already can still be
 /// changed, and made smaller.
-pub(super) fn check_page(wanted: &[Block], before: usize) -> Result<(), AppError> {
+pub(super) fn check_page(most: usize, wanted: &[Block], before: usize) -> Result<(), AppError> {
     let wanted = weigh(wanted);
-    if wanted > MOST_OF_PAGE && wanted > before {
+    if wanted > most && wanted > before {
         return Err(TOO_LARGE.into());
     }
     Ok(())
 }
 
-/// Turns away what somebody has sent if so much memory is needed to read it.
-pub(super) fn check_new(bytes: usize) -> Result<(), AppError> {
-    if bytes > MOST_NEW {
+/// Turns away what somebody has sent if so much memory is needed to read it. With the page that it is for, it has to
+/// fit in what there is.
+pub(super) fn check_new(state: &AppState, bytes: usize) -> Result<(), AppError> {
+    let most = state
+        .collab()
+        .room_for_content()
+        .map(|room| room.all / 3 * 2);
+    if most.is_some_and(|most| bytes > most) {
         return Err(TOO_LARGE.into());
     }
     Ok(())
+}
+
+/// The most that the copies of one request take together, as they are stored. That is what is kept of all pages
+/// while the next one is made.
+pub(super) fn most_of_copies(state: &AppState) -> usize {
+    let room = state.collab().room_for_content();
+    room.map_or(0, |room| room.all / 4).min(64 * MIB)
 }
 
 /// Memory for one piece of work, until the last clone is dropped.
@@ -124,78 +137,86 @@ pub(super) struct Claim(Arc<Held>);
 
 #[derive(Debug)]
 struct Held {
-    bytes: usize,
-    _memory: OwnedSemaphorePermit,
+    memory: Memory,
     _turn: Option<Turn>,
+}
+
+#[derive(Debug)]
+enum Memory {
+    Counted(ForContent),
+    /// On a server without rooms one large thing is done after the other.
+    Alone(Option<OwnedSemaphorePermit>),
 }
 
 impl Claim {
     /// Whether it is enough for this too.
     pub(super) fn covers(&self, bytes: usize) -> bool {
-        bytes <= self.0.bytes
+        match &self.0.memory {
+            Memory::Counted(memory) => memory.covers(bytes),
+            Memory::Alone(turn) => turn.is_some() || !Collab::is_large(bytes),
+        }
     }
 }
 
-/// Where everybody waits for it.
+/// Where everybody waits for their turn.
 #[derive(Debug, Clone)]
-pub(crate) struct ContentMemory {
-    small: Arc<Semaphore>,
-    large: Arc<Semaphore>,
-    turns: Lines<UserId>,
+pub(crate) struct ContentTurns {
+    large: Lines<UserId>,
     copies: Lines<UserId>,
+    alone: Arc<Semaphore>,
 }
 
-impl Default for ContentMemory {
+impl Default for ContentTurns {
     fn default() -> Self {
         Self {
-            small: Arc::new(Semaphore::new(FOR_SMALL / KIB)),
-            large: Arc::new(Semaphore::new(FOR_LARGE / KIB)),
-            turns: Lines::new(LARGE_THINGS),
+            large: Lines::new(LARGE_THINGS),
             copies: Lines::new(COPIES),
+            alone: Arc::new(Semaphore::new(1)),
         }
     }
 }
 
-impl ContentMemory {
-    /// Waits for so much. For something that is there and takes more than there is, it is all of it, and the work
-    /// goes alone. Never ask for a second claim while you hold one: it may be your own that you wait for.
-    ///
-    /// # Errors
-    ///
-    /// `page_busy` if it takes too long.
-    pub(super) async fn claim(&self, account: UserId, bytes: usize) -> Result<Claim, AppError> {
-        let held = in_time(self.wait(account, bytes)).await?;
-        Ok(Claim(Arc::new(held)))
-    }
-
-    /// Waits until this account may copy pages. Get it before any claim.
-    pub(super) async fn copying(&self, account: UserId) -> Result<Turn, AppError> {
-        in_time(self.copies.line(account).turn()).await
-    }
-
-    async fn wait(&self, account: UserId, bytes: usize) -> Result<Held, AcquireError> {
-        let permits = |bytes: usize| u32::try_from(bytes.div_ceil(KIB)).unwrap_or(u32::MAX);
-        if bytes <= SMALL {
-            let memory = Arc::clone(&self.small).acquire_many_owned(permits(bytes));
-            return Ok(Held {
-                bytes,
-                _memory: memory.await?,
-                _turn: None,
-            });
-        }
-        let turn = self.turns.line(account).turn().await?;
-        let is_all = bytes >= FOR_LARGE;
-        let memory = Arc::clone(&self.large).acquire_many_owned(permits(bytes.min(FOR_LARGE)));
-        Ok(Held {
-            bytes: if is_all { usize::MAX } else { bytes },
-            _memory: memory.await?,
-            _turn: Some(turn),
-        })
-    }
+/// Waits for so much. Something that takes more than there is goes alone. Never ask for a second claim while you hold
+/// one: it may be your own that you wait for.
+///
+/// # Errors
+///
+/// `page_busy` if it takes too long.
+pub(super) async fn claim(state: &AppState, whose: Whose, bytes: usize) -> Result<Claim, AppError> {
+    let until = Instant::now() + PATIENCE;
+    let (turns, is_large) = (state.content_turns(), Collab::is_large(bytes));
+    let turn = match is_large {
+        true => Some(in_time(until, turns.large.line(whose.1).turn()).await?),
+        false => None,
+    };
+    let memory = if state.collab().room_for_content().is_some() {
+        let rest = until.saturating_duration_since(Instant::now());
+        let memory = state.collab().claim_for_content(whose, bytes, rest).await;
+        Memory::Counted(memory.ok_or(AppError::PageBusy)?)
+    } else if is_large {
+        let alone = Arc::clone(&turns.alone).acquire_owned();
+        Memory::Alone(Some(in_time(until, alone).await?))
+    } else {
+        Memory::Alone(None)
+    };
+    let held = Held {
+        memory,
+        _turn: turn,
+    };
+    Ok(Claim(Arc::new(held)))
 }
 
-async fn in_time<T>(waiting: impl Future<Output = Result<T, AcquireError>>) -> Result<T, AppError> {
-    let waited = timeout(PATIENCE, waiting).await;
+/// Waits until this account may copy pages. Get it before any claim.
+pub(super) async fn copying(state: &AppState, account: UserId) -> Result<Turn, AppError> {
+    let until = Instant::now() + PATIENCE;
+    in_time(until, state.content_turns().copies.line(account).turn()).await
+}
+
+async fn in_time<T>(
+    until: Instant,
+    waiting: impl Future<Output = Result<T, AcquireError>>,
+) -> Result<T, AppError> {
+    let waited = timeout_at(until, waiting).await;
     let turn = waited.map_err(|_elapsed| AppError::PageBusy)?;
     turn.map_err(|closed| AppError::Internal(closed.into()))
 }

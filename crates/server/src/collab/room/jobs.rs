@@ -9,9 +9,10 @@ use zettel_collab::{
 };
 use zettel_db::body::Opened;
 
+use crate::Lane;
 use crate::collab::registry::Handle;
 use crate::collab::settle::{self, Settled, Work};
-use crate::collab::{Rooms, restart};
+use crate::collab::{Rooms, restart, stored_bytes, weigh, weigh_stored};
 
 const FIRST_RETRY: Duration = Duration::from_millis(250);
 const LAST_RETRY: Duration = Duration::from_secs(5);
@@ -19,7 +20,8 @@ const LAST_RETRY: Duration = Duration::from_secs(5);
 /// How a job ended.
 #[derive(Debug)]
 pub(super) enum Done {
-    Reloaded(Box<OpenBody>),
+    /// And the memory that the document takes.
+    Reloaded(Box<OpenBody>, usize),
     Settled(SettleWish, SettleNews),
     StartedOver(StartOverResult),
     /// The page is not what the room thinks it is, so there is nothing to go on with.
@@ -32,7 +34,15 @@ pub(super) async fn reload(rooms: Arc<Rooms>, handle: Arc<Handle>, generation: G
     loop {
         match rooms.store.open_body(handle.body).await {
             Ok(Opened::Body(body)) if body.body.generation == generation => {
-                return Done::Reloaded(Box::new(body));
+                let bytes = stored_bytes(&body.content);
+                let of = |body: &OpenBody| weigh_stored(&body.content);
+                match weigh(&rooms.cpu, Lane::Interactive, body, bytes, of).await {
+                    Ok((body, weight)) => return Done::Reloaded(Box::new(body), weight),
+                    Err(panic) => {
+                        let page = handle.body.page_id().0;
+                        tracing::error!(error = ?anyhow::Error::from(panic), ?page, "weighing a page has a fault");
+                    }
+                }
             }
             Ok(Opened::Body(_)) => return Done::Ended(CloseReason::StartedOver),
             Ok(Opened::Damaged(_)) => return Done::Ended(CloseReason::Unreadable),

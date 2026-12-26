@@ -2,7 +2,9 @@
 //! hand, with programs from a release build:
 //!
 //! ```text
-//! ZETTEL_TYPING_PAGES=30 cargo nextest run --release -p zettel-e2e --run-ignored only --no-capture measure
+//! cargo build --release -p zettel-server --bin zettel
+//! ZETTEL_E2E_PROGRAMS=$PWD/target/release ZETTEL_TYPING_PAGES=30 \
+//!     cargo nextest run --release -p zettel-e2e --run-ignored only --no-capture measure
 //! ```
 //!
 //! The Postgres of the tests does not wait for its disk. Name another one in `ZETTEL_TEST_DATABASE_URL` to

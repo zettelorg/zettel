@@ -5,8 +5,14 @@
 #
 # The same selection as scripts/ci/nextest-run.sh, so after `mise run test:rust` has compiled there is
 # nothing left to do. In CI they came with the tests.
+#
+# Whoever sets ZETTEL_E2E_PROGRAMS has built others, such as a release.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+if [[ -n "${ZETTEL_E2E_PROGRAMS:-}" ]]; then
+  echo "ZETTEL_E2E_PROGRAMS=${ZETTEL_E2E_PROGRAMS}" >>"$NEXTEST_ENV"
+  exit 0
+fi
 if [[ -z "${ZETTEL_TEST_ARCHIVES:-}" ]]; then
   cargo test --quiet --workspace --all-features --locked --exclude xtask --no-run
 fi

@@ -1,26 +1,21 @@
 //! What one account, one workspace and one page may use of a server that others use as well.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use zettel_api::{PageId, UserId, WorkspaceId};
 use zettel_collab::Allowance;
 
-use super::ledger::{Caps, Ledger, Load, Owner};
+use super::memory::{Ledger, Load, Owner, Payer, Purpose};
 use crate::http::buckets::{Buckets, Rate};
 use crate::http::lines::{Lines, Places};
 use crate::http::{Share, Shares};
 
 const KIB: usize = 1 << 10;
-const MIB: usize = 1 << 20;
 
-/// A workspace gets three quarters of what there is for all.
-const fn most_of(all: usize) -> usize {
-    all / 4 * 3
-}
-
-/// Sockets of pages.
-const SOCKETS: usize = 4_000;
+/// Sockets of pages, on the whole server. They are shared like memory: see `memory/ledger.rs`.
+pub(super) const SOCKETS: usize = 4_000;
 const SOCKETS_OF_ACCOUNT: usize = 64;
 /// So many tabs with the same page.
 const SOCKETS_OF_ACCOUNT_ON_PAGE: usize = 8;
@@ -29,34 +24,6 @@ pub(super) const SOCKETS_ON_PAGE: usize = 1_000;
 /// Sockets that are opened only to say that there is no place.
 const REFUSALS: usize = 200;
 const REFUSALS_OF_ACCOUNT: usize = 8;
-
-const ROOMS: usize = 2_000;
-/// Rooms stay open for a while after the last person has left, so an account can have more than sockets.
-const ROOMS_OF_ACCOUNT: usize = 256;
-
-/// What rooms hold besides their documents: edits that are not saved, lost text, pages for people who
-/// wait. An account can have half of its share on one page.
-const HELD: Caps = Caps {
-    in_all: 256 * MIB,
-    workspace: most_of(256 * MIB),
-    account: 16 * MIB,
-};
-
-/// The documents of open rooms, by the bytes that are stored. In memory a page of long lines takes five times
-/// as much, and one of single letters sixteen times. So this is 0.5 to 1.5 GiB, and 2,000 pages of 48 KiB.
-const DOCUMENTS: Caps = Caps {
-    in_all: 96 * MIB,
-    workspace: most_of(96 * MIB),
-    account: 24 * MIB,
-};
-
-/// What waits for the clients of one account that do not read. Those of others wait for much the same frames,
-/// so all of it together is counted in the rooms.
-const UNREAD: Caps = Caps {
-    in_all: usize::MAX,
-    workspace: usize::MAX,
-    account: 32 * MIB,
-};
 
 /// How much one account may add to the logs, which are kept for a week. An hour of typing needs less than
 /// one MiB. An attempt is one KiB.
@@ -81,66 +48,51 @@ const NEW_CLIENTS: Rate = Rate {
     refill: Duration::from_mins(1),
 };
 
-/// A change of access makes every socket of a workspace ask the database, which has 20 connections.
-const LOOKS: Places = Places {
-    in_all: 8,
-    for_each: 4,
-};
-/// Sockets that read the log, or wait until a document has gone out. Each holds up to one MiB.
+/// Sockets that read the log at the same time.
 const CATCH_UPS: Places = Places {
-    in_all: 64,
-    for_each: 8,
-};
-/// Documents from [`LARGE_DOCUMENT`] on.
-const LARGE_DOCUMENTS: Places = Places {
-    in_all: 24,
+    in_all: 8,
     for_each: 2,
 };
-pub(super) const LARGE_DOCUMENT: usize = MIB;
+/// From this size on, a document takes so long to make that others on its page would notice.
+pub(super) const LARGE_DOCUMENT: usize = 1 << 20;
 /// How many people get a large document from the same room at once. Making it takes up to 100 ms, and whoever
 /// types on that page waits meanwhile.
 const DOCUMENTS_OF_PAGE: Places = Places {
     in_all: SOCKETS,
     for_each: 1,
 };
-/// Rooms that are being opened. After a restart that is all of them.
+/// Pages that are read to be opened. After a restart that is all of them.
 const OPENINGS: Places = Places {
     in_all: 8,
     for_each: 6,
 };
+/// Pages of which something is made. The database has three connections for this.
+const SETTLING: usize = 3;
 
-/// Counts what waits for the clients of one account.
-#[derive(Debug)]
-pub(super) struct Unread {
-    ledger: Ledger,
-    user: UserId,
-}
-
-impl Unread {
-    /// `None`: too much is waiting already.
-    pub(super) fn take(&self, bytes: usize) -> Option<Load> {
-        self.ledger.take(vec![Owner::Account(self.user)], bytes)
-    }
-}
-
-/// Whom a socket or a room counts for.
+/// Whom a socket counts for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Counted {
     All,
-    Workspace(WorkspaceId),
     Page(PageId),
     Account(UserId),
     AccountOnPage(UserId, PageId),
 }
 
-/// Whether there is a place for a socket.
+/// Why there is no place for a socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoPlace {
+    /// Because of what this account has open.
+    OfAccount,
+    OnPage,
+    Anywhere,
+}
+
+/// The place of a socket, until it is dropped.
 #[derive(Debug)]
-pub(super) enum Admission {
-    Place(Share<Counted>),
-    /// No, and the client can be told so on the socket.
-    Full(Share<Counted>),
-    /// Not even that.
-    Crowded,
+pub(super) struct Place {
+    _of_all: Load,
+    _of_page: Share<Counted>,
+    _of_account: Share<Counted>,
 }
 
 /// What is counted over time.
@@ -152,34 +104,42 @@ struct OverTime {
     new_clients: Buckets<(UserId, PageId)>,
 }
 
-/// Every limit over more than one room.
+/// Every limit over more than one room, except for memory.
+///
+/// Whoever holds one of these while they wait for another makes everybody wait who needs the first. So there is one
+/// order, and nobody waits for something while they hold what comes after it:
+///
+/// 1. A seat in a room, of which there are enough.
+/// 2. Memory, see [`Pools`](super::memory::Pools).
+/// 3. A turn to read from the database: `openings`, `catch_ups` or `settling`. The first two are given back as
+///    soon as that was read, and not when a client has taken it. A job keeps its turn until it has stored what it
+///    made.
+/// 4. The processor, see [`Cpu`](crate::Cpu).
+/// 5. The turn to make a large document in a room: `documents_of_page`. It goes to the room with the request, and
+///    ends there.
 #[derive(Debug)]
 pub(super) struct Budgets {
-    sockets: Shares<Counted>,
+    sockets: Ledger,
+    shares: Shares<Counted>,
     refusals: Shares<Counted>,
-    rooms: Shares<Counted>,
-    pub(super) held: Ledger,
-    pub(super) documents: Ledger,
-    unread: Ledger,
+    moving: Ledger,
     over_time: OverTime,
     /// Goes up when an account may do less than before, in all of its rooms.
     changes: watch::Sender<u64>,
-    pub(super) looks: Lines<WorkspaceId>,
     pub(super) catch_ups: Lines<UserId>,
-    pub(super) large_documents: Lines<UserId>,
     pub(super) documents_of_page: Lines<PageId>,
     pub(super) openings: Lines<WorkspaceId>,
+    pub(super) settling: Arc<Semaphore>,
 }
 
-impl Default for Budgets {
-    fn default() -> Self {
+impl Budgets {
+    /// `moving` counts what is on its way, and there are places for so many `sockets`.
+    pub(super) fn new(moving: Ledger, sockets: usize) -> Self {
         Self {
-            sockets: Shares::default(),
+            sockets: Ledger::new(sockets),
+            shares: Shares::default(),
             refusals: Shares::default(),
-            rooms: Shares::default(),
-            held: Ledger::new(HELD),
-            documents: Ledger::new(DOCUMENTS),
-            unread: Ledger::new(UNREAD),
+            moving,
             over_time: OverTime {
                 logged: Buckets::new(LOGGED),
                 repeated: Buckets::new(REPEATED),
@@ -187,100 +147,55 @@ impl Default for Budgets {
                 new_clients: Buckets::new(NEW_CLIENTS),
             },
             changes: watch::Sender::new(0),
-            looks: Lines::new(LOOKS),
             catch_ups: Lines::new(CATCH_UPS),
-            large_documents: Lines::new(LARGE_DOCUMENTS),
             documents_of_page: Lines::new(DOCUMENTS_OF_PAGE),
             openings: Lines::new(OPENINGS),
-        }
-    }
-}
-
-impl Budgets {
-    pub(super) fn admit(&self, workspace: WorkspaceId, page: PageId, user: UserId) -> Admission {
-        let wanted = vec![
-            (Counted::All, SOCKETS),
-            (Counted::Workspace(workspace), most_of(SOCKETS)),
-            (Counted::Page(page), SOCKETS_ON_PAGE),
-            (Counted::Account(user), SOCKETS_OF_ACCOUNT),
-            (
-                Counted::AccountOnPage(user, page),
-                SOCKETS_OF_ACCOUNT_ON_PAGE,
-            ),
-        ];
-        if let Some(place) = self.sockets.take(wanted) {
-            return Admission::Place(place);
-        }
-        let wanted = vec![
-            (Counted::All, REFUSALS),
-            (Counted::Account(user), REFUSALS_OF_ACCOUNT),
-        ];
-        let refusal = self.refusals.take(wanted);
-        refusal.map_or(Admission::Crowded, Admission::Full)
-    }
-
-    /// A place for one more room, which `user` opens. Rooms that the server opens itself count for nobody.
-    pub(super) fn room(
-        &self,
-        workspace: WorkspaceId,
-        user: Option<UserId>,
-    ) -> Option<Share<Counted>> {
-        let mut wanted = vec![
-            (Counted::All, ROOMS),
-            (Counted::Workspace(workspace), most_of(ROOMS)),
-        ];
-        wanted.extend(user.map(|user| (Counted::Account(user), ROOMS_OF_ACCOUNT)));
-        self.rooms.take(wanted)
-    }
-
-    /// For the document of a room, if there is room for that much more.
-    pub(super) fn document(
-        &self,
-        workspace: WorkspaceId,
-        user: Option<UserId>,
-        bytes: usize,
-    ) -> Option<Load> {
-        let mut owners = vec![Owner::All, Owner::Workspace(workspace)];
-        owners.extend(user.map(Owner::Account));
-        self.documents.take(owners, bytes)
-    }
-
-    /// Whether rooms that nobody is in should go sooner than usual.
-    pub(super) fn is_crowded(&self) -> bool {
-        self.documents.taken(Owner::All) > DOCUMENTS.in_all / 2
-    }
-
-    /// For a frame on its way to a room. `None`: this account, or everybody in this workspace, has too much
-    /// that is not saved.
-    pub(super) fn frame(&self, workspace: WorkspaceId, user: UserId, bytes: usize) -> Option<Load> {
-        let owners = vec![
-            Owner::All,
-            Owner::Workspace(workspace),
-            Owner::Account(user),
-        ];
-        self.held.take(owners, bytes)
-    }
-
-    /// For the sockets of an account: each frame that waits there counts.
-    pub(super) fn unread(&self, user: UserId) -> Unread {
-        Unread {
-            ledger: self.unread.clone(),
-            user,
+            settling: Arc::new(Semaphore::new(SETTLING)),
         }
     }
 
-    /// For all that a room holds.
+    /// For a socket that is opened only to say that there is no place.
+    pub(super) fn refusal(&self, payer: Payer) -> Option<Share<Counted>> {
+        let mut wanted = vec![(Counted::All, REFUSALS)];
+        let account = payer.account.map(Counted::Account);
+        wanted.extend(account.map(|account| (account, REFUSALS_OF_ACCOUNT)));
+        self.refusals.take(wanted)
+    }
+
+    pub(super) fn place(&self, payer: Payer, page: PageId) -> Result<Place, NoPlace> {
+        let of_page = vec![(Counted::Page(page), SOCKETS_ON_PAGE)];
+        let of_page = self.shares.take(of_page).ok_or(NoPlace::OnPage)?;
+        let of_account = payer.account.into_iter().flat_map(|user| {
+            [
+                (Counted::Account(user), SOCKETS_OF_ACCOUNT),
+                (
+                    Counted::AccountOnPage(user, page),
+                    SOCKETS_OF_ACCOUNT_ON_PAGE,
+                ),
+            ]
+        });
+        let of_account = self.shares.take(of_account.collect());
+        let of_account = of_account.ok_or(NoPlace::OfAccount)?;
+        let of_all = self.sockets.take(payer, Purpose::Have, 1);
+        Ok(Place {
+            _of_page: of_page,
+            _of_account: of_account,
+            _of_all: of_all.map_err(|_shortage| NoPlace::Anywhere)?,
+        })
+    }
+
+    /// For what is on its way because of a room, whoever it is for.
     pub(super) fn room_load(&self, workspace: WorkspaceId) -> Load {
-        self.held
-            .weigh(vec![Owner::All, Owner::Workspace(workspace)])
+        let owners = vec![Owner::All, Owner::Workspace(workspace)];
+        self.moving.weigh(owners, 0)
     }
 
-    /// For what a room holds because of one account.
+    /// For what of it is because of one account.
     pub(super) fn account_load(&self, user: UserId) -> Load {
-        self.held.weigh(vec![Owner::Account(user)])
+        self.moving.weigh(vec![Owner::Account(user)], 0)
     }
 
-    /// Counts what an account adds to a log. `false`: it was too much.
+    /// Counts what an account sends to pages, of which most ends in their logs. `false`: it was too much.
     pub(super) fn log(&self, user: UserId, kib: u32, now: Instant) -> bool {
         self.over_time.logged.take_many(&user, kib, now).is_ok()
     }

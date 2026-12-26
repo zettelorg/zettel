@@ -13311,7 +13311,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/socket": {
       "get": {
-        "description": "Every frame is binary. The browser joins with the version of its document schema, its client id\nand what it has already, and then sends the updates of its editor. The server sends every update once\nit is stored, and what a `PageServerMessage` says. A page in the trash can be read and not\nedited. The server closes with 4401 when the session or token ended, 4403 when the page cannot be\nread any more, 4404 when it is gone, 4400 and 4413 for a frame that it does not take, 4409 for a\nclient id that is somebody else's, 4410 when the page cannot be read, 4412 when it has a new document,\n4426 for another version of the schema, and 1001, 1012 or 1013 when it is worth connecting again.",
+        "description": "Every frame is binary. The browser joins with the version of its document schema, its client id\nand what it has already, and then sends the updates of its editor. The server sends every update once\nit is stored, and what a `PageServerMessage` says. A page in the trash can be read and not\nedited. The server closes with 4401 when the session or token ended, 4403 when the page cannot be\nread any more, 4404 when it is gone, 4400 and 4413 for a frame that it does not take, 4409 for a\nclient id that is somebody else's, 4410 when the page cannot be read, 4412 when it has a new document,\n4426 for another version of the schema, 4429 when the account has so much open that there is no memory\nfor more, and 1001, 1012 or 1013 when it is worth connecting again.",
         "operationId": "open_page_socket",
         "parameters": [
           {

@@ -12,7 +12,7 @@ use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{SeedError, read, seed_again};
 use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
-use super::memory::{Size, Work};
+use super::memory::{Size, Work, claim, whose};
 use super::refused::cannot_write;
 use super::stored::{self, Found};
 use crate::app_error::AppError;
@@ -123,7 +123,7 @@ pub(crate) async fn recover_page(
         }
     };
     let takes = Work::Anew.takes(Size::of_blocks(&blocks));
-    let claim = state.content_memory().claim(scope.user_id(), takes).await?;
+    let claim = claim(&state, whose(&scope), takes).await?;
     let made = state.cpu().run(Lane::Interactive, move || {
         let _claim = claim;
         begin_again(&blocks)
