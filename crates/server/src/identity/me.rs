@@ -5,13 +5,13 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{ChangePassword, Me, SessionId, SessionInfo, UpdateProfile};
+use zettel_db::Refusal;
 
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::CurrentSession;
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct SessionPath {
@@ -55,11 +55,21 @@ pub(crate) async fn update_profile(
     )
 )]
 pub(crate) async fn change_password(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
-    Body(_body): Body<ChangePassword>,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
+    Body(ChangePassword { current, new }): Body<ChangePassword>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    let attempt = state.limits().own_password(session.user_id())?;
+    let hash = state.db().own_password_hash(&session).await?;
+    let verified = state.hasher().verify(current, hash).await?;
+    let verified = verified.ok_or(Refusal::WRONG_CURRENT_PASSWORD)?;
+    attempt.succeeded();
+    let new = state.hasher().hash(new).await?;
+    state
+        .db()
+        .change_password(&session, &verified, &new)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Where the account is signed in, the most recently used first.

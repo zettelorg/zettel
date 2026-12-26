@@ -104,10 +104,29 @@ async fn print_setup_link(db: &Db, public_url: &PublicUrl) -> anyhow::Result<()>
     Ok(())
 }
 
+/// Ends what the settings no longer allow, before anybody can use it.
+async fn settle_sso(db: &Db, config: &Config) -> anyhow::Result<()> {
+    let provider = config.sso.as_ref();
+    let issuer = provider.map(|provider| provider.issuer.as_str());
+    let admin_group = provider.and_then(|provider| provider.admin_group.as_deref());
+    let stranded = db
+        .settle_sso(issuer, admin_group, config.password_sign_in)
+        .await?;
+    if !stranded.is_empty() {
+        tracing::warn!(
+            accounts = stranded.len(),
+            "some accounts cannot sign in: ZETTEL_PASSWORD_SIGN_IN does not accept their password, \
+             and they are not connected to the provider. An admin finds them on /admin/sso"
+        );
+    }
+    Ok(())
+}
+
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let addr = config.bind;
     let db = connect(&config).await?;
+    settle_sso(&db, &config).await?;
     print_setup_link(&db, &config.public_url).await?;
 
     let listener = tokio::net::TcpListener::bind(addr)
