@@ -3,10 +3,13 @@
 mod access_ends;
 mod command_line;
 mod database_gone;
+#[cfg(test)]
+mod desk;
 mod dying;
 mod harness;
 mod mcp;
 mod new_server;
+mod once;
 mod operator;
 mod pages;
 mod settings;

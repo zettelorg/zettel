@@ -19,8 +19,6 @@ pub enum Fault {
     Slow(Duration),
     /// Nothing arrives any more, and nobody is told.
     Silent,
-    /// The next answer ends after this many bytes, and the connection with it. Then all is well again.
-    CutAnswer(usize),
     /// The next `COMMIT` that is sent to Postgres is lost, and the connection with it. Then all is well
     /// again.
     CommitLost,
@@ -89,21 +87,37 @@ impl Wire {
     /// Fails if somebody else listens at the address now.
     pub async fn mend(&mut self) -> Result<()> {
         self.set(Fault::None);
-        let listener = TcpListener::bind(self.address).await?;
         let (target, fault) = (self.target.clone(), self.fault.clone());
-        self.connections.spawn(async move {
-            let mut open = JoinSet::new();
-            while let Ok((client, _)) = listener.accept().await {
-                let (target, fault) = (target.clone(), fault.clone());
-                open.spawn(async move {
-                    // An error is the end of the connection, which both sides notice by themselves.
-                    let _ = pass_on(client, target, fault).await;
-                });
-                while open.try_join_next().is_some() {}
-            }
-        });
+        self.connections = each_client(self.address, move |client| {
+            pass_on(client, target.clone(), fault.clone())
+        })
+        .await?;
         Ok(())
     }
+}
+
+/// Listens at `address`, and does this with every client that comes, until the returned set is dropped.
+pub(crate) async fn each_client<F>(
+    address: SocketAddr,
+    serve: impl Fn(TcpStream) -> F + Send + 'static,
+) -> Result<JoinSet<()>>
+where
+    F: Future<Output = Result<()>> + Send + 'static,
+{
+    let listener = TcpListener::bind(address).await?;
+    let mut listening = JoinSet::new();
+    listening.spawn(async move {
+        let mut open = JoinSet::new();
+        while let Ok((client, _)) = listener.accept().await {
+            let served = serve(client);
+            open.spawn(async move {
+                // An error is the end of the connection, which both sides notice by themselves.
+                let _ = served.await;
+            });
+            while open.try_join_next().is_some() {}
+        }
+    });
+    Ok(listening)
 }
 
 /// Whether to go on with a connection.
@@ -131,7 +145,11 @@ async fn pass_on(
             },
             count = server.read(&mut answered) => match count? {
                 0 => Then::Cut,
-                count => answer(&answered[..count], &mut client, &fault).await?,
+                count => {
+                    delay(&fault).await?;
+                    client.write_all(&answered[..count]).await?;
+                    Then::GoOn
+                }
             },
         };
         if then == Then::Cut {
@@ -155,7 +173,6 @@ async fn ask(said: &[u8], server: &mut TcpStream, fault: &watch::Sender<Fault>) 
         Fault::None
         | Fault::Slow(_)
         | Fault::Silent
-        | Fault::CutAnswer(_)
         | Fault::CommitLost
         | Fault::CommitUnanswered => {
             server.write_all(said).await?;
@@ -164,19 +181,6 @@ async fn ask(said: &[u8], server: &mut TcpStream, fault: &watch::Sender<Fault>) 
     }
     fault.send_replace(Fault::None);
     Ok(Then::Cut)
-}
-
-/// Passes on what the server says.
-async fn answer(said: &[u8], client: &mut TcpStream, fault: &watch::Sender<Fault>) -> Result<Then> {
-    delay(fault).await?;
-    let current = *fault.borrow();
-    if let Fault::CutAnswer(after) = current {
-        client.write_all(&said[..after.min(said.len())]).await?;
-        fault.send_replace(Fault::None);
-        return Ok(Then::Cut);
-    }
-    client.write_all(said).await?;
-    Ok(Then::GoOn)
 }
 
 async fn delay(fault: &watch::Sender<Fault>) -> Result<()> {
