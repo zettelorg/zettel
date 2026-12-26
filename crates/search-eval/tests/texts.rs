@@ -32,13 +32,12 @@ fn gate(corpus: &Corpus, sets: Vec<(Vec<Query>, [f64; 3])>) -> Result<()> {
         failed.map_or(Ok(()), Err)?;
         assert!(outcome.leaks.is_empty(), "{:?}", outcome.leaks);
         let found = percent(&outcome);
-        println!("{found:.1?} of {}", outcome.report.words.queries);
         assert!(
             found
                 .iter()
                 .zip(&wanted)
                 .all(|(found, wanted)| found >= wanted),
-            "only {found:.1?} instead of {wanted:.1?}, not found: {:#?}",
+            "only {found:.1?} of 100 instead of {wanted:.1?}, not found: {:#?}",
             outcome.misses
         );
     }
