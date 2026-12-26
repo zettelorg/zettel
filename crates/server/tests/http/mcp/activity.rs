@@ -363,27 +363,46 @@ async fn what_cannot_be_written_down_does_not_happen() -> Result<()> {
     scene.db.close().await
 }
 
-/// Calls `trash_page` while every change in the workspace has to wait, and leaves before it is done.
+/// Calls `trash_page` while every change in a workspace has to wait, and leaves once it is waiting.
 async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Result<()> {
-    let hold = "WITH held AS MATERIALIZED
-                  (SELECT id FROM workspaces WHERE id = $1::uuid FOR UPDATE)
-                SELECT pg_sleep(1.5)::text FROM held";
-    let id = scene.world.a.id.0.to_string();
-    let id = [id.as_str()];
+    let hold = "DO $$ BEGIN
+                  PERFORM 1 FROM workspaces FOR UPDATE;
+                  WHILE NOT EXISTS (SELECT FROM pg_class WHERE relname = 'has_left') LOOP
+                    PERFORM pg_sleep(0.01);
+                  END LOOP;
+                END $$";
+    let holds = "SELECT pid::text FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event = 'PgSleep'";
+    let waits = "SELECT pid::text FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'";
     let leaves = async {
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        let call = assistant.call("trash_page", page);
-        tokio::time::timeout(Duration::from_millis(700), call).await
+        some(&scene.db, holds).await?;
+        tokio::select! {
+            told = assistant.call("trash_page", page) => anyhow::bail!("it did not wait: {told:?}"),
+            waiting = some(&scene.db, waits) => waiting?,
+        }
+        // Dropped by now, as when a client closes its connection.
+        scene.db.run("CREATE TABLE has_left ()", &[]).await
     };
-    let (held, left) = tokio::join!(scene.db.texts(hold, &id), leaves);
-    held?;
-    assert!(left.is_err(), "it did not wait: {left:?}");
+    tokio::try_join!(scene.db.run(hold, &[]), leaves)?;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let trashed = "SELECT id::text FROM pages WHERE id = $1::uuid AND trashed_at IS NOT NULL";
     let child = scene.pages.child.0.to_string();
     let trashed = scene.db.texts(trashed, &[&child]).await?;
     assert_eq!(trashed, [], "it was done all the same");
     Ok(())
+}
+
+/// Returns once the question finds something, however slow the machine is.
+async fn some(db: &TestDb, question: &'static str) -> Result<()> {
+    let found = async {
+        while db.texts(question, &[]).await?.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        anyhow::Ok(())
+    };
+    let limit = Duration::from_secs(20);
+    tokio::time::timeout(limit, found).await.context(question)?
 }
 
 /// A client that leaves half way has the line, and nobody says what became of it.
