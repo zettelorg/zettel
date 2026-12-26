@@ -33,14 +33,19 @@ impl Writers {
         }
     }
 
-    /// Waits for a place, in the order in which others came.
+    /// A place, if there is one now.
+    pub(super) fn free(&self) -> Option<Place> {
+        let place = Arc::clone(&self.places).try_acquire_owned().ok()?;
+        Some(Place { _place: place })
+    }
+
+    /// Waits for a place, in the order in which others came. Whoever has one must not wait for another: all who
+    /// have one could do that, and none would ever get it.
     pub(super) async fn place(&self) -> Result<Place, AcquireError> {
-        let place = Arc::clone(&self.places).acquire_owned();
-        if self.places.available_permits() > 0 {
-            return Ok(Place {
-                _place: place.await?,
-            });
+        if let Some(place) = self.free() {
+            return Ok(place);
         }
+        let place = Arc::clone(&self.places).acquire_owned();
         let _waiting = Waiting::new(self);
         self.wanted.notify_waiters();
         Ok(Place {

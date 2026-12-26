@@ -23,7 +23,7 @@ use crate::{Cpu, CpuPanic, Lane};
 /// How many workspaces are read at the same time, one batch each.
 const TURNS: usize = 2;
 /// How many writers there are at most.
-const WRITERS: usize = 8;
+pub(super) const WRITERS: usize = 8;
 /// More indexes than this are not kept open when nobody uses them.
 const OPEN: usize = 64;
 

@@ -8,7 +8,7 @@ use zettel_api::{
 };
 use zettel_db::{DbError, Scope};
 
-use super::super::shared::{PATIENCE, Patience};
+use super::super::shared::{PATIENCE, Patience, WRITERS};
 use super::super::testing::Stage;
 use super::*;
 
@@ -291,6 +291,39 @@ async fn a_new_index_has_what_changed_while_it_was_made() -> Result<()> {
     keeper.finish().await;
     assert_eq!(keeper.lacks().await, 0);
     drop(keeper);
+    stage.close().await
+}
+
+/// Two indexes of one workspace are written then. If every workspace held one writer and waited for a second, none
+/// would ever get it.
+#[tokio::test]
+async fn whoever_waits_for_a_writer_has_none() -> Result<()> {
+    let stage = Stage::new().await?;
+    stage.many(1300, "Filling", "of no interest").await?;
+    let mut keeper = by_hand(&stage);
+    keeper.finish().await;
+    let before = Arc::clone(keeper.index());
+    assert!(keeper.live.as_ref().unwrap().copy.has_writer());
+    let mut others = Vec::new();
+    for _ in 1..WRITERS {
+        others.push(keeper.shared.writers.place().await?);
+    }
+
+    keeper.desk.ask_for_rebuild();
+    let mut has_changed = false;
+    while keeper.step().await.unwrap() != After::Rest {
+        let is_written = |next: &Next| next.copy.has_writer();
+        if !has_changed && keeper.next.as_ref().is_some_and(is_written) {
+            // Now the old one needs it again.
+            rename(&stage, stage.pages.root, "Harbour").await?;
+            keeper.hears_of(stage.pages.root).await;
+            has_changed = true;
+        }
+    }
+    assert!(has_changed);
+    assert!(!Arc::ptr_eq(&before, keeper.index()));
+    assert_eq!(keeper.lacks().await, 0);
+    drop((keeper, others));
     stage.close().await
 }
 

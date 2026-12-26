@@ -205,7 +205,9 @@ impl Keeper {
         let mut read = Ok(());
         if (1..=BATCH).contains(&live.all) {
             let batch = std::mem::take(&mut live.copy.backlog);
-            read = live.copy.read(&self.shared, batch, Store::Now).await;
+            let beside = self.next.as_mut().map(|next| &mut next.copy);
+            let shared = &self.shared;
+            read = live.copy.read(shared, batch, Store::Now, beside).await;
             if read.is_ok() {
                 self.desk.is_written(OffsetDateTime::now_utc().into());
                 unread.retain(|(page, _)| live.copy.backlog.contains(page));
@@ -223,7 +225,9 @@ impl Keeper {
             next.copy.backlog.extend(&pages);
         }
         if let Some(live) = &mut self.live {
-            live.copy.read(&self.shared, pages, Store::Now).await?;
+            let beside = self.next.as_mut().map(|next| &mut next.copy);
+            let shared = &self.shared;
+            live.copy.read(shared, pages, Store::Now, beside).await?;
             self.desk.is_written(OffsetDateTime::now_utc().into());
             self.tell_standing();
         }
@@ -238,7 +242,8 @@ impl Keeper {
         let Some((pages, store)) = live.copy.next_batch() else {
             return Ok(false);
         };
-        live.copy.read(&self.shared, pages, store).await?;
+        let beside = self.next.as_mut().map(|next| &mut next.copy);
+        live.copy.read(&self.shared, pages, store, beside).await?;
         self.tell_standing();
         if store == Store::Now {
             self.desk.is_written(OffsetDateTime::now_utc().into());
@@ -250,7 +255,9 @@ impl Keeper {
     /// Lets go of the writer if somebody else waits for one.
     async fn share_writer(&mut self) -> Result<(), Trouble> {
         match &mut self.live {
-            Some(live) if self.shared.writers.are_wanted() => live.copy.close_writer().await,
+            Some(live) if self.shared.writers.are_wanted() => {
+                live.copy.close_writer(&self.shared).await
+            }
             Some(_) | None => Ok(()),
         }
     }
@@ -294,12 +301,13 @@ impl Keeper {
             return Ok(());
         };
         if let Some((pages, store)) = next.copy.next_batch() {
-            next.copy.read(&self.shared, pages, store).await?;
+            let beside = self.live.as_mut().map(|live| &mut live.copy);
+            next.copy.read(&self.shared, pages, store, beside).await?;
             let done = next.all.saturating_sub(next.copy.backlog.len());
             let all = next.all.max(1);
             self.desk.rebuilds(Rebuild::Running(Progress { done, all }));
             if store == Store::Now && self.shared.writers.are_wanted() {
-                next.copy.close_writer().await?;
+                next.copy.close_writer(&self.shared).await?;
             }
             return Ok(());
         }
@@ -318,7 +326,7 @@ impl Keeper {
         let Some(mut next) = self.next.take() else {
             return Ok(());
         };
-        next.copy.close_writer().await?;
+        next.copy.close_writer(&self.shared).await?;
         let Some(folder) = self.folder.clone() else {
             let index = Arc::clone(&next.copy.index);
             self.desk.rebuilds(Rebuild::No);
@@ -408,7 +416,7 @@ impl Keeper {
             () = tokio::time::sleep(LOOK.min(shared.patience.index)) => false,
         };
         if is_unused && let Some(live) = &mut self.live {
-            if let Err(trouble) = live.copy.close_writer().await {
+            if let Err(trouble) = live.copy.close_writer(&self.shared).await {
                 self.recover(Failed::Live(trouble), 0).await;
             }
             return After::GoOn;
@@ -432,7 +440,7 @@ impl Keeper {
     /// Closes the index, unless somebody needs it again.
     async fn retire(&mut self) -> After {
         if let Some(live) = &mut self.live
-            && let Err(trouble) = live.copy.close_writer().await
+            && let Err(trouble) = live.copy.close_writer(&self.shared).await
         {
             self.recover(Failed::Live(trouble), 0).await;
             return After::GoOn;

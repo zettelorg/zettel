@@ -129,17 +129,19 @@ impl Copy {
 
     /// Reads pages as they are now. Those that did not fit in one go are in the backlog afterwards.
     ///
-    /// Whatever fails, call [`give_back`](Self::give_back) then: some of it may not be stored.
+    /// Whatever fails, call [`give_back`](Self::give_back) then: some of it may not be stored. `beside` is the other
+    /// index of this workspace. It lets go of its writer if there is no second one.
     pub(super) async fn read(
         &mut self,
         shared: &Shared,
         pages: Vec<PageId>,
         store: Store,
+        beside: Option<&mut Self>,
     ) -> Result<(), Trouble> {
         let mark = shared.db.mark();
         self.unstored.push((pages.clone(), mark));
         // Before the turn: whoever waits for a place must not keep those who have one from their turn.
-        let held = self.writer(shared).await?;
+        let held = self.writer(shared, beside).await?;
         // One batch each, in the order in which they came: so nobody waits for all of a large workspace.
         let turn = shared.turns.acquire().await?;
         let read = shared.db.pages_to_index(self.workspace, &pages).await?;
@@ -167,11 +169,23 @@ impl Copy {
         Ok(())
     }
 
-    async fn writer(&mut self, shared: &Shared) -> Result<Arc<Mutex<Held>>, Trouble> {
+    async fn writer(
+        &mut self,
+        shared: &Shared,
+        beside: Option<&mut Self>,
+    ) -> Result<Arc<Mutex<Held>>, Trouble> {
         if let Some(held) = &self.writer {
             return Ok(Arc::clone(held));
         }
-        let place = shared.writers.place().await?;
+        let place = match shared.writers.free() {
+            Some(place) => place,
+            None => {
+                if let Some(beside) = beside {
+                    beside.close_writer(shared).await?;
+                }
+                shared.writers.place().await?
+            }
+        };
         let (index, counted) = (Arc::clone(&self.index), shared.tasks.token());
         let held = shared.index_work(move || {
             Ok::<Held, Broken>(Held {
@@ -230,25 +244,29 @@ impl Copy {
         self.writer.is_some()
     }
 
-    /// Lets go of the writer, and waits until the files are in order.
-    pub(super) async fn close_writer(&mut self) -> Result<(), Trouble> {
+    /// Stores what was read, lets go of the writer, and waits until the files are in order.
+    pub(super) async fn close_writer(&mut self, shared: &Shared) -> Result<(), Trouble> {
         let held = self.writer.take().and_then(Arc::into_inner);
         let Some(held) = held else {
             return Ok(());
         };
         let held = held.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let is_stored = self.unstored.is_empty();
         // Not in a lane: it only waits for the threads of the index, and there are no more of these than places.
         let closed = spawn_blocking(move || {
             let Held {
-                writer,
+                mut writer,
                 place,
                 counted,
             } = held;
-            let closed = writer.close();
+            let stored = if is_stored { Ok(()) } else { writer.commit() };
+            let closed = stored.and(writer.close());
             drop((place, counted));
             closed
         });
-        Ok(closed.await.map_err(CpuPanic::from)??)
+        closed.await.map_err(CpuPanic::from)??;
+        self.settle(shared);
+        Ok(())
     }
 }
 
