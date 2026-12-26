@@ -2,6 +2,7 @@
 //! too much of it, and 5,000 pages are too much for both.
 
 use serde_json::{Value, json};
+use uuid::Uuid;
 use zettel_ops::{Answer, Effect, Operation, Shape};
 
 use crate::failure::{Failure, ToolProblem};
@@ -36,31 +37,42 @@ pub(crate) fn argument() -> Value {
     })
 }
 
-/// The part of `answer` after what `from` says, or its beginning. Only `list` is cut, after a whole item.
+/// What an item of a list is called by, in all lists that a tool has.
+pub(crate) const IDS: [&str; 3] = ["id", "page_id", "user_id"];
+
+fn id(item: &Value) -> Option<&str> {
+    IDS.into_iter().find_map(|name| item.get(name)?.as_str())
+}
+
+/// The part of `answer` after the item that `from` names, or its beginning. Only `list` is cut, after a whole
+/// item. Whatever has changed meanwhile, nothing that is still in its place is left out or comes twice.
 pub(crate) fn cut(mut answer: Value, list: &str, from: Option<&Value>) -> Result<Value, Failure> {
     let Some(items) = answer.get_mut(list).and_then(Value::as_array_mut) else {
         return Ok(answer);
     };
-    let texts: Vec<String> = items.iter().map(Value::to_string).collect();
-    let version = fingerprint(&texts);
     let start = match from {
         None => 0,
-        Some(from) => start(from, version, texts.len())?,
+        Some(from) => start(from, items)?,
     };
     let mut size = 0;
-    let fitting = texts.iter().skip(start).take_while(|text| {
-        size += text.chars().count();
+    let fitting = items.iter().skip(start).take_while(|item| {
+        size += item.to_string().chars().count();
         size <= MOST
     });
+    let all = items.len();
     // At least one, however long it is, or there would be no end.
-    let end = texts.len().min(start + fitting.count().max(1));
-    let all = texts.len();
+    let end = all.min(start + fitting.count().max(1));
     items.truncate(end);
     items.drain(..start);
+    let last = items.last().and_then(id).map(str::to_owned);
     if let (true, Some(fields)) = (end < all, answer.as_object_mut()) {
+        let Some(last) = last else {
+            tracing::error!(list, "the items of a long list have no id");
+            return Err(Failure::internal());
+        };
         // It is for what comes after all of this.
         fields.remove("next");
-        fields.insert("more".to_owned(), format!("{end}:{version:016x}").into());
+        fields.insert("more".to_owned(), last.into());
         let note = format!(
             "This is a part of a long answer: {} to {end} of {all}. For the rest, call again with `continue` \
              set to what `more` says.",
@@ -71,30 +83,16 @@ pub(crate) fn cut(mut answer: Value, list: &str, from: Option<&Value>) -> Result
     Ok(answer)
 }
 
-fn start(from: &Value, version: u64, all: usize) -> Result<usize, Failure> {
-    let read = |from: &str| {
-        let (start, seen) = from.split_once(':')?;
-        Some((
-            start.parse::<usize>().ok()?,
-            u64::from_str_radix(seen, 16).ok()?,
-        ))
-    };
-    let Some((start, seen)) = from.as_str().and_then(read) else {
+/// How many items come before the rest.
+fn start(from: &Value, items: &[Value]) -> Result<usize, Failure> {
+    let Some(from) = from.as_str().filter(|from| Uuid::parse_str(from).is_ok()) else {
         let message = "`continue` has to be what `more` of an earlier answer says";
         return Err(Failure::bad_request(message, CONTINUE));
     };
-    if seen != version || start >= all {
-        let message = "this has changed since the first part: ask for it from the beginning";
-        return Err(Failure::new(ToolProblem::ChangedMeanwhile, message));
-    }
-    Ok(start)
-}
-
-/// FNV-1a, which is the same in every release and process.
-fn fingerprint(texts: &[String]) -> u64 {
-    let bytes = texts.iter().flat_map(|text| text.bytes().chain([0]));
-    bytes.fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    let last = items.iter().position(|item| id(item) == Some(from));
+    last.map(|last| last + 1).ok_or_else(|| {
+        let message = "the last item of the part before is gone: ask from the beginning";
+        Failure::new(ToolProblem::ChangedMeanwhile, message)
     })
 }
 
@@ -102,8 +100,12 @@ fn fingerprint(texts: &[String]) -> u64 {
 mod tests {
     use super::*;
 
+    fn number(n: usize) -> String {
+        format!("00000000-0000-7000-8000-{n:012}")
+    }
+
     fn pages(count: usize) -> Value {
-        let pages = (0..count).map(|n| json!({ "id": n, "title": "ä".repeat(90) }));
+        let pages = (0..count).map(|n| json!({ "id": number(n), "title": "ä".repeat(90) }));
         json!({ "pages": pages.collect::<Vec<_>>(), "next": "x" })
     }
 
@@ -116,14 +118,18 @@ mod tests {
         );
     }
 
+    /// Somebody writes all the time, before and after the place where the program is.
     #[test]
-    fn all_parts_together_are_the_whole() {
+    fn all_parts_together_are_the_whole_while_it_changes() {
         let whole = pages(1234);
         let (mut found, mut from, mut parts) = (Vec::new(), None, 0);
         loop {
-            let part = cut(whole.clone(), "pages", from.as_ref()).unwrap();
+            let mut now = whole.clone();
+            now["pages"][0]["title"] = json!(format!("for the {parts}. time"));
+            let part = cut(now, "pages", from.as_ref()).unwrap();
             assert!(part.to_string().chars().count() < MOST + 2000);
-            found.extend(part["pages"].as_array().unwrap().clone());
+            let ids = part["pages"].as_array().unwrap().iter();
+            found.extend(ids.map(|page| page["id"].clone()));
             parts += 1;
             if part["more"].is_null() {
                 assert_eq!(part["next"], "x", "the last one says how the route goes on");
@@ -136,29 +142,26 @@ mod tests {
             assert!(part["note"].as_str().unwrap().contains("of 1234"));
             from = Some(part["more"].clone());
         }
-        assert_eq!(&found, whole["pages"].as_array().unwrap());
+        let all: Vec<_> = (0..1234).map(|n| json!(number(n))).collect();
+        assert_eq!(found, all);
         assert!(parts > 2, "{parts}");
     }
 
     #[test]
-    fn a_list_that_has_changed_is_read_anew() {
-        let more = cut(pages(1000), "pages", None).unwrap()["more"].take();
-        let code = |answer: Value, from: Value| {
-            let failure = cut(answer, "pages", Some(&from)).unwrap_err();
+    fn a_part_begins_only_after_something_that_is_there() {
+        let code = |from: Value| {
+            let failure = cut(pages(1000), "pages", Some(&from)).unwrap_err();
             failure.code().to_owned()
         };
-        assert_eq!(code(pages(1001), more), "changed_meanwhile");
-        for wrong in [json!(7), json!(""), json!("a:b"), json!("7"), json!("-1:0")] {
-            assert_eq!(code(pages(1000), wrong), "bad_request");
+        assert_eq!(code(json!(number(1000))), "changed_meanwhile");
+        for wrong in [json!(7), json!(""), json!("7"), json!("7:00ff")] {
+            assert_eq!(code(wrong), "bad_request");
         }
         // One item that is longer than a whole answer may be.
-        let long = json!({ "pages": ["x".repeat(MOST + 1), "y"] });
-        assert_eq!(
-            cut(long, "pages", None).unwrap()["pages"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
-        );
+        let long =
+            json!({ "pages": [{ "id": number(1), "x": "x".repeat(MOST) }, { "id": number(2) }] });
+        let part = cut(long, "pages", None).unwrap();
+        assert_eq!(part["pages"].as_array().unwrap().len(), 1);
+        assert_eq!(part["more"], number(1));
     }
 }

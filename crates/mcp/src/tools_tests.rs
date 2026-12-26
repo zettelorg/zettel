@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use serde_json::json;
 use zettel_api::SpaceId;
-use zettel_ops::Exposure;
+use zettel_ops::{Answer, Exposure, Shape};
 
 use super::*;
 use crate::testing::{FakeApi, LINE, caller, catalog_of_the_api, is_as_committed, run};
@@ -126,6 +126,8 @@ fn the_lists_stay_small() {
     let all = size(TokenScope::Admin, ALL);
     assert!(all < 60_000, "{all}");
     let core = size(TokenScope::Admin, CORE);
+    assert!(core < 30_000, "{core}");
+    let core = size(TokenScope::Full, CORE);
     assert!(core < 25_000, "{core}");
 }
 
@@ -319,6 +321,35 @@ fn whatever_changes_something_asks_for_a_line() {
     }
 }
 
+/// Or a long list has no second part.
+#[test]
+fn whatever_is_in_a_list_has_an_id() {
+    let catalog = catalog_of_the_api();
+    let mut count = 0;
+    for tool in tools()
+        .all()
+        .iter()
+        .filter(|tool| tool.route.effect == Effect::Read)
+    {
+        let Answer::Json(answer) = &tool.route.answer else {
+            continue;
+        };
+        let item = match answer {
+            Shape::One(_) => continue,
+            Shape::List(item) => catalog.schemas().written_out(item).schema,
+            Shape::Part { whole, items, .. } => {
+                let whole = catalog.schemas().written_out(whole).schema;
+                whole["properties"][items]["items"].clone()
+            }
+        };
+        count += 1;
+        let required = item["required"].as_array().unwrap();
+        let has_one = excerpt::IDS.iter().any(|id| required.contains(&json!(id)));
+        assert!(has_one, "{}: {item}", tool.name());
+    }
+    assert!(count > 8, "{count}");
+}
+
 /// The person who approves a call sees all of it, so there must be nothing in it that only looks true.
 #[tokio::test]
 async fn nothing_can_be_written_beside_the_arguments() {
@@ -358,8 +389,9 @@ async fn a_long_list_comes_in_parts() {
     let tools = tools();
     let caller = caller(TokenScope::Read);
     let route = format!("GET /api/workspaces/{}/members", caller.workspace_id.0);
+    let id = |n: usize| format!("00000000-0000-7000-8000-{n:012}");
     let members: Vec<_> = (0..500)
-        .map(|n| json!({ "id": n, "name": "x".repeat(200) }))
+        .map(|n| json!({ "user_id": id(n), "name": "x".repeat(200) }))
         .collect();
     let fake = FakeApi::default().answers(route, 200, json!(members));
     let first = run(&tools, ("list_members", json!({})), &caller, &fake)
@@ -374,6 +406,6 @@ async fn a_long_list_comes_in_parts() {
         .await
         .unwrap();
     let next = first["items"].as_array().unwrap().len();
-    assert_eq!(second["items"][0]["id"], next);
+    assert_eq!(second["items"][0]["user_id"], id(next));
     assert!(first["note"].as_str().unwrap().contains("`continue`"));
 }
