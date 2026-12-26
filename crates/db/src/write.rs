@@ -1,6 +1,6 @@
 //! Transactions: who may write, in what order, and what is announced afterwards.
 //!
-//! Every function that writes inside a workspace takes a [`Scope`], opens [`Db::write_in`], decides
+//! Every function that writes inside a workspace takes a [`Scope`], opens [`crate::Db::write_in`], decides
 //! what is allowed from what it reads there, and commits. Those writers wait for each other, first in
 //! this process and then by the lock on the workspace's row, so nothing a decision rests on can
 //! change under it. Nor can what the request was sent with: see [`Scope::hold`].
@@ -246,7 +246,7 @@ impl LockedTx {
 
 /// A write by a member of the workspace, whose role was read after its lock was taken.
 ///
-/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`],
+/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`crate::Db::write_in`],
 /// [`LockedTx::join`] and [`LockedTx::go_on_as`] make one, and nothing outside this crate can call
 /// those. The first of these two examples compiles, so nothing but `write_in` can be what is wrong with
 /// the second.

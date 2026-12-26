@@ -108,12 +108,13 @@ describe("uploadFile", () => {
     expect(sent.sent.url).toBe(
       `/api/workspaces/${workspace}/pages/${page}/files?name=my%20cat%20%26%20dog.png`,
     );
-    expect(sent.sent.headers).toEqual({
+    const { "Change-Key": key, ...others } = sent.sent.headers;
+    expect(others).toEqual({
       Accept: "application/json",
       "Content-Type": "application/octet-stream",
-      // So that the server stores it once if the browser sends it twice.
-      "Change-Key": expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
+    // So that the server stores it once if the browser sends it twice.
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
     expect(sent.sent.body).toBe(file);
     sent.answer(201, stored);
     await expect(done).resolves.toEqual(stored);
