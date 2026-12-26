@@ -239,17 +239,22 @@ test("somebody else's title arrives while the page is open, and a page that is t
   await expect(crumbs(bobs)).toContainText("Holiday plans 2027");
   await expect(bobs).toHaveURL(/\/p\/holiday-plans-2027-[0-9a-f]{32}$/);
 
-  // Ana deletes it for good. Bob's page closes, and nothing of it stays with him.
+  // Ana deletes it for good while Bob is in the title. His page closes, and nothing of it stays
+  // with him.
+  await title(bobs).focus();
   const trash = await call(page, `POST ${W}/pages/{page_id}/trash`, {
     path: { workspace_id, page_id },
   });
   expect(trash.status).toBe(204);
   await expect(bobs.getByRole("note", { name: "This page is in the trash" })).toBeVisible();
+  // The field he was in is gone: the focus is on the page, not nowhere.
+  await expect(heading(bobs, "Holiday plans 2027")).toBeFocused();
   const purge = await call(page, `DELETE ${W}/pages/{page_id}`, {
     path: { workspace_id, page_id },
   });
   expect(purge.status).toBe(204);
   await expect(heading(bobs, "Not found")).toBeVisible();
+  await expect(heading(bobs, "Not found")).toBeFocused();
   await expect(bobs).toHaveTitle("Not found · Zettel");
   await expect(bobs).toHaveURL(new RegExp(`${bare(page_id)}$`));
   await expect(bobs.locator("body")).not.toContainText("Holiday");

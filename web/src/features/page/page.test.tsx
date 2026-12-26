@@ -184,3 +184,24 @@ describe("a title somebody else changes", () => {
     expect(field).toHaveValue("Plan B");
   });
 });
+
+describe("a page that somebody makes read-only while it is open", () => {
+  it("keeps the focus on the page, and tells a screen reader what changed", async () => {
+    const served = serve();
+    await open(addressOf(plan.node), served);
+    (await titleField()).focus();
+    served.change({ ...plan, node: { ...plan.node, level: "view" } });
+    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1, name: "Plan" })).toHaveFocus(),
+    );
+    expect(screen.getByText("You can only read this page now.")).toHaveAttribute("role", "status");
+    // And back: whoever may change it again hears that too.
+    served.change(plan);
+    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    expect(await screen.findByText("You can change this page now.")).toBeInTheDocument();
+  });
+});
