@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use tower::ServiceExt as _;
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 use zettel_db::Db;
-use zettel_server::{AppState, Config};
+use zettel_server::{AppState, Config, NotBuilt};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -94,6 +94,7 @@ impl Call {
             .await?;
         Ok(Answer {
             status: response.status(),
+            is_stub: response.extensions().get::<NotBuilt>().is_some(),
             headers: response.headers().clone(),
             body: to_bytes(response.into_body(), usize::MAX).await?,
         })
@@ -103,6 +104,8 @@ impl Call {
 #[derive(Debug)]
 pub(crate) struct Answer {
     pub(crate) status: StatusCode,
+    /// Whether the handler is not written yet.
+    pub(crate) is_stub: bool,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Bytes,
 }

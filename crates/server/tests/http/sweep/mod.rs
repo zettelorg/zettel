@@ -315,7 +315,7 @@ impl Sweep<'_> {
 
     /// Whether the request got through to a handler that is not written yet.
     fn is_stub(&self, answer: &Answer) -> bool {
-        !self.is_built && answer.status == StatusCode::INTERNAL_SERVER_ERROR
+        !self.is_built && answer.is_stub
     }
 }
 

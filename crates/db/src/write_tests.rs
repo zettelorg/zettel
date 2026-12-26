@@ -1,11 +1,15 @@
 //! These are here and not in `tests/` because they open transactions, which nothing outside this
 //! crate can do.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use sqlx::postgres::PgConnectOptions;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
@@ -15,6 +19,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
 
 use super::*;
+use crate::connect::connect;
 use crate::{ClientInfo, SecretHash, SessionSecret};
 
 /// Long enough for a statement to reach a lock and wait for it.
@@ -208,18 +213,64 @@ async fn a_commit_that_postgres_refuses_is_silent() -> Result<()> {
     test_db.close().await
 }
 
+/// A caller that ignores the error of a statement and carries on. Postgres undoes the transaction at
+/// `COMMIT` without calling that an error.
+#[tokio::test]
+async fn a_commit_after_a_failed_statement_is_an_error_and_silent() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let mut signals = db.signals();
+    let mut tx = db.write_in(&owner).await?;
+    rename(&mut tx, "Lost").await?;
+    let ignored = sqlx::query("SELECT nothing").execute(tx.conn()).await;
+    assert!(ignored.is_err());
+    tx.signal(mark(1));
+    let outcome = tx.commit().await;
+    assert!(matches!(outcome, Err(DbError::Internal(_))), "{outcome:?}");
+    assert!(
+        signals.try_recv().is_err(),
+        "it announced what never happened"
+    );
+    assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
+    test_db.close().await
+}
+
+/// The pool has 4 connections, and 20 writers wait for one workspace.
+#[tokio::test]
+async fn a_blocked_workspace_leaves_the_connections_to_the_others() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let first = db.write_in(&owner).await?;
+    let mut waiting = JoinSet::new();
+    for _ in 0..20 {
+        let (db, owner) = (db.clone(), owner.clone());
+        waiting.spawn(async move { db.write_in(&owner).await?.commit().await });
+    }
+    tokio::time::sleep(A_MOMENT).await;
+    assert!(waiting.try_join_next().is_none(), "they did not wait");
+    let elsewhere = async {
+        let other = scope(&db, &world.b.owner, world.b.id).await?;
+        db.write_in(&other).await?.commit().await?;
+        anyhow::Ok(())
+    };
+    timeout(Duration::from_secs(1), elsewhere).await??;
+    first.commit().await?;
+    while let Some(done) = waiting.join_next().await {
+        done??;
+    }
+    test_db.close().await
+}
+
 /// What a disconnected client does to its handler: the future is dropped while it waits.
 #[tokio::test]
 async fn a_commit_that_has_started_is_announced_even_if_the_caller_goes_away() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let mut signals = db.signals();
+    on_commit(&test_db, Trigger::Slow).await?;
     let mut tx = db.write_in(&owner).await?;
     rename(&mut tx, "Kept").await?;
     tx.signal(mark(1));
-
-    // Holds the turn, so the commit has started and cannot finish.
-    let turn = db.hub.turn(&marked(world.a.id, 0)).await;
     let (started, has_started) = oneshot::channel();
     let mut caller = JoinSet::new();
     caller.spawn(async move {
@@ -229,14 +280,10 @@ async fn a_commit_that_has_started_is_announced_even_if_the_caller_goes_away() -
         let _ = started.send(first);
         commit.await
     });
-    assert!(!has_started.await?, "it finished without its turn");
+    assert!(!has_started.await?, "it is over already");
     caller.shutdown().await;
-    // Until it has its turn it is neither announced nor stored: whoever holds the turn may have
-    // committed before it and not be announced yet.
-    tokio::time::sleep(A_MOMENT).await;
     assert!(signals.try_recv().is_err());
     assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
-    drop(turn);
 
     assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
     assert_eq!(workspace_name(&db, world.a.id).await?, "Kept");
@@ -291,6 +338,8 @@ async fn commits_of_one_workspace_are_announced_in_order() -> Result<()> {
 /// What happens at `COMMIT` of a transaction that renamed a workspace.
 enum Trigger {
     Fail,
+    /// For half a second.
+    Slow,
     /// For 4 seconds, longer than [`COMMIT_LIMIT`] in tests.
     Stall,
 }
@@ -301,6 +350,10 @@ async fn on_commit(db: &TestDb, what: Trigger) -> Result<()> {
         Trigger::Fail => {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
              $$ BEGIN RAISE EXCEPTION 'refused'; END $$"
+        }
+        Trigger::Slow => {
+            "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN PERFORM pg_sleep(0.5); RETURN NULL; END $$"
         }
         Trigger::Stall => {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
@@ -337,8 +390,7 @@ async fn a_commit_without_an_answer_resyncs_now_and_again_when_it_lands() -> Res
     assert_eq!(*signals.try_recv()?, Committed::Resync);
     assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
 
-    // The turn is free again, and other workspaces go on.
-    timeout(A_MOMENT, db.hub.turn(&marked(world.a.id, 0))).await?;
+    // Other workspaces go on.
     let mut elsewhere = db.write_in(&other).await?;
     elsewhere.signal(mark(2));
     elsewhere.commit().await?;
@@ -374,13 +426,109 @@ async fn a_commit_whose_connection_breaks_resyncs_twice() -> Result<()> {
     test_db.close().await
 }
 
+/// Forwards connections to Postgres, and can stop passing on what Postgres says: like a network
+/// that fails without closing anything.
+struct Proxy {
+    address: SocketAddr,
+    /// One per connection made so far.
+    silent: Arc<Mutex<Vec<Arc<AtomicBool>>>>,
+    _tasks: JoinSet<()>,
+}
+
+impl Proxy {
+    async fn start(server: SocketAddr) -> Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let silent = Arc::<Mutex<Vec<Arc<AtomicBool>>>>::default();
+        let mut tasks = JoinSet::new();
+        tasks.spawn({
+            let silent = Arc::clone(&silent);
+            async move {
+                let mut connections = JoinSet::new();
+                while let Ok((client, _)) = listener.accept().await {
+                    let muted = Arc::new(AtomicBool::new(false));
+                    silent.lock().unwrap().push(Arc::clone(&muted));
+                    connections.spawn(forward(client, server, muted));
+                }
+            }
+        });
+        Ok(Self {
+            address,
+            silent,
+            _tasks: tasks,
+        })
+    }
+
+    /// Silences every connection there is. New ones work.
+    fn silence(&self) {
+        for muted in self.silent.lock().unwrap().iter() {
+            muted.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+async fn forward(client: TcpStream, server: SocketAddr, muted: Arc<AtomicBool>) {
+    let Ok(server) = TcpStream::connect(server).await else {
+        return;
+    };
+    let (mut from_client, mut to_client) = client.into_split();
+    let (mut from_server, mut to_server) = server.into_split();
+    let up = tokio::io::copy(&mut from_client, &mut to_server);
+    let down = async {
+        let mut buffer = [0; 4096];
+        while let Ok(read @ 1..) = from_server.read(&mut buffer).await {
+            let passes = !muted.load(Ordering::SeqCst);
+            if passes && to_client.write_all(&buffer[..read]).await.is_err() {
+                return;
+            }
+        }
+    };
+    let _ = tokio::join!(up, down);
+}
+
+#[tokio::test]
+async fn a_connection_that_goes_silent_resyncs_twice_and_is_closed() -> Result<()> {
+    let (test_db, world, _) = world().await?;
+    let options = test_db.pool().connect_options();
+    let server = tokio::net::lookup_host((options.get_host(), options.get_port()))
+        .await?
+        .next()
+        .context("no address")?;
+    let proxy = Proxy::start(server).await?;
+    let through = PgConnectOptions::clone(&options)
+        .host(&proxy.address.ip().to_string())
+        .port(proxy.address.port());
+    let db = Db::from_pool(connect(through, 2).await?);
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let mut signals = db.signals();
+    on_commit(&test_db, Trigger::Slow).await?;
+    let mut tx = db.write_in(&owner).await?;
+    rename(&mut tx, "Landed").await?;
+    let mut commits = JoinSet::new();
+    commits.spawn(tx.commit());
+    tokio::time::sleep(A_MOMENT).await;
+    proxy.silence();
+
+    let answer = commits.join_next().await.context("no task")??;
+    assert!(matches!(answer, Err(DbError::Unavailable(_))), "{answer:?}");
+    assert_eq!(next(&mut signals).await?, Committed::Resync);
+    assert_eq!(next(&mut signals).await?, Committed::Resync);
+    assert_eq!(workspace_name(&db, world.a.id).await?, "Landed");
+    // The pool is whole again: both of its connections can be had at once.
+    let both = async { tokio::try_join!(db.pool.acquire(), db.pool.acquire()) };
+    timeout(PATIENCE, both).await??;
+    db.close().await;
+    test_db.close().await
+}
+
 #[tokio::test]
 async fn closing_waits_for_a_running_commit() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    on_commit(&test_db, Trigger::Slow).await?;
     let mut tx = db.write_in(&owner).await?;
+    rename(&mut tx, "Slow").await?;
     tx.signal(mark(1));
-    let turn = db.hub.turn(&marked(world.a.id, 0)).await;
     let mut signals = db.signals();
     let mut commits = JoinSet::new();
     commits.spawn(tx.commit());
@@ -391,7 +539,6 @@ async fn closing_waits_for_a_running_commit() -> Result<()> {
     });
     tokio::time::sleep(A_MOMENT).await;
     assert!(!db.pool.is_closed(), "it did not wait");
-    drop(turn);
     closing.join_next().await.context("no task")??;
     assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
     assert!(db.pool.is_closed());
