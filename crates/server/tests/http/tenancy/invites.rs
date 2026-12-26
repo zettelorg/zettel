@@ -116,6 +116,12 @@ async fn a_new_account_joins_signed_in_and_the_admins_see_who_came() -> Result<(
         anyhow::bail!("not accepted: {list:?}");
     };
     assert_eq!(by.display_name.as_str(), "Ana");
+    // Too late to withdraw it, and it stays in the list.
+    let one = format!("{invites}/{}", world.a.invite.0);
+    let late = send(&app, &world.a.admin, Method::DELETE, &one, Value::Null).await?;
+    assert_eq!(late.refused_as()?, (409, ApiErrorCode::Conflict));
+    let still = send(&app, &world.a.admin, Method::GET, &invites, Value::Null).await?;
+    assert_eq!(still.json::<Vec<Invite>>()?, list);
     db.close().await
 }
 

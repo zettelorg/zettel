@@ -5,8 +5,10 @@ mod credentials;
 mod groups;
 mod invite_accept;
 mod invites;
+mod isolation;
 mod member_races;
 mod members;
+mod stale_roles;
 mod tokens;
 mod workspaces;
 
@@ -42,6 +44,24 @@ async fn log(db: &TestDb, workspace: WorkspaceId) -> Result<Vec<String>> {
         )
         .await?;
     Ok(lines.into_iter().flatten().collect())
+}
+
+/// Every table that has rows of workspaces, and those of this one, as text. The tables come from the
+/// catalog, so a new one is looked at too. Only `last_used_at` is left out: using a token changes it.
+async fn tenant_rows(db: &TestDb, workspace: WorkspaceId) -> Result<Vec<(String, String)>> {
+    let rows = sqlx::query_as(
+        "SELECT c.relname::text, query_to_xml(format(
+                  'SELECT to_jsonb(t) - ''last_used_at'' AS r FROM %I t
+                    WHERE workspace_id = %L ORDER BY 1', c.relname, $1), true, true, '')::text
+           FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+            AND a.attname = 'workspace_id'
+          ORDER BY c.relname",
+    )
+    .bind(workspace.0)
+    .fetch_all(db.pool())
+    .await?;
+    Ok(rows)
 }
 
 /// Everything announced since the last call.

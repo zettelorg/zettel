@@ -176,7 +176,8 @@ impl Db {
     }
 
     /// Finds an invite by its link and takes the lock of its workspace, under which nobody else can
-    /// use, renew or revoke it. Only a password reset of its maker still can end it. Call [`OpenInvite::accept`] with the transaction next.
+    /// use, renew or revoke it. Only a password reset of its maker can still end it. Call
+    /// [`OpenInvite::accept`] with the transaction next.
     ///
     /// Refuses a link that does not work as [`Refusal::LINK_INVALID`], whatever the reason.
     pub(crate) async fn open_invite(

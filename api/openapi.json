@@ -3775,7 +3775,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "`conflict`: a group with this name exists, whatever its case.",
+        "description": "`conflict`: a group with this name exists, whatever its case (`field` is\n`name`), or the workspace has 200 groups, which is the most.",
         "operationId": "create_group",
         "parameters": [
           {
@@ -4144,7 +4144,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Invites to the workspace, newest first. Accepted ones stay in the list for\n30 days.",
+        "summary": "Invites to the workspace, newest first. Those that were accepted or\nhave expired stay in the list for 30 days.",
         "tags": [
           "invites"
         ],
@@ -4216,6 +4216,7 @@
     },
     "/api/workspaces/{workspace_id}/invites/{invite_id}": {
       "delete": {
+        "description": "`conflict`: it has been accepted, and whoever used it is a member now.",
         "operationId": "revoke_invite",
         "parameters": [
           {
@@ -4249,6 +4250,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
