@@ -32,25 +32,9 @@ describe("branded ids", () => {
     ["a plain string", `openItem("0190b2f0-7c3a-7e4b-9a51-0242ac120002");`, WRONG_ARGUMENT],
     ["a parsed id not checked for null", `openItem(parseId("ItemId", "x"));`, WRONG_ARGUMENT],
     ["another brand in a variable", "export const id: ItemId = user;", NOT_ASSIGNABLE],
-    ["a brand no id has", `parseId("UserId", "x");`, WRONG_ARGUMENT],
+    ["a brand no id has", `parseId("NobodyId", "x");`, WRONG_ARGUMENT],
   ])("refuse %s", (_what, code, error) => {
     expect(compileErrors(prelude + code)).toEqual([error]);
-  });
-});
-
-describe("getJson", () => {
-  const prelude = `import { getJson } from "./api/client"; import type { Info } from "./api/types";`;
-
-  it("answers with the route's own type", () => {
-    const code = `export const info: Promise<Info> = getJson("/api/info");`;
-    expect(compileErrors(prelude + code)).toEqual([]);
-  });
-
-  it("refuses a response type of the caller's own and an unknown path", () => {
-    expect(compileErrors(`${prelude} void getJson<{ mine: string }>("/api/info");`)).toEqual([
-      2344,
-    ]);
-    expect(compileErrors(`${prelude} void getJson("/api/nope");`)).toEqual([WRONG_ARGUMENT]);
   });
 });
 

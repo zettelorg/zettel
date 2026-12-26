@@ -1,4 +1,4 @@
-import { ApiError } from "./api/client";
+import { ApiError } from "./errors";
 
 /** How often a failed query is tried again. */
 const maxRetries = 1;

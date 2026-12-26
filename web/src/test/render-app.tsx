@@ -1,0 +1,28 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { render } from "@testing-library/react";
+
+import { App } from "../App";
+import { queryClient } from "../app/query-client";
+import { createAppRouter } from "../app/router";
+
+/** The app's query client, empty, and without the second try that would only slow a test down. */
+export function freshQueryClient(): QueryClient {
+  queryClient.clear();
+  const { queries } = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({ queries: { ...queries, retry: false } });
+  return queryClient;
+}
+
+/**
+ * The whole app at a path, against the server that `mockApi` plays:
+ *
+ *     mockApi({ "GET /api/session": () => signedIn(), … });
+ *     renderApp("/w/family/settings/members");
+ *     await screen.findByRole("heading", { name: "Members" });
+ */
+export function renderApp(path: string) {
+  const client = freshQueryClient();
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  return { ...render(<App router={router} />), router, queryClient: client };
+}

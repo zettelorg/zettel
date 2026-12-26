@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { parseId } from "./boundary";
+import { parseId, restored } from "./boundary";
 import source from "./boundary.ts?raw";
 import type { Item, ItemId } from "./types";
 
@@ -42,5 +42,26 @@ describe("parseId", () => {
   it("returns the brand it was asked for, the one responses carry", () => {
     expectTypeOf(parseId("ItemId", id)).toEqualTypeOf<ItemId | null>();
     expectTypeOf<Item["id"]>().toEqualTypeOf<ItemId>();
+  });
+});
+
+describe("restored", () => {
+  const saved = { timestamp: 1, buster: "v1", clientState: { mutations: [], queries: [] } };
+
+  it("accepts what the query cache saved", () => {
+    expect(restored(saved)).toBe(saved);
+  });
+
+  it.each([
+    undefined,
+    null,
+    "text",
+    {},
+    { ...saved, timestamp: "1" },
+    { ...saved, buster: undefined },
+    { ...saved, clientState: null },
+    { ...saved, clientState: { mutations: [] } },
+  ])("drops anything else: %j", (other) => {
+    expect(restored(other)).toBeNull();
   });
 });
