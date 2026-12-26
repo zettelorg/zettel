@@ -59,6 +59,7 @@ pub(super) struct Phrase {
     /// If the phrase is a compound, its spelling in one word, which is an alternative to the
     /// steps. It is found regardless of positions, so also at the end of a very long page.
     pub(super) joined: Option<Step>,
+    pub(super) spelling: Spelling,
 }
 
 /// What must be found at one position: any of the operands.
@@ -277,6 +278,7 @@ impl Phrase {
                 offset: 0,
                 operands: word_operands(&joined.text, spelling),
             }),
+            spelling,
         }
     }
 

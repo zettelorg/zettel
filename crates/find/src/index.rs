@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use zettel_text::title_key;
+use zettel_text::title_words;
 
 /// The most hits one search returns.
 const MOST_HITS: usize = 50;
@@ -55,9 +55,8 @@ impl TitleIndex {
 }
 
 fn words(text: &str) -> Vec<String> {
-    title_key(text)
-        .map(|key| key.as_str().split(' ').map(str::to_owned).collect())
-        .unwrap_or_default()
+    let words = title_words(text).words;
+    words.iter().map(|word| word.text().to_owned()).collect()
 }
 
 #[cfg(test)]

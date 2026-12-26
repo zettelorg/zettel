@@ -111,6 +111,7 @@ mod render;
 mod runs;
 mod snippet;
 mod stem;
+mod terms;
 mod title;
 mod token;
 mod tsvector;
@@ -128,6 +129,8 @@ pub use candidate::{
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query};
 pub use render::{SearchIn, TsQueryLiteral};
 pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};
+pub use stem::stem;
+pub use terms::{Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};
 pub use title::{TitleKey, title_key};
 pub use tsvector::{Coverage, IndexedPage, TsVectorLiteral, index_page};
 pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_tokens, title_words};
