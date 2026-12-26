@@ -425,7 +425,8 @@ async fn a_server_that_starts_finds_the_pages_that_are_not_settled() -> Result<(
     expected.insert(pages.root, Needs::Settling);
     assert_eq!(behind().await?, expected);
 
-    for page in [pages.extended, pages.root, pages.child] {
+    // The page with a note is projected as well, and still needs its room.
+    for page in [pages.extended, pages.root, pages.child, pages.shared] {
         let body = server.body(page).await?;
         let read = whole(server.db().read_body(&body).await?)?;
         let blocks = lines(&read.content)?
@@ -441,8 +442,8 @@ async fn a_server_that_starts_finds_the_pages_that_are_not_settled() -> Result<(
             .db()
             .store_projection(server.writer(), &body, &projection);
         assert!(stored.await?);
-        expected.remove(&page);
     }
+    let expected = HashMap::from([(pages.shared, Needs::Room)]);
     assert_eq!(behind().await?, expected);
     server.close().await
 }
