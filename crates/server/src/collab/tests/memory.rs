@@ -462,3 +462,42 @@ async fn whoever_has_far_more_than_others_loses_a_page_to_them() -> Result<()> {
     assert!(open(&rig).taken(Owner::All) < 129 * MIB);
     Ok(())
 }
+
+/// What fills the server is on its way into rooms that are still being opened, so nobody can be closed for it. Then it
+/// is in vain to close those who have next to nothing, and somebody new waits a moment.
+#[tokio::test]
+async fn nobody_with_a_small_page_is_closed_for_somebody_new() -> Result<()> {
+    let rig = Rig::with_memory(9, SMALL).await?;
+    let mut small = Vec::new();
+    for page in 0..8 {
+        let mut tab = rig.open(page, 1).await?;
+        tab.write(&"x".repeat(100_000)).await?;
+        tab.saved().await?;
+        small.push(tab);
+    }
+    let workspace = rig.bodies[0].workspace_id();
+    // Of 128 MiB, an eighth is for what is written, and of the rest a workspace gets three quarters: 84. So there is
+    // too little, and it would be enough if three of the small pages went.
+    let left = 84 * MIB + 500_000 - open(&rig).taken(Owner::All);
+    let mut opening = Vec::new();
+    for _ in 0..40 {
+        let payer = Payer {
+            workspace,
+            account: Some(UserId::generate()),
+        };
+        opening.push(open(&rig).weigh(payer.owners(Purpose::Have), left / 40));
+    }
+    let coming = rig.open(8, 1);
+    let relief = async {
+        tokio::time::sleep(ms(1_000)).await;
+        opening.clear();
+    };
+    let (ana, ()) = tokio::join!(coming, relief);
+    ana?.write("there after all").await?;
+    for tab in &mut small {
+        tab.write("as always").await?;
+        tab.saved().await?;
+        assert_eq!(tab.closed, None);
+    }
+    Ok(())
+}

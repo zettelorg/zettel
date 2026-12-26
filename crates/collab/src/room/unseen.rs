@@ -176,6 +176,7 @@ impl<E: DocEngine> Room<E> {
             client,
             notes: steps,
             ticket: None,
+            receipt: None,
             account: Some(taken.account),
         };
         let last = self.append(rows, along);

@@ -114,6 +114,7 @@ pub use snapshot::{Snapshot, Stored};
 pub use tree::{Element, Node, Revision, TextRun, Tree};
 pub use unseen::{AddedText, Erased, UnseenText};
 pub use value::{AttrValue, Attributes, Number, OpaqueValue};
+pub(crate) use weight::PER_THING;
 pub use weight::{UpdateWeight, weigh_document, weigh_stored, weigh_update};
 pub use written::{Written, written};
 

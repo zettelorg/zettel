@@ -34,6 +34,16 @@ pub(super) struct Enter {
     pub(super) turn: Option<Turn>,
 }
 
+/// A frame that came in, with the memory that it takes.
+#[derive(Debug)]
+pub(super) struct Taken {
+    pub(super) frame: Bytes,
+    /// What the document takes more after it. `None` for what is no update.
+    pub(super) weight: Option<UpdateWeight>,
+    /// It counts here until the room has it.
+    pub(super) loads: Vec<Load>,
+}
+
 /// What others say to a room.
 #[derive(Debug)]
 pub(super) enum ToRoom {
@@ -45,11 +55,9 @@ pub(super) enum ToRoom {
     Enter(Box<Enter>),
     Frame {
         peer: PeerId,
-        frame: Bytes,
-        /// What the document takes more after it. `None` for what is no update.
-        weight: Option<UpdateWeight>,
-        /// The memory for all of that. It counts here until the room has it.
-        loads: Vec<Load>,
+        /// What this person may do now, whatever the room was told before.
+        level: AccessLevel,
+        taken: Taken,
     },
     Level {
         peer: PeerId,

@@ -278,3 +278,31 @@ async fn a_look_without_an_answer_sends_away_only_who_is_not_there_yet() -> Resu
     assert!(waits.is_err());
     rig.test_db.close().await
 }
+
+/// Nobody hears of a session that expires but by looking at everybody, so that has to be made up for when the database
+/// did not answer.
+#[tokio::test]
+async fn a_look_at_everybody_without_an_answer_is_made_again() -> Result<()> {
+    let rig = Rig::new().await?;
+    let watch = rig.watch(1, &rig.session);
+    let edit = Standing::May {
+        level: AccessLevel::Edit,
+        place: PagePlace::Live,
+    };
+    watch.watched.looked(1, edit);
+    let next = async || {
+        loop {
+            match rig.watchers.next_round() {
+                // It ends here without an answer.
+                Ok(round) => break Some(round.people()),
+                Err(Some(_later)) => tokio::time::sleep(Duration::from_millis(5)).await,
+                Err(None) => break None,
+            }
+        }
+    };
+    assert_eq!(next().await, None, "nobody has to be looked at");
+    rig.watchers.look_at_everybody();
+    assert_eq!(next().await, Some(1));
+    assert_eq!(next().await, Some(1), "it was given up");
+    rig.test_db.close().await
+}

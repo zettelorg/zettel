@@ -205,13 +205,19 @@ fn show(what: &str, found: &mut Found) -> Result<Duration> {
     Ok(p95)
 }
 
-/// Returns the most memory that the server ever took, in MiB.
+struct Outcome {
+    /// The most memory that the server ever took, in MiB.
+    most: usize,
+    /// How long all but one in twenty of those waited at most who write or open pages.
+    slowest: Duration,
+}
+
 async fn everybody(
     settings: &Settings,
     db: TestDb,
     greedy: usize,
     time: Duration,
-) -> Result<usize> {
+) -> Result<Outcome> {
     let mut stage = Stage::with(db, settings).await?;
     let a = &stage.world.a;
     let tree = Tree::new(&stage.db, a);
@@ -261,26 +267,24 @@ async fn everybody(
         writers.closed += one.closed;
     }
     let mut readers = read?;
-    let (write, open) = (
-        show("writing", &mut writers)?,
-        show("opening", &mut readers)?,
-    );
+    let write = show("writing", &mut writers)?;
+    let slowest = write.max(show("opening", &mut readers)?);
     ensure!(
         writers.closed + readers.closed == 0,
         "somebody honest was sent away"
     );
-    ensure!(write < Duration::from_secs(2) && open < Duration::from_secs(2));
     stage.server.terminate()?;
     ensure!(stage.server.ends().await?.success());
     stage.db.close().await?;
-    Ok(most)
+    Ok(Outcome { most, slowest })
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_small_server_stays_small_whoever_takes_what() -> Result<()> {
     let db = TestDb::new().await?;
     let settings = settings(&db)?.set("ZETTEL_MEMORY", "400MiB");
-    let most = everybody(&settings, db, 4, Duration::from_secs(8)).await?;
+    // How long anybody waits is up to the machine that this runs on. The long one looks at that.
+    let Outcome { most, .. } = everybody(&settings, db, 4, Duration::from_secs(8)).await?;
     ensure!(most < 400, "{most} MiB");
     Ok(())
 }
@@ -295,7 +299,8 @@ async fn a_server_with_a_gigabyte_survives_any_number_of_accounts() -> Result<()
         // It finds out by itself what it has.
         let settings = settings(&db)?.limit_to(1024);
         let time = Duration::from_secs(seconds);
-        everybody(&settings, db, greedy, time).await?;
+        let Outcome { slowest, .. } = everybody(&settings, db, greedy, time).await?;
+        ensure!(slowest < Duration::from_secs(2), "{slowest:?}");
     }
     Ok(())
 }

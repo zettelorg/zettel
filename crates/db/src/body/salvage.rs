@@ -4,7 +4,7 @@ use anyhow::anyhow;
 use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{Block, LastGoodBody};
+use zettel_api::{Block, LastGoodBody, PageId, PageVersion};
 use zettel_doc::blocks::read;
 use zettel_doc::engine::{ClientId, DocEngine as _, LoadError, OctoEngine, Stored};
 use zettel_doc::schema::engine_config;
@@ -69,20 +69,25 @@ impl Db {
         let Some(generation) = rows.first().map(|row| row.generation) else {
             return Ok(None);
         };
-        let Some(known) = Known::of(generation, known)? else {
+        let Some(known) = Known::of(body.page, generation, known)? else {
             return Ok(None);
         };
         if rows.len() <= known.entries {
             return Ok(None);
         }
         let size = rows.iter().map(|row| row.data.len()).sum();
-        beside_others(size, move || Log(rows).content(&known)).await
+        let page = body.page;
+        beside_others(size, move || Log(rows).content(page, &known)).await
     }
 }
 
 impl Known {
     /// `None` if nothing is known of this document that its log could be compared with.
-    fn of(generation: i32, best: Option<&LastGoodBody>) -> Result<Option<Self>, DbError> {
+    fn of(
+        page: PageId,
+        generation: i32,
+        best: Option<&LastGoodBody>,
+    ) -> Result<Option<Self>, DbError> {
         let Some(best) = best else {
             let is_first = generation == generation_column(FIRST)?;
             return Ok(is_first.then_some(Self {
@@ -90,7 +95,7 @@ impl Known {
                 blocks: Vec::new(),
             }));
         };
-        let (of, seq, _) = best.version.parts();
+        let (of, seq, _) = best.version.on(page).parts();
         if decode::<_, i32>(of)? != generation {
             return Ok(None);
         }
@@ -102,7 +107,7 @@ impl Known {
 }
 
 impl Log {
-    fn content(&self, known: &Known) -> Result<Option<LastGoodBody>, DbError> {
+    fn content(&self, page: PageId, known: &Known) -> Result<Option<LastGoodBody>, DbError> {
         let then = self.blocks(known.entries);
         if then.is_ok_and(|blocks| blocks != known.blocks) {
             return Ok(None);
@@ -110,7 +115,7 @@ impl Log {
         let mut entries = self.0.len();
         while entries > known.entries {
             match self.blocks(entries) {
-                Ok(blocks) => return self.after(entries, blocks).map(Some),
+                Ok(blocks) => return self.after(page, entries, blocks).map(Some),
                 Err(LoadError::LogEntry { index, .. }) if index < entries => entries = index,
                 Err(_) => return Ok(None),
             }
@@ -129,11 +134,17 @@ impl Log {
         Ok(read(&document.tree()?))
     }
 
-    fn after(&self, entries: usize, blocks: Vec<Block>) -> Result<LastGoodBody, DbError> {
+    fn after(
+        &self,
+        page: PageId,
+        entries: usize,
+        blocks: Vec<Block>,
+    ) -> Result<LastGoodBody, DbError> {
         let last = entries.checked_sub(1).and_then(|at| self.0.get(at));
         let last = last.ok_or_else(|| DbError::Internal(anyhow!("no such entry")))?;
+        let point = point(last.generation, last.seq, last.writer)?;
         Ok(LastGoodBody {
-            version: point(last.generation, last.seq, last.writer)?,
+            version: PageVersion::of(page, point),
             at: last.created_at.into(),
             blocks,
         })

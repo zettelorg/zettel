@@ -14,11 +14,11 @@ use zettel_api::{
     DuplicatePage, DuplicatedPage, MarkdownBody, PageBody, PageId, ParentRef, SubpageCopy,
     TextExchange, WriteMarkdown, WrittenMarkdown,
 };
-use zettel_e2e::{Member, Settings, Stage, until};
+use zettel_e2e::{Member, Stage, until};
 use zettel_test_support::fixtures::{Bodies, Tree, paragraph};
-use zettel_test_support::{Browser, PageClient, TestDb};
+use zettel_test_support::{Browser, PageClient};
 
-use super::at;
+use super::{as_in_the_image, at};
 use crate::typing::measure::{memory, show};
 
 const TIMES: usize = 100;
@@ -82,13 +82,6 @@ async fn settled(stage: &Stage, page: PageId) -> Result<()> {
             .is_empty())
     })
     .await
-}
-
-/// A server that gives memory back as the one in the container image does.
-async fn as_in_the_image() -> Result<Stage> {
-    let db = TestDb::new().await?;
-    let settings = Settings::new(&db.url())?.set("MALLOC_MMAP_THRESHOLD_", "131072");
-    Stage::with(db, &settings).await
 }
 
 #[tokio::test]
@@ -185,9 +178,9 @@ async fn a_large_page_that_six_people_read() -> Result<()> {
     let stage = as_in_the_image().await?;
     let (a, page) = (&stage.world.a, stage.pages.root);
     let member = stage.member(&a.member)?;
-    // 6 MiB in all.
+    // As large as it can be.
     for _ in 0..2 {
-        write(&member, page, text(30_000)).await?;
+        write(&member, page, text(9_990)).await?;
     }
     let mut out = std::io::stdout();
     writeln!(out, "  before: {} MiB", memory(&stage)?)?;
@@ -204,10 +197,10 @@ async fn a_large_page_that_six_people_read() -> Result<()> {
         ensure!(read.await?.markdown.len() > 1_000_000);
         anyhow::Ok(before.elapsed())
     };
-    show("6 MiB, once", vec![read(&member).await?])?;
+    show("20,000 blocks, once", vec![read(&member).await?])?;
     writeln!(out, "  after that: {} MiB", memory(&stage)?)?;
     let reads = people.iter().map(read);
-    show("6 MiB, six at once", try_join_all(reads).await?)?;
+    show("20,000 blocks, six at once", try_join_all(reads).await?)?;
     writeln!(out, "  after: {} MiB", memory(&stage)?)?;
     stage.end().await
 }
@@ -254,10 +247,10 @@ async fn a_copy_of_a_thousand_pages() -> Result<()> {
     for number in 0..8 {
         let parent = ParentRef::Page { page_id: long };
         let page = tree.page(parent, &format!("Book {number}")).await?;
-        let lines: Vec<_> = (0..40_000)
+        let lines: Vec<_> = (0..20_000)
             .map(|it| {
                 paragraph(&format!(
-                    "Line {it} of a book that goes on and on for a long time"
+                    "Line {it} of a book that goes on and on for a long time, with many more words than others"
                 ))
             })
             .collect();

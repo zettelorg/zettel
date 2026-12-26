@@ -43,7 +43,7 @@ impl Looks {
 }
 
 /// The sockets that are looked at together.
-struct Round {
+pub(super) struct Round {
     watchers: Watchers,
     workspace: WorkspaceId,
     everybody: bool,
@@ -64,6 +64,11 @@ impl Drop for Round {
 }
 
 impl Round {
+    #[cfg(test)]
+    pub(super) fn people(&self) -> usize {
+        self.sockets.len()
+    }
+
     async fn look(mut self, db: Db) {
         if let Err(error) = self.ask(&db).await {
             tracing::warn!(error = ?anyhow::Error::from(error), "nobody knows who may still be on a page");
@@ -92,7 +97,7 @@ impl Round {
 
 impl Watchers {
     /// The workspace that has waited longest, or else the time to ask again.
-    fn next_round(&self) -> Result<Round, Option<Instant>> {
+    pub(super) fn next_round(&self) -> Result<Round, Option<Instant>> {
         let now = now();
         let mut workspaces = self.lock();
         let waiting = workspaces.iter_mut().filter_map(|(id, theirs)| {
@@ -145,7 +150,7 @@ impl Watchers {
     }
 
     /// A session or token expires in silence.
-    fn look_at_everybody(&self) {
+    pub(super) fn look_at_everybody(&self) {
         for theirs in self.lock().values_mut() {
             theirs.looks.everybody = true;
             theirs.looks.are_due();

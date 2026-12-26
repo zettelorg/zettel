@@ -4,9 +4,12 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{AccessLevel, Block, PageBody, PageId, WorkspaceId, WriteBody, WrittenBody};
+use zettel_api::{
+    AccessLevel, Block, PageBody, PageId, PageVersion, WorkspaceId, WriteBody, WrittenBody,
+};
 use zettel_doc::blocks::held;
 
+use super::memory::{Claim, Size, Work};
 use super::stored::{self, Content};
 use super::writing::{Change, Expected, Wanted, Writing};
 use crate::app_error::AppError;
@@ -47,7 +50,7 @@ pub(crate) async fn get_page_blocks(
 ) -> Result<Json<PageBody>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
     let (Content { at, blocks }, _) = stored::read(&state, &page.await?).await?;
-    let version = at;
+    let version = PageVersion::of(page_id, at);
     Ok(Json(PageBody { version, blocks }))
 }
 
@@ -87,13 +90,15 @@ pub(crate) async fn write_page_blocks(
     Body(write): Body<WriteBody>,
 ) -> Result<Json<WrittenBody>, AppError> {
     let page = Writing::begin(&state, &scope, page_id).await?;
-    let version = match write {
+    let at = match write {
         WriteBody::Append { blocks } => page.append(blocks).await?.unread(),
         WriteBody::Replace { blocks, expected } => {
-            let expected = expected.map_or(Expected::Any, Expected::Version);
+            let expected =
+                expected.map_or(Expected::Any, |read| Expected::Version(read.on(page_id)));
             page.replace(expected, &WholePage(blocks)).await?.0
         }
     };
+    let version = PageVersion::of(page_id, at);
     Ok(Json(WrittenBody { version }))
 }
 
@@ -104,7 +109,11 @@ struct WholePage(Vec<Block>);
 impl Change for WholePage {
     type Note = ();
 
-    async fn make(&self, _: &Arc<Content>) -> Result<(Wanted, ()), AppError> {
+    fn takes(&self) -> usize {
+        Work::Blocks.takes(Size::of_blocks(&self.0))
+    }
+
+    async fn make(&self, _: &Arc<Content>, _: &Claim) -> Result<(Wanted, ()), AppError> {
         let blocks = self.0.clone();
         let new_bytes = held(&blocks);
         Ok((Wanted { blocks, new_bytes }, ()))

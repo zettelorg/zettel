@@ -7,7 +7,7 @@ use std::time::Instant;
 use axum::body::Bytes;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
-use zettel_api::{BodyPoint, StorageState, UserId};
+use zettel_api::{AccessLevel, BodyPoint, StorageState, UserId};
 use zettel_collab::{
     Allowance, BatchOutcome, CloseReason, EditRefused, EditTicket, Generation, Input, Output,
     PeerId, Plan, Room,
@@ -33,6 +33,8 @@ const OUTCOMES: usize = 4;
 #[derive(Debug)]
 pub(super) struct Peer {
     pub(super) account: UserId,
+    /// What the room knows that they may do. `None` before they enter.
+    level: Option<AccessLevel>,
     pub(super) outbox: Outbox,
 }
 
@@ -243,6 +245,7 @@ impl Live {
                     reserve.peer,
                     Peer {
                         account,
+                        level: None,
                         outbox: *outbox,
                     },
                 );
@@ -257,26 +260,26 @@ impl Live {
                     room,
                     turn,
                 } = *enter;
-                if let (Some(peer), Some(room)) = (self.peers.get_mut(&entering.peer), room) {
-                    peer.outbox.make_room(room);
+                if let Some(peer) = self.peers.get_mut(&entering.peer) {
+                    // While somebody joins, the room only takes rights away: what was given is said again.
+                    peer.level = None;
+                    if let Some(room) = room {
+                        peer.outbox.make_room(room);
+                    }
                 }
                 self.input(Input::Enter(entering)).await?;
                 drop(turn);
                 Ok(())
             }
-            ToRoom::Frame {
-                peer,
-                frame,
-                weight,
-                loads,
-            } => {
-                self.frame(peer, frame, weight).await?;
+            ToRoom::Frame { peer, level, taken } => {
+                self.tell_level(peer, level).await?;
+                self.frame(peer, taken.frame, taken.weight).await?;
                 // Only now is it counted in what the room has.
                 self.weigh();
-                drop(loads);
+                drop(taken.loads);
                 Ok(())
             }
-            ToRoom::Level { peer, level } => self.input(Input::Level { peer, level }).await,
+            ToRoom::Level { peer, level } => self.tell_level(peer, level).await,
             ToRoom::Leave(peer) => {
                 self.forget(peer);
                 self.input(Input::Leave(peer)).await
@@ -330,6 +333,16 @@ impl Live {
         self.input(edit).await?;
         self.grow(Some(author));
         Ok(())
+    }
+
+    /// Whoever takes a right away is told that it is done as soon as sockets wait for a look. After that nothing goes
+    /// through that this person may not do any more, so each frame says by itself what they may.
+    async fn tell_level(&mut self, peer: PeerId, level: AccessLevel) -> Result<(), End> {
+        let known = self.peers.get_mut(&peer).map(|peer| &mut peer.level);
+        if known.is_some_and(|known| known.replace(level) == Some(level)) {
+            return Ok(());
+        }
+        self.input(Input::Level { peer, level }).await
     }
 
     async fn frame(

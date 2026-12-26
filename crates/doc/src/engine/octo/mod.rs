@@ -1,5 +1,6 @@
 //! The engine on top of `y-octo`. Nothing outside this directory names that crate.
 
+mod children;
 mod convert;
 mod load;
 mod range;
@@ -309,6 +310,7 @@ impl OctoEngine {
             let max = self.config.limits.document_bytes;
             return Err(Refusal::DocumentTooLarge { max }.into());
         }
+        self.check_children(found, &news.nodes)?;
         Ok(news)
     }
 

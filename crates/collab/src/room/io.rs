@@ -1,13 +1,14 @@
 //! What comes into a room and what comes out of it.
 
 use std::fmt;
+use std::sync::Arc;
 
 use bytes::Bytes;
 use zettel_api::{AccessLevel, BodyPoint, PresentPerson, StorageState, UserId};
 use zettel_doc::engine::{ClientId, Config, Edit, Fault, LoadError, MessageLimits, Tree};
 
 use super::settling::{SettleNews, SettleWish, SettledSoFar};
-use crate::batch::{BatchOutcome, BodyId, EditTicket, PeerId};
+use crate::batch::{BatchOutcome, BodyId, EditTicket, PeerId, Receipt};
 use crate::catch_up::History;
 use crate::close::CloseReason;
 use crate::document::StoredBody;
@@ -92,6 +93,7 @@ type PlanFn = Box<dyn FnOnce(&Tree, Option<BodyPoint>) -> Result<Vec<Edit>, Edit
 pub struct Plan {
     pub(super) make: PlanFn,
     pub(super) bytes: usize,
+    pub(super) receipt: Option<Arc<Receipt>>,
 }
 
 impl Plan {
@@ -105,6 +107,16 @@ impl Plan {
         Self {
             bytes: bytes + size_of_val(&plan),
             make: Box::new(plan),
+            receipt: None,
+        }
+    }
+
+    /// The same edits, with something that is stored together with them. If they change nothing, nothing is.
+    #[must_use]
+    pub fn with(self, receipt: Arc<Receipt>) -> Self {
+        Self {
+            receipt: Some(receipt),
+            ..self
         }
     }
 
@@ -243,6 +255,9 @@ pub enum ReloadReason {
 pub enum EditRefused {
     #[error("the page cannot take the edit: {0}")]
     Refused(zettel_doc::engine::EditRefusal),
+    /// The page would have more blocks than it may, and more than it has.
+    #[error("the page would have more than {max} blocks")]
+    TooManyBlocks { max: usize },
     /// It is not the version that was to be changed.
     #[error("the page has changed")]
     Changed,

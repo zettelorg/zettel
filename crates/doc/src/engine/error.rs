@@ -16,6 +16,8 @@ pub enum Refusal {
     TooManyStructs { max: usize },
     #[error("the document would grow past {max} bytes")]
     DocumentTooLarge { max: usize },
+    #[error("the document would have more than {max} blocks")]
+    TooManyBlocks { max: usize },
     /// It builds on something that is not in the document. Honest updates never do: nobody is sent an
     /// edit before it is stored, and everybody sends their own in order. A crafted one would be a
     /// trap for whoever writes what it waits for.

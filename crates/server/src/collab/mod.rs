@@ -36,6 +36,7 @@ mod tests;
 mod watch;
 
 pub(crate) use damage::damage_of;
+pub(crate) use memory::ForContent;
 pub(crate) use page::OpenPage;
 pub(crate) use settle::load;
 pub use store::{BodyStore, Stored, WriterDb};
@@ -291,7 +292,7 @@ pub(crate) fn stored_bytes(content: &StoredBody) -> usize {
 }
 
 /// The memory that a page takes once it is loaded.
-fn weigh_stored(content: &StoredBody) -> usize {
+pub(crate) fn weigh_stored(content: &StoredBody) -> usize {
     let stored = EngineStored {
         snapshot: content.snapshot.as_deref(),
         log: content.log.iter().map(StoredUpdate::as_bytes).collect(),
@@ -302,7 +303,7 @@ fn weigh_stored(content: &StoredBody) -> usize {
 }
 
 /// What something with a page in it takes, by `of`. A large one is looked through on another thread.
-async fn weigh<T: Send + 'static, W: Send + 'static>(
+pub(crate) async fn weigh<T: Send + 'static, W: Send + 'static>(
     cpu: &Cpu,
     lane: Lane,
     page: T,

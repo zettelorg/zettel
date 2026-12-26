@@ -125,6 +125,67 @@ fn what_a_full_document_has_already_needs_no_room() {
     assert_eq!(refused, Refusal::DocumentTooLarge { max });
 }
 
+/// What somebody adds in the browser, with everything that they delete in the same step.
+fn step(author: &mut OctoEngine, range: std::ops::Range<usize>, new: usize) -> Vec<u8> {
+    let nodes = (0..new).map(|_| paragraph(1).into()).collect();
+    let parent = NodePath::ROOT;
+    let edit = Edit::Replace {
+        parent,
+        range,
+        nodes,
+    };
+    let made = author.edit(author.revision(), &edit).unwrap();
+    made.expect("it changes something")
+}
+
+#[test]
+fn a_document_has_a_limit_of_blocks_and_everybody_can_go_on_in_a_full_one() {
+    let max = 5;
+    let mut engine = limited(|limits| limits.document_children = max);
+    let mut author = empty(1);
+    let first = step(&mut author, 0..0, max);
+    let _ = apply(&mut engine, &first);
+    let refused = Refusal::TooManyBlocks { max };
+    let before = everything(&engine);
+    let mut other = loaded(None, std::slice::from_ref(&first));
+    let more = step(&mut other, 2..2, 1);
+    assert_eq!(refusal(&mut engine, &more), refused);
+    // One goes and two come, also if that is one that has just come.
+    let more = step(&mut loaded(None, std::slice::from_ref(&first)), 2..3, 2);
+    assert_eq!(refusal(&mut engine, &more), refused);
+    assert_eq!(everything(&engine), before);
+
+    // Another kind of block is a new one in the place of the old one, and many can become one.
+    let _ = apply(&mut engine, &step(&mut author, 1..2, 1));
+    let _ = apply(&mut engine, &step(&mut author, 0..3, 1));
+    let _ = apply(&mut engine, &step(&mut author, 3..3, 2));
+    assert_eq!(engine.tree().unwrap().children.len(), max);
+    assert_eq!(refusal(&mut engine, &step(&mut author, 0..0, 1)), refused);
+}
+
+/// From before there was a limit, or because the server has put text back.
+#[test]
+fn a_document_with_too_many_blocks_can_be_read_and_made_smaller() {
+    let mut author = empty(1);
+    let first = step(&mut author, 0..0, 10);
+    let mut config = config();
+    config.limits.document_children = 5;
+    let stored = Stored {
+        snapshot: None,
+        log: vec![&first],
+    };
+    let mut engine = OctoEngine::load(client(1_000), &stored, config).unwrap();
+    assert_eq!(engine.tree().unwrap().children.len(), 10);
+    let _ = apply(&mut engine, &step(&mut author, 9..10, 1));
+    let _ = apply(&mut engine, &step(&mut author, 0..3, 1));
+    assert_eq!(engine.tree().unwrap().children.len(), 8);
+    // What died before does not count again.
+    let mut late = loaded(None, std::slice::from_ref(&first));
+    let twice = step(&mut late, 0..3, 2);
+    let refused = Refusal::TooManyBlocks { max: 5 };
+    assert_eq!(refusal(&mut engine, &twice), refused);
+}
+
 /// Deleting every other letter takes two bytes each and leaves a struct of ten for each.
 #[test]
 fn a_small_update_cannot_blow_a_document_up() {
@@ -187,7 +248,7 @@ fn elements_nest_up_to_the_limit() {
 /// blocks, and a debug build takes 60 ms to walk them.
 #[test]
 fn only_new_elements_are_checked_for_their_depth() {
-    let mut engine = empty(1_000);
+    let mut engine = limited(|limits| limits.document_children = usize::MAX);
     let _ = apply(&mut engine, &conflicts(40_000));
     let update = |client| {
         let update = Bytes::default()

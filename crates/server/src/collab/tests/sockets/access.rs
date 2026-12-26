@@ -11,8 +11,11 @@ use zettel_api::{AccessLevel, EditRefusal, WorkspaceRole};
 use zettel_db::Committed;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
 
-use super::{Rig, ms};
+use super::{Rig, ms, patient};
+use crate::collab::Setup;
+use crate::collab::socket::PagePace;
 use crate::collab::tests::store::Fate;
+use crate::http::Pace;
 use zettel_test_support::Browser;
 use zettel_test_support::page_client::{Gone, PageClient, ROOMY, connect};
 
@@ -282,44 +285,55 @@ async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
         }
         let rooms = rig.state.collab().rooms.as_ref();
         let watchers = &rooms.context("no rooms")?.watchers;
+        // This is taken in time, and is saved only after that.
+        rig.store.decide(|_| Fate::Slow(ms(300)));
+        ana.write("on its way").await?;
+        while rig.store.calls().is_empty() {
+            tokio::time::sleep(ms(5)).await;
+        }
         watchers.hear(&Committed::Resync);
+        // She hears that it is, for that tells nothing of the page.
+        ana.saved().await?;
+        rig.store.decide(|_| Fate::Stored);
         ana.write("secret").await?;
         ben.write("too late").await?;
         // Longer than a look waits for the table.
         ben.listen(Duration::from_secs(7)).await?;
         assert_eq!((ben.gone, ben.browser.entries), (None, 0));
-        assert_eq!(rig.stored(page, |page| page.rows.len()), 0);
+        assert_eq!(rig.stored(page, |page| page.rows.len()), 1);
         let done = "UPDATE groups SET name = 'done'";
         rig.test_db.run(done, &[]).await?;
         assert_eq!(ben.end().await?, FORBIDDEN);
         assert_eq!(ben.browser.entries, 0);
         ana.write("she may go on").await?;
         ana.saved().await?;
-        assert_eq!(rig.stored(page, |page| page.rows.len()), 2);
+        assert_eq!(rig.stored(page, |page| page.rows.len()), 3);
         Ok(())
     };
     let (_, ()) = tokio::try_join!(holding, story)?;
     rig.stop().await
 }
 
-/// Nobody announces that a session expires. Every five minutes, each socket looks by itself.
+/// Nobody announces that a session expires. So everybody is looked at from time to time, here more often than by a
+/// server.
 #[tokio::test]
-async fn a_session_that_expires_is_noticed_within_five_minutes() -> Result<()> {
-    let rig = Rig::new().await?;
+async fn a_session_that_expires_is_noticed() -> Result<()> {
+    let setup = patient();
+    assert_eq!(setup.pace.open.check, Duration::from_secs(5 * 60));
+    let open = Pace {
+        check: ms(100),
+        ..setup.pace.open
+    };
+    let pace = PagePace { open, ..setup.pace };
+    let rig = Rig::with(Setup { pace, ..setup }).await?;
     let mut ben = rig.open(rig.pages.root, &rig.world.a.member, 1).await?;
+    ben.write("still signed in").await?;
+    ben.saved().await?;
+    ben.listen(ms(300)).await?;
+    assert_eq!(ben.gone, None);
     let expired = "UPDATE sessions SET expires_at = now()";
     rig.test_db.run(expired, &[]).await?;
-    let mut minutes = 0.0;
-    while ben.gone.is_none() {
-        tokio::time::pause();
-        tokio::time::advance(Duration::from_secs(15)).await;
-        tokio::time::resume();
-        ben.listen(ms(30)).await?;
-        minutes += 0.25;
-        assert!(minutes < 6.0, "it goes on");
-    }
-    assert_eq!(ben.gone, Some(Gone::Closed(4401)));
-    assert!(minutes >= 4.75, "after {minutes} minutes");
+    assert_eq!(ben.end().await?, Gone::Closed(4401));
     rig.stop().await
 }
 

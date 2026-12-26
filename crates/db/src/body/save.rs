@@ -19,6 +19,7 @@ use super::writer::Fenced;
 use super::{Damage, Writer};
 use crate::codec::decode;
 use crate::error::is_undone;
+use crate::once::store_receipts;
 use crate::{Db, DbError};
 
 /// How long a save may take before its `COMMIT`, and how long that may take to answer. Together shorter
@@ -100,6 +101,7 @@ impl Db {
     ///   under these numbers: `Conflict`, and none of the batch stays. The same if the entry before the
     ///   first is missing, because a hole would make the page unreadable.
     /// - A batch without rows only settles notes.
+    /// - What a receipt says is stored with the new rows, or not at all.
     ///
     /// The outcomes that this gives are `Saved`, `Locked`, `Conflict`, `Gone`, `Replaced` and `Damaged`.
     /// `Failed` and `Unclear` are for the caller to say, from the error.
@@ -320,6 +322,11 @@ async fn store(conn: &mut PgConnection, writer: &Writer, free: &[&Batch]) -> Res
     let mut rows = RowColumns::default();
     let mut clients = ClientColumns::default();
     let mut notes = NoteColumns::default();
+    let receipts = free.iter().flat_map(|batch| {
+        let workspace = batch.body().workspace;
+        batch.receipts().map(move |receipt| (workspace, receipt))
+    });
+    let receipts: Vec<_> = receipts.collect();
     let changes: Vec<_> = free
         .iter()
         .flat_map(|batch| batch.notes().map(|change| (batch.body(), change)))
@@ -336,7 +343,8 @@ async fn store(conn: &mut PgConnection, writer: &Writer, free: &[&Batch]) -> Res
     }
     clients.store(conn).await?;
     rows.store(conn, writer).await?;
-    notes.store(conn).await
+    notes.store(conn).await?;
+    store_receipts(conn, &receipts).await
 }
 
 #[cfg(test)]

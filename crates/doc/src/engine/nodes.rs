@@ -73,6 +73,10 @@ impl Nodes {
         }
     }
 
+    pub(super) fn ids(&self) -> impl Iterator<Item = Id> + '_ {
+        self.0.keys().copied()
+    }
+
     /// Those that have a clock in one of these ranges.
     pub(super) fn within<'a>(&'a self, ranges: &'a Ranges) -> impl Iterator<Item = Id> + 'a {
         let ranges = ranges.iter().flat_map(|(client, ranges)| {

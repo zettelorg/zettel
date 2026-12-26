@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::JoinSet;
 use zettel_api::{
-    ApiErrorCode, Block, BlockContent, BodyPoint, Inline, MarkdownBody, PageBody, PageId,
+    ApiErrorCode, Block, BlockContent, Inline, MarkdownBody, PageBody, PageId, PageVersion,
 };
 use zettel_test_support::fixtures::{Actor, BodyWorld, PageWorld, World};
 use zettel_test_support::page_client::Address;
@@ -131,9 +131,9 @@ impl Stage {
     pub(super) async fn kept(
         &self,
         page: PageId,
-        version: BodyPoint,
+        version: PageVersion,
     ) -> Result<Option<Vec<Block>>> {
-        let (generation, seq, _) = version.parts();
+        let (generation, seq, _) = version.on(page).parts();
         let kept = "SELECT blocks::text FROM page_revision
                      WHERE page_id = $1::uuid AND (generation::text, seq::text) = ($2, $3)";
         let (page, generation) = (page.0.to_string(), generation.to_string());
@@ -198,4 +198,14 @@ pub(super) fn refused(answer: &Answer, code: ApiErrorCode, words: &str) -> Resul
 
 pub(super) fn version_of(answer: &Answer) -> Result<Value> {
     Ok(answer.json::<Value>()?["version"].take())
+}
+
+pub(super) async fn until(done: impl AsyncFn() -> Result<bool>) -> Result<()> {
+    for _ in 0..1_600 {
+        if done().await? {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    anyhow::bail!("it did not happen within 40 seconds")
 }

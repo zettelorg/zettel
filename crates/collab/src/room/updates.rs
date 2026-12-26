@@ -29,7 +29,9 @@ fn reason_for(refusal: &Refusal) -> EditRefusal {
         Refusal::UpdateTooLarge { .. } | Refusal::TooManyStructs { .. } => {
             EditRefusal::UpdateTooLarge
         }
-        Refusal::DocumentTooLarge { .. } => EditRefusal::DocumentFull,
+        Refusal::DocumentTooLarge { .. } | Refusal::TooManyBlocks { .. } => {
+            EditRefusal::DocumentFull
+        }
         // The page takes nobody new until it has started over.
         Refusal::TooManyClients { .. } => EditRefusal::NotAllowed,
         Refusal::WouldWait

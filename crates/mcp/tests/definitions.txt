@@ -2598,7 +2598,7 @@ also for a piece that does not occur exactly once. `page_trashed`: the page is i
 `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
 or the page would get too large. `page_busy`: nothing was changed, and the same can be sent again.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
@@ -2727,7 +2727,7 @@ also for a block that can only be read. `page_trashed`: the page is in the trash
 content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would
 get too large. `page_busy`: nothing was changed, and the same can be sent again.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "$defs": {
     "Block": {
@@ -3343,7 +3343,7 @@ get too large. `page_busy`: nothing was changed, and the same can be sent again.
             "expected": {
               "oneOf": [
                 {
-                  "description": "One **stored** state of the body of a page: its generation, the number of its last log entry,\nand which start of the server wrote that entry. 48 hex digits in JSON, and the same 24 bytes in\nthe frames of the page's socket.\n\nThe start of the server is part of it because an entry number can come up twice after a backup\nwas restored. So two points are equal or they are not: there is no order, and comparing the\nnumbers alone says nothing.",
+                  "description": "Which content of which page somebody has read. The page is a part of it: two pages that were written\nequally often have the same [`BodyPoint`], and what was read of one must not replace what is on the\nother.",
                   "maxLength": 48,
                   "minLength": 48,
                   "type": "string"

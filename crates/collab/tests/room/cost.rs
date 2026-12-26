@@ -135,7 +135,7 @@ fn cost_of_letters_of_a_lost_text() {
 fn cost_of_repeating() {
     let mut rig = Rig::new();
     let ana = rig.join(1, 1);
-    rig.send(&ana, ana.editor.add_blocks(150_000, "a"));
+    rig.send(&ana, ana.editor.add_blocks(20_000, "a"));
     let typed = ana.editor.type_in(5, true, "b");
     let deleted = ana.editor.delete_block(9);
     for update in [&typed, &deleted] {
@@ -144,7 +144,7 @@ fn cost_of_repeating() {
     rig.save_all();
     let bytes = rig.db.document().diff(&[0]).unwrap().len();
     assert_eq!(rig.why_closed(&ana), None);
-    println!("150000 blocks, {bytes} bytes");
+    println!("20000 blocks, {bytes} bytes");
     for (what, update) in [("typed", typed), ("deleted", deleted)] {
         took(&format!("100 times what was {what}"), || {
             (0..100).for_each(|_| rig.send(&ana, update.clone()));

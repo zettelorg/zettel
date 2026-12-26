@@ -232,6 +232,8 @@ fn rewritten(extent: Extent) -> String {
         gone,
         new,
         letters_gone,
+        comments_gone,
+        led_elsewhere,
     } = extent;
     let page = match blocks {
         1 => "a page of 1 block".to_owned(),
@@ -248,15 +250,26 @@ fn rewritten(extent: Extent) -> String {
         .filter(|(count, _)| *count > 0)
         .map(|(count, what)| format!("{count} {what}"))
         .collect();
-    let letters = match letters_gone {
-        0 => String::new(),
-        1 => ", and 1 character is gone".to_owned(),
-        letters => format!(", and {letters} characters are gone"),
-    };
     if parts.is_empty() {
         return format!("Change nothing in the text of {page}");
     }
-    format!("Change the text of {page}: {}{letters}", parts.join(", "))
+    // What goes although the numbers before say little about it.
+    let count = |count: usize, one: &str, many: &str| match count {
+        0 => String::new(),
+        1 => format!(", and 1 {one}"),
+        count => format!(", and {count} {many}"),
+    };
+    format!(
+        "Change the text of {page}: {}{}{}{}",
+        parts.join(", "),
+        count(letters_gone, "character is gone", "characters are gone"),
+        count(comments_gone, "comment is gone", "comments are gone"),
+        count(
+            led_elsewhere,
+            "block has a link that leads elsewhere",
+            "blocks have links that lead elsewhere"
+        ),
+    )
 }
 
 fn recovered(with: Beginning) -> String {

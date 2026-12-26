@@ -5,7 +5,8 @@
 //! cannot be given back at once, and is of use only for the next pages. The rest is divided like this:
 //!
 //! - **Half** is for what is there for as long as a page is open: its document, and the room around it.
-//! - **A quarter** is for jobs, which load a page a second time to make something from it.
+//! - **A quarter** is for jobs, which load a page a second time to make something from it: in the background, and
+//!   for requests that read, change or copy a large page (`content.rs`).
 //! - **A tenth** is for what is on its way: edits that are not saved, and frames for clients that have not read
 //!   them.
 //! - What is left is for everything else, such as connections.
@@ -15,6 +16,7 @@
 //! more than the one who asks loses one: see `claim.rs`.
 
 mod claim;
+mod content;
 mod jobs;
 mod ledger;
 mod looking;
@@ -22,6 +24,7 @@ mod making_way;
 mod slow;
 
 pub(super) use claim::{FOR_READERS, FOR_SAVES};
+pub(crate) use content::ForContent;
 pub(super) use jobs::{Job, Jobs};
 pub(super) use ledger::{Amounts, Ledger, Load, Owner, Payer, Purpose};
 pub(super) use making_way::{Candidate, Occupied};

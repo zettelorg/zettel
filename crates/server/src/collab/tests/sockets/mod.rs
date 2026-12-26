@@ -10,6 +10,7 @@ mod patience;
 mod slow;
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use anyhow::Result;
 use axum::http::header;
@@ -22,9 +23,11 @@ use zettel_test_support::fixtures::{Actor, PageWorld, World};
 use zettel_test_support::page_client::Address;
 use zettel_test_support::{Browser, PageClient, TestDb};
 
+use super::page::Page;
 use super::rig::ms;
-use super::store::{FakeStore, Page};
+use super::store::FakeStore;
 use crate::collab::Setup;
+use crate::collab::socket::PagePace;
 use crate::{AppState, Collab, Config, Cpu, Memory};
 
 /// A small server.
@@ -39,6 +42,19 @@ pub(super) struct Rig {
     server: SocketAddr,
     http: reqwest::Client,
     _serving: JoinSet<std::io::Result<()>>,
+}
+
+/// A server that waits for its clients as long as they need, so that no test depends on how fast a machine is.
+/// Whoever is still kept waiting there waits for ever, and the test fails.
+pub(super) fn patient() -> Setup {
+    let for_ever = Duration::from_hours(1);
+    let pace = PagePace {
+        first_frame: for_ever,
+        stalled: for_ever,
+        ..PagePace::default()
+    };
+    let setup = Setup::new(MEMORY);
+    Setup { pace, ..setup }
 }
 
 /// The application on a port of its own.
@@ -58,7 +74,7 @@ async fn serve(state: AppState) -> Result<(SocketAddr, JoinSet<std::io::Result<(
 
 impl Rig {
     pub(super) async fn new() -> Result<Self> {
-        Self::with(Setup::new(MEMORY)).await
+        Self::with(patient()).await
     }
 
     pub(super) async fn with(setup: Setup) -> Result<Self> {
@@ -73,8 +89,7 @@ impl Rig {
         self.state.collab().stop().await;
         self.state.db().close().await;
         let store = self.store.next_server();
-        let setup = Setup::new(MEMORY);
-        Self::start(self.test_db, self.world, self.pages, store, setup).await
+        Self::start(self.test_db, self.world, self.pages, store, patient()).await
     }
 
     async fn start(

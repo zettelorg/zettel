@@ -47,6 +47,7 @@ fn group(seqs: std::ops::RangeInclusive<u32>, bytes: usize) -> Group {
         client: None,
         notes: Vec::new(),
         ticket: None,
+        receipt: None,
         account: None,
         taken_at: Instant::now(),
     }

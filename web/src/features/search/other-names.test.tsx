@@ -141,6 +141,18 @@ describe("the other names of a page", () => {
       return { waiting, remove, user: userEvent.setup() };
     }
 
+    it("takes the next name while the one before it is on its way", async () => {
+      const { waiting, user } = slow();
+      await user.type(field(), "Five{Enter}");
+      await waitFor(() => expect(waiting).toHaveLength(1));
+      await user.type(field(), "Six{Enter}");
+      expect(field()).toHaveValue("");
+      expect(listed()).toEqual(["One", "Two", "Three", "Four", "Five", "Six"]);
+      waiting[0]?.answer();
+      await waitFor(() => expect(waiting).toHaveLength(2));
+      expect(waiting[1]?.names).toEqual(["One", "Two", "Three", "Four", "Five", "Six"]);
+    });
+
     it("builds each change on the one before it, and sends them one after the other", async () => {
       const { waiting, remove, user } = slow();
       await user.click(remove("One"));

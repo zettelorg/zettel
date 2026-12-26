@@ -6,11 +6,13 @@ use std::time::Instant;
 
 use zettel_api::{
     Block, BlockContent, CellKind, CellSpan, Inline, Mark, MarkdownLoss, TableCell, TableRow,
-    ThreadId,
+    ThreadId, WIRE_LIMITS,
 };
 use zettel_doc::blocks::{read, replace};
 use zettel_doc::engine::{DocEngine, Edit, Element, TextRun};
-use zettel_doc::markdown::{Names, ParseError, RenderError, Rewrite, render, rewrite};
+use zettel_doc::markdown::{
+    Names, ParseError, RenderError, Rewrite, render, rewrite, weigh_markdown,
+};
 
 use crate::markdown_support::parse;
 use crate::support::{block, commented, make, marked, page, text};
@@ -93,12 +95,13 @@ fn hostile() -> Vec<(&'static str, String)> {
 
 #[test]
 fn the_work_grows_with_the_length() {
+    let max = WIRE_LIMITS.page_blocks;
     for (what, markdown) in hostile() {
         let start = Instant::now();
         let parsed = match parse(&markdown) {
             Ok(parsed) => parsed,
             Err(error) => {
-                assert_eq!(error, ParseError::TooManyBlocks { max: 100_000 }, "{what}");
+                assert_eq!(error, ParseError::TooManyBlocks { max }, "{what}");
                 continue;
             }
         };
@@ -226,6 +229,71 @@ fn comments_between_many_changes_are_not_repeated() {
     }
 }
 
+/// Whoever reads what somebody has sent has to know before what that takes.
+#[test]
+fn reading_takes_no_more_memory_than_is_said() {
+    let units = [
+        "a*",
+        "*a*b",
+        "_a_ ",
+        "**a**b",
+        "~~a~~ ",
+        "[",
+        "[a](b) ",
+        "![a](b) ",
+        "`a",
+        "<a",
+        "<!--",
+        "a\n",
+        "a\n\n",
+        "- a\n",
+        ">",
+        "> a\n",
+        "1. a\n",
+        "\\*",
+        "&",
+        "&amp;",
+        "|a",
+        "|a|\n|-|\n|b|\n\n",
+        "# a\n",
+        "snake_case ",
+        "some words here ",
+        "a  \n",
+        "[a]: b\n",
+        "\t",
+        "- ",
+        "http://a.b ",
+        "a@b.c ",
+        "$a$ ",
+        "[^a] ",
+        "---\n",
+        "\r",
+        "```\na\n```\n",
+        "<details><summary>a</summary>\n\n",
+        "<u>a</u>",
+        "[!NOTE]\n",
+        ":-",
+        "é*",
+        "'",
+        "\"a\" ",
+        "- [ ] a\n",
+    ];
+    let units = units.map(|unit| (unit, unit.repeat((256 << 10) / unit.len())));
+    let mut too_much = Vec::new();
+    for (what, markdown) in units.into_iter().chain(hostile()) {
+        let taken = allocation_counter::measure(|| drop(parse(&markdown)));
+        let (said, taken) = (weigh_markdown(&markdown), taken.bytes_max);
+        println!("{what:?}: {} bytes, {taken} of {said}", markdown.len());
+        if taken > said as u64 + (64 << 10) {
+            too_much.push(what);
+        }
+    }
+    assert_eq!(too_much, [""; 0]);
+    let prose =
+        "Some words, with `code`, a [link](https://example.org) and *one* more.\n\n".repeat(1_000);
+    assert!(weigh_markdown(&prose) < 100 * prose.len());
+}
+
 #[test]
 fn the_limits_are_told() {
     let max = 8 * MIB;
@@ -238,7 +306,7 @@ fn the_limits_are_told() {
         }
     );
 
-    let max = 100_000;
+    let max = WIRE_LIMITS.page_blocks;
     assert_eq!(parse(&"- a\n".repeat(max)).unwrap().blocks.len(), max);
     let error = ParseError::TooManyBlocks { max };
     assert_eq!(parse(&"- a\n".repeat(max + 1)).unwrap_err(), error);

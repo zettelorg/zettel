@@ -9,7 +9,7 @@ use super::update::{Deletion, Holds, Id, Notes, Place, Step, walk};
 
 /// What one of these things takes, with what the engine remembers about it and what the allocator adds. In a
 /// document that was read it is 280 bytes, and 340 in one that has grown while it was open. A test measures it.
-const PER_THING: usize = 360;
+pub(crate) const PER_THING: usize = 360;
 /// A document with nothing in it.
 const EMPTY: usize = 4 << 10;
 
