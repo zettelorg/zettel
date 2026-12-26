@@ -11,7 +11,7 @@
 use sqlx::FromRow;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, DuplicatedPage, PageId, PageOrder, PageTitle,
+    AccessLevel, AccessListId, ApiErrorCode, DuplicatedPage, Made, PageId, PageOrder, PageTitle,
     ParentRef, SharingMode, SubpageCopy, WorkspaceRole,
 };
 
@@ -227,7 +227,10 @@ impl Db {
             page: read_page(tx.conn(), scope, copy).await?,
             skipped_restricted: skipped.map_err(|error| DbError::Internal(error.into()))?,
         };
-        tx.tell_made(copy.0);
+        tx.tell_made(Made::Copy {
+            page_id: copy,
+            skipped_restricted: duplicated.skipped_restricted,
+        });
         let counts = (below.copied.len(), below.skipped_restricted);
         tx.tell_copy(copy, before, counts).await?;
         tx.commit().await?;

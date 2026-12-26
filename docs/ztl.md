@@ -158,8 +158,13 @@ The exit code says how it went. These numbers stay as they are:
 | 7    | too many requests, and waiting did not help                                                                 |
 | 8    | no answer. After a change, **look first before you repeat it:** it may have been done. The message says how |
 | 9    | the server is older than this command                                                                       |
+| 10   | the change was made before, by this very request, and not a second time. **Do not repeat it**               |
 
 Too many requests are waited for, up to 30 seconds. After a lost connection only commands that read are tried again.
+
+**Every change is made once.** `ztl` gives each one a key, and the server makes a change with one key once, however often the request
+arrives: a proxy may send it again by itself. The answer to the second one is `already_done`, with the id of what was made in `made`, and
+the exit code is 10. A new invite or token cannot be shown then, so take it back and make another.
 
 ## 5. AI clients: `ztl mcp`
 

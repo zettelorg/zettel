@@ -135,11 +135,20 @@ private `…_once` through `retry` (deadlocks). That one does, in this order:
    you read after it, on `tx.conn()`. It refuses a token that can only read.
 2. `tx.require(WorkspaceRole::Admin)?`. Compare with `acting_role()`, which takes an API token's scope
    into account. `shown_role()` is for answers only.
-3. The statements, then `tx.audit(&WorkspaceAudit::…)`, then `tx.signal(WorkspaceSignal::…)`.
+3. The statements, then `tx.audit(&WorkspaceAudit::…)`, then `tx.signal(WorkspaceSignal::…)`. If it makes
+   something, `tx.tell_made(Made::…)`.
 4. `tx.commit()`. It stores, and only then announces. Never announce by another way.
 
-`Db::write()` is for accounts and sessions, outside any workspace. Only `LockedTx::join` adds a
+`Db::write(by)` is for accounts and sessions, outside any workspace. Only `LockedTx::join` adds a
 membership. Take locks in this order: the workspace, then `users`.
+
+**A change happens once** (`crates/db/src/once`). Whoever sends one names it with the header `Change-Key`, and the
+transaction stores that name before anything else, so a request that arrives twice changes nothing the second time and is
+told `already_done`. `Db::open` asks every transaction in whose name it is (`By`): pass on the `Scope`, `SessionPrincipal` or
+`InstanceAdmin` that you were given. For somebody who only has a link open it for `By::Holder` and call `tx.is_by(user)` once
+you know the account. `Unnamed` says why there is nobody. `crates/db/tests/db/doors.rs` reads the sources and has a list of
+each place that says so, or that changes something without a transaction: add yours with its reason. One request opens
+one transaction that commits: a second one would be told that it is done.
 
 ## Adding a route
 
@@ -166,15 +175,22 @@ membership. Take locks in this order: the workspace, then `users`.
    the documented status, and a list in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
+   Every change is sent twice with one `Change-Key` (`sweep/once.rs`): a route that does not answer `already_done` then
+   needs a line in `NOT_TOLD` that says why.
    A GET that brings a new kind of parameter or answer also gets its rule in `tests/http/leaks/`, which fails
    without one: random people read everything there, and may see only what they can open.
-   The 403 for other sites and the 413 are added to the document by `describe_layers`.
+   The 403 for other sites, the 413, and `Change-Key` with its 409 are added to the document by `describe_layers`.
+   An upload sends a `Change-Key` too, but only a JSON body is a part of what a key stands for, so put what tells two
+   uploads apart (the name, the size, the SHA-256) into the query. Open the transaction after the last byte has arrived: it
+   takes the key, and a second upload that is `already_done` drops its bytes.
 6. If it takes a token, it is an MCP tool as well. `sweep/tools.rs` tries it with every wrong token. A person
    approves what a tool changes by one line, so the function in `zettel-db` that writes says what it does with one
    of the `tell_…` in `crates/db/src/approval`, before `WorkspaceTx::commit`, which fails without that for an AI
    client. A new kind of `Deed` gets its words in `crates/server/src/mcp/line.rs`. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
-7. `mise run gen`, and add a new type to `web/src/api/types.ts`.
+7. `mise run gen`, and add a new type to `web/src/api/types.ts`. A change also needs its line in
+   `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
+   it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
 
@@ -185,7 +201,9 @@ membership. Take locks in this order: the workspace, then `users`.
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
-  by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`.
+  by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
+  change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What
+  makes a thing with a secret uses `useRemake`.
 - **Errors:** `errorBehaviour` in `api/errors.ts` says who shows each code: `sign_in`, `toast`, `page`,
   or `inline`, which the form shows itself with `errorCode`, `errorMessage` and `error.body.field`. Put
   `meta: { handles: ["conflict"] }` on a mutation that explains a `toast` code itself.

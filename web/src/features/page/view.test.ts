@@ -18,8 +18,18 @@ const trashed: Page = {
     by: { user_id: ana, display_name: "Ana" },
   },
 };
-const notFound = new ApiError(404, "gone", { code: "not_found", message: "gone", field: null });
-const down = new ApiError(503, "down", { code: "unavailable", message: "down", field: null });
+const notFound = new ApiError(404, "gone", {
+  code: "not_found",
+  message: "gone",
+  field: null,
+  made: null,
+});
+const down = new ApiError(503, "down", {
+  code: "unavailable",
+  message: "down",
+  field: null,
+  made: null,
+});
 
 describe("what the screen makes of what it knows about a page", () => {
   it("is missing for an address that names no page", () => {

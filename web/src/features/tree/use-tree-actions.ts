@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 
-import { errorMessage } from "@/api/errors";
+import { errorCode, errorMessage } from "@/api/errors";
 import { LOOK_FIRST, UNKNOWN } from "@/api/outcome";
 import { useWorkspace } from "@/app/session";
 import { dismissToast, showToast } from "@/ui";
@@ -17,9 +17,14 @@ let lostToast: string | null = null;
  * Says that a change may or may not have been made: never that it failed. It stays until it is
  * read, and there is one of it however many answers were lost.
  */
-function sayLost(): void {
+function sayLost(error: unknown): void {
   if (lostToast !== null) dismissToast(lostToast);
-  lostToast = showToast({ title: UNKNOWN, description: LOOK_FIRST, tone: "danger", timeout: 0 });
+  const isDone = errorCode(error) === "already_done";
+  lostToast = showToast({
+    ...(isDone ? { title: errorMessage(error) } : { title: UNKNOWN, description: LOOK_FIRST }),
+    tone: "danger",
+    timeout: 0,
+  });
 }
 
 /**

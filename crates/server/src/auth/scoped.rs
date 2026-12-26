@@ -7,7 +7,7 @@ use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
 use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
-use zettel_db::{Authority, Channel, Credential, Principal, Refusal, Scope};
+use zettel_db::{Authority, Channel, Credential, DbError, Principal, Refusal, Scope};
 use zettel_mcp::Approval;
 use zettel_ops::Effect;
 
@@ -142,20 +142,45 @@ async fn enter<G: Gate>(
         Some(_) | None => Standing::Open,
     };
     if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space, standing) {
-        activity::refused(&scope, parts, state, refusal.code).await;
-        return Err(refusal.into());
+        return Err(not_let_in(&caller, &scope, parts, state, refusal.into()).await);
     }
     if let Err(error) = count_change_by_ai(&caller, parts, state) {
-        if matches!(error, AppError::RateLimited { .. }) {
-            activity::refused(&scope, parts, state, ApiErrorCode::RateLimited).await;
-        }
-        return Err(error);
+        return Err(not_let_in(&caller, &scope, parts, state, error).await);
     }
     let scope = activity::begin(scope, parts, state).await?;
     Ok(match parts.extensions.get::<Approval>() {
         Some(approval) => mcp::asking(scope, approval),
         None => scope,
     })
+}
+
+/// Writes down that a program is not let in, and returns why. A change that it has made before, with the same
+/// request, is none that it was refused: that one may have taken away what it would need now.
+async fn not_let_in(
+    caller: &Principal,
+    scope: &Scope,
+    parts: &mut Parts,
+    state: &AppState,
+    error: AppError,
+) -> AppError {
+    let code = match &error {
+        AppError::Database(DbError::Refused(refusal)) => refusal.code,
+        AppError::RateLimited { .. } => ApiErrorCode::RateLimited,
+        AppError::Database(
+            DbError::Unavailable(_)
+            | DbError::OutcomeUnknown(_)
+            | DbError::Constraint { .. }
+            | DbError::Internal(_),
+        )
+        | AppError::BadRequest { .. }
+        | AppError::Within { .. }
+        | AppError::Internal(_) => return error,
+    };
+    if let Ok(Some(_)) = state.db().done_already(caller).await {
+        return Refusal::DONE_ALREADY.into();
+    }
+    activity::refused(scope, parts, state, code).await;
+    error
 }
 
 /// What the endpoint for AI clients knows of a call before the gate does.

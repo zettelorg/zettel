@@ -9,8 +9,9 @@ use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 11] = [
+const GLOBAL: [&str; 12] = [
     "_sqlx_migrations",
+    "done_changes",
     "identities",
     "instance_audit_log",
     "instance_settings",
@@ -210,7 +211,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), or the tree of pages and their access lists, which only changes
 /// under the workspace's lock.
-const ONLY_A_BUG: [&str; 55] = [
+const ONLY_A_BUG: [&str; 56] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -227,6 +228,7 @@ const ONLY_A_BUG: [&str; 55] = [
     "api_tokens.api_tokens_token_key",
     "audit_log.audit_log_actor_id_fkey",
     "audit_log.audit_log_workspace_id_fkey",
+    "done_changes.done_changes_user_id_fkey",
     "groups.groups_workspace_id_fkey",
     "identities.identities_user_id_fkey",
     "identities.identities_user_issuer_key",

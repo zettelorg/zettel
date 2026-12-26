@@ -462,3 +462,22 @@ async fn it_does_not_start_without_a_token() {
         "{ran:?}"
     );
 }
+
+#[tokio::test]
+async fn each_call_of_a_tool_has_a_key_of_its_own() {
+    let server = Fake::start(|request, _| echo(request)).await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    for id in [1, 2] {
+        talk.say(&call(id, "create_page")).await;
+        talk.hear().await.unwrap();
+    }
+    talk.say(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#)
+        .await;
+    talk.hear().await.unwrap();
+    let seen = posts(&server);
+    let keys: Vec<_> = seen.iter().map(|it| it.header("change-key")).collect();
+    let [Some(first), Some(second), None] = keys.as_slice() else {
+        panic!("{keys:?}");
+    };
+    assert_ne!(first, second);
+}

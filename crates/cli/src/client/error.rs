@@ -2,7 +2,8 @@
 
 use reqwest::StatusCode;
 use serde::Deserialize;
-use zettel_api::ApiErrorCode;
+use serde_json::Value;
+use zettel_api::{ApiErrorCode, Made};
 
 use crate::exit::Exit;
 use crate::path::PathError;
@@ -73,6 +74,8 @@ pub(crate) struct Refusal {
     pub(crate) code: Code,
     pub(crate) message: String,
     pub(crate) field: Option<String>,
+    /// What the change made that was done before.
+    pub(crate) made: Option<Made>,
     pub(crate) status: StatusCode,
     /// What the server sent, for whoever reads JSON.
     pub(crate) sent: String,
@@ -100,6 +103,8 @@ struct ErrorBody {
     code: String,
     message: String,
     field: Option<String>,
+    /// Of a newer server it can be something that this program does not know.
+    made: Option<Value>,
 }
 
 impl Refusal {
@@ -110,15 +115,22 @@ impl Refusal {
             code,
             message,
             field,
+            made,
         } = serde_json::from_str(&sent).ok()?;
         let known = ApiErrorCode::try_from(code.as_str()).ok();
         Some(Self {
             code: known.map_or(Code::Unknown(code), Code::Known),
             message,
             field,
+            made: made.and_then(|made| serde_json::from_value(made).ok()),
             status,
             sent,
         })
+    }
+
+    /// Whether the change was made, by the same request before.
+    pub(crate) fn is_done(&self) -> bool {
+        self.code == Code::Known(ApiErrorCode::AlreadyDone)
     }
 
     fn exit(&self) -> Exit {

@@ -1,6 +1,8 @@
 //! Making pages.
 
-use zettel_api::{AccessLevel, AccessListId, Icon, NewPage, Page, PageId, PageTitle, Position};
+use zettel_api::{
+    AccessLevel, AccessListId, Icon, Made, NewPage, Page, PageId, PageTitle, Position,
+};
 
 use super::Container;
 use super::announce::announce_new;
@@ -68,7 +70,7 @@ impl Db {
         };
         let made = insert(&mut tx, &place, draft).await?;
         announce_new(&mut tx, [made]);
-        tx.tell_made(made.0.0);
+        tx.tell_made(Made::Page { page_id: made.0 });
         tx.tell_writing(place.space_id(), place.parent_id()).await?;
         let page = read_page(tx.conn(), scope, made.0).await?;
         tx.commit().await?;

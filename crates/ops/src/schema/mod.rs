@@ -115,7 +115,8 @@ impl Schemas {
     }
 
     /// The first type in `schema` with a value that must not be shown.
-    pub(crate) fn secret_in(&self, schema: &SchemaRef) -> Option<SchemaRef> {
+    #[must_use]
+    pub fn secret_in(&self, schema: &SchemaRef) -> Option<SchemaRef> {
         let mut reachable = self.reachable(schema).into_iter();
         reachable.find(|found| (self.by_name.get(found.name())).is_some_and(|it| it.has_secret))
     }

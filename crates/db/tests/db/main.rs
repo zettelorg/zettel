@@ -4,8 +4,10 @@
 mod access;
 mod cleanup;
 mod connect;
+mod doors;
 mod errors;
 mod identity;
+mod once;
 mod personal;
 mod principal;
 mod sso;

@@ -3,11 +3,11 @@
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ParentRef, TokenActivity, TokenActivityPage, TokenReads,
-    TokenScope, TokenVia,
+    ActivityOutcome, ApiErrorCode, ChangeKey, ParentRef, TokenActivity, TokenActivityPage,
+    TokenReads, TokenScope, TokenVia,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
@@ -284,6 +284,53 @@ async fn what_a_token_may_not_do_is_listed_as_tried() -> Result<()> {
     assert!(
         scene.activity(&a.owner).await?.is_empty(),
         "somebody else sees it"
+    );
+    scene.db.close().await
+}
+
+/// The first request has its line. The second is no change and no refusal, also where the first one took away
+/// what the token would need to be let in again.
+#[tokio::test]
+async fn a_change_that_comes_twice_is_listed_once() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, admin) = (&scene.world.a, &scene.world.a.admin);
+    let token = a.api_token(&scene.db, admin, TokenScope::Admin).await?;
+    let role = uri(a, &format!("/members/{}", admin.id.0));
+    for (method, uri, body) in [
+        (Method::POST, uri(a, "/groups"), json!({ "name": "Cooks" })),
+        (Method::PATCH, role, json!({ "role": "member" })),
+    ] {
+        let key = ChangeKey::generate();
+        let bearer = format!("Bearer {token}");
+        let send = || {
+            let call = scene.app.call(method.clone(), &uri).key(key);
+            let call = call.header(header::AUTHORIZATION, bearer.clone());
+            call.json(body.to_string()).send()
+        };
+        let first = send().await?;
+        assert!(first.status.is_success(), "{first:?}");
+        let second = send().await?;
+        assert_eq!(second.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+    }
+    // What is written after an answer is written in no order, so a line of the second could come last.
+    let mut lines = Vec::new();
+    for _ in 0..200 {
+        lines = scene.activity(admin).await?;
+        if lines.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    lines = scene.activity(admin).await.unwrap_or(lines);
+    let found: Vec<_> = lines
+        .iter()
+        .map(|it| (it.operation.as_str(), it.outcome))
+        .collect();
+    let done = ActivityOutcome::Done;
+    assert_eq!(
+        found,
+        [("change_member_role", done), ("create_group", done)]
     );
     scene.db.close().await
 }

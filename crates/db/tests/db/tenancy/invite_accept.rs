@@ -51,6 +51,7 @@ impl Newcomer {
                 user_agent: Some("test"),
                 kind: SessionKind::Browser,
             },
+            change: None,
         }
     }
 }

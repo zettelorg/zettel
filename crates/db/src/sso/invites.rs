@@ -6,6 +6,7 @@ use zettel_api::{InviteToken, SsoFailure, UserId, WorkspaceSlug};
 use super::person::ProviderPerson;
 use super::sign_in::{Admit, SsoOutcome, SsoRules, SsoSession, account_of, begin_session};
 use crate::codec::decode;
+use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, SecretHash};
 
@@ -65,7 +66,7 @@ impl Db {
         invite: &SecretHash<InviteToken>,
         session: SsoSession<'_>,
     ) -> Result<Accepted, DbError> {
-        let (mut tx, open) = match self.open_invite(invite).await {
+        let (mut tx, open) = match self.open_invite(invite, Unnamed::SigningIn).await {
             Err(DbError::Refused(Refusal::LINK_INVALID)) => {
                 return Ok(Accepted::Refused(SsoFailure::InviteInvalid));
             }

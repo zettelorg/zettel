@@ -13,6 +13,7 @@ export const errorStatuses = {
   unknown_route: 404,
   method_not_allowed: 405,
   conflict: 409,
+  already_done: 409,
   email_taken: 409,
   slug_taken: 409,
   last_owner: 409,

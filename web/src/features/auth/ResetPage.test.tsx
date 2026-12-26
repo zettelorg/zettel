@@ -70,6 +70,24 @@ describe("choosing a new password", () => {
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
   });
 
+  it("says that it is done when only the answer got lost, and not to ask for a new link", async () => {
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () => apiFailure("already_done"),
+    });
+    const { user } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Your password is changed" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Sign in with the new password/)).toBeInTheDocument();
+    // Whether the account is enabled got lost as well.
+    expect(screen.getByText(/your account is disabled: ask an admin/)).toBeInTheDocument();
+    expect(screen.queryByText(/no longer works/)).not.toBeInTheDocument();
+  });
+
   it("warns about what it does before it is done", async () => {
     mockApi({
       "GET /api/auth/methods": passwordOnly,

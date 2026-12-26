@@ -1,0 +1,234 @@
+//! The `Change-Key`: which one is taken, what it is compared with, and what the second request is told
+//! whatever stops it. That every route does a change once is in `sweep/once.rs`.
+
+use anyhow::{Context as _, Result};
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use zettel_api::{ApiErrorCode, ChangeKey, Made, SetupToken};
+use zettel_db::{Db, SecretHash};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, World};
+
+use super::LIMIT;
+use crate::support::{Answer, App, CHANGE_KEY, Call};
+use crate::tenancy::{uri, world};
+
+const NAME: &str = "/api/me";
+
+struct Scene {
+    db: TestDb,
+    world: World,
+    app: App,
+}
+
+impl Scene {
+    async fn new() -> Result<Self> {
+        let (db, world, app) = world().await?;
+        Ok(Self { db, world, app })
+    }
+
+    fn call(&self, actor: &Actor, method: Method, uri: &str, body: &Value) -> Call {
+        let call = self.app.call(method, uri).cookie(actor);
+        if body.is_null() {
+            call
+        } else {
+            call.json(body.to_string())
+        }
+    }
+
+    /// Gives the member of A another name.
+    fn name(&self, name: &str) -> Call {
+        let name = json!({ "display_name": name });
+        self.call(&self.world.a.member, Method::PATCH, NAME, &name)
+    }
+
+    /// Sends the same twice with one key, and returns the second answer. The first has to succeed.
+    async fn twice(&self, call: impl Fn() -> Call) -> Result<Answer> {
+        let key = ChangeKey::generate();
+        let first = call().key(key).send().await?;
+        assert!(first.status.is_success(), "{first:?}");
+        call().key(key).send().await
+    }
+}
+
+const DONE: (u16, ApiErrorCode) = (409, ApiErrorCode::AlreadyDone);
+const BAD: (u16, ApiErrorCode) = (400, ApiErrorCode::BadRequest);
+
+#[tokio::test]
+async fn a_key_is_one_uuid_with_hyphens() -> Result<()> {
+    let scene = Scene::new().await?;
+    let good = ChangeKey::generate().0.to_string();
+    for keys in [
+        vec![String::new()],
+        vec!["1".to_owned()],
+        vec![good.replace('-', "")],
+        vec![format!("{{{good}}}")],
+        vec![good.clone(), good.clone()],
+    ] {
+        let mut call = scene.name("New");
+        for key in &keys {
+            call = call.header(CHANGE_KEY, key.clone());
+        }
+        let answer = call.send().await?;
+        assert_eq!(answer.refused_as()?, BAD, "{keys:?}");
+        assert_eq!(answer.error()?.field.as_deref(), Some("Change-Key"));
+    }
+    let answer = scene.name("New").header(CHANGE_KEY, good.to_uppercase());
+    assert_eq!(answer.send().await?.status, StatusCode::OK);
+    scene.db.close().await
+}
+
+/// Neither the second name nor anything else of another request is taken for what was done.
+#[tokio::test]
+async fn a_key_for_something_else_is_a_mistake_and_changes_nothing() -> Result<()> {
+    let scene = Scene::new().await?;
+    let key = ChangeKey::generate();
+    let member = &scene.world.a.member;
+    assert_eq!(scene.name("One").key(key).send().await?.status, 200);
+    for other in [
+        scene.name("Two"),
+        scene.call(
+            member,
+            Method::PATCH,
+            "/api/me?x=1",
+            &json!({ "display_name": "One" }),
+        ),
+        scene.call(member, Method::DELETE, "/api/me/sessions", &Value::Null),
+    ] {
+        let answer = other.key(key).send().await?;
+        assert_eq!(answer.refused_as()?, BAD);
+        assert!(answer.error()?.message.contains("another change"));
+    }
+    assert_eq!(scene.name("One").key(key).send().await?.refused_as()?, DONE);
+    // Whatever only reads takes no notice of it.
+    let me = scene.call(member, Method::GET, "/api/session", &Value::Null);
+    let me: Value = me.key(key).send().await?.json()?;
+    assert_eq!(me["me"]["display_name"], "One");
+    scene.db.close().await
+}
+
+/// Two people can have the same key, and none of them learns of the other. Somebody who is not signed in and
+/// sends the very same request can only have sent the first one too: a session may have ended by it.
+#[tokio::test]
+async fn nobody_is_told_about_a_key_of_somebody_else() -> Result<()> {
+    let scene = Scene::new().await?;
+    let key = ChangeKey::generate();
+    assert_eq!(scene.name("One").key(key).send().await?.status, 200);
+    let name = json!({ "display_name": "One" });
+    let owner = &scene.world.a.owner;
+    let theirs = scene.call(owner, Method::PATCH, NAME, &name).key(key);
+    assert_eq!(theirs.send().await?.status, 200);
+    for (sent, want) in [("One", DONE), ("Two", (401, ApiErrorCode::Unauthenticated))] {
+        let body = json!({ "display_name": sent }).to_string();
+        let nobody = scene.app.call(Method::PATCH, NAME).json(body);
+        let answer = nobody.key(key).send().await?;
+        assert_eq!(answer.refused_as()?, want, "{sent}");
+        assert_eq!(answer.error()?.made, None);
+    }
+    // Nor does somebody who is signed in and may not do it: they cannot be who sent it.
+    let (theirs, body) = (uri(&scene.world.a, "/groups"), json!({ "name": "Cooks" }));
+    let make = |by| scene.call(by, Method::POST, &theirs, &body).key(key).send();
+    assert_eq!(make(&scene.world.a.admin).await?.status, 201);
+    let answer = make(&scene.world.outsider).await?;
+    assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound));
+    scene.db.close().await
+}
+
+/// The first request can take away what the second one would need to get as far as its key.
+#[tokio::test]
+async fn whoever_is_refused_for_what_they_have_done_is_told_that_it_is_done() -> Result<()> {
+    let scene = Scene::new().await?;
+    let a = &scene.world.a;
+    let id = |actor: &Actor| actor.id.0.to_string();
+
+    let leaving = uri(a, &format!("/members/{}", id(&a.member)));
+    let leave = || scene.call(&a.member, Method::DELETE, &leaving, &Value::Null);
+    let second = scene.twice(leave).await?;
+    assert_eq!((second.refused_as()?, second.error()?.made), (DONE, None));
+    // Another request of theirs is refused as ever.
+    let answer = leave().key(ChangeKey::generate()).send().await?;
+    assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound));
+
+    let role = uri(a, &format!("/members/{}", id(&a.admin)));
+    let body = json!({ "role": "member" });
+    let step_down = || scene.call(&a.admin, Method::PATCH, &role, &body);
+    assert_eq!(scene.twice(step_down).await?.refused_as()?, DONE);
+
+    let delete = format!("{}?confirm={}", uri(a, ""), a.slug);
+    let delete = || scene.call(&a.owner, Method::DELETE, &delete, &Value::Null);
+    assert_eq!(scene.twice(delete).await?.refused_as()?, DONE);
+    scene.db.close().await
+}
+
+/// Somebody who makes an account with the link is in the sweep.
+#[tokio::test]
+async fn an_invite_that_was_accepted_by_somebody_who_is_signed_in_says_where_to() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, outsider) = (&scene.world.a, &scene.world.outsider);
+    let body = json!({ "token": a.invite_token, "account": { "kind": "current" } });
+    let accept = "/api/auth/invites/accept";
+    let second = scene
+        .twice(|| scene.call(outsider, Method::POST, accept, &body))
+        .await?;
+    assert_eq!(second.refused_as()?, DONE);
+    let made = second.error()?.made.context("nothing was made")?;
+    assert_eq!(made, Made::Workspace { workspace_id: a.id });
+    scene.db.close().await
+}
+
+/// The key is read before the body is, and leaves the rules for that as they are.
+#[tokio::test]
+async fn a_request_with_a_key_has_the_limits_of_any_other() -> Result<()> {
+    let scene = Scene::new().await?;
+    let call = |body: String| {
+        let call = scene.call(&scene.world.a.member, Method::PATCH, NAME, &Value::Null);
+        call.json(body).key(ChangeKey::generate()).send()
+    };
+    let fits = call(" ".repeat(LIMIT)).await?;
+    assert_eq!(fits.refused_as()?, BAD);
+    let too_large = call(" ".repeat(LIMIT + 1)).await?;
+    assert_eq!(
+        too_large.refused_as()?,
+        (413, ApiErrorCode::PayloadTooLarge)
+    );
+    scene.db.close().await
+}
+
+/// The account is only made by the first request, and nobody knows the second one's sender. Not even the
+/// session of somebody else at the same browser hides that it is done.
+#[tokio::test]
+async fn whoever_makes_an_account_with_a_link_is_told_that_it_is_made() -> Result<()> {
+    let db = TestDb::new().await?;
+    let token = SetupToken::from_bytes(&[7; 32]);
+    let hash = SecretHash::of(&token);
+    Db::from_pool(db.pool().clone())
+        .replace_setup_token(&hash)
+        .await?;
+    let app = App::new(&db);
+    let claim = |workspace: &str| {
+        let claim = json!({ "token": token.expose(), "email": "ana@example.org", "display_name": "Ana",
+                            "password": "correct horse", "workspace_name": workspace });
+        app.call(Method::POST, "/api/setup").json(claim.to_string())
+    };
+    let key = ChangeKey::generate();
+    assert_eq!(claim("Family").key(key).send().await?.status, 201);
+    assert_eq!(claim("Family").key(key).send().await?.refused_as()?, DONE);
+    let conflict = (409, ApiErrorCode::Conflict);
+    assert_eq!(
+        claim("Other").key(key).send().await?.refused_as()?,
+        conflict
+    );
+    assert_eq!(claim("Family").send().await?.refused_as()?, conflict);
+
+    let world = World::create(&db).await?;
+    let reset = json!({ "token": world.reset_token, "password": "battery staple" }).to_string();
+    let reset = |by: &Actor| {
+        let call = app
+            .call(Method::POST, "/api/auth/password-reset")
+            .cookie(by);
+        call.json(reset.clone()).key(key).send()
+    };
+    assert_eq!(reset(&world.a.guest).await?.status, 200);
+    assert_eq!(reset(&world.a.guest).await?.refused_as()?, DONE);
+    db.close().await
+}

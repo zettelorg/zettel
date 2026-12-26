@@ -6,6 +6,7 @@ mod connections;
 mod extract;
 mod headers;
 mod layers;
+mod once;
 mod origin;
 mod rate_limit;
 mod shares;
@@ -14,6 +15,7 @@ mod turns;
 pub(crate) use callers::admit;
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{Before, Body, Client, PathParams, Query};
+pub(crate) use once::Named;
 pub(crate) use origin::is_from_elsewhere;
 pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
@@ -43,6 +45,7 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // that order, and its answer goes back the other way: a panic and a timeout get the headers of
     // any answer, and the log covers all.
     let app = app
+        .layer(from_fn_with_state(state.clone(), once::name_change))
         .layer(from_fn_with_state(state.clone(), activity::follow))
         .layer(from_fn_with_state(state.clone(), admit))
         .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
