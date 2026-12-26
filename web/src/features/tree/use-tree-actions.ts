@@ -3,6 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 
 import { errorMessage } from "@/api/errors";
+import { LOOK_FIRST, UNKNOWN } from "@/api/outcome";
 import { useWorkspace } from "@/app/session";
 import { showToast } from "@/ui";
 
@@ -35,6 +36,9 @@ export function useTreeActions(): TreeActions {
         // takes the place of the older, which that move has made pointless.
         ask: (move) => asking.set([...asking.get().filter(({ page }) => page !== move.page), move]),
         refused: (error) => showToast({ title: errorMessage(error), tone: "danger" }),
+        // Not "failed": nobody knows. It stays until it is read.
+        lost: () =>
+          showToast({ title: UNKNOWN, description: LOOK_FIRST, tone: "danger", timeout: 0 }),
       }),
     [client, router, slug, workspace, store, asking],
   );
