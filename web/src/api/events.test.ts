@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runErasers } from "../lib/erasers";
 import { testId } from "../test/ids";
 import { mockSockets, type MockSocket } from "../test/socket-mock";
-import { openWorkspaceEvents, type EventHandlers } from "./events";
+import { openWorkspaceEvents, resumeWorkspaceEvents, type EventHandlers } from "./events";
 
 const workspace = testId("WorkspaceId", 1);
 const page = testId("PageId", 2);
@@ -47,7 +47,9 @@ beforeEach(() => {
   on = handlers();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Closes what a test left open, or waiting for a sign-in.
+  await runErasers();
   vi.useRealTimers();
 });
 
@@ -223,6 +225,65 @@ describe("a wait that has become pointless", () => {
     window.dispatchEvent(new Event("online"));
     show("visible");
     expect(sockets).toHaveLength(1);
+  });
+});
+
+describe("signing in again", () => {
+  const refuse = () =>
+    answer(() =>
+      Response.json({ code: "unauthenticated", message: "no", field: null }, { status: 401 }),
+    );
+
+  it("opens the socket that the end of the session had closed", () => {
+    openWorkspaceEvents(workspace, on);
+    last().accept();
+    last().drop(4401);
+    resumeWorkspaceEvents();
+    expect(sockets).toHaveLength(2);
+    last().accept();
+    last().deliver({ type: "ready" });
+    expect(on.ready).toHaveBeenCalledOnce();
+    resumeWorkspaceEvents();
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("opens one that was refused", async () => {
+    refuse();
+    openWorkspaceEvents(workspace, on);
+    last().drop(1006);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(on.closed).toHaveBeenCalledWith("signed_out");
+    resumeWorkspaceEvents();
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("counts for a socket of the old session that ends only afterwards, once", async () => {
+    refuse();
+    openWorkspaceEvents(workspace, on);
+    last().accept();
+    resumeWorkspaceEvents();
+    expect(sockets).toHaveLength(1);
+    last().drop(4401);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(2);
+    expect(on.closed).not.toHaveBeenCalled();
+
+    last().drop(1006);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(sockets).toHaveLength(2);
+    expect(on.closed).toHaveBeenCalledExactlyOnceWith("signed_out");
+  });
+
+  it.each([4403, 4404])("changes nothing after a %i or a close()", (code) => {
+    openWorkspaceEvents(workspace, on);
+    last().accept();
+    last().drop(code);
+    const closed = openWorkspaceEvents(workspace, on);
+    last().accept();
+    last().drop(4401);
+    closed.close();
+    resumeWorkspaceEvents();
+    expect(sockets).toHaveLength(2);
   });
 });
 
