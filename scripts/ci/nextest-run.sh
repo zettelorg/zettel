@@ -19,6 +19,11 @@ nextest() {
   mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest "$@"
 }
 
+# The profile that gives a test the time it needs on a runner. nextest does not choose it by itself.
+if [[ -n "${CI:-}" ]]; then
+  export NEXTEST_PROFILE=ci
+fi
+
 if [[ "${1:-}" == journeys ]]; then
   nextest run --workspace --all-features --locked --exclude xtask --profile journeys -E 'package(zettel-e2e)'
   exit 0
