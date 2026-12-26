@@ -136,11 +136,17 @@ async fn nothing_but_a_post_with_known_options_is_answered() -> Result<()> {
             "{path}"
         );
     }
-    let too_large = message("tools/list", json!({ "cursor": "x".repeat(3 << 20) }));
-    let call = post(&app, "", &too_large).header(header::AUTHORIZATION, &bearer);
-    let answer = call.send().await?;
-    assert_eq!(answer.status, 413);
-    has_what_every_answer_has(&answer.headers);
+    // By its length, and by what would become of it.
+    for params in [
+        json!({ "cursor": "x".repeat(3 << 20) }),
+        json!({ "cursor": vec![Value::Null; 150_000] }),
+    ] {
+        let too_large = message("tools/list", params);
+        let call = post(&app, "", &too_large).header(header::AUTHORIZATION, &bearer);
+        let answer = call.send().await?;
+        assert_eq!(answer.status, 413);
+        has_what_every_answer_has(&answer.headers);
+    }
     db.close().await
 }
 

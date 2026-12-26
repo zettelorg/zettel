@@ -251,6 +251,9 @@ async fn what_was_typed_until_a_page_broke_is_offered_and_kept() -> Result<()> {
         if is_asked_for {
             let good: LastGoodBody = offered(&stage, page).await?.json()?;
             assert_eq!(good.blocks.len(), typed.len());
+            // Nothing more is saved there, so what was offered stays the last version.
+            ana.write("Too late").await?;
+            assert_eq!(ana.end().await?, Gone::Closed(4410));
         }
         recover(&stage, page, Value::Null)
             .await?

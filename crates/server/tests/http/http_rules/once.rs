@@ -188,11 +188,12 @@ async fn a_request_with_a_key_has_the_limits_of_any_other() -> Result<()> {
     };
     let fits = call(" ".repeat(LIMIT)).await?;
     assert_eq!(fits.refused_as()?, BAD);
-    let too_large = call(" ".repeat(LIMIT + 1)).await?;
-    assert_eq!(
-        too_large.refused_as()?,
-        (413, ApiErrorCode::PayloadTooLarge)
-    );
+    // The second one is no longer than others, and would take a hundred times as much in memory.
+    let many = format!("[{}1]", "1,".repeat(LIMIT / 4));
+    for too_much in [" ".repeat(LIMIT + 1), many] {
+        let answer = call(too_much).await?;
+        assert_eq!(answer.refused_as()?, (413, ApiErrorCode::PayloadTooLarge));
+    }
     scene.db.close().await
 }
 
