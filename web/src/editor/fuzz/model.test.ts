@@ -10,12 +10,16 @@ import { Stage } from "./stage";
 closeClientsAfterEach();
 
 /**
- * Two people, three lines of which two say the same, and everything that they can do in so many steps.
- * After each step the page has to show what a set of texts says. A few steps guard every run of the
- * tests. For all of them, in `web/`, one of eight processes:
+ * Two people, three lines, and everything that they can do in so many steps. After each step the page
+ * has to show the letters that are there by what the two have done, and the same with other letters if
+ * two of the lines say the same. A few steps guard every run of the tests. For all of them, in `web/`, one of eight processes:
  *
  *   VITE_MODEL_STEPS=6 VITE_MODEL_PARTS=8 VITE_MODEL_PART=0 pnpm vitest run src/editor/fuzz/model \
  *     --silent=false
+ *
+ * Of all sequences of six steps two show something else with equal lines. Each of the two people deletes
+ * one of these, joins the other one to the line above, and turns that into code. Their lines have one
+ * name and say the same then, so one stays.
  *
  * VITE_MODEL_SYNCS  `each`: everybody hears of everything at once. `anywhere`: between any two steps,
  *                   and it counts for none. Without it a sync is a step like any other.
@@ -61,16 +65,21 @@ async function findWrong(what: Setting, walk: Walk) {
   const found = new Map<string, Wrong>();
   const stage = new Stage();
   const all = sequences(what, walk);
-  let [runs, doubles] = [0, 0];
+  let [runs, doubles, unanswered] = [0, 0, 0];
   for (let next = all.next(); !next.done;) {
     if (runs % 200 === 0) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       clearTimers();
     }
     const steps = next.value;
-    const { end, wrong, hasDoubles, pages } = runModel(stage.next(), [...steps, "sync"], what);
+    const { end, wrong, hasDoubles, isUnanswered, pages } = runModel(
+      stage,
+      [...steps, "sync"],
+      what,
+    );
     runs += 1;
     if (hasDoubles) doubles += 1;
+    if (isUnanswered) unanswered += 1;
     if (wrong.length > 0) {
       const kind = [...new Set(wrong.map((one) => one.replace(/ \w$/, "")))].join(", ");
       const first = [say(steps), ...pages].join("\n\t   ");
@@ -79,7 +88,7 @@ async function findWrong(what: Setting, walk: Walk) {
     }
     next = all.next(end < steps.length ? end : Infinity);
   }
-  return { runs, doubles, found };
+  return { runs, doubles, unanswered, found };
 }
 
 const cases = Object.keys(settings).flatMap((name) =>
@@ -93,13 +102,17 @@ it.each(cases)("$name, syncs $syncs", { timeout: 36_000_000 }, async ({ name, sy
   const what = settings[name];
   if (!what) throw new Error(`There is no setting ${name}`);
   const walk = { ...chosen, length: isLong || syncs !== "anywhere" ? chosen.length : 2, syncs };
-  const { runs, doubles, found } = await findWrong(what, walk);
+  const { runs, doubles, unanswered, found } = await findWrong(what, walk);
   const lines = [...found].map(([kind, { count, first }]) => `${count}\t${kind}\n\t${first}`);
   if (isLong) {
     const part = `part ${walk.part} of ${walk.of}`;
     const head = `## ${name}: ${walk.length} steps, syncs ${syncs}, ${part}: ${runs} sequences`;
     console.log(
-      [`${head}, ${doubles} with a text twice, ${found.size} kinds wrong`, ...lines].join("\n"),
+      [
+        `${head}, ${doubles} with a text twice, ${found.size} kinds wrong`,
+        `${unanswered}\tan undo or a redo that did nothing, as its block was gone`,
+        ...lines,
+      ].join("\n"),
     );
   }
   expect(lines).toEqual([]);

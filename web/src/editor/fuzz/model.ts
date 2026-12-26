@@ -4,9 +4,10 @@ import { deleteBlocks, moveDown } from "../flat/moving";
 import { joinWithAbove, splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
 import { type Client, linesOf, run, select, stopCapturing, undoManagerOf } from "./client";
-import { at, most, Page, type Texts } from "./modelPage";
+import { Page } from "./modelPage";
 import { outline, type Pair } from "./pair";
 import type { Act, Edit, ModelStep, Person, Setting } from "./sequences";
+import { asEqual, type Stage } from "./stage";
 
 function typeInMiddle({ editor }: Client, line: number, letter: string): boolean {
   const target = linesOf(editor.state.doc)[line];
@@ -63,11 +64,13 @@ export interface Run {
   end: number;
   wrong: string[];
   hasDoubles: boolean;
+  /** An undo or a redo did not bring what it was to. */
+  isUnanswered: boolean;
   /** What both see after each step. */
   pages: string[];
 }
 
-/** Two people on one page, and next to it what a set of texts says that there has to be. */
+/** Two people on one page, and next to it the letters that have to be there. */
 class Model {
   readonly pages: Record<Person, Page>;
   private readonly pair: Pair;
@@ -104,38 +107,51 @@ class Model {
 
   private sync(): string[] {
     const { ana, bob } = this.pages;
-    const wanted = this.together();
+    const all = new Set([...ana.letters(), ...bob.letters()]);
+    const wanted = [...all].filter((letter) => ana.wants(letter, bob));
     this.pair.sync();
     for (const { client } of [ana, bob]) client.guard.allStored();
     const differ = outline(ana.client) === outline(bob.client) ? [] : ["the pages differ"];
     return [...ana.meet(wanted), ...bob.meet(wanted), ...differ];
   }
-
-  /** What there has to be when both have got everything. */
-  private together(): Texts {
-    const { ana, bob } = this.pages;
-    const wanted: Texts = new Map();
-    for (const letter of new Set([...ana.texts.keys(), ...bob.texts.keys()])) {
-      const [one, other] = [ana.changeOf(letter), bob.changeOf(letter)];
-      const before = at(ana.texts, letter) - one;
-      const gone = Math.max(-one, 0) + Math.max(-other, 0);
-      // Both can have brought back the same.
-      const come = Math.max(one, other, 0);
-      wanted.set(letter, Math.min(Math.max(before - gone, 0) + come, most(letter)));
-    }
-    return wanted;
-  }
 }
 
 /** Goes on until something is wrong, or a step does nothing. */
-export function runModel(pair: Pair, steps: readonly ModelStep[], setting: Setting): Run {
-  const model = new Model(pair, setting);
-  const result: Run = { end: steps.length, wrong: [], hasDoubles: false, pages: [model.say()] };
+function walk(model: Model, steps: readonly ModelStep[]): Run {
+  const { ana, bob } = model.pages;
+  const result: Run = {
+    end: steps.length,
+    wrong: [],
+    hasDoubles: false,
+    isUnanswered: false,
+    pages: [model.say()],
+  };
   for (const [index, step] of steps.entries()) {
     const wrong = model.take(step);
     result.pages.push(model.say());
-    result.hasDoubles ||= step === "sync" && model.pages.ana.hasDoubles();
+    result.hasDoubles ||= step === "sync" && ana.hasDoubles();
+    result.isUnanswered = ana.unanswered + bob.unanswered > 0;
     if (wrong === null || wrong.length > 0) return { ...result, end: index, wrong: wrong ?? [] };
   }
   return result;
+}
+
+/**
+ * Three lines that all say something else. What has to be there is known then, letter by letter. And
+ * the same with two lines that say the same, where nobody can tell which is which from outside: both
+ * pages have to show the same all the time.
+ */
+export function runModel(stage: Stage, steps: readonly ModelStep[], setting: Setting): Run {
+  const { different, equal } = stage.next();
+  const run = walk(new Model(different, setting), steps);
+  if (run.wrong.length > 0) return run;
+  const other = new Model(equal, setting);
+  const pages = [other.say()];
+  for (const step of steps.slice(0, run.end)) {
+    other.take(step);
+    pages.push(other.say());
+  }
+  const end = pages.findIndex((page, index) => page !== asEqual(run.pages[index] ?? ""));
+  if (end === -1) return run;
+  return { ...run, end, wrong: ["equal lines are mixed up"], pages: [...run.pages, "", ...pages] };
 }

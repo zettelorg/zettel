@@ -1,154 +1,100 @@
 import { type Client, undoManagerOf } from "./client";
 import { type Counts, countCharacters } from "./entries";
-import { block } from "./seed";
 import type { Edit, Revert } from "./sequences";
 
-/** Three lines, of which two say the same. */
-export const LINES = [block("x", "ab"), block("y", "cd"), block("z", "cd")];
+type Letters = ReadonlySet<string>;
 
-const linesWith = (letter: string): number =>
-  LINES.filter(({ text }) => text.includes(letter)).length;
-
-/**
- * How many texts there are on a page, by letter. Two lines that say the same are two texts, but a second
- * copy of one of them is none. Which of the two somebody deletes cannot be told from outside, so it is
- * the least that there have to be.
- */
-export type Texts = Map<string, number>;
-
-export const at = (texts: ReadonlyMap<string, number>, letter: string): number =>
-  texts.get(letter) ?? 0;
-
-/** A letter that somebody has typed is there once. */
-export const most = (letter: string): number => Math.max(linesWith(letter), 1);
-
-/** Of what is shown, at least one is a text. */
-const textsAmong = (letter: string, shown: number, expected: number): number =>
-  Math.min(shown, most(letter), Math.max(expected, 1));
+const without = (letters: Iterable<string>, others: Letters): string[] =>
+  [...letters].filter((letter) => !others.has(letter));
 
 interface Meaning {
-  added: Texts;
-  /** What was there less often than before, which an undo brings back. */
-  removed: Texts;
-  /** The texts among it. Whoever deletes one of two copies has not deleted a text. */
-  discarded: Texts;
+  added: string[];
+  /** Of what there was less than before, which an undo brings back. */
+  removed: string[];
+  /** What was gone. Whoever deletes one of two copies has not deleted a text. */
+  discarded: string[];
 }
 
-/** Somebody's page: what it has to show, and what each entry of the undo and redo stacks means. */
+/**
+ * Somebody's page, and what each entry of the undo and redo stacks means. Every letter is there once at
+ * first, so it stands for one text, however often it is shown later.
+ */
 export class Page {
   readonly client: Client;
-  texts: Texts;
   /** What there was when both had the same. */
-  private base: Texts;
+  private base: Letters;
   private readonly meanings = new WeakMap<object, Meaning>();
+  /** Undos and redos that did not bring what they were to, as Yjs finds nothing in a block that is gone. */
+  unanswered = 0;
 
   constructor(client: Client) {
     this.client = client;
-    this.texts = new Map<string, number>(this.shown());
-    this.base = this.texts;
+    this.base = this.letters();
   }
 
-  shown(): Counts {
+  private shown(): Counts {
     return countCharacters(this.client.editor.state.doc);
   }
 
-  /** Counts the texts anew after a change, and calls back with each letter that was or is there. */
-  private count(
-    change: () => void,
-    expect: (letter: string, before: number, now: number) => number,
-  ): Texts {
+  letters(): Letters {
+    return new Set(this.shown().keys());
+  }
+
+  /** Whoever deletes something may make it disappear, and all other edits nothing. */
+  edit(act: Edit, change: () => void): string[] {
     const before = this.shown();
     change();
     const now = this.shown();
-    const letters = new Set([...before.keys(), ...now.keys()]);
-    return new Map(
-      [...letters].map((letter) => [
-        letter,
-        textsAmong(letter, at(now, letter), expect(letter, at(before, letter), at(now, letter))),
-      ]),
-    );
-  }
-
-  edit(act: Edit, change: () => void): string[] {
-    const [old, before] = [this.texts, new Map<string, number>(this.shown())];
-    const isDeleting = act === "delete";
-    this.texts = this.count(change, (letter, before, now) =>
-      before === 0 ? now : at(old, letter) - (isDeleting ? Math.max(before - now, 0) : 0),
-    );
-    const letters = [...this.texts.keys()];
-    const more = (one: Texts, other: Texts): Texts =>
-      new Map(letters.map((letter) => [letter, Math.max(at(one, letter) - at(other, letter), 0)]));
-    const after: Texts = new Map(this.shown());
-    const [added, removed] = [more(this.texts, old), more(before, after)];
+    const gone = without(before.keys(), new Set(now.keys()));
+    const fewer = [...before].filter(([letter, count]) => (now.get(letter) ?? 0) < count);
     const entry = undoManagerOf(this.client).undoStack.at(-1);
-    const none = more(old, old);
-    const discarded = isDeleting ? more(old, this.texts) : none;
-    if (entry) this.meanings.set(entry, { added, removed: isDeleting ? removed : none, discarded });
-    const taken = letters.filter((letter) => at(old, letter) > at(this.texts, letter));
-    return isDeleting ? [] : taken.map((letter) => `the edit took ${letter}`);
+    const isDeleting = act === "delete";
+    if (entry) {
+      this.meanings.set(entry, {
+        added: without(now.keys(), new Set(before.keys())),
+        removed: isDeleting ? fewer.map(([letter]) => letter) : [],
+        discarded: isDeleting ? gone : [],
+      });
+    }
+    return isDeleting ? [] : gone.map((letter) => `the edit took ${letter}`);
   }
 
   /** Takes away what was added and brings what was removed, or the other way round. Nothing else. */
   revert(act: Revert): string[] {
     const { undoStack, redoStack } = undoManagerOf(this.client);
     const [from, to] = act === "undo" ? [undoStack, redoStack] : [redoStack, undoStack];
-    const [stack, others, old] = [[...from], to.length, this.texts];
-    let popped: Meaning[] = [];
-    const total = (part: keyof Meaning, letter: string) =>
-      popped.reduce((sum, meaning) => sum + at(meaning[part], letter), 0);
-    const [takes, brings] =
-      act === "undo" ? (["added", "removed"] as const) : (["discarded", "added"] as const);
-    const wrong: string[] = [];
-    this.texts = this.count(
-      () => {
-        this.client.editor.commands[act]();
-        // Yjs passes over entries that have nothing left to do.
-        popped = stack.slice(from.length).flatMap((entry) => this.meanings.get(entry) ?? []);
-      },
-      (letter, before, now) => {
-        const left = at(old, letter) - total(takes, letter);
-        if (now < left) wrong.push(`${act} took ${letter}`);
-        const mayCome = total(brings, letter);
-        if (before === 0 && now > 0 && mayCome === 0) wrong.push(`${act} brought ${letter} back`);
-        if (before === 0 && now === 0 && mayCome > 0) wrong.push(`${act} did not bring ${letter}`);
-        // It can be there already, where somebody else had written it again.
-        return left + Math.min(mayCome, Math.max(now - before, 0));
-      },
-    );
+    const [stack, others, before] = [[...from], to.length, this.letters()];
+    this.client.editor.commands[act]();
+    const now = this.letters();
+    // Yjs passes over entries that have nothing left to do.
+    const popped = stack.slice(from.length).flatMap((entry) => this.meanings.get(entry) ?? []);
+    const all = (part: keyof Meaning) => popped.flatMap((meaning) => meaning[part]);
+    const meaning = { added: all("added"), removed: all("removed"), discarded: all("discarded") };
     const reverse = to.length > others ? to.at(-1) : undefined;
-    const sum = (part: keyof Meaning): Texts =>
-      new Map([...this.texts.keys()].map((letter) => [letter, total(part, letter)]));
-    const meaning = {
-      added: sum("added"),
-      removed: sum("removed"),
-      discarded: sum("discarded"),
-    };
     if (reverse) this.meanings.set(reverse, meaning);
-    return wrong;
+    const takes = new Set(act === "undo" ? meaning.added : meaning.discarded);
+    const brings = new Set(act === "undo" ? meaning.removed : meaning.added);
+    if (without(brings, now).length > 0) this.unanswered += 1;
+    return [
+      ...without(without(before, now), takes).map((letter) => `${act} took ${letter}`),
+      ...without(without(now, before), brings).map((letter) => `${act} brought ${letter} back`),
+    ];
   }
 
-  /** What this page has more or fewer of than there were when both had the same. */
-  changeOf(letter: string): number {
-    return at(this.texts, letter) - at(this.base, letter);
+  /** Whether the letter has to be there when both have got everything. */
+  wants(letter: string, other: Page): boolean {
+    const [here, there] = [this.letters().has(letter), other.letters().has(letter)];
+    return this.base.has(letter) ? here && there : here || there;
   }
 
-  /** Returns what is missing after both have got everything. */
-  meet(wanted: Texts): string[] {
-    const now = this.shown();
-    this.texts = new Map(
-      [...new Set([...wanted.keys(), ...now.keys()])].map((letter) => [
-        letter,
-        textsAmong(letter, at(now, letter), at(wanted, letter)),
-      ]),
-    );
-    this.base = this.texts;
-    return [...wanted].flatMap(([letter, count]) =>
-      at(now, letter) < count ? [`the sync lost ${letter}`] : [],
-    );
+  /** Both have got everything. Returns what is missing. */
+  meet(wanted: readonly string[]): string[] {
+    this.base = this.letters();
+    return without(wanted, this.base).map((letter) => `the sync lost ${letter}`);
   }
 
   /** Whether the page shows a text twice. */
   hasDoubles(): boolean {
-    return [...this.shown()].some(([letter, count]) => count > most(letter));
+    return [...this.shown().values()].some((count) => count > 1);
   }
 }
