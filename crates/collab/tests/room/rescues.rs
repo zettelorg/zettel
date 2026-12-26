@@ -354,3 +354,33 @@ fn old_text_beside_new_text_is_no_rescue_either() {
     rig.save();
     assert_eq!(rig.db.notes.len(), 1);
 }
+
+/// Ana types at the end of a block that is gone, and then at its start. She hears of it, her page puts
+/// both back, and all of that comes as one update. What she typed is two texts, and never one that runs
+/// backwards.
+#[test]
+fn what_was_typed_at_both_ends_of_a_dead_block_is_put_back_once() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "seen");
+    rig.send(&ana, update);
+    let update = ana.editor.add_block(1, "b", "second");
+    rig.send(&ana, update);
+    rig.save_all();
+    let mut bob = rig.join(2, 2);
+    rig.read(&mut bob);
+    let update = bob.editor.delete_block(0);
+    rig.send(&bob, update);
+    rig.save_all();
+    let end = ana.editor.clocks()[&1];
+    let mut updates = vec![
+        ana.editor.type_in(0, true, " world"),
+        ana.editor.type_in(0, false, "hello "),
+    ];
+    updates.push(ana.editor.add_block(2, "again", "hello  world"));
+    rig.rescue(&ana, vec![end + 6..end + 12, end..end + 6]);
+    send_merged(&mut rig, &ana, updates);
+    rig.save_all();
+    assert!(rig.db.notes.is_empty(), "{:?}", rig.db.notes);
+    assert_eq!(in_the_end(&mut rig), ["second", "hello  world"]);
+}

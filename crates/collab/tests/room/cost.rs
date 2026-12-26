@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use zettel_api::AccessLevel;
 use zettel_collab::Input;
 use zettel_doc::engine::DocEngine;
+use zettel_doc::engine::lib0::write_uint;
 
 use crate::support::rig::{Rig, Tab};
 
@@ -78,6 +79,54 @@ fn cost_of_notes() {
     took("the notes go to the server", || {
         rig.input(Input::Level { peer, level });
     });
+}
+
+/// The bytes that delete one letter by its name.
+fn delete_letter(client: u64, clock: u64) -> Vec<u8> {
+    let mut update = vec![0, 1];
+    for number in [client, 1, clock, 1] {
+        write_uint(&mut update, number);
+    }
+    update
+}
+
+/// Letters go one by one from a long text that was lost: while nothing can be saved, and then after the
+/// server has put it back on a page that is long itself.
+#[test]
+#[ignore = "prints timings"]
+fn cost_of_letters_of_a_lost_text() {
+    for (long, others) in [(7 << 20, 0), (1 << 20, 9 << 19)] {
+        let mut rig = Rig::new();
+        let ana = rig.join(1, 1);
+        rig.send(&ana, ana.editor.add_block(0, "a", ""));
+        rig.send(&ana, ana.editor.add_block(1, "b", &"b".repeat(others)));
+        rig.save_all();
+        let mut mallory = rig.join(2, 66);
+        rig.read(&mut mallory);
+        rig.send(&ana, ana.editor.type_in(0, true, &"a".repeat(long)));
+        rig.save_all();
+        rig.send(&mallory, mallory.editor.delete_block(0));
+        rig.save_all();
+        let first = rig.db.notes.values().next().unwrap().text.clock();
+        if others > 0 {
+            rig.input(Input::Leave(ana.peer));
+            rig.save_all();
+        }
+        let before = rig.room.held();
+        println!("{long} bytes lost, {others} others, held {before}");
+        took("300 letters go", || {
+            for letter in 0..300 {
+                rig.send(&mallory, delete_letter(1, first + 2 * letter));
+            }
+        });
+        assert_eq!(rig.why_closed(&mallory), None);
+        println!(
+            "  held {} more, unsaved {:?}",
+            rig.room.held() - before,
+            rig.room.slot().unsaved()
+        );
+        took("they are saved", || rig.save_all());
+    }
 }
 
 /// An update that brings nothing new is not stored, but looked at.

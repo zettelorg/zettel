@@ -7,6 +7,7 @@ use zettel_collab::{Allowance, CloseReason, Input, OriginalUpdate, Output, Polic
 
 use crate::support::account;
 use crate::support::db::Db;
+use crate::support::fragile::Fragile;
 use crate::support::rig::{Rig, Tab, messages};
 use crate::unseen::{SECOND, in_the_end, texts};
 
@@ -347,4 +348,124 @@ fn a_level_that_comes_back_opens_every_socket() {
     let level = AccessLevel::Edit;
     rig.input(Input::Level { peer, level });
     assert_eq!(rig.why_closed(&ana), Some(CloseReason::Restarting));
+}
+
+#[test]
+fn long_texts_are_limited_by_their_size() {
+    let policy = Policy {
+        share_bytes: MIB,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let ana = rig.join(1, 1);
+    for block in 0..3 {
+        let text = "x".repeat(MIB / 3);
+        let update = ana.editor.add_block(0, &format!("b{block}"), &text);
+        rig.send(&ana, update);
+        rig.save_all();
+    }
+    let mut mallory = rig.join(2, MALLORY);
+    rig.read(&mut mallory);
+    let kill = |rig: &mut Rig| {
+        let update = mallory.editor.kill_without_naming(0);
+        mallory.editor.delete_block(0);
+        rig.send(&mallory, update);
+        rig.save_all();
+        rig.why_closed(&mallory)
+    };
+    // Each is kept, and written out once more.
+    assert_eq!(kill(&mut rig), None);
+    assert_eq!(kill(&mut rig), Some(CloseReason::TooLarge));
+    assert_eq!(rig.db.notes.len(), 1);
+}
+
+/// A note was open when the server stopped. Its author, who has not heard of it, deletes a part.
+#[test]
+fn a_note_from_before_the_restart_loses_only_what_its_author_deletes() {
+    let (rig, _, _, first) = long_text_lost(Policy::default(), "one two");
+    let mut rig = Rig::with(rig.db, Policy::default());
+    let ana = rig.join(5, 1);
+    rig.send(&ana, delete_letter(1, first));
+    rig.save_all();
+    assert_eq!(in_the_end(&mut rig), ["ne two"]);
+}
+
+/// A deletion that is refused makes the server load the page again.
+#[test]
+fn refused_deletions_are_work_as_well() {
+    let policy = Policy {
+        most_lost_texts: 1,
+        work_bytes: 7 * MIB / 2,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "large", &"x".repeat(MIB));
+    rig.send(&ana, update);
+    let update = ana.editor.add_table(2);
+    rig.send(&ana, update);
+    rig.save_all();
+    let kill = |rig: &mut Rig, socket| {
+        let mut mallory = rig.join(socket, MALLORY);
+        rig.read(&mut mallory);
+        rig.send(&mallory, mallory.editor.kill_without_naming(0));
+        rig.why_closed(&mallory).unwrap()
+    };
+    let why: Vec<_> = (10..16).map(|socket| kill(&mut rig, socket)).collect();
+    let (refused, busy) = (CloseReason::TooLarge, CloseReason::Busy);
+    assert_eq!(why, [refused, refused, refused, refused, busy, busy]);
+    assert_eq!(rig.why_closed(&ana), None);
+}
+
+/// What the allocator gets back when the room goes, and what the room has said.
+fn weigh(rig: Rig<Fragile>) -> (usize, usize) {
+    let Rig { room, .. } = rig;
+    let said = room.held();
+    let gone = allocation_counter::measure(|| drop(room)).bytes_current;
+    (usize::try_from(-gone).unwrap(), said)
+}
+
+/// Servers read many frames into one large buffer. An update of a few bytes is a part of it, and would
+/// keep all of it.
+#[test]
+fn a_small_frame_does_not_keep_its_large_buffer() {
+    for is_waiting in [false, true] {
+        let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
+        let ana = rig.join(1, 1);
+        let update = ana.editor.add_block(0, "a", "a");
+        rig.send(&ana, update);
+        rig.save_all();
+        if is_waiting {
+            rig.wait(2 * SECOND);
+            rig.answers = false;
+            rig.settled(SettleNews::Diverged);
+        }
+        for _ in 0..10 {
+            let update = ana.editor.type_in(0, true, "x");
+            let frame = ClientFrame::Update(OriginalUpdate::new(update.into())).encode();
+            let buffer = Bytes::from([&frame[..], &vec![0; MIB]].concat());
+            rig.frame(&ana, buffer.slice(..frame.len()));
+        }
+        assert_eq!(rig.room.is_waiting(), is_waiting);
+        let (really, _) = weigh(rig);
+        assert!(really < 100_000, "{really}");
+    }
+}
+
+/// The engine leaves room at the end of what it writes, and for a text of this length nearly as much
+/// again.
+#[test]
+fn what_the_server_writes_takes_no_more_than_it_says() {
+    let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", &"x".repeat(133_000));
+    rig.send(&ana, update);
+    rig.save_all();
+    let bob = rig.join(2, 2);
+    rig.input(Input::Leave(ana.peer));
+    let update = bob.editor.kill_without_naming(0);
+    rig.send(&bob, update);
+    rig.save_all();
+    let (really, said) = weigh(rig);
+    assert!(really <= said, "{really} and not {said}");
 }
