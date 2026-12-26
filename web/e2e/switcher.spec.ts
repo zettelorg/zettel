@@ -124,9 +124,11 @@ test("opening it asks the server nothing, and it lists where she was", async ({ 
   const recent = group(page, "Recent").getByRole("option");
   // The page on screen is left out: the first row is the one before it.
   await expect(recent.first()).toHaveText(/^Apple pie/);
+  expect(sent).toEqual([]);
   await page.keyboard.type("budget");
   await expect(group(page, "Pages").getByRole("option")).toHaveCount(2);
-  expect(sent).toEqual([]);
+  // Titles are found without the server. Only the text of pages is asked of it.
+  expect(sent.filter((request) => !request.endsWith("/search"))).toEqual([]);
 
   await page.keyboard.press("Escape");
   await expect(box(page)).toHaveValue("");
