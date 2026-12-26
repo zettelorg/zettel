@@ -329,6 +329,19 @@ describe("the pages found by title, while the text of pages is searched too", ()
   });
 });
 
+describe("closing the switcher", () => {
+  it("asks the server nothing more, and keeps no answer for the next time", () => {
+    const { model, answer, texts } = searching();
+    model.type("budget");
+    answer("budget", budget);
+    texts.found([aHit(minutes)]);
+    model.close();
+    expect(texts.asked()).toBeNull();
+    expect(texts.source.forget).toHaveBeenCalledOnce();
+    expect(model.view()).toMatchObject({ text: "", chips: [], textNote: null });
+  });
+});
+
 describe("a page that is taken from the reader while the list is open", () => {
   it("leaves the list, whoever found it", () => {
     const pages = [budget, plan, minutes];

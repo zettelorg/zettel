@@ -244,10 +244,19 @@ export class TextHits {
     }
   }
 
+  /**
+   * Forgets every answer it has. An answer is as good as a new one for a moment, for whoever
+   * types the same again, and no longer: the next time somebody searches, pages have changed.
+   */
+  forget(): void {
+    this.#client.removeQueries({ queryKey: keys.search(this.#workspace) });
+  }
+
   /** Nothing is asked any more, and whatever is on its way is taken back. */
   close(): void {
     this.#wanted = null;
     this.#drop();
+    this.forget();
     this.#state = idle;
   }
 }

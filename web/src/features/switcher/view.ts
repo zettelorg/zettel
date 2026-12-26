@@ -122,6 +122,8 @@ export interface TitleSource {
 export interface TextSource {
   ask: (question: TextQuestion | null) => void;
   composing: (now: boolean) => void;
+  /** The switcher was closed: what was found is not kept for the next time. */
+  forget: () => void;
   more: () => Promise<void>;
   state: () => TextState;
   subscribe: (listener: () => void) => () => void;

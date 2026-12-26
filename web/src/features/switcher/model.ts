@@ -118,8 +118,7 @@ export class SwitcherModel {
         this.#gone.add(page.id);
       }
     }
-    // Tags and people are asked for when a filter first names them, and may come after it was
-    // written out: what is in the box is read again, with them.
+    // Tags and people may arrive after a filter named them: the box is read again, with them.
     const learnt = lists.known !== this.#lists.known;
     this.#lists = lists;
     if (learnt && parseShorthand(this.#text, lists.known.lookup).chips.length > 0) {
@@ -281,6 +280,7 @@ export class SwitcherModel {
     this.#held = null;
     this.#titles.ask("");
     this.#texts?.ask(null);
+    this.#texts?.forget();
     this.#apply({ type: "closed" });
     this.#refresh();
   }

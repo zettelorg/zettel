@@ -193,6 +193,19 @@ describe("asking the server for the text of pages", () => {
     expect(texts()).toEqual(["so"]);
   });
 
+  it("forgets its answers when told to, and asks again for the same text", async () => {
+    const { hits, texts, answer } = setUp();
+    hits.ask(asking("so"));
+    await rest();
+    await answer("so", found([aHit(soup)]));
+    hits.ask(null);
+    hits.forget();
+    hits.ask(asking("so"));
+    expect(hits.state().status).toBe("waiting");
+    await rest();
+    expect(texts()).toEqual(["so", "so"]);
+  });
+
   it("asks nothing any more once it is closed", async () => {
     const { hits, texts } = setUp();
     hits.ask(asking("so"));

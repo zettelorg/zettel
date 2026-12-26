@@ -74,6 +74,7 @@ export function textSource() {
       set(question === null ? { status: "idle", answer: null } : { status: "waiting" });
     }),
     composing: vi.fn<(now: boolean) => void>(),
+    forget: vi.fn(),
     more: vi.fn(() => Promise.resolve()),
     state: () => state,
     subscribe: (listener: () => void) => {
