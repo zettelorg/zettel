@@ -43,9 +43,8 @@ The **diff is the review scope. The codebase is context.**
 
 1. The diff of the whole pull request is in `.review-input/pr.diff`. Read it at the start, in parts when
    it is long. You have no forge command and need none.
-2. Read, Grep and Glob **anywhere in the checkout**. Where the Grep tool is not in your session,
-   search with `grep` in Bash: Claude Code runs read-only commands on paths inside the checkout
-   without a grant (and refuses them anywhere else). Opening
+2. Read, Grep and Glob **anywhere in the checkout**. There is no shell: search with Grep
+   and Glob. Git history is not there either. Opening
    an unchanged file to verify a claim, find a caller or compare with a sibling is expected,
    and required before you post anything that names a file, line or symbol.
 3. Every finding **anchors to a line the diff touches** — that is what makes it placeable as an
@@ -242,7 +241,7 @@ Merge every ledger into one numbered list. Dedup: same defect + same location + 
 candidates.
 
 **Then propagate each candidate's class. This is a gate: you may not post until you have issued
-at least one search (the `Grep` tool, or `grep` in Bash) per surviving candidate.** Search
+at least one search with Grep per surviving candidate.** Search
 for the _mechanism_, not the wording — the
 neighbouring config keys that impose the same kind of limit, the same pattern across the diff's
 other files, the same claim in the surrounding rows of a doc. Every extra instance is reported
