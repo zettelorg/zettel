@@ -1,10 +1,41 @@
 # Zettel
 
-A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI.
+A notes app that you host yourself, for a family, a group of friends or a small team. Pages in pages, live editing
+together, and nothing to run but one container and Postgres.
+
+![A page in Zettel: a tree of pages on the left, and a page with to-dos, a table and a quote](docs/images/page-light.png)
+
+## What it does
+
+**Write together.** Everybody sees what the others type, as they type it, with a name at each cursor.
+
+![Two people type in the same page at the same time, and each sees the other's cursor and text](docs/images/together.gif)
+
+**Write quickly.** `/` offers every kind of block: headings, lists, to-dos, toggles, callouts, tables, code, pictures
+and files. Markdown works too.
+
+![A heading, a callout and a table are made with the keyboard alone](docs/images/writing.gif)
+
+**Share exactly what you want.** A page is shared like the place it is in, or restricted to some people. Several
+workspaces on one server know nothing of each other.
+
+![The dialog that shares a page, with who can open it and what they may do](docs/images/share.png)
+
+**In the dark, too.**
+
+![The same page with dark colors](docs/images/page-dark.png)
+
+And also: sign-in with Authentik or another OIDC provider, groups and guests, a switcher that finds pages in spite of
+typos (`Ctrl K`), a REST API with a [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that
+AI assistants can work with your notes, with your rights.
+
+**It is young.** Search in the text of pages, the import from Trilium and the guide for backups are nearly there. Page
+history, databases, comments and public links are planned. Until there is a first release, keep a copy of what matters.
 
 ## Run it
 
-- [docs/kubernetes.md](docs/kubernetes.md): on Kubernetes, with the Helm chart and the image `git.example.org/perf3ct/zettel` that CI publishes.
+- [docs/kubernetes.md](docs/kubernetes.md): on Kubernetes, with the Helm chart and the image
+  `git.example.org/perf3ct/zettel` that CI publishes.
 
 ## What is in here
 
