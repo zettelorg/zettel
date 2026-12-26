@@ -350,6 +350,7 @@ it("finds the letters of a line that was moved, and on both sides of it somethin
       select(bob, 1, from, to);
       bob.editor.commands.deleteSelection();
     }
+    type(bob, 1, 4, "+");
   };
   expect(found(pair, change)).toEqual([4]);
 });
