@@ -116,9 +116,13 @@ async function settled(): Promise<string[]> {
   const { anas, bobs } = pages();
   await expectSaved(anas);
   await expectSaved(bobs);
-  await expect.poll(async () => shown(bobs)).toEqual(await shown(anas));
-  await expect.poll(async () => shown(anas)).toEqual(await shown(bobs));
-  return shown(anas);
+  // Both are read each time: "Saved" on a page is about its own words, those of the other may still come.
+  let read: string[] = [];
+  await expect(async () => {
+    read = await shown(anas);
+    expect(await shown(bobs)).toEqual(read);
+  }).toPass({ timeout: 5000 });
+  return read;
 }
 
 /** Puts the caret at the end of a block. */
