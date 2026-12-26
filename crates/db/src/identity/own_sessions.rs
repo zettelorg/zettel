@@ -118,9 +118,12 @@ impl Db {
     }
 
     /// Sets a new password for somebody who has just typed the old one, and gives their session the new
-    /// `secret`. Without that, a copy of the cookie would go on working. Whoever else got in with the
-    /// old one is out: the other sessions end, and an open reset link, the links that the account made
-    /// for others and attempts to connect it to a provider are deleted.
+    /// `secret`. Without that, a copy of the cookie would go on working. Everybody else is signed out: the
+    /// other sessions end, and an open reset link, the links that the account made for others and attempts
+    /// to connect it to a provider are deleted.
+    ///
+    /// Its API tokens, the open invites it made and its connections to a provider stay. So this does not
+    /// put out somebody who had time to make one of those: [`Db::reset_password`] does.
     ///
     /// # Errors
     ///
