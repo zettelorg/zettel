@@ -23,6 +23,8 @@ pub enum Broken {
 pub enum Cause {
     #[error("it panicked: {0}")]
     Panic(String),
+    #[error("a file is not what was written")]
+    File,
     #[error(transparent)]
     Error(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -42,7 +44,7 @@ pub(crate) fn reading<T>(read: impl FnOnce() -> tantivy::Result<T>) -> Result<T,
 /// counts as damage.
 pub(crate) fn writing<T>(write: impl FnOnce() -> tantivy::Result<T>) -> Result<T, Broken> {
     caught(write).map_err(|cause| match cause {
-        Cause::Panic(_) => Broken::Damaged(cause),
+        Cause::Panic(_) | Cause::File => Broken::Damaged(cause),
         Cause::Error(_) => Broken::NotWritten(cause),
     })
 }

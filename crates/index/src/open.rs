@@ -4,14 +4,13 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use tantivy::directory::footer::Footer;
-use tantivy::directory::{MmapDirectory, RamDirectory};
 use tantivy::index::SegmentComponent;
 use tantivy::{Directory, IndexMeta, IndexSettings};
 
 use crate::broken::{Broken, reading, writing};
+use crate::files::{Files, META};
 use crate::index::Index;
 use crate::schema::schema;
-use crate::sealed::Sealed;
 use crate::stamp::Stamp;
 use crate::tokens::tokenizers;
 
@@ -38,8 +37,6 @@ pub enum RebuildReason {
     Damaged,
 }
 
-const META: &str = "meta.json";
-
 impl Index {
     /// Opens the index in `folder` and reads every byte of it once. There is no repair: with any doubt it
     /// has to be built again.
@@ -58,34 +55,37 @@ impl Index {
             if std::fs::read_dir(folder)?.next().is_some() {
                 return Err(std::io::Error::from(std::io::ErrorKind::DirectoryNotEmpty).into());
             }
-            let folder = MmapDirectory::open(folder)?;
-            created(Box::new(folder))
+            created(Files::open(folder)?)
         })
     }
 
     /// A new, empty index that is gone with the process.
     pub fn in_memory() -> Result<Self, Broken> {
-        writing(|| created(Box::new(RamDirectory::create())))
+        writing(|| created(Files::in_memory()))
     }
 }
 
-fn created(folder: Box<dyn Directory>) -> tantivy::Result<Index> {
+fn created(files: Files) -> tantivy::Result<Index> {
     let (schema, fields) = schema();
-    let mut index = tantivy::Index::create(Sealed(folder), schema, IndexSettings::default())?;
+    let mut index = tantivy::Index::create(files.clone(), schema, IndexSettings::default())?;
     index.set_tokenizers(tokenizers());
-    Index::new(index, fields)
+    Index::new(index, files, fields)
 }
 
 fn opened(folder: &Path) -> Result<Index, RebuildReason> {
     if !folder.join(META).exists() {
         return Err(RebuildReason::Missing);
     }
+    let files = reading(|| Files::open(folder)).map_err(|_: Broken| RebuildReason::Unreadable)?;
+    from_files(files)
+}
+
+fn from_files(files: Files) -> Result<Index, RebuildReason> {
     let because = |reason| move |_: Broken| reason;
-    let (sealed, mut index, meta) = reading(|| {
-        let sealed = Sealed(Box::new(MmapDirectory::open(folder)?));
-        let index = tantivy::Index::open(sealed.clone())?;
+    let (mut index, meta) = reading(|| {
+        let index = tantivy::Index::open(files.clone())?;
         let meta = index.load_metas()?;
-        Ok((sealed, index, meta))
+        Ok((index, meta))
     })
     .map_err(because(RebuildReason::Unreadable))?;
 
@@ -97,33 +97,33 @@ fn opened(folder: &Path) -> Result<Index, RebuildReason> {
     if stamp != Stamp::OURS || index.schema() != schema {
         return Err(RebuildReason::Outdated);
     }
-    let files = reading(|| files(&sealed, &index, &meta));
-    files.map_err(because(RebuildReason::Damaged))??;
+    let checked = reading(|| check(&files, &index, &meta));
+    checked.map_err(because(RebuildReason::Damaged))??;
 
     index.set_tokenizers(tokenizers());
-    reading(|| Index::new(index, fields)).map_err(because(RebuildReason::Damaged))
+    reading(|| Index::new(index, files, fields)).map_err(because(RebuildReason::Damaged))
 }
 
-/// Looks at every file. Tantivy's own check alone is not enough: it only looks at files that are in its
-/// list `.managed.json`, and says nothing of the others.
-fn files(
-    folder: &Sealed,
+/// Reads every file of the last commit.
+fn check(
+    files: &Files,
     index: &tantivy::Index,
     meta: &IndexMeta,
 ) -> tantivy::Result<Result<(), RebuildReason>> {
+    // Files that are missing from this list would never be removed.
     let managed = index.directory().list_managed_files();
     let needed = needed(meta);
     if !needed.is_subset(&managed) {
         return Ok(Err(RebuildReason::Damaged));
     }
     for file in &needed {
-        let (footer, _) = Footer::extract_footer(folder.open_read(file)?)?;
+        files.check(&file.to_string_lossy())?;
+        let (footer, _) = Footer::extract_footer(files.open_read(file)?)?;
         if &footer.version != tantivy::version() {
             return Ok(Err(RebuildReason::Outdated));
         }
     }
-    let is_whole = index.validate_checksum()?.is_empty();
-    Ok(is_whole.then_some(()).ok_or(RebuildReason::Damaged))
+    Ok(Ok(()))
 }
 
 /// The files that have to be there.
@@ -142,3 +142,7 @@ fn needed(meta: &IndexMeta) -> HashSet<PathBuf> {
 #[cfg(test)]
 #[path = "open_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "damage_tests.rs"]
+mod damage_tests;

@@ -8,6 +8,7 @@ use zettel_api::PageId;
 
 use crate::broken::{Broken, reading, writing};
 use crate::columns::Columns;
+use crate::files::Files;
 use crate::lists::ReadableLists;
 use crate::page::{Page, Version};
 use crate::people::People;
@@ -26,6 +27,7 @@ const DELETED_MOST: f32 = 0.3;
 /// The index of one workspace. Any number of threads can search it, while one [`Writer`] changes it.
 pub struct Index {
     pub(crate) tantivy: tantivy::Index,
+    files: Files,
     reader: IndexReader,
     fields: Fields,
     views: Views,
@@ -39,6 +41,7 @@ pub struct Index {
 /// After an error drop it and make another one.
 pub struct Writer {
     tantivy: IndexWriter,
+    files: Files,
     reader: IndexReader,
     fields: Fields,
     waiting: usize,
@@ -52,7 +55,11 @@ pub struct Size {
 }
 
 impl Index {
-    pub(crate) fn new(tantivy: tantivy::Index, fields: Fields) -> tantivy::Result<Self> {
+    pub(crate) fn new(
+        tantivy: tantivy::Index,
+        files: Files,
+        fields: Fields,
+    ) -> tantivy::Result<Self> {
         let reader = tantivy
             .reader_builder()
             // Nothing is stored, so there is nothing to keep.
@@ -61,6 +68,7 @@ impl Index {
             .try_into()?;
         Ok(Self {
             tantivy,
+            files,
             reader,
             fields,
             views: Views::default(),
@@ -69,7 +77,7 @@ impl Index {
 
     /// Fails with [`Broken::NotWritten`] while there is another one.
     pub fn writer(&self) -> Result<Writer, Broken> {
-        writing(|| {
+        let writer = writing(|| {
             let options = IndexWriterOptions::builder()
                 .memory_budget_per_thread(WRITER_MEMORY)
                 .num_worker_threads(1)
@@ -79,18 +87,25 @@ impl Index {
             let mut policy = LogMergePolicy::default();
             policy.set_del_docs_ratio_before_merge(DELETED_MOST);
             tantivy.set_merge_policy(Box::new(policy));
+            // A commit that was interrupted leaves files whose names the same commit needs again.
+            tantivy.garbage_collect_files().wait()?;
+            self.files.tidy()?;
             Ok(Writer {
                 tantivy,
+                files: self.files.clone(),
                 reader: self.reader.clone(),
                 fields: self.fields,
                 waiting: 0,
             })
-        })
+        });
+        self.files.whole()?;
+        writer
     }
 
     /// The index as somebody may see it who can read the pages in `lists`, as of the last commit.
     /// `people` are the members whose names a query can say.
     pub fn view(&self, lists: &ReadableLists, people: People) -> Result<ReadableView, Broken> {
+        self.files.whole()?;
         reading(|| {
             let segments = self
                 .views
@@ -101,6 +116,7 @@ impl Index {
 
     /// Every page with the version that the index has of it, in no order.
     pub fn versions(&self) -> Result<Vec<(PageId, Version)>, Broken> {
+        self.files.whole()?;
         reading(|| {
             let searcher = self.reader.searcher();
             let mut versions = Vec::new();
@@ -128,6 +144,7 @@ impl Index {
 impl Writer {
     /// Adds a page, or replaces what the index has of it.
     pub fn put(&mut self, page: &Page<'_>) -> Result<(), Broken> {
+        self.files.whole()?;
         let texts = page.body.iter().map(|block| block.text.len());
         self.waiting += page.title.len() + texts.sum::<usize>();
         writing(|| {
@@ -149,8 +166,13 @@ impl Writer {
     }
 
     /// Stores all changes. Every view that is made from now on has them.
+    ///
+    /// Files are joined in the background. If one of them is found to be damaged there, the next commit says
+    /// so, or whoever searches next.
     pub fn commit(&mut self) -> Result<(), Broken> {
-        writing(|| self.store())?;
+        let stored = writing(|| self.store());
+        self.files.whole()?;
+        stored?;
         reading(|| self.reader.reload())
     }
 
@@ -158,9 +180,14 @@ impl Writer {
     /// does no harm.
     pub fn close(self) -> Result<(), Broken> {
         let Self {
-            tantivy, reader, ..
+            tantivy,
+            files,
+            reader,
+            ..
         } = self;
-        writing(|| tantivy.wait_merging_threads())?;
+        let closed = writing(|| tantivy.wait_merging_threads());
+        files.whole()?;
+        closed?;
         reading(|| reader.reload())
     }
 

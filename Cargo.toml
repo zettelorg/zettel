@@ -141,6 +141,7 @@ rust-stemmers = "=1.2.0"
 # --- search index (crates/index) ---
 # Exact on purpose: a release can change the files of an index, and then every index is built again. Without
 # its tokenizers and stemmers, whose work crates/text does.
+crc32fast = "1.5.0"
 tantivy = { version = "=0.27.0", default-features = false, features = ["lz4-compression", "mmap"] }
 
 # --- document engine (Yjs) ---

@@ -37,9 +37,11 @@
 
 mod answers;
 mod broken;
+mod cache;
 mod columns;
 mod dated;
 mod docs;
+mod files;
 mod forms;
 mod index;
 mod lists;
@@ -54,7 +56,7 @@ mod places;
 mod readable;
 mod runs;
 mod schema;
-mod sealed;
+mod seal;
 mod search;
 mod segment;
 mod stamp;

@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use tantivy::directory::MmapDirectory;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId};
@@ -12,11 +11,11 @@ use crate::broken::Cause;
 use crate::testing::{no_panic, panic_after};
 use crate::{Asker, Filters, Page, People, ReadableLists, Version};
 
-fn id(number: u32) -> Uuid {
+pub(super) fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
 }
 
-fn page(number: u32, title: &str) -> Page<'_> {
+pub(super) fn page(number: u32, title: &str) -> Page<'_> {
     let now = OffsetDateTime::UNIX_EPOCH.into();
     Page {
         id: PageId(id(number)),
@@ -34,7 +33,7 @@ fn page(number: u32, title: &str) -> Page<'_> {
 }
 
 /// An index with two segments, one of them with a deleted page.
-fn write(folder: &Path) {
+pub(super) fn write(folder: &Path) {
     let index = Index::create(folder).unwrap();
     let mut writer = index.writer().unwrap();
     for number in 0..20 {
@@ -60,7 +59,7 @@ fn reason(folder: &Path) -> Option<RebuildReason> {
 }
 
 /// Every file of the index but the locks, by what it is.
-fn files(folder: &Path) -> Vec<PathBuf> {
+pub(super) fn files(folder: &Path) -> Vec<PathBuf> {
     let files = fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap().path());
@@ -103,7 +102,7 @@ fn an_index_that_was_never_filled_is_made_again() {
 /// Stores an index whose commit says something else.
 fn write_stamped(folder: &Path, payload: Option<&str>) {
     write(folder);
-    let sealed = Sealed(Box::new(MmapDirectory::open(folder).unwrap()));
+    let sealed = Files::open(folder).unwrap();
     let meta = sealed.atomic_read(Path::new(META)).unwrap();
     let mut meta: serde_json::Value = serde_json::from_slice(&meta).unwrap();
     meta["payload"] = payload.into();
@@ -208,7 +207,7 @@ fn a_file_that_was_cut_off_is_noticed() {
 fn a_list_without_some_files_is_noticed() {
     let folder = tempfile::tempdir().unwrap();
     write(folder.path());
-    let sealed = Sealed(Box::new(MmapDirectory::open(folder.path()).unwrap()));
+    let sealed = Files::open(folder.path()).unwrap();
     let list = Path::new(".managed.json");
     let all: Vec<String> = serde_json::from_slice(&sealed.atomic_read(list).unwrap()).unwrap();
     for missing in &all {
