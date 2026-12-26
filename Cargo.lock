@@ -5140,13 +5140,16 @@ name = "zettel-test-support"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "futures-util",
  "hex",
  "serde_json",
  "sha2 0.11.3",
  "sqlx",
  "testcontainers-modules",
  "tokio",
+ "tokio-tungstenite",
  "zettel-api",
+ "zettel-collab",
  "zettel-doc",
 ]
 
