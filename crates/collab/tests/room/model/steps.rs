@@ -1,0 +1,190 @@
+//! Everything that can happen, in small pieces.
+
+use proptest::prelude::*;
+
+/// How a commit ends, and what the server hears of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Commit {
+    Stored,
+    /// Stored, but the answer is lost.
+    StoredUnheard,
+    /// Not stored, and the answer is lost.
+    LostUnheard,
+    Failed,
+    Locked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Attack {
+    /// Bytes that are nearly an update.
+    Garbage,
+    /// An update in the name of somebody else.
+    Forged,
+    /// An update that builds on something nobody has.
+    Trap,
+    /// Deletes a block without naming what is in it.
+    Kill,
+    /// Breaks the engine.
+    Break,
+    /// Asks for the client id of somebody else.
+    StolenId,
+}
+
+/// `who` is a browser and `at` a place on the page. Both wrap around.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Step {
+    Type {
+        who: usize,
+        at: usize,
+        end: bool,
+    },
+    Add {
+        who: usize,
+        at: usize,
+    },
+    Delete {
+        who: usize,
+        at: usize,
+    },
+    Move {
+        who: usize,
+        from: usize,
+        to: usize,
+    },
+    /// The browser sends what it has collected.
+    Flush {
+        who: usize,
+    },
+    /// The browser sends everything, it is saved, and the answer arrives.
+    Sync {
+        who: usize,
+    },
+    /// Frames arrive at the server.
+    Up {
+        who: usize,
+        frames: usize,
+    },
+    /// Frames arrive at the browser.
+    Down {
+        who: usize,
+        frames: usize,
+    },
+    /// The socket is broken. The server does not know yet.
+    Disconnect {
+        who: usize,
+    },
+    /// The server notices one broken socket.
+    Notice,
+    /// The browser joins, or a joining one gets one step further.
+    Join {
+        who: usize,
+    },
+    /// All sockets break, and the server notices.
+    EverybodyLeaves,
+    /// The page is loaded again in the same browser.
+    Reload {
+        who: usize,
+    },
+    Guards {
+        who: usize,
+        on: bool,
+    },
+    Level {
+        who: usize,
+        edit: bool,
+    },
+    /// The saver takes a batch,
+    Take,
+    /// the database commits it or not,
+    Commit(Commit),
+    /// and the room hears of it.
+    Hear,
+    /// The three together.
+    Save,
+    /// The server does one thing that the room asked for.
+    Work,
+    /// A change of several blocks through the API. Its last edit may be impossible.
+    Api {
+        at: usize,
+        is_possible: bool,
+    },
+    Wait {
+        ms: u64,
+    },
+    Crash,
+    Outage {
+        on: bool,
+    },
+    Compact,
+    Clean,
+    Backup,
+    Restore,
+    Attack {
+        attack: Attack,
+        at: usize,
+    },
+}
+
+fn who() -> impl Strategy<Value = usize> {
+    0..4_usize
+}
+
+fn at() -> impl Strategy<Value = usize> {
+    0..6_usize
+}
+
+pub(crate) fn a_step() -> impl Strategy<Value = Step> {
+    let commit = prop_oneof![
+        4 => Just(Commit::Stored),
+        2 => Just(Commit::StoredUnheard),
+        2 => Just(Commit::LostUnheard),
+        1 => Just(Commit::Failed),
+        1 => Just(Commit::Locked),
+    ];
+    let attack = prop_oneof![
+        1 => Just(Attack::Garbage),
+        1 => Just(Attack::Forged),
+        1 => Just(Attack::Trap),
+        2 => Just(Attack::Kill),
+        1 => Just(Attack::Break),
+        1 => Just(Attack::StolenId),
+    ];
+    let editing = prop_oneof![
+        8 => (who(), at(), any::<bool>()).prop_map(|(who, at, end)| Step::Type { who, at, end }),
+        3 => (who(), at()).prop_map(|(who, at)| Step::Add { who, at }),
+        2 => (who(), at()).prop_map(|(who, at)| Step::Delete { who, at }),
+        3 => (who(), at(), at()).prop_map(|(who, from, to)| Step::Move { who, from, to }),
+        3 => who().prop_map(|who| Step::Flush { who }),
+        2 => (at(), prop::bool::weighted(0.7))
+            .prop_map(|(at, is_possible)| Step::Api { at, is_possible }),
+        3 => (attack, at()).prop_map(|(attack, at)| Step::Attack { attack, at }),
+    ];
+    let network = prop_oneof![
+        6 => who().prop_map(|who| Step::Sync { who }),
+        5 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Up { who, frames }),
+        5 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Down { who, frames }),
+        2 => who().prop_map(|who| Step::Disconnect { who }),
+        1 => Just(Step::Notice),
+        5 => who().prop_map(|who| Step::Join { who }),
+        1 => Just(Step::EverybodyLeaves),
+        2 => who().prop_map(|who| Step::Reload { who }),
+        1 => (who(), any::<bool>()).prop_map(|(who, on)| Step::Guards { who, on }),
+        1 => (who(), any::<bool>()).prop_map(|(who, edit)| Step::Level { who, edit }),
+    ];
+    let storing = prop_oneof![
+        3 => Just(Step::Take),
+        3 => commit.prop_map(Step::Commit),
+        3 => Just(Step::Hear),
+        4 => Just(Step::Save),
+        4 => Just(Step::Work),
+        2 => (0..3_000_u64).prop_map(|ms| Step::Wait { ms }),
+        1 => (5_000..80_000_u64).prop_map(|ms| Step::Wait { ms }),
+        1 => Just(Step::Crash),
+        1 => any::<bool>().prop_map(|on| Step::Outage { on }),
+        1 => Just(Step::Compact),
+        1 => Just(Step::Clean),
+        2 => Just(Step::Backup),
+        1 => Just(Step::Restore),
+    ];
+    prop_oneof![5 => editing, 5 => network, 4 => storing]
+}
