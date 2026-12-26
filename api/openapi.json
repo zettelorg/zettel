@@ -4006,7 +4006,7 @@
     },
     "/api/auth/password-reset": {
       "post": {
-        "description": "Signs the account out everywhere, deletes its API tokens and disconnects it\nfrom its sign-in provider. `link_invalid`: the token is unknown, used or\nexpired, or the account is disabled.",
+        "description": "Signs the account out everywhere, deletes its API tokens and the open invites\nit made, and disconnects it from its sign-in provider. `link_invalid`: the token is unknown, used or\nexpired, or the account is disabled.",
         "operationId": "reset_password",
         "requestBody": {
           "content": {
@@ -4020,7 +4020,7 @@
         },
         "responses": {
           "204": {
-            "description": "The password has changed"
+            "description": "The password has changed, and the account's sessions, API tokens and open invites are gone"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"

@@ -6,25 +6,10 @@ use serde_json::json;
 use super::world::{Caller, World};
 use super::{Area, Case, no_body, no_params, no_query};
 
-/// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
-/// get shorter.
-const NOT_BUILT: &[&str] = &[
-    "GET /api/auth/methods",
-    "POST /api/auth/sso/{provider}/start",
-    "GET /api/auth/sso/{provider}/callback",
-    "GET /api/auth/connect",
-    "POST /api/auth/connect",
-    "DELETE /api/auth/connect",
-    "POST /api/auth/sso/{provider}/logout",
-    "GET /api/me/sign-in",
-    "DELETE /api/me/sign-in/{provider}",
-    "GET /api/admin/sso",
-];
-
 pub(super) fn area() -> Area {
     Area {
         cases: cases(),
-        not_built: NOT_BUILT,
+        not_built: &[],
     }
 }
 

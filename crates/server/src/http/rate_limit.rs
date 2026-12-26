@@ -12,7 +12,7 @@ use axum::extract::{MatchedPath, Request, State};
 use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
-use zettel_api::EmailAddress;
+use zettel_api::{EmailAddress, UserId};
 
 use super::Client;
 use crate::AppState;
@@ -72,6 +72,7 @@ pub struct Limits {
     links: Buckets<Network>,
     logins: Buckets<Network>,
     accounts: Buckets<(Network, EmailAddress)>,
+    own_passwords: Buckets<UserId>,
 }
 
 impl Default for Limits {
@@ -80,6 +81,7 @@ impl Default for Limits {
             links: Buckets::new(PER_ADDRESS),
             logins: Buckets::new(PER_ADDRESS),
             accounts: Buckets::new(PER_PASSWORD),
+            own_passwords: Buckets::new(PER_PASSWORD),
         }
     }
 }
@@ -95,6 +97,11 @@ impl Limits {
         let network = Network::of(ip);
         self.logins.attempt(network)?;
         self.accounts.attempt((network, email.clone()))
+    }
+
+    /// Counts an attempt by somebody who is signed in to prove that they know the password.
+    pub(crate) fn own_password(&self, user: UserId) -> Result<Attempt<'_, UserId>, AppError> {
+        self.own_passwords.attempt(user)
     }
 }
 
@@ -244,6 +251,24 @@ mod tests {
         }
         let refused = limits.links.take(&network("192.0.2.1"), now);
         assert_eq!(refused, Err(seconds(10)));
+    }
+
+    #[test]
+    fn an_attempt_that_succeeds_does_not_count() {
+        let limits = Limits::default();
+        let ana = UserId::generate();
+        for _ in 0..9 {
+            limits.own_password(ana).unwrap();
+        }
+        for _ in 0..20 {
+            limits.own_password(ana).unwrap().succeeded();
+        }
+        limits.own_password(ana).unwrap();
+        let refused = limits.own_password(ana);
+        assert!(
+            matches!(refused, Err(AppError::RateLimited { wait }) if wait <= seconds(90)),
+            "{refused:?}"
+        );
     }
 
     #[test]

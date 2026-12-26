@@ -9,23 +9,39 @@ use tokio::process::Command;
 use zettel_api::{InstanceRole, ResetToken, SetupToken};
 use zettel_db::{Db, SecretHash};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::Actor;
+use zettel_test_support::fixtures::{Actor, ISSUER};
 
 const URL: &str = "https://notes.example.org";
 
-/// Runs `zettel` until it ends. It has to end by itself.
-async fn zettel(db: &TestDb, bind: &str, arguments: &[&str]) -> Result<Output> {
-    let run = Command::new(env!("CARGO_BIN_EXE_zettel"))
-        .args(arguments)
+/// A provider that nobody asks anything.
+const PROVIDER: [(&str, &str); 3] = [
+    ("ZETTEL_OIDC_ISSUER", "https://auth.example.org/"),
+    ("ZETTEL_OIDC_CLIENT_ID", "zettel"),
+    ("ZETTEL_OIDC_CLIENT_SECRET", "hunter2"),
+];
+
+/// `zettel` with its settings, and nothing else in its environment.
+fn command(db: &TestDb, bind: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_zettel"));
+    command
         .env_clear()
         .env("DATABASE_URL", db.url())
         .env("ZETTEL_BIND", bind)
         .env("ZETTEL_PUBLIC_URL", URL)
         .env("RUST_LOG", "off")
-        .kill_on_drop(true)
-        .output();
-    let ended = tokio::time::timeout(Duration::from_secs(20), run).await;
+        .env("NO_COLOR", "1")
+        .kill_on_drop(true);
+    command
+}
+
+/// Runs it until it ends. It has to end by itself.
+async fn finish(command: &mut Command) -> Result<Output> {
+    let ended = tokio::time::timeout(Duration::from_secs(20), command.output()).await;
     Ok(ended.context("it did not end")??)
+}
+
+async fn zettel(db: &TestDb, bind: &str, arguments: &[&str]) -> Result<Output> {
+    finish(command(db, bind).args(arguments)).await
 }
 
 /// What follows `before` in the only line that has it.
@@ -64,6 +80,36 @@ async fn an_unclaimed_server_prints_its_setup_link_before_it_listens() -> Result
     test_db.close().await
 }
 
+/// Otherwise a stricter setting would only count once old sessions expire.
+#[tokio::test]
+async fn at_startup_sessions_end_that_the_settings_no_longer_allow() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let pool = test_db.pool();
+    let root = Actor::create(pool, "Root", InstanceRole::Admin).await?;
+    Actor::create(pool, "Ana", InstanceRole::User).await?;
+    let taken = TcpListener::bind("127.0.0.1:0").await?;
+    let bind = taken.local_addr()?.to_string();
+    let left = "SELECT user_id::text FROM sessions";
+    zettel(&test_db, &bind, &[]).await?;
+    assert_eq!(test_db.texts(left, &[]).await?.len(), 2);
+
+    let mut strict = command(&test_db, &bind);
+    strict
+        .env("ZETTEL_PASSWORD_SIGN_IN", "admins")
+        .envs(PROVIDER)
+        .env("RUST_LOG", "warn");
+    let output = finish(&mut strict).await?;
+    let root = Some(root.id.0.to_string());
+    assert_eq!(test_db.texts(left, &[]).await?, [root]);
+    let said = String::from_utf8(output.stdout)?;
+    assert!(
+        said.contains("cannot sign in") && said.contains("accounts=1"),
+        "{said}"
+    );
+    assert!(!said.contains("ana@"), "{said}");
+    test_db.close().await
+}
+
 #[tokio::test]
 async fn a_reset_link_is_printed_without_starting_a_server() -> Result<()> {
     let test_db = TestDb::new().await?;
@@ -93,5 +139,27 @@ async fn a_reset_link_is_printed_without_starting_a_server() -> Result<()> {
         let said = String::from_utf8(output.stderr)?;
         assert!(said.contains(why), "{arguments:?}: {said}");
     }
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn people_stay_connected_when_the_provider_gets_a_new_address() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let ana = Actor::create(test_db.pool(), "Ana", InstanceRole::User).await?;
+    ana.connect(test_db.pool(), ISSUER, None).await?;
+    let new = "https://new.example.org/";
+    let bind = "127.0.0.1:0";
+    let without_slash = ["sso-move-issuer", ISSUER.trim_end_matches('/'), new];
+    let wrong = zettel(&test_db, bind, &without_slash).await?;
+    assert_eq!(wrong.status.code(), Some(1));
+    assert!(String::from_utf8(wrong.stderr)?.contains("nobody is connected"));
+
+    let moved = zettel(&test_db, bind, &["sso-move-issuer", ISSUER, new]).await?;
+    assert!(moved.status.success(), "{moved:?}");
+    let said = String::from_utf8(moved.stdout)?;
+    assert_eq!(said, "Accounts moved to https://new.example.org/: 1\n");
+    let issuer = "SELECT issuer FROM identities";
+    let issuer = test_db.texts(issuer, &[]).await?;
+    assert_eq!(issuer, [Some(new.to_owned())]);
     test_db.close().await
 }

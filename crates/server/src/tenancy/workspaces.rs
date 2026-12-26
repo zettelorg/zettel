@@ -10,7 +10,6 @@ use crate::app_error::AppError;
 use crate::auth::{AnyMember, AsInstanceAdmin, Scoped, WorkspaceAdmin, WorkspaceOwnerSession};
 use crate::error::Refusals;
 use crate::http::{Body, Query};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
@@ -34,11 +33,12 @@ pub(crate) struct Confirm {
     )
 )]
 pub(crate) async fn create_workspace(
-    State(_state): State<AppState>,
-    AsInstanceAdmin(_admin): AsInstanceAdmin,
-    Body(_body): Body<NewWorkspace>,
+    State(state): State<AppState>,
+    AsInstanceAdmin(admin): AsInstanceAdmin,
+    Body(new): Body<NewWorkspace>,
 ) -> Result<(StatusCode, Json<WorkspaceSummary>), AppError> {
-    Err(not_built())
+    let created = state.db().create_workspace(&admin, &new).await?;
+    Ok((StatusCode::CREATED, Json(created)))
 }
 
 /// The workspace, and the caller's role in it.
@@ -56,10 +56,10 @@ pub(crate) async fn create_workspace(
     )
 )]
 pub(crate) async fn workspace(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMember>,
 ) -> Result<Json<WorkspaceSummary>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().workspace(&scope).await?))
 }
 
 /// Renames the workspace. Its address stays the same.
@@ -78,11 +78,11 @@ pub(crate) async fn workspace(
     )
 )]
 pub(crate) async fn rename_workspace(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdmin>,
-    Body(_body): Body<UpdateWorkspace>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    Body(UpdateWorkspace { name }): Body<UpdateWorkspace>,
 ) -> Result<Json<WorkspaceSummary>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().rename_workspace(&scope, &name).await?))
 }
 
 /// Deletes the workspace and everything in it, for good.
@@ -103,9 +103,10 @@ pub(crate) async fn rename_workspace(
     )
 )]
 pub(crate) async fn delete_workspace(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceOwnerSession>,
-    Query(Confirm { confirm: _confirm }): Query<Confirm>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceOwnerSession>,
+    Query(Confirm { confirm }): Query<Confirm>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().delete_workspace(&scope, &confirm).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

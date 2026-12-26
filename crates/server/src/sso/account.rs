@@ -3,14 +3,14 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{AccountSignIn, ProviderKey};
+use zettel_api::{AccountSignIn, ProviderKey, ProviderLink};
 
-use super::ProviderPath;
+use super::provider::provider;
+use super::{ProviderPath, key};
 use crate::app_error::AppError;
 use crate::auth::CurrentSession;
 use crate::error::Refusals;
 use crate::http::PathParams;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Whether the account has a password, and which providers it is connected to.
@@ -25,10 +25,26 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn account_sign_in(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
 ) -> Result<Json<AccountSignIn>, AppError> {
-    Err(not_built())
+    let sso = state.sso();
+    // Nobody is connected to a provider without a name.
+    let issuer = sso.map_or("", |sso| sso.config().issuer.as_str());
+    let policy = state.config().password_sign_in;
+    let (password, link) = state.db().account_sign_in(&session, issuer, policy).await?;
+    let mut providers = Vec::new();
+    if let Some(sso) = sso {
+        providers.push(ProviderLink {
+            provider: key()?,
+            name: sso.config().name.clone(),
+            link,
+        });
+    }
+    Ok(Json(AccountSignIn {
+        password,
+        providers,
+    }))
 }
 
 /// Disconnects the account from a provider.
@@ -51,11 +67,13 @@ pub(crate) async fn account_sign_in(
     )
 )]
 pub(crate) async fn disconnect(
-    State(_state): State<AppState>,
-    CurrentSession(_session): CurrentSession,
-    PathParams(ProviderPath {
-        provider: _provider,
-    }): PathParams<ProviderPath>,
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
+    PathParams(ProviderPath { provider: key }): PathParams<ProviderPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    let issuer = &provider(&state, &key)?.config().issuer;
+    let policy = state.config().password_sign_in;
+    let db = state.db();
+    db.disconnect_identity(&session, issuer, policy).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

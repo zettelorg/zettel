@@ -12,7 +12,9 @@
 //! 3. `users`,
 //! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
 //!    statement of its own, so that it sees a token that a session made while the reset waited,
-//! 5. everything else. Spaces, access lists and pages are changed by nobody who does not hold the
+//! 5. `sso_attempts`, `sso_pending_links` and `identities`. All of them belong to an account, and
+//!    whoever changes one that others can see holds that account's lock,
+//! 6. everything else. Spaces, access lists and pages are changed by nobody who does not hold the
 //!    workspace's lock, so there is no order to keep among them: one statement may lock lists and pages
 //!    together, as `tree::relabel` does. A write without that lock, such as a visit, therefore changes
 //!    none of the three.

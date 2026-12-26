@@ -4,7 +4,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{ApiTokenId, EmailAddress, ResetToken, UserId};
 
+use crate::audit::record_invite_ended_by_reset;
 use crate::sso::accounts::forget_identities;
+use crate::tenancy::end_all_invites_of;
 use crate::write::retry;
 use crate::{
     AccountSignal, Actor, Db, DbError, InstanceAdmin, InstanceAudit, PasswordHash, Refusal,
@@ -23,8 +25,8 @@ impl Db {
     /// Sets a new password with a reset link, which works once.
     ///
     /// This is how somebody takes their account back, so nothing that let anybody in before still
-    /// does: every session ends, the account's API tokens are deleted, and it is disconnected from
-    /// its providers.
+    /// does: every session ends, the account's API tokens and the open invites it made are deleted, and
+    /// it is disconnected from its providers.
     ///
     /// # Errors
     ///
@@ -47,21 +49,20 @@ impl Db {
         let user = claim_link(tx.conn(), token).await?;
         // The sessions go before the API tokens, each in a statement of its own. Somebody who is making
         // a token holds a lock on their session: this waits for them, and then sees that token too.
-        sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
-            .bind(user.0)
-            .bind(new.as_str())
-            .execute(tx.conn())
-            .await?;
+        set_password(tx.conn(), user, new).await?;
         sqlx::query("DELETE FROM sessions WHERE user_id = $1")
             .bind(user.0)
             .execute(tx.conn())
             .await?;
-        forget_identities(tx.conn(), user).await?;
         let tokens: Vec<Uuid> =
             sqlx::query_scalar("DELETE FROM api_tokens WHERE user_id = $1 RETURNING id")
                 .bind(user.0)
                 .fetch_all(tx.conn())
                 .await?;
+        forget_identities(tx.conn(), user).await?;
+        for (workspace, invite) in end_all_invites_of(tx.conn(), user).await? {
+            record_invite_ended_by_reset(tx.conn(), workspace, invite, user).await?;
+        }
         InstanceAudit::PasswordReset { user }
             .record(tx.conn(), Actor::Account(user))
             .await?;
@@ -104,4 +105,17 @@ async fn claim_link(
         return Err(Refusal::LINK_INVALID.into());
     }
     Ok(UserId(user))
+}
+
+pub(super) async fn set_password(
+    conn: &mut PgConnection,
+    user: UserId,
+    new: &PasswordHash,
+) -> Result<(), DbError> {
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+        .bind(user.0)
+        .bind(new.as_str())
+        .execute(conn)
+        .await?;
+    Ok(())
 }

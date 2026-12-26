@@ -8,8 +8,13 @@ mod admin;
 mod callback;
 mod config;
 mod connect;
+mod cookie;
+mod finish;
+mod landing;
 mod logout;
+mod logouts;
 mod methods;
+mod person;
 pub mod policy;
 mod provider;
 mod start;
@@ -25,9 +30,15 @@ use utoipa_axum::routes;
 use zettel_api::ProviderKey;
 
 use crate::AppState;
+use crate::app_error::AppError;
 
 /// The only provider there is so far, in addresses.
 pub(crate) const PROVIDER: &str = "oidc";
+
+/// [`PROVIDER`] in answers.
+fn key() -> Result<ProviderKey, AppError> {
+    ProviderKey::try_from(PROVIDER.to_owned()).map_err(|error| AppError::Internal(error.into()))
+}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ProviderPath {

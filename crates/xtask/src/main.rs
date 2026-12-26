@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand};
 
 mod ci_jobs;
 mod ci_parity;
+mod ci_steps;
 mod ratchet;
 mod repo;
 mod report;
@@ -34,7 +35,7 @@ enum Command {
     #[command(subcommand)]
     Ratchet(Ratchet),
     /// Fail if `.gitea/workflows/ci.yaml` and `[tasks.ci].depends` run different gates, a gated job
-    /// is outside the `ci` job's `needs` or its result loop, a step may fail, or a workflow is where
+    /// is outside the `ci` job's `needs` or its result loop, a step may fail or be skipped, or a workflow is where
     /// Gitea or the linters do not look.
     CiParity,
 }

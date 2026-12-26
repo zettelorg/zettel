@@ -4,12 +4,13 @@ use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    InviteId, InvitePreview, InviteRole, InviteToken, InviteViewer, UserId, WorkspaceId,
-    WorkspaceSummary,
+    InstanceRole, InviteId, InvitePreview, InviteRole, InviteToken, InviteViewer, UserId,
+    WorkspaceId, WorkspaceSummary,
 };
 
 use super::workspaces::summary;
 use crate::codec::decode;
+use crate::identity::insert_account;
 use crate::identity::sessions::insert_session;
 use crate::scope::hold_session;
 use crate::write::{LockedTx, WorkspaceTx, retry};
@@ -30,7 +31,7 @@ pub enum Invitee<'a> {
 /// The invite whose link holds the secret with the hash `$1`, while it works: it is neither used nor
 /// expired, and whoever made it could still make it now.
 macro_rules! usable_invite {
-    ($columns:literal, $joins:literal) => {
+    ($columns:literal, $joins:literal, $lock:literal) => {
         concat!(
             "SELECT ",
             $columns,
@@ -40,13 +41,27 @@ macro_rules! usable_invite {
                 JOIN memberships m ON m.workspace_id = i.workspace_id AND m.user_id = i.created_by
                  AND m.role IN ('owner', 'admin') ",
             $joins,
-            " WHERE i.token_sha256 = $1 AND i.accepted_at IS NULL AND i.expires_at > now()"
+            " WHERE i.token_sha256 = $1 AND i.accepted_at IS NULL AND i.expires_at > now() ",
+            $lock
         )
     };
 }
 
+/// Whether there is such an invite. Decides nothing, because nothing is locked.
+const LOOK: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "");
+
+/// The invite, for use. The lock of the workspace is held, and the account of whoever made the invite is
+/// locked here: it cannot be disabled before the transaction ends, however long that waits for something
+/// else. Nothing else that this reads can change without the lock of the workspace, except that a
+/// password reset of the maker deletes the invite.
+///
+/// This waits for such a reset, but may still find the invite: after the wait Postgres reads the locked
+/// row again, and no other. [`OpenInvite::accept`] is what notices.
+const CLAIM: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "FOR SHARE OF c");
+
 /// An invite that was found to work while the lock of its workspace was held. Whoever has it also has
-/// that [`LockedTx`], and it is good for as long as that is open.
+/// that [`LockedTx`]. Only [`OpenInvite::accept`] makes sure that it is still there (see [`CLAIM`]), so
+/// commit nothing that rests on it before that.
 #[derive(Debug)]
 pub(crate) struct OpenInvite {
     workspace: WorkspaceId,
@@ -55,16 +70,16 @@ pub(crate) struct OpenInvite {
 }
 
 impl OpenInvite {
-    /// Finds the invite as it is now.
+    /// Runs [`LOOK`] or [`CLAIM`].
     async fn find(
         conn: &mut PgConnection,
+        statement: &'static str,
         token: &SecretHash<InviteToken>,
     ) -> Result<Self, DbError> {
-        let row: Option<(Uuid, Uuid, String)> =
-            sqlx::query_as(usable_invite!("i.workspace_id, i.id, i.role", ""))
-                .bind(token.as_bytes())
-                .fetch_optional(conn)
-                .await?;
+        let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(statement)
+            .bind(token.as_bytes())
+            .fetch_optional(conn)
+            .await?;
         let (workspace, id, role) = row.ok_or(Refusal::LINK_INVALID)?;
         Ok(Self {
             workspace: WorkspaceId(workspace),
@@ -76,13 +91,14 @@ impl OpenInvite {
     /// Uses the invite up and makes `user` a member, in the transaction it was opened in.
     ///
     /// Refuses a member as [`Refusal::ALREADY_A_MEMBER`]. The transaction is gone then, so the invite
-    /// stays open.
+    /// stays open. Refuses as [`Refusal::LINK_INVALID`] an invite that is gone: a password reset of
+    /// whoever made it deletes it without the lock of the workspace (see [`CLAIM`]).
     pub(crate) async fn accept(
         self,
         mut tx: LockedTx,
         user: UserId,
     ) -> Result<WorkspaceTx, DbError> {
-        sqlx::query(
+        let used = sqlx::query(
             "UPDATE invites SET accepted_at = now(), accepted_by = $3
               WHERE workspace_id = $1 AND id = $2",
         )
@@ -91,6 +107,9 @@ impl OpenInvite {
         .bind(user.0)
         .execute(tx.conn())
         .await?;
+        if used.rows_affected() == 0 {
+            return Err(Refusal::LINK_INVALID.into());
+        }
         tx.join(user, self.role.into()).await
     }
 }
@@ -129,24 +148,6 @@ impl TryFrom<PreviewRow> for InvitePreview {
     }
 }
 
-/// Makes an account that has no rights on the server.
-async fn insert_account(
-    conn: &mut PgConnection,
-    account: NewAccount<'_>,
-) -> Result<UserId, DbError> {
-    let id = UserId::generate();
-    sqlx::query(
-        "INSERT INTO users (id, email, display_name, password_hash) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(id.0)
-    .bind(account.email.as_str())
-    .bind(account.display_name.as_str())
-    .bind(account.password_hash.as_str())
-    .execute(conn)
-    .await?;
-    Ok(id)
-}
-
 impl Db {
     /// What an invite link leads to, for whoever looks at it.
     ///
@@ -164,7 +165,8 @@ impl Db {
              c.display_name AS invited_by, v.display_name AS viewer_name,
              vm.user_id IS NOT NULL AS is_member",
             "LEFT JOIN users v ON v.id = $2
-             LEFT JOIN memberships vm ON vm.workspace_id = i.workspace_id AND vm.user_id = v.id"
+             LEFT JOIN memberships vm ON vm.workspace_id = i.workspace_id AND vm.user_id = v.id",
+            ""
         ))
         .bind(token.as_bytes())
         .bind(viewer.map(|viewer| viewer.user_id().0))
@@ -174,7 +176,7 @@ impl Db {
     }
 
     /// Finds an invite by its link and takes the lock of its workspace, under which nobody else can
-    /// use, renew or withdraw it. Call [`OpenInvite::accept`] with the transaction next.
+    /// use, renew or revoke it. Only a password reset of its maker still can end it. Call [`OpenInvite::accept`] with the transaction next.
     ///
     /// Refuses a link that does not work as [`Refusal::LINK_INVALID`], whatever the reason.
     pub(crate) async fn open_invite(
@@ -185,7 +187,7 @@ impl Db {
         // back at once: waiting for the lock must not take one.
         let seen = {
             let mut conn = self.pool.acquire().await?;
-            OpenInvite::find(&mut conn, token).await?
+            OpenInvite::find(&mut conn, LOOK, token).await?
         };
         let mut tx = match self.write_as_invitee(seen.workspace).await {
             // Deleted just now, and its invites with it.
@@ -194,7 +196,7 @@ impl Db {
             }
             tx => tx?,
         };
-        let invite = OpenInvite::find(tx.conn(), token).await?;
+        let invite = OpenInvite::find(tx.conn(), CLAIM, token).await?;
         Ok((tx, invite))
     }
 
@@ -228,7 +230,7 @@ impl Db {
                 invite.accept(tx, session.user_id()).await?
             }
             Invitee::New { account, session } => {
-                let user = insert_account(tx.conn(), account).await?;
+                let user = insert_account(tx.conn(), account, InstanceRole::User).await?;
                 let mut tx = invite.accept(tx, user).await?;
                 insert_session(tx.conn(), user, session).await?;
                 tx

@@ -9,6 +9,7 @@ mod tokens;
 mod workspaces;
 
 pub use invite_accept::Invitee;
+pub(crate) use invites::end_all_invites_of;
 pub(crate) use members::person;
 
 use crate::write::WorkspaceTx;

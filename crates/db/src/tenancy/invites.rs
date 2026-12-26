@@ -76,6 +76,30 @@ pub(super) async fn end_invites_of(
     Ok(())
 }
 
+/// Deletes the open invites that `user` made in any workspace, and returns them. For a password reset:
+/// whoever held the account may have made one, to come back in with.
+///
+/// This is the one change of invites without the lock of their workspace. A reset must not fail because
+/// some workspace is busy, and an intruder could keep one busy. So whoever changes an invite under that
+/// lock has to look at how many rows changed. Call it when the account is locked and its sessions and
+/// API tokens are gone: nobody can make another invite in its name then.
+pub(crate) async fn end_all_invites_of(
+    conn: &mut PgConnection,
+    user: UserId,
+) -> Result<Vec<(WorkspaceId, InviteId)>, DbError> {
+    let ended: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "DELETE FROM invites WHERE created_by = $1 AND accepted_at IS NULL
+         RETURNING workspace_id, id",
+    )
+    .bind(user.0)
+    .fetch_all(conn)
+    .await?;
+    Ok(ended
+        .into_iter()
+        .map(|(workspace, invite)| (WorkspaceId(workspace), InviteId(invite)))
+        .collect())
+}
+
 impl Db {
     /// The invites to the workspace, newest first. Those accepted over 30 days ago are left out.
     ///
@@ -187,7 +211,8 @@ impl Db {
         if !is_open.ok_or(NO_INVITE)? {
             return Err(OVER.into());
         }
-        let expires_at: OffsetDateTime = sqlx::query_scalar(
+        // Gone by now if whoever made it has reset their password: see `end_all_invites_of`.
+        let expires_at: Option<OffsetDateTime> = sqlx::query_scalar(
             "UPDATE invites SET token_sha256 = $3, created_by = $4
               WHERE workspace_id = $1 AND id = $2 RETURNING expires_at",
         )
@@ -195,8 +220,9 @@ impl Db {
         .bind(id.0)
         .bind(token.as_bytes())
         .bind(scope.user_id().0)
-        .fetch_one(tx.conn())
+        .fetch_optional(tx.conn())
         .await?;
+        let expires_at = expires_at.ok_or(NO_INVITE)?;
         tx.audit(&WorkspaceAudit::InviteLinkRenewed { invite: id })
             .await?;
         tx.commit().await?;

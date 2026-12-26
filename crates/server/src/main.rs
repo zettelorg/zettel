@@ -3,6 +3,9 @@
 //! `zettel reset-link <email>` prints a link to choose a new password with, and does not start a
 //! server. It is the way back in for an admin who is locked out.
 //!
+//! `zettel sso-move-issuer <old> <new>` keeps people connected to a sign-in provider whose address has
+//! changed. Both are written exactly as `ZETTEL_OIDC_ISSUER` was and is.
+//!
 //! - `DATABASE_URL` — Postgres connection URL (required), e.g.
 //!   `postgres://zettel:secret@localhost:5432/zettel`. Pending migrations are applied
 //!   on startup.
@@ -23,18 +26,21 @@ use std::ffi::OsString;
 use std::io::Write as _;
 use std::net::SocketAddr;
 
-use anyhow::{Context as _, bail};
+use anyhow::{Context as _, bail, ensure};
 use zettel_api::{EmailAddress, ResetToken, SetupToken};
 use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
+use zettel_server::sso::SsoConfig;
 use zettel_server::{AppState, Config, PublicUrl, log_filter_from_env};
 
-const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>";
+const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>, \
+                     or zettel sso-move-issuer <old> <new>";
 
 /// What the binary is asked to do.
 enum Command {
     Serve,
     ResetLink(EmailAddress),
+    MoveIssuer { old: String, new: String },
 }
 
 impl Command {
@@ -48,6 +54,10 @@ impl Command {
             [command, email] if command == "reset-link" => {
                 Ok(Self::ResetLink(email.clone().try_into()?))
             }
+            [command, old, new] if command == "sso-move-issuer" => Ok(Self::MoveIssuer {
+                old: old.clone(),
+                new: new.clone(),
+            }),
             _ => bail!(USAGE),
         }
     }
@@ -66,6 +76,10 @@ async fn main() -> anyhow::Result<()> {
             // Only the link goes to stdout.
             log.with_writer(std::io::stderr).init();
             print_reset_link(&email).await
+        }
+        Command::MoveIssuer { old, new } => {
+            log.with_writer(std::io::stderr).init();
+            move_issuer(&old, &new).await
         }
     }
 }
@@ -90,6 +104,16 @@ async fn print_reset_link(email: &EmailAddress) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Moving nobody is a failure: most likely, a `/` at the end is missing.
+async fn move_issuer(old: &str, new: &str) -> anyhow::Result<()> {
+    let db = connect(&Config::from_env()?).await?;
+    let moved = db.move_issuer(old, new).await?;
+    db.close().await;
+    ensure!(moved > 0, "nobody is connected under {old:?}");
+    writeln!(std::io::stdout(), "Accounts moved to {new}: {moved}")?;
+    Ok(())
+}
+
 /// Shows the first visitor's link while nobody has claimed the server. Not through the log, where
 /// `RUST_LOG` could hide it.
 async fn print_setup_link(db: &Db, public_url: &PublicUrl) -> anyhow::Result<()> {
@@ -104,10 +128,25 @@ async fn print_setup_link(db: &Db, public_url: &PublicUrl) -> anyhow::Result<()>
     Ok(())
 }
 
+/// Ends what the settings no longer allow, before anybody can use it.
+async fn settle_sso(db: &Db, config: &Config) -> anyhow::Result<()> {
+    let provider = config.sso.as_ref().map(SsoConfig::provider);
+    let stranded = db.settle_sso(provider, config.password_sign_in).await?;
+    if !stranded.is_empty() {
+        tracing::warn!(
+            accounts = stranded.len(),
+            "some accounts cannot sign in: ZETTEL_PASSWORD_SIGN_IN does not accept their password, \
+             and they are not connected to the provider. An admin finds them on /admin/sso"
+        );
+    }
+    Ok(())
+}
+
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let addr = config.bind;
     let db = connect(&config).await?;
+    settle_sso(&db, &config).await?;
     print_setup_link(&db, &config.public_url).await?;
 
     let listener = tokio::net::TcpListener::bind(addr)
