@@ -6,37 +6,41 @@ import type * as Y from "yjs";
 import { straightenAnchors } from "./anchors";
 import { both } from "./edits";
 import type { MergeGuard } from "./mergeGuard";
-import { adopt, Edits, include, ownJoined } from "./undoEntries";
+import { adopt, Edits, type Entry, entryFor, include, ownJoined } from "./undoEntries";
 import { without } from "./undone";
-
-/** Puts right what an undo or a redo has just done. In `afterTransaction`, when its reverse is known. */
-function rescue(
-  { currStackItem, undoing, undoStack, redoStack }: Y.UndoManager,
-  { guard, edits, transaction }: { guard: MergeGuard; edits: Edits; transaction: Y.Transaction },
-): void {
-  if (!currStackItem) return;
-  const known = edits.get(currStackItem);
-  const meant = both(known.added, known.revived);
-  const { runs, revived } = guard.afterUndo({ meant, transaction });
-  const reverse = (undoing ? redoStack : undoStack).at(-1);
-  if (!reverse) return;
-  // What the next one restores, which is not what is back already.
-  reverse.deletions = without(reverse.deletions, runs);
-  include(reverse, guard.takeJoined());
-  edits.set(reverse, { ...known, revived });
-}
 
 /** Tells each of them what the other one does. Returns how to stop that. */
 function connect(manager: Y.UndoManager, guard: MergeGuard, edits: Edits): () => void {
   const own = manager.doc.clientID;
-  const added = ({ stackItem, origin }: { stackItem: object; origin: unknown }) => {
-    if (origin === manager) edits.set(stackItem, edits.get(manager.currStackItem));
+  /** The entry with which the step that is being made can be reverted. */
+  let reverse: Entry | null = null;
+  const added = ({ stackItem, origin }: { stackItem: Entry; origin: unknown }) => {
+    if (origin === manager) reverse = stackItem;
     else if (guard.lastAdded) edits.extend(stackItem, guard.lastAdded);
+  };
+  /** Puts right what an undo or a redo has just done. */
+  const rescue = (transaction: Y.Transaction) => {
+    if (!manager.currStackItem) return;
+    const known = edits.get(manager.currStackItem);
+    const meant = both(known.added, known.revived);
+    const { runs, revived, born } = guard.afterUndo({ meant, transaction });
+    if (!reverse && born.length > 0) {
+      const made = entryFor(transaction);
+      (manager.undoing ? manager.redoStack : manager.undoStack).push(made);
+      reverse = made;
+    }
+    if (!reverse) return;
+    // What the next one restores, which is not what is back already.
+    reverse.deletions = without(reverse.deletions, runs);
+    include(reverse, guard.takeJoined());
+    edits.set(reverse, { ...known, revived });
+    adopt([reverse], own, born, edits);
+    reverse = null;
   };
   const changed = (transaction: Y.Transaction) => {
     if (transaction.origin === manager) {
       straightenAnchors(transaction);
-      rescue(manager, { guard, edits, transaction });
+      rescue(transaction);
     }
     // What was joined because of others belongs to whatever it belonged to before.
     const again = [ownJoined(guard.takeJoined(), own)];

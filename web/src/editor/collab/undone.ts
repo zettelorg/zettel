@@ -22,6 +22,11 @@ export interface Outcome {
   blocks: Y.XmlElement[];
   runs: LostRun[];
   /**
+   * What the step was to bring back, and has not: Yjs restores it into the last copy that it knows of
+   * the block, and somebody has written another one since.
+   */
+  unborn: LostRun[];
+  /**
    * What somebody had deleted, and the step brought back all the same: Yjs restores a line as the edit
    * found it. The next step may take that away again.
    */
@@ -49,20 +54,28 @@ function revivedBy({ transaction }: Step, body: Y.XmlFragment, lineage: Lineage)
   return { text, blocks: new Set(blocks) };
 }
 
-/**
- * The text and inline nodes that are gone with this step from everywhere, although the edit had only
- * written them again, or somebody else had typed them.
- */
-function lastCopies({ transaction, meant }: Step, lineage: Lineage): Span[] {
-  const allowed = new SpanSet(rootsOf(lineage, meant.text));
-  const taken = contentOf(deletedItems(transaction, transaction.deleteSet));
-  return taken.flatMap((span) =>
+/** The parts of the text and the inline nodes among the items that are not on the page, nor `allowed`. */
+function missingOf(items: readonly Y.Item[], lineage: Lineage, allowed: SpanSet): Span[] {
+  return contentOf(items).flatMap((span) =>
     [...lineage.rootsOf(span)].flatMap((copy) =>
       [...allowed.without(copy.root)]
         .flatMap((root) => [...lineage.aliveOf(root).without(root)])
         .map((root) => ofRoot(copy, root)),
     ),
   );
+}
+
+/** The text and the inline nodes that a step took, as what `spans` are lost of it. */
+function runsOf({ transaction }: Step, body: Y.XmlFragment, spans: readonly Span[]): LostRun[] {
+  if (spans.length === 0) return [];
+  const lost = new SpanSet(spans);
+  const others = spansOf(transaction.deleteSet).flatMap((span) => [...lost.without(span)]);
+  return collectLostContent({
+    transaction,
+    fragment: body,
+    explicit: new SpanSet(others).toDeleteSet(),
+    isOurs: () => true,
+  });
 }
 
 /**
@@ -103,17 +116,20 @@ function lastBlocks(
  * keeps restored text in one item with its neighbours, and deletes that item to its end.
  */
 export function judge(step: Step, body: Y.XmlFragment, lineage: Lineage): Outcome {
-  const { transaction } = step;
+  const { transaction, meant } = step;
   const revived = revivedBy(step, body, lineage);
-  const kept = new SpanSet(lastCopies(step, lineage));
-  const meant = spansOf(transaction.deleteSet).flatMap((span) => [...kept.without(span)]);
-  const runs = collectLostContent({
-    transaction,
-    fragment: body,
-    explicit: new SpanSet(meant).toDeleteSet(),
-    isOurs: () => true,
-  });
-  return { runs, blocks: lastBlocks(step, body, runs), revived };
+  const dead = deletedItems(transaction, transaction.deleteSet);
+  const wasThere = (item: Y.Item) => wasThereBefore(transaction, item);
+  // What was gone from everywhere, although the edit had only written it again, or it is somebody else's.
+  const allowed = new SpanSet(rootsOf(lineage, meant.text));
+  const runs = runsOf(step, body, missingOf(dead.filter(wasThere), lineage, allowed));
+  const late = dead.filter((item) => !wasThere(item));
+  return {
+    runs,
+    unborn: runsOf(step, body, missingOf(late, lineage, new SpanSet([]))),
+    blocks: lastBlocks(step, body, runs),
+    revived,
+  };
 }
 
 /** The set without the text of the runs, so that it is not restored a second time. */

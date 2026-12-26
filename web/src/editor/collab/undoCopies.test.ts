@@ -234,6 +234,24 @@ it("a redo brings back what was in a text that its undo had joined with another 
   expect(after(pair, pair.a, ["undo", "redo"]).at(-1)).toBe("onetwothree!");
 });
 
+it("a redo brings typed words back into a block that somebody has written again since", () => {
+  const pair = new Pair([block("x", "one end")]);
+  // One edit for the undo.
+  runAt(pair.a, 0, 4, splitBlock);
+  type(pair.a, 1, 0, "words ");
+  settled(pair);
+  runAt(pair.b, 0, 0, turnInto({ kind: "code" }));
+  settled(pair);
+  expect(after(pair, pair.a, ["undo"])).toEqual(["codeBlock:one  | end"]);
+  runAt(pair.b, 1, 0, turnInto({ kind: "code" }));
+  settled(pair);
+  expect(after(pair, pair.a, ["redo", "undo", "redo"])).toEqual([
+    "codeBlock:one  | codeBlock:endwords ",
+    "codeBlock:one  | codeBlock:end",
+    "codeBlock:one  | codeBlock:endwords ",
+  ]);
+});
+
 it("text that has to stay after an undo keeps its block", () => {
   const pair = new Pair([block("x", "one two")]);
   runAt(pair.b, 0, 4, splitBlock);

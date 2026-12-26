@@ -1,5 +1,6 @@
 import { type Client, undoManagerOf } from "./client";
 import { countCharacters, missing } from "./entries";
+import { isEqualLetter } from "./tally";
 import type { Trace } from "./trace";
 import { type MakeNetwork, World } from "./world";
 
@@ -25,6 +26,8 @@ export function changedByRoundTrip(makeNetwork: MakeNetwork, trace: Trace): stri
         pageOf(client),
         redoStack.length,
       ];
+      // A letter that is there twice already can be there once afterwards.
+      if ([...before].some(([char, count]) => count > 1 && !isEqualLetter(char))) continue;
       client.editor.commands.undo();
       world.settle(trace.seed);
       // Others have changed what there was to undo, so nothing can be done again.

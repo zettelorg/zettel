@@ -7,7 +7,7 @@ import type { Copy, PutBack } from "./rescue";
 import { type Span, SpanSet } from "./spans";
 
 /** What an undo or a redo reverts. */
-interface Entry {
+export interface Entry {
   insertions: DeleteSet;
   deletions: DeleteSet;
 }
@@ -69,6 +69,21 @@ export const ownJoined = (joined: readonly Joined[], own: number): Again => ({
   around: [],
   block: null,
 });
+
+/**
+ * An entry that reverts a step. Yjs makes them itself, but not when all that a step did was in blocks
+ * that are gone. The next step would then revert an older edit.
+ */
+export function entryFor({ doc, beforeState, afterState, deleteSet }: Y.Transaction) {
+  const client = doc.clientID;
+  const clock = beforeState.get(client) ?? 0;
+  const own = { client, clock, len: (afterState.get(client) ?? 0) - clock };
+  return {
+    insertions: new SpanSet([own]).toDeleteSet(),
+    deletions: deleteSet,
+    meta: new Map<unknown, unknown>(),
+  };
+}
 
 const plus = (set: DeleteSet, spans: readonly Span[]): DeleteSet =>
   spans.length === 0 ? set : Y.mergeDeleteSets([set, new SpanSet(spans).toDeleteSet()]);

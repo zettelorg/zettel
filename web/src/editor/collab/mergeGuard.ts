@@ -160,25 +160,28 @@ export class MergeGuard {
   /**
    * After an undo or a redo, in `afterTransaction`. It can remove what somebody else still needs, or the last copy of
    * something that was only moved, restore a block that others have moved, and leave a block without
-   * an id for what they put into it.
+   * an id for what they put into it. Also returns the text that came back only now.
    */
-  afterUndo(step: Step): Outcome {
+  afterUndo(step: Step): Outcome & { born: PutBack[] } {
     const outcome = judge(step, this.fragment, this.lineage);
-    const { blocks, runs } = outcome;
+    const { blocks, runs, unborn } = outcome;
     const wasThere = (item: Y.Item) => wasThereBefore(step.transaction, item);
+    const born: PutBack[] = [];
     this.doc.transact(() => {
       restoreBlocks(this.fragment, blocks, wasThere);
       // The cells of a table are back with it.
       const back = new Set<unknown>(blocks);
       const missing = runs.filter(({ container }) => !isInside(container, back));
       // The server does not know of these, and has put back nothing of them.
-      const unknown = missing.map((run) => ({ ...run, client: null }));
-      placeRuns(this.fragment, unknown, this.createId);
+      const unknown = (run: LostRun) => ({ ...run, client: null });
+      placeRuns(this.fragment, missing.map(unknown), this.createId);
+      born.push(...placeRuns(this.fragment, unborn.map(unknown), this.createId));
+      this.note(born);
       for (const block of blocksOf(this.fragment)) this.name(block);
       this.dropUnasked();
       this.copies.resolve();
     }, mergeGuardOrigin);
-    return outcome;
+    return { ...outcome, born };
   }
 
   /** An undo takes the id with the block, but leaves the block when others wrote in it. */
