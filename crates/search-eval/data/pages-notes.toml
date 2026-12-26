@@ -1,0 +1,249 @@
+# More hand-written pages, from the notes of a family and of a small company, half of them German. Only
+# the queries in `queries-notes.toml` look for them: they are added behind the other pages, so that
+# nothing measured without them changes. The fields are those of `pages.toml`.
+
+# ---------------------------------------------------------------- Familie
+[[page]]
+id = "n-kita"
+title = "Eingewöhnung im Kindergarten"
+in = "Familie"
+by = "lena"
+age = 40
+body = """Die ersten drei Tage bleibt ein Elternteil eine Stunde dabei. Danach kurze Trennung, erst fünf Minuten, dann länger. Kuscheltier, Hausschuhe, Wechselkleidung und eine Trinkflasche mitbringen, alles mit Namen. Frau Seidel ist die Bezugserzieherin. Wenn Jonte morgens weint, nicht heimlich gehen, sondern verabschieden."""
+[[page]]
+id = "n-steuer"
+title = "Steuererklärung 2025"
+in = "Familie / Geld"
+by = "jonas"
+age = 25
+body = """Abgabe bis Ende Juli, mit Steuerberater erst im Februar. Belege für das Arbeitszimmer, die Handwerker und die Kinderbetreuung sammeln. Fahrten zur Arbeit: 212 Tage, einfache Strecke 14 km. Die Lohnsteuerbescheinigung liegt im blauen Ordner. Letztes Jahr gab es 843 Euro zurück."""
+[[page]]
+id = "n-mietvertrag"
+title = "Wohnung Lindenstraße"
+in = "Familie / Haus"
+by = "jonas"
+age = 300
+body = """Kaltmiete 1.180 Euro, Nebenkosten 260. Kaution drei Monatsmieten, liegt auf einem Sparbuch. Kündigungsfrist drei Monate zum Monatsende. Hausverwaltung Petersen, dienstags und donnerstags erreichbar. Der Keller hat die Nummer 7, der Stellplatz ist hinten links. Haustiere nur nach Absprache."""
+[[page]]
+id = "n-heizung"
+title = "Heizung entlüften"
+in = "Familie / Haus"
+by = "jonas"
+age = 90
+body = """Pumpe ausschalten und eine Stunde warten. Mit dem Vierkantschlüssel das Ventil eine halbe Umdrehung öffnen, Becher darunter, bis nur noch Wasser kommt. Unten im Haus anfangen, oben aufhören. Danach den Druck prüfen und Wasser nachfüllen, er soll bei anderthalb Bar liegen. Gluckert es weiter, den Installateur rufen."""
+[[page]]
+id = "n-oma"
+title = "Omas 80. Geburtstag"
+in = "Familie / Feste"
+by = "lena"
+age = 12
+body = """Samstag, 19. September im Gasthof Zur Mühle, ab 15 Uhr. 34 Gäste, davon sechs Kinder. Onkel Werner hält die Rede, Paula spielt Geige. Torte bei Bäckerei Hoffmann bestellt, ohne Marzipan. Geschenk von allen zusammen: ein Fotobuch und eine Fahrt mit dem Heißluftballon. Tante Inge muss abgeholt werden."""
+[[page]]
+id = "n-kaesespaetzle"
+title = "Käsespätzle"
+in = "Familie / Rezepte"
+by = "lena"
+age = 200
+body = """400 g Mehl, vier Eier, 150 ml Wasser, Salz und etwas Muskat zu einem zähen Teig schlagen, bis er Blasen wirft. Durch die Presse ins kochende Wasser. Mit geriebenem Bergkäse schichten, Röstzwiebeln darüber. Dazu grüner Salat. Reste am nächsten Tag in der Pfanne anbraten."""
+[[page]]
+id = "n-plaetzchen"
+title = "Weihnachtsplätzchen"
+in = "Familie / Rezepte"
+by = "lena"
+age = 340
+body = """Vanillekipferl: 210 g Butter, 280 g Mehl, 100 g gemahlene Mandeln, 80 g Zucker. Zimtsterne brauchen einen Tag zum Trocknen. Bleche immer nur zur Hälfte belegen, sonst werden die hinteren zu dunkel. In Blechdosen mit einem Apfelschnitz bleiben sie weich. Für die Nachbarn drei Tüten packen."""
+[[page]]
+id = "n-kaninchen"
+title = "Kaninchen Flocke und Krümel"
+in = "Familie / Tiere"
+by = "olga"
+age = 60
+body = """Morgens Heu, abends frisches Grün, kein Salat aus dem Supermarkt. Käfig jeden Samstag ausmisten. Impfung gegen Myxomatose alle sechs Monate bei Dr. Albers. Krallen schneiden lassen. Flocke knabbert Kabel an, also nur unter Aufsicht im Wohnzimmer. Im Urlaub kümmert sich Familie Yilmaz."""
+[[page]]
+id = "n-fahrrad"
+title = "Fahrräder"
+in = "Familie"
+by = "jonas"
+age = 75
+body = """Lenas Rad: Rahmennummer WTU184K0912H, Schloss 5519. Papas Rad braucht neue Bremsbeläge hinten, die Kette springt im dritten Gang. Das rote Kinderrad geht an die Cousine. Ersatzschläuche liegen im Schuppen neben der Luftpumpe. Werkstatt am Bahnhof ist billiger als die in der Altstadt."""
+[[page]]
+id = "n-ostsee"
+title = "Ferienwohnung an der Ostsee"
+in = "Familie / Reisen"
+by = "lena"
+age = 110
+body = """Zwei Wochen im August in Zingst, dritte Reihe hinter dem Deich. Anreise ab 16 Uhr, Schlüssel im Kasten neben der Tür. Bettwäsche mitbringen, Handtücher sind da. Strandkorb gleich am ersten Tag mieten. Bei Regen: Meeresmuseum in Stralsund oder die Bernsteinwerkstatt. Kurtaxe zahlen wir vor Ort."""
+[[page]]
+id = "n-arzt"
+title = "Arzttermine und Impfungen"
+in = "Familie / Gesundheit"
+by = "lena"
+age = 30
+body = """Jonte: U8 im November, Zeckenimpfung zweite Dosis fehlt. Olga: Zahnspange, Kontrolle alle sechs Wochen bei Dr. Brückner. Jonas: Rücken, Krankengymnastik zehnmal verordnet. Penicillin verträgt Olga nicht, das muss jeder Arzt wissen. Überweisung für den Augenarzt noch holen."""
+[[page]]
+id = "n-schule"
+title = "Elternabend 4b"
+in = "Familie / Schule"
+by = "lena"
+age = 18
+body = """Klassenfahrt im Mai in den Harz, 185 Euro, Anzahlung bis Weihnachten. Handys bleiben in der Tasche. Für Mathe gibt es ein neues Heft, das Einmaleins sitzt noch nicht bei allen. Wer übernimmt den Kuchenverkauf? Gespräche über die weiterführende Schule beginnen im Januar. Frau Demir bittet um alte Zeitungen."""
+[[page]]
+id = "n-garten-de"
+title = "Hochbeet"
+in = "Familie / Garten"
+by = "olga"
+age = 95
+body = """Unten Äste, darauf Laub, Kompost und zuletzt Erde. Im ersten Jahr Kürbis und Kohl, im zweiten Möhren und Zwiebeln, danach Kräuter. Schnecken kommen nicht über das Kupferband. Jeden Abend gießen, wenn es heiß ist, aber nie auf die Blätter. Im Herbst sackt es zusammen und wird aufgefüllt."""
+
+# ---------------------------------------------------------------- family, English
+[[page]]
+id = "n-will"
+title = "Papers for the solicitor"
+in = "Home / Money"
+by = "ana"
+age = 150
+body = """Who gets the house, who looks after the children if something happens to us, and what goes to the hospice. Aunt Carol agreed to be guardian. Originals stay in the fire-proof box, copies with Mr Okafor. Read it again after every birth, move or divorce."""
+[[page]]
+id = "n-allotment"
+title = "Bees"
+in = "Home / Garden"
+by = "ana"
+age = 55
+body = """Two hives behind the shed, the left one is calmer. Check for a queen every ten days from April to July. Treat against mites after the last honey, never before. The smoker lives in the metal bin. We got eleven jars in the first year and thirty-two in the second. Neighbours get one each."""
+[[page]]
+id = "n-tv"
+title = "How to turn off the telly for grandad"
+in = "Home"
+by = "ana"
+age = 400
+body = """The big red button only puts it to sleep. Hold the small one on the back until the light goes out. If there is a picture but no sound, the headphones are still plugged in. The remote takes two AAA batteries. Channel 7 is the one with the snooker."""
+[[page]]
+id = "n-sleep"
+title = "Baby sleep log"
+in = "Home / Family"
+by = "ana"
+age = 80
+body = """Down at seven, up at eleven, two and five. White noise helps, the dummy does not. After the vaccination she slept for six hours. Swaddle until she can roll over. What finally worked: the same three songs in the same order, then leave the room."""
+[[page]]
+id = "n-camera"
+title = "Second-hand camera"
+in = "Home"
+by = "ana"
+age = 210
+body = """Bought from a retired teacher in Leeds for 220 pounds. Shutter count 14,300. The strap lug on the right is bent. It eats batteries when the screen stays on. Best lens for portraits is the old fifty with the adapter ring. Film negatives go to the lab on Castle Street."""
+[[page]]
+id = "n-band"
+title = "Songs we can play"
+in = "Private / Band"
+by = "tobin"
+age = 35
+body = """To be with you in G, Let it be, All of me with the long ending, and the slow one Priya wrote. Drop the one in B flat, nobody can sing it. Order for the wedding: slow, slow, fast. Bring the spare strings and gaffer tape. Rehearsal room is free every other Sunday."""
+[[page]]
+id = "n-quotes"
+title = "Things the kids said"
+in = "Home / Family"
+by = "ana"
+age = 20
+body = """"Is it tomorrow yet?" "You are not the boss of me, you are just the driver." "I am not tired, my eyes are." Mia, asked what she wants to be: "Bigger than him." Oskar on the moon: "Who turned it on?""""
+
+# ---------------------------------------------------------------- Firma
+[[page]]
+id = "n-urlaub"
+title = "Urlaubsregelung"
+in = "Firma / Personal"
+by = "jonas"
+age = 170
+body = """Dreißig Tage im Jahr, Anträge spätestens vier Wochen vorher an die Teamleitung. Zwischen Weihnachten und Neujahr ist Betriebsruhe, das kostet drei Tage. Resturlaub verfällt am 31. März. Sonderurlaub: Hochzeit zwei Tage, Umzug einer, Geburt zwei. Wer krank wird, bekommt die Tage mit Attest gutgeschrieben."""
+[[page]]
+id = "n-rechnung"
+title = "Mahnwesen"
+in = "Firma / Buchhaltung"
+by = "hugo"
+age = 65
+body = """Zahlungsziel vierzehn Tage. Nach einer Woche freundlich erinnern, nach drei Wochen erste Mahnung, nach fünf die zweite mit fünf Euro Gebühr. Danach gibt Frau Kowalski an das Inkasso ab. Stammkunden rufen wir vorher an. Vorlagen liegen im Ordner Briefe."""
+[[page]]
+id = "n-werkstatt"
+title = "Kreissäge: Unterweisung"
+in = "Firma / Werkstatt"
+by = "hugo"
+age = 130
+body = """Niemand arbeitet allein an der Maschine. Gehörschutz und Brille auf, Handschuhe aus. Spaltkeil höchstens fünf Millimeter hinter dem Blatt. Schmale Stücke mit dem Schiebestock führen. Blattwechsel nur bei gezogenem Stecker. Jeder unterschreibt einmal im Jahr. Verbandkasten hängt neben der Tür zum Lager."""
+[[page]]
+id = "n-kunde-weber"
+title = "Weber Metallbau"
+in = "Firma / Kunden"
+by = "sam"
+age = 9
+body = """Ansprechpartnerin Sabine Weber, am besten vormittags. Kundennummer 20417. Will das Treppengeländer in Edelstahl statt verzinkt, Angebot bis Freitag. Lieferung nur über den Hof, die Einfahrt vorn ist zu niedrig. Zahlt immer pünktlich, verhandelt aber jeden Preis. Ihr Vater hat früher selbst gefeilt."""
+[[page]]
+id = "n-telefon"
+title = "Telefonanlage"
+in = "Firma / Technik"
+by = "jonas"
+age = 260
+body = """Durchwahl 10 Empfang, 12 Buchhaltung, 20 Werkstatt, 31 Notdienst. Rufumleitung mit Stern 21, ausschalten mit Raute 21. Anrufbeantworter besprechen: Taste 9 lange drücken, Kennwort steht auf der Unterseite. Nach einem Stromausfall startet sie erst nach zehn Minuten."""
+[[page]]
+id = "n-messe"
+title = "Messe in Hannover"
+in = "Firma / Vertrieb"
+by = "sam"
+age = 45
+body = """Stand C14 in Halle 5, neun Quadratmeter, Strom ist extra. Aufbau am Sonntag ab acht. Prospekte, Visitenkarten, das kleine Modell der Wendeltreppe, Kabeltrommel, Süßigkeiten. Letztes Jahr 61 Gespräche, daraus vier Aufträge. Hotel in Hildesheim, in der Stadt war alles ausgebucht."""
+[[page]]
+id = "n-bewerbung"
+title = "Bewerbungsgespräch Azubi"
+in = "Firma / Personal"
+by = "lena"
+age = 33
+body = """Fragen: Was hast du zuletzt gebaut, worauf bist du stolz, was machst du, wenn etwas schiefgeht? Zeugnis ansehen, aber nicht überbewerten. Probearbeiten eine Woche, Fahrtkosten zahlen wir. Tarik war pünktlich und neugierig, Vertrag ab August. Absagen immer persönlich und mit Grund."""
+
+# ---------------------------------------------------------------- small company, English
+[[page]]
+id = "n-keys"
+title = "Keys and alarm"
+in = "Office"
+by = "jonas"
+age = 140
+body = """Last one out arms the panel by the back door and has forty seconds. Code changes on the first of each quarter. If it goes off, ring the guards at once and give the password, or they send a car and we pay for it. Spare set with the baker opposite."""
+[[page]]
+id = "n-bakery-order"
+title = "Friday breakfast"
+in = "Office"
+by = "lena"
+age = 15
+body = """Everyone takes a turn. Twelve rolls, four of them without gluten, butter, two kinds of cheese, jam, fruit. Hugo does not eat dairy. Put the receipt in the tin. If you are away on your Friday, swap with somebody and write it down here."""
+[[page]]
+id = "n-bank"
+title = "Changing banks"
+in = "Finance"
+by = "hugo"
+age = 85
+body = """The new one charges less for transfers abroad and has a person on the phone. Standing orders to move: rent, leasing of the van, health insurance, the cleaner. Tell the tax office before the old account closes. Both signatures are needed above 10,000. Card reader arrives by post, the PIN a day later."""
+[[page]]
+id = "n-van"
+title = "The van"
+in = "Office"
+by = "jonas"
+age = 50
+body = """Registration HB-KL 2093, diesel, green book in the glovebox. Fits a pallet but not two. Fill it up when it is below half. Scratches are noted on the sheet, whoever adds one says so. Snow chains in the boot from November. Do not take it through the car wash with the roof rack on."""
+[[page]]
+id = "n-complaint"
+title = "When a customer is angry"
+in = "Handbook"
+by = "ines"
+age = 160
+body = """Let them finish. Say what you understood. Do not explain why it happened before you have said sorry. Promise only what you can do today. Write down who called and what was agreed. A refund up to fifty euros is your own decision. Afterwards, get a cup of tea."""
+[[page]]
+id = "n-names"
+title = "What to call the new product"
+in = "Product"
+by = "sam"
+age = 28
+body = """Must work on the phone, in both languages, and not mean anything rude in French. Off the list: Notably, Papyr, Hive. Still on: Lantern, Kladde, Fern. Domain for Kladde is taken but for sale at 1,900. Ask people outside the company, and not only friends. Decide before the trade fair."""
+[[page]]
+id = "n-hosting"
+title = "Server at the hosting company"
+in = "Operations"
+by = "jonas"
+age = 22
+body = """Contract K-558102, renews every November, two months' notice. Rescue console is reached through their customer portal. Disk in bay three was swapped in May. Traffic above twenty terabytes costs extra. The second machine is for tests, wipe it whenever you like."""

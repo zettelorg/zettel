@@ -8,6 +8,8 @@ use serde::Deserialize;
 const PAGES: &str = include_str!("../data/pages.toml");
 const QUERIES: &str = include_str!("../data/queries.toml");
 const INDEPENDENT: &str = include_str!("../data/queries-independent.toml");
+const MORE_PAGES: &str = include_str!("../data/pages-notes.toml");
+const NOTES: &str = include_str!("../data/queries-notes.toml");
 const TOPICS: &str = include_str!("../data/topics.toml");
 const WORDS: &str = include_str!("../data/words-en.txt");
 const FUNCTION_WORDS: &str = include_str!("../data/words-function.txt");
@@ -72,6 +74,8 @@ pub enum Set {
     Fresh,
     /// By somebody else, who did not know the rules.
     Independent,
+    /// What a family or a small company types, much of it in German. For choosing rules.
+    Notes,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -108,12 +112,22 @@ pub struct People {
     pub names: String,
 }
 
-pub fn written_pages() -> Result<Vec<WrittenPage>> {
+fn read_pages(file: &str, text: &str) -> Result<Vec<WrittenPage>> {
     #[derive(Deserialize)]
     struct File {
         page: Vec<WrittenPage>,
     }
-    Ok(toml::from_str::<File>(PAGES).context("pages.toml")?.page)
+    let file = toml::from_str::<File>(text).with_context(|| file.to_owned())?;
+    Ok(file.page)
+}
+
+pub fn written_pages() -> Result<Vec<WrittenPage>> {
+    read_pages("pages.toml", PAGES)
+}
+
+/// The pages that [`notes_queries`] look for, besides the others.
+pub fn notes_pages() -> Result<Vec<WrittenPage>> {
+    read_pages("pages-notes.toml", MORE_PAGES)
 }
 
 fn read_queries(file: &str, text: &str) -> Result<Vec<Query>> {
@@ -134,6 +148,11 @@ pub fn queries() -> Result<Vec<Query>> {
 /// The reviewer's queries. The corpus does not know them.
 pub fn independent_queries() -> Result<Vec<Query>> {
     read_queries("queries-independent.toml", INDEPENDENT)
+}
+
+/// Queries for [`notes_pages`]. The corpus does not know them.
+pub fn notes_queries() -> Result<Vec<Query>> {
+    read_queries("queries-notes.toml", NOTES)
 }
 
 pub fn topics() -> Result<Topics> {

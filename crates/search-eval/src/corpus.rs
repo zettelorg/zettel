@@ -49,6 +49,8 @@ pub struct Corpus {
     seed: u64,
     size: u32,
     written: Vec<WrittenPage>,
+    /// Pages behind all others, see [`Self::with_notes`].
+    more: Vec<WrittenPage>,
     written_titles: Vec<String>,
     /// The words of each judged query with more than one word.
     queries: Vec<Vec<String>>,
@@ -80,6 +82,7 @@ impl Corpus {
                 .map(|page| page.title.to_lowercase())
                 .collect(),
             written,
+            more: Vec::new(),
             queries: data::queries()?
                 .iter()
                 .map(|query| words(&query.text))
@@ -103,13 +106,24 @@ impl Corpus {
         })
     }
 
+    /// The same with the pages of [`data::notes_pages`] behind it, in the judged workspace. No other page
+    /// changes.
+    pub fn with_notes(self) -> Result<Self> {
+        let more = data::notes_pages()?;
+        Ok(Self { more, ..self })
+    }
+
     #[must_use]
     pub fn size(&self) -> u32 {
         self.size
+            .saturating_add(u32::try_from(self.more.len()).unwrap_or(u32::MAX))
     }
 
     #[must_use]
     pub fn workspace_of(&self, number: u32) -> u32 {
+        if number >= self.size {
+            return 0;
+        }
         let share = f64::from(number) / f64::from(self.size);
         let mut end = 0.0;
         for (workspace, part) in (0..).zip(WORKSPACE_SHARES) {
@@ -138,6 +152,9 @@ impl Corpus {
 
     /// The written pages are spread through the first workspace, so that their numbers say nothing.
     fn written(&self, number: u32) -> Option<&WrittenPage> {
+        if let Some(behind) = number.checked_sub(self.size) {
+            return self.more.get(index(behind));
+        }
         let step = whole_part(f64::from(self.size) * WORKSPACE_SHARES[0])
             / u32::try_from(self.written.len()).unwrap_or(u32::MAX);
         (step > 0 && number % step == step / 2)
