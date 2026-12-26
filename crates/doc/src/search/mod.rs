@@ -52,14 +52,14 @@
 //! | ---------------------------------------------------- | -------------------------------- |
 //! | Latin                                                | English stemmer                  |
 //! | Cyrillic                                             | Russian stemmer                  |
-//! | Greek, Arabic                                        | their own stemmers               |
+//! | Arabic                                               | Arabic stemmer                   |
 //! | Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese | overlapping two-character tokens |
 //! | everything else                                      | the folded word                  |
 //!
 //! **Word forms in Latin-script languages other than English are matched less well.** A German
 //! `Häuser` does not find `Haus`, and a French `chevaux` does not find `cheval`. Such words are
 //! still found as written, without accents, and by prefix. The same goes for Cyrillic languages
-//! other than Russian. The gain is that the same word always gets the same treatment, with no
+//! other than Russian, and for Greek, whose available stemmer panics on some words. The gain is that the same word always gets the same treatment, with no
 //! per-page or per-workspace setting that can go stale.
 //!
 //! # Exact and stemmed lexemes
@@ -135,7 +135,7 @@ pub use tsvector::{Block, BlockKind, Coverage, IndexedPage, TsVectorLiteral, ind
 /// Unicode or stemmer dependency. Store it with each indexed page. A page whose stored version
 /// differs was built by another analyzer and must be re-indexed, or queries may miss it. Changes
 /// to query parsing or snippets alone need no bump.
-pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(3);
+pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(4);
 
 /// See [`ANALYZER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

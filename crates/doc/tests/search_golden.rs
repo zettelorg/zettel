@@ -1,6 +1,10 @@
 //! Ties the analyzer's output to its version, because the output is stored in the index.
 
-use zettel_doc::search::{ANALYZER_VERSION, Block, BlockKind, TitleKey, index_page, title_key};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use zettel_doc::search::{
+    ANALYZER_VERSION, Block, BlockKind, LastWord, TitleKey, index_page, parse_query, title_key,
+};
 
 const TEXTS: &[&str] = &[
     "Running the quarterly REVIEWS, flies and happily organized meetings",
@@ -128,4 +132,22 @@ fn output_changes_only_with_the_version() {
          not be found reliably. Bump ANALYZER_VERSION, and save this as the file for the new \
          version (v{version}.txt is only right if that version was never released):\n{actual}"
     );
+}
+
+/// Any user could fill the log otherwise, since a panic hook runs even if the panic is caught.
+#[test]
+fn indexing_never_panics_not_even_quietly() {
+    static PANICS: AtomicUsize = AtomicUsize::new(0);
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {
+        PANICS.fetch_add(1, Ordering::Relaxed);
+    }));
+    stem_checksums();
+    // The Greek stemmer, which is not used, panics on these.
+    for word in ["ισαισα", "ισαισε", "αβραινετε"] {
+        index_page(word, []);
+        let _ = parse_query(word, LastWord::Complete);
+    }
+    std::panic::set_hook(hook);
+    assert_eq!(PANICS.load(Ordering::Relaxed), 0);
 }
