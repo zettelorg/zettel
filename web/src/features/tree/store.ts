@@ -1,0 +1,318 @@
+import { behaviourOf } from "@/api/errors";
+import type { PageId, PageNode } from "@/api/types";
+
+import { readTree, type TreeSource } from "./load";
+import { buildTree, patchTree, type Tree } from "./model";
+import { applyPending, type PendingKind, type PendingOp } from "./pending";
+import { Tickets, type Ticket } from "./sync";
+
+/** The tree as the server last said it, in a form that can be saved and read back. */
+export interface TreeSnapshot {
+  pages: readonly PageNode[];
+  complete: boolean;
+}
+
+export interface StoreHooks {
+  /** These pages are gone for the reader: whatever else is kept about them must go too. */
+  gone: (ids: readonly PageId[]) => void;
+  /** What the server said has changed, and `snapshot()` gives it. */
+  saved: () => void;
+}
+
+/** Calls `again` later, the later the more often it has failed in a row. */
+export type Retry = (again: () => void, failures: number) => void;
+
+/** The pages of the open workspace, as far as they are loaded. */
+export type TreeState =
+  | { status: "loading" }
+  | {
+      status: "ready";
+      /** The pages the reader can open, with the changes the server has not answered yet. */
+      tree: Tree;
+      /** False when the workspace has more pages than the browser holds: some are missing. */
+      complete: boolean;
+    };
+
+const loading: TreeState = { status: "loading" };
+
+/** Everything the screen shows of the tree. A new object whenever any of it changes. */
+export interface TreeView {
+  state: TreeState;
+  /** Whether there is a tree to show. Until then `tree` is empty. */
+  loaded: boolean;
+  /** False when the workspace has more pages than the browser holds. */
+  complete: boolean;
+  /** The last attempt to read the tree failed, and another one is on its way. */
+  failed: boolean;
+  /** The pages, with the changes the server has not answered yet. */
+  tree: Tree;
+  pending: ReadonlyMap<PageId, PendingKind>;
+  ops: readonly PendingOp[];
+}
+
+interface Loading {
+  ticket: Ticket;
+  /** Something changed that only another reading of the whole tree is sure to include. */
+  dirty: boolean;
+  stop: AbortController;
+}
+
+/**
+ * The pages of one workspace in this browser. Two things only ever change it: what the server
+ * says, and the list of changes the person made that the server has not answered yet. The tree on
+ * screen is the first with the second applied.
+ *
+ * Answers and events arrive in any order. Each request is a `Ticket`, and an answer is believed
+ * only about the pages nothing newer was heard of since the request was sent, so the tree ends as
+ * the server has it whatever the order. `store.property.test.ts` runs that against a network in
+ * which everything is late.
+ */
+export class TreeStore {
+  readonly #source: TreeSource;
+  readonly #hooks: StoreHooks;
+  readonly #retry: Retry;
+  readonly #tickets = new Tickets();
+  readonly #listeners = new Set<() => void>();
+  #base: Tree = buildTree([]);
+  #ops: readonly PendingOp[] = [];
+  #loaded = false;
+  #complete = true;
+  #failed = false;
+  #failures = 0;
+  #loading: Loading | null = null;
+  /** Nothing is connected: no event comes, so nothing is asked for and no answer is believed. */
+  #halted = true;
+  #view: TreeView | null = null;
+
+  constructor(source: TreeSource, hooks: StoreHooks, retry: Retry) {
+    this.#source = source;
+    this.#hooks = hooks;
+    this.#retry = retry;
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  };
+
+  view = (): TreeView => {
+    this.#view ??= this.#draw();
+    return this.#view;
+  };
+
+  #draw(): TreeView {
+    const shown = applyPending(this.#base, this.#ops);
+    const complete = this.#complete;
+    return {
+      state: this.#loaded ? { status: "ready", tree: shown.tree, complete } : loading,
+      loaded: this.#loaded,
+      complete,
+      failed: this.#failed,
+      ops: this.#ops,
+      ...shown,
+    };
+  }
+
+  /** What the server said, without the pending changes. */
+  snapshot(): TreeSnapshot {
+    return { pages: [...this.#base.byId.values()], complete: this.#complete };
+  }
+
+  /** Shows a tree that was saved earlier, until the server has answered. */
+  seed({ pages, complete }: TreeSnapshot): void {
+    if (this.#loaded) return;
+    this.#base = patchTree(buildTree(pages), [...this.#base.byId.values()], []);
+    this.#loaded = true;
+    this.#complete = complete;
+    this.#changed();
+  }
+
+  /**
+   * The socket is gone. What is on its way is not believed any more, and nothing is asked for
+   * until `reload`, which follows the next `ready`. The tree stays as it is.
+   */
+  halt(): void {
+    this.#halted = true;
+    this.#tickets.touchAll(null);
+    this.#loading?.stop.abort();
+  }
+
+  /**
+   * Reads the whole tree again: after `ready` and `resync`, and after a change too large to list.
+   * Whatever is on its way was asked before this, so it is not believed any more.
+   */
+  reload = (): void => {
+    this.#halted = false;
+    this.#tickets.touchAll(this.#loading?.ticket ?? null);
+    if (this.#loading === null) void this.#load();
+    // The parts that were read already may lack what just changed. They are still newer than
+    // what is shown, so they are shown, and the tree is read once more.
+    else this.#loading.dirty = true;
+  };
+
+  /** These pages changed: asks for them. */
+  changed(ids: readonly PageId[]): void {
+    this.#refresh(ids, null);
+  }
+
+  /** These pages are gone for the reader, at once and without a question. */
+  removed(ids: readonly PageId[]): void {
+    this.#tickets.touch(ids);
+    this.#patch([], ids);
+    this.#changed();
+  }
+
+  /** Shows a change the person just made. `settle` or `fail` ends it. */
+  begin(op: PendingOp): void {
+    this.#ops = [...this.#ops, op];
+    this.#changed();
+  }
+
+  /** For the request of a change, taken when it is sent. */
+  ticket(): Ticket {
+    return this.#tickets.open();
+  }
+
+  /** The server refused the change, or never answered: it is no longer shown. */
+  fail(op: PendingOp | null, ticket: Ticket): void {
+    this.#tickets.close(ticket);
+    this.#drop(op);
+    this.#changed();
+  }
+
+  /**
+   * The server made the change, and answered with the pages as they are now. If nothing newer was
+   * heard about them meanwhile, the answer is the tree's new state and the pending change ends in
+   * the same step. Otherwise the answer may be older than what is known: the pages are asked for
+   * again, and the pending change is shown until that answer is there. It costs one more request,
+   * and never shows an older state over a newer one.
+   */
+  settle(
+    op: PendingOp | null,
+    ticket: Ticket,
+    changed: readonly PageNode[],
+    removed: readonly PageId[],
+  ): void {
+    this.#tickets.close(ticket);
+    const ids = [...changed.map(({ id }) => id), ...removed];
+    if (!ids.every((id) => ticket.fresh(id))) {
+      this.#refresh(ids, () => this.#drop(op));
+      return;
+    }
+    this.#tickets.touch(ids);
+    this.#patch(changed, removed);
+    this.#drop(op);
+    this.#changed();
+  }
+
+  #drop(op: PendingOp | null): void {
+    this.#ops = this.#ops.filter((pending) => pending !== op);
+  }
+
+  #changed(): void {
+    this.#view = null;
+    for (const listener of this.#listeners) listener();
+  }
+
+  #patch(changed: readonly PageNode[], removed: readonly PageId[]): void {
+    const gone = removed.filter((id) => this.#base.byId.has(id));
+    this.#base = patchTree(this.#base, changed, removed);
+    if (gone.length > 0) this.#hooks.gone(gone);
+    this.#hooks.saved();
+  }
+
+  /** Asks for pages, and runs `then` in the same step in which the answer is shown, or fails. */
+  #refresh(ids: readonly PageId[], then: (() => void) | null): void {
+    // A later question makes every earlier answer about these pages the older one.
+    this.#tickets.touch(ids);
+    const ticket = this.#tickets.open();
+    const end = (apply: () => void) => {
+      this.#tickets.close(ticket);
+      apply();
+      then?.();
+      this.#changed();
+    };
+    if (this.#halted) {
+      end(() => undefined);
+      return;
+    }
+    this.#source.pages(ids).then(
+      (pages) => end(() => this.#land(ticket, ids, pages)),
+      (error: unknown) => end(() => this.#recover(error)),
+    );
+  }
+
+  /** The answer about `ids`: a page that is missing from it is gone for the reader. */
+  #land(ticket: Ticket, ids: readonly PageId[], pages: readonly PageNode[]): void {
+    const found = new Map(pages.map((page) => [page.id, page]));
+    const fresh = ids.filter((id) => ticket.fresh(id));
+    this.#patch(
+      fresh.flatMap((id) => found.get(id) ?? []),
+      fresh.filter((id) => !found.has(id)),
+    );
+  }
+
+  async #load(): Promise<void> {
+    const loading: Loading = {
+      ticket: this.#tickets.open(),
+      dirty: false,
+      stop: new AbortController(),
+    };
+    this.#loading = loading;
+    let answer: Awaited<ReturnType<typeof readTree>> | null = null;
+    let failure: unknown = null;
+    try {
+      answer = await readTree(this.#source, loading.stop.signal);
+    } catch (error) {
+      failure = error;
+    }
+    this.#tickets.close(loading.ticket);
+    this.#loading = null;
+    // Halted while it was read: the next `ready` reads it again.
+    if (loading.stop.signal.aborted) {
+      if (!this.#halted) this.reload();
+      return;
+    }
+    if (answer === null) this.#recover(failure);
+    else this.#swap(loading, answer.pages, answer.complete);
+    this.#changed();
+  }
+
+  /**
+   * Puts the tree that was read in place of the one before, in one step. A page something newer
+   * was heard of while the parts were read stays as it is known now.
+   */
+  #swap(loading: Loading, pages: readonly PageNode[], complete: boolean): void {
+    const byId = new Map(pages.map((page) => [page.id, page]));
+    for (const id of loading.ticket.stale) {
+      const known = this.#base.byId.get(id);
+      if (known === undefined) byId.delete(id);
+      else byId.set(id, known);
+    }
+    const gone = [...this.#base.byId.keys()].filter((id) => !byId.has(id));
+    this.#base = buildTree(byId.values());
+    this.#loaded = true;
+    this.#complete = complete;
+    this.#failed = false;
+    this.#failures = 0;
+    if (gone.length > 0) this.#hooks.gone(gone);
+    this.#hooks.saved();
+    if (loading.dirty) this.reload();
+  }
+
+  /**
+   * After a request that failed, the tree may lack a change, and nothing else would bring it: the
+   * whole tree is read again, later. Not when the session or the workspace is gone, which ends
+   * the socket too. `ready` follows the next sign-in.
+   */
+  #recover(error: unknown): void {
+    if (this.#halted) return;
+    this.#failed = true;
+    const behaviour = behaviourOf(error);
+    if (behaviour === "sign_in" || behaviour === "page") return;
+    this.#failures += 1;
+    this.#retry(this.reload, this.#failures);
+  }
+}

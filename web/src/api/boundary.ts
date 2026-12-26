@@ -10,6 +10,7 @@ import type {
   InviteId,
   InviteToken,
   PageId,
+  Position,
   ResetToken,
   SessionId,
   SetupToken,
@@ -61,9 +62,14 @@ export function parseId<Brand extends keyof WireIds>(
   return id !== undefined && uuid.test(id) ? (id as WireIds[Brand]) : null;
 }
 
-/** Other branded text that a person can bring along, in a link or by typing it. */
+/**
+ * Other branded text that does not come in a response: what a person brings along, in a link or by
+ * typing it, and a position as a test or a saved answer holds it. The server makes every position;
+ * nothing here can make a new one.
+ */
 interface WireTexts {
   InviteToken: InviteToken;
+  Position: Position;
   ResetToken: ResetToken;
   SetupToken: SetupToken;
   WorkspaceSlug: WorkspaceSlug;
@@ -73,6 +79,7 @@ const token = /^[0-9a-f]{64}$/;
 
 const shapes = {
   InviteToken: token,
+  Position: /^[0-9A-Za-z]{2,200}$/,
   ResetToken: token,
   SetupToken: token,
   WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,
