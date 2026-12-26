@@ -5288,6 +5288,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "zettel-api",
+ "zettel-collab",
  "zettel-doc",
 ]
 

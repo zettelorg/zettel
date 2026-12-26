@@ -1,5 +1,20 @@
 //! What is on a page, as it is stored.
 
+mod catching_up;
+// `cfg(test)` tells clippy that these may print.
+#[cfg(test)]
+mod cost;
 mod fixtures;
+#[cfg(test)]
+mod full_disk;
 mod migration;
+mod notes;
+mod opening;
+mod projecting;
+#[cfg(test)]
+mod random;
+mod saving;
+mod settling;
+mod starting_over;
+mod support;
 mod words;
