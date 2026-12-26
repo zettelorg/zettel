@@ -3,7 +3,6 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceSlug};
 use zettel_db::{Committed, Constraint, DbError, WorkspaceSignal};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::PageWorld;
 
 use super::{announced, tenant_rows, until_waiting};

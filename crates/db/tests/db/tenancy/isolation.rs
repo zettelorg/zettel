@@ -8,7 +8,7 @@ use zettel_api::{
 };
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Fixture, World};
+use zettel_test_support::fixtures::{Fixture, PageWorld, World};
 
 use super::invites::{invite, link, made};
 use super::{code, tenant_rows};
@@ -48,6 +48,9 @@ impl Untouched<'_> {
 #[tokio::test]
 async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     let (test_db, world, db) = world().await?;
+    for workspace in [&world.a, &world.b] {
+        PageWorld::create(&test_db, workspace).await?;
+    }
     let both = settle_in(&db, &world, &world.a, 1).await?;
     let elsewhere = settle_in(&db, &world, &world.b, 2).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
