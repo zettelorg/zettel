@@ -91,8 +91,8 @@ pub use ids::{
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
-    InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
-    NewInvitee,
+    InvitePreviewGrant, InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount,
+    NewInvite, NewInvitee,
 };
 pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
 pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};

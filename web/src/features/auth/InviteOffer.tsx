@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import { messageAt } from "@/api/form-problem";
-import type { InvitePreview, InviteRole, InviteToken } from "@/api/types";
+import type { InvitePreview, InvitePreviewGrant, InviteRole, InviteToken } from "@/api/types";
 import { signOut } from "@/app/session";
 import { InviteSignIn } from "@/features/sso";
 import { Button, FormError } from "@/ui";
@@ -18,14 +18,24 @@ const asRole = {
   guest: "as a guest",
 } as const satisfies Record<InviteRole, string>;
 
+/** What the invite is for, after "invited you". */
+function toWhat(grant: InvitePreviewGrant): string {
+  switch (grant.kind) {
+    case "workspace":
+      return asRole[grant.role];
+    case "page":
+      return "to a page";
+  }
+}
+
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
 
 /** Who invites to what, and until when. The workspace's name is in the heading. */
 function Terms({ invite }: { invite: InvitePreview }) {
-  const { invited_by: inviter, role, expires_at: expiresAt } = invite;
+  const { invited_by: inviter, grant, expires_at: expiresAt } = invite;
   return (
     <p>
-      {inviter === null ? "You are invited" : `${inviter} invited you`} {asRole[role]}. The invite
+      {inviter === null ? "You are invited" : `${inviter} invited you`} {toWhat(grant)}. The invite
       works until {day.format(new Date(expiresAt))}.
     </p>
   );
