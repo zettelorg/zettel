@@ -113,8 +113,10 @@ describe("what a line says somebody can do", () => {
     const group = line(dialog, "Design");
     expect(within(group).getByText("Can edit")).toBeInTheDocument();
     expect(group).toHaveTextContent(
-      "All its members are guests, who never get more than “Can edit”",
+      "Added here with “Full access” · All its members are guests, who never get more than “Can edit”",
     );
+    // Said once: where the line is, and what it gives.
+    expect(group).not.toHaveTextContent("Added on this page");
     expect(line(dialog, "Gus")).toHaveTextContent(
       "Given more, but a guest never gets more than “Can edit”",
     );

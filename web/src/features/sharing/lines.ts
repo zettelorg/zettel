@@ -55,9 +55,9 @@ export function detailOf(line: Line, directory: Directory, here: Here): string {
     direct !== null && direct.level !== level
       ? `Added here with “${levelNames[direct.level]}”`
       : null;
-  const parts = [reasonOf(source, here), own, cut(line), sizeOf(line, directory)].filter(
-    (part) => part !== null,
-  );
+  // "Added here with …" says where it comes from already.
+  const reason = own !== null && source.from === "here" ? null : reasonOf(source, here);
+  const parts = [reason, own, cut(line), sizeOf(line, directory)].filter((part) => part !== null);
   const facts = parts.join(" · ");
   return grantee.kind === "group" ? `${facts}. ${groupTrust}` : facts;
 }
