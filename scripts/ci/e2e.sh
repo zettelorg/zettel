@@ -46,9 +46,8 @@ cleanup() {
   docker network rm "$run" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-# Without these an interrupt ends the browser of one spec, and the next spec starts.
+# Without this an interrupt ends the browser of one spec, and the next spec starts.
 trap 'exit 130' INT
-trap 'exit 143' TERM
 
 # Says why a spec failed, with the logs of its server and of Postgres.
 report() {
