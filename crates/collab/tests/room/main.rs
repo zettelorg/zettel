@@ -16,6 +16,8 @@ mod presence;
 #[cfg(test)]
 mod pure;
 #[cfg(test)]
+mod rescues;
+#[cfg(test)]
 mod saving;
 #[cfg(test)]
 mod start_over;
