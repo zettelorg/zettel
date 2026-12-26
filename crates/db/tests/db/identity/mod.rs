@@ -4,5 +4,5 @@ mod accounts;
 mod admin;
 mod reset_links;
 mod resets;
-mod sessions;
+pub(crate) mod sessions;
 mod setup;

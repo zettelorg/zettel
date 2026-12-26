@@ -143,6 +143,13 @@ impl Refusal {
         "only an admin of this server may do this",
     );
 
+    /// For the right password of an account that has to sign in through the provider. A wrong one stays
+    /// `invalid_credentials`, so this tells nobody anything about somebody else's account.
+    pub const PASSWORD_SIGN_IN_OFF: Self = Self::new(
+        ApiErrorCode::PasswordSignInOff,
+        "this account signs in through the provider, not with a password",
+    );
+
     /// For a setup, invite or reset link that cannot be used. One answer for all of them, so that it
     /// does not tell whether there ever was such a link.
     pub const LINK_INVALID: Self =

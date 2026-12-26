@@ -9,32 +9,24 @@ use uuid::Uuid;
 use zettel_api::{PasswordSignIn, SessionId, UserId};
 
 use crate::write::WriteTx;
-use crate::{AccountSignal, Db, DbError};
+use crate::{AccountSignal, DbError};
 
-impl Db {
-    /// Whether `policy` lets `user` sign in with a password: everyone, or only those whom another
-    /// admin made an admin. That the provider's group makes somebody one does not count, because a
-    /// password would then outlive the group.
-    ///
-    /// Ask it only about somebody who has just typed the right password.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the query fails.
-    pub async fn may_use_password(
-        &self,
-        user: UserId,
-        policy: PasswordSignIn,
-    ) -> Result<bool, DbError> {
-        match policy {
-            PasswordSignIn::Everyone => Ok(true),
-            PasswordSignIn::Admins => Ok(sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND instance_role = 'admin')",
-            )
-            .bind(user.0)
-            .fetch_one(&self.pool)
-            .await?),
-        }
+/// Whether `policy` lets a password sign `user` in: everyone's, or only that of somebody whom another
+/// admin made an admin. That the provider's group makes somebody one does not count, because a password
+/// would then outlive the group.
+pub(crate) async fn password_counts(
+    conn: &mut PgConnection,
+    user: UserId,
+    policy: PasswordSignIn,
+) -> Result<bool, DbError> {
+    match policy {
+        PasswordSignIn::Everyone => Ok(true),
+        PasswordSignIn::Admins => Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND instance_role = 'admin')",
+        )
+        .bind(user.0)
+        .fetch_one(conn)
+        .await?),
     }
 }
 
