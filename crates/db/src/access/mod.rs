@@ -2,7 +2,7 @@
 //!
 //! This module and [`crate::tree`] are public only so that what no other module calls yet is not dead
 //! code. Outside this crate they are of no use: whatever changes something takes a
-//! [`WorkspaceTx`](crate::write::WorkspaceTx), which only this crate can open.
+//! `WorkspaceTx`, which only this crate can open.
 
 mod entries;
 mod grants;
