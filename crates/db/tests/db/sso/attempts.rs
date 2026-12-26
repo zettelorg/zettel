@@ -10,6 +10,7 @@ use zettel_test_support::fixtures::{Actor, ISSUER};
 
 use super::support::{Server, state};
 use crate::identity::sessions::verified;
+use crate::identity::still_waits;
 use crate::support::{refused_as, run};
 
 fn home() -> Result<ReturnPath> {
@@ -176,8 +177,7 @@ async fn an_attempt_waits_for_a_reset_and_is_not_made() -> Result<()> {
             db.begin_sso(&state(1), ISSUER, purpose).await
         }
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(starting.try_join_next().is_none(), "it did not wait");
+    still_waits(&server.test, &mut starting, 1).await?;
     reset.commit().await?;
     let refused = starting.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::InvalidCredentials));
