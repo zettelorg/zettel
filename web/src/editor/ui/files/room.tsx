@@ -6,7 +6,8 @@ import { Button } from "@/ui";
 import { useCanEdit } from "../useCanEdit";
 import { leaveOnEscape, type Reached } from "./controls";
 import { type FileBlockKind, fileIdOf } from "./kinds";
-import type { Fetched } from "./lazy";
+import type { Fetched } from "../lazy";
+import type { FileParts } from "./lazy";
 import { plainName } from "./names";
 import { storedShape, widthOf } from "./shape";
 
@@ -15,7 +16,7 @@ import "./room.css";
 export const UNLOADED = "Pictures and files could not be loaded";
 
 /** How far the fetching is of what will draw the block. */
-type Coming = Exclude<Fetched["is"], "here">;
+type Coming = Exclude<Fetched<FileParts>["is"], "here">;
 
 export interface UnloadedProps extends Reached {
   kind: FileBlockKind;
