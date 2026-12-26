@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { keys } from "./api/keys";
+import type { PendingConnection } from "./api/types";
 import { completeSignIn, signOut } from "./app/session";
 import { signInPrompt } from "./app/sign-in-prompt";
 import { leaveFor } from "./lib/leave";
@@ -15,6 +16,13 @@ vi.mock("./lib/leave", () => ({ leaveFor: vi.fn() }));
 
 const anonymous = () => ({ state: "anonymous" }) as const;
 const missing = /does not exist, or you may not see it/;
+/** What `/connect` asks for when it opens: a connection that waits for a yes. */
+const waiting: PendingConnection = {
+  kind: "sign_in",
+  provider: "authentik",
+  provider_email: null,
+  account_email: "ana@example.org",
+};
 
 describe("where a path leads", () => {
   it.each([
@@ -24,7 +32,7 @@ describe("where a path leads", () => {
     ["/invite", "Join a workspace"],
     ["/connect", "Connect your account"],
   ])("%s is open to anyone", async (path, text) => {
-    mockApi({ "GET /api/session": anonymous });
+    mockApi({ "GET /api/session": anonymous, "GET /api/auth/connect": () => waiting });
     const { router } = renderApp(path);
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(path);
