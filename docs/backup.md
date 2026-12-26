@@ -76,7 +76,7 @@ docker compose run --rm zettel verify
 | 1            | Something is damaged. Each page and each file is named with its id.      |
 | 2            | It could not look at everything. The last line says why, and what to do. |
 
-It says how far it is every few seconds. 100,000 pages took it less than a minute, with 100 MB of memory. With `--workspace family` at the end it
+It says how far it is every few seconds. 100,000 pages took it about a minute, with 100 MB of memory. With `--workspace family` at the end it
 looks only at the workspace with the address `family`.
 
 To see a page that it names, open any page of the same workspace. Take the last 32 characters of the address away, and put the id
