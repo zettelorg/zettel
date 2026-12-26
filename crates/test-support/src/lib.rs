@@ -18,13 +18,17 @@
 //! external Postgres, e.g. a CI service container), no container is started;
 //! only the template is rebuilt.
 
+mod browser;
 pub mod container;
 mod db_name;
 pub mod fixtures;
+pub mod page_client;
 mod template;
 mod test_db;
 
+pub use browser::{Browser, lines};
 pub use db_name::DbName;
+pub use page_client::PageClient;
 pub use template::{MIGRATOR, TEMPLATE_DB, build_template};
 pub use test_db::{TestDb, unreachable_pool};
 
