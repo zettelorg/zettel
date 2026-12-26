@@ -184,17 +184,18 @@ async fn sixty_pictures(who: &Member, page: PageId, picture: FileId) -> Result<(
     Ok(())
 }
 
-/// Five accounts take all that they can, read nothing of it, and ask for more. Everybody else gets their pictures.
+/// Seven accounts take all that they can, read nothing of it, and ask for more. Everybody else gets their
+/// pictures, more of them than there are places left, and slowly.
 #[tokio::test]
 async fn hundreds_of_downloads_that_nobody_reads_hold_up_nothing() -> Result<()> {
     let stage = behind_a_proxy().await?;
     let page = stage.pages.root;
-    let hogs = people(&stage, &stage.world.a.member, 4).await?;
+    let hogs = people(&stage, &stage.world.a.member, 6).await?;
     let video = upload(&hogs[0], page, content(40 * CHUNK)).await?.id;
     let picture = upload(&hogs[0], page, content(CHUNK / 2)).await?.id;
     let mut paused = Vec::new();
     for hog in &hogs {
-        for _ in 0..150 {
+        for _ in 0..100 {
             paused.push(Slow::download(hog, page, video).await?);
         }
     }

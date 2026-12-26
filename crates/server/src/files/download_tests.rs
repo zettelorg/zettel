@@ -70,9 +70,7 @@ async fn it_is_looked_at_only_now_and_then() -> Result<()> {
     let (mut download, ..) = begun(&test_db).await?;
     download.look_again = LOOK_AGAIN;
     test_db.run("DELETE FROM sessions", &[]).await?;
-    assert!(download.turn.is_some());
     assert!(download.next().await?.is_some());
-    assert!(download.turn.is_none(), "it waits for its reader");
     assert!(download.next().await?.is_none());
     drop(download);
     test_db.close().await

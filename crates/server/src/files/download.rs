@@ -23,11 +23,9 @@ pub(super) struct Download {
     /// When the access was looked at the last time.
     looked: Instant,
     look_again: Duration,
-    /// How many bytes are not read from the database yet.
-    left: u64,
-    /// Until those are read, or nobody wants them any more. A picture is read at once, so whoever receives a page
-    /// full of them slowly holds up nobody.
-    turn: Option<FileTurn>,
+    /// Until all of it was given out, or nobody wants it any more. A picture is taken at once, whether or not its
+    /// reader is slow: it fits into what the connection keeps for them.
+    _turn: FileTurn,
 }
 
 impl Download {
@@ -46,8 +44,7 @@ impl Download {
             bytes: file.blob.store().read(&file.blob, range),
             looked: Instant::now(),
             look_again: LOOK_AGAIN,
-            left: range.end - range.start,
-            turn: Some(turn),
+            _turn: turn,
         }
     }
 
@@ -61,11 +58,6 @@ impl Download {
 
     async fn next(&mut self) -> Result<Option<bytes::Bytes>, DbError> {
         let piece = self.bytes.next().await.transpose()?;
-        let read = piece.as_ref().map_or(0, bytes::Bytes::len) as u64;
-        self.left = self.left.saturating_sub(read);
-        if self.left == 0 {
-            self.turn = None;
-        }
         // After it was read: a reader who paused gets nothing that was fetched for them before.
         if piece.is_some() && self.looked.elapsed() >= self.look_again {
             self.db.is_still_readable(&self.page, self.file).await?;
