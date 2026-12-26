@@ -290,6 +290,14 @@ describe("a close code", () => {
     expect(step(at(live), close(4401), none).effects).toEqual([{ do: "sign_in" }]);
     // The same person is back.
     expect(step(state, { type: "signed_in" }, some).effects).toEqual([{ do: "connect" }]);
+    // A page that only waits to try again tries now: it may have been turned away for want of a session.
+    for (const waiting of ["retry", "room"] as const) {
+      const retrying = at({ is: "offline", waiting });
+      expect(step(retrying, { type: "signed_in" }, some).effects).toEqual([{ do: "connect" }]);
+    }
+    // One that asks the server what became of the page waits for the answer.
+    const asking = at({ is: "offline", waiting: "answer" });
+    expect(step(asking, { type: "signed_in" }, some).effects).toEqual([]);
   });
 
   it.each([

@@ -363,7 +363,8 @@ export function step(state: State, event: Event, having: Having): Step {
         return { state, effects: [{ do: "disconnect" }, { do: "connect" }] };
       return connect(state, waitsToTry(state));
     case "signed_in":
-      return connect(state, waitsFor(state, "sign_in"));
+      // Also for a page that waits to try again: its last try may have failed for want of a session.
+      return connect(state, waitsFor(state, "sign_in") || waitsToTry(state));
     case "answered":
       return answered(state, event.answer, having);
     case "opened":
