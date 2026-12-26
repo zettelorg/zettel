@@ -46,16 +46,6 @@ async function toApiError(what: string, res: Response): Promise<ApiError> {
   return new ApiError(res.status, message, body, retryAfter(res));
 }
 
-/** The typed answer of a route, or the error the server answered with. */
-async function answerOf<Routes extends RouteTable<Routes>, Route extends keyof Routes & string>(
-  route: Route,
-  path: string,
-  res: Response,
-): Promise<Routes[Route]["response"]> {
-  if (!res.ok) throw await toApiError(`${route.slice(0, route.indexOf(" "))} ${path}`, res);
-  return responseBody<Routes, Route>(route, res.status === 204 ? null : await res.json());
-}
-
 /**
  * How many bytes of request bodies are kept alive at a time. A browser lets a page keep 64 KiB of
  * them on their way after it is gone, all its `keepalive` requests together, and refuses outright
@@ -107,13 +97,14 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
       init.body = body;
     }
     // A read can be asked again by whoever comes back. A write cannot: see `keepAlive`.
-    if (method === "GET") return answerOf<Routes, Route>(route, path, await fetch(url, init));
-    const kept = keepAlive(body === null ? 0 : new TextEncoder().encode(body).length);
-    init.keepalive = kept.keepalive;
+    const kept = method === "GET" ? null : keepAlive(new TextEncoder().encode(body ?? "").length);
+    if (kept !== null) init.keepalive = kept.keepalive;
     try {
-      return await answerOf<Routes, Route>(route, path, await fetch(url, init));
+      const res = await fetch(url, init);
+      if (!res.ok) throw await toApiError(`${method} ${path}`, res);
+      return responseBody<Routes, Route>(route, res.status === 204 ? null : await res.json());
     } finally {
-      kept.over();
+      kept?.over();
     }
   };
 }

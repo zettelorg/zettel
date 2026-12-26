@@ -98,14 +98,6 @@ describe("typing a title", () => {
     expect(field).toHaveValue("Plan B");
   });
 
-  it("sends it at once when the page is left for another", async () => {
-    const served = editing();
-    const { user, router } = await open(addressOf(plan.node), served);
-    await user.type(await titleField(), " B");
-    await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
-    await waitFor(() => expect(served.titles()).toEqual(["Plan B"]));
-  });
-
   it("sends nothing while an input method composes, and sends when it is done", async () => {
     const served = editing();
     await open(addressOf(plan.node), served);

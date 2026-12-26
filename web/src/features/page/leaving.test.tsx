@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Page, PageEdit } from "@/api/types";
@@ -8,10 +9,15 @@ import { deferred } from "@/test/deferred";
 import { addressOf, edited, editing, open, P, plan, serve, titleField, trashed } from "./testing";
 
 /**
- * Sooner than the field sends by itself after the last key: what is sent within this time was
- * sent because of what happened, and not by the clock.
+ * Types into the title in a way that the clock never sends: an input method is composing, which
+ * holds the text in the field. Whatever is sent after this was sent because of what happened next.
  */
-const AT_ONCE = { timeout: 150 };
+async function typeHeld(user: UserEvent, text: string) {
+  const field = await titleField();
+  fireEvent.compositionStart(field);
+  await user.type(field, text);
+  return field;
+}
 
 /**
  * The writes of a title that go out from now on, with whether the browser keeps each alive.
@@ -67,17 +73,17 @@ describe("a title that was just typed", () => {
     const served = editing();
     const writes = watchWrites();
     const { user } = await open(addressOf(plan.node), served);
-    await user.type(await titleField(), " B");
+    await typeHeld(user, " B");
     go();
-    await waitFor(() => expect(writes()).toEqual([{ title: "Plan B", keepalive: true }]), AT_ONCE);
+    await waitFor(() => expect(writes()).toEqual([{ title: "Plan B", keepalive: true }]));
   });
 
   it("is sent in that moment when the page is left for another screen", async () => {
     const served = editing();
     const { user, router } = await open(addressOf(plan.node), served);
-    await user.type(await titleField(), " B");
+    await typeHeld(user, " B");
     void router.navigate({ to: "/w/$slug", params: { slug: "family" } });
-    await waitFor(() => expect(served.titles()).toEqual(["Plan B"]), AT_ONCE);
+    await waitFor(() => expect(served.titles()).toEqual(["Plan B"]));
   });
 
   it("is sent next to the one that is on its way when the window goes", async () => {
@@ -88,7 +94,8 @@ describe("a title that was just typed", () => {
     await waitFor(() => expect(served.titles()).toEqual(["Plan one"]));
     await user.type(field, " two");
     fireEvent(window, new Event("pagehide"));
-    await waitFor(() => expect(served.titles()).toEqual(["Plan one", "Plan one two"]), AT_ONCE);
+    // Nothing else would send it: one title is on its way, and its answer is held.
+    await waitFor(() => expect(served.titles()).toEqual(["Plan one", "Plan one two"]));
     for (const answer of served.held) answer();
   });
 });
