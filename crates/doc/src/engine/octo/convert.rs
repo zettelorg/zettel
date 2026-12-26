@@ -136,14 +136,22 @@ pub(super) fn append_delta(runs: &mut Vec<TextRun>, delta: TextDelta) {
         };
         let mark = |(name, value): (String, Any)| (MarkName::stored(name), mark_from_any(&value));
         let marks: Marks = format.into_iter().flatten().map(mark).collect();
-        match runs.last_mut() {
-            Some(last) if last.marks == marks => last.text.push_str(&text),
-            Some(_) | None => runs.push(TextRun { text, marks }),
-        }
+        append_run(runs, &text, &marks);
     }
 }
 
-fn delta_from_run(run: &TextRun) -> TextDeltaOp {
+pub(super) fn append_run(runs: &mut Vec<TextRun>, text: &str, marks: &Marks) {
+    match runs.last_mut() {
+        _ if text.is_empty() => {}
+        Some(last) if last.marks == *marks => last.text.push_str(text),
+        Some(_) | None => runs.push(TextRun {
+            text: text.to_owned(),
+            marks: marks.clone(),
+        }),
+    }
+}
+
+pub(super) fn delta_from_run(run: &TextRun) -> TextDeltaOp {
     let mark =
         |(name, value): (&MarkName, &MarkValue)| (name.as_str().to_owned(), mark_to_any(value));
     let format: TextAttributes = run.marks.iter().map(mark).collect();

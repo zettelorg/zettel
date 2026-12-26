@@ -4,6 +4,7 @@ mod convert;
 mod load;
 mod range;
 mod read;
+mod text;
 mod unseen;
 mod write;
 
@@ -28,7 +29,7 @@ use super::ranges::{Ranges, union};
 use super::size::SizeBudget;
 use super::snapshot::{Snapshot, Stored};
 use super::tree::Revision;
-use super::unseen::{Erased, UnseenText, new_text};
+use super::unseen::{AddedText, Erased, UnseenText, added_text};
 use super::update::{ROOT, UpdateScan, scan};
 use super::{Applied, ClientId, Config, DocEngine, Edit, Tree};
 
@@ -172,10 +173,10 @@ impl DocEngine for OctoEngine {
         Ok(applied?)
     }
 
-    fn new_text(&self, update: &[u8]) -> String {
+    fn added_text(&self, update: &[u8], client: ClientId) -> Vec<AddedText> {
         let found = scan(update, self.config.limits.update_structs);
-        let new = found.map(|found| new_text(&found, &self.clocks));
-        new.unwrap_or_default()
+        let added = found.map(|found| added_text(&found, &self.clocks, client));
+        added.unwrap_or_default()
     }
 
     fn clients(&self) -> usize {
@@ -393,8 +394,9 @@ impl OctoEngine {
     /// Notes where everything is that is about to be deleted. Returns the text that nobody has
     /// named among it.
     fn bury(&mut self, named: &Ranges) -> Result<Vec<UnseenText>, Fault> {
+        let named = self.graves.named_first(named);
         let (root, nodes, graves) = (&self.root, &self.nodes, &mut self.graves);
-        contained(|| unseen::dying_text(root, named, nodes, graves))
+        contained(|| unseen::dying_text(root, &named, nodes, graves))
     }
 
     /// What the engine underneath holds back would be stored, and break the document of whoever

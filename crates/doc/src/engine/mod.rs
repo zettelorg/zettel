@@ -105,7 +105,7 @@ pub use octo::OctoEngine;
 pub use protocol::{Message, MessageError, MessagePart};
 pub use snapshot::{Snapshot, Stored};
 pub use tree::{Element, Node, Revision, TextRun, Tree};
-pub use unseen::{Erased, UnseenText};
+pub use unseen::{AddedText, Erased, UnseenText};
 pub use value::{AttrValue, Attributes, Number, OpaqueValue};
 
 /// What an update did to the document.
@@ -166,10 +166,13 @@ pub trait DocEngine: Sized + Send {
     /// the update; only a crafted update causes one. Both are always the doing of this peer.
     fn apply_update(&mut self, update: &[u8], writer: ClientId) -> Result<Applied, ApplyError>;
 
-    /// The characters that an update brings and this document does not have, without those it deletes
-    /// again. An update that only repeats what is known gives none, and neither does one that is not
-    /// valid.
-    fn new_text(&self, update: &[u8]) -> String;
+    /// Every letter that an update adds under the id of this client and this document does not have,
+    /// also what the same update deletes again and what it brings for a place that is gone. Each piece
+    /// has the clock of its first letter, and they come in the order of their clocks.
+    ///
+    /// Ask before applying the update. One that only repeats what is known adds nothing, and neither
+    /// does one that is not valid. The answer is never longer than the update.
+    fn added_text(&self, update: &[u8], client: ClientId) -> Vec<AddedText>;
 
     /// How many client ids have ever written in the document.
     fn clients(&self) -> usize;

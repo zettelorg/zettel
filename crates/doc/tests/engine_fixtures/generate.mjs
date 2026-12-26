@@ -322,3 +322,35 @@ save("messages", messages());
   }
   save("corpus", records);
 }
+
+/**
+ * Ana's page puts back what she had typed, in two places, and she deletes some of it at once. Her
+ * browser sends all that as one update. `added` is every letter in it as Yjs reads it, with its clock.
+ */
+{
+  const ana = new Client(11);
+  const blocks = ["first", "second"].map((id) =>
+    schema.node("textBlock", { id }, schema.text(`Seen in ${id}`)),
+  );
+  ana.edit((tr) => tr.insert(0, blocks));
+  const base = ana.take();
+  const start = ana.doc.store.clients.get(11).at(-1);
+  const known = start.id.clock + start.length;
+  const typed = (at, text) => ana.edit((tr) => tr.insert(at, schema.text(text)));
+  typed(1, "one 🔥 two");
+  ana.edit((tr) => tr.delete(5, 8));
+  typed(4, " and a half");
+  const updates = ana.take();
+  const merged = Y.mergeUpdates(updates);
+  const { structs } = Y.decodeUpdate(merged);
+  const letters = structs.filter(({ content }) => content instanceof Y.ContentString);
+  if (letters.some(({ id }) => id.clock < known)) throw new Error("that was there before");
+  save("rescued", [
+    ...base.map(update),
+    ["rescued", merged],
+    ...letters.flatMap(({ id, content }) => [
+      ["clock", String(id.clock)],
+      ["letters", content.str],
+    ]),
+  ]);
+}

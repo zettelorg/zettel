@@ -73,6 +73,13 @@ pub enum EditRefusal {
     NoSuchElement,
     #[error("the index is past the end of the {len} children")]
     IndexOutOfRange { len: usize },
+    #[error("there is no such text")]
+    NoSuchText,
+    #[error("the range is not one in the {len} UTF-16 units of the text")]
+    TextOutOfRange { len: usize },
+    /// Yjs replaces both halves of a character that is cut in two.
+    #[error("offset {at} is inside a character")]
+    InsideCharacter { at: usize },
     #[error("the edit would nest more than {max} elements")]
     NestedTooDeeply { max: usize },
     #[error("the document would grow past {max} bytes")]
