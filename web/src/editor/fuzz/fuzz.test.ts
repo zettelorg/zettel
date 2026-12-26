@@ -1,5 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
+import { clearTimers } from "@/test/rest";
+
 import { describeWorld, shrink } from "./explain";
 import { Shuffle } from "./network";
 import { AfterCommit, type Trouble } from "./socket/afterCommit";
@@ -63,11 +65,16 @@ interface Finding {
   example: Trace;
 }
 
+/** Their timers hold them: until they have run, and until nobody has a note of them any more. */
+async function freeEditors(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  clearTimers();
+}
+
 async function findFailures(makeNetwork: MakeNetwork, mix: MixName): Promise<Finding[]> {
   const findings = new Map<string, Finding>();
   for (let seed = FIRST_SEED; seed < FIRST_SEED + TRACES; seed++) {
-    // Editors are freed only once their timers have run.
-    if (seed % 20 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    if (seed % 20 === 0) await freeEditors();
     const trace = generateTrace(seed, mix, LENGTH);
     const failures = runTrace(makeNetwork, trace);
     const kinds = new Map(
