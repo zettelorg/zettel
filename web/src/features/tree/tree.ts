@@ -8,8 +8,12 @@ export const LiveTree = createContext<Live | null>(null);
 
 /** What there is to show outside a workspace: a tree that never loads. */
 const idle = new TreeStore(
-  { part: () => new Promise(() => undefined), pages: () => Promise.resolve([]) },
-  { gone: () => undefined, saved: () => undefined },
+  {
+    part: () => new Promise(() => undefined),
+    pages: () => Promise.resolve([]),
+    spaces: () => new Promise(() => undefined),
+  },
+  { gone: () => undefined, saved: () => undefined, spaces: () => undefined },
   () => undefined,
 );
 

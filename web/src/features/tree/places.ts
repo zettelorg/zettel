@@ -1,20 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
-
 import type { ParentRef, Space, UserId } from "@/api/types";
-import { useMe, useWorkspace } from "@/app/session";
+import { useMe } from "@/app/session";
 
 import type { Tree } from "./model";
 import { isOwnSpace } from "./names";
-import { spacesQuery } from "./queries";
-import { useTree } from "./tree";
+import { useTree, useTreeView } from "./tree";
 
 /**
- * The spaces the reader can open, as far as they are known. They are asked for when the socket
- * is ready, next to the tree, and again whenever it says that they changed: this only listens.
+ * The spaces the reader can open, or `undefined` until they are known. They come with the tree,
+ * and change on screen in the same step as the tree does.
  */
 export function useSpaces(): readonly Space[] | undefined {
-  const { id } = useWorkspace();
-  return useQuery({ ...spacesQuery(id), enabled: false }).data;
+  const view = useTreeView();
+  return view.loaded ? view.spaces : undefined;
 }
 
 /** A place a page can be put in, by name, as it reads in a sentence. */

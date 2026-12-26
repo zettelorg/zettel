@@ -92,6 +92,9 @@ describe("the pages of a workspace, live", () => {
     await settled();
     expect(titles()).toEqual(["Page 1"]);
     expect(client.getQueryData(keys.recent(workspace))).toEqual([visit(1), visit(2)]);
+    // The spaces are shown with the tree, and are in the cache for every other screen.
+    expect(live.store.view().spaces).toEqual([aSpace(1)]);
+    expect(client.getQueryData(keys.spaces(workspace))).toEqual([aSpace(1)]);
   });
 
   it("asks for the parts of the tree one after the other, each after the last page of the one before", async () => {
@@ -170,8 +173,9 @@ describe("the pages of a workspace, live", () => {
       expect(client.getQueryData(keys.page(workspace, page(1)))).toBeUndefined();
       expect(client.getQueryData(keys.access(workspace, page(1)))).toBeUndefined();
       expect(client.getQueryData(keys.recent(workspace))).toEqual([visit(2)]);
-      // Only the tree: the rest of the workspace is as it was.
-      expect(api.calls(`GET ${W}/spaces`)).toHaveLength(1);
+      // The spaces come with the tree, at the same time. The rest of the workspace is as it was.
+      expect(api.calls(`GET ${W}/spaces`)).toHaveLength(2);
+      expect(api.calls(`GET ${W}/favorites`)).toHaveLength(1);
     },
   );
 

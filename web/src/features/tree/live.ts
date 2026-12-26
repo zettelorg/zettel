@@ -5,7 +5,7 @@ import type { WorkspaceId } from "@/api/types";
 import type { MoveInput } from "./actions";
 import { forgetPages, watchWorkspace, type WorkspaceEnd } from "./events";
 import { treeSource } from "./load";
-import { savedTree } from "./queries";
+import { savedTree, spacesQuery } from "./queries";
 import { Slot } from "./slot";
 import { TreeStore } from "./store";
 
@@ -36,6 +36,7 @@ const waitAfter = (failures: number) =>
  */
 export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
   const saved = savedTree(workspace);
+  const spaces = spacesQuery(workspace);
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let saving: ReturnType<typeof setTimeout> | undefined;
   let connected = false;
@@ -53,6 +54,8 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
     treeSource(workspace),
     {
       gone: (ids) => forgetPages(client, workspace, ids),
+      // For every other screen that shows the spaces: they are in the cache as they are on screen.
+      spaces: (list) => client.setQueryData(spaces.queryKey, [...list]),
       // Copying the tree costs time with its size, so a burst of changes is saved once.
       saved: () => {
         saving ??= later(() => {
@@ -66,8 +69,7 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
 
   /** A tree that was saved in this browser is shown until the server's is there. */
   const seed = () => {
-    const snapshot = client.getQueryData(saved.queryKey);
-    if (snapshot !== undefined) store.seed(snapshot);
+    store.seed(client.getQueryData(saved.queryKey), client.getQueryData(spaces.queryKey));
   };
 
   const connect: Live["connect"] = (onEnd) => {

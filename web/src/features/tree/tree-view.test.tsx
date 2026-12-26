@@ -181,6 +181,17 @@ describe("what others change", () => {
     expect(rowNames()).toEqual(["Engineering", "Minutes", "Recipes", "Private", "Diary"]);
   });
 
+  it("takes a space away with its pages when the reader may no longer open it", async () => {
+    const { say, api } = await openTree({ pages: family });
+    api.mock({
+      [`GET ${W}/tree`]: () => aPart(family.filter(({ space_id }) => space_id === mine.id)),
+      [`GET ${W}/spaces`]: () => [mine],
+    });
+    say({ type: "access_changed" });
+    await waitFor(() => expect(rowNames()).toEqual(["Private", "Diary"]));
+    expect(api.calls(`GET ${W}/spaces`)).toHaveLength(2);
+  });
+
   it("keeps focus in the tree when the page that had it is removed", async () => {
     const { say } = await openTree({ pages: family });
     act(() => row("Notes").focus());
