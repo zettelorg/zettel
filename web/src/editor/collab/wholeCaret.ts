@@ -76,9 +76,10 @@ function leaveAll({ doc: before }: EditorState, now: EditorState): Transaction |
 /** Halves of an emoji without the other one. It can be in the next text, with other marks. */
 const HALF = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
-function halvesIn(node: Node): number {
+function halvesIn(doc: Node, from: number, to: number): number {
   let halves = 0;
-  node.descendants(({ text }) => {
+  // Those that begin or end there too: what is changed can be beside the half that stays.
+  doc.nodesBetween(Math.max(from - 1, 0), Math.min(to + 1, doc.content.size), ({ text }) => {
     halves += text?.match(HALF)?.length ?? 0;
   });
   return halves;
@@ -90,15 +91,12 @@ function halvesIn(node: Node): number {
  * stands there, but a command can be given any place.
  */
 function tearsEmoji({ before, doc, docChanged }: Transaction): boolean {
-  if (!docChanged) return false;
-  const known = new Set(before.children);
-  const changed = doc.children.filter((node) => !known.has(node));
-  const halves = changed.reduce((sum, node) => sum + halvesIn(node), 0);
-  if (halves === 0) return false;
+  const from = docChanged ? before.content.findDiffStart(doc.content) : null;
+  const end = from === null ? null : before.content.findDiffEnd(doc.content);
+  if (from === null || !end) return false;
+  const halves = halvesIn(doc, from, Math.max(from, end.b));
   // What is broken already must not keep anybody from writing there.
-  const kept = new Set(doc.children);
-  const old = before.children.filter((node) => !kept.has(node));
-  return halves > old.reduce((sum, node) => sum + halvesIn(node), 0);
+  return halves > 0 && halves > halvesIn(before, from, Math.max(from, end.a));
 }
 
 /**

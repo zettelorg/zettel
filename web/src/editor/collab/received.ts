@@ -222,14 +222,13 @@ export class Received {
     const taken = new Map<string, Span[][]>();
     // Of two that say the same, first the one that is nowhere else.
     const isElsewhere = ({ spans }: Run) => Number(this.lineage.missingOf(spans).length === 0);
-    for (const { text, spans } of runs.toSorted((a, b) => isElsewhere(a) - isElsewhere(b))) {
-      if (isFree(spans)) taken.set(text, [...(taken.get(text) ?? []), spans]);
-    }
+    for (const { text, spans } of runs.toSorted((a, b) => isElsewhere(a) - isElsewhere(b)))
+      taken.set(text, [...(taken.get(text) ?? []), spans]);
     for (const { text, spans, holder } of runsOf([...added], isNew)) {
       // It must not use up what another one is a copy of.
       if (this.isKnown(spans)) continue;
       const from =
-        taken.get(text)?.shift() ?? this.lostWith(holder, text, spans) ?? restOf(runs, text);
+        taken.get(text)?.find(isFree) ?? this.lostWith(holder, text, spans) ?? restOf(runs, text);
       if (from && isFree(from)) this.add(from, spans);
     }
   }
