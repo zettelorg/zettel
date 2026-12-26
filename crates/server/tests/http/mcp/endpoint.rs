@@ -283,6 +283,33 @@ async fn a_call_counts_once() -> Result<()> {
     db.close().await
 }
 
+/// The endpoint is around the application, and still behind the limits of an account and its tokens. A slow
+/// machine may see some more go through.
+#[tokio::test]
+async fn the_limits_of_a_token_hold_here_as_well() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let token = world
+        .a
+        .api_token(&db, &world.a.owner, TokenScope::Read)
+        .await?;
+    let bearer = format!("Bearer {token}");
+    let mut let_through = 0;
+    let refused = loop {
+        let call = post(&app, "", &message("server/discover", json!({})));
+        let answer = call.header(header::AUTHORIZATION, &bearer).send().await?;
+        if answer.status != 200 {
+            break answer;
+        }
+        let_through += 1;
+        assert!(let_through < 5000, "there is no limit");
+    };
+    assert_eq!(refused.refused_as()?, (429, ApiErrorCode::RateLimited));
+    assert!(refused.headers.contains_key(header::RETRY_AFTER));
+    has_what_every_answer_has(&refused.headers);
+    assert!(let_through >= 600, "{let_through}");
+    db.close().await
+}
+
 /// The line is what the page that comes out of it says as well.
 #[tokio::test]
 async fn a_page_is_made_and_changed_with_the_line_that_was_read() -> Result<()> {

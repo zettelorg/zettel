@@ -142,6 +142,25 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
     scene.db.close().await
 }
 
+/// Of several ids in a path the last one says most.
+#[tokio::test]
+async fn a_line_is_about_the_person_who_goes_into_a_group() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, admin) = (&scene.world.a, &scene.world.a.admin);
+    let token = trusted(&scene.db, a, admin, TokenScope::Admin).await?;
+    let add = json!({ "group_id": a.group, "user_id": a.guest.id });
+    let assistant = Assistant::new(&scene.app, token);
+    assistant.call("add_group_member", add).await?.done()?;
+    let [line] = scene
+        .settled(admin)
+        .await?
+        .try_into()
+        .ok()
+        .context("not one line")?;
+    assert_eq!(line.subject, Some(a.guest.id.0.to_string()));
+    scene.db.close().await
+}
+
 /// A program that is not let in has changed nothing, and has no line.
 #[tokio::test]
 async fn whoever_is_not_let_in_leaves_no_line() -> Result<()> {
