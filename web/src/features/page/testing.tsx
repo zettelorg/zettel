@@ -1,0 +1,143 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import type { Favorite, Me, Page, PageNode, Space } from "@/api/types";
+import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
+import { testId, testTime } from "@/test/ids";
+import { signedIn } from "@/test/people";
+import { renderApp } from "@/test/render-app";
+import { ana, aPage, aSpace, ben, positions } from "@/test/sharing";
+import { mockSockets } from "@/test/socket-mock";
+
+export const W = "/api/workspaces/{workspace_id}";
+export const P = `${W}/pages/{page_id}`;
+
+const digits = (node: Pick<PageNode, "id">) => node.id.replaceAll("-", "");
+
+/** Where a page is shown, by its id alone. Any title before the id leads to the same page. */
+export const addressOf = (node: Pick<PageNode, "id">, slug = "") =>
+  `/w/family/p/${slug === "" ? "" : `${slug}-`}${digits(node)}`;
+
+/** "Roadmap" at the top of General, with "Plan" in it and "Budget" in that. */
+export const roadmap = aPage({
+  id: testId("PageId", 9),
+  title: "Roadmap",
+  placement: { at: "root" },
+  position: positions[0],
+});
+export const plan = aPage({ position: positions[0] });
+export const budget = aPage({
+  id: testId("PageId", 11),
+  title: "Budget",
+  icon: "💰",
+  placement: { at: "child", parent_id: plan.node.id },
+  position: positions[0],
+});
+
+/** A page as the server answers for it once it is in the trash. */
+export function trashed(page: Page): Page {
+  return {
+    ...page,
+    state: {
+      state: "trashed",
+      at: testTime("2026-12-22T10:00:00Z"),
+      by: { user_id: ben, display_name: "Ben" },
+    },
+  };
+}
+
+export const privateSpace = aSpace({
+  id: testId("SpaceId", 2),
+  name: "Ana",
+  kind: { kind: "private", owner: ana },
+  position: positions[1],
+});
+
+export interface Serving {
+  /** The pages the server has. Those that are not in the trash make up the tree. */
+  pages?: readonly Page[];
+  spaces?: readonly Space[];
+  favorites?: readonly Favorite[];
+  me?: Partial<Me>;
+  more?: MockHandlers;
+}
+
+/**
+ * Plays the server of the workspace "Family" for Ana: the tree, the spaces, and each page's own
+ * answer. `change` puts another state of a page in its place, or takes the page away.
+ */
+export function serve({
+  pages = [roadmap, plan, budget],
+  spaces = [aSpace(), privateSpace],
+  favorites = [],
+  me,
+  more,
+}: Serving = {}) {
+  const known = new Map(pages.map((page) => [page.node.id, page]));
+  const live = () => [...known.values()].filter(({ state }) => state.state === "live");
+  const sockets = mockSockets();
+  const api = mockApi({
+    "GET /api/session": () => signedIn(me),
+    [`GET ${W}/tree`]: () => ({ pages: live().map(({ node }) => node), next: null }),
+    [`GET ${W}/pages`]: ({ query }) =>
+      live()
+        .map(({ node }) => node)
+        .filter(({ id }) => query["ids"]?.split(",").includes(id)),
+    [`GET ${W}/spaces`]: () => [...spaces],
+    [`GET ${W}/favorites`]: () => [...favorites],
+    [`GET ${W}/recent`]: () => [],
+    [`GET ${P}`]: ({ path }) => known.get(path.page_id) ?? apiFailure("not_found"),
+    [`PUT ${P}/visit`]: () => null,
+    ...more,
+  });
+  /** Says something on every connection of the workspace. */
+  const say = (event: object) => {
+    act(() => {
+      for (const socket of sockets) {
+        socket.accept();
+        socket.deliver(event);
+      }
+    });
+  };
+  return {
+    api,
+    sockets,
+    say,
+    change: (page: Page) => known.set(page.node.id, page),
+    remove: (page: Page) => known.delete(page.node.id),
+  };
+}
+
+export type Served = ReturnType<typeof serve>;
+
+/** Opens the app at `path`, and says `ready` on the workspace's socket, which loads the tree. */
+export async function open(path: string, served: Served) {
+  const app = renderApp(path);
+  await waitFor(() => {
+    if (served.sockets.length === 0) throw new Error("no socket yet");
+  });
+  served.say({ type: "ready" });
+  return { ...app, user: userEvent.setup() };
+}
+
+/** The field the title of the page is typed in. */
+export const titleField = () => screen.findByRole("textbox", { name: "Title" });
+
+/** The breadcrumbs, as text, one entry for each step. */
+export function crumbs(): string[] {
+  const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
+  return [...nav.querySelectorAll("li")].map((item) => item.textContent.replace(/\/$/, ""));
+}
+
+/** An answer of `PATCH` for a page: the page with the edit made. */
+export function edited(page: Page, body: { edit: string; title?: string; icon?: string }): Page {
+  const { node } = page;
+  switch (body.edit) {
+    case "set_title":
+      return { ...page, node: { ...node, title: (body.title ?? "").trim() } };
+    case "set_icon":
+      return { ...page, node: { ...node, icon: body.icon ?? null } };
+    default:
+      return { ...page, node: { ...node, icon: null } };
+  }
+}

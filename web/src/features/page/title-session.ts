@@ -9,8 +9,6 @@ import {
 
 /** What a title needs of the app around it. */
 export interface TitleSessionOptions {
-  /** The title as the server has it now. */
-  server: () => string;
   /** Sends a title. It rejects when the title was not saved, or when nobody knows. */
   rename: (title: string) => Promise<unknown>;
   /** Whether a failure leaves open what the server did: no answer came, as opposed to a refusal. */
@@ -28,9 +26,12 @@ export class TitleSession {
   readonly #options: TitleSessionOptions;
   readonly #listeners = new Set<() => void>();
   #state: TitleState = untouched;
+  #server: string;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(options: TitleSessionOptions) {
+  /** `server` is the title as the server has it now. `serverChanged` says when it changes. */
+  constructor(server: string, options: TitleSessionOptions) {
+    this.#server = server;
     this.#options = options;
   }
 
@@ -45,7 +46,7 @@ export class TitleSession {
 
   /** The field's text changed. */
   typed(text: string): void {
-    this.#apply({ type: "typed", text: singleLine(text), server: this.#server(), now: Date.now() });
+    this.#apply({ type: "typed", text: singleLine(text), server: this.#server, now: Date.now() });
   }
 
   /** An input method started or finished putting a character together. */
@@ -55,21 +56,18 @@ export class TitleSession {
 
   /** The field was left, Enter was pressed, or the person asked to try again. */
   flush(): void {
-    this.#apply({ type: "flush", server: this.#server() });
+    this.#apply({ type: "flush", server: this.#server });
   }
 
   /** The page is left, or the window is. */
   leave(): void {
-    this.#apply({ type: "leave", server: this.#server() });
+    this.#apply({ type: "leave", server: this.#server });
   }
 
   /** The server's title changed. */
   serverChanged(title: string): void {
+    this.#server = title;
     this.#apply({ type: "server", title });
-  }
-
-  #server(): string {
-    return this.#options.server();
   }
 
   #apply(event: TitleEvent): void {
@@ -88,7 +86,7 @@ export class TitleSession {
     if (due === null) return;
     this.#timer = setTimeout(
       () => {
-        this.#apply({ type: "tick", server: this.#server(), now: Date.now() });
+        this.#apply({ type: "tick", server: this.#server, now: Date.now() });
       },
       Math.max(0, due - Date.now()),
     );

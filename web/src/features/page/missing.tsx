@@ -1,0 +1,41 @@
+import { notFound, useRouter } from "@tanstack/react-router";
+import { useLayoutEffect } from "react";
+
+import type { PageId } from "@/api/types";
+import { useWorkspace } from "@/app/session";
+import { pageRef } from "@/features/tree";
+
+export interface MissingProps {
+  /** The page the address names, or `null` when it names none. */
+  id: PageId | null;
+  /** The part of the address that stands for the page. */
+  address: string;
+}
+
+/**
+ * Stands where a page is not, or no longer: deleted, never there, or not shared with the reader.
+ * It shows the app's "not found" screen, the same for each of them.
+ *
+ * An address holds the title of its page for people to read. A page that was taken away must
+ * leave nothing behind, so the address is first replaced by one without the title: in the address
+ * bar, and in the entry of the browser's history that Back leads to.
+ */
+export function Missing({ id, address }: MissingProps) {
+  const router = useRouter();
+  const { slug } = useWorkspace();
+  const bare = id === null ? address : pageRef({ id, title: "" });
+  const clean = address === bare;
+
+  useLayoutEffect(() => {
+    if (clean) return;
+    void router.navigate({
+      to: "/w/$slug/p/$pageRef",
+      params: { slug, pageRef: bare },
+      replace: true,
+    });
+  }, [router, slug, bare, clean]);
+
+  if (clean) throw notFound();
+  // One empty frame, until the address is the bare one.
+  return null;
+}

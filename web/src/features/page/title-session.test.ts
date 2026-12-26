@@ -7,9 +7,7 @@ import { TitleSession } from "./title-session";
 function serve(title = "Plan") {
   const asked: { title: string; answer: () => void; refuse: (error: Error) => void }[] = [];
   const replaced: string[] = [];
-  const server = { title };
-  const session = new TitleSession({
-    server: () => server.title,
+  const session = new TitleSession(title, {
     rename: (sent) =>
       new Promise<void>((answer, refuse) => {
         asked.push({ title: sent, answer, refuse });
@@ -17,7 +15,7 @@ function serve(title = "Plan") {
     lost: (error) => error instanceof TypeError,
     replaced: (theirs) => replaced.push(theirs),
   });
-  return { session, asked, replaced, server };
+  return { session, asked, replaced };
 }
 
 /** Lets what follows an answer happen. */
@@ -74,9 +72,8 @@ describe("a title that is typed", () => {
   });
 
   it("says whose title it replaced, once it is saved", async () => {
-    const { session, asked, replaced, server } = serve();
+    const { session, asked, replaced } = serve();
     session.typed("Plan B");
-    server.title = "Roadmap";
     session.serverChanged("Roadmap");
     session.flush();
     expect(replaced).toEqual([]);

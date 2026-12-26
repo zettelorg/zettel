@@ -28,7 +28,7 @@ export interface PageHeadingProps {
    */
   place?: string;
   /** What takes focus on arrival in place of the heading: the field of a page without a title. */
-  arrival?: RefObject<HTMLElement | null>;
+  arrival?: RefObject<HTMLElement | null> | undefined;
   size?: keyof typeof sizes;
   className?: string;
 }
