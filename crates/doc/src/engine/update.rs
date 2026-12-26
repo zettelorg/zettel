@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use serde_json::Value as Json;
 
+use super::clocks::Clocks;
 use super::error::Refusal;
 use super::lib0::{MAX_SAFE_INTEGER, Reader, WireError};
 use super::ranges::{Ranges, union};
@@ -110,6 +111,23 @@ impl UpdateScan<'_> {
     /// The structs and the deleted ranges.
     pub(super) fn changes(&self) -> usize {
         self.structs + self.deleted.len()
+    }
+
+    /// How many of its `bytes` at most are for structs that a document with these clocks does not have.
+    /// Zero when it has all of them.
+    pub(super) fn bytes_new_to(&self, clocks: &Clocks, bytes: usize) -> usize {
+        let is_new = |(id, step): &(Id, &Step<'_>)| id.clock + step.len > clocks.of(id.client);
+        let steps = || self.sections.iter().flat_map(Section::steps);
+        if !steps().any(|step| is_new(&step)) {
+            return 0;
+        }
+        // Text is all that can be large. A unit of UTF-16 has at least one byte.
+        let known = steps().filter(|(_, step)| matches!(step.holds, Holds::Text(_)));
+        let known = known.map(|(id, step)| {
+            let units = clocks.of(id.client).saturating_sub(id.clock).min(step.len);
+            usize::try_from(units).unwrap_or(0)
+        });
+        bytes.saturating_sub(known.sum())
     }
 
     /// The deleted clocks of each client, each of them once.

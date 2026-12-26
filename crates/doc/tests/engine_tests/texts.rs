@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use zettel_doc::engine::{
-    AttrValue, Attributes, DocEngine, Edit, EditError, EditRefusal, Element, MarkName, MarkValue,
-    Marks, Node, NodePath, Number, OctoEngine, TextRun,
+    AttrValue, Attributes, DocEngine, Edit, EditError, EditRefusal, Element, Mark, MarkName,
+    MarkValue, Marks, Node, NodePath, Number, OctoEngine, TextRun,
 };
 
 use crate::crafted::{Bytes, ELEMENT, STRING, TYPE};
@@ -171,6 +171,94 @@ fn an_edit_that_changes_nothing_is_no_update() {
         let revision = engine.revision();
         assert_eq!(edit(&mut engine, &nothing), None, "{nothing:?}");
         assert_eq!(engine.revision(), revision);
+    }
+}
+
+/// 2,000 comments on a text.
+fn comments() -> Marks {
+    let comment = |number| {
+        let thread = format!("thread-{number}");
+        let mark = Mark::overlapping("comment", &[("threadId", Some(&thread))]);
+        (mark.name, MarkValue::Attributes(mark.attributes))
+    };
+    (0..2_000).map(comment).collect()
+}
+
+/// What an edit costs follows what differs between neighbouring runs, and not how many marks there
+/// are on each of them.
+#[test]
+fn an_update_does_not_repeat_the_marks_for_each_run() {
+    let comments = comments();
+    let commented = |text: &str| TextRun {
+        text: text.to_owned(),
+        marks: comments.clone(),
+    };
+    let start = || {
+        page(vec![line(vec![Node::Text(vec![commented(
+            "one two three",
+        )])])])
+    };
+    // A comment takes about 80 bytes where it begins and 40 where it ends.
+    let all_comments = 2_000 * 120;
+    let every_other_bold = |run: &dyn Fn(&str) -> TextRun| -> Vec<TextRun> {
+        let bold_run = |text| {
+            let run = run(text);
+            run.with_mark(MarkName::plain("bold"), Attributes::new())
+        };
+        let runs = (0..1_000).map(|at| if at % 2 == 0 { run("a") } else { bold_run("b") });
+        runs.collect()
+    };
+
+    for (runs, most) in [
+        // They have the comments of the text around them, or none.
+        (every_other_bold(&commented), 50_000),
+        (every_other_bold(&TextRun::new), 50_000 + all_comments),
+    ] {
+        let mut engine = start();
+        let update = edit(&mut engine, &replace([0, 0], 4..7, &runs)).unwrap();
+        assert!(update.len() < most, "{} bytes", update.len());
+        let found = self::runs(&engine, &[0, 0]);
+        // The first "a" may have become one with what is before it.
+        let last = found.len() - 1;
+        assert_eq!(found[last - 999..last], runs[1..]);
+        let len = found.iter().map(|run| run.text.len()).sum::<usize>();
+        assert_eq!(len, "one  three".len() + 1_000);
+    }
+}
+
+#[test]
+fn marks_that_overlap_are_written_as_asked() {
+    let run = |text: &str, names: &[&str]| {
+        let value = || MarkValue::Attributes(Attributes::new());
+        let marks = names.iter().map(|name| (MarkName::plain(name), value()));
+        TextRun {
+            text: text.to_owned(),
+            marks: marks.collect(),
+        }
+    };
+    let link = |text: &str, to: &str| {
+        let to = Attributes::from([("href".to_owned(), to.into())]);
+        run(text, &["bold"]).with_mark(MarkName::plain("link"), to)
+    };
+    let new = [
+        run("a", &["bold"]),
+        run("🔥", &["bold", "italic"]),
+        run("c", &["bold", "code", "italic"]),
+        run("d", &["bold", "code"]),
+        link("e", "x"),
+        link("f", "y"),
+        run("g", &["bold"]),
+    ];
+    for around in [&[][..], &["italic"], &["bold", "strike"]] {
+        for range in [0..0, 0..3, 1..2, 1..3, 3..3] {
+            let mut engine = page(vec![line(vec![Node::Text(vec![run("123", around)])])]);
+            edit(&mut engine, &replace([0, 0], range.clone(), &new)).unwrap();
+            let mut expected = vec![run(&"123"[..range.start], around)];
+            expected.extend(new.clone());
+            expected.push(run(&"123"[range.end..], around));
+            expected.retain(|run| !run.text.is_empty());
+            assert_eq!(runs(&engine, &[0, 0]), expected, "{around:?} {range:?}");
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use zettel_doc::engine::{
     OctoEngine, Refusal, Stored,
 };
 
-use crate::crafted::{Bytes, ELEMENT, HAS_LEFT, TYPE, conflicts, nested, too_early};
+use crate::crafted::{Bytes, ELEMENT, HAS_LEFT, STRING, TEXT, TYPE, conflicts, nested, too_early};
 use crate::documents::{
     apply, block, client, config, empty, everything, insert, is_unchanged, loaded, refusal, writer,
 };
@@ -102,6 +102,27 @@ fn a_document_grows_up_to_its_limit() {
     assert!(engine.edit(engine.revision(), &delete).unwrap().is_some());
     assert!(engine.edit(engine.revision(), &edit).unwrap().is_some());
     engine.encode_snapshot().unwrap();
+}
+
+/// A browser sends again what it does not know to be stored, and a page is loaded from its log and what
+/// is not saved yet, in which the same update can be twice.
+#[test]
+fn what_a_full_document_has_already_needs_no_room() {
+    let max = 5_000;
+    let mut engine = limited(|limits| limits.document_bytes = max);
+    let text = |letters: usize| {
+        let update = Bytes::default().uints([1, 2, 5, 0]);
+        let update = update.item(TYPE).in_root().uint(TEXT);
+        let update = update.item(STRING).in_item(5, 0);
+        update.text(&"a".repeat(letters)).uint(0).0
+    };
+    let first = text(4_900);
+    assert!(!is_unchanged(&apply(&mut engine, &first)));
+    assert!(is_unchanged(&apply(&mut engine, &first)));
+    // Only what is new in it counts.
+    assert!(!is_unchanged(&apply(&mut engine, &text(4_920))));
+    let refused = refusal(&mut engine, &text(5_100));
+    assert_eq!(refused, Refusal::DocumentTooLarge { max });
 }
 
 /// Deleting every other letter takes two bytes each and leaves a struct of ten for each.

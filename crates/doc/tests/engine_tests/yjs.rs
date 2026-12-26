@@ -256,9 +256,14 @@ fn keep_simple_marks(nodes: &mut [Node]) {
     }
 }
 
-/// Any part of any text.
+/// Any part of any text that can have marks. An editor deletes a code block that has some.
 fn a_part(tree: &Tree, random: &mut Random) -> Option<(NodePath, Range<usize>)> {
-    let texts = texts_of(&tree.children, &[]);
+    let mut texts = texts_of(&tree.children, &[]);
+    let is_code = |node: &Node| match node {
+        Node::Element(element) => element.name == "codeBlock",
+        Node::Text(_) | Node::Foreign => false,
+    };
+    texts.retain(|(path, _)| !is_code(&tree.children[path[0]]));
     if texts.is_empty() {
         return None;
     }
