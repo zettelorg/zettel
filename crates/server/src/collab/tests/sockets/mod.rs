@@ -2,6 +2,7 @@
 //! only the store of the bodies is not real.
 
 mod access;
+mod crowds;
 mod joining;
 mod slow;
 
@@ -33,6 +34,21 @@ pub(super) struct Rig {
     _serving: JoinSet<std::io::Result<()>>,
 }
 
+/// The application on a port of its own.
+async fn serve(state: AppState) -> Result<(SocketAddr, JoinSet<std::io::Result<()>>)> {
+    let socket = TcpSocket::new_v4()?;
+    // Little, so that a client that does not read is noticed soon.
+    socket.set_send_buffer_size(32 * 1024)?;
+    socket.bind(([127, 0, 0, 1], 0).into())?;
+    let listener = socket.listen(1024)?;
+    let server = listener.local_addr()?;
+    let app = crate::router(state);
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
+    let mut serving = JoinSet::new();
+    serving.spawn(async move { axum::serve(listener, app).await });
+    Ok((server, serving))
+}
+
 impl Rig {
     pub(super) async fn new() -> Result<Self> {
         let test_db = TestDb::new().await?;
@@ -59,16 +75,7 @@ impl Rig {
         let db = zettel_db::connect_and_migrate(&test_db.url()).await?;
         let collab = Collab::new(store.clone(), Cpu::default());
         let state = AppState::new(db, Config::for_tests()).with_collab(collab);
-        let socket = TcpSocket::new_v4()?;
-        // Little, so that a client that does not read is noticed soon.
-        socket.set_send_buffer_size(32 * 1024)?;
-        socket.bind(([127, 0, 0, 1], 0).into())?;
-        let listener = socket.listen(1024)?;
-        let server = listener.local_addr()?;
-        let app = crate::router(state.clone());
-        let app = app.into_make_service_with_connect_info::<SocketAddr>();
-        let mut serving = JoinSet::new();
-        serving.spawn(async move { axum::serve(listener, app).await });
+        let (server, serving) = serve(state.clone()).await?;
         Ok(Self {
             test_db,
             world,
