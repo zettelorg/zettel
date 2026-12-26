@@ -160,27 +160,24 @@ impl Schemas {
         if let Some((name, target)) = self.target(schema) {
             return Use {
                 kind: self.kind_of(name),
-                may_be_null: false,
+                may_be_null: is_nullable(target),
                 help: both(here, target["description"].as_str()),
             };
         }
         if let Some(variants) = schema["oneOf"].as_array() {
-            let (nulls, others): (Vec<_>, Vec<_>) = variants
-                .iter()
-                .partition(|variant| variant["type"] == "null");
+            let others: Vec<_> = variants.iter().filter(|it| !is_null(it)).collect();
             if let [only] = others.as_slice() {
                 let inner = self.used(only);
                 return Use {
-                    may_be_null: inner.may_be_null || !nulls.is_empty(),
+                    may_be_null: inner.may_be_null || is_nullable(schema),
                     help: both(here, inner.help.as_deref()),
                     kind: inner.kind,
                 };
             }
         }
-        let types = schema["type"].as_array().into_iter().flatten();
         Use {
             kind: self.plain(schema),
-            may_be_null: types.into_iter().any(|kind| kind == "null"),
+            may_be_null: is_nullable(schema),
             help: here.map(str::to_owned),
         }
     }
@@ -226,6 +223,17 @@ impl Schemas {
             _ => Kind::Json,
         }
     }
+}
+
+fn is_null(schema: &Value) -> bool {
+    schema["type"] == "null"
+}
+
+/// Whether null is one of the types or one of the variants.
+fn is_nullable(schema: &Value) -> bool {
+    let types = schema["type"].as_array().into_iter().flatten();
+    let variants = schema["oneOf"].as_array().into_iter().flatten();
+    types.into_iter().any(|kind| kind == "null") || variants.into_iter().any(is_null)
 }
 
 fn text(format: Option<&str>) -> Kind {

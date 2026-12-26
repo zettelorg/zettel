@@ -72,7 +72,9 @@ fn types() -> Value {
             "name": { "type": ["string", "null"] },
             "place": { "oneOf": [reference("Place"), { "type": "null" }] },
             "nick": { "type": "string" },
+            "mood": reference("Mood"),
         } },
+        "Mood": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
         "Edit": { "oneOf": [
             object(&json!({ "edit": word("rename"), "name": { "type": "string" } })),
             object(&json!({ "edit": word("paint"), "color": reference("Color") })),
@@ -117,6 +119,7 @@ fn a_field_that_may_be_null_keeps_its_kind_and_its_words() {
         ("name", Need::ValueOrNull, Kind::Text),
         ("place", Need::ValueOrNull, Kind::Fields(place)),
         ("nick", Need::Nothing, Kind::Text),
+        ("mood", Need::ValueOrNull, Kind::Text),
     ] {
         let found = field(&types, "Optional", name);
         assert_eq!((found.need, &found.kind), (need, &kind), "{name}");
