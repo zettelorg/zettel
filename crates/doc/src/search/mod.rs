@@ -11,7 +11,7 @@
 //! | the text shown under a result        | [`build_snippet`]   |
 //! | a title with highlights              | [`highlight_title`] |
 //! | the trigram key of a title           | [`title_key`]       |
-//! | very long pages                      | [`CandidateSearch`] |
+//! | very long pages                      | [`LimitedPages`]    |
 //!
 //! # Words
 //!
@@ -83,7 +83,8 @@
 //! A lexeme holds 256 positions. The next ones go to another lexeme, `the~1`, then `the~2`, and
 //! sequences look there too, so repetition costs nothing. A `tsvector` holds about 16,000
 //! positions. Words after that are found, but sequences of them are not. [`Coverage`] marks such
-//! pages, and they need a second look:
+//! pages, and [`SearchQuery::limited_pages`] says how a query finds them: most queries like any
+//! other page, and queries for sequences or with exclusions in two steps.
 //!
 //! 1. Find candidates with [`CandidateSearch::tsquery`], which ignores the order of words.
 //! 2. Turn them into results with [`CandidateSearch::confirm`], which reads their text, up to a
@@ -102,6 +103,7 @@ mod clause;
 mod excerpt;
 mod fold;
 mod lexeme;
+mod literal;
 mod matcher;
 mod query;
 mod render;
@@ -113,8 +115,12 @@ mod token;
 mod tsvector;
 mod window;
 
+#[cfg(test)]
+mod testing;
+
 pub use candidate::{
     Candidate, CandidateSearch, CandidateTsQuery, Completeness, Confirmation, Confirmed,
+    LimitedPages,
 };
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query};
 pub use render::{SearchIn, TsQueryLiteral};

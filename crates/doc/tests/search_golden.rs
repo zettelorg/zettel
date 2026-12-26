@@ -1,6 +1,6 @@
 //! Ties the analyzer's output to its version, because the output is stored in the index.
 
-use zettel_doc::search::{ANALYZER_VERSION, Block, BlockKind, index_page, title_key};
+use zettel_doc::search::{ANALYZER_VERSION, Block, BlockKind, TitleKey, index_page, title_key};
 
 const TEXTS: &[&str] = &[
     "Running the quarterly REVIEWS, flies and happily organized meetings",
@@ -27,12 +27,19 @@ fn checksum(bytes: impl IntoIterator<Item = u8>) -> u64 {
     })
 }
 
+/// The key of a title, or nothing if it has none.
+fn key_text(title: &str) -> String {
+    title_key(title)
+        .map(TitleKey::into_string)
+        .unwrap_or_default()
+}
+
 /// The keys of all characters, to notice changes in Unicode data, which also comes with new Rust
 /// versions.
 fn checksum_of_every_character() -> u64 {
     checksum(('\0'..=char::MAX).flat_map(|c| {
         let mut buffer = [0; 4];
-        let key = title_key(c.encode_utf8(&mut buffer)).as_str().to_owned();
+        let key = key_text(c.encode_utf8(&mut buffer));
         key.into_bytes().into_iter().chain([0])
     }))
 }
@@ -94,7 +101,7 @@ fn output() -> String {
         .map(|text| {
             let block = |kind| Block { kind, text };
             let page = index_page(text, [block(BlockKind::Heading), block(BlockKind::Text)]);
-            format!("{text}\n  {}\n  {}\n", title_key(text), page.tsvector)
+            format!("{text}\n  {}\n  {}\n", key_text(text), page.tsvector)
         })
         .collect();
     let repeated = Block {

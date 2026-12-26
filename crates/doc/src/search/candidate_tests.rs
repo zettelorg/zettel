@@ -1,36 +1,41 @@
 use super::*;
-use crate::search::{
-    BlockKind, Coverage, Edge, Emphasis, LastWord, ParsedQuery, index_page, parse_query,
-};
+use crate::search::testing::{self, block};
+use crate::search::{Coverage, Edge, Emphasis, LastWord, index_page};
 
 fn query(input: &str) -> SearchQuery {
-    match parse_query(input, LastWord::Complete) {
-        ParsedQuery::Search(query) => query,
-        ParsedQuery::Nothing(reason) => panic!("{input}: {reason:?}"),
-    }
+    testing::query(input, LastWord::Complete)
 }
 
-fn block(text: &str) -> Block<'_> {
-    Block {
-        kind: BlockKind::Text,
-        text,
+fn check(query: &SearchQuery) -> Box<CandidateSearch<'_>> {
+    match query.limited_pages() {
+        LimitedPages::Check(search) => search,
+        LimitedPages::Strict => panic!("nothing to check for {query:?}"),
     }
 }
 
 /// Checks one page on its own.
 fn confirm(input: &str, title: &str, body: &[Block<'_>]) -> Confirmation<()> {
     let query = query(input);
-    let mut search = query.candidates().unwrap();
+    let mut search = check(&query);
     search.confirm(Candidate::new(()), title, body, SnippetWidth::new(40))
 }
 
 #[test]
+fn queries_say_how_to_search_limited_pages() {
+    let is_strict = |input| matches!(query(input).limited_pages(), LimitedPages::Strict);
+    assert!(is_strict("annual report"));
+    assert!(is_strict("東京"));
+    for input in ["\"annual report\"", "wi-fi", "東京都", "report -draft"] {
+        assert!(!is_strict(input), "{input}");
+    }
+}
+
+#[test]
 fn the_query_ignores_order() {
-    let relaxed = |input| query(input).candidates().map(|c| c.tsquery().into_string());
-    assert_eq!(relaxed("15 12"), None);
+    let query = query("5.14 \"13 14\" -15 -\"16 17\"");
     assert_eq!(
-        relaxed("5.14 \"13 14\" -15 -\"16 17\"").as_deref(),
-        Some("('5.14' | ('5' & '14')) & ('13' & '14') & !('15')")
+        check(&query).tsquery().as_str(),
+        "('5.14' | ('5' & '14')) & ('13' & '14') & !('15')"
     );
 }
 
@@ -80,7 +85,7 @@ fn a_search_reads_a_limited_amount_and_says_so() {
     let page = "needle and sharp ".repeat(CandidateSearch::MAX_BYTES / 4 / 17);
     let body = [block(&page)];
     let query = query("\"sharp needle\" -missing");
-    let mut search = query.candidates().unwrap();
+    let mut search = check(&query);
     let mut confirm = |row| search.confirm(Candidate::new(row), "", &body, SnippetWidth::default());
     for row in 0..4 {
         assert!(matches!(confirm(row), Confirmation::Confirmed(result) if result.row == row));
@@ -89,10 +94,7 @@ fn a_search_reads_a_limited_amount_and_says_so() {
     assert_eq!(confirm(4), Confirmation::Unchecked(Candidate(4)));
     assert_eq!(confirm(5), Confirmation::Unchecked(Candidate(5)));
     assert_eq!(search.completeness(), Completeness::LimitReached);
-    assert_eq!(
-        query.candidates().unwrap().completeness(),
-        Completeness::Complete
-    );
+    assert_eq!(check(&query).completeness(), Completeness::Complete);
 }
 
 #[test]

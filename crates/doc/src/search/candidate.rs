@@ -1,38 +1,21 @@
 //! Searching pages whose index entry is incomplete.
 
-use std::fmt;
 use std::ops::ControlFlow;
 
 use super::excerpt::{cut_end, offsets};
+use super::literal::text_type;
 use super::matcher::{Match, Matcher};
 use super::query::SearchQuery;
 use super::snippet::{Snippet, SnippetWidth, snippet_around};
 use super::tsvector::Block;
 
-/// The text form of a `tsquery` that also finds pages that do not match. Bind it as `text` and
-/// cast it: `$1::text::tsquery`.
-///
-/// Rows found with it are [`Candidate`]s. This is a type of its own so that it cannot be passed
-/// where a [`TsQueryLiteral`](super::TsQueryLiteral) and its exact results are expected.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CandidateTsQuery(String);
-
-impl CandidateTsQuery {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    #[must_use]
-    pub fn into_string(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Display for CandidateTsQuery {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
+text_type! {
+    /// The text form of a `tsquery` that also finds pages that do not match. Bind it as `text` and
+    /// cast it: `$1::text::tsquery`.
+    ///
+    /// Rows found with it are [`Candidate`]s. This is a type of its own so that it cannot be passed
+    /// where a [`TsQueryLiteral`](super::TsQueryLiteral) and its exact results are expected.
+    CandidateTsQuery
 }
 
 /// A row found with a [`CandidateTsQuery`], which may be wrong. Only
@@ -90,22 +73,32 @@ pub struct CandidateSearch<'q> {
     completeness: Completeness,
 }
 
+/// How a query finds the pages whose [`Coverage`](super::Coverage) is not `Full`.
+#[derive(Debug)]
+#[must_use = "pages with limited coverage are searched too, in one of two ways"]
+pub enum LimitedPages<'q> {
+    /// Search them with [`SearchQuery::to_tsquery`], like all other pages. Every page it finds is
+    /// right. Pages can still be missing if their coverage is
+    /// [`Coverage::WordsMissing`](super::Coverage::WordsMissing), which nothing can change.
+    Strict,
+    /// Search them with this, and show only what it confirms.
+    Check(Box<CandidateSearch<'q>>),
+}
+
 impl SearchQuery {
-    /// How to search the pages whose [`Coverage`](super::Coverage) is not `Full`.
-    ///
-    /// `None` if the query has neither sequences of words nor exclusions. Then every page that
-    /// [`Self::to_tsquery`] finds is right, whatever its coverage. It still cannot find pages by
-    /// words missing from the index, and nor can candidates: see
-    /// [`Coverage::WordsMissing`](super::Coverage::WordsMissing).
-    #[must_use]
-    pub fn candidates(&self) -> Option<CandidateSearch<'_>> {
+    /// How to search the pages whose [`Coverage`](super::Coverage) is not `Full`. Their index
+    /// entries cannot answer for sequences of words, nor for exclusions.
+    pub fn limited_pages(&self) -> LimitedPages<'_> {
         let has_sequence = self.required.iter().any(|phrase| phrase.is_sequence());
-        (has_sequence || !self.excluded.is_empty()).then(|| CandidateSearch {
+        if !has_sequence && self.excluded.is_empty() {
+            return LimitedPages::Strict;
+        }
+        LimitedPages::Check(Box::new(CandidateSearch {
             query: self,
             matcher: Matcher::new(self.required.iter().chain(&self.excluded)),
             bytes_left: CandidateSearch::MAX_BYTES,
             completeness: Completeness::Complete,
-        })
+        }))
     }
 }
 
