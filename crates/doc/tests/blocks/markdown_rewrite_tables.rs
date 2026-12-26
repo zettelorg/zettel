@@ -4,7 +4,7 @@ use zettel_api::{BlockContent, CellKind, Mark, MarkdownLoss, TableCell, TableRow
 use zettel_doc::markdown::Losses;
 
 use crate::markdown_rewrite::{assert_rewritten, colored, exchange, whole};
-use crate::markdown_support::{cell, line, one};
+use crate::markdown_support::{cell, one};
 use crate::support::{marked, text};
 
 fn grid(rows: &[&[(&str, bool)]]) -> BlockContent {
