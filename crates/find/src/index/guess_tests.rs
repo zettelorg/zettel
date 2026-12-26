@@ -2,6 +2,7 @@
 
 use super::TitleIndex;
 use super::tests::{found, row};
+use crate::score::{Days, Visits};
 use crate::stage::Certainty;
 
 fn index(titles: &[&str]) -> TitleIndex {
@@ -18,11 +19,13 @@ fn guesses(index: &TitleIndex, text: &str) -> Vec<(u32, bool)> {
 
 #[test]
 fn a_title_with_every_word_comes_before_any_guess() {
-    // By its score alone, the short title without the word would win.
-    let index = index(&[
+    let mut index = index(&[
         "Fahrrad",
         "What the crew of the old white ferry says about hauling the Fährenseil in winter",
     ]);
+    // By its score alone, the page that somebody has open all day would win.
+    let often = Visits::new(99.0, Days::new(0.0));
+    index.personal([(0, often)], [0]);
     assert_eq!(guesses(&index, "fähre"), [(1, false), (0, true)]);
 }
 
