@@ -45,7 +45,7 @@ async fn a_handler_that_waits_for_a_lock_is_given_up() -> Result<()> {
     let (held, (answer, took)) = tokio::join!(db.texts(HOLD, &id), request);
     held?;
     let answer = answer?;
-    assert_eq!(answer.refused_as()?, (503, ApiErrorCode::Unavailable));
+    assert_eq!(answer.refused_as()?, (504, ApiErrorCode::OutcomeUnknown));
     let why = answer.error()?.message;
     assert!(why.contains("took too long"), "another limit: {why}");
     assert!(took < Duration::from_secs(2), "it waited for the lock");

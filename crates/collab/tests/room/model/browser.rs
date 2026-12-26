@@ -10,7 +10,7 @@ use zettel_collab::frames::{ClientFrame, DocumentFrame, LogFrame, Rescue, Server
 use zettel_collab::{
     AfterClose, CloseReason, History, OriginalUpdate, PeerId, StoredBody, StoredUpdate,
 };
-use zettel_doc::engine::lib0::Reader;
+use zettel_doc::engine::lib0::{Reader, write_uint};
 use zettel_doc::engine::{Applied, ClientId, DocEngine, UnseenText};
 
 use crate::support::editor::{Editor, Shown};
@@ -91,6 +91,8 @@ pub(crate) struct Browser {
     /// What its guard has put back last.
     pub(crate) rescued: Option<String>,
     pub(crate) guard: Guard,
+    /// Text of its own that it knows to be lost, and has not put back.
+    missing: Vec<UnseenText>,
     /// Its page is gone, and what it was about to send with it.
     pub(crate) is_dead: bool,
 }
@@ -113,6 +115,7 @@ impl Browser {
             down: VecDeque::new(),
             rescued: None,
             guard: Guard::Works,
+            missing: Vec::new(),
             is_dead: false,
         }
     }
@@ -245,8 +248,35 @@ impl Browser {
         let can_edit = self.level >= AccessLevel::Edit && !self.is_refused;
         if self.guard != Guard::Sleeps && can_edit {
             lost.iter().for_each(|text| self.put_back(text));
+        } else {
+            self.missing.extend(lost);
         }
         effects
+    }
+
+    /// Undoes its last text that was lost, and does it again.
+    pub(crate) fn do_again(&mut self) -> bool {
+        let Some(lost) = self.missing.pop() else {
+            return false;
+        };
+        let named: Vec<_> = lost
+            .clocks
+            .iter()
+            .flat_map(|range| [range.start, range.end - range.start])
+            .collect();
+        let mut deletion = vec![0, 1];
+        write_uint(&mut deletion, self.client);
+        write_uint(&mut deletion, lost.clocks.len() as u64);
+        named
+            .into_iter()
+            .for_each(|number| write_uint(&mut deletion, number));
+        let name = format!("r{}-{}", self.client, lost.clock());
+        self.change(Vec::new(), |_| deletion);
+        self.change(Vec::new(), |editor| editor.add_block(0, &name, &lost.text));
+        if let Some(own) = self.buffer.last_mut() {
+            own.rescues = lost.clocks;
+        }
+        true
     }
 
     /// Its own text that dies unseen in these entries, as the guard of a browser reads it from Yjs.

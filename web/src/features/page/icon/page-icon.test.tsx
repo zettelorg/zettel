@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Page } from "@/api/types";
 
-import { addressOf, iconServer, open, P, plan, roadmap, serve, titleField } from "../testing";
+import { addressOf, editing, open, P, plan, roadmap, serve, titleField } from "../testing";
 
 const rocket: Page = { ...plan, node: { ...plan.node, icon: "🚀" } };
 
@@ -11,11 +11,14 @@ describe("the icon of a page", () => {
   it("is chosen from the emoji, shown at once in the head and in the sidebar, and sent", async () => {
     // jsdom paints nothing, so every emoji counts as one this device draws.
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    const served = iconServer(plan);
+    const served = editing(plan, serve({ pages: [roadmap, plan] }));
     const { user } = await open(addressOf(plan.node), served);
     await titleField();
     await user.click(screen.getByRole("button", { name: "Add icon" }));
-    expect(await screen.findByRole("searchbox", { name: "Search emoji" })).toBeInTheDocument();
+    // Also the first time, when the picker's code arrives after its popup has opened.
+    await waitFor(async () =>
+      expect(await screen.findByRole("searchbox", { name: "Search emoji" })).toHaveFocus(),
+    );
     // Searching, and choosing with the keyboard, need a browser that lays the list out
     // (e2e/page.spec.ts). The first row is drawn here too.
     await user.click(await screen.findByRole("gridcell", { name: "Grinning face" }));
@@ -27,7 +30,7 @@ describe("the icon of a page", () => {
 
   it("is taken away again from the same place", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    const served = iconServer(rocket);
+    const served = editing(plan, serve({ pages: [roadmap, rocket] }));
     const { user } = await open(addressOf(plan.node), served);
     await titleField();
     await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
@@ -36,7 +39,7 @@ describe("the icon of a page", () => {
     await waitFor(() => expect(served.sent).toEqual([{ edit: "clear_icon" }]));
   });
 
-  it("is put back when the server refuses the new one", async () => {
+  it("is put back when no answer comes about the new one, which may have been taken", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const served = serve({ pages: [roadmap, rocket] });
     served.api.mock({
@@ -48,7 +51,10 @@ describe("the icon of a page", () => {
     await titleField();
     await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
     await user.click(await screen.findByRole("button", { name: "Remove" }));
-    expect((await screen.findAllByText(/Could not reach the server/)).length).toBeGreaterThan(0);
+    // Nobody knows whether the server has it: that is said, and not that it failed.
+    expect(
+      (await screen.findAllByText(/We don't know if this went through/)).length,
+    ).toBeGreaterThan(0);
     expect(await screen.findByRole("button", { name: "Change icon, 🚀" })).toBeInTheDocument();
   });
 

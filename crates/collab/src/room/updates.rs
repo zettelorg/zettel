@@ -8,12 +8,12 @@ use zettel_doc::engine::{
 use super::io::{Allowance, Output, ReloadReason};
 use super::peers::Peer;
 use super::unseen::Taken;
-use super::{Body, Room};
+use super::{Body, LARGE_FRAME, Room};
+use crate::batch::PeerId;
 use crate::close::CloseReason;
 use crate::frames::{FrameError, Rescue};
 use crate::position::LogSeq;
-use crate::slot::PeerId;
-use crate::update::OriginalUpdate;
+use crate::update::{OriginalUpdate, trimmed};
 
 /// What becomes of a socket after its update was refused. `None`: it stays open for reading.
 fn close_after(reason: EditRefusal) -> Option<CloseReason> {
@@ -63,7 +63,7 @@ impl<E: DocEngine> Room<E> {
     }
 
     /// Why this peer may not edit now, if so.
-    fn objection(&self, id: PeerId) -> Option<EditRefusal> {
+    pub(super) fn objection(&self, id: PeerId) -> Option<EditRefusal> {
         let peer = self.peers.get(id)?;
         if !peer.live()?.can_edit() {
             return Some(EditRefusal::NotAllowed);
@@ -94,13 +94,27 @@ impl<E: DocEngine> Room<E> {
         if let Some(reason) = self.objection(id) {
             return self.refuse(id, reason);
         }
-        let account = self.peers.get(id).map(Peer::account);
-        let share = account.map(|account| self.log.slot().unsaved_of(account).bytes);
-        let share = share.unwrap_or_default();
-        if share > 0 && share + update.as_bytes().len() > self.settings.policy.share_bytes {
+        let Some(account) = self.peers.get(id).map(Peer::account) else {
+            return;
+        };
+        let policy = &self.settings.policy;
+        let is_too_much = self.work.is_too_much(account, self.now, policy);
+        if is_too_much || !self.has_room_for(account, update.as_bytes().len()) {
             return self.close(id, CloseReason::Busy);
         }
         self.apply(id, update, rescue);
+    }
+
+    /// Counts what a small update has made the server read. See [`Work`](super::work::Work).
+    pub(super) fn charge(&mut self, account: UserId, bytes: usize) {
+        if bytes == 0 {
+            return;
+        }
+        let policy = &self.settings.policy;
+        self.work.add(account, bytes, self.now, policy);
+        if bytes > LARGE_FRAME {
+            self.out.push(Output::Repeated { account, bytes });
+        }
     }
 
     fn apply(&mut self, id: PeerId, update: OriginalUpdate, rescue: Option<Rescue>) {
@@ -108,19 +122,19 @@ impl<E: DocEngine> Room<E> {
             return;
         };
         let (client, account) = (peer.client, peer.account());
-        let has_note = self.notes.has_client(client) || rescue.is_some();
         let Body::Open(document) = &mut self.body else {
             return;
         };
-        let added = has_note.then(|| document.added_text(&update, client));
+        let is_rescue = rescue.is_some();
+        let added = is_rescue.then(|| document.added_text(&update, client));
         let bytes = update.as_bytes().len();
         let applied = document.apply(&update, client);
         let taken = |cleanup: Option<Vec<u8>>| Taken {
             peer: id,
             client,
             account,
-            update,
-            cleanup: cleanup.map(|update| OriginalUpdate::new(update.into())),
+            update: update.on_its_own(),
+            cleanup: cleanup.map(|update| OriginalUpdate::new(trimmed(update))),
             added: added.unwrap_or_default(),
             rescue,
         };

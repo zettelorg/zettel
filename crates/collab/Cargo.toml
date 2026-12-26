@@ -19,6 +19,7 @@ zettel-api = { workspace = true }
 zettel-doc = { workspace = true }
 
 [dev-dependencies]
+allocation-counter = { workspace = true }
 hex = { workspace = true }
 proptest = { workspace = true }
 serde = { workspace = true }

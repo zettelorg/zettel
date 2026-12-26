@@ -10,6 +10,7 @@ import { atLeastLevel, isOutOfDate, OutOfDate, type Asked } from "@/features/sha
 import {
   called,
   ChoosePlace,
+  restoreAsk,
   useDeleteForGood,
   useRestore,
   type RestoreQuestion,
@@ -27,13 +28,9 @@ const nothing: Asking = { kind: "nothing" };
 
 /** What to ask the person after the server asked for more. */
 function nextQuestion(question: RestoreQuestion, to: RestorePage): Asking {
-  switch (question) {
-    case "parent_trashed":
-      return { kind: "place" };
-    case "access_would_change":
-      // Only a restore with a place can change who opens the page.
-      return to.to === "into" ? { kind: "consent", parent: to.parent } : nothing;
-  }
+  const next = restoreAsk(question, to);
+  if (next === null) return nothing;
+  return next.ask === "place" ? { kind: "place" } : { kind: "consent", parent: next.parent };
 }
 
 export interface TrashedBannerProps {

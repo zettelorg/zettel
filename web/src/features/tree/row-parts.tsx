@@ -148,7 +148,8 @@ export function RowButton({ icon, label, onClick }: RowButtonProps) {
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {
         event.stopPropagation();
-        onClick(event);
+        // The second click of a double click was meant for the same thing, not for another one.
+        if (event.detail <= 1) onClick(event);
       }}
     />
   );

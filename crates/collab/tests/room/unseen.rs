@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use zettel_api::{AccessLevel, EditRefusal, PageServerMessage};
 use zettel_collab::{CloseReason, Input, Output, PeerId, Policy, SaveResult};
+use zettel_doc::engine::lib0::write_uint;
 use zettel_doc::engine::{DocEngine, Node};
 
 use crate::support::db::Db;
@@ -183,6 +184,36 @@ fn what_was_put_back_goes_again_when_its_author_had_deleted_it() {
     }
 }
 
+/// The server has put Ana's text back, and her page has not heard of it. She undoes and does it again:
+/// the old letters are deleted by name, and the same words are there once more, in a block that her
+/// page names as the server did. Only the letters that the server wrote may go.
+#[test]
+fn of_two_blocks_with_one_name_only_the_servers_is_corrected() {
+    for index in [0, 2] {
+        let (mut rig, ana, _) = with_note();
+        let clocks = unseen(&rig);
+        rig.wait(10 * SECOND);
+        rig.save();
+        let name = page(&rig)[2].0.clone();
+        let mut deletion = vec![0, 1];
+        write_uint(&mut deletion, ana.id.get());
+        deletion.push(1);
+        write_uint(&mut deletion, clocks[0].start);
+        write_uint(&mut deletion, clocks[0].end - clocks[0].start);
+        let again = ana.editor.add_block(index, &name, " UNSEEN");
+        rig.rescue(&ana, clocks);
+        send_merged(&mut rig, &ana, vec![deletion, again]);
+        rig.save_all();
+        assert_eq!(rig.why_closed(&ana), None);
+        // She goes on in her block.
+        let update = ana.editor.type_in(index, true, "!");
+        rig.send(&ana, update);
+        let mut expected = vec!["second", "first"];
+        expected.insert(index, " UNSEEN!");
+        assert_eq!(in_the_end(&mut rig), expected);
+    }
+}
+
 /// Bob has typed into the block that the server had made, before Ana's deletion was heard of. Only her
 /// letters go, wherever his are.
 #[test]
@@ -194,8 +225,8 @@ fn what_others_have_added_to_it_stays() {
         // Of " UNSEEN" she has deleted "SEEN".
         (3, "Bob", 8, " UNBob!"),
         (5, "Bob", 8, " UNBob!"),
-        // One of the two spaces is his. Which one, nobody knows, so both stay.
-        (0, "Bob ", 5, "Bob ! "),
+        // One of the two spaces is his.
+        (0, "Bob ", 5, "Bob !"),
     ];
     for (offset, typed, from, left) in cases {
         let (mut rig, _, mut bob) = with_note();
@@ -213,31 +244,6 @@ fn what_others_have_added_to_it_stays() {
         rig.send(&bob, update);
         rig.save_all();
         assert_eq!(texts(&rig), ["second", "first", left]);
-    }
-}
-
-/// Each piece of a correction costs as much as an edit. Above a hundred, the text stays as it is.
-#[test]
-fn a_correction_has_a_hundred_pieces_at_most() {
-    for (pieces, left) in [(100, "-".repeat(100)), (101, "-+".repeat(101))] {
-        let mut rig = Rig::new();
-        let (ana, bob) = apart(&mut rig);
-        let update = ana.editor.type_in(0, true, &"-+".repeat(pieces));
-        rig.send(&ana, update);
-        rig.save_all();
-        let update = bob.editor.move_block(0, 1);
-        rig.send(&bob, update);
-        rig.save();
-        rig.wait(10 * SECOND);
-        rig.save_all();
-        let mut old = before_the_move(&mut rig);
-        old.editor.receive(&rig.db.rows[&4].data);
-        let start = "first UNSEEN".len() as u64;
-        let deletions = (0..pieces as u64).map(|at| old.editor.erase_in(0, start + at + 1, 1));
-        let deletions = deletions.collect();
-        send_merged(&mut rig, &old, deletions);
-        rig.save_all();
-        assert_eq!(texts(&rig), ["second", "first", &format!(" UNSEEN{left}")]);
     }
 }
 

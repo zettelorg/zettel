@@ -103,6 +103,8 @@ export function serve({
     api,
     sockets,
     say,
+    /** The page as the server has it now. */
+    now: (page: Page) => known.get(page.node.id) ?? page,
     change: (page: Page) => known.set(page.node.id, page),
     remove: (page: Page) => known.delete(page.node.id),
   };
@@ -142,17 +144,23 @@ export function edited(page: Page, edit: PageEdit): Page {
   }
 }
 
-/** A server that takes changes to the icon and the title of `page`, and keeps what it was sent. */
-export function iconServer(page: Page) {
-  const served = serve({ pages: [roadmap, page] });
-  const sent: unknown[] = [];
+/**
+ * A server that makes the edits it is sent to `page`, tells the workspace of each as a server
+ * does, and keeps what it was sent.
+ */
+export function editing(page: Page = plan, served: Served = serve()) {
+  const sent: PageEdit[] = [];
   served.api.mock({
     [`PATCH ${P}`]: ({ body }) => {
       sent.push(body);
-      const next = edited(page, body);
+      const next = edited(served.now(page), body);
       served.change(next);
+      // After the answer, as it comes on the workspace's own connection.
+      setTimeout(() => served.say({ type: "pages_changed", page_ids: [next.node.id] }), 0);
       return next;
     },
   });
-  return { ...served, sent };
+  /** The titles it was sent, in the order they came. */
+  const titles = () => sent.flatMap((edit) => (edit.edit === "set_title" ? [edit.title] : []));
+  return { ...served, sent, titles };
 }

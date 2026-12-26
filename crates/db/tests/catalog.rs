@@ -452,6 +452,10 @@ const DEFINITIONS: &[(&str, &str)] = &[
         "FOREIGN KEY (workspace_id, space_id, access_list_id) REFERENCES access_lists(workspace_id, space_id, id) DEFERRABLE INITIALLY DEFERRED",
     ),
     (
+        "pages.pages_count_anew",
+        "CREATE TRIGGER pages_count_anew BEFORE INSERT OR UPDATE OF parent_id, space_id, access_list_id ON public.pages FOR EACH STATEMENT EXECUTE FUNCTION pages_count_anew()",
+    ),
+    (
         "pages.pages_created_by_fkey",
         "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL",
     ),

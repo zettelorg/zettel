@@ -101,6 +101,13 @@ impl Presence {
         Some(self.shown.everyone()).filter(|update| !update.entries.is_empty())
     }
 
+    /// The memory that this takes.
+    pub(crate) fn held(&self) -> usize {
+        let waiting = self.waiting.values().flatten().map(|(_, entry)| entry);
+        let entries = waiting.chain(self.changed.values());
+        self.shown.bytes() + entries.map(AwarenessEntry::bytes).sum::<usize>()
+    }
+
     /// When the next message is due.
     pub(crate) fn deadline(&self, now: Instant, every: Duration) -> Option<Instant> {
         let next = self.last_sent.map_or(now, |last| last + every);

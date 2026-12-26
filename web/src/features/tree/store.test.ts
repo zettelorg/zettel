@@ -65,11 +65,11 @@ describe("reading the tree", () => {
     expect(hooks.gone).toHaveBeenCalledExactlyOnceWith([page(2), page(3)]);
   });
 
-  it("reads the tree once more when it changed too much to list while it was read", async () => {
+  it("finishes a reading and reads once more when much changed while it was read", async () => {
     const { store, parts, titles } = await loadedWith(aNode(1));
-    store.treeChanged();
-    store.treeChanged();
-    store.treeChanged();
+    store.changedMuch();
+    store.changedMuch();
+    store.changedMuch();
     expect(parts).toHaveLength(2);
     await parts[1]?.answer(aPart([aNode(1), aNode(2)]));
     expect(titles()).toEqual(["Page 1", "Page 2"]);
@@ -79,10 +79,30 @@ describe("reading the tree", () => {
     expect(parts).toHaveLength(3);
   });
 
-  it("never waits for an answer that was asked for before access changed, or before ready", async () => {
+  it("is not kept from being read by changes that come faster than a reading takes", async () => {
+    const { store, parts, titles } = await loadedWith(aNode(1), aNode(2));
+    // Access changes again and again, each time before the last reading has its answer.
+    for (let round = 1; round <= 5; round += 1) {
+      store.changedMuch();
+      store.changedMuch();
+      await parts[round]?.answer(aPart([aNode(1), aNode(2 + round)]));
+      expect(titles()).toEqual(["Page 1", `Page ${2 + round}`]);
+    }
+  });
+
+  it("takes away at once what an event says is gone, also while the tree is read", async () => {
+    const { store, parts, titles } = await loadedWith(aNode(1), aNode(2));
+    store.changedMuch();
+    store.removed([page(2)]);
+    expect(titles()).toEqual(["Page 1"]);
+    await parts[1]?.answer(aPart([aNode(1), aNode(2)]));
+    expect(titles()).toEqual(["Page 1"]);
+  });
+
+  it("never waits for an answer that was asked for before the connection was new", async () => {
     const { store, parts, titles, views } = await loadedWith(aNode(1), aNode(2));
-    store.reload();
-    // That reading never answers. What the reader may open has changed meanwhile.
+    store.changedMuch();
+    // That reading never answers, and the connection is lost and there again.
     store.reload();
     expect(parts).toHaveLength(3);
     await parts[2]?.answer(aPart([aNode(1)]));
@@ -94,6 +114,20 @@ describe("reading the tree", () => {
     expect(titles()).toEqual(["Page 1"]);
     expect(views).toHaveLength(0);
     expect(parts).toHaveLength(3);
+  });
+
+  it("waits for what is read alongside every change it was told of meanwhile", async () => {
+    const { store, parts, titles } = await loadedWith(aNode(1));
+    let done: () => void = () => undefined;
+    store.changedMuch();
+    store.changedMuch(new Promise<void>((resolve) => (done = resolve)));
+    await parts[1]?.answer(aPart([aNode(2)]));
+    expect(titles()).toEqual(["Page 2"]);
+    await parts[2]?.answer(aPart([aNode(3)]));
+    expect(titles()).toEqual(["Page 2"]);
+    done();
+    await settled();
+    expect(titles()).toEqual(["Page 3"]);
   });
 
   it("shows the tree in the same step as what is read alongside it", async () => {
@@ -120,7 +154,7 @@ describe("reading the tree", () => {
 
   it("stops at the most pages the browser holds, and says that there are more", async () => {
     const { source, parts } = manualSource();
-    const reading = readTree(source, new AbortController().signal, 3);
+    const reading = readTree(source, new AbortController().signal, { limit: 3 });
     await parts[0]?.answer(aPart([aNode(1), aNode(2)], aNode(2)));
     await parts[1]?.answer(aPart([aNode(3), aNode(4)], aNode(4)));
     await expect(reading).resolves.toMatchObject({ complete: false });
@@ -263,23 +297,30 @@ describe("a change the person made", () => {
 });
 
 describe("a request that fails", () => {
-  it("is followed by another reading of the tree, later", async () => {
-    const { store, parts, retry } = aStore();
+  it("asks for the same part again later, and keeps the parts that had arrived", async () => {
+    const { store, parts, retry, titles } = aStore();
+    /** Lets the time until the next attempt pass. */
+    const later = async () => {
+      retry.mock.lastCall?.[0]();
+      await settled();
+    };
     store.reload();
-    await parts[0]?.fail(new Error("no network"));
-    expect(store.view()).toMatchObject({ loaded: false, failed: true });
-    expect(retry).toHaveBeenCalledExactlyOnceWith(store.reload, 1);
-
-    store.reload();
+    await parts[0]?.answer(aPart([aNode(1), aNode(2)], aNode(2)));
     await parts[1]?.fail(new Error("no network"));
-    expect(retry).toHaveBeenLastCalledWith(store.reload, 2);
+    expect(store.view()).toMatchObject({ loaded: false, failed: true });
+    expect(retry).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 1);
+    expect(parts).toHaveLength(2);
 
-    store.reload();
-    await parts[2]?.answer(aPart([aNode(1)]));
+    await later();
+    expect(parts[2]?.question).toBe(page(2));
+    await parts[2]?.fail(new Error("no network"));
+    expect(retry).toHaveBeenLastCalledWith(expect.any(Function), 2);
+
+    await later();
+    await parts[3]?.answer(aPart([aNode(3)]));
     expect(store.view()).toMatchObject({ loaded: true, failed: false });
-    store.reload();
-    await parts[3]?.fail(new Error("no network"));
-    expect(retry).toHaveBeenLastCalledWith(store.reload, 1);
+    expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
+    expect(parts.map(({ question }) => question)).toEqual([null, page(2), page(2), page(2)]);
   });
 
   it("reads the tree again when a question about pages failed", async () => {

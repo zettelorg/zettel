@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { expect } from "vitest";
 
 import type { RouteKey } from "../api/request";
 import type { ApiErrorBody, ApiErrorCode, ApiRoutes } from "../api/types";
@@ -58,11 +58,75 @@ interface MockedRoute {
   calls: MockCall[];
 }
 
+/** The routes that the test which runs now answers. None until it calls `mockApi`. */
+type Server = Map<string, MockedRoute>;
+
+/**
+ * Whose requests these are. While a test runs, they are its own: answered by its handlers, or
+ * refused and held against it. Once it has ended, nothing is answered any more, so that whatever
+ * its code still asks comes to an end there and never reaches the server of the next test.
+ */
+let server: Server | null = null;
+/** How many requests were made at all, for telling when none is made any more. */
+let asked = 0;
+/** Lets go of every request that is waiting for a handler's answer. */
+const waiting = new Set<() => void>();
+
 const unmocked: string[] = [];
 
-/** The requests no handler expected since the last time this was asked. */
+/** The requests no handler expected since the last time this was asked, each with its test. */
 export function takeUnmockedCalls(): string[] {
   return unmocked.splice(0);
+}
+
+/** Said to code that asks after its test has ended. Nothing shows it, and no test fails by it. */
+class TestEnded extends Error {
+  constructor(request: string) {
+    super(`${request} was asked after its test had ended`);
+    this.name = "TestEnded";
+  }
+}
+
+/**
+ * A handler's answer, or a refusal as soon as the test ends, whichever comes first. It costs an
+ * answer one turn of the promise queue and no more: tests count those turns.
+ */
+function untilTheTestEnds<Answer>(answer: Answer | Promise<Answer>, request: string) {
+  return new Promise<Answer>((resolve, reject) => {
+    const letGo = () => {
+      reject(new TestEnded(request));
+    };
+    waiting.add(letGo);
+    Promise.resolve(answer).then(
+      (value) => {
+        waiting.delete(letGo);
+        resolve(value);
+      },
+      (error: unknown) => {
+        waiting.delete(letGo);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
+/** A test begins: requests are its own from now on. Called by `setup.ts`. */
+export function startServer(): void {
+  server = new Map();
+}
+
+/**
+ * The test has ended. Requests that wait for an answer are let go, and whatever is asked from now
+ * on is refused at once. Called by `setup.ts`, before anything else is taken down.
+ */
+export function stopServer(): void {
+  server = null;
+  for (const letGo of [...waiting]) letGo();
+}
+
+/** How many requests were made so far, answered or not. */
+export function requestsSoFar(): number {
+  return asked;
 }
 
 function toPattern(route: string): RegExp {
@@ -102,9 +166,11 @@ const byDefault: MockHandlers = { "GET /api/auth/methods": passwordOnly };
  *
  * Handlers and their answers have the types of the real routes. A request without a handler is
  * refused, and fails the test, but for `byDefault`. `api.mock` adds handlers or replaces them.
+ * When the test ends, its server stops: a request that still waits for an answer is let go, and
+ * whatever its code asks afterwards is refused without a word.
  */
 export function mockApi(handlers: MockHandlers) {
-  const routes = new Map<string, MockedRoute>();
+  const routes: Server = new Map();
 
   const mock = (more: MockHandlers) => {
     for (const [route, handle] of Object.entries(more)) {
@@ -112,21 +178,45 @@ export function mockApi(handlers: MockHandlers) {
     }
   };
 
-  const answer = async (address: string, init: RequestInit = {}): Promise<Response> => {
-    const url = new URL(address, window.location.href);
-    const asked = `${init.method ?? "GET"} ${url.pathname}`;
-    for (const mocked of routes.values()) {
-      const match = mocked.pattern.exec(asked);
-      if (match === null) continue;
-      const call = readCall(match.groups, url, init.body);
-      mocked.calls.push(call);
-      return toResponse(await mocked.handle(call));
-    }
-    unmocked.push(asked);
-    throw new Error(`no mock for ${asked}`);
-  };
-
   mock({ ...byDefault, ...handlers });
-  vi.stubGlobal("fetch", vi.fn(answer));
+  // In place of what the test played before, if it did.
+  if (server !== null) server = routes;
   return { mock, calls: (route: RouteKey): MockCall[] => routes.get(route)?.calls ?? [] };
+}
+
+/** The name of the test that runs, for whoever reads why it failed. */
+function testName(): string {
+  return expect.getState().currentTestName ?? "no test";
+}
+
+async function answer(address: string, init: RequestInit = {}): Promise<Response> {
+  const url = new URL(address, window.location.href);
+  const request = `${init.method ?? "GET"} ${url.pathname}`;
+  asked += 1;
+  if (server === null) throw new TestEnded(request);
+  for (const mocked of server.values()) {
+    const match = mocked.pattern.exec(request);
+    if (match === null) continue;
+    const call = readCall(match.groups, url, init.body);
+    mocked.calls.push(call);
+    return toResponse(await untilTheTestEnds(mocked.handle(call), request));
+  }
+  unmocked.push(`${request}, asked by: ${testName()}`);
+  throw new Error(`no mock for ${request}`);
+}
+
+/** The address of a request, however `fetch` was given it. */
+function addressOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/**
+ * Puts the tests' server in the place of the network, for good: there is no moment in which code
+ * could reach a real one, and none in which a request of one test meets the handlers of another.
+ * Called once for a test file, by `setup.ts`.
+ */
+export function installServer(): void {
+  const fetch = (input: RequestInfo | URL, init?: RequestInit) => answer(addressOf(input), init);
+  Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: fetch });
 }

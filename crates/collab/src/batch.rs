@@ -1,0 +1,266 @@
+//! What is saved in one transaction, and how that ended.
+
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use zettel_api::{PageId, UserId, WorkspaceId};
+use zettel_doc::engine::ClientId;
+
+use crate::close::CloseReason;
+use crate::note::{NoteChange, NoteKey, NoteStep, NotesAfter};
+use crate::position::{Generation, LogSeq};
+use crate::update::{OriginalUpdate, StoredUpdate};
+
+/// One connection. The server never gives out the same twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PeerId(pub u64);
+
+/// An edit of the server itself that somebody waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EditTicket(pub u64);
+
+/// Which document of which page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BodyId {
+    pub workspace: WorkspaceId,
+    pub page: PageId,
+    pub generation: Generation,
+}
+
+/// An entry for the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub seq: LogSeq,
+    pub update: OriginalUpdate,
+    /// `None` is the server itself.
+    pub author: Option<UserId>,
+    pub(crate) origin: Origin,
+}
+
+/// Where the bytes of a row come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Origin {
+    /// Under which client id they add something.
+    pub(crate) writer: ClientId,
+    /// The socket that has it already.
+    pub(crate) peer: Option<PeerId>,
+}
+
+/// Whose a client id is, from its first update on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientRow {
+    pub client: ClientId,
+    pub account: UserId,
+}
+
+/// What has to be saved together: an update with everything that follows from it, or all the edits
+/// of one change by the server.
+#[derive(Debug, Clone)]
+pub(crate) struct Group {
+    /// The number of its first row, or of the next one that comes if it has none.
+    pub(crate) first: LogSeq,
+    pub(crate) rows: Vec<Row>,
+    pub(crate) client: Option<ClientRow>,
+    pub(crate) notes: Vec<NoteStep>,
+    pub(crate) ticket: Option<EditTicket>,
+    /// Whose share of the slot it takes. `None` is the server.
+    pub(crate) account: Option<UserId>,
+    pub(crate) taken_at: Instant,
+}
+
+impl Group {
+    /// What the transaction writes, texts of notes included.
+    pub(crate) fn bytes(&self) -> usize {
+        let rows = self.rows.iter().map(|row| row.update.as_bytes().len());
+        rows.sum::<usize>() + self.notes.iter().map(NoteStep::bytes).sum::<usize>()
+    }
+}
+
+/// What waits to be saved, and the memory that it takes: an update of one letter has some twenty bytes,
+/// and needs twenty times as many here. The text of a note counts too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unsaved {
+    pub rows: usize,
+    pub bytes: usize,
+}
+
+impl Unsaved {
+    pub(crate) const PER_ROW: usize = 400;
+
+    /// One thing with so many bytes.
+    pub(crate) fn of_one(bytes: usize) -> Self {
+        Self {
+            rows: 1,
+            bytes: bytes + Self::PER_ROW,
+        }
+    }
+
+    pub(crate) fn of(group: &Group) -> Self {
+        let rows = group.rows.len();
+        Self {
+            rows,
+            bytes: group.bytes() + rows * Self::PER_ROW,
+        }
+    }
+
+    pub(crate) fn add(&mut self, other: Self) {
+        self.rows += other.rows;
+        self.bytes += other.bytes;
+    }
+
+    pub(crate) fn take(&mut self, other: Self) {
+        self.rows -= other.rows;
+        self.bytes -= other.bytes;
+    }
+}
+
+/// What one transaction stores for one page. Its content never changes: when it is not known
+/// whether it was stored, the same bytes go again under the same numbers.
+#[derive(Debug)]
+pub struct Batch {
+    pub(crate) body: BodyId,
+    /// The number of the first row. There can be none, and then only notes are settled.
+    pub(crate) first: LogSeq,
+    pub(crate) groups: Vec<Group>,
+    pub(crate) after: NotesAfter,
+    /// Made when somebody asks: that copies the texts.
+    pub(crate) notes: OnceLock<Vec<NoteChange>>,
+}
+
+impl Batch {
+    #[must_use]
+    pub fn body(&self) -> BodyId {
+        self.body
+    }
+
+    /// The number its first row has, or would have.
+    #[must_use]
+    pub fn first(&self) -> LogSeq {
+        self.first
+    }
+
+    /// In the order of their numbers, without a gap.
+    pub fn rows(&self) -> impl Iterator<Item = &Row> {
+        self.groups.iter().flat_map(|group| &group.rows)
+    }
+
+    /// The client ids that write for the first time.
+    pub fn clients(&self) -> impl Iterator<Item = ClientRow> {
+        self.groups.iter().filter_map(|group| group.client)
+    }
+
+    /// What becomes of each note that this batch changes, once and in the end, whatever happened to it
+    /// on the way.
+    ///
+    /// **Write them only if the rows of this batch are new.** When the batch goes again and its rows are
+    /// found in the log, its notes were written then too, and may have been changed since: writing them
+    /// again would bring back text that its author has deleted.
+    pub fn notes(&self) -> impl Iterator<Item = &NoteChange> {
+        self.notes.get_or_init(|| self.after.write_out()).iter()
+    }
+
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.groups.iter().map(Group::bytes).sum::<usize>()
+    }
+
+    /// The memory that it takes.
+    pub(crate) fn held(&self) -> usize {
+        let groups = self.groups.iter().map(|group| Unsaved::of(group).bytes);
+        groups.sum::<usize>() + self.after.bytes()
+    }
+
+    /// Says how saving this batch ended.
+    #[must_use]
+    pub fn ended(self: &Arc<Self>, result: SaveResult) -> BatchOutcome {
+        BatchOutcome {
+            batch: Arc::clone(self),
+            result,
+        }
+    }
+}
+
+/// How saving one page ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SaveResult {
+    /// **The commit was answered**, or exactly these rows were found in the log. Nothing else may be
+    /// called this: people are told "Saved".
+    Saved,
+    /// Somebody else had the page locked.
+    Locked,
+    /// Nothing was stored. The room says [`Output::Ready`](crate::Output::Ready) at once, so whoever
+    /// saves has to wait before trying again, longer each time.
+    Failed,
+    /// Nobody knows whether it was stored.
+    Unclear,
+    /// Other rows have these numbers.
+    Conflict,
+    /// The page is gone.
+    Gone,
+    /// The page has a new document.
+    Replaced,
+    /// The stored body cannot be read.
+    Damaged,
+}
+
+/// How saving a batch ended. Only the batch itself makes one.
+#[derive(Debug, Clone)]
+pub struct BatchOutcome {
+    pub(crate) batch: Arc<Batch>,
+    pub(crate) result: SaveResult,
+}
+
+impl BatchOutcome {
+    #[must_use]
+    pub fn result(&self) -> SaveResult {
+        self.result
+    }
+}
+
+/// What an outcome means for the room.
+#[derive(Debug)]
+pub(crate) enum Settled {
+    /// It is about a batch that is not out.
+    Ignored,
+    Stored(StoredBatch),
+    /// The same batch has to go again.
+    Again,
+    Conflict,
+    Ended(CloseReason),
+}
+
+/// A batch that is in the database. There is no way to one but
+/// [`SaveSlot::settle`](crate::slot::SaveSlot::settle), and no other way
+/// to turn the updates in it into ones that may be shown and confirmed.
+#[derive(Debug)]
+pub(crate) struct StoredBatch(pub(crate) Arc<Batch>);
+
+impl StoredBatch {
+    pub(crate) fn rows(&self) -> impl Iterator<Item = StoredRow> {
+        self.0.rows().map(|row| StoredRow {
+            seq: row.seq,
+            peer: row.origin.peer,
+            update: row.update.stored(),
+        })
+    }
+
+    /// The notes that are stored now.
+    pub(crate) fn notes_kept(&self) -> impl Iterator<Item = NoteKey> {
+        self.0.after.kept()
+    }
+
+    /// Who waits for which entry.
+    pub(crate) fn tickets(&self) -> impl Iterator<Item = (EditTicket, LogSeq)> {
+        let groups = self.0.groups.iter();
+        groups.filter_map(|group| Some((group.ticket?, group.rows.last()?.seq)))
+    }
+}
+
+/// A row that is in the database.
+#[derive(Debug, Clone)]
+pub(crate) struct StoredRow {
+    pub(crate) seq: LogSeq,
+    /// The socket that has it already.
+    pub(crate) peer: Option<PeerId>,
+    pub(crate) update: StoredUpdate,
+}

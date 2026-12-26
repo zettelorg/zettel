@@ -1,37 +1,51 @@
 import {
-  singleLine,
+  isSettled,
+  shownTitle,
   titleStep,
   untouched,
   type Save,
+  type Step,
   type TitleEvent,
   type TitleState,
+  type Unsaved,
 } from "./title-draft";
+
+/** What a session tells the person, where the field cannot. */
+export type Told =
+  /** The title that was just saved replaced one somebody else gave the page meanwhile. */
+  | { what: "replaced"; theirs: string }
+  /** A typed title could not be saved, and its field is gone: here it is, to keep. */
+  | ({ what: "unsaved" } & Unsaved);
 
 /** What a title needs of the app around it. */
 export interface TitleSessionOptions {
-  /** Sends a title. It rejects when the title was not saved, or when nobody knows. */
-  rename: (title: string) => Promise<unknown>;
-  /** Whether a failure leaves open what the server did: no answer came, as opposed to a refusal. */
-  lost: (error: unknown) => boolean;
-  /** The title that was just saved replaced one somebody else gave the page meanwhile. */
-  replaced: (theirs: string) => void;
+  /**
+   * Sends a title, and answers with what the server made of it. It rejects when the title was not
+   * saved, or when nobody knows. `signal` lets a request go that nobody waits for any longer.
+   */
+  send: (title: string, signal: AbortSignal) => Promise<string>;
+  /** What a failure was: no answer (`lost`), or a refusal with its reason in a sentence. */
+  failure: (error: unknown) => { lost: boolean; why: string };
+  tell: (told: Told) => void;
 }
 
 /**
- * The title of one page while it is on the screen, and a little longer: it runs the rules of
- * `titleStep` against the clock and the server. It is no part of a component, because a title
- * that is on its way when the page is left must still be followed by what was typed after it.
+ * The title of one page from the first key until it is saved, or handed back: it runs the rules
+ * of `titleStep` against the clock and the server. It is no part of a component, and is kept by
+ * `Kept` for as long as it has something to finish: the screen may be left meanwhile, and the
+ * same session is found again by the screen that comes back.
  */
 export class TitleSession {
   readonly #options: TitleSessionOptions;
   readonly #listeners = new Set<() => void>();
-  #state: TitleState = untouched;
-  #server: string;
+  /** The requests that are on their way, by the number of their save. */
+  readonly #requests = new Map<number, AbortController>();
+  #state: TitleState;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   /** `server` is the title as the server has it now. `serverChanged` says when it changes. */
   constructor(server: string, options: TitleSessionOptions) {
-    this.#server = server;
+    this.#state = untouched(server);
     this.#options = options;
   }
 
@@ -44,9 +58,15 @@ export class TitleSession {
 
   state = (): TitleState => this.#state;
 
+  /** What the field shows. */
+  shown = (): string => shownTitle(this.#state);
+
+  /** Nothing typed that is not saved, and nothing on its way. */
+  settled = (): boolean => isSettled(this.#state);
+
   /** The field's text changed. */
   typed(text: string): void {
-    this.#apply({ type: "typed", text: singleLine(text), server: this.#server, now: Date.now() });
+    this.#apply({ type: "typed", text, now: Date.now() });
   }
 
   /** An input method started or finished putting a character together. */
@@ -56,30 +76,47 @@ export class TitleSession {
 
   /** The field was left, Enter was pressed, or the person asked to try again. */
   flush(): void {
-    this.#apply({ type: "flush", server: this.#server });
+    this.#apply({ type: "flush", now: Date.now() });
   }
 
-  /** The page is left, or the window is. */
+  /** The window is hidden, closed, reloaded or left for another site. */
+  hide(): void {
+    this.#apply({ type: "hide", now: Date.now() });
+  }
+
+  /** The screen with the field is left for another, or the field is taken away. */
   leave(): void {
-    this.#apply({ type: "leave", server: this.#server });
+    this.#apply({ type: "leave", now: Date.now() });
+  }
+
+  /** A screen shows the field, again or for the first time. */
+  join(): void {
+    this.#apply({ type: "join" });
   }
 
   /** The server's title changed. */
   serverChanged(title: string): void {
-    this.#server = title;
     this.#apply({ type: "server", title });
   }
 
   #apply(event: TitleEvent): void {
-    const { state, save } = titleStep(this.#state, event);
-    if (state === this.#state && save === null) return;
-    this.#state = state;
+    const step = titleStep(this.#state, event);
+    if (step.state === this.#state && step.save === null) return;
+    this.#state = step.state;
     this.#arm();
-    if (save !== null) this.#send(save);
-    for (const listener of this.#listeners) listener();
+    this.#act(step);
+    for (const listener of [...this.#listeners]) listener();
   }
 
-  /** Wakes the rules up when the draft is due. */
+  /** Does what a step asks for besides the new state. */
+  #act({ save, replaced, unsaved, abandoned }: Step): void {
+    if (abandoned !== null) this.#requests.get(abandoned)?.abort();
+    if (save !== null) this.#send(save);
+    if (replaced !== null) this.#options.tell({ what: "replaced", theirs: replaced });
+    if (unsaved !== null) this.#options.tell({ what: "unsaved", ...unsaved });
+  }
+
+  /** Wakes the rules up when the clock is due. */
   #arm(): void {
     clearTimeout(this.#timer);
     const { due } = this.#state;
@@ -87,20 +124,23 @@ export class TitleSession {
     this.#timer = setTimeout(
       () => {
         // A timer may ring a moment before its time by the other clock: it rang for `due`.
-        this.#apply({ type: "tick", server: this.#server, now: Math.max(Date.now(), due) });
+        this.#apply({ type: "tick", now: Math.max(Date.now(), due) });
       },
       Math.max(0, due - Date.now()),
     );
   }
 
-  #send({ title, over }: Save): void {
-    this.#options.rename(title).then(
-      () => {
-        if (over !== null) this.#options.replaced(over);
-        this.#apply({ type: "saved" });
+  #send({ id, title }: Save): void {
+    const request = new AbortController();
+    this.#requests.set(id, request);
+    this.#options.send(title, request.signal).then(
+      (answer) => {
+        this.#requests.delete(id);
+        this.#apply({ type: "saved", id, title: answer, now: Date.now() });
       },
       (error: unknown) => {
-        this.#apply({ type: "failed", lost: this.#options.lost(error) });
+        this.#requests.delete(id);
+        this.#apply({ type: "failed", id, ...this.#options.failure(error), now: Date.now() });
       },
     );
   }

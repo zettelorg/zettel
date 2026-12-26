@@ -4,7 +4,7 @@ import type { PageId, PageNode, TreePage } from "@/api/types";
 import { testId } from "@/test/ids";
 
 import { buildTree, parentKey, parentOf, type Tree } from "./model";
-import type { PendingOp } from "./pending";
+import { placeholder, type PendingOp } from "./pending";
 import { TreeStore } from "./store";
 import type { Ticket } from "./sync";
 import { aChild, aNode } from "./testing";
@@ -47,6 +47,7 @@ class World {
   readonly timers: (() => void)[] = [];
   readonly mutations: { op: PendingOp; ticket: Ticket; flight: Flight }[] = [];
   revision = 0;
+  made = 0;
   readonly store: TreeStore;
 
   constructor(seed: number) {
@@ -131,14 +132,14 @@ class World {
     const event = this.socket.shift();
     if (event === undefined) return;
     switch (event.type) {
-      case "ready":
-      case "resync":
-      case "access_changed": {
+      case "ready": {
         this.store.reload();
         return;
       }
-      case "tree_changed": {
-        this.store.treeChanged();
+      case "resync":
+      case "tree_changed":
+      case "access_changed": {
+        this.store.changedMuch();
         return;
       }
       case "pages_changed": {
@@ -161,8 +162,18 @@ class World {
     const at = Math.floor(this.next() * from.length);
     const [flight] = from.splice(at, 1);
     flight?.[how]();
-    // What follows an answer runs before anything else happens in the world.
+    await this.follow();
+  }
+
+  /** What follows an answer or a wait runs before anything else happens in the world. */
+  async follow(): Promise<void> {
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  }
+
+  /** The wait before another attempt is over. */
+  async later(): Promise<void> {
+    this.timers.shift()?.();
+    await this.follow();
   }
 
   serverReads(): void {
@@ -191,18 +202,44 @@ class World {
     );
   }
 
+  /**
+   * The person makes a page: its placeholder shows at once, and the server gives the page an id
+   * of its own, which the socket may tell of before the answer is there.
+   */
+  make(): void {
+    const parent = { in: "space", space_id: testId("SpaceId", 1) } as const;
+    const node = placeholder(this.store.view().tree, parent, "");
+    const op: PendingOp = { op: "create", node, parent, order: { to: "last" } };
+    this.store.begin(op);
+    const ticket = this.store.ticket();
+    const refused = this.next() < 0.3;
+    void this.#request(() => {
+      if (refused) return null;
+      this.made += 1;
+      const made = aNode(PAGES + this.made, { title: `Made ${this.made}` });
+      this.server.set(made.id, made);
+      this.socket.push({ type: "pages_changed", ids: [made.id] });
+      return made;
+    }).then(
+      (made) =>
+        made === null ? this.store.fail(op, ticket) : this.store.settle(op, ticket, [made], []),
+      () => this.store.fail(op, ticket),
+    );
+  }
+
   /** What can happen next, each with how likely it is. */
   readonly happenings: readonly (readonly [number, () => void | Promise<void>])[] = [
     [0.12, () => this.commitChange()],
     [0.06, () => this.commitRemoval()],
     [0.03, () => this.commitMany()],
-    [0.24, () => this.hear()],
+    [0.23, () => this.hear()],
     [0.15, () => this.serverReads()],
     [0.22, () => this.take(this.flights, "deliver")],
     [0.04, () => this.take(this.flights, "fail")],
     [0.03, () => this.reconnect()],
-    [0.06, () => this.mutate()],
-    [0.05, () => this.timers.shift()?.()],
+    [0.04, () => this.mutate()],
+    [0.04, () => this.make()],
+    [0.04, () => this.later()],
   ];
 
   async step(): Promise<void> {
@@ -216,7 +253,7 @@ class World {
     for (let turn = 0; turn < 500; turn += 1) {
       if (this.socket.length > 0) this.hear();
       else if (this.flights.length > 0) await this.take(this.flights, "deliver");
-      else if (this.timers.length > 0) this.timers.shift()?.();
+      else if (this.timers.length > 0) await this.later();
       else return;
     }
     throw new Error("the world never came to rest");

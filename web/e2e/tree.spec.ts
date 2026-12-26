@@ -74,8 +74,9 @@ test("a move to another space asks first, names the space, and then moves", asyn
   await places.getByRole("treeitem", { name: "General", exact: true }).click();
 
   const question = page.getByRole("alertdialog", { name: "Move “Notes” to General?" });
+  // The tree does not know whom the page is shared with separately, so the sentence goes on.
   await expect(question).toContainText(
-    "Everyone who can open General will be able to open this page.",
+    "Everyone who can open General will be able to open this page, and so will",
   );
   // Refused until she agrees: the page is where it was. Which pages are open is kept in each
   // browser, and this one is new, so Plan is closed.

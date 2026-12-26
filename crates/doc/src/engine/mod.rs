@@ -74,6 +74,7 @@ mod config;
 mod edit;
 mod error;
 mod graves;
+mod late;
 pub mod lib0;
 mod limits;
 mod mark;
@@ -83,12 +84,16 @@ mod order;
 mod places;
 mod protocol;
 mod ranges;
+mod remains;
 mod size;
 mod snapshot;
 mod tree;
 mod unseen;
 mod update;
 mod value;
+mod written;
+
+use std::ops::Range;
 
 pub use anchor::{Anchor, TextRange};
 pub use awareness::{Awareness, AwarenessEntry, AwarenessUpdate};
@@ -103,10 +108,12 @@ pub use limits::{Limits, MessageLimits};
 pub use mark::{Mark, MarkName, MarkValue, Marks};
 pub use octo::OctoEngine;
 pub use protocol::{Message, MessageError, MessagePart};
+pub use remains::Remains;
 pub use snapshot::{Snapshot, Stored};
 pub use tree::{Element, Node, Revision, TextRun, Tree};
 pub use unseen::{AddedText, Erased, UnseenText};
 pub use value::{AttrValue, Attributes, Number, OpaqueValue};
+pub use written::{Written, written};
 
 /// What an update did to the document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,4 +232,20 @@ pub trait DocEngine: Sized + Send {
     ///
     /// An [`EditRefusal`] leaves the document as it was.
     fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError>;
+
+    /// Deletes letters that an engine has written into this document, now or before it was loaded: the
+    /// very letters, wherever they are, and nothing that anybody else has written. If their element has
+    /// nothing else in it, that goes too. `text` is from [`written()`]. Returns the update to store and
+    /// broadcast, or `None` when nothing of it is there any more.
+    ///
+    /// It does not read the page, so it costs little on a large one.
+    ///
+    /// # Errors
+    ///
+    /// Only for a fault in the engine.
+    fn withdraw(
+        &mut self,
+        text: &Written,
+        letters: &[Range<u64>],
+    ) -> Result<Option<Vec<u8>>, Fault>;
 }

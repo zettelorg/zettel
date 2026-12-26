@@ -231,9 +231,12 @@ fn a_paused_account_reads_on_every_socket_and_nobody_else_is_paused() {
     rig.save();
     assert_eq!(rig.text(), ["yes"]);
     assert!(rig.closed.is_empty());
-    // Only a new join starts again.
+    // These sockets take nothing any more, so their browsers have to join again.
     let allowance = Allowance::Everything;
     rig.input(Input::Allow { account, allowance });
+    let why = Some(CloseReason::Restarting);
+    assert_eq!((rig.why_closed(&one), rig.why_closed(&two)), (why, why));
+    assert_eq!(rig.why_closed(&bob), None);
     let three = rig.join(4, 1);
     let update = three.editor.add_block(0, "c", "yes again");
     rig.send(&three, update);

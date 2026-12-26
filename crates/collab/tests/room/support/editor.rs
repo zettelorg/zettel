@@ -216,6 +216,19 @@ impl Editor {
             .collect()
     }
 
+    /// How many letters of each client can be seen.
+    pub(crate) fn letters(&self) -> BTreeMap<u64, usize> {
+        let mut letters = BTreeMap::new();
+        for text in self.elements().iter().flat_map(texts) {
+            for run in text.identity_runs().unwrap() {
+                if let TextInsert::Text(text) = run.insert {
+                    *letters.entry(run.id.client).or_default() += text.chars().count();
+                }
+            }
+        }
+        letters
+    }
+
     pub(crate) fn text(&self) -> String {
         let blocks = self.blocks().into_iter().map(|block| block.text);
         blocks.collect::<Vec<_>>().join("\n")

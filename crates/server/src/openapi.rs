@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use axum::http;
 use serde_json::{Map, Value};
 use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
-use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Schema};
+use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Schema, SchemaFormat};
 use utoipa::{OpenApi, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 use zettel_ops::{Body, Catalog, Effect, Operation, Problems};
@@ -53,6 +53,21 @@ pub(crate) fn describe() -> Document {
         codes.extensions = Some(statuses());
     }
     document
+}
+
+/// Adds the `pattern` of every text that is one line, once the routes have brought their types:
+/// which characters it may hold, so that whoever reads the document can put a text right before
+/// sending it.
+pub(crate) fn describe_single_lines(document: &mut Document) {
+    let single_line = SchemaFormat::Custom(zettel_api::SINGLE_LINE.to_owned());
+    let schemas = document.components.iter_mut();
+    for schema in schemas.flat_map(|components| components.schemas.values_mut()) {
+        if let RefOr::T(Schema::Object(text)) = schema
+            && text.format.as_ref() == Some(&single_line)
+        {
+            text.pattern = Some(zettel_api::SINGLE_LINE_PATTERN.to_owned());
+        }
+    }
 }
 
 /// `x-status` on `ApiErrorCode`: the HTTP status of every code, so that nobody
