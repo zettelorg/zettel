@@ -4,6 +4,7 @@
 //! HTTP/1 stack, content-type negotiation and connection handling.
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use reqwest::StatusCode;
@@ -174,4 +175,35 @@ async fn openapi_document_is_served_over_http() -> Result<()> {
     let missing = server.client.get(server.url("/api/nope")).send().await?;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     server.stop().await
+}
+
+/// Runs the real binary, which must give up before it looks for a database: none is there.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_setting_that_cannot_be_read_stops_the_server_and_is_named() -> Result<()> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let latin1 = OsStr::from_bytes(b"127.0.0.1:80\xe9");
+    for (name, value) in [
+        ("RUST_LOG", OsStr::new("zettel=loud")),
+        ("RUST_LOG", latin1),
+        ("ZETTEL_BIND", latin1),
+        ("ZETTEL_PUBLIC_URL", latin1),
+    ] {
+        let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_zettel"))
+            .env_clear()
+            .env("DATABASE_URL", "postgres://nobody:hunter2@127.0.0.1:1/none")
+            .env(name, value)
+            .kill_on_drop(true)
+            .output();
+        let output = tokio::time::timeout(Duration::from_secs(5), run)
+            .await
+            .with_context(|| format!("{name}={value:?} did not stop the server"))??;
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{name}: {said}");
+        assert!(said.contains(name), "{name}: {said}");
+        assert!(!said.contains("hunter2"), "{said}");
+    }
+    Ok(())
 }

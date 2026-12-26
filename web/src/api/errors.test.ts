@@ -14,6 +14,7 @@ describe("errorBehaviour", () => {
       forbidden: "toast",
       cross_origin: "toast",
       not_found: "page",
+      method_not_allowed: "toast",
       conflict: "toast",
       email_taken: "inline",
       slug_taken: "inline",

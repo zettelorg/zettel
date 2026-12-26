@@ -1,10 +1,13 @@
 //! The whole application as one router.
 
 use axum::Router;
-use axum::extract::OriginalUri;
+use axum::extract::Request;
+use axum::http::{Method, Uri};
+use axum::response::{IntoResponse as _, Response};
 use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_swagger_ui::SwaggerUi;
+use zettel_api::ApiErrorCode;
 
 use crate::openapi::describe;
 use crate::{ApiError, AppState, http, identity, meta, spa, tenancy};
@@ -13,13 +16,10 @@ use crate::{ApiError, AppState, http, identity, meta, spa, tenancy};
 pub fn router(state: AppState) -> Router {
     let (api, document) = documented();
     let app = api
-        // Unknown API paths get a JSON 404 instead of falling through to the
-        // SPA, so a typo in a client URL is not answered with HTML.
-        .nest("/api", Router::new().fallback(no_such_route))
         .merge(SwaggerUi::new("/api/docs").url("/api/openapi.json", document))
-        // Everything outside /api is the single-page app (or a hint that it
-        // was not embedded).
-        .fallback(spa::serve)
+        // For the routes added so far. axum adds the `Allow` header.
+        .method_not_allowed_fallback(wrong_method)
+        .fallback(no_route)
         .with_state(state);
     http::layers(app)
 }
@@ -35,9 +35,20 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .split_for_parts()
 }
 
-/// `/api` fallback: a typed `not_found` error naming the path.
-/// `OriginalUri`, not `Uri`: inside `nest("/api", ..)` the latter has the
-/// prefix stripped.
-async fn no_such_route(OriginalUri(uri): OriginalUri) -> ApiError {
-    ApiError::not_found(format!("no such API route: {}", uri.path()))
+/// Everything outside the API is the single-page app (or a hint that it was not
+/// embedded). An unknown API path is a typed `not_found`, so a typo in a
+/// client's URL is not answered with HTML.
+async fn no_route(request: Request) -> Response {
+    let uri = request.uri();
+    if http::is_api(uri.path()) {
+        return ApiError::not_found(format!("no such API route: {}", uri.path())).into_response();
+    }
+    spa::serve(uri)
+}
+
+async fn wrong_method(method: Method, uri: Uri) -> ApiError {
+    ApiError::new(
+        ApiErrorCode::MethodNotAllowed,
+        format!("{method} is not possible on {}", uri.path()),
+    )
 }

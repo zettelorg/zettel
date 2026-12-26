@@ -37,6 +37,8 @@ pub enum ApiErrorCode {
     CrossOrigin,
     /// 404: it does not exist, or the caller may not know that it does.
     NotFound,
+    /// 405: the address exists, but not for this method. `Allow` lists the ones it has.
+    MethodNotAllowed,
     /// 409: it clashes with the current state.
     Conflict,
     /// 409: another account has this email address.
@@ -81,6 +83,7 @@ words! {
         Forbidden = "forbidden",
         CrossOrigin = "cross_origin",
         NotFound = "not_found",
+        MethodNotAllowed = "method_not_allowed",
         Conflict = "conflict",
         EmailTaken = "email_taken",
         SlugTaken = "slug_taken",

@@ -95,10 +95,7 @@ impl TestDb {
                 name,
                 cleanup: Some(cleanup),
             }),
-            Err(error) => {
-                cleanup.run().await?;
-                Err(error).context("connecting to the cloned test database")
-            }
+            Err(error) => Err(not_connected(error, cleanup.run().await)),
         }
     }
 
@@ -181,6 +178,15 @@ pub fn unreachable_pool() -> anyhow::Result<PgPool> {
         .context("parsing the unreachable database URL")
 }
 
+/// Why a test got no pool, with what became of the database that was made for it.
+fn not_connected(error: sqlx::Error, cleanup: anyhow::Result<()>) -> anyhow::Error {
+    let what = "connecting to the cloned test database";
+    anyhow::Error::new(error).context(match cleanup {
+        Ok(()) => what.to_owned(),
+        Err(left) => format!("{what}, which could not be dropped either ({left:#})"),
+    })
+}
+
 impl Cleanup {
     /// `WITH (FORCE)` terminates any connection still open on the database
     /// (Postgres 13+), so a pool that was not closed cannot block the drop.
@@ -225,5 +231,27 @@ impl Drop for TestDb {
                 "TestDb: could not drop test database {name}: {error:#}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_clean_up_does_not_hide_why_the_test_could_not_start() {
+        let timeout = || sqlx::Error::PoolTimedOut;
+        let clean = not_connected(timeout(), Ok(()));
+        let left = not_connected(timeout(), Err(anyhow::anyhow!("no such role")));
+        for error in [&clean, &left] {
+            assert!(matches!(
+                error.downcast_ref::<sqlx::Error>(),
+                Some(sqlx::Error::PoolTimedOut)
+            ));
+        }
+        assert!(!format!("{clean:#}").contains("dropped"), "{clean:#}");
+        let left = format!("{left:#}");
+        assert!(left.contains("could not be dropped"), "{left}");
+        assert!(left.contains("no such role"), "{left}");
     }
 }

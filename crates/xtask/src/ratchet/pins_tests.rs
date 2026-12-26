@@ -1,3 +1,4 @@
+use super::super::pin_parsers::*;
 use super::*;
 
 fn good() -> Pins {
@@ -20,6 +21,8 @@ fn good() -> Pins {
         docker_pnpm: vec!["11.22.0".into()],
         npm_playwright: "1.60.0".into(),
         docker_playwright: vec!["1.60.0".into()],
+        test_postgres: "18-alpine".into(),
+        mise_postgres: vec!["18-alpine".into()],
         renovate_ages: vec!["3 days".into(), "3 days".into()],
         pnpm_min_age: "4320".into(),
     }
@@ -207,6 +210,19 @@ fn package_json_cases() {
 }
 
 #[test]
+fn postgres_tags_are_read_from_code_and_from_tasks() {
+    let code =
+        "/// Not `POSTGRES_TAG: &str = \"1\"`.\npub const POSTGRES_TAG: &str = \"18-alpine\";\n";
+    assert_eq!(postgres_tag(code).ok().as_deref(), Some("18-alpine"));
+    assert!(postgres_tag("pub const OTHER: &str = \"18\";").is_err());
+
+    let tasks = "# docker run postgres:1\n\
+                 run = \"docker run -e A=postgres://a:b@c/postgres postgres:18-alpine\"\n\
+                 run = 'docker run postgres:17'\n";
+    assert_eq!(postgres_images(tasks), ["18-alpine", "17"]);
+}
+
+#[test]
 fn small_helpers() {
     assert_eq!(
         pnpm_from_package_manager("pnpm@11.22.0+sha512.x"),
@@ -264,6 +280,8 @@ fn every_mismatch_is_reported() {
         ("playwright pin", |p| {
             p.docker_playwright.push("1.59.0".into());
         }),
+        ("postgres pin", |p| p.test_postgres = "19-alpine".into()),
+        ("postgres pin", |p| p.mise_postgres.push("18".into())),
         ("npm guard", |p| p.dev_engines.on_fail = None),
         ("npm guard", |p| p.dev_engines.on_fail = Some("warn".into())),
         ("soak", |p| p.pnpm_min_age = "1440".into()),

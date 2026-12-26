@@ -9,9 +9,12 @@ mod cognitive;
 mod cognitive_rust;
 mod cognitive_script;
 pub(crate) mod complexity;
+#[cfg(test)]
+mod copies;
 pub(crate) mod frozen;
 mod lang;
 pub(crate) mod lines;
+mod pin_parsers;
 pub(crate) mod pins;
 mod script_seams;
 pub(crate) mod seams;

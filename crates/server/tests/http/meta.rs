@@ -1,8 +1,8 @@
 //! Health, build information, and what answers when no route does.
 
-use anyhow::Result;
-use axum::http::{HeaderValue, StatusCode, header};
-use zettel_api::{ApiErrorCode, Info};
+use anyhow::{Context as _, Result};
+use axum::http::{HeaderValue, Method, StatusCode, header};
+use zettel_api::{ApiErrorCode, Info, WorkspaceId};
 use zettel_test_support::TestDb;
 
 use crate::support::App;
@@ -61,6 +61,53 @@ async fn unknown_api_route_is_a_typed_json_404_not_the_spa() -> Result<()> {
     db.close().await
 }
 
+/// Not the UI, which would answer 200 with a page.
+#[tokio::test]
+async fn the_root_of_the_api_is_no_route_either() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = App::new(&db);
+    for uri in ["/api", "/api/", "/api/?a=b", "/api/session/"] {
+        let answer = app.get(uri).await?;
+        assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound), "{uri}");
+    }
+    let ui = app.get("/apiary").await?;
+    assert!(ui.error().is_err(), "{ui:?}");
+    db.close().await
+}
+
+#[tokio::test]
+async fn a_wrong_method_is_a_typed_405_that_names_the_right_ones() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = App::new(&db);
+    let id = WorkspaceId::generate().0;
+    for (method, uri, allowed) in [
+        (Method::DELETE, "/api/session".to_owned(), "GET,HEAD"),
+        (Method::GET, "/api/auth/login".to_owned(), "POST"),
+        (
+            Method::PUT,
+            format!("/api/workspaces/{id}"),
+            "GET,HEAD,PATCH,DELETE",
+        ),
+        (Method::POST, "/api/openapi.json".to_owned(), "GET,HEAD"),
+    ] {
+        let answer = app.call(method, &uri).send().await?;
+        assert_eq!(
+            answer.refused_as()?,
+            (405, ApiErrorCode::MethodNotAllowed),
+            "{uri}"
+        );
+        let listed = answer.headers.get(header::ALLOW).context("no Allow")?;
+        let mut listed: Vec<_> = listed.to_str()?.split(',').collect();
+        let mut allowed: Vec<_> = allowed.split(',').collect();
+        listed.sort_unstable();
+        allowed.sort_unstable();
+        assert_eq!(listed, allowed, "{uri}");
+    }
+    let unknown = app.call(Method::DELETE, "/api/nope").send().await?;
+    assert_eq!(unknown.refused_as()?, (404, ApiErrorCode::NotFound));
+    db.close().await
+}
+
 /// Answers depend on who asks, and some hold a secret.
 #[tokio::test]
 async fn nothing_under_api_may_be_stored() -> Result<()> {
@@ -68,6 +115,8 @@ async fn nothing_under_api_may_be_stored() -> Result<()> {
     let app = App::new(&db);
     let no_store = HeaderValue::from_static("no-store");
     for uri in [
+        "/api",
+        "/api/",
         "/api/session",
         "/api/health",
         "/api/nope",

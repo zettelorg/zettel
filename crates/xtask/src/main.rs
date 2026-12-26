@@ -40,14 +40,14 @@ enum Command {
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 enum Ratchet {
-    /// Line cap per source file (600 for Rust, 400 for the rest), plus a NUL-byte check.
+    /// Line cap per source file, plus a NUL-byte check. `docs/ratchets.md` has the caps.
     Lines,
-    /// Cognitive complexity caps (arborist): 15 per function; summed per file, 150 for Rust and 100
-    /// for scripts.
+    /// Cognitive complexity caps (arborist), per function and summed per file. `docs/ratchets.md`
+    /// has them.
     Complexity,
     /// Lint-suppression escape hatches may only decrease.
     Suppressions,
-    /// Toolchain and supply-chain pins must agree across every file that repeats them.
+    /// Toolchain, image and supply-chain pins must agree across every file that repeats them.
     Pins,
     /// Runtime strings may become SQL in named files only.
     Sql,

@@ -9,17 +9,18 @@
 //! - `ZETTEL_TRUSTED_PROXIES` — comma-separated ranges, e.g. `10.0.0.0/8`, of the proxies whose
 //!   `X-Forwarded-For` is believed (default: none).
 //! - `RUST_LOG` — tracing filter (default `info`).
+//!
+//! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
 use std::net::SocketAddr;
 
 use anyhow::Context as _;
-use tracing_subscriber::EnvFilter;
-use zettel_server::{AppState, Config};
+use zettel_server::{AppState, Config, log_filter_from_env};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_env_filter(log_filter_from_env()?)
         .init();
 
     let config = Config::from_env()?;
