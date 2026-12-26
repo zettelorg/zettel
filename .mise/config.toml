@@ -138,9 +138,10 @@ run = "pnpm lint"
 [tasks."lint:workflows"]
 description = "actionlint + zizmor over the CI workflows (CI gate)"
 # actionlint also shellchecks every `run:` block (shellcheck is on PATH via [tools]). It looks for
-# workflows and its configuration under .github/ only, so both are named.
+# workflows and its configuration under .github/ only, so both are named. It takes a second, and it once
+# hung on a runner for an hour.
 run = [
-  "actionlint -config-file .gitea/actionlint.yaml .gitea/workflows/*.yaml",
+  "timeout 120 actionlint -config-file .gitea/actionlint.yaml .gitea/workflows/*.yaml",
   "zizmor --offline .gitea/workflows/*.yaml",
 ]
 
@@ -218,6 +219,12 @@ depends = ["web:dist:ensure"]
 # ZETTEL_TEST_DATABASE_URL if that is set. See crates/test-support.
 # The two nextest runs are in the script. In CI it runs the binaries the `build` job compiled.
 run = "bash scripts/ci/nextest-run.sh"
+
+[tasks."test:rust:e2e"]
+description = "Only the journeys of crates/e2e, which test:rust runs too: the real programs, driven from outside. Needs Docker, or ZETTEL_TEST_DATABASE_URL"
+depends = ["web:dist:ensure"]
+# ZETTEL_E2E_ROUNDS=500 kills the server 500 times instead of 12, and so on: see docs/testing.md.
+run = "bash scripts/ci/nextest-run.sh journeys"
 
 [tasks."test:ui"]
 description = "vitest for the web UI (CI gate)"

@@ -122,6 +122,8 @@ describe("the workspace switcher", () => {
     await user.type(dialog.getByLabelText("Name"), "Garden");
     await user.click(dialog.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/garden"));
+    // What is behind a dialog cannot be reached until the dialog has closed.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await user.click(await sidebar().findByRole("button", { name: /^Garden/ }));
     const menu = within(await screen.findByRole("menu"));

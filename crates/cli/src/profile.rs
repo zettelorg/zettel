@@ -274,7 +274,8 @@ pub(crate) fn lock_for(profile: &Profile) -> Result<Option<Lock>, Problem> {
             Ok(lock) => Ok(Some(lock)),
             Err(problem) => {
                 note(&format!(
-                    "The workspace is not added to the settings: {problem}."
+                    "The workspace is not added to the settings: {problem}. So say --workspace with \
+                     each command, or set ZTL_WORKSPACE."
                 ));
                 Ok(None)
             }

@@ -1,7 +1,5 @@
 //! A server with its provider, and the browsers between them.
 
-use std::collections::BTreeMap;
-
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
@@ -13,8 +11,8 @@ use zettel_oidc::{Registration, Settings};
 use zettel_oidc_mock::{CLIENT_ID, MockProvider, Persona};
 use zettel_server::Config;
 use zettel_server::sso::{AutoRedirect, SsoConfig};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
+use zettel_test_support::{Cookies, TestDb};
 
 use crate::support::{Answer, App};
 
@@ -155,18 +153,16 @@ pub(super) fn link() -> Value {
     json!({ "purpose": "link" })
 }
 
-/// Keeps cookies the way a browser does, as far as these tests need it.
+/// Somebody's browser.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Browser {
-    pub(super) cookies: BTreeMap<String, String>,
+    pub(super) cookies: Cookies,
 }
 
 impl Browser {
     pub(super) fn of(actor: &Actor) -> Self {
-        let cookie = actor.cookie();
-        let (name, value) = cookie.split_once('=').unwrap_or_default();
         Self {
-            cookies: [(name.to_owned(), value.to_owned())].into(),
+            cookies: Cookies::from_header(&actor.cookie()),
         }
     }
 
@@ -177,33 +173,18 @@ impl Browser {
         uri: &str,
         body: Option<Value>,
     ) -> Result<Answer> {
-        let cookies: Vec<String> = self
-            .cookies
-            .iter()
-            .map(|(name, value)| format!("{name}={value}"))
-            .collect();
-        let mut call = app
-            .call(method, uri)
-            .header(header::COOKIE, cookies.join("; "));
+        let mut call = app.call(method, uri);
+        if let Some(cookies) = self.cookies.header() {
+            call = call.header(header::COOKIE, cookies);
+        }
         if let Some(body) = body {
             call = call.json(body.to_string());
         }
         let answer = call.send().await?;
         for line in answer.headers.get_all(header::SET_COOKIE) {
-            self.keep(line.to_str()?)?;
+            self.cookies.keep(line.to_str()?)?;
         }
         Ok(answer)
-    }
-
-    fn keep(&mut self, line: &str) -> Result<()> {
-        let (pair, attributes) = line.split_once(';').context("no attributes")?;
-        let (name, value) = pair.split_once('=').context("no value")?;
-        if attributes.contains("Max-Age=0;") {
-            self.cookies.remove(name);
-        } else {
-            self.cookies.insert(name.to_owned(), value.to_owned());
-        }
-        Ok(())
     }
 
     pub(super) async fn get(&mut self, app: &App, uri: &str) -> Result<Answer> {
@@ -227,7 +208,7 @@ impl Browser {
 
     /// The names of the cookies of attempts.
     pub(super) fn attempts(&self) -> Vec<&str> {
-        let names = self.cookies.keys().map(String::as_str);
+        let names = self.cookies.kept.keys().map(String::as_str);
         names
             .filter(|name| name.starts_with("zettel_sso_") && *name != "zettel_sso_connect")
             .collect()

@@ -1,0 +1,162 @@
+//! A server that is asked to stop, as `docker stop` does it.
+
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, ensure};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
+use zettel_api::{PageId, UpdateWorkspace, WorkspaceEvent, WorkspaceSummary};
+use zettel_e2e::{Settings, Stage, rounds, typed, until, until_found};
+use zettel_test_support::TestDb;
+
+use crate::writing::{Fate, Writer, everybody_writes};
+
+/// Holds the lock that every writer in a workspace needs, until there is a group called `go on`.
+const HOLD: &str = "DO $$ BEGIN
+    PERFORM 1 FROM workspaces FOR NO KEY UPDATE;
+    FOR waited IN 1..2000 LOOP
+        EXIT WHEN EXISTS (SELECT 1 FROM groups WHERE name = 'go on');
+        PERFORM pg_sleep(0.01);
+    END LOOP; END $$";
+const IS_HELD: &str = "SELECT pid::text FROM pg_stat_activity
+    WHERE datname = current_database() AND wait_event = 'PgSleep'";
+const SOMEBODY_WAITS: &str = "SELECT pid::text FROM pg_stat_activity
+    WHERE datname = current_database() AND wait_event_type = 'Lock'";
+const GO_ON: &str = "INSERT INTO groups (workspace_id, id, name)
+    SELECT id, gen_random_uuid(), 'go on' FROM workspaces";
+
+#[tokio::test]
+async fn a_change_that_has_begun_is_finished_and_answered() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    let top = stage.pages.team.top();
+    let address = stage.server.settings().address();
+    let hold = async { stage.db.run(HOLD, &[]).await.map(drop) };
+    let write = async {
+        until_found(&stage.db, IS_HELD).await?;
+        Ok(owner.write_page(top, "In the last moment").await?)
+    };
+    let server = &mut stage.server;
+    let stop = async {
+        until_found(&stage.db, SOMEBODY_WAITS).await?;
+        server.terminate()?;
+        // Nobody new gets in, while the change is still waiting.
+        until("closed", async || {
+            Ok(TcpStream::connect(address).await.is_err())
+        })
+        .await?;
+        stage.db.run(GO_ON, &[]).await?;
+        server.ends().await
+    };
+    let ((), page, ended) = tokio::try_join!(hold, write, stop)?;
+    assert!(ended.success(), "{ended}");
+
+    stage.server = stage.server.settings().clone().start().await?;
+    let tree = owner.tree().await?;
+    let is_there = |page: PageId| tree.iter().any(|node| node.id == page);
+    assert!(is_there(page));
+    stage.end().await
+}
+
+#[tokio::test]
+async fn whoever_has_the_page_open_is_told_and_nobody_is_waited_for() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let a = &stage.world.a;
+    let mut awake = stage.member(&a.member)?.listen().await?;
+    // This one never answers anything.
+    let _asleep = stage.member(&a.guest)?.listen().await?;
+    let owner = stage.member(&a.owner)?;
+    let name = UpdateWorkspace {
+        name: typed("The last thing that they hear")?,
+    };
+    let rename = owner.call("rename_workspace", &[]).body(&name);
+    rename.get::<WorkspaceSummary>().await?;
+
+    let before = Instant::now();
+    stage.server.terminate()?;
+    awake.hears(WorkspaceEvent::WorkspaceChanged).await?;
+    awake.ends_with(1001).await?;
+    let ended = stage.server.ends().await?;
+    let took = before.elapsed();
+    assert!(ended.success(), "{ended}");
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    stage.db.close().await
+}
+
+#[tokio::test]
+async fn in_the_middle_of_much_work_everything_that_is_stored_is_answered() -> Result<()> {
+    for rounds in rounds(4)? {
+        is_stopped(rounds).await?;
+    }
+    Ok(())
+}
+
+async fn is_stopped(rounds: Vec<u32>) -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let mut writers = Writer::several(&stage).await?;
+    for round in rounds {
+        let server = &mut stage.server;
+        let stop = async || {
+            server.terminate()?;
+            let ended = server.ends().await?;
+            ensure!(ended.success(), "{ended}");
+            Ok(())
+        };
+        writers = everybody_writes(&stage.db, writers, round, stop).await?;
+        for writer in &mut writers {
+            let fate = writer.compare(&stage.db).await?;
+            ensure!(fate != Some(Fate::Stored), "nobody was told: {writer:?}");
+        }
+        stage.server = stage.server.settings().clone().start().await?;
+    }
+    stage.end().await
+}
+
+/// Somebody has sent half a request, and nothing since. Whoever runs the server kills it if it does not
+/// stop within 10 seconds, and that could cut off a commit.
+#[tokio::test]
+async fn half_a_request_does_not_keep_the_server_from_stopping() -> Result<()> {
+    let db = TestDb::new().await?;
+    let server = Settings::new(&db.url())?.start().await?;
+    let address = server.settings().address();
+    let mut half = TcpStream::connect(address).await?;
+    half.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n").await?;
+    // It speaks no HTTP/2, which has no limit for a client that says hello and then nothing.
+    let mut http2 = TcpStream::connect(address).await?;
+    let preface = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0";
+    http2.write_all(preface).await?;
+    let mut answer = Vec::new();
+    let closed = http2.read_to_end(&mut answer);
+    // Closed or reset: both end it.
+    let _ = tokio::time::timeout(Duration::from_secs(5), closed)
+        .await
+        .context("it speaks HTTP/2")?;
+    server.stop().await?;
+    db.close().await
+}
+
+/// The server is told to stop before it listens, while it waits for the database.
+#[tokio::test]
+async fn a_server_that_is_still_starting_stops_as_cleanly() -> Result<()> {
+    let db = TestDb::new().await?;
+    let hold = "DO $$ BEGIN
+        PERFORM 1 FROM instance_settings FOR UPDATE;
+        FOR waited IN 1..2000 LOOP
+            EXIT WHEN EXISTS (SELECT 1 FROM workspaces);
+            PERFORM pg_sleep(0.01);
+        END LOOP; END $$";
+    let go_on = "INSERT INTO workspaces (id, name, slug) VALUES (gen_random_uuid(), 'A', 'a')";
+    let settings = Settings::new(&db.url())?;
+    let stop = async {
+        until_found(&db, IS_HELD).await?;
+        let mut server = settings.spawn()?;
+        until_found(&db, SOMEBODY_WAITS).await?;
+        server.terminate()?;
+        let ended = server.ends().await?;
+        db.run(go_on, &[]).await?;
+        anyhow::Ok(ended)
+    };
+    let (_, ended) = tokio::try_join!(db.run(hold, &[]), stop)?;
+    assert!(ended.success(), "{ended}");
+    db.close().await
+}

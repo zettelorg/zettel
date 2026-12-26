@@ -1,0 +1,161 @@
+//! The endpoint for AI clients, on the real server. How it speaks the protocol is tested in `zettel-mcp`,
+//! and every tool with every wrong token in `sweep/tools.rs`.
+
+mod activity;
+mod carry;
+mod endpoint;
+mod lines;
+mod readers;
+
+use anyhow::{Context as _, Result, ensure};
+use axum::http::{HeaderName, Method, StatusCode, header};
+use serde_json::{Value, json};
+use zettel_api::TokenScope;
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, Fixture};
+
+use crate::support::{Answer, App, Call};
+
+const VERSION: &str = "2026-07-28";
+
+/// An AI client with a token.
+#[derive(Debug, Clone)]
+pub(crate) struct Assistant {
+    app: App,
+    token: String,
+    /// Of the address, with their `?`.
+    options: &'static str,
+}
+
+/// What a tool answered.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Told {
+    Done(Value),
+    /// The body of the error.
+    Refused(Value),
+}
+
+impl Told {
+    /// The code of the error, or `done`.
+    pub(crate) fn code(&self) -> &str {
+        match self {
+            Self::Done(_) => "done",
+            Self::Refused(error) => error["code"].as_str().unwrap_or("none"),
+        }
+    }
+
+    pub(crate) fn done(self) -> Result<Value> {
+        match self {
+            Self::Done(value) => Ok(value),
+            Self::Refused(error) => anyhow::bail!("refused: {error}"),
+        }
+    }
+}
+
+impl Assistant {
+    pub(crate) fn new(app: &App, token: impl Into<String>) -> Self {
+        Self {
+            app: app.clone(),
+            token: token.into(),
+            options: "",
+        }
+    }
+
+    /// The same, connected to an address with other options.
+    pub(crate) fn with_options(self, options: &'static str) -> Self {
+        Self { options, ..self }
+    }
+
+    pub(crate) async fn call(&self, tool: &str, arguments: Value) -> Result<Told> {
+        let call = json!({ "name": tool, "arguments": arguments });
+        let mut result = self.ask("tools/call", call).await?;
+        let answer = result["structuredContent"].take();
+        Ok(if result["isError"] == true {
+            Told::Refused(answer)
+        } else {
+            Told::Done(answer)
+        })
+    }
+
+    /// The same as a model does it that has read nothing before: with the line that the first answer says is
+    /// right.
+    pub(crate) async fn insist(&self, tool: &str, mut arguments: Value) -> Result<Told> {
+        let first = self.call(tool, arguments.clone()).await?;
+        match &first {
+            Told::Refused(error) if first.code() == "destination_changed" => {
+                let argument = error["field"].as_str().context("no field")?;
+                arguments[argument] = error[argument].clone();
+                self.call(tool, arguments).await
+            }
+            Told::Done(_) | Told::Refused(_) => Ok(first),
+        }
+    }
+
+    /// The definitions of all tools that this token is offered.
+    pub(crate) async fn tools(&self) -> Result<Vec<Value>> {
+        let all = self.clone().with_options("?tools=all");
+        let answer = all.send(message("tools/list", json!({}))).await?;
+        let result: Value = answer.json()?;
+        let tools = result["result"]["tools"].as_array();
+        Ok(tools.context("no list")?.clone())
+    }
+
+    async fn ask(&self, method: &str, params: Value) -> Result<Value> {
+        let answer = self.send(message(method, params)).await?;
+        ensure!(answer.status == StatusCode::OK, "{answer:?}");
+        let mut body: Value = answer.json()?;
+        ensure!(body["error"].is_null(), "{body}");
+        Ok(body["result"].take())
+    }
+
+    async fn send(&self, message: Value) -> Result<Answer> {
+        let call = post(&self.app, self.options, &message);
+        let bearer = format!("Bearer {}", self.token);
+        call.header(header::AUTHORIZATION, bearer).send().await
+    }
+}
+
+/// A message as every client writes it since 2026-07-28.
+fn message(method: &str, mut params: Value) -> Value {
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": VERSION,
+        "io.modelcontextprotocol/clientInfo": { "name": "test", "version": "1" },
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
+}
+
+/// A request with `message` and no credential. It says nothing about where it comes from, as programs do.
+fn post(app: &App, options: &str, message: &Value) -> Call {
+    let named = |name: &'static str| HeaderName::from_static(name);
+    let mut call = app
+        .call_from_anywhere(Method::POST, &format!("/api/mcp{options}"))
+        .header(header::HOST, "notes.example.org")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .header(named("mcp-protocol-version"), VERSION);
+    if let Some(method) = message["method"].as_str() {
+        call = call.header(named("mcp-method"), method);
+    }
+    if let Some(name) = message["params"]["name"].as_str() {
+        call = call.header(named("mcp-name"), name);
+    }
+    call.json(message.to_string())
+}
+
+/// A token for the whole workspace, whose owner lets AI clients write everywhere with it. One that only
+/// reads cannot have that consent, and does not need it.
+pub(crate) async fn trusted(
+    db: &TestDb,
+    workspace: &Fixture,
+    owner: &Actor,
+    scope: TokenScope,
+) -> Result<String> {
+    let secret = workspace.api_token(db, owner, scope).await?;
+    if scope == TokenScope::Read {
+        return Ok(secret);
+    }
+    let agree = "UPDATE api_tokens SET mcp_writes_everywhere = TRUE
+                  WHERE token_sha256 = sha256($1::text::bytea)";
+    ensure!(db.run(agree, &[&secret]).await? == 1, "no such token");
+    Ok(secret)
+}

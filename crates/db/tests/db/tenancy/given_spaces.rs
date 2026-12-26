@@ -17,7 +17,8 @@ use crate::support::{scope, session, world};
 
 const PRIVATE: &str = "space Private full";
 
-/// `Kind owner pages` for every space of workspace A, whoever can open it.
+/// `owner pages` for every private space of workspace A, whoever can open it: whose it is, or `nobody`, and
+/// how many pages are in it.
 async fn private_spaces(test_db: &TestDb, world: &World) -> Result<Vec<String>> {
     let sql = "SELECT concat_ws(' ', coalesce(u.display_name, 'nobody'),
                       (SELECT count(*) FROM pages p WHERE p.space_id = s.id))

@@ -4,9 +4,8 @@ use std::fs;
 use std::io::{Read as _, Write as _};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,6 +20,8 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::net::TcpListener;
 use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::task::JoinSet;
+pub(crate) use zettel_test_support::shell::Ran;
+use zettel_test_support::shell::Shell;
 
 pub(crate) const ID: &str = "0192f3a4-5b6c-7d8e-9f00-112233445566";
 /// Well-formed, and good for nothing.
@@ -154,56 +155,21 @@ pub(crate) fn page(title: &str) -> String {
     )
 }
 
-/// What a run left behind.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Ran {
-    pub(crate) code: i32,
-    pub(crate) out: String,
-    pub(crate) err: String,
-}
-
-impl Ran {
-    /// It ended with this code, and wrote no result.
-    #[track_caller]
-    pub(crate) fn failed(&self, code: i32) -> &str {
-        assert_eq!((self.code, self.out.as_str()), (code, ""), "{self:?}");
-        &self.err
-    }
-
-    /// It ended well and had nothing to say besides the result.
-    #[track_caller]
-    pub(crate) fn printed(&self) -> &str {
-        assert_eq!((self.code, self.err.as_str()), (0, ""), "{self:?}");
-        &self.out
-    }
-}
-
 /// The home of somebody who uses the program.
-pub(crate) struct Home {
-    folder: PathBuf,
-    variables: Vec<(String, String)>,
+pub(crate) struct Home(Shell);
+
+impl std::ops::Deref for Home {
+    type Target = Shell;
+
+    fn deref(&self) -> &Shell {
+        &self.0
+    }
 }
 
 impl Home {
     pub(crate) fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let name = format!(
-            "home-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-        for inner in ["config/ztl", "run/ztl"] {
-            fs::create_dir_all(folder.join(inner)).unwrap();
-        }
-        let home = Self {
-            folder,
-            variables: Vec::new(),
-        };
-        // Whatever the umask is here.
-        home.allow("config/ztl", 0o700);
-        home.allow("run/ztl", 0o700);
-        home
+        let within = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        Self(Shell::new(env!("CARGO_BIN_EXE_ztl"), within).unwrap())
     }
 
     /// Somebody whose token is in a variable, with a server and a workspace.
@@ -241,13 +207,8 @@ impl Home {
         );
     }
 
-    pub(crate) fn set(mut self, name: &str, value: &str) -> Self {
-        self.variables.push((name.to_owned(), value.to_owned()));
-        self
-    }
-
-    pub(crate) fn path(&self, name: &str) -> PathBuf {
-        self.folder.join(name)
+    pub(crate) fn set(self, name: &str, value: &str) -> Self {
+        Self(self.0.set(name, value))
     }
 
     pub(crate) fn write(&self, name: &str, content: &str) {
@@ -256,8 +217,7 @@ impl Home {
     }
 
     pub(crate) fn write_secret(&self, name: &str, content: &str) {
-        self.write(name, content);
-        self.allow(name, 0o600);
+        self.0.write_secret(name, content).unwrap();
     }
 
     pub(crate) fn read(&self, name: &str) -> String {
@@ -269,25 +229,12 @@ impl Home {
     }
 
     pub(crate) fn allow(&self, name: &str, mode: u32) {
-        fs::set_permissions(self.path(name), fs::Permissions::from_mode(mode)).unwrap();
-    }
-
-    fn environment(&self) -> Vec<(String, String)> {
-        let path = |name: &str| self.path(name).to_str().unwrap().to_owned();
-        let mut all = vec![
-            ("HOME".to_owned(), path("")),
-            ("PATH".to_owned(), std::env::var("PATH").unwrap()),
-            ("XDG_CONFIG_HOME".to_owned(), path("config")),
-            ("XDG_RUNTIME_DIR".to_owned(), path("run")),
-        ];
-        all.extend(self.variables.iter().cloned());
-        all
+        self.0.allow(name, mode).unwrap();
     }
 
     /// Runs `ztl` with exactly these arguments.
     pub(crate) async fn run_words(&self, words: &[&str]) -> Ran {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ztl"));
-        self.finish(command.args(words), "").await
+        self.0.run_words(words, "").await.unwrap()
     }
 
     /// Runs `ztl` with the words of `line` in a pipe.
@@ -296,14 +243,14 @@ impl Home {
     }
 
     pub(crate) async fn run_with(&self, line: &str, input: &str) -> Ran {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ztl"));
-        self.finish(command.args(line.split_whitespace()), input)
-            .await
+        self.0.run_with(line, input).await.unwrap()
     }
 
     /// Runs a line of a shell script.
     pub(crate) async fn shell(&self, line: &str) -> Ran {
-        self.finish(Command::new("sh").args(["-c", line]), "").await
+        let mut shell = Command::new("sh");
+        let ran = self.0.finish(shell.args(["-c", line]), "").await;
+        ran.unwrap()
     }
 
     /// Starts `ztl` and goes on talking to it.
@@ -322,29 +269,6 @@ impl Home {
             input: child.stdin.take(),
             output: BufReader::new(child.stdout.take().unwrap()).lines(),
             child,
-        }
-    }
-
-    async fn finish(&self, command: &mut Command, input: &str) -> Ran {
-        let mut child = command
-            .env_clear()
-            .envs(self.environment())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let mut stdin = child.stdin.take().unwrap();
-        // It may have ended without reading.
-        let _ = stdin.write_all(input.as_bytes()).await;
-        drop(stdin);
-        let ended = tokio::time::timeout(Duration::from_secs(20), child.wait_with_output());
-        let output = ended.await.unwrap().unwrap();
-        Ran {
-            code: output.status.code().unwrap(),
-            out: String::from_utf8(output.stdout).unwrap(),
-            err: String::from_utf8(output.stderr).unwrap(),
         }
     }
 
@@ -383,12 +307,6 @@ impl Home {
             keys: master,
             shown,
         }
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.folder);
     }
 }
 

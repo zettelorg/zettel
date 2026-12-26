@@ -61,16 +61,18 @@ pub(crate) async fn run(
         let answer = client.call(operation, &given.path, &query, body.clone());
         let answer = answer.await.map_err(|error| after.unanswered(error))?;
         let (json, headers) = answer;
-        leftover::settle(&client, &target, wanted, &headers).await?;
+        let settled = leftover::settle(&client, &target, wanted, &headers).await;
         let Some(json) = json else {
-            return Ok(());
+            return settled;
         };
         let Some(part) = &part else {
-            return form
-                .answer(&json)
-                .map_err(|problem| after.unwritten(problem));
+            let written = form.answer(&json);
+            written.map_err(|problem| after.unwritten(problem))?;
+            return settled;
         };
-        let Some(next) = part.write(form, &json)? else {
+        let next = part.write(form, &json)?;
+        settled?;
+        let Some(next) = next else {
             return Ok(());
         };
         if !matches.get_flag(ALL) {

@@ -11,6 +11,9 @@ import type { TreeStore } from "./store";
 /** Why a workspace is over for the person: they were taken out of it, or it was deleted. */
 export type WorkspaceEnd = "removed" | "deleted";
 
+/** Why the socket ended for good: the workspace is over for the person, or their session is. */
+export type SocketEnd = WorkspaceEnd | "signed_out";
+
 const unseen = () => undefined;
 
 /** Settles when `work` does, in whichever way, and after `ms` at the latest. */
@@ -58,7 +61,7 @@ function handlers(
   client: QueryClient,
   workspace: WorkspaceId,
   store: TreeStore,
-  onEnd: (why: WorkspaceEnd) => void,
+  onEnd: (why: SocketEnd) => void,
 ): EventHandlers {
   const outdated = (queryKey: readonly unknown[], exact = false) =>
     void client.invalidateQueries({ queryKey, exact });
@@ -128,9 +131,10 @@ function handlers(
       askFavorites();
     },
     closed: (why) => {
-      // Asking who is signed in is what opens the sign-in dialog. The socket goes on after it.
+      // Who is signed in is asked again, and the owner is told at once: it opens the sign-in
+      // dialog without waiting for that answer. The socket goes on after the sign-in.
       if (why === "signed_out") outdated(keys.session);
-      else onEnd(why);
+      onEnd(why);
     },
   };
 }
@@ -171,7 +175,7 @@ export function watchWorkspace(
   client: QueryClient,
   workspace: WorkspaceId,
   store: TreeStore,
-  onEnd: (why: WorkspaceEnd) => void,
+  onEnd: (why: SocketEnd) => void,
   heard: (event: WorkspaceEvent) => void,
 ): () => void {
   const own = handlers(client, workspace, store, onEnd);

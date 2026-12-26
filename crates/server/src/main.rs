@@ -18,7 +18,8 @@
 //!   sign-in through an OpenID Connect provider (default: none). It needs `ZETTEL_PUBLIC_URL` with
 //!   HTTPS, except on this machine. README.md lists the rest of `ZETTEL_OIDC_…`.
 //! - `ZETTEL_PASSWORD_SIGN_IN` — whose password signs them in: `everyone` (default) or `admins`.
-//! - `RUST_LOG` — tracing filter (default `info`).
+//! - `ZETTEL_MCP` — whether AI clients can connect at `/api/mcp`: `on` (default) or `off`.
+//! - `RUST_LOG` — tracing filter (default `info`; the MCP library is silent unless `rmcp` is named).
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
@@ -177,9 +178,11 @@ async fn run_server() -> anyhow::Result<()> {
     let app = zettel_server::router(state.clone());
     let mut jobs = JoinSet::new();
     jobs.spawn(cleanup::run(db.clone(), state.shutdown().clone()));
+    jobs.spawn(zettel_server::keep_token_reads(state.clone()));
     serve::serve(listener, app, &state, Patience::DEFAULT, stop).await?;
     let the_rest = async {
         while jobs.join_next().await.is_some() {}
+        state.store_token_reads().await;
         db.close().await;
     };
     if tokio::time::timeout(CLOSE_LIMIT, the_rest).await.is_err() {

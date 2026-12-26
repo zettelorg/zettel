@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::time::Duration;
 
-use axum::extract::{MatchedPath, Request};
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
@@ -18,7 +18,7 @@ use crate::openapi::takes_a_file;
 /// How long a request may take until its answer begins. Whatever it holds is given back then: a
 /// database connection, a turn in a workspace. An open WebSocket has been answered long ago, and so has
 /// a download. An upload is not limited here: whoever reads the file looks after how fast it comes.
-const TIME_LIMIT: Duration = Duration::from_secs(30);
+pub(super) const TIME_LIMIT: Duration = Duration::from_secs(30);
 // So that a write that begins with the request has its own answer, which knows more than `limit_time` does.
 const _: () = assert!(TIME_LIMIT.as_secs() > zettel_db::WRITE_LIMIT.as_secs());
 
@@ -52,14 +52,18 @@ pub(crate) fn span(request: &Request) -> Span {
 
 /// Gives up on a request that takes too long. If it was to change something, that may be stored all the same:
 /// a `COMMIT` goes on by itself, and one that began late, because the body came late, has no answer yet.
-pub(crate) async fn limit_time(request: Request, next: Next) -> Result<Response, AppError> {
+pub(crate) async fn limit_time(
+    State(limit): State<Duration>,
+    request: Request,
+    next: Next,
+) -> Result<Response, AppError> {
     let route = request.extensions().get::<MatchedPath>();
     let route = route.map_or("", MatchedPath::as_str);
     if takes_a_file(request.method(), route)? {
         return Ok(next.run(request).await);
     }
     let only_reads = matches!(*request.method(), Method::GET | Method::HEAD);
-    let answer = tokio::time::timeout(TIME_LIMIT, next.run(request))
+    let answer = tokio::time::timeout(limit, next.run(request))
         .await
         .unwrap_or_else(|_elapsed| {
             tracing::error!("the request took too long and was given up");

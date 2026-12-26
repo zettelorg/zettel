@@ -489,12 +489,18 @@ pub(crate) fn older_than(before: Option<AuditEntryId>) -> Uuid {
 /// there is another page.
 pub(crate) const PAGE_ROWS: u8 = 101;
 
-/// Makes a page of up to [`PAGE_ROWS`] rows, newest first.
-pub(crate) fn page(mut rows: Vec<EntryRow>) -> Result<AuditPage, DbError> {
+/// Takes away the row that is only there to tell whether there is another page, and says whether there is.
+pub(crate) fn without_the_extra_row<T>(mut rows: Vec<T>) -> (Vec<T>, bool) {
     let has_more = rows.len() >= usize::from(PAGE_ROWS);
     if has_more {
         rows.pop();
     }
+    (rows, has_more)
+}
+
+/// Makes a page of up to [`PAGE_ROWS`] rows, newest first.
+pub(crate) fn page(rows: Vec<EntryRow>) -> Result<AuditPage, DbError> {
+    let (rows, has_more) = without_the_extra_row(rows);
     let last = rows.last().map(|row| AuditEntryId(row.id));
     Ok(AuditPage {
         entries: rows

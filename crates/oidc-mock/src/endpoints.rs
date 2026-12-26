@@ -1,14 +1,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use axum::Router;
-use axum::extract::{Form, State};
+use axum::extract::{Form, OriginalUri, State};
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Json, Redirect, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
+use url::Url;
 
 use crate::grants::{self, Refusal, authenticate};
 use crate::signer::random_text;
@@ -18,6 +19,7 @@ use crate::{Counts, Endpoint, Misbehaviour, Shared, Trouble};
 pub(crate) fn router(shared: Arc<Shared>) -> Router {
     let endpoints = Router::new()
         .route("/.well-known/openid-configuration", get(discovery))
+        .route("/authorize/", get(authorize))
         .route("/jwks/", get(keys))
         .route("/token/", post(token))
         .route("/userinfo/", get(userinfo))
@@ -80,6 +82,26 @@ async fn discovery(State(shared): State<Arc<Shared>>) -> Response {
         return trouble;
     }
     Json(shared.discovery()).into_response()
+}
+
+/// The page of the provider that a browser is sent to: see [`crate::MockProvider::welcome`].
+async fn authorize(State(shared): State<Arc<Shared>>, OriginalUri(uri): OriginalUri) -> Response {
+    let log_in = || {
+        let url = Url::parse(&shared.issuer)?.join(&uri.to_string())?;
+        let mut fields = url.query_pairs();
+        let hint = fields.find(|(name, _)| name == "login_hint");
+        let (_, name) = hint.context("nobody logs in")?;
+        let who = {
+            let state = shared.state();
+            let who = state.people.iter().find(|who| who.username == name);
+            who.context("no such account")?.clone()
+        };
+        shared.authorize(url.as_str(), &who)
+    };
+    match log_in() {
+        Ok(back) => Redirect::to(&back).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, format!("{error:#}")).into_response(),
+    }
 }
 
 async fn keys(State(shared): State<Arc<Shared>>) -> Response {
