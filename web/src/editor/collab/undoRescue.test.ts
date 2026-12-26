@@ -155,3 +155,19 @@ it("an edit that only deleted something can still be undone after others were pu
   pair.b.editor.commands.undo();
   expect(pair.merged()).toContain("one");
 });
+
+it("undoing a split keeps the second half when the text it was in is another one now", () => {
+  const pair = new Pair([block("x", "")]);
+  select(pair.a, 0, 0);
+  pair.a.editor.commands.insertContent([
+    { type: "pageLink", attrs: { pageId: "p1" } },
+    { type: "text", text: "one two" },
+  ]);
+  pair.sync();
+  runAt(pair.b, 0, 5, splitBlock);
+  pair.sync();
+  runAt(pair.a, 0, 1, splitBlock);
+  expect(pair.merged()).toBe(" | one  | two");
+  pair.b.editor.commands.undo();
+  expect(pair.merged()).toContain("two");
+});

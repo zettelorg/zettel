@@ -12,8 +12,10 @@ function found(from: string, to: string): string {
 it.each([
   ["one| two", "one two", "one| two"],
   ["one| two", "PS one two", "PS one| two"],
-  ["one| two", "one, two", "one,| two"],
+  ["one| two", "one, two", "one|, two"],
   ["ab|cd", "abXcYd", "ab|XcYd"],
+  ["abX|c", "abYZc", "abYZ|c"],
+  ["abcxyz|", "xyzabc", "xyz|abc"],
   ["o|ne", "👍👍 one", "👍👍 o|ne"],
   ["aaaa|aaaa", "aaaaaaaa", "aaaa|aaaa"],
   ["one| two", "one", "one|"],

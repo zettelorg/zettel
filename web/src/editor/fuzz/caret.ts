@@ -38,7 +38,7 @@ export function caretPlace(state: EditorState): CaretPlace | null {
 
 /**
  * What is wrong with the caret after somebody else's change, or null. It has to stay next to the
- * character on one side of it, wherever that went. Only text it has not seen may come in between.
+ * character on one side of it, wherever that went, or at the end of the line. Only text it has not seen may come in between.
  */
 export function misplacedCaret({ around, view }: CaretPlace, state: EditorState): string | null {
   const now = charactersAround(state);
@@ -53,6 +53,9 @@ export function misplacedCaret({ around, view }: CaretPlace, state: EditorState)
   // Two people who put page links into one text change the order of those.
   const isText = (char: string) => present.get(char)?.some(({ isLink }) => !isLink) ?? false;
   if (!left.some(([char = ""]) => onlyPlace(view, char) && isText(char))) return null;
+  const [last] = around.before;
+  const wasAtEnd = around.after.length === 0 && now.after.length === 0;
+  if (wasAtEnd && last !== undefined && now.before.includes(last)) return null;
   const isNextTo = left.some(([char, side]) => side.find((other) => view.has(other)) === char);
   return isNextTo ? null : `${around.before[0] ?? ""}|${around.after[0] ?? ""}`;
 }

@@ -28,6 +28,11 @@ export interface Excused {
   links: string;
   /** Text the server put back, which has no marks any more. */
   plain: string;
+  /**
+   * Set where changes overtake each other. Then somebody can see a copy before its original has gone,
+   * and delete the only one that will be left.
+   */
+  hasHalfMoves?: boolean;
 }
 
 /** The image that has each character in its description. */
@@ -183,10 +188,14 @@ export class Oracle {
     return true;
   }
 
-  private mayBeMissing(char: string, { links }: Excused): boolean {
+  private mayBeMissing(char: string, { links, hasHalfMoves = false }: Excused): boolean {
     const { seen, deleted } = this.copies.get(char) ?? { seen: 1, deleted: 0 };
     return (
-      this.deleted.has(char) || deleted >= seen || this.loose.has(char) || links.includes(char)
+      this.deleted.has(char) ||
+      deleted >= seen ||
+      (hasHalfMoves && deleted > 0) ||
+      this.loose.has(char) ||
+      links.includes(char)
     );
   }
 

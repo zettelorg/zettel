@@ -39,6 +39,13 @@ const isEmoji = (character: string): boolean => /^[\ud800-\udbff][\udc00-\udfff]
 const sizeOf = (characters: readonly string[]): number =>
   characters.reduce((size, character) => size + (isEmoji(character) ? 2 : 1), 0);
 
+/** What was right next to a place tells more than so many letters further away. */
+const NEXT = 8;
+
+/** The nearer to the place, the more. A space is everywhere, so finding one says little. */
+const worthOf = (character: string, distance: number): number =>
+  (/^\s$/.test(character) ? 0.25 : 1) * (1 + 2 / (1 + distance));
+
 /** What is left on one side of a place. */
 interface Trail {
   /** Where the nearest of it is. */
@@ -65,7 +72,8 @@ function follow(
   const missing = Math.abs(index - from);
   const near = characters.slice(Math.min(from, from + step * (run - 1)));
   const agreement = missing === 0 ? sizeOf(near.slice(0, run)) : 0;
-  return { found, weight: run - missing, agreement };
+  const isNext = missing === 0 && !/^\s$/.test(characters[from] ?? "");
+  return { found, weight: run - missing + (isNext ? NEXT : 0), agreement };
 }
 
 export interface Match {
@@ -79,7 +87,10 @@ export function findPlace(units: readonly string[], context: Context): Match {
   const present = charactersOf(units);
   const before = charactersOf(context.before);
   const wanted = [...before, ...charactersOf(context.after)];
-  const alignment = align(wanted, present, context.offset - context.before.length);
+  const worth = wanted.map((character, index) =>
+    worthOf(character, index < before.length ? before.length - 1 - index : index - before.length),
+  );
+  const alignment = align(wanted, present, worth, context.offset - context.before.length);
   const left = follow(alignment, wanted, before.length - 1, -1);
   const right = follow(alignment, wanted, before.length, 1);
   let place = charactersOf(units.slice(0, context.offset)).length;

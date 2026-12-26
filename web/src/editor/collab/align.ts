@@ -1,33 +1,32 @@
 /** Two sequences next to each other: for each element of the first, which of the second it is. */
 export type Alignment = (number | null)[];
 
-/** A space is everywhere, so finding one says little. */
-const worth = (char: string): number => (/^\s$/.test(char) ? 0.25 : 1);
-
 /** Of equally good alignments the one that moves the text least. Never outweighs a character. */
 const costOfMoving = (distance: number): number => Math.min(Math.abs(distance), 1000) / 1e6;
 
 /**
  * The alignment of `wanted` with `present` that keeps the order and has the most in common. What is
- * together in both counts twice, so that words are found and not letters here and there. `start` is
- * where `wanted` began.
+ * together in both counts twice, so that words are found and not letters here and there. `worth` says
+ * how much finding each element counts, and `start` where `wanted` began.
  */
 export function align(
   wanted: readonly string[],
   present: readonly string[],
+  worth: readonly number[],
   start: number,
 ): Alignment {
   const width = present.length + 1;
   // The best up to here, and the best that ends in a match here.
   const best = new Float64Array((wanted.length + 1) * width);
-  const matched = new Float64Array(best.length).fill(-1);
+  const matched = new Float64Array(best.length).fill(-Infinity);
   const at = (row: number, column: number) => row * width + column;
   const read = (table: Float64Array, row: number, column: number) => table[at(row, column)] ?? 0;
   for (const [row, char] of wanted.entries()) {
+    const own = worth[row] ?? 0;
     for (const [column, other] of present.entries()) {
       if (char === other) {
-        const together = read(matched, row, column) + worth(char);
-        const gain = worth(char) - costOfMoving(column - row - start);
+        const together = read(matched, row, column) + own;
+        const gain = own - costOfMoving(column - row - start);
         matched[at(row + 1, column + 1)] = gain + Math.max(read(best, row, column), together);
       }
       best[at(row + 1, column + 1)] = Math.max(
@@ -42,8 +41,7 @@ export function align(
     isAbove: read(best, row - 1, column) === read(best, row, column),
     // The match before belongs to it when that made it worth more.
     isTogether:
-      read(matched, row - 1, column - 1) + worth(wanted[row - 1] ?? "") >
-      read(best, row - 1, column - 1),
+      read(matched, row - 1, column - 1) + (worth[row - 1] ?? 0) > read(best, row - 1, column - 1),
   }));
 }
 

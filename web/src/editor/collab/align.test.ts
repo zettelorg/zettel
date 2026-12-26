@@ -4,7 +4,14 @@ import { align } from "./align";
 
 /** The second text, with what was found in it in capitals. */
 function found(wanted: string, present: string, start = 0): string {
-  const places = new Set(align(wanted.split(""), present.split(""), start));
+  const places = new Set(
+    align(
+      wanted.split(""),
+      present.split(""),
+      Array.from(wanted, () => 1),
+      start,
+    ),
+  );
   return Array.from(present, (char, at) => (places.has(at) ? char.toUpperCase() : char)).join("");
 }
 

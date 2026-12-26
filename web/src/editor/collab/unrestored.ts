@@ -61,9 +61,14 @@ function containersIn(transaction: Y.Transaction, set: DeleteSet): Set<Y.XmlElem
   return containers;
 }
 
+/** Whether there is nothing left to restore it into: its block is gone, or the text it was part of. */
+const isOrphaned = ({ parent }: Y.Item, container: Y.XmlElement): boolean =>
+  container._item?.deleted === true ||
+  (parent instanceof Y.XmlText && parent._item?.deleted === true);
+
 /**
  * Undoing a split deletes the second half and restores that text in the first. When somebody deleted
- * the first half meanwhile, only the deletion happens and the text is gone. This finds what the undo
+ * the first half meanwhile, or had it written again, only the deletion happens and the text is gone. This finds what the undo
  * removed that is a copy of something it could not put back.
  */
 export function collectUnrestored(
@@ -80,8 +85,9 @@ export function collectUnrestored(
       .map(({ piece }) => piece),
   );
   return [...containersIn(transaction, deletions)].flatMap((container) => {
-    if (!container._item?.deleted) return [];
     const pieces = deadIn(container, deletions).flatMap(({ item, piece }): LostPiece[] => {
+      // What this same edit had added is meant to go, and what lives on around it has been restored.
+      if (Y.isDeleted(insertions, item.id) || !isOrphaned(item, container)) return [];
       const part = removedPart(piece, copies);
       return part ? [{ clock: item.id.clock, piece: part }] : [];
     });

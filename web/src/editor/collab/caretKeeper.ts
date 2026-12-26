@@ -4,7 +4,7 @@ import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type * as Y from "yjs";
 
-import { type Context, contextAt } from "./context";
+import { type Context, contextAt, findPlace } from "./context";
 import { placeIn, units } from "./inlineContent";
 import type { MergeGuard } from "./mergeGuard";
 import { blockId, originalId } from "./blocks";
@@ -89,7 +89,10 @@ function follow(end: End, before: readonly Holder[], after: readonly Holder[]): 
     const isCopy = end.original !== null && originalOf(element) === end.original;
     if (!isCopy && known.has(node)) return [];
     const content = units(element);
-    const { at, agreement } = placeIn(element, end.context);
+    // Only in its own block can a page link have become the text that stands for it in code.
+    const { at, agreement } = isCopy
+      ? placeIn(element, end.context)
+      : findPlace(content, end.context);
     if (!isCopy && agreement === 0) return [];
     // A new block with nothing else in it was split off, or was made for what was typed last.
     const isWhole = !isCopy && agreement === content.length;
