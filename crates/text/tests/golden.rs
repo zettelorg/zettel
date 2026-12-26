@@ -42,7 +42,7 @@ fn show_title(title: &str) -> String {
 
 /// What is indexed for a page of this title alone: each position, and what is there.
 fn show_tokens(title: &str) -> String {
-    let tokens = page_tokens(title, [], []);
+    let tokens = page_tokens(title, [], []).collect::<Vec<_>>();
     let positions = tokens.chunk_by(|a, b| a.position == b.position);
     let show = |tokens: &[PageToken]| {
         let lexemes: Vec<_> = tokens.iter().map(|token| token.lexeme.as_str()).collect();
@@ -140,7 +140,7 @@ fn indexing_never_panics_not_even_quietly() {
     stem_checksums();
     // The Greek stemmer, which is not used, panics on these.
     for word in ["ισαισα", "ισαισε", "αβραινετε"] {
-        page_tokens(word, [], []);
+        let _ = page_tokens(word, [], []).count();
         let _ = parse_query(word, LastWord::Complete);
     }
     std::panic::set_hook(hook);

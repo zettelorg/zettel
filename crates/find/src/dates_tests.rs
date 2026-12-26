@@ -16,7 +16,9 @@ const SPELLINGS: [&str; 9] = [
 ];
 
 fn words() -> Words {
-    Words::new(100, &[("notes", 3)])
+    let dates = ["2026.03.14", "2022.05.11", "2023.11.05", "2026.04.03"];
+    let dates = dates.map(|date| (date, 1));
+    Words::new(100, &[&[("notes", 3)][..], &dates].concat())
 }
 
 /// Percent of the weakest term that is required.
@@ -69,9 +71,46 @@ fn a_date_without_its_year_counts_a_little_less() {
         ("14 march ", "Notes 2026-03-14", 85.0),
         ("14 march 2026 ", "Party March 14", 85.0),
         ("2026-03-14 ", "14 March", 85.0),
+        ("14 march ", "Party 14.03.2026", 85.0),
+        ("14 march ", "Party 14.3.", 85.0),
+        ("14.3.", "Party 14.3.", 100.0),
+        ("14.3.", "14. März 2026", 100.0),
+        ("14.03. ", "14 March", 100.0),
+        ("14.3.", "Notes 14.03.2026", 85.0),
+        ("14.3.", "Notes 2026-03-14", 85.0),
     ] {
         assert_eq!(answered(typed, title), expected, "{typed:?} in {title:?}");
     }
+}
+
+/// The month comes first in one spelling and last in the other.
+#[test]
+fn a_date_without_its_year_is_no_other_day() {
+    for typed in ["5 november ", "november 5 ", "5.11.", "05.11. "] {
+        for title in [
+            "Notes 05.11.2023",
+            "Notes 5.11.2023",
+            "Notes 5.11.",
+            "Notes 2023-11-05",
+        ] {
+            assert!(answered(typed, title) >= 85.0, "{typed:?} in {title:?}");
+        }
+        for title in [
+            "Notes 2022-05-11",
+            "Notes 11.05.2022",
+            "Notes 11.5.",
+            "Notes 11.5.2022",
+        ] {
+            assert_eq!(answered(typed, title), 0.0, "{typed:?} in {title:?}");
+        }
+    }
+    for typed in ["11 may ", "11.5.", "11.05."] {
+        assert!(answered(typed, "Notes 2022-05-11") >= 85.0, "{typed:?}");
+        for title in ["Notes 05.11.2023", "Notes 5.11.2023", "Notes 2023-11-05"] {
+            assert_eq!(answered(typed, title), 0.0, "{typed:?} in {title:?}");
+        }
+    }
+    assert_eq!(answered("4 march ", "Notes 2026-04-03"), 0.0);
 }
 
 #[test]
@@ -88,6 +127,11 @@ fn other_words_and_numbers_are_no_dates() {
         "014.03.2026",
         "\"14 march\"",
         "1.2.3 ",
+        "14.3 ",
+        "14/3",
+        "14-3.",
+        "14.13.",
+        "\"14.3.\"",
     ] {
         let alternatives = show(&typing(typed, &words())).concat();
         assert!(

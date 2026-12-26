@@ -79,7 +79,8 @@ async fn blocks(server: &Server, page: PageId) -> Result<Vec<Block>> {
     let body = server.body(page).await?;
     let blocks = read(&tree_of(server, &body).await?);
     let projected = server.db().projected_body(&body).await?;
-    assert_eq!(projected.context("not projected")?.blocks, blocks);
+    let projected = projected.context("not projected")?;
+    assert_eq!(projected.blocks().await?, blocks);
     Ok(blocks)
 }
 

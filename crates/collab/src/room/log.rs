@@ -8,8 +8,8 @@ use zettel_api::{BodyPoint, UserId};
 
 use super::io::OpenBody;
 use crate::batch::{
-    BatchOutcome, ClientRow, EditTicket, Group, Origin, Row, Settled, StoredBatch, StoredRow,
-    Unsaved,
+    BatchOutcome, ClientRow, EditTicket, Group, Origin, Receipt, Row, Settled, StoredBatch,
+    StoredRow, Unsaved,
 };
 use crate::note::NoteStep;
 use crate::policy::Policy;
@@ -50,6 +50,7 @@ pub(crate) struct Along {
     pub(crate) client: Option<ClientRow>,
     pub(crate) notes: Vec<NoteStep>,
     pub(crate) ticket: Option<EditTicket>,
+    pub(crate) receipt: Option<Arc<Receipt>>,
     pub(crate) account: Option<UserId>,
 }
 
@@ -162,6 +163,7 @@ impl Log {
             client: along.client,
             notes: along.notes,
             ticket: along.ticket,
+            receipt: along.receipt,
             account: along.account,
             taken_at: now,
         });

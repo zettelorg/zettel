@@ -2,7 +2,7 @@
 
 use zettel_text::WordEnd;
 
-use crate::vocabulary::Errors;
+use crate::vocabulary::{Errors, FirstLetter};
 
 /// Compares one typed word with many others.
 ///
@@ -10,29 +10,69 @@ use crate::vocabulary::Errors;
 #[derive(Debug)]
 pub struct Speller {
     typed: Vec<char>,
+    /// The first letter that the other word has to have, if any will not do.
+    first: Option<char>,
     most: u16,
     end: WordEnd,
+    direction: Direction,
     /// The errors between each beginning of the typed word and the beginning of the other word that
     /// was read so far; then the same for the beginnings one and two letters shorter.
     rows: [Vec<u16>; 3],
 }
 
+/// From where words are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Forwards,
+    Backwards,
+}
+
 impl Speller {
     #[must_use]
-    pub fn new(typed: &str, most: Errors, end: WordEnd) -> Self {
-        let typed: Vec<char> = typed.chars().collect();
+    pub fn new(typed: &str, most: Errors, end: WordEnd, first: FirstLetter) -> Self {
+        let first = match first {
+            FirstLetter::Same => typed.chars().next(),
+            FirstLetter::Any => None,
+        };
+        Self::reading(
+            (first, typed.chars().collect()),
+            most,
+            end,
+            Direction::Forwards,
+        )
+    }
+
+    /// Compares the typed word with the best end of each other word.
+    #[must_use]
+    pub fn of_ends(typed: &str, most: Errors) -> Self {
+        let typed = typed.chars().rev().collect();
+        Self::reading((None, typed), most, WordEnd::Open, Direction::Backwards)
+    }
+
+    fn reading(
+        (first, typed): (Option<char>, Vec<char>),
+        most: Errors,
+        end: WordEnd,
+        direction: Direction,
+    ) -> Self {
         let row = vec![0; typed.len() + 1];
         Self {
             typed,
+            first,
             most: u16::from(most.count()),
             end,
+            direction,
             rows: [row.clone(), row.clone(), row],
         }
     }
 
-    /// The errors between the typed word and `word`, or for [`WordEnd::Open`] its best beginning.
+    /// The errors between the typed word and `word`, or for [`WordEnd::Open`] its best beginning,
+    /// or its best end.
     /// `None` if there are none or too many.
     pub fn errors(&mut self, word: &str) -> Option<Errors> {
+        if self.first.is_some() && self.first != word.chars().next() {
+            return None;
+        }
         let most = usize::from(self.most);
         // The shortest and the longest word there can be, without counting letters for most words:
         // a letter takes at least one byte and at most four.
@@ -42,20 +82,24 @@ impl Speller {
         if self.end == WordEnd::Whole && word.len() > (self.typed.len() + most) * 4 {
             return None;
         }
-        match self.distance(word)? {
+        let errors = match self.direction {
+            Direction::Forwards => self.distance(word.chars()),
+            Direction::Backwards => self.distance(word.chars().rev()),
+        };
+        match errors? {
             1 => Some(Errors::One),
             2 => Some(Errors::Two),
             _ => None,
         }
     }
 
-    fn distance(&mut self, word: &str) -> Option<u16> {
+    fn distance(&mut self, word: impl Iterator<Item = char>) -> Option<u16> {
         for (count, errors) in (0..).zip(&mut self.rows[0]) {
             *errors = count;
         }
         let mut best = self.last();
         let mut before = None;
-        for (at, letter) in (1..).zip(word.chars()) {
+        for (at, letter) in (1..).zip(word) {
             let least = self.read(at, letter, before);
             before = Some(letter);
             best = best.min(self.last());
@@ -111,7 +155,7 @@ mod tests {
     use super::*;
 
     fn errors(typed: &str, word: &str, end: WordEnd) -> Option<u8> {
-        let found = Speller::new(typed, Errors::Two, end).errors(word);
+        let found = Speller::new(typed, Errors::Two, end, FirstLetter::Any).errors(word);
         found.map(Errors::count)
     }
 
@@ -179,11 +223,14 @@ mod tests {
             prop_assert_eq!(errors(&typed, &word, WordEnd::Whole), count(&b).filter(|n| *n > 0));
             let best = (0..=b.len()).filter_map(|end| count(&b[..end])).min();
             prop_assert_eq!(errors(&typed, &word, WordEnd::Open), best.filter(|n| *n > 0));
+            let same = Speller::new(&typed, Errors::Two, WordEnd::Open, FirstLetter::Same).errors(&word);
+            let is_same = a.first() == b.first();
+            prop_assert_eq!(same.map(Errors::count), best.filter(|n| *n > 0 && is_same));
         }
 
         #[test]
         fn a_speller_forgets_the_last_word(typed in "[ab]{1,6}", words in prop::collection::vec("[ab]{0,7}", 1..5)) {
-            let mut speller = Speller::new(&typed, Errors::Two, WordEnd::Whole);
+            let mut speller = Speller::new(&typed, Errors::Two, WordEnd::Whole, FirstLetter::Any);
             for word in &words {
                 prop_assert_eq!(speller.errors(word).map(Errors::count), errors(&typed, word, WordEnd::Whole));
             }

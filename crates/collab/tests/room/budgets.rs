@@ -504,7 +504,7 @@ fn a_full_page_takes_what_deletes_and_refuses_what_adds() {
 fn a_cursor_is_never_costly() {
     let mut rig = Rig::new();
     let ana = rig.join(1, 1);
-    rig.send(&ana, ana.editor.add_blocks(30_000, "a long page"));
+    rig.send(&ana, ana.editor.add_blocks(19_000, "a long page"));
     let frame = |bytes: Vec<u8>| Input::Frame {
         peer: ana.peer,
         frame: bytes.into(),

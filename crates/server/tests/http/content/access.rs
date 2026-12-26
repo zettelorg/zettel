@@ -1,11 +1,13 @@
 //! Every route about the text of a page, with people who may read it, edit it or do neither, and with programs.
 
-use anyhow::Result;
+use std::time::Duration;
+
+use anyhow::{Result, ensure};
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, TokenScope};
 
-use super::support::Stage;
+use super::support::{Stage, append, until};
 
 /// `None`: it is done.
 type Outcome = Option<(u16, ApiErrorCode)>;
@@ -96,5 +98,34 @@ async fn how_far_a_program_gets() -> Result<()> {
         let answer = stage.ask_with(&everywhere, Method::POST, at, body).await?;
         assert_eq!(answer.refused_as()?, (403, ApiErrorCode::Forbidden));
     }
+    stage.close().await
+}
+
+/// A program must not be able to choose that its owner never reads what it did.
+#[tokio::test]
+async fn whoever_hangs_up_has_written_all_the_same_and_it_is_written_down() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, page) = (&stage.world.a, stage.pages.restricted);
+    let secret = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
+    // Until some are written although nobody waited, at whatever moment that is on this machine.
+    let (mut answers, mut number) = (0, 0);
+    while number < 40 || stage.lines(page).await?.len() <= answers {
+        let write = append(&format!("Line {number}."));
+        let write = stage.ask_with(&secret, Method::PUT, (page, "/markdown"), write);
+        let moment = Duration::from_millis(5 + number % 50 * 3);
+        answers += usize::from(tokio::time::timeout(moment, write).await.is_ok());
+        number += 1;
+        ensure!(
+            number < 200,
+            "{answers} were answered, and all others came to nothing"
+        );
+    }
+    let done =
+        "SELECT id::text FROM token_activity WHERE operation = 'write_page' AND outcome = 'done'";
+    until(async || {
+        let there = stage.lines(page).await?.len();
+        Ok(stage.db.texts(done, &[]).await?.len() == there)
+    })
+    .await?;
     stage.close().await
 }

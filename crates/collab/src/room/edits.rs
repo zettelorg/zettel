@@ -25,7 +25,8 @@ impl<E: DocEngine> Room<E> {
             return;
         };
         let writer = document.client();
-        match document.edit(|tree| (plan.make)(tree, at)) {
+        let Plan { make, receipt, .. } = plan;
+        match document.edit(|tree| make(tree, at)) {
             Ok(updates) if updates.is_empty() => self.edited_nothing(ticket, author),
             Ok(updates) => {
                 let origin = Origin { writer, peer: None };
@@ -36,6 +37,7 @@ impl<E: DocEngine> Room<E> {
                 };
                 let along = Along {
                     ticket: Some(ticket),
+                    receipt,
                     account: Some(author),
                     ..Along::default()
                 };

@@ -65,7 +65,7 @@ fn timings() {
             text: &page,
         };
         let indexing = time(&format!("page_tokens, {kilobytes} KB"), || {
-            black_box(page_tokens("Roadmap", [], [block]));
+            black_box(page_tokens("Roadmap", [], [block]).count());
         });
         let snippet = time(&format!("build_snippet, {kilobytes} KB"), || {
             black_box(build_snippet(&[block], &query, SnippetWidth::default()));

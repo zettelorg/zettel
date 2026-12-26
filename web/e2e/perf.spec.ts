@@ -120,7 +120,9 @@ test("a page in the tree shows what is in it in time", async ({ page }) => {
   expectWithin("the pages in a page", 50, times);
 });
 
-test("the switcher opens and finds in time, and asks the server for nothing", async ({ page }) => {
+test("the switcher opens and finds titles in time, without asking the server for them", async ({
+  page,
+}) => {
   await openTheApp(page);
   // Somewhere to go back to, and the titles are ready to be searched.
   const [first = "", second = ""] = await firstTitles(page);
@@ -180,7 +182,8 @@ test("the switcher opens and finds in time, and asks the server for nothing", as
     });
   });
   expectWithin("what was typed is found", 50, answered);
-  expect(sent).toEqual([]);
+  // Titles are found here. Only what is in the text of pages is asked for, and nothing waits for that.
+  expect(sent.filter((request) => !request.endsWith("/search"))).toEqual([]);
 });
 
 test("the next visit has its sidebar in time", async ({ page }) => {

@@ -1,10 +1,17 @@
 //! Changes by the server.
 
-use zettel_collab::{EditRefused, EditTicket, Input, Output, Plan, ReloadReason};
+use std::sync::{Arc, Weak};
+
+use zettel_api::{
+    Block, BlockContent, EditRefusal as EditRefusalOnPage, PageServerMessage, WIRE_LIMITS,
+};
+use zettel_collab::{
+    CloseReason, EditRefused, EditTicket, Input, Output, Plan, Receipt, ReloadReason, SaveResult,
+};
 use zettel_doc::engine::{DocEngine, Edit, EditRefusal, Element, NodePath, TextRun};
 
 use crate::support::account;
-use crate::support::rig::{Rig, logs};
+use crate::support::rig::{Rig, logs, messages};
 
 fn insert(index: usize, text: &str) -> Edit {
     let block = Element::new("textBlock").with_child(TextRun::new(text));
@@ -151,5 +158,115 @@ fn whoever_waits_for_a_page_that_ends_is_told() {
         answers(&mut rig),
         [(1, Err(ended.clone())), (2, Err(ended))]
     );
+    assert!(!rig.has_unsaved());
+}
+
+fn paragraphs(count: usize) -> Vec<Block> {
+    vec![Block::new(BlockContent::Paragraph { text: Vec::new() }); count]
+}
+
+fn plan(rig: &mut Rig, ticket: u64, plan: Plan) -> Result<zettel_api::BodyPoint, EditRefused> {
+    let author = account(7);
+    let ticket = EditTicket(ticket);
+    rig.input(Input::Edit {
+        plan,
+        author,
+        ticket,
+    });
+    rig.save_all();
+    answers(rig).pop().unwrap().1
+}
+
+/// A short block takes some fifty times as much memory as is stored of it.
+#[test]
+fn programs_and_browsers_make_no_page_of_too_many_blocks() {
+    let max = WIRE_LIMITS.page_blocks;
+    let too_many = Err(EditRefused::TooManyBlocks { max });
+    let mut rig = Rig::new();
+    let at = plan(&mut rig, 1, Plan::append(paragraphs(max - 1), drop)).unwrap();
+    let ana = rig.join(1, 1);
+    assert_eq!(
+        plan(&mut rig, 2, Plan::append(paragraphs(2), drop)),
+        too_many
+    );
+    let more = Plan::replace(at, paragraphs(max + 1), drop);
+    assert_eq!(plan(&mut rig, 3, more), too_many);
+    // Nothing of it is there, and nobody else has noticed.
+    assert_eq!(rig.text().len(), max - 1);
+    assert_eq!(rig.closed, []);
+
+    let update = ana.editor.add_block(0, "a", "the last one");
+    rig.send(&ana, update);
+    rig.save_all();
+    assert_eq!(rig.text().len(), max);
+    let update = ana.editor.add_block(0, "b", "too much");
+    rig.send(&ana, update);
+    let told = messages(&rig.take(ana.peer));
+    let (first, reason) = (2, EditRefusalOnPage::DocumentFull);
+    assert_eq!(
+        told.last(),
+        Some(&PageServerMessage::Refused { first, reason })
+    );
+    assert_eq!(rig.why_closed(&ana), Some(CloseReason::TooLarge));
+    rig.save_all();
+    assert_eq!(rig.text().len(), max);
+
+    // And it can be made smaller.
+    let bob = rig.join(2, 2);
+    let at = rig.db.point(rig.db.last());
+    plan(&mut rig, 4, Plan::replace(at, paragraphs(3), drop)).unwrap();
+    assert_eq!(rig.text().len(), 3);
+    assert_eq!(rig.why_closed(&bob), None);
+}
+
+/// Whoever asks for the same once more waits for this to go.
+fn with_turn(plan: Plan) -> (Plan, Weak<Receipt>) {
+    let turn = Some(Box::new(()) as Box<_>);
+    let receipt = Arc::new(Receipt {
+        turn,
+        ..Receipt::default()
+    });
+    let turn = Arc::downgrade(&receipt);
+    (plan.with(receipt), turn)
+}
+
+/// The receipt goes with the edit, and nobody can think that the edit is not on its way while it is.
+#[test]
+fn a_receipt_goes_with_the_rows_of_its_edit_until_they_are_stored() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let ask = |rig: &mut Rig, ticket, plan| {
+        let (author, ticket) = (account(7), EditTicket(ticket));
+        rig.input(Input::Edit {
+            plan,
+            author,
+            ticket,
+        });
+    };
+    let (plan, turn) = with_turn(Plan::append(paragraphs(1), drop));
+    ask(&mut rig, 1, plan);
+    let update = ana.editor.add_block(0, "a", "typed");
+    rig.send(&ana, update);
+    let out = rig.freeze();
+    assert_eq!(out.receipts().count(), 1);
+    // It comes back unsaved, and then somebody else has taken its numbers.
+    rig.input(Input::Saved(out.ended(SaveResult::Unclear)));
+    drop(out);
+    assert!(turn.upgrade().is_some());
+    let out = rig.freeze();
+    assert_eq!(out.receipts().count(), 1);
+    let saved = rig.db.save(&out, rig.db.epoch);
+    rig.input(Input::Saved(out.ended(saved)));
+    drop(out);
+    assert!(turn.upgrade().is_none(), "nobody will ever get a turn");
+    rig.save_all();
+
+    // One that is refused, and one that changes nothing, leave nothing behind.
+    let too_many = paragraphs(WIRE_LIMITS.page_blocks);
+    for plan in [Plan::append(too_many, drop), Plan::append(Vec::new(), drop)] {
+        let (plan, turn) = with_turn(plan);
+        ask(&mut rig, 2, plan);
+        assert!(turn.upgrade().is_none());
+    }
     assert!(!rig.has_unsaved());
 }

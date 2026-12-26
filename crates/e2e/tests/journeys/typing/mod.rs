@@ -73,6 +73,14 @@ async fn a_server_that_is_killed_has_everything_that_it_called_saved() -> Result
             let mut typists = typists(&stage, round)?;
             let open = come(&mut typists).await?;
             let open = typists.iter_mut().zip(open);
+            // Everybody has something that is saved before it can end, however slow the machine is.
+            let open = try_join_all(open.map(|(typist, mut open)| async {
+                typist.type_one(&mut open).await?;
+                open.saved().await?;
+                anyhow::Ok((typist, open))
+            }))
+            .await?;
+            let open = open.into_iter();
             let typing = try_join_all(open.map(|(typist, open)| typist.type_on(open)));
             let server = &mut stage.server;
             let kill = async {

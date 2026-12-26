@@ -1,11 +1,11 @@
 //! What a program writes, as blocks: what is stored, what is refused, and that it is one or the other.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, BodyPoint, WIRE_LIMITS};
-use zettel_test_support::fixtures::paragraph;
+use zettel_api::{ApiErrorCode, BodyPoint, PageVersion, WIRE_LIMITS};
+use zettel_test_support::fixtures::{Tree, paragraph};
 
 use super::support::{Stage, append, exchange, refused, replace, version_of};
 
@@ -20,9 +20,9 @@ async fn what_is_added_is_one_entry_and_there_when_the_answer_comes() -> Result<
     let entries = stage.entries(page).await?;
     let body = json!({ "mode": "append", "blocks": lines(&["three", "four", "five"]) });
     let written = stage.write_blocks(page, body).await?;
-    let written: BodyPoint = serde_json::from_value(version_of(&written)?)?;
+    let written: PageVersion = serde_json::from_value(version_of(&written)?)?;
     let read = stage.blocks(page).await?;
-    assert_eq!(read.version.unread(), written);
+    assert_eq!(read.version.on(page).unread(), written.on(page));
     let expected = ["The first line", "The second line", "three", "four", "five"];
     assert_eq!(stage.lines(page).await?, expected);
     assert_eq!(stage.entries(page).await?, entries + 1);
@@ -93,7 +93,7 @@ async fn only_the_version_that_was_read_is_replaced() -> Result<()> {
     let read = stage.blocks(page).await?;
     let markdown = stage.markdown(page).await?;
     let all = |expected: Value| json!({ "mode": "replace", "blocks": lines(&["new"]), "expected": expected });
-    let (generation, seq, writer) = read.version.parts();
+    let (generation, seq, writer) = read.version.on(page).parts();
     for other in [
         BodyPoint::new(generation, seq - 1, writer),
         BodyPoint::new(generation, seq + 1, writer),
@@ -101,7 +101,9 @@ async fn only_the_version_that_was_read_is_replaced() -> Result<()> {
         // The same number after a backup was restored.
         BodyPoint::new(generation, seq, Uuid::now_v7()),
     ] {
-        let refusal = stage.write_blocks(page, all(json!(other))).await?;
+        let refusal = stage
+            .write_blocks(page, all(json!(PageVersion::of(page, other))))
+            .await?;
         refused(&refusal, ApiErrorCode::BodyChanged, "read it again")?;
     }
     assert_eq!(stage.blocks(page).await?, read);
@@ -195,6 +197,97 @@ async fn what_is_too_much_for_a_request_or_a_page_is_refused() -> Result<()> {
         .write(page, append("A short one"))
         .await?
         .json::<Value>()?;
+    stage.close().await
+}
+
+/// A short block takes some fifty times as much memory as is stored of it, so few bytes were enough to end a
+/// server.
+#[tokio::test]
+async fn a_page_has_a_limit_of_blocks_and_of_what_is_in_them() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.child;
+    let read = stage.blocks(page).await?;
+    let max = WIRE_LIMITS.page_blocks;
+    let empty = json!({ "indent": 0, "content": { "type": "paragraph", "text": [] } });
+    let bold = |it: usize| match it % 2 {
+        0 => json!({ "type": "text", "text": "a", "marks": [] }),
+        _ => json!({ "type": "text", "text": "a", "marks": [{ "type": "bold" }] }),
+    };
+    let letters = |count| {
+        let text: Vec<_> = (0..count).map(bold).collect();
+        json!({ "indent": 0, "content": { "type": "paragraph", "text": text } })
+    };
+    let version = json!(read.version);
+    for (what, mut blocks, words) in [
+        ("blocks", vec![empty.clone(); max], "20,000 blocks"),
+        // More than a page may weigh here, and than what is read at all.
+        ("letters", vec![letters(50_000)], "page would"),
+        ("more letters", vec![letters(150_000)], "page would"),
+    ] {
+        let body = json!({ "mode": "append", "blocks": blocks });
+        let answer = stage.write_blocks(page, body).await?;
+        refused(&answer, ApiErrorCode::PayloadTooLarge, words).context(what)?;
+        blocks.push(empty.clone());
+        let body = json!({ "mode": "replace", "blocks": blocks, "expected": version });
+        let answer = stage.write_blocks(page, body).await?;
+        refused(&answer, ApiErrorCode::PayloadTooLarge, "").context(what)?;
+    }
+    // The last one would be a short line of text, and only the parser needs more for it than there is.
+    for (markdown, words) in [
+        ("a\n\n".repeat(max + 1), ""),
+        ("[".repeat(400_000), "smaller parts"),
+    ] {
+        for body in [append(&markdown), replace(&markdown, Value::Null)] {
+            let answer = stage.write(page, body).await?;
+            refused(&answer, ApiErrorCode::PayloadTooLarge, words)?;
+        }
+    }
+    assert_eq!(stage.blocks(page).await?, read);
+    let rest = "a\n\n".repeat(max - 2);
+    stage.write(page, append(&rest)).await?.json::<Value>()?;
+    assert_eq!(stage.lines(page).await?.len(), max);
+    stage.close().await
+}
+
+/// Two notes that a script has made with one request each have been written equally often, by the same server.
+#[tokio::test]
+async fn a_version_that_was_read_does_for_no_other_page() -> Result<()> {
+    let stage = Stage::new().await?;
+    let tree = Tree::new(&stage.db, &stage.world.a);
+    let top = stage.pages.team.top();
+    let (shopping, contract) = (
+        tree.page(top, "Shopping").await?,
+        tree.page(top, "Contract").await?,
+    );
+    stage
+        .write(shopping, append("milk"))
+        .await?
+        .json::<Value>()?;
+    stage
+        .write(contract, append("Clause 1"))
+        .await?
+        .json::<Value>()?;
+    let (blocks, markdown) = (
+        stage.blocks(shopping).await?,
+        stage.markdown(shopping).await?,
+    );
+    let own = stage.blocks(contract).await?.version;
+    assert_eq!(
+        own.on(contract),
+        blocks.version.on(shopping),
+        "this proves nothing"
+    );
+
+    let all = json!({ "mode": "replace", "blocks": blocks.blocks, "expected": blocks.version });
+    let answer = stage.write_blocks(contract, all).await?;
+    refused(&answer, ApiErrorCode::BodyChanged, "read it again")?;
+    let all = replace(&markdown.markdown, json!(markdown.version));
+    let answer = stage.write(contract, all).await?;
+    refused(&answer, ApiErrorCode::BodyChanged, "read it again")?;
+    let piece = exchange("Clause 1", "", &markdown);
+    let answer = stage.write(contract, piece).await?;
+    refused(&answer, ApiErrorCode::BodyChanged, "read it again")?;
+    assert_eq!(stage.lines(contract).await?, ["Clause 1"]);
     stage.close().await
 }
 

@@ -20,6 +20,9 @@ pub(super) enum Lexeme {
 }
 
 impl Lexeme {
+    /// What everything but a word as written begins with.
+    pub(super) const MARKS: [char; 2] = [MARK, PART_MARK];
+
     /// The lexeme as the index stores it.
     pub(super) fn stored(&self) -> String {
         match self {

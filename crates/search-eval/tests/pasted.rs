@@ -2,9 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use zettel_find::{TitleIndex, TitleRow};
-use zettel_search_eval::corpus::Corpus;
+use anyhow::Result;
+use zettel_index::Filters;
+use zettel_search_eval::corpus::{Corpus, Page};
 use zettel_search_eval::random::Random;
+use zettel_search_eval::texts::{in_memory, lists_of_ana};
 use zettel_search_eval::titles::{index, readable};
 use zettel_text::{TitleWord, title_words};
 
@@ -72,33 +74,37 @@ fn words(title: &str) -> Vec<String> {
         .collect()
 }
 
-fn first(index: &TitleIndex, text: &str) -> Option<u32> {
-    index.search(text).first().map(|hit| hit.number)
-}
-
-#[test]
-fn every_title_finds_itself() {
-    let corpus = Corpus::new(1, PAGES).unwrap();
-    let pages: Vec<_> = readable(&corpus).collect();
+/// The pages of the workspace, and more of every shape.
+fn pages(random: &mut Random) -> Result<(Vec<Page>, Vec<String>)> {
+    let corpus = Corpus::new(1, PAGES)?;
+    let mut pages: Vec<_> = readable(&corpus).collect();
+    for page in &mut pages {
+        // Whole texts would take a debug build a minute.
+        page.blocks.truncate(2);
+    }
     assert!(pages.len() > 20_000);
-    let mut index = index(&pages);
-    let mut random = Random::for_item(7, 7);
-    let shapes = shapes(&mut random);
-    let mut titles: BTreeMap<u32, String> = pages
-        .iter()
-        .map(|page| (page.number, page.title.clone()))
-        .collect();
-    titles.extend((PAGES..).zip(shapes.iter().cloned()));
-    let added = (PAGES..).zip(&shapes).map(|(number, title)| TitleRow {
+    let shapes = shapes(random);
+    let like = pages[0].clone();
+    pages.extend((PAGES..).zip(&shapes).map(|(number, title)| Page {
         number,
         title: title.clone(),
-        names: Vec::new(),
-        age: zettel_find::Days::new(500.0),
-        above: None,
-    });
-    index.patch(added, []);
+        age: 500.0,
+        visits: None,
+        favourite: false,
+        ..like.clone()
+    }));
+    Ok((pages, shapes))
+}
 
-    let sampled = (0..SAMPLE).map(|_| random.pick(&pages).title.clone());
+/// Fails if somebody who pastes one of the titles gets another page first.
+fn check(first: impl Fn(&str) -> Option<u32>, (pages, shapes): &(Vec<Page>, Vec<String>)) {
+    let titles: BTreeMap<u32, &String> = pages
+        .iter()
+        .map(|page| (page.number, &page.title))
+        .collect();
+    let mut random = Random::for_item(8, 8);
+    let own = &pages[..pages.len() - shapes.len()];
+    let sampled = (0..SAMPLE).map(|_| random.pick(own).title.clone());
     let sample: Vec<String> = sampled
         .chain(shapes.iter().step_by(31).cloned())
         .chain(shapes.iter().rev().take(40).cloned())
@@ -111,7 +117,7 @@ fn every_title_finds_itself() {
             texts.extend([format!("  {title} "), title.to_uppercase()]);
         }
         for text in texts.into_iter().filter(|_| !wanted.is_empty()) {
-            let found = first(&index, &text).and_then(|number| titles.get(&number));
+            let found = first(&text).and_then(|number| titles.get(&number));
             if found.is_none_or(|found| words(found) != wanted) {
                 lost.push((text, found));
             }
@@ -123,4 +129,28 @@ fn every_title_finds_itself() {
         "{} titles were lost: {shown:#?}",
         lost.len()
     );
+}
+
+#[test]
+fn every_title_finds_itself_in_the_browser() {
+    let pages = pages(&mut Random::for_item(7, 7)).unwrap();
+    let index = index(&pages.0);
+    check(
+        |text| index.search(text).first().map(|hit| hit.number),
+        &pages,
+    );
+}
+
+/// The texts are full of the same words.
+#[test]
+fn every_title_finds_itself_on_the_server() {
+    let pages = pages(&mut Random::for_item(7, 7)).unwrap();
+    let (index, known) = in_memory(pages.0.iter().cloned()).unwrap();
+    let (filters, ana) = (Filters::default(), known.ana());
+    let first = |text: &str| {
+        let view = index.view(&lists_of_ana(), known.people()).unwrap();
+        let rows = known.search(&view, (&filters, &ana), text, 1).unwrap();
+        rows.first().map(|row| row.number)
+    };
+    check(first, &pages);
 }
