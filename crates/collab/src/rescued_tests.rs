@@ -61,6 +61,60 @@ fn only_what_is_named_as_well_may_be_in_between() {
     assert_eq!(left(&text, &[(10, 11)], &page), ["hello world", "big "]);
 }
 
+/// Somebody has deleted a word on purpose after the author's page had put all of it back. There is no
+/// note of that word any more, but the page has named it.
+#[test]
+fn as_much_as_was_named_and_is_not_known_may_be_in_between() {
+    let text = [unseen(&[(3, "w3;"), (9, "w6;")])];
+    let page = [(50, "w3;w4;w6;")];
+    assert_eq!(left(&text, &[(3, 9)], &page), [""]);
+    assert_eq!(left(&text, &[(3, 3), (6, 3), (9, 3)], &page), [""]);
+    assert_eq!(left(&text, &[(3, 6), (9, 3)], &page), [""]);
+    // In one range, the two belong together. And here nothing says what else there is.
+    let text = [unseen(&[(3, "hello world")])];
+    assert_eq!(
+        left(&text, &[(3, 11)], &[(50, "hello big world")]),
+        ["hello world"]
+    );
+    assert_eq!(
+        left(&text, &[(3, 11), (30, 4)], &[(50, "hello big world")]),
+        [""]
+    );
+    // Not more than that, and it counts once.
+    assert_eq!(
+        left(&text, &[(3, 11), (30, 3)], &[(50, "hello big world")]),
+        ["hello world"]
+    );
+    let texts = [unseen(&[(3, "ab")]), unseen(&[(6, "cd")])];
+    let page = [(50, "a-b"), (60, "c-d")];
+    assert_eq!(
+        left(&texts, &[(3, 2), (6, 2), (30, 1)], &page)
+            .concat()
+            .len(),
+        2
+    );
+}
+
+/// Two words of the same length, and one between them that is not known any more.
+#[test]
+fn what_stands_together_is_found_before_letters_are_passed_over() {
+    let texts = [unseen(&[(9, "w8;")]), unseen(&[(2, "w3;")])];
+    let page = [(50, "w6;w8;w3;")];
+    assert_eq!(left(&texts, &[(6, 6), (2, 3)], &page), ["", ""]);
+    // And if letters have to be passed over, as few as possible.
+    let texts = [unseen(&[(2, "ab")]), unseen(&[(6, "a")])];
+    let page = [(50, "a--a-b")];
+    assert_eq!(left(&texts, &[(2, 2), (6, 1), (30, 9)], &page), ["", ""]);
+    // The longer text could have the letter that the shorter one needs.
+    let texts = [unseen(&[(1, "abc")]), unseen(&[(7, "c;")])];
+    let page = [(50, "ab-c;c")];
+    assert_eq!(left(&texts, &[(1, 3), (7, 2), (30, 3)], &page), ["", ""]);
+    // Passing over two where one is enough would leave too few for the other text.
+    let texts = [unseen(&[(1, "ab")]), unseen(&[(7, "cd")])];
+    let page = [(50, "a--b"), (60, "a-b"), (70, "c--d")];
+    assert_eq!(left(&texts, &[(1, 2), (7, 2), (30, 3)], &page), ["", ""]);
+}
+
 /// A browser named two words and sent one, and its author typed another that has the same letters.
 #[test]
 fn letters_from_all_over_the_place_are_no_text() {
@@ -129,13 +183,13 @@ fn an_emoji_is_one_letter() {
 fn a_crafted_claim_costs_little() {
     // Every place on the page looks right for a long time.
     let wanted: Vec<_> = format!("{}b", "a".repeat(2_000)).chars().collect();
-    let mut page = Added::new(&added(&[(1, &"a".repeat(100_000))]));
-    assert_eq!(page.find(&wanted, 0), None);
+    let mut page = Added::new(&added(&[(1, &"a".repeat(100_000))]), 1_000);
+    assert!(page.find(&wanted, 0, 1_000).is_none());
     let left = page.steps;
-    assert!(left <= wanted.len(), "{left}");
+    assert!(left <= 2 * wanted.len(), "{left}");
     // From now on nothing is looked for any more.
     for _ in 0..1_000 {
-        assert_eq!(page.find(&wanted, 0), None);
+        assert!(page.find(&wanted, 0, 1_000).is_none());
     }
     assert!(page.steps <= left);
 }
