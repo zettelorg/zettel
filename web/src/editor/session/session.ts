@@ -214,7 +214,9 @@ export class Session {
   private saveState(): SaveState {
     return saveStateOf({
       phase: this.state.phase,
-      shown: this.bodies.onScreen !== null,
+      // A document that was given up may still be on screen. Nothing is said about it: it can
+      // hold words that were offered and are saved nowhere.
+      shown: this.bodies.hasText,
       since: this.outbox.list.since,
       storage: this.storage,
       now: Date.now(),

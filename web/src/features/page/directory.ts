@@ -19,7 +19,8 @@ function entryOf(tree: Tree, node: PageNode): PageEntry {
 
 const byTitle = (a: PageNode, b: PageNode) => a.title.localeCompare(b.title);
 /** Text of the same form compares as the times do. */
-const byLastChange = (a: PageNode, b: PageNode) => (a.updated_at < b.updated_at ? 1 : -1);
+const byLastChange = (a: PageNode, b: PageNode) =>
+  a.updated_at === b.updated_at ? 0 : a.updated_at < b.updated_at ? 1 : -1;
 
 /**
  * The pages whose title has every word of `query`, those that begin with it first. Without words,

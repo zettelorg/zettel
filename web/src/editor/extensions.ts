@@ -19,10 +19,13 @@ function caret(user: { name: string }): HTMLElement {
   const line = document.createElement("span");
   line.className = `caret ${colorClass(user)}`;
   line.setAttribute("aria-hidden", "true");
+  // The label follows the direction of the text it stands in, and opens away from the caret. The
+  // name inside keeps its own direction.
   const name = document.createElement("span");
   name.className = "caret-name";
-  name.dir = "auto";
-  name.textContent = user.name;
+  const written = document.createElement("bdi");
+  written.textContent = user.name;
+  name.append(written);
   // Without these the browser may break the line at the caret, as y-tiptap's own caret notes.
   line.append("\u2060", name, "\u2060");
   return line;

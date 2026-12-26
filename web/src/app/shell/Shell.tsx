@@ -112,9 +112,10 @@ export function Shell() {
               </>
             }
           >
+            {/* Above the screen, inside what scrolls: it stays in view and covers nothing. */}
+            <BodyNotices />
             <Outlet />
           </AppShell>
-          <BodyNotices />
           {creating && (
             <Suspense>
               <NewWorkspaceDialog onClose={() => setCreating(false)} />

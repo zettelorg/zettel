@@ -47,6 +47,8 @@ describe("a client id that is somebody else's (4409)", () => {
     // What was typed stays to be read until the new document has its text, and takes no typing.
     expect(ana.lines()).toEqual(["first unsent", "second"]);
     expect(ana.session.view.editable).toBe(false);
+    // And nothing says "Saved" next to words that are saved nowhere.
+    expect(ana.save()).toEqual({ is: "opening" });
     // The connection had failed before, so the next try waits. Here the network says it is back.
     ana.session.wake();
     await server.quiet();

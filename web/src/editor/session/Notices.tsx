@@ -1,4 +1,4 @@
-import { Check, Copy, X } from "lucide-react";
+import { Check, Copy, TriangleAlert, X } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 
 import { Button, Dialog, DialogClose, Icon, IconButton, TextArea, VisuallyHidden } from "@/ui";
@@ -142,12 +142,13 @@ function Offer({ offer }: { offer: CopyOffer }) {
   return (
     <section
       aria-label={title}
-      className="pointer-events-auto flex w-full animate-rise flex-col gap-2.5 rounded-lg border border-line bg-surface p-4 text-sm shadow-lg"
+      className="mx-auto flex w-full max-w-measure animate-rise flex-col gap-2.5 rounded-md bg-warn-soft p-3.5 text-sm"
     >
       <div className="flex items-start gap-3">
+        <Icon icon={TriangleAlert} className="mt-0.5 text-warn" />
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold text-pretty text-ink">{title}</h2>
-          <p className="mt-1 text-pretty text-ink-muted">{text}</p>
+          <p className="mt-0.5 text-pretty text-ink-muted">{text}</p>
         </div>
         <IconButton
           icon={X}
@@ -197,9 +198,11 @@ const offersNow = () => board.offers();
 const leavingNow = () => board.leaving();
 
 /**
- * Unsent text, on screen until the person closes it: under the top bar, over whatever screen is
- * shown, because the page it was typed on may not be there any more. It does not take the focus,
- * which may be in the text that somebody is typing. A screen reader is told that it is there.
+ * Unsent text, on screen until the person closes it. It stands above whatever screen is shown, since
+ * the page it was typed on may not be there any more, and stays there while that screen scrolls. It
+ * takes room of its own and covers nothing: what the page says about itself is still to be read. It
+ * does not take the focus, which may be in the text somebody is typing. A screen reader is told that
+ * it is there.
  */
 export function Notices() {
   const offers = useSyncExternalStore(board.subscribe, offersNow);
@@ -208,15 +211,14 @@ export function Notices() {
     <>
       <VisuallyHidden>
         <span role="status">
-          {offers.length > 0 &&
-            "Text that was not saved is shown at the top of the window, ready to copy."}
+          {offers.length > 0 && "Text that was not saved is shown above the page, ready to copy."}
         </span>
       </VisuallyHidden>
       {offers.length > 0 && (
         <div
           role="region"
           aria-label="Text that was not saved"
-          className="pointer-events-none fixed inset-x-2 top-[calc(var(--topbar-h)+0.5rem)] z-(--layer-overlay) mx-auto flex max-h-[calc(100dvh-var(--topbar-h)-1rem)] max-w-lg flex-col gap-2 overflow-y-auto"
+          className="sticky top-0 z-10 flex max-h-[70dvh] flex-col gap-2 overflow-y-auto bg-canvas px-gutter py-3"
         >
           {offers.map((offer) => (
             <Offer key={offer.id} offer={offer} />
