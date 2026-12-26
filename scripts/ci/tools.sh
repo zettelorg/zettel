@@ -73,9 +73,13 @@ rust_key() {
   } | sha256sum | cut -c1-64
 }
 
-toolchain="$(mise config get tools.rust.version)-$(rust_host)"
-tools_object=$(cache_object "tools/mise/$(tools_key).tar.zst")
-rust_object=$(cache_object "tools/rustup/$(rust_key).tar.zst")
+rust_version=$(mise config get tools.rust.version)
+toolchain="${rust_version}-$(rust_host)"
+# Each key on a line of its own: in the middle of another command its failure would go unseen.
+key=$(tools_key)
+tools_object=$(cache_object "tools/mise/${key}.tar.zst")
+key=$(rust_key)
+rust_object=$(cache_object "tools/rustup/${key}.tar.zst")
 
 SECONDS=0
 cache_restore "$rust_object" "$rustup_home" &
@@ -102,6 +106,11 @@ case "$rust_status" in
     rm -rf "${rustup_home:?}/toolchains/${toolchain}" "${rustup_home:?}/update-hashes/${toolchain}"
     ;;
 esac
+
+if [[ $rust_status -eq 3 && -z "${ZETTEL_CACHE_OFF:-}" ]]; then
+  # That download ran in a shell of its own, so this one does not know yet.
+  ZETTEL_CACHE_OFF=1
+fi
 
 SECONDS=0
 mise install --locked

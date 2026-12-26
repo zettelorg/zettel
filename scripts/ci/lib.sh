@@ -9,9 +9,13 @@
 #   AWS_ACCESS_KEY_ID          access key for the cache bucket
 #   AWS_SECRET_ACCESS_KEY      secret key for the cache bucket
 #
-# The rule for everything here: the cache may make a job faster, and may never make one fail.
+# The rule for everything here: the cache may make a job faster, and is not to make one fail.
 # Without the secrets (a fork's pull request, a local run), with a server that does not answer or
 # with credentials it refuses, every step does its work the plain way. Nothing prints their values.
+
+# `x=$(...)` stops at the first command that fails in it, as the script itself does. Without this a
+# cache key could be made from half of its inputs.
+shopt -s inherit_errexit
 
 # One bucket for this repository. Prefixes: `sccache/`, `artifacts/nextest/`, `tools/mise/`,
 # `tools/rustup/`, `crates/`, `web/node_modules/`, `buildx/`. A new one needs a line in the bucket's
@@ -73,16 +77,22 @@ cache_ready() {
   return 1
 }
 
-# s5cmd against the cache server, after cache_ready. The time limits are for a server that accepts
-# the connection and then stalls, which s5cmd would wait out for as long as the job lasts. A command
-# that runs into one exits with 124.
+# s5cmd against the cache server, after cache_ready. The time limits are for a server that stalls or
+# is slower than doing the work again: the largest objects are about 250 MB. A command that runs into
+# one fails with a status that s3_timed_out knows, and whoever called it turns the cache off, so that
+# a job waits for such a server once and not in every step.
 s3() {
-  local limit=30
+  local limit=15
   if [[ "$1" == cp ]]; then
-    limit=300
+    limit=90
   fi
-  AWS_REGION="${AWS_REGION:-us-east-1}" timeout --kill-after=10 "$limit" \
+  AWS_REGION="${AWS_REGION:-us-east-1}" timeout --kill-after=5 "$limit" \
     s5cmd --retry-count 2 --endpoint-url "$ZETTEL_CACHE_S3_URL" "$@"
+}
+
+# Whether this exit status of s3 means that it ran into its time limit (137: it had to be killed).
+s3_timed_out() {
+  [[ "$1" == 124 || "$1" == 137 ]]
 }
 
 # Whether the bucket can be used, creating it when it does not exist. Needs s5cmd.
@@ -117,12 +127,19 @@ cache_object() {
 # cache_restore OBJECT DIR: unpacks the zstd tarball OBJECT into DIR (created if missing).
 # Returns 0 on a hit, 1 on a miss (nothing written), and 2 when the download succeeded but the
 # extraction did not: DIR may then hold a torn tree, and the caller must remove what it unpacks.
-# Such an object is deleted, because cache_save would otherwise keep it for good.
+# Such an object is deleted, because cache_save would otherwise keep it for good. Returns 3 when the
+# server was too slow, which is a miss and turns the cache off. A caller that runs this in the
+# background has to do that again in its own shell.
 cache_restore() {
   local object=$1 dir=$2 tarball status=0
   tarball=$(cache_tmp)
-  if ! s3 cp "$object" "$tarball" >/dev/null 2>&1; then
+  s3 cp "$object" "$tarball" >/dev/null 2>&1 || status=$?
+  if [[ $status -ne 0 ]]; then
     rm -f "$tarball"
+    if s3_timed_out "$status"; then
+      cache_off "the S3 server took too long over a download"
+      return 3
+    fi
     return 1
   fi
   mkdir -p "$dir"
@@ -137,22 +154,32 @@ cache_restore() {
 # cache_save OBJECT DIR TAR-ARG...: packs TAR-ARG... (paths relative to DIR, and tar options such
 # as --exclude) into the zstd tarball OBJECT, unless OBJECT exists: a key names content, so another
 # job's upload of the same key is as good. A failure only warns: the next job loses its head start.
+# Does nothing once the cache is off.
 cache_save() {
-  local object=$1 dir=$2 name tarball found=0
+  local object=$1 dir=$2 name tarball found=0 status=0
   shift 2
+  if [[ -n "${ZETTEL_CACHE_OFF:-}" ]]; then
+    return 0
+  fi
   name=${object#s3://"${ZETTEL_CACHE_BUCKET}"/}
   s3 head "$object" >/dev/null 2>&1 || found=$?
-  case "$found" in
-    0) return 0 ;;
-    124)
-      cache_off "the S3 server stopped answering before the upload of ${name}"
-      return 0
-      ;;
-  esac
+  if [[ $found -eq 0 ]]; then
+    return 0
+  fi
+  if s3_timed_out "$found"; then
+    cache_off "the S3 server did not answer in time"
+    return 0
+  fi
   tarball=$(cache_tmp)
-  if tar -C "$dir" -cf - "$@" | zstd -q -T0 -3 --force -o "$tarball" &&
-    s3 cp "$tarball" "$object" >/dev/null; then
+  if tar -C "$dir" -cf - "$@" | zstd -q -T0 -3 --force -o "$tarball"; then
+    s3 cp "$tarball" "$object" >/dev/null || status=$?
+  else
+    status=1
+  fi
+  if [[ $status -eq 0 ]]; then
     annotate notice "uploaded ${name} ($(du -h "$tarball" | cut -f1))"
+  elif s3_timed_out "$status"; then
+    cache_off "the S3 server took too long over the upload of ${name}"
   else
     annotate warning "could not upload ${name}"
   fi
