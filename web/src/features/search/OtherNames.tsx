@@ -1,4 +1,4 @@
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 
 import { request } from "@/api/request";
 import type { AccessLevel, OtherName, PageNode } from "@/api/types";
@@ -17,19 +17,40 @@ const mayEdit = {
   full: true,
 } as const satisfies Record<AccessLevel, boolean>;
 
+/**
+ * The names as they will be when every change that is on its way has been answered. Each change
+ * sends the whole list, so the next one is built on this, and not on what the page still says:
+ * taking away "One" and then "Two" would otherwise bring "One" back.
+ */
+interface Ahead {
+  names: readonly OtherName[];
+  /** How many changes are on their way. */
+  flying: number;
+  /** What the page said when the last of them was answered. */
+  of: readonly OtherName[];
+}
+
 export interface OtherNamesProps {
   page: Pick<PageNode, "id" | "title" | "other_names" | "level">;
 }
 
 /**
  * What else a page is called, with a way to add a name and to take one away, for the page's menu.
- * Each change is sent by itself. The names on screen are the page's own, which the workspace's
- * connection keeps current: a name appears once the server has taken it.
+ * Each change is sent by itself, one after the other, and shows at once. When the last one is
+ * answered the names are the server's again, and a change that was refused is taken back.
  */
 export function OtherNames({ page }: OtherNamesProps) {
   const { id } = useWorkspace();
   const [typed, setTyped] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [ahead, setAhead] = useState<Ahead | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const said = useRef(page.other_names);
+  useEffect(() => {
+    said.current = page.other_names;
+  });
+  // The page has said something new since the last answer: what it says counts again.
+  if (ahead?.flying === 0 && ahead.of !== page.other_names) setAhead(null);
   const change = useChange({
     send: (names: OtherName[]) =>
       request("PATCH /api/workspaces/{workspace_id}/pages/{page_id}", {
@@ -39,9 +60,22 @@ export function OtherNames({ page }: OtherNamesProps) {
     notDone: () => `The other names of ${called(page)} were not changed.`,
     row: () => page.id,
     scope: `other-names:${page.id}`,
+    settled: (answer, error) => {
+      setAhead((was) => {
+        if (was === null || was.flying > 1)
+          return was === null ? null : { ...was, flying: was.flying - 1 };
+        // The last one: the server's list, or after a refusal the page's own again.
+        if (error !== null || answer === undefined) return null;
+        return { names: answer.node.other_names, flying: 0, of: said.current };
+      });
+    },
   });
-  const names = page.other_names;
+  const names = ahead?.names ?? page.other_names;
   const editable = mayEdit[page.level];
+  const send = (next: OtherName[]) => {
+    setAhead((was) => ({ names: next, flying: (was?.flying ?? 0) + 1, of: page.other_names }));
+    change.mutate(next);
+  };
 
   const add = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -49,7 +83,7 @@ export function OtherNames({ page }: OtherNamesProps) {
     const why = refusalOf(name, names, page.title);
     setRefusal(why);
     if (why !== null) return;
-    change.mutate([...names, name]);
+    send([...names, name]);
     setTyped("");
   };
 
@@ -62,7 +96,11 @@ export function OtherNames({ page }: OtherNamesProps) {
             <li key={name} className="min-w-0">
               {editable ? (
                 <Tag
-                  onRemove={() => change.mutate(names.filter((other) => other !== name))}
+                  onRemove={() => {
+                    send(names.filter((other) => other !== name));
+                    // The button is gone with the name: the field is where to go on.
+                    field.current?.focus();
+                  }}
                   removeLabel={`Remove the name ${name}`}
                 >
                   <span dir="auto">{name}</span>
@@ -79,6 +117,7 @@ export function OtherNames({ page }: OtherNamesProps) {
       {editable ? (
         <form onSubmit={add} className="flex items-end gap-2">
           <TextField
+            ref={field}
             label="Other names"
             hideLabel={false}
             description="Search finds the page by these too, such as “Vacation” for “Annual leave”."

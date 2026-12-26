@@ -79,8 +79,8 @@ describe("filters written into the text", () => {
     ["in:proj x", "x", ["In Project X"]],
     // The whole name wins over a longer one that begins the same.
     ["tag:work x", "x", ["Tag: work"]],
-    // A name of two words without quotes is read by its first word, and the second stays a word.
-    ["tag:to do", "do", ["Tag: to do"]],
+    // A page is picked from the list or put in quotes: without them it is its first word.
+    ["in:project x plan", "x plan", ["In Project X"]],
     // Several, in the order they were typed, and each once.
     [
       "tag:recipes by:me edited:month soup",
@@ -188,6 +188,69 @@ describe("the filter that is being typed", () => {
     const read = parseShorthand("garden tag:w plan", lookup, 12);
     expect(read.text).toBe("garden  plan");
     expect(read.open).toEqual({ kind: "tag", typed: "w", raw: "tag:w", at: 7 });
+  });
+});
+
+describe("a filter whose value stands in front of a word", () => {
+  it.each<[string, string, string]>([
+    ["garden tag:wo|plan", "tag:wo", "garden plan"],
+    ["garden tag:|plan", "tag:", "garden plan"],
+    ["by:br|budget", "by:br", "budget"],
+    ["edited:we|report", "edited:we", "report"],
+  ])("in %o ends at the caret: %o, and the word after it is looked for", (typed, open, words) => {
+    const caret = typed.indexOf("|");
+    const read = parseShorthand(typed.replace("|", ""), lookup, caret);
+    expect(`${read.open?.kind}:${read.open?.typed}`).toBe(open);
+    expect(read.open?.raw).toBe(open);
+    expect([read.box, read.text, read.caret]).toEqual([typed.replace("|", ""), words, caret]);
+  });
+
+  it("is whole when the caret is in its name, or inside its quotes", () => {
+    expect(parseShorthand("ta:rec", lookup, 2).open).toBeNull();
+    expect(parseShorthand("tag:rec", lookup, 2).open).toMatchObject({
+      typed: "rec",
+      raw: "tag:rec",
+    });
+    const quoted = parseShorthand('in:"Project X', lookup, 8);
+    expect(quoted.open).toMatchObject({ typed: "Project X", raw: 'in:"Project X' });
+  });
+});
+
+describe("a name of several words, written without quotes", () => {
+  it.each<[string, string, string[], string | null]>([
+    // While the words still spell a name, the filter is being typed, and none of it is searched.
+    ["tag:to |", "tag:to |", [], "tag:to "],
+    ["tag:to d|", "tag:to d|", [], "tag:to d"],
+    ["tag:to do|", "tag:to do|", [], "tag:to do"],
+    ["soup tag:meeting no|", "soup tag:meeting no|", [], "tag:meeting no"],
+    ["by:ana |", "by:ana |", [], "by:ana "],
+    ["by:ana l|", "by:ana l|", [], "by:ana l"],
+    // Written out, all the words that are the name leave the text with it.
+    ["tag:to do |", "|", ["Tag: to do"], null],
+    ["tag:to do budget|", "budget|", ["Tag: to do"], null],
+    ["tag:meeting notes agenda|", "agenda|", ["Tag: meeting notes"], null],
+    ["by:ana lima budget|", "budget|", ["By Ana Lima"], null],
+    ["budget tag:to do| plan", "budget tag:to do| plan", [], "tag:to do"],
+    ["budget tag:to do pl|an", "budget pl|an", ["Tag: to do"], null],
+    // A word that does not go on with the name is a word, and the filter is its first word.
+    ["tag:to x|", "x|", ["Tag: to do"], null],
+    ["by:bruno b|", "b|", ["By Bruno Albrecht"], null],
+    // A name of one word is finished by the space after it, as before.
+    ["tag:work |", "|", ["Tag: work"], null],
+    ["tag:recipes |soup", "|soup", ["Tag: recipes"], null],
+  ])("%o: the box holds %o, filters %o, being typed %o", (typed, box, labels, open) => {
+    expect(read(typed)).toEqual([box, labels, open, []]);
+  });
+
+  it("is not looked for as words while it is being typed", () => {
+    expect(parseShorthand("soup tag:to do", lookup)).toMatchObject({
+      text: "soup ",
+      open: { kind: "tag", typed: "to do", raw: "tag:to do", at: 5 },
+    });
+  });
+
+  it("is not tried for a page, which has too many names to try", () => {
+    expect(read("in:project |")).toEqual(["|", ["In Project X"], null, []]);
   });
 });
 

@@ -44,25 +44,42 @@ export interface Shorthand {
   caret: number;
 }
 
-/** A filter of this kind and value, or why it is none, or none yet. */
-function read(kind: PickerKind, value: string, lookup: Lookup): Chip | Unread["why"] | "loading" {
-  const chip = <Id>(found: Match<Id>, make: (named: Named<Id>) => Chip) =>
-    found.found === "one" ? make(found.named) : found.found;
+/** The kinds of filters that name something: a page, a space, a tag or a person. */
+type Naming = Exclude<PickerKind, "edited" | "created">;
+
+/** What a name means among the things of its kind, and the filter it is when it means one. */
+interface Meant {
+  found: Match<unknown>["found"];
+  /** It is the whole name of the one thing, and not a part of it. */
+  whole: boolean;
+  chip: Chip | null;
+}
+
+function meant(kind: Naming, name: string, lookup: Lookup): Meant {
+  const of = <Id>(match: Match<Id>, make: (named: Named<Id>) => Chip): Meant =>
+    match.found === "one"
+      ? { found: "one", whole: match.whole, chip: make(match.named) }
+      : { found: match.found, whole: false, chip: null };
   switch (kind) {
     case "in":
-      return chip(lookup.page(value), chips.below);
+      return of(lookup.page(name), chips.below);
     case "space":
-      return chip(lookup.space(value), chips.space);
+      return of(lookup.space(name), chips.space);
     case "tag":
-      return chip(lookup.tag(value), chips.tag);
+      return of(lookup.tag(name), chips.tag);
     case "by":
-      return chip(lookup.person(value), chips.by);
-    case "edited":
-    case "created": {
-      const within = lookup.days(value);
-      return within === null ? "no_days" : chips[kind](within);
-    }
+      return of(lookup.person(name), chips.by);
   }
+}
+
+/** A filter of this kind and value, or why it is none, or none yet. */
+function read(kind: PickerKind, value: string, lookup: Lookup): Chip | Unread["why"] | "loading" {
+  if (kind === "edited" || kind === "created") {
+    const within = lookup.days(value);
+    return within === null ? "no_days" : chips[kind](within);
+  }
+  const { found, chip } = meant(kind, value, lookup);
+  return chip ?? (found === "one" ? "none" : found);
 }
 
 /** A piece of the text: white space, or something between it. A quoted part is one piece. */
@@ -99,6 +116,80 @@ interface Where {
   typing: boolean;
   /** Only white space stands before it. */
   first: boolean;
+}
+
+/** A piece that is nothing but words: no filter, nothing in quotes, no word to leave out. */
+const isPlain = (piece: string) =>
+  named(piece) === null && !piece.includes('"') && !piece.startsWith("-");
+
+/**
+ * Cuts the filter that the caret is in at the caret: what stands after it is the next word, and
+ * not the end of the filter's value. In the name of a filter, and inside quotes, nothing is cut.
+ */
+function cutAtCaret(pieces: readonly string[], caret: number): string[] {
+  let at = 0;
+  return pieces.flatMap((piece) => {
+    const into = caret - at;
+    at += piece.length;
+    const filter = named(piece);
+    const inValue = into > piece.indexOf(":") && into < piece.length;
+    if (filter === null || filter.name === "title" || !inValue) return [piece];
+    return filter.value.startsWith('"') ? [piece] : [piece.slice(0, into), piece.slice(into)];
+  });
+}
+
+/** The kinds whose names are often several words. A page is picked from the list, or quoted. */
+const wordy = {
+  in: false,
+  space: true,
+  tag: true,
+  by: true,
+  edited: false,
+  created: false,
+} as const;
+/** How many words after a filter are tried as the rest of a name. */
+const MOST_WORDS = 4;
+
+/** The filter at `nth`, and where it begins. */
+interface Begun {
+  pieces: readonly string[];
+  nth: number;
+  at: number;
+  kind: Naming;
+  value: string;
+}
+
+/**
+ * A name of several words, written without quotes: `tag:to do`. The words after the filter belong
+ * to it while they go on spelling a name, and they leave the text with it.
+ *
+ * - With the caret after them, and something still called so, the filter is being typed: the
+ *   list offers what it can become, and nothing of it is searched as words.
+ * - Otherwise the longest run of words that completes a whole name is the filter.
+ *
+ * `null` when the filter is its first word alone. `count` says how many pieces it takes.
+ */
+function further(begun: Begun, caret: number, lookup: Lookup): { is: Piece; count: number } | null {
+  const { pieces, nth, kind, value } = begun;
+  let end = begun.at + (pieces[nth]?.length ?? 0);
+  let typed = value;
+  const words: { name: string; count: number }[] = [];
+  for (let next = nth + 1; next < pieces.length; next += 1) {
+    const piece = pieces[next] ?? "";
+    const space = piece.trim() === "";
+    if (!space && !isPlain(piece)) break;
+    end += piece.length;
+    typed += space ? " " : piece;
+    const count = next - nth + 1;
+    const found = end === caret ? meant(kind, typed, lookup).found : "none";
+    if (found === "one" || found === "several") return { is: { is: "open", kind, typed }, count };
+    if (!space) words.push({ name: typed, count });
+  }
+  for (const { name, count } of words.slice(0, MOST_WORDS).reverse()) {
+    const { whole, chip } = meant(kind, name, lookup);
+    if (whole && chip !== null) return { is: { is: "chip", chip, left: "" }, count };
+  }
+  return null;
 }
 
 /** Reads one piece that is no white space. */
@@ -149,6 +240,25 @@ function keep(piece: string, is: Piece, into: Reading): string {
 const within = (into: number, piece: string, left: string) =>
   Math.min(Math.max(into - (piece.length - left.length), 0), left.length);
 
+/** The piece at `nth` with the words after it that belong to it, and how many pieces that is. */
+function readSpan(
+  begun: Omit<Begun, "kind" | "value">,
+  where: Where,
+  caret: number,
+  lookup: Lookup,
+) {
+  const piece = begun.pieces[begun.nth] ?? "";
+  if (piece.trim() === "") return { is: { is: "text" } as const, count: 1 };
+  const is = readPiece(piece, where, lookup);
+  const filter = named(piece);
+  // A filter that is being typed is its own piece, and so is one in quotes.
+  const alone = is.is === "open" || filter === null || filter.value.startsWith('"');
+  if (alone || filter.name === "title" || !wordy[filter.name]) return { is, count: 1 };
+  if (filter.name === "edited" || filter.name === "created") return { is, count: 1 };
+  const more = further({ ...begun, kind: filter.name, value: filter.value }, caret, lookup);
+  return more ?? { is, count: 1 };
+}
+
 /**
  * Reads the filters out of what somebody typed, with the caret at `caret`.
  *
@@ -156,12 +266,14 @@ const within = (into: number, piece: string, left: string) =>
  *   thing: a tag, a space, a person or a page by its name, or by a part of it that nothing else
  *   has, or days. It leaves the text. Anything else stays text, word for word, and `unread` says
  *   why it was no filter.
- * - The piece the caret is in is still being typed: it is `open`, and stays where it is.
- *   A value in quotes that are closed is finished.
+ * - The filter the caret is at the end of is still being typed: it is `open`, and stays where it
+ *   is. Its value ends at the caret. A value in quotes that are closed is finished.
+ * - A name of several words can be written without quotes: see `further`.
  * - `title:` asks for titles only, and what follows the colon stays text.
  * - Quoted words and `-word` are the server's to read, and stay as they are.
  */
 export function parseShorthand(text: string, lookup: Lookup, caret = text.length): Shorthand {
+  const pieces = cutAtCaret(text.match(PIECES) ?? [], caret);
   const read: Reading = { chips: [], unread: [], pending: [] };
   let [box, words] = ["", ""];
   let open: OpenFilter | null = null;
@@ -170,12 +282,13 @@ export function parseShorthand(text: string, lookup: Lookup, caret = text.length
   /** After a piece that was taken out, the white space that followed it goes too. */
   let taken = false;
 
-  for (const piece of text.match(PIECES) ?? []) {
+  for (let nth = 0; nth < pieces.length; nth += 1) {
+    const first = pieces[nth] ?? "";
+    const where = { typing: caret > at && caret <= at + first.length, first: words.trim() === "" };
+    const { is, count } = readSpan({ pieces, nth, at }, where, caret, lookup);
+    const piece = pieces.slice(nth, nth + count).join("");
     const end = at + piece.length;
-    const space = piece.trim() === "";
-    const dropped: boolean = space && taken;
-    const where = { typing: caret > at && caret <= end, first: words.trim() === "" };
-    const is: Piece = space ? { is: "text" } : readPiece(piece, where, lookup);
+    const dropped: boolean = piece.trim() === "" && taken;
     const left: string = dropped ? "" : keep(piece, is, read);
     taken = !dropped && is.is === "chip" && left === "";
     if (moved === null && caret <= end) moved = box.length + within(caret - at, piece, left);
@@ -183,6 +296,7 @@ export function parseShorthand(text: string, lookup: Lookup, caret = text.length
     else words += left;
     box += left;
     at = end;
+    nth += count - 1;
   }
 
   const { chips: found, unread, pending } = read;

@@ -2,7 +2,7 @@ import { expect, test, type Route } from "@playwright/test";
 
 import { call, claim, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
-import { heading, makePage, teamSpace, tree } from "./support/pages.ts";
+import { heading, makePage, row, teamSpace, tree } from "./support/pages.ts";
 import {
   answer,
   box,
@@ -153,6 +153,69 @@ test("Escape takes one thing back at a time, and a filter leaves the caret where
   await expect(box(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(box(page)).toBeHidden();
+});
+
+test("a filter is picked from the list in front of a word, and an unknown one opens nothing", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await expect(tree(page)).toBeVisible();
+  const all = await nodes(page);
+  const asked = await answer(page, () => [hit(all.get("Minutes of May"))]);
+  await openSwitcher(page);
+  await page.keyboard.type("garden plan");
+  for (let step = 0; step < 4; step += 1) await page.keyboard.press("ArrowLeft");
+  // Typed right in front of "plan": its value ends at the caret, and the list offers the tag.
+  await page.keyboard.type("tag:rec");
+  await expect(box(page)).toHaveValue("garden tag:recplan");
+  await expect(group(page, "Tags").getByRole("option")).toHaveText(["recipes"]);
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toHaveValue("garden plan");
+  const chosen = group(page, "Filters").getByRole("button", { name: /^Remove filter/ });
+  await expect(chosen).toHaveAccessibleName("Remove filter: Tag: recipes");
+
+  // A tag that nobody has: Enter in one go opens no page, and the line says why.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("tag:nothing minutes");
+  await page.keyboard.press("Enter");
+  await expect(
+    line(page, "No tag called “nothing”, so “tag:nothing” is searched as words."),
+  ).toBeVisible();
+  await expect(page.getByRole("option", { name: /Minutes of May/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/w\/family$/);
+  expect(asked.map((sent) => read(sent, "text")).at(-1)).toBe("tag:nothing minutes");
+});
+
+test("names taken away one after the other on a slow line all stay away", async ({ page }) => {
+  await signIn(page, ana);
+  await expect(tree(page)).toBeVisible();
+  await row(page, "Minutes of May").click();
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await page.getByRole("menuitem", { name: "Other names…" }).click();
+  const dialog = page.getByRole("dialog", { name: "What else “Minutes of May” is called" });
+  const field = dialog.getByRole("textbox", { name: "Other names" });
+  for (const name of ["One", "Two", "Three", "Four"]) {
+    await field.fill(name);
+    await field.press("Enter");
+  }
+  await expect(dialog.getByRole("listitem")).toHaveText(["One", "Two", "Three", "Four"]);
+  // Every change takes a while to be answered from now on.
+  await page.route("**/api/workspaces/*/pages/*", async (route) => {
+    if (route.request().method() === "PATCH")
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.continue();
+  });
+  await dialog.getByRole("button", { name: "Remove the name One" }).click();
+  await dialog.getByRole("button", { name: "Remove the name Two" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveText(["Three", "Four"]);
+  await expect(field).toBeFocused();
+  // Past both answers, and what the server tells every page of the workspace.
+  await page.waitForTimeout(1200);
+  await expect(dialog.getByRole("listitem")).toHaveText(["Three", "Four"]);
+  await page.reload();
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await page.getByRole("menuitem", { name: "Other names…" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveText(["Three", "Four"]);
 });
 
 test("what else a page is called is written in a dialog from the page's menu, kept by the server, and found by", async ({

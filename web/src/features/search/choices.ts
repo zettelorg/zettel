@@ -89,7 +89,7 @@ function pageCalled({ sources }: Nameable, typed: string): Match<PageId> {
   const one = whole ?? (second === undefined ? first : undefined);
   const match: Match<PageId> =
     one !== undefined
-      ? { found: "one", named: pageNamed(one) }
+      ? { found: "one", named: pageNamed(one), whole: whole !== undefined }
       : { found: first === undefined ? "none" : "several" };
   read.set(wanted, match);
   return match;

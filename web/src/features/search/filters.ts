@@ -76,7 +76,8 @@ export function withChips(chosen: readonly Chip[], more: readonly Chip[]): reado
  * - `unavailable`: that list could not be had.
  */
 export type Match<Id> =
-  | { found: "one"; named: Named<Id> }
+  /** `whole`: by its whole name, and not by a part of it. */
+  | { found: "one"; named: Named<Id>; whole: boolean }
   | { found: "none" | "several" | "loading" | "unavailable" };
 
 /** Whether the list of things of one kind is there. */
@@ -87,8 +88,8 @@ export function matchAmong<Id>(all: readonly Named<Id>[], typed: string): Match<
   const wanted = typed.toLocaleLowerCase();
   if (wanted === "") return { found: "none" };
   const exact = all.find(({ name }) => name.toLocaleLowerCase() === wanted);
-  if (exact !== undefined) return { found: "one", named: exact };
+  if (exact !== undefined) return { found: "one", named: exact, whole: true };
   const [first, second] = all.filter(({ name }) => name.toLocaleLowerCase().includes(wanted));
   if (first === undefined) return { found: "none" };
-  return second === undefined ? { found: "one", named: first } : { found: "several" };
+  return second === undefined ? { found: "one", named: first, whole: false } : { found: "several" };
 }

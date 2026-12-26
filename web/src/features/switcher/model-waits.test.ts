@@ -194,3 +194,96 @@ describe("a written filter that is not understood", () => {
     });
   });
 });
+
+describe("Enter, where a written filter turns out not to be one", () => {
+  it.each<[string, Partial<Nameable>, RegExp]>([
+    [
+      "the tags could not be loaded",
+      { tags: "unavailable" },
+      /^The tags could not be loaded, so “tag:work”/,
+    ],
+    ["the workspace has no tags", { tags: [] }, /^No tag called “work”, so “tag:work”/],
+    ["no tag is called so", { tags: [ios] }, /^No tag called “work”, so “tag:work”/],
+  ])("opens nothing when %s, and the line says why", (_, lists, line) => {
+    const { model, texts, arrive, answer, opened } = waiting();
+    model.type("tag:work zebra");
+    model.enter("here");
+    arrive(known(lists));
+    // The words are searched now, filter and all, and a page is found: it is not what she asked for.
+    answer("tag:work zebra", budget);
+    texts.found([aHit(zebra)]);
+    expect(opened).toEqual([]);
+    expect(model.view().lines.some((one) => line.test(one))).toBe(true);
+    expect(model.view().selected).toBe(budget.id);
+    // She has read the line and presses Enter again: that is her choice.
+    model.enter("here");
+    expect(opened).toEqual(["01"]);
+  });
+
+  it("opens nothing for an Enter that comes at once, before any answer", () => {
+    const { model, texts, answer, opened } = waiting(there);
+    model.type("tag:recipes budget");
+    model.enter("here");
+    answer("tag:recipes budget", budget);
+    texts.found([aHit(zebra)]);
+    expect(opened).toEqual([]);
+  });
+
+  it("still waits and opens where every written filter was understood", () => {
+    const { model, texts, answer, opened } = waiting(there);
+    model.type("tag:work budget");
+    model.enter("here");
+    answer("budget", budget);
+    texts.found([aHit(zebra)]);
+    expect(opened).toEqual(["1f"]);
+  });
+});
+
+describe("while the list that a written filter names is on its way", () => {
+  it("says that it is, and not that nothing was found: nothing was looked for", () => {
+    const { model, answer, pass } = waiting();
+    model.type("tag");
+    answer("tag");
+    model.type("tag:work zebra");
+    model.enter("here");
+    pass(REST_MS * 3);
+    expect(model.view().lines).toEqual(["Loading the tags…"]);
+    expect(model.view()).toMatchObject({ note: null, rows: [] });
+  });
+});
+
+describe("a name of several words, typed after a filter's name", () => {
+  const todo = { id: testId("TagId", 3), name: "to do" };
+  const tagged = known({ tags: [work, todo], people: [] });
+
+  it("is offered while it is typed, and searched as nothing", () => {
+    const { model, texts } = waiting(tagged);
+    model.type("budget tag:to do");
+    expect(model.view()).toMatchObject({
+      picking: "tag",
+      words: "to do",
+      text: "budget tag:to do",
+    });
+    expect(model.view().selected).toBe(`choice:tag:${todo.id}`);
+    expect(texts.asked()).toBeNull();
+  });
+
+  it("leaves the text whole when it is chosen, with every word that led to it", () => {
+    const { model, texts, labels } = waiting(tagged);
+    model.type("budget tag:to do");
+    model.enter("here");
+    expect(labels()).toEqual(["Tag: to do"]);
+    expect(model.view().text).toBe("budget ");
+    expect(texts.asked()).toEqual({
+      text: "budget",
+      filters: [{ filter: "tag", tag_id: todo.id }],
+    });
+  });
+
+  it("leaves it too when it is written out and followed by a space", () => {
+    const { model, labels } = waiting(tagged);
+    model.type("tag:to do budget");
+    expect(labels()).toEqual(["Tag: to do"]);
+    expect(model.view().text).toBe("budget");
+  });
+});

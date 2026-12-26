@@ -132,17 +132,15 @@ export class SwitcherModel {
   /**
    * Enter. It opens the selected row. Pressed before the answer to what was typed is there, it
    * waits for it and opens its first row: the rows on screen until then belong to another text.
-   * That holds for the server's answer too, while no row is selected. With no row selected and
-   * nothing to wait for it does nothing: an offer to make a page takes an arrow key or a click.
+   * That holds for the server's answer too, while no row is selected. The wait ends where a
+   * written filter was not understood (`#refresh`): what comes then is not what was asked for,
+   * and a line says why. With no row selected and nothing to wait for it does nothing.
    */
   enter(target: Target): void {
-    if (this.#pending) {
-      this.#held = target;
-      return;
-    }
     const { rows, selected } = this.view();
-    const row = rows.find(({ key }) => key === selected);
-    if (row === undefined && this.#waiting) this.#held = target;
+    const row = this.#pending ? undefined : rows.find(({ key }) => key === selected);
+    const waits = this.#pending || (row === undefined && this.#waiting);
+    if (waits) this.#held = target;
     // A row that is busy fetching what it was chosen for is not chosen twice.
     else if (row !== undefined && canBeChosen(row)) this.#chosen(row, target);
   }
@@ -311,6 +309,10 @@ export class SwitcherModel {
       all: this.#allTitles,
     });
     this.#pending = local === null;
+    // An Enter that waits ends where a written filter turns out not to be one.
+    if (this.#asked.unread.length > 0) this.#held = null;
+    // While a list that a filter names is on its way nothing was looked for, or found.
+    if (this.#asked.waits()) this.#apply({ type: "waiting" });
     if (local !== null) {
       const listed = new Set<string>(local.rows.map(({ key }) => key));
       const state = this.#texts?.state();
