@@ -45,14 +45,26 @@ async fn stay_until_saved(
     mut line: Option<&str>,
 ) -> Result<Browser> {
     while line.is_some() || browser.unsettled() > 0 {
-        let mut tab = PageClient::join(rig.at(page), person, browser).await?;
+        let Ok(stream) = connect(rig.at(page), person, ROOMY).await? else {
+            // The server cannot say now whether they may, because everybody asks at once.
+            tokio::time::sleep(ms(100)).await;
+            continue;
+        };
+        let join = browser.join()?;
+        let mut tab = PageClient {
+            browser,
+            stream,
+            gone: None,
+        };
+        // An error is heard of next, as below.
+        let _ = tab.send(join).await;
         while tab.gone.is_none() && (line.is_some() || tab.browser.unsettled() > 0) {
             tab.listen(ms(100)).await?;
             if tab.level().is_some() {
                 if let Some(line) = line.take() {
                     tab.browser.type_line(line)?;
                 }
-                // An error is a connection that has just ended, which is heard of next.
+                // An error is a connection that has just ended.
                 let _ = tab.send_all().await;
             }
         }
