@@ -65,7 +65,33 @@ async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
     rig.stop().await
 }
 
-/// The same with a server so small that what they have not read is all that there is.
+/// A window full of tabs comes back at once. The database has 20 connections for everybody.
+#[tokio::test]
+async fn an_account_reads_for_two_of_its_tabs_at_a_time() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let _open = rig.open(page, &a.owner, 100).await?;
+    rig.store.hold_reads(true);
+    let join = async |actor: &Actor, client: u32| {
+        PageClient::join(rig.at(page), actor, Browser::new(client)?).await
+    };
+    let mut tabs = Vec::new();
+    for client in 1..=8 {
+        tabs.push(join(&a.member, client).await?);
+    }
+    tokio::time::sleep(ms(300)).await;
+    assert_eq!(rig.store.readers(), 2);
+    tabs.push(join(&a.admin, 9).await?);
+    tokio::time::sleep(ms(300)).await;
+    assert_eq!(rig.store.readers(), 3, "somebody else waits for them");
+    rig.store.hold_reads(false);
+    for tab in &mut tabs {
+        tab.until(|tab| tab.level().is_some()).await?;
+    }
+    rig.stop().await
+}
+
+/// A server so small that what they have not read is all that there is.
 #[tokio::test]
 async fn whoever_reads_too_slowly_is_cut_off_when_others_need_the_memory() -> Result<()> {
     let setup = Setup::new(Memory::from_mib(427));
