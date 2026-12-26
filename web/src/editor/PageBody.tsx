@@ -1,6 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Editor } from "@tiptap/core";
-import { type RefObject, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 import { keys } from "@/api/keys";
 import type { AccessLevel, PageId, WorkspaceId } from "@/api/types";
@@ -9,7 +17,10 @@ import { Button, Callout, Skeleton } from "@/ui";
 
 import { type Caret, caretOf, type Key, putCaret, replay, typedKey } from "./carry";
 import { pageEditorOptions, pageExtensions } from "./extensions";
+import { bodyOf } from "./collab/body";
 import { askPage } from "./session/ask";
+import { wholeText } from "./session/copy-offer";
+import { copiedWords, useCopying } from "./session/copying";
 import { mayWrite } from "./session/document";
 import type { StopReason } from "./session/machine";
 import { pool } from "./session/pages";
@@ -214,6 +225,34 @@ function Text({ body, editable, renewing, pages, files }: TextProps) {
   return <div ref={place} className="mt-6" />;
 }
 
+/**
+ * What the editor still shows of a page whose text cannot be read on the server any more. It is all
+ * that this tab has of it, so it stands under a name of its own, to read and to copy.
+ */
+function LastShown({ body, children }: { body: Body; children: ReactNode }) {
+  const heading = useId();
+  const place = useRef<HTMLDivElement>(null);
+  const { outcome, copy } = useCopying(() => {
+    if (place.current) window.getSelection()?.selectAllChildren(place.current);
+  });
+  return (
+    <section aria-labelledby={heading} className="mt-8">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 id={heading} className="mr-auto text-sm font-semibold text-ink-muted">
+          What was on your screen
+        </h2>
+        <p role="status" className="text-xs text-ink-muted">
+          {copiedWords[outcome]}
+        </p>
+        <Button size="sm" onClick={() => void copy(wholeText(bodyOf(body.doc)))}>
+          Copy as text
+        </Button>
+      </div>
+      <div ref={place}>{children}</div>
+    </section>
+  );
+}
+
 function stoppedFor(view: View): StopReason | null {
   const { phase } = view;
   return phase.is === "stopped" ? phase.why : null;
@@ -258,16 +297,23 @@ function Open({ session, workspace, page, level, pages }: OpenProps) {
       {view.body === null ? (
         stopped === null && <Opening waiting={view.phase.is === "offline"} />
       ) : (
-        <Text
-          body={view.body}
-          editable={view.editable && mayWrite(level)}
-          renewing={view.renewing}
-          pages={pages}
-          files={files}
-        />
+        <Shown body={view.body} last={stopped === "unreadable"}>
+          <Text
+            body={view.body}
+            editable={view.editable && mayWrite(level)}
+            renewing={view.renewing}
+            pages={pages}
+            files={files}
+          />
+        </Shown>
       )}
     </>
   );
+}
+
+/** The text as it is, or, when it is the last of a page that cannot be read, under its heading. */
+function Shown({ body, last, children }: { body: Body; last: boolean; children: ReactNode }) {
+  return last ? <LastShown body={body}>{children}</LastShown> : children;
 }
 
 /**

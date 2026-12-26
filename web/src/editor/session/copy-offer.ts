@@ -101,7 +101,7 @@ export function unsentIn(body: Y.XmlFragment, updates: readonly Uint8Array[]): U
 }
 
 /** Everything that reads as text on the page, whoever typed it. */
-function wholeText(body: Y.XmlFragment): string {
+export function wholeText(body: Y.XmlFragment): string {
   const lines: string[] = [];
   const walk = (type: Listed): void => {
     let line = "";

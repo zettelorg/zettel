@@ -128,6 +128,16 @@ export function unsavedWork(): UnsavedWork {
 /** Calls back whenever what `unsavedWork` says may have changed. */
 export const onUnsavedWork = (listener: () => void): (() => void) => board.subscribe(listener);
 
+/**
+ * Opens a page anew that has stopped, when what stopped it is over: its text was recovered, say.
+ * Whoever looks at it sees the new one, without the window being loaded again. `false` when nothing
+ * was done: the page has not stopped, or it holds words that are not saved and were not put away,
+ * which would be gone. Loading the window anew asks about those.
+ */
+export function reopenBody(workspace: WorkspaceId, page: PageId): boolean {
+  return loaded?.pool.reopen(workspace, page) ?? false;
+}
+
 /** The same person has signed in again: every page that waited for that goes on. */
 export function resumeBodies(): void {
   loaded?.pool.resume();

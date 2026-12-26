@@ -1,9 +1,10 @@
 import { Check, Copy, TriangleAlert, X } from "lucide-react";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 import { Button, Dialog, DialogClose, Icon, IconButton, TextArea, VisuallyHidden } from "@/ui";
 
 import { board, type Leaving } from "./board";
+import { copiedWords, useCopying } from "./copying";
 import type { CopyOffer, UnsentText } from "./copy-offer";
 import type { OfferReason } from "./machine";
 
@@ -72,44 +73,14 @@ export function othersLine(others: number): string | null {
   return `${what} not saved: text that was moved, deleted or formatted.`;
 }
 
-type Outcome = "none" | "copied" | "selected" | "marked";
-
-const outcomeText: Record<Outcome, string> = {
-  none: "",
-  copied: "Copied",
-  selected: "Press Ctrl+C, or Cmd+C on a Mac, to copy.",
-  // A phone has no such keys. Its own menu over marked text has "Copy".
-  marked: "The text is marked. Hold a finger on it, and choose Copy.",
-};
-
-/** What to say when the browser gives a page no clipboard, as it does without HTTPS. */
-const refused = (): Outcome =>
-  window.matchMedia("(pointer: coarse)").matches ? "marked" : "selected";
-
-/** `false` when the browser refuses. It offers no clipboard at all to a page without HTTPS. */
-async function copy(value: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** As many lines as the text has, within what a panel has room for. */
 const rowsFor = (text: string): number => Math.min(Math.max(text.split("\n").length, 2), 8);
 
 /** The words that were not saved, to read, to select and to copy. */
 function Unsent({ unsent, label }: { unsent: UnsentText; label: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
-  const [outcome, setOutcome] = useState<Outcome>("none");
+  const { outcome, copy } = useCopying(() => box.current?.select());
   const others = othersLine(unsent.others);
-  const onCopy = async () => {
-    const copied = await copy(unsent.text);
-    // Where the button cannot copy, the text is selected for the keys that can.
-    if (!copied) box.current?.select();
-    setOutcome(copied ? "copied" : refused());
-  };
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {unsent.text !== "" && (
@@ -128,12 +99,12 @@ function Unsent({ unsent, label }: { unsent: UnsentText; label: string }) {
               variant="primary"
               size="sm"
               iconStart={<Icon icon={outcome === "copied" ? Check : Copy} />}
-              onClick={() => void onCopy()}
+              onClick={() => void copy(unsent.text)}
             >
               Copy text
             </Button>
             <p role="status" className="text-xs text-ink-muted">
-              {outcomeText[outcome]}
+              {copiedWords[outcome]}
             </p>
           </div>
         </>

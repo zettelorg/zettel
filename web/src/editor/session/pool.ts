@@ -115,15 +115,16 @@ export class Pool {
 
   /**
    * Opens a page anew that has stopped because it could not be read, now that it can be again.
-   * Whoever looks at it sees the new one. A page with work in it is left as it is.
+   * Whoever looks at it sees the new one. A page with work in it is left as it is: `false`.
    */
-  reopen(workspace: WorkspaceId, page: PageId): void {
+  reopen(workspace: WorkspaceId, page: PageId): boolean {
     const old = this.entries.get(page);
-    if (old?.session.view.phase.is !== "stopped" || hasWork(old.session)) return;
+    if (old?.session.view.phase.is !== "stopped" || hasWork(old.session)) return false;
     const { holders } = old;
     this.close(page);
     this.look(this.open(workspace, page), holders);
     this.changed();
+    return true;
   }
 
   /** Somebody points at a link to the page. One such page at a time, and not for long. */
