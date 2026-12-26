@@ -225,7 +225,8 @@ membership. Take locks in this order: the workspace, then `users`.
   `generate()`), `wire_name!` for a short name, `wire_text!` for text with rules of its own, `wire_bytes!` for
   bytes that only the server reads, and
   `wire_secret!` for a secret, which `Debug` hides and only `expose()` reads. They validate when they are
-  read, so a handler checks nothing twice. DTO fields carry no `#[ts]` or `#[schema]` overrides. Register an
+  read, so a handler checks nothing twice. DTO fields carry no `#[ts]` or `#[schema]` overrides. A field that is left out reads as `null`; where `null` gives something up, it
+  has to be said: `decided` in `body.rs`. Register an
   id in `WireIds` in `web/src/api/boundary.ts`. In the UI an id is a branded string: it comes from a
   response, or from a URL through `parseId("PageId", raw)`; link tokens and workspace addresses
   through `parseText("InviteToken", raw)`.

@@ -3566,7 +3566,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/BodyPoint",
-                "description": "The version that was offered, or `null` to start with an empty page."
+                "description": "The version that was offered, or `null` to start with an empty page, which has to be said."
               },
               {
                 "type": "null"
@@ -3574,6 +3574,9 @@
             ]
           }
         },
+        "required": [
+          "from"
+        ],
         "type": "object"
       },
       "ResetAccount": {
@@ -5030,7 +5033,7 @@
             "type": "object"
           },
           {
-            "description": "Makes them all there is. `expected` is the version that was read, and nothing is written if the\npage has another one by now; `null` replaces whatever is there.",
+            "description": "Makes them all there is. `expected` is the version that was read, and nothing is written if the\npage has another one by now. `null` replaces whatever is there, and has to be said.",
             "properties": {
               "blocks": {
                 "items": {
@@ -5057,6 +5060,7 @@
             },
             "required": [
               "blocks",
+              "expected",
               "mode"
             ],
             "type": "object"
@@ -5086,7 +5090,7 @@
             "type": "object"
           },
           {
-            "description": "Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.\n`expected` is the version that was read, and nothing is written if the page or a name in it has\nchanged since; `null` replaces whatever is there.",
+            "description": "Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.\n`expected` is the version that was read, and nothing is written if the page or a name in it has\nchanged since. `null` replaces whatever is there, and has to be said.",
             "properties": {
               "expected": {
                 "oneOf": [
@@ -5110,6 +5114,7 @@
             },
             "required": [
               "markdown",
+              "expected",
               "mode"
             ],
             "type": "object"
