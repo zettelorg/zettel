@@ -18,8 +18,15 @@
 //!    workspace's lock, so there is no order to keep among them: one statement may lock lists and pages
 //!    together, as `tree::relabel` does. A write without that lock, such as a visit, therefore changes
 //!    none of the three.
+//!
+//! One transaction breaks the order on purpose. A password reset takes no lock of a workspace (see
+//! `end_all_invites_of`), but the line it writes to a workspace's log refers to the workspace's row,
+//! and so asks for that row after the reset has deleted invites. Deleting the workspace holds the row
+//! and wants the invites. Postgres then undoes one of the two, and [`retry`] runs it again: both
+//! `reset_password` and `delete_workspace` need it.
 
 use std::pin::pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sqlx::{PgConnection, Postgres, Transaction};
@@ -297,6 +304,7 @@ impl LockedTx {
             return Err(Refusal::ALREADY_A_MEMBER.into());
         }
         let mut tx = WorkspaceTx {
+            id: TxId::next(),
             scope: Scope::newcomer(self.workspace, user, role),
             locked: self,
         };
@@ -310,21 +318,46 @@ impl LockedTx {
 /// A write by a member of the workspace, whose role was read after its lock was taken.
 ///
 /// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`] and
-/// [`LockedTx::join`] make one, and nothing outside this crate can call those:
+/// [`LockedTx::join`] make one, and nothing outside this crate can call those. The first of these two
+/// compiles, so nothing but `write_in` can be what is wrong with the second.
+///
+/// ```
+/// # use zettel_db::{Db, Scope};
+/// async fn read(db: &Db, scope: &Scope) {
+///     let _ = db.readable_lists(scope).await;
+/// }
+/// ```
 ///
 /// ```compile_fail,E0624
 /// # use zettel_db::{Db, Scope};
-/// async fn open(db: &Db, scope: &Scope) {
+/// async fn read(db: &Db, scope: &Scope) {
 ///     let _ = db.write_in(scope).await;
 /// }
 /// ```
 #[derive(Debug)]
 pub struct WorkspaceTx {
+    id: TxId,
     locked: LockedTx,
     scope: Scope,
 }
 
+/// Tells the transactions of this process apart. A value that was read in one holds it, because it may
+/// be wrong in the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TxId(u64);
+
+impl TxId {
+    fn next() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 impl WorkspaceTx {
+    pub(crate) fn id(&self) -> TxId {
+        self.id
+    }
+
     pub(crate) fn conn(&mut self) -> &mut PgConnection {
         self.locked.conn()
     }
@@ -417,7 +450,11 @@ impl Db {
         scope.may_write()?;
         let mut locked = self.write_as_invitee(scope.workspace_id()).await?;
         let scope = scope.hold(locked.conn()).await?;
-        Ok(WorkspaceTx { locked, scope })
+        Ok(WorkspaceTx {
+            id: TxId::next(),
+            locked,
+            scope,
+        })
     }
 }
 

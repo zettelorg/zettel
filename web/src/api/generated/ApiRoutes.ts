@@ -41,6 +41,7 @@ import type { PageEdit } from "./PageEdit";
 import type { PageId } from "./PageId";
 import type { PageNode } from "./PageNode";
 import type { PageSharing } from "./PageSharing";
+import type { PasswordResetDone } from "./PasswordResetDone";
 import type { PendingConnection } from "./PendingConnection";
 import type { ProviderKey } from "./ProviderKey";
 import type { RecentPage } from "./RecentPage";
@@ -131,7 +132,7 @@ export type ApiRoutes = {
   "POST /api/auth/invites/preview": { path: null; query: null; body: InviteTokenInput; response: InvitePreview };
   "POST /api/auth/login": { path: null; query: null; body: LoginRequest; response: Me };
   "POST /api/auth/logout": { path: null; query: null; body: null; response: null };
-  "POST /api/auth/password-reset": { path: null; query: null; body: ResetPassword; response: null };
+  "POST /api/auth/password-reset": { path: null; query: null; body: ResetPassword; response: PasswordResetDone };
   "POST /api/auth/sso/{provider}/start": { path: { provider: ProviderKey }; query: null; body: StartSso; response: SsoRedirect };
   "POST /api/setup": { path: null; query: null; body: ClaimInstance; response: Me };
   "POST /api/workspaces": { path: null; query: null; body: NewWorkspace; response: WorkspaceSummary };
@@ -140,8 +141,8 @@ export type ApiRoutes = {
   "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": { path: { workspace_id: WorkspaceId; invite_id: InviteId }; query: null; body: null; response: CopyableLink };
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": { path: { workspace_id: WorkspaceId; access_list_id: AccessListId }; query: null; body: Takeover; response: null };
   "POST /api/workspaces/{workspace_id}/pages": { path: { workspace_id: WorkspaceId }; query: null; body: NewPage; response: Page };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PageSharing };
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: RestrictPage; response: PageSharing };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: RestrictPage; response: null };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: DuplicatePage; response: DuplicatedPage };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: NewGuestInvite; response: CreatedInvite };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": { path: { workspace_id: WorkspaceId; page_id: PageId; invite_id: InviteId }; query: null; body: null; response: CopyableLink };
@@ -152,8 +153,8 @@ export type ApiRoutes = {
   "POST /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: NewApiToken; response: CreatedApiToken };
   "PUT /api/me/password": { path: null; query: null; body: ChangePassword; response: null };
   "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: null };
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetGrant; response: PageSharing };
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetGrant; response: null };
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetFavorite; response: null };
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
-  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SetGrant; response: SpaceSharing };
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SetGrant; response: null };
 };

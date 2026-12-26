@@ -4,8 +4,9 @@ use std::process::Output;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use tokio::net::TcpListener;
-use tokio::process::Command;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::process::{Child, Command};
 use zettel_api::{InstanceRole, ResetToken, SetupToken};
 use zettel_db::{Db, SecretHash};
 use zettel_test_support::TestDb;
@@ -174,5 +175,75 @@ async fn people_stay_connected_when_the_provider_gets_a_new_address() -> Result<
     let said = String::from_utf8(moved.stdout)?;
     assert_eq!(said, format!("Accounts moved to {new}: 1\n"));
     assert_eq!(connected().await?, [Some(new.to_owned())]);
+    test_db.close().await
+}
+
+#[cfg(unix)]
+async fn terminate(server: &Child) -> Result<()> {
+    let pid = server.id().context("it has ended")?.to_string();
+    let told = Command::new("kill").args(["-TERM", &pid]).status().await?;
+    assert!(told.success());
+    Ok(())
+}
+
+/// Somebody has sent half a request, and nothing since. Whoever runs the server kills it if it does not
+/// stop within 10 seconds, and that could cut off a commit.
+#[cfg(unix)]
+#[tokio::test]
+async fn half_a_request_does_not_keep_the_server_from_stopping() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let free = TcpListener::bind("127.0.0.1:0").await?;
+    let address = free.local_addr()?;
+    drop(free);
+    let mut server = command(&test_db, &address.to_string()).spawn()?;
+    let connect = async {
+        loop {
+            if let Ok(stream) = TcpStream::connect(address).await {
+                break stream;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let mut half = tokio::time::timeout(Duration::from_secs(10), connect).await?;
+    half.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n").await?;
+    // It speaks no HTTP/2, which has no limit for a client that says hello and then nothing.
+    let mut http2 = TcpStream::connect(address).await?;
+    let preface = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0";
+    http2.write_all(preface).await?;
+    let mut answer = Vec::new();
+    let closed = http2.read_to_end(&mut answer);
+    // Closed or reset: both end it.
+    let _ = tokio::time::timeout(Duration::from_secs(5), closed)
+        .await
+        .context("it speaks HTTP/2")?;
+    terminate(&server).await?;
+    let ended = tokio::time::timeout(Duration::from_secs(10), server.wait()).await;
+    assert!(ended.context("it did not stop")??.success());
+    test_db.close().await
+}
+
+/// The server is told to stop before it listens, while it waits for the database.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_server_that_is_still_starting_stops_as_cleanly() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let hold = "WITH held AS MATERIALIZED (SELECT 1 FROM instance_settings FOR UPDATE)
+                SELECT pg_sleep(6)::text FROM held";
+    let waiting = "SELECT pid::text FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut server = command(&test_db, "127.0.0.1:0").spawn()?;
+        while test_db.texts(waiting, &[]).await?.is_empty() {
+            assert_eq!(server.try_wait()?, None, "it did not wait");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        terminate(&server).await?;
+        let ended = tokio::time::timeout(Duration::from_secs(3), server.wait()).await;
+        anyhow::Ok(ended.context("it did not stop")??)
+    };
+    let (held, ended) = tokio::join!(test_db.texts(hold, &[]), stop);
+    held?;
+    assert!(ended?.success(), "it was killed");
     test_db.close().await
 }

@@ -1,6 +1,7 @@
 //! What happens to every request and response, whatever the route.
 
 mod client_ip;
+mod connections;
 mod extract;
 mod headers;
 mod layers;

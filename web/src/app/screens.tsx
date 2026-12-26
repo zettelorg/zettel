@@ -7,6 +7,8 @@ import { behaviourOf, errorMessage } from "@/api/errors";
 import { PageHeading } from "@/lib/page-heading";
 import { Button, Spinner } from "@/ui";
 
+import { Main } from "./landmark";
+
 /**
  * Loads what this screen stands in for once more: when asked to, and by itself when someone leaves
  * and comes back. A query that failed stays in the cache, and would fail again without asking.
@@ -37,19 +39,21 @@ function useAnotherTry() {
 function Notice({ title, children }: { title: string; children: ReactNode }) {
   const tryAgain = useAnotherTry();
   return (
-    <div className="flex min-h-full flex-col items-center justify-center px-6 py-16 text-center">
-      <PageHeading title={title} />
-      {children}
-      <div className="mt-5 flex items-center gap-4">
-        <Button onClick={() => void tryAgain()}>Try again</Button>
-        <Link
-          to="/"
-          className="rounded-xs text-sm font-medium text-accent-text underline underline-offset-[3px]"
-        >
-          Go to the start page
-        </Link>
+    <Main>
+      <div className="flex min-h-full flex-col items-center justify-center px-6 py-16 text-center">
+        <PageHeading title={title} />
+        {children}
+        <div className="mt-5 flex items-center gap-4">
+          <Button onClick={() => void tryAgain()}>Try again</Button>
+          <Link
+            to="/"
+            className="rounded-xs text-sm font-medium text-accent-text underline underline-offset-[3px]"
+          >
+            Go to the start page
+          </Link>
+        </div>
       </div>
-    </div>
+    </Main>
   );
 }
 
@@ -83,8 +87,10 @@ export function ErrorScreen({ error }: ErrorComponentProps) {
 
 export function PendingScreen() {
   return (
-    <div className="flex min-h-full items-center justify-center p-6">
-      <Spinner label="Loading" />
-    </div>
+    <Main>
+      <div className="flex min-h-full items-center justify-center p-6">
+        <Spinner label="Loading" />
+      </div>
+    </Main>
   );
 }

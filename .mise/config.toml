@@ -20,7 +20,7 @@
 # pnpm must equal web/package.json `packageManager` and `devEngines.packageManager` and the
 # Dockerfile's `ARG PNPM_VERSION` (pnpm re-execs the packageManager version anyway, so a split
 # pin means the one here never runs). `mise run ratchet:pins` enforces all three.
-rust = { version = "1.100.1", components = "rustfmt,clippy" }
+rust = { version = "1.100.1", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown" }
 node = "24.21.0"
 pnpm = "12.14.0"
 # Prebuilt release binaries via aqua, never `cargo install`: onboarding should not spend minutes
@@ -131,7 +131,7 @@ run = [
 
 [tasks."lint:ui"]
 description = "eslint the web UI (CI gate)"
-depends = ["web:install"]
+depends = ["web:install", "build:find"]
 dir = "web"
 run = "pnpm lint"
 
@@ -175,7 +175,7 @@ run = "pnpm dlx --allow-build re2 --package renovate@45.17.1 renovate-config-val
 
 [tasks."check:types"]
 description = "TypeScript typecheck of the web UI (CI gate)"
-depends = ["web:install"]
+depends = ["web:install", "build:find"]
 dir = "web"
 run = "pnpm typecheck"
 
@@ -221,7 +221,7 @@ run = "bash scripts/ci/nextest-run.sh"
 
 [tasks."test:ui"]
 description = "vitest for the web UI (CI gate)"
-depends = ["web:install"]
+depends = ["web:install", "build:find"]
 dir = "web"
 run = "pnpm test"
 
@@ -280,14 +280,28 @@ run = "cargo run -q -p zettel-server --bin gen"
 
 # ── Build & dev ───────────────────────────────────────────────────────────────────────────────
 
+[tasks."build:find"]
+description = "Compile the title search (crates/find-wasm) to WebAssembly, for everything that compiles web/"
+# Its output is not committed. mise skips this while the sources are as they were and every output is
+# there.
+sources = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "crates/{text,find,find-wasm}/Cargo.toml",
+  "crates/{text,find,find-wasm}/src/**/*.rs",
+  "scripts/find/build.sh",
+]
+outputs = ["web/src/lib/title-index/wasm/zettel_find{.js,.d.ts,_bg.wasm,_bg.wasm.d.ts}"]
+run = "bash scripts/find/build.sh"
+
 [tasks."build:ui"]
 description = "Build the web UI into web/dist (CI gate)"
-depends = ["web:install"]
+depends = ["web:install", "build:find"]
 dir = "web"
 run = "pnpm build"
 
 [tasks."check:bundle"]
-description = "Fail if the built UI is over its gzipped size caps (web/scripts/bundle-size.ts) (CI gate)"
+description = "Fail if the built UI is over its compressed size caps (web/scripts/bundle-size.ts) (CI gate)"
 depends = ["build:ui"]
 dir = "web"
 run = "node scripts/check-bundle.ts"
@@ -322,7 +336,7 @@ run = 'DATABASE_URL="${DATABASE_URL:-postgres://zettel:zettel@127.0.0.1:5432/zet
 
 [tasks."dev:ui"]
 description = "Run the Vite dev server (proxies /api to 127.0.0.1:8080)"
-depends = ["web:install"]
+depends = ["web:install", "build:find"]
 dir = "web"
 run = "pnpm dev"
 

@@ -1,4 +1,4 @@
-import { type Browser, expect, type Page } from "@playwright/test";
+import { type APIResponse, type Browser, expect, type Page } from "@playwright/test";
 
 import type { ApiRoutes } from "../../src/api/types.ts";
 
@@ -40,6 +40,183 @@ async function post<Path extends PostPath>(
   // A browser adds the origin to a write by itself, and the server refuses one without it.
   const answer = await page.request.post(path, { data, headers: { origin: ORIGIN } });
   expect(answer.status(), `POST ${path}: ${await answer.text()}`).toBeLessThan(300);
+}
+
+type Route = keyof ApiRoutes;
+
+/** What a route takes, as a test writes it. A route without a part takes none. */
+interface CallInput<R extends Route> {
+  path?: Plain<ApiRoutes[R]["path"]>;
+  query?: Record<string, string>;
+  body?: Plain<ApiRoutes[R]["body"]>;
+}
+
+/** An answer of the API. `body` is its JSON, or `null` when it has none. */
+export interface Answer {
+  status: number;
+  body: unknown;
+}
+
+async function toAnswer(answer: APIResponse): Promise<Answer> {
+  const text = await answer.text();
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON: a 204, or a page from something that is not the API.
+  }
+  return { status: answer.status(), body };
+}
+
+/** Where each page's answers are kept, for the checks that nothing leaked. */
+const heard = new WeakMap<Page, string[]>();
+
+/**
+ * Starts to keep in `answers` what the server answers this page with: in the app, through `call`
+ * and through `fetchAs`. One list can take the pages of all the browsers of one person.
+ */
+export function listen(page: Page, answers: string[]): void {
+  heard.set(page, answers);
+  page.on("response", (response) => {
+    if (!new URL(response.url()).pathname.startsWith("/api/")) return;
+    // A redirect and a cancelled request have no body to read.
+    response.text().then(
+      (text) => answers.push(`${response.url()}\n${text}`),
+      () => undefined,
+    );
+  });
+}
+
+/** Keeps an answer that came some other way, as to a request with an API token. */
+export async function keep(answers: string[], answer: APIResponse): Promise<APIResponse> {
+  answers.push(`${answer.url()}\n${await answer.text()}`);
+  return answer;
+}
+
+/** A plain GET as the person of this page, for an address that is not one of the typed routes. */
+export async function fetchAs(page: Page, address: string): Promise<APIResponse> {
+  const answer = await page.request.get(address, { headers: { origin: ORIGIN } });
+  const answers = heard.get(page);
+  return answers === undefined ? answer : keep(answers, answer);
+}
+
+/**
+ * Run in the page, as text, because these tests are compiled without the browser's types: how many
+ * pixels the page, and each thing that scrolls in it, is wider than its box.
+ */
+const overflowOfThePage =
+  "[document.documentElement, ...document.querySelectorAll('main')].map((box) => box.scrollWidth - box.clientWidth)";
+
+/** Fails when the page, or what scrolls in it, is wider than the window. */
+export async function expectFits(page: Page): Promise<void> {
+  const measured: unknown = await page.evaluate(overflowOfThePage);
+  const overflow = (Array.isArray(measured) ? measured : []).filter(
+    (pixels) => typeof pixels === "number",
+  );
+  expect(overflow.length, "boxes measured").toBeGreaterThan(0);
+  expect(Math.max(...overflow), "pixels that do not fit the width").toBeLessThanOrEqual(0);
+}
+
+/**
+ * Asks the API as the person of this page, with their cookie, for what has no screen in a test:
+ *
+ *     const { status, body } = await call(page, "POST /api/workspaces/{workspace_id}/invites", {
+ *       path: { workspace_id }, body: { role: "member", label: "", lifetime: "week" } });
+ *
+ * It answers with whatever status came back, so a test can expect a refusal.
+ */
+export async function call<R extends Route>(
+  page: Page,
+  route: R,
+  { path, query, body }: CallInput<R> = {},
+): Promise<Answer> {
+  const [method = "", template = ""] = route.split(" ");
+  const values = new Map<string, unknown>(Object.entries(path ?? {}));
+  const address = template.replace(/\{(\w+)\}/g, (_match, name: string) =>
+    encodeURIComponent(String(values.get(name))),
+  );
+  const answer = await page.request.fetch(address, {
+    method,
+    headers: { origin: ORIGIN },
+    ...(query !== undefined && { params: query }),
+    ...(body !== undefined && body !== null && { data: body }),
+  });
+  const read = await toAnswer(answer);
+  heard.get(page)?.push(`${answer.url()}\n${JSON.stringify(read.body)}`);
+  return read;
+}
+
+/** The names and values of an object from an answer, and none for anything else. */
+export function entriesOf(value: unknown): [string, unknown][] {
+  return typeof value === "object" && value !== null ? Object.entries(value) : [];
+}
+
+/** What an answer has under `key`, or `undefined`. */
+export function at(value: unknown, key: string): unknown {
+  return entriesOf(value).find(([name]) => name === key)?.[1];
+}
+
+/** The text at `keys` in an answer: `read(body, "link", "url")`. Fails when there is none. */
+export function read(body: unknown, ...keys: string[]): string {
+  const value = keys.reduce(at, body);
+  if (typeof value !== "string") {
+    throw new Error(`no text at ${keys.join(".")} in ${JSON.stringify(body)}`);
+  }
+  return value;
+}
+
+/** The account of this page, as the server knows it. */
+export async function whoAmI(page: Page): Promise<{ id: string; workspaces: unknown }> {
+  const { body } = await call(page, "GET /api/session");
+  const me = at(body, "me");
+  return { id: read(me, "user_id"), workspaces: at(me, "workspaces") };
+}
+
+/** The id of the workspace with this address, among those of the page's account. */
+export async function workspaceId(page: Page, slug: string): Promise<string> {
+  const { workspaces } = await whoAmI(page);
+  const all: unknown[] = Array.isArray(workspaces) ? workspaces : [];
+  const found = all.find((one) => read(one, "slug") === slug);
+  return read(found, "id");
+}
+
+/** The link that a new server prints for its first visitor, as a path with its fragment. */
+export function setupLink(): string {
+  const token = process.env["SETUP_TOKEN"] ?? "";
+  if (token === "") throw new Error("the server printed no setup link when it started");
+  return `/setup#${token}`;
+}
+
+/** A link from the server, as a path of the app: the test's browser knows the origin already. */
+export function pathOf(link: string): string {
+  const { pathname, search, hash } = new URL(link);
+  return pathname + search + hash;
+}
+
+/** Fills in name, address and password, where a page asks for a new account. */
+export async function fillAccount(page: Page, { name, email, password }: Person): Promise<void> {
+  await page.getByLabel("Your name").fill(name);
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+}
+
+/** Signs in through the form of the sign-in page or of the dialog, whichever is showing. */
+export async function fillSignIn(page: Page, { email, password }: Person): Promise<void> {
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+/** Opens the workspace switcher of the shell, expects exactly these workspaces in it, and closes it. */
+export async function expectWorkspaces(page: Page, names: readonly string[]): Promise<void> {
+  await page.getByRole("button", { name: /switch workspace$/ }).click();
+  const listed = page.getByRole("group", { name: "Workspaces" }).getByRole("menuitem");
+  await expect(listed).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) {
+    await expect(listed.nth(index)).toHaveAccessibleName(name);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
 }
 
 /**

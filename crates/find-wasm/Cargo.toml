@@ -1,0 +1,33 @@
+[package]
+name = "zettel-find-wasm"
+description = "zettel-find for the browser: a thin wasm-bindgen wrapper, and the tool that writes its JavaScript."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+# There is nothing to test here without a JavaScript engine: web/tooling/find.test.ts loads the file.
+test = false
+doctest = false
+
+[features]
+# The tool. The browser build is made without it, so none of its crates get near that file.
+bindgen = ["dep:anyhow", "dep:wasm-bindgen-cli-support"]
+
+[[bin]]
+name = "find-bindgen"
+path = "src/bin/find_bindgen.rs"
+required-features = ["bindgen"]
+test = false
+
+[dependencies]
+anyhow = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-cli-support = { workspace = true, optional = true }
+zettel-find = { workspace = true }

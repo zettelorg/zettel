@@ -15,7 +15,12 @@ export type PageNode = { id: PageId,
 /**
  * `null` when the reader may not open the space.
  */
-space_id: SpaceId | null, placement: Placement, position: Position, title: PageTitle, icon: Icon | null, 
+space_id: SpaceId | null, placement: Placement, 
+/**
+ * Among its siblings. `null` when the reader may not see what the page is in, a page above it or
+ * the space, because it hints at siblings they may not see either.
+ */
+position: Position | null, title: PageTitle, icon: Icon | null, 
 /**
  * What the reader may do with the page.
  */

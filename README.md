@@ -153,7 +153,12 @@ If a container is ever left behind (the owner process was SIGKILLed, or the mach
 
 ```text
 crates/api           zettel-api           DTOs (serde, utoipa, ts-rs)
-crates/doc           zettel-doc           page content, pure: the search text analyzer so far
+crates/text          zettel-text          the search text analyzer, pure
+crates/find          zettel-find          matching and ranking titles, pure
+crates/find-wasm     zettel-find-wasm     the same for the browser, as WebAssembly
+crates/doc           zettel-doc           page content, pure (empty so far)
+crates/oidc          zettel-oidc          the OpenID Connect client
+crates/oidc-mock     zettel-oidc-mock     a provider for tests to sign in at
 crates/db            zettel-db            all SQL, the migrator, the `Db` handle and `DbError`
 crates/server        zettel-server        axum router, Swagger UI, SPA embedding, `gen` binary
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb

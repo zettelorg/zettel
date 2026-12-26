@@ -7,7 +7,7 @@ use zettel_api::{PageId, RecentPage, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, AnyMemberSession, Scoped};
+use crate::auth::{AnyMember, AnyMemberSession, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::PathParams;
 use crate::pages::PagePath;
@@ -24,6 +24,7 @@ use crate::stub::not_built;
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -35,7 +36,7 @@ use crate::stub::not_built;
 )]
 pub(crate) async fn list_recent_pages(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<Vec<RecentPage>>, AppError> {
     Err(not_built())
 }

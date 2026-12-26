@@ -1,7 +1,8 @@
 //! One pass over every operation in the OpenAPI document, trying everybody who must not get in.
 //!
 //! What a route promises is in the document itself, as `x-audience` (who may call it), `x-token` (the
-//! least scope an API token needs) and `x-level` (the least level on the page or space it is about).
+//! least scope an API token needs), `x-level` (the least level on the page or space it is about),
+//! `x-in-space` (a token for one space may call it) and `x-effect` (what it does to things).
 //! Each operation has one [`Case`] with ids that exist and a body that is valid, so a refusal can only
 //! come from who is calling.
 //!
@@ -14,6 +15,8 @@ mod cases_pages;
 mod cases_spaces;
 mod cases_sso;
 mod cases_tenancy;
+mod confined;
+mod effects;
 mod levels;
 mod world;
 
@@ -56,6 +59,8 @@ struct Promise {
     audience: Audience,
     token: Option<TokenScope>,
     level: Option<AccessLevel>,
+    in_space: bool,
+    effect: Option<String>,
 }
 
 fn promises() -> Result<BTreeMap<String, Promise>> {
@@ -84,6 +89,8 @@ fn promise(operation: &Value) -> Result<Promise> {
         audience,
         token,
         level,
+        in_space: operation["x-in-space"].as_bool().unwrap_or_default(),
+        effect: operation["x-effect"].as_str().map(str::to_owned),
     })
 }
 
@@ -95,6 +102,20 @@ struct Sweep<'a> {
     world: World,
     db: TestDb,
     app: App,
+}
+
+impl<'a> Sweep<'a> {
+    async fn new(case: &'a Case, promise: &'a Promise, is_built: bool) -> Result<Self> {
+        let db = TestDb::new().await?;
+        Ok(Self {
+            case,
+            promise,
+            is_built,
+            world: World::create(&db).await?,
+            app: App::new(&db),
+            db,
+        })
+    }
 }
 
 impl Sweep<'_> {
@@ -163,13 +184,24 @@ impl Sweep<'_> {
         if self.is_in_workspace() {
             self.strangers_learn_nothing().await?;
             self.ids_of_another_workspace_are_unknown().await?;
+            if !self.promise.in_space {
+                confined::is_refused(self).await?;
+            }
         }
         self.people_outside_the_audience_are_forbidden().await?;
         self.tokens_need_their_scope().await?;
         if self.method()? == Method::GET {
             self.the_whole_audience_gets_in().await?;
         }
-        self.the_caller_succeeds().await
+        let before = effects::AccessRows::read(&self.db).await?;
+        self.the_caller_succeeds().await?;
+        let after = effects::AccessRows::read(&self.db).await?;
+        effects::check(
+            self.case.op,
+            self.promise.effect.as_deref(),
+            &before,
+            &after,
+        )
     }
 
     /// Someone who is not in the workspace gets the answer they would get if it did not exist.
@@ -266,7 +298,7 @@ impl Sweep<'_> {
             answer.status,
             StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST
         );
-        let is_empty = answer.status == StatusCode::OK && answer.body == "[]";
+        let is_empty = answer.status == StatusCode::OK && levels::is_empty_list(&answer.body);
         ensure!(
             is_refused || is_empty || self.is_stub(&answer),
             "what was sent names something in another workspace: {answer:?}"
@@ -380,22 +412,17 @@ async fn sweep(area: Area) -> Result<()> {
     let mut problems = Vec::new();
     for case in &area.cases {
         let promise = promises.get(case.op).with_context(|| case.op.to_owned())?;
-        let db = TestDb::new().await?;
-        let sweep = Sweep {
-            case,
-            promise,
-            is_built: !area.not_built.contains(&case.op),
-            world: World::create(&db).await?,
-            app: App::new(&db),
-            db,
-        };
-        if let Err(problem) = sweep.run().await {
-            problems.push(format!("{}: {problem:#}", case.op));
-        }
+        let is_built = !area.not_built.contains(&case.op);
+        let sweep = Sweep::new(case, promise, is_built).await?;
+        let mut found = vec![sweep.run().await];
         sweep.db.close().await?;
-        if !area.not_built.contains(&case.op)
-            && let Err(problem) = levels::check(case, promise).await
-        {
+        if is_built {
+            found.push(levels::check(case, promise).await);
+        }
+        if promise.in_space {
+            found.push(confined::check(case, promise, is_built).await);
+        }
+        for problem in found.into_iter().filter_map(Result::err) {
             problems.push(format!("{}: {problem:#}", case.op));
         }
     }
