@@ -130,7 +130,8 @@ impl Visits {
 
 impl Standing {
     /// What it adds to the score of the page.
-    pub(crate) fn worth(self) -> f64 {
+    #[must_use]
+    pub fn worth(self) -> f64 {
         let visits = self.visits.map_or(0.0, Visits::weight);
         let favourite = match self.favourite {
             Favourite::Yes => FAVOURITE,
@@ -196,26 +197,82 @@ fn relevance(signals: &Signals, terms: &Terms) -> f64 {
             }
         })
         .collect();
-    let in_title = title_points(
-        by_rarity(&title.per_term, terms),
-        title.coverage,
-        title.order,
-    );
-    let in_body = body.map_or(0.0, |body| {
-        let length = 1.0 + LENGTH * (f64::from(body.words) / USUAL_WORDS).ln_1p();
-        BODY * by_rarity(&body.per_term, terms) / length + PROXIMITY * body.nearness.get()
-    });
-    (in_title + in_body) * by_rarity(&present, terms).powf(MISSING_POWER)
+    let answered = Answered {
+        title: by_rarity(&title.per_term, terms),
+        coverage: title.coverage,
+        order: title.order,
+        body: body.map(|body| InText {
+            answered: by_rarity(&body.per_term, terms),
+            nearness: body.nearness,
+            words: body.words,
+        }),
+        present: by_rarity(&present, terms),
+    };
+    answered.points()
 }
 
-fn title_points(answered: f64, coverage: Share, order: Share) -> f64 {
-    answered * (TITLE + TITLE_COVERAGE * coverage.get() + TITLE_ORDER * order.get())
+/// How well a page answers a query, all terms taken together.
+struct Answered {
+    title: f64,
+    coverage: Share,
+    order: Share,
+    body: Option<InText>,
+    /// How much of the query it has at all.
+    present: f64,
 }
 
-/// About the score of a title that was not read yet, to tell which ones to read. `worth` is that of
-/// its [`Standing`].
-pub(crate) fn estimate(answered: Share, coverage: Share, worth: f64) -> Score {
-    Score::new(title_points(answered.get(), coverage, Share::NONE) + worth)
+/// How well the text of a page answers a query, all terms taken together.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InText {
+    /// The average strength of the terms, in which a rare one counts for more.
+    pub answered: f64,
+    /// See [`BodyMatch::nearness`].
+    pub nearness: Share,
+    /// The length of the text.
+    pub words: u32,
+}
+
+impl Answered {
+    fn points(&self) -> f64 {
+        let in_title = self.title
+            * (TITLE + TITLE_COVERAGE * self.coverage.get() + TITLE_ORDER * self.order.get());
+        let in_body = self.body.map_or(0.0, |body| {
+            let length = 1.0 + LENGTH * (f64::from(body.words) / USUAL_WORDS).ln_1p();
+            BODY * body.answered / length + PROXIMITY * body.nearness.get()
+        });
+        let points = in_title + in_body;
+        // Most pages have all of it, and a power takes longer than the rest.
+        if self.present < 1.0 {
+            points * self.present.powf(MISSING_POWER)
+        } else {
+            points
+        }
+    }
+}
+
+/// What is known of a page before its title is read, to tell which ones to read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Outlook {
+    /// How well its names answer the terms on average, in which a rare one counts for more.
+    pub title: f64,
+    /// About how much of its title is part of an answer.
+    pub coverage: Share,
+    pub body: Option<InText>,
+    /// How much of the query it has at all, by rarity.
+    pub present: Share,
+}
+
+/// About the score of such a page. `worth` is that of its [`Standing`].
+#[must_use]
+pub fn estimate(outlook: &Outlook, worth: f64) -> Score {
+    let answered = Answered {
+        title: outlook.title,
+        coverage: outlook.coverage,
+        order: Share::NONE,
+        body: outlook.body,
+        present: outlook.present.get(),
+    };
+    Score::new(answered.points() + worth)
 }
 
 /// The average over the terms, in which a rare one counts for more.

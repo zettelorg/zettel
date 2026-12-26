@@ -9,7 +9,8 @@
 //! | what a query may mean                           | [`understand()`]                |
 //! | the same with compounds taken apart             | [`understand_in_parts`]         |
 //! | the same with other spellings                   | [`respell()`]                   |
-//! | which steps a search takes                      | [`Stage`]                       |
+//! | which steps a search takes                      | [`Steps`]                       |
+//! | what they have found                            | [`Found`]                       |
 //! | how well a word of a title answers a typed one  | [`quality()`]                   |
 //! | how well a title answers a query                | [`match_title`]                 |
 //! | the order of the results                        | [`score()`]                     |
@@ -19,10 +20,13 @@
 //! pages that the person who searches may read. Every number that ranking depends on is in
 //! [`constants`].
 
+mod as_title;
 mod best;
+mod body;
 mod compounds;
 pub mod constants;
 mod dates;
+mod found;
 mod index;
 mod joined;
 mod layout;
@@ -34,6 +38,7 @@ mod share;
 mod spelling;
 mod split;
 mod stage;
+mod steps;
 mod terms;
 mod title;
 mod understand;
@@ -42,15 +47,19 @@ mod vocabulary;
 #[cfg(test)]
 mod testing;
 
-pub use index::{FoundBy, Mark, TitleHit, TitleIndex, TitleRow};
+pub use body::{Seen, nearness, strength};
+pub use found::{Found, FoundBy, Hit, best_name};
+pub use index::{Mark, TitleHit, TitleIndex, TitleRow};
 pub use quality::quality;
 pub use respell::{Respelled, respell};
 pub use score::{
-    Authorship, BodyMatch, Days, Favourite, Score, Signals, Standing, Visits, Whole, score,
+    Authorship, BodyMatch, Days, Favourite, InText, Outlook, Score, Signals, Standing, Visits,
+    Whole, estimate, score,
 };
 pub use share::Share;
 pub use spelling::Speller;
 pub use stage::Stage;
+pub use steps::{Step, Steps};
 pub use terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
 pub use title::{Title, TitleMatch, has_form, match_title};
 pub use understand::{understand, understand_in_parts};

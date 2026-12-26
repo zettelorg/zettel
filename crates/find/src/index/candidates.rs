@@ -4,14 +4,12 @@ use std::cmp::Reverse;
 
 use zettel_text::Pattern;
 
-use super::found::Ranked;
 use super::lexicon::Slot;
 use super::{TitleIndex, place};
 use crate::constants::TITLES_SCORED;
 use crate::quality::quality;
-use crate::score::estimate;
+use crate::score::{Outlook, Score, estimate};
 use crate::share::Share;
-use crate::stage::Stage;
 use crate::terms::{Alternative, Form, Term, Terms};
 use crate::title::has_form;
 
@@ -38,12 +36,12 @@ struct Answer {
 }
 
 impl TitleIndex {
-    /// The rows that have enough of the required terms and nothing that is excluded. Of too many,
-    /// those that are likely to score best.
+    /// The rows that have at least `least` of the required terms and nothing that is excluded. Of too
+    /// many, those that are likely to score best.
     ///
     /// Whatever can rule a row out is looked at before that cut. Otherwise rows that are ruled out
     /// later could take the places of the ones that are meant.
-    pub(super) fn candidates(&self, terms: &Terms, stage: Stage) -> Vec<Slot> {
+    pub(super) fn candidates(&self, terms: &Terms, least: usize) -> Vec<Slot> {
         let mut tallies = Tallies(vec![Tally::default(); self.rows.len()]);
         let mut touched = Vec::new();
         let required = terms.terms.iter().filter(|term| term.is_required());
@@ -63,7 +61,6 @@ impl TitleIndex {
                 tallies.change(slot, |tally| tally.is_excluded = true);
             });
         }
-        let least = terms.required().count().saturating_sub(stage.missing());
         touched.retain(|slot| {
             let tally = tallies.get(*slot);
             tally.terms >= least && !tally.is_excluded
@@ -90,7 +87,13 @@ impl TitleIndex {
             let words = row.called().map(|(_, named)| named.len()).min();
             let words = words.unwrap_or_default().max(terms.terms.len());
             let coverage = Share::of(tally.words, words);
-            let score = estimate(Share::new(tally.sum / all), coverage, row.worth);
+            let outlook = Outlook {
+                title: Share::new(tally.sum / all).get(),
+                coverage,
+                body: None,
+                present: Share::ALL,
+            };
+            let score = estimate(&outlook, row.worth);
             Some(Ranked {
                 score: Reverse(score),
                 number: row.number,
@@ -155,6 +158,14 @@ impl TitleIndex {
             }
         }
     }
+}
+
+/// A row by what is expected of it: the better comes first, and of equal ones the lower number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Ranked {
+    score: Reverse<Score>,
+    number: u32,
+    slot: Slot,
 }
 
 /// A tally for each row.

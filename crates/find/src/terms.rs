@@ -100,13 +100,15 @@ impl Alternative {
 }
 
 impl Term {
-    pub(crate) fn is_required(&self) -> bool {
+    #[must_use]
+    pub fn is_required(&self) -> bool {
         self.need == Need::Required
     }
 
     /// How much the term counts among the others. A page is no worse without an optional one, and
     /// better with it only because it covers the page and stands in its order.
-    pub(crate) fn weight(&self) -> f64 {
+    #[must_use]
+    pub fn weight(&self) -> f64 {
         match self.need {
             Need::Required => self.rarity.get(),
             Need::Optional => 0.0,

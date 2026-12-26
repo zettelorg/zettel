@@ -108,29 +108,6 @@ pub const COST_COMMON: f64 = 0.12;
 /// A known word is doubted only for a neighbour on this many times as many pages.
 pub const MUCH_COMMONER: u32 = 5;
 
-// ── Candidates in the index of texts ──────────────────────────────────────────────────────────────
-
-/// Weight of a word in a title.
-pub const CANDIDATE_TITLE: f64 = 2.0;
-/// Weight of the beginning of a word in a title.
-pub const CANDIDATE_PREFIX: f64 = 1.5;
-/// Weight of a sequence of words.
-pub const CANDIDATE_PHRASE: f64 = 1.2;
-/// Weight of the inside of a word in a title.
-pub const CANDIDATE_INSIDE: f64 = 0.9;
-/// Weight of the name of whoever made the page.
-pub const CANDIDATE_PERSON: f64 = 0.3;
-/// Weight of a page the person opened or marked, so that it is always among the candidates.
-pub const CANDIDATE_OWN: f64 = 6.0;
-/// Weight of a page edited lately.
-pub const CANDIDATE_RECENT: f64 = 0.15;
-/// How much the weaker of several alternatives add to the strongest.
-pub const CANDIDATE_TIE: f64 = 0.1;
-/// Words in a title on average, which the index is told instead of counting.
-pub const AVERAGE_TITLE: f64 = 4.0;
-/// Words in a text on average, likewise.
-pub const AVERAGE_TEXT: f64 = 480.0;
-
 // ── Lengths of words, in characters ────────────────────────────────────────────────────────────────
 
 /// The shortest beginning of a word that counts although another word follows it, and the shortest
@@ -159,12 +136,12 @@ pub const SPLIT_DIGITS: usize = 2;
 pub const TERMS: usize = 16;
 /// The most other spellings tried for one word.
 pub const SPELLINGS: usize = 6;
-/// The most candidates one stage of a search in texts looks at.
+/// The most candidates that a search in texts looks at in one go.
 pub const CANDIDATES: usize = 200;
-/// The most words with one beginning that a search in texts looks at.
+/// How often it may go on with the next ones.
+pub const ROUNDS: usize = 5;
+/// The most words with one beginning whose places in a text are compared.
 pub const WORDS_OF_A_BEGINNING: usize = 64;
-/// A beginning with more words than this counts as if every page had it.
-pub const COMMON_BEGINNING: usize = 2_000;
 /// The most places of a word that are compared to see how near the typed words are.
 pub const PLACES: usize = 32;
 /// The most titles that the browser scores for one key.

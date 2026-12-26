@@ -1,7 +1,6 @@
 //! The titles one person can read, and finding them without a request.
 
 mod candidates;
-mod found;
 mod lexicon;
 mod marks;
 mod personal;
@@ -12,6 +11,7 @@ use std::collections::BTreeMap;
 
 use zettel_text::WordEnd;
 
+use crate::found::FoundBy;
 use crate::score::{Days, Visits};
 use crate::vocabulary::{Errors, Similar, Vocabulary};
 
@@ -39,17 +39,17 @@ pub struct TitleRow {
 pub struct TitleHit {
     /// The number of its [`TitleRow`].
     pub number: u32,
+    /// The title, or one of [`TitleRow::names`].
     pub by: FoundBy,
     /// What to highlight in that title or name, in order. Neither overlap nor touch.
     pub marks: Vec<Mark>,
 }
 
-/// What a page is called there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FoundBy {
-    Title,
-    /// This one of [`TitleRow::names`].
-    Name(usize),
+/// A row while searching. No two have the same number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Numbered {
+    number: u32,
+    slot: Slot,
 }
 
 /// Finds pages by their titles while somebody types.

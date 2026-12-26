@@ -4,9 +4,10 @@ use std::ops::Range;
 
 use zettel_text::title_words;
 
+use super::TitleRow;
 use super::lexicon::{Lexicon, WordId};
 use super::personal::Personal;
-use super::{FoundBy, TitleRow};
+use crate::found::FoundBy;
 use crate::score::{Days, Standing};
 use crate::title::Title;
 

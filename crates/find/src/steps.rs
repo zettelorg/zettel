@@ -1,0 +1,200 @@
+//! A search, step by step. The browser and the server go through the same ones.
+
+use zettel_text::WordEnd;
+
+use crate::as_title::{AsTitle, Language};
+use crate::respell::{Respelled, respell};
+use crate::score::{BodyMatch, Score, Signals, Standing, score};
+use crate::stage::Stage;
+use crate::terms::{Form, Terms, Typing};
+use crate::title::{Title, match_title};
+use crate::understand::{understand, understand_in_parts};
+use crate::vocabulary::Vocabulary;
+
+/// What is left to try for a text. Each step allows more than the one before.
+#[derive(Debug)]
+pub struct Steps {
+    text: String,
+    typing: Typing,
+    language: Language,
+    /// The text as a query, if there is one, with what earlier steps added.
+    terms: Option<Terms>,
+    /// The number of alternatives that each term had before other spellings were added.
+    spelled: Vec<usize>,
+    /// The pages found with every word as typed.
+    as_typed: usize,
+    last: Option<Stage>,
+}
+
+/// One step: what to look for, and how much of it a page must have.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub stage: Stage,
+    pub terms: Terms,
+    /// Set if the text is read as a title.
+    title: Option<AsTitle>,
+    spelled: Vec<usize>,
+}
+
+impl Steps {
+    #[must_use]
+    pub fn new(text: &str, typing: Typing, words: &dyn Vocabulary) -> Self {
+        let terms = understand(text, typing, words);
+        let is_all_read = terms
+            .as_ref()
+            .is_some_and(|terms| terms.excluded.is_empty());
+        Self {
+            text: text.to_owned(),
+            typing,
+            language: if is_all_read {
+                Language::ReadsAll
+            } else {
+                Language::LeavesOut
+            },
+            terms,
+            spelled: Vec::new(),
+            as_typed: 0,
+            last: None,
+        }
+    }
+
+    /// The query as it is understood so far. `None` if the text is none.
+    #[must_use]
+    pub fn terms(&self) -> Option<&Terms> {
+        self.terms.as_ref()
+    }
+
+    /// The next step that is needed after `found` pages were found.
+    pub fn next(&mut self, found: usize, words: &dyn Vocabulary) -> Option<Step> {
+        loop {
+            let stage = match self.last {
+                None => Stage::FIRST,
+                Some(last) => last.next()?,
+            };
+            self.last = Some(stage);
+            if let Some(step) = self.step(stage, found, words) {
+                return Some(step);
+            }
+        }
+    }
+
+    fn step(&mut self, stage: Stage, found: usize, words: &dyn Vocabulary) -> Option<Step> {
+        match stage {
+            Stage::Title => self.as_title(stage, WordEnd::Whole),
+            Stage::InTitle if self.language == Language::LeavesOut => {
+                self.as_title(stage, WordEnd::Open)
+            }
+            Stage::InTitle => None,
+            Stage::Typed => self.query(stage),
+            Stage::InParts => {
+                self.needed(stage, found)?;
+                self.terms = Some(understand_in_parts(&self.text, self.typing, words)?);
+                self.query(stage)
+            }
+            Stage::Respelled => {
+                self.as_typed = found;
+                let terms = self.terms.take()?;
+                self.spelled = terms.terms.iter().map(|t| t.alternatives.len()).collect();
+                let (terms, is_changed) = match respell(terms, words) {
+                    Respelled::Unchanged(terms) => (terms, false),
+                    Respelled::Changed(terms) => (terms, true),
+                };
+                self.terms = Some(terms);
+                self.query(stage).filter(|_| is_changed)
+            }
+            Stage::OneDropped => {
+                self.needed(stage, self.as_typed)?;
+                self.query(stage)
+            }
+            Stage::TwoDropped => {
+                self.needed(stage, found)?;
+                self.query(stage)
+            }
+        }
+    }
+
+    fn needed(&self, stage: Stage, found: usize) -> Option<()> {
+        let terms = self.terms.as_ref()?;
+        stage.is_needed(terms, found).then_some(())
+    }
+
+    fn as_title(&self, stage: Stage, end: WordEnd) -> Option<Step> {
+        let (title, terms) = AsTitle::new(&self.text, end, self.language)?;
+        Some(Step {
+            stage,
+            terms,
+            title: Some(title),
+            spelled: Vec::new(),
+        })
+    }
+
+    fn query(&self, stage: Stage) -> Option<Step> {
+        Some(Step {
+            stage,
+            terms: self.terms.clone()?,
+            title: None,
+            spelled: self.spelled.clone(),
+        })
+    }
+}
+
+impl Step {
+    /// The number of required terms that a page needs at least.
+    #[must_use]
+    pub fn least(&self) -> usize {
+        let required = self.terms.required().count();
+        required.saturating_sub(self.stage.missing()).max(1)
+    }
+
+    /// The score of a page by one of its names and its text. `None` if it is no result of this step.
+    /// `title` has the words of `name`. What the query excludes is not looked at.
+    #[must_use]
+    pub fn judge(
+        &self,
+        name: &str,
+        title: Title<'_>,
+        body: Option<&BodyMatch>,
+        standing: Standing,
+    ) -> Option<Score> {
+        let words = title.words.len();
+        if self.title.as_ref().is_some_and(|t| !t.may_be(name, words)) {
+            return None;
+        }
+        let title = match_title(&self.terms, title);
+        let has = |at: usize| {
+            let in_title = title.per_term.get(at);
+            let in_body = body.and_then(|body| body.per_term.get(at));
+            in_title
+                .into_iter()
+                .chain(in_body)
+                .any(|share| !share.is_none())
+        };
+        let terms = self.terms.terms.iter().enumerate();
+        let found = terms.filter(|(at, term)| term.is_required() && has(*at));
+        if found.count() < self.least() {
+            return None;
+        }
+        let signals = Signals {
+            title,
+            body: body.cloned(),
+            standing,
+            whole: self.stage.whole(&self.terms),
+        };
+        Some(score(&signals, &self.terms))
+    }
+
+    /// The words that may have been meant instead of what was typed, each with the place of its term and
+    /// its place among the alternatives of that.
+    pub fn spellings(&self) -> impl Iterator<Item = (usize, usize, &str)> {
+        let spelled = self.terms.terms.iter().zip(&self.spelled).enumerate();
+        spelled.flat_map(|(at, (term, typed))| {
+            let added = term.alternatives.iter().enumerate().skip(*typed);
+            added.filter_map(move |(number, alternative)| match &alternative.form {
+                Form::Word(word) if word.end == WordEnd::Whole => {
+                    Some((at, number, word.text.as_str()))
+                }
+                Form::Word(_) | Form::Stem(_) | Form::Phrase(_) | Form::All(_) => None,
+            })
+        })
+    }
+}
