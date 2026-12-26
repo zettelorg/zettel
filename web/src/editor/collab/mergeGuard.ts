@@ -1,0 +1,138 @@
+import * as Y from "yjs";
+
+import { createRandomId, type CreateId } from "../schema/ids";
+import { Copies } from "./copies";
+import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
+import { blockId, blocksOf, fromHeldText, type HeldText, placeRuns, toHeldText } from "./rescue";
+import { collectUnrestored, type Undone } from "./unrestored";
+
+/** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
+export const mergeGuardOrigin = { name: "mergeGuard" };
+
+export interface MergeGuardOptions {
+  createId?: CreateId;
+}
+
+/**
+ * Repairs what Yjs cannot express. Moving a block (or joining it, or turning it into code) deletes
+ * it and inserts a copy. So text that somebody types into the original meanwhile is deleted unseen,
+ * and two people who move the same block leave two copies, which `Copies` resolves.
+ *
+ * An update lists exactly the ids its author deleted. Anything else that dies with the block was never
+ * seen by them, so it is put into the copy, or into a new block if there is none. Everybody rescues
+ * their own text. The server does it for whoever is away, always in a new block.
+ *
+ * Needs the bytes the other client sent. An update that a server encoded again after applying it
+ * lists the unseen ids too, and then nothing can be rescued.
+ *
+ * For people who may edit the page only: a repair is an edit.
+ */
+export class MergeGuard {
+  private readonly doc: Y.Doc;
+  private readonly fragment: Y.XmlFragment;
+  private readonly createId: CreateId;
+  private lost: LostRun[] = [];
+  private blocksChanged = false;
+  private readonly copies: Copies;
+
+  constructor(fragment: Y.XmlFragment, { createId = createRandomId }: MergeGuardOptions = {}) {
+    if (!fragment.doc) throw new Error("The fragment must belong to a document");
+    this.doc = fragment.doc;
+    this.fragment = fragment;
+    this.createId = createId;
+    this.copies = new Copies(fragment);
+  }
+
+  /** Use this instead of `Y.applyUpdate` for everything that comes from the network. */
+  applyUpdate(update: Uint8Array, origin: unknown): void {
+    this.applyBatch([update], origin);
+  }
+
+  /** Several updates in one transaction: a replay is drawn once and costs one repair. */
+  applyBatch(updates: readonly Uint8Array[], origin: unknown): void {
+    const deletions = updates.map((update) => Y.decodeUpdate(update).ds);
+    const inspect = (transaction: Y.Transaction) => this.inspect(transaction, deletions);
+    this.doc.on("afterTransaction", inspect);
+    try {
+      const apply = () => updates.forEach((update) => Y.applyUpdate(this.doc, update, origin));
+      Y.transact(this.doc, apply, origin, false);
+    } finally {
+      this.doc.off("afterTransaction", inspect);
+    }
+    this.repair();
+  }
+
+  /** Whether the document holds back a change because another one it needs has not arrived. */
+  isWaiting(): boolean {
+    const { pendingDs, pendingStructs } = this.doc.store;
+    return pendingDs !== null || pendingStructs !== null;
+  }
+
+  /**
+   * Rescued text that is not in the document yet, because the document is waiting. It exists nowhere
+   * else. Whoever gives up this document must keep it and `restore` it in the next one.
+   */
+  held(): HeldText[] {
+    return this.lost.map(toHeldText);
+  }
+
+  /** Puts text that another guard held into this document, now or when it stops waiting. */
+  restore(held: readonly HeldText[]): void {
+    this.lost.push(...held.map((text) => fromHeldText(text, this.fragment)));
+    this.repair();
+  }
+
+  /**
+   * After an undo or a redo. It can remove text whose original is gone meanwhile, restore a block
+   * that somebody else has moved, and leave a block without an id for what others put into it.
+   */
+  afterUndo(undone: Undone): void {
+    this.doc.transact((transaction) => {
+      placeRuns(
+        this.fragment,
+        collectUnrestored(transaction, this.fragment, undone),
+        this.createId,
+      );
+      for (const block of blocksOf(this.fragment)) {
+        if (blockId(block) === null) block.setAttribute("id", this.createId());
+      }
+      this.copies.resolve();
+    }, mergeGuardOrigin);
+  }
+
+  /** To be called when everything this client changed so far is stored, its repairs included. */
+  allStored(): void {
+    this.copies.forget();
+  }
+
+  private inspect(transaction: Y.Transaction, deletions: DeleteSet[]): void {
+    if (transaction.local) return;
+    this.blocksChanged ||= changedTypes(transaction).has(this.fragment);
+    const explicit = Y.mergeDeleteSets(deletions);
+    this.lost.push(
+      ...collectLostContent({
+        transaction,
+        explicit,
+        fragment: this.fragment,
+        // Everybody rescues their own text, so that nothing is rescued twice.
+        isOurs: (client) => client === this.doc.clientID,
+      }),
+    );
+  }
+
+  private repair(): void {
+    // While a change is held back only half of a move is visible: the original may be gone with the
+    // copy still to come, or the copy there with the original not deleted yet.
+    if (this.isWaiting() || (this.lost.length === 0 && !this.blocksChanged)) return;
+    this.doc.transact(() => {
+      placeRuns(this.fragment, this.lost, this.createId);
+      this.copies.resolve();
+    }, mergeGuardOrigin);
+    this.lost = [];
+    this.blocksChanged = false;
+  }
+}
+
+/** Yjs types the keys more narrowly than what they are looked up with. */
+const changedTypes = (transaction: Y.Transaction): ReadonlyMap<unknown, unknown> =>
+  transaction.changed;

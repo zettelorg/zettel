@@ -1,0 +1,75 @@
+import * as Y from "yjs";
+
+import { isInlineNode } from "../schema/inline";
+
+/** Marks by the name Yjs stores them under. */
+type Marks = Record<string, unknown>;
+
+/** What the attributes of our inline nodes hold. */
+export type Attributes = Record<string, string | number | boolean>;
+
+/** Text with the same marks, or an inline node. Plain data, so it can outlive its document. */
+export type InlinePiece =
+  | { type: "text"; text: string; marks: Marks }
+  | { type: "node"; name: string; attributes: Attributes };
+
+/** Length in inline units, which are UTF-16 units and 1 per inline node. */
+const sizeOf = (piece: InlinePiece): number => (piece.type === "text" ? piece.text.length : 1);
+
+export const sizeOfAll = (pieces: readonly InlinePiece[]): number =>
+  pieces.reduce((sum, piece) => sum + sizeOf(piece), 0);
+
+export function* itemsOf(type: Y.XmlFragment | Y.XmlText): Generator<Y.Item> {
+  for (let item = type._start; item; item = item.right) yield item;
+}
+
+export interface TextItem {
+  item: Y.Item;
+  text: string;
+  marks: Marks;
+}
+
+/** The strings in a text, dead ones too, each with the marks set by the formats that `count`. */
+export function* textItems(
+  text: Y.XmlText,
+  count: (format: Y.Item) => boolean,
+): Generator<TextItem> {
+  let marks: Marks = {};
+  for (const item of itemsOf(text)) {
+    const { content } = item;
+    if (content instanceof Y.ContentString) yield { item, text: content.str, marks };
+    else if (content instanceof Y.ContentFormat && count(item)) {
+      const { [content.key]: _replaced, ...others } = marks;
+      const value: unknown = content.value;
+      marks = value === null ? others : { ...others, [content.key]: value };
+    }
+  }
+}
+
+/** The last value of an attribute, which can be read even after the element was deleted. */
+export function lastAttribute(element: Y.XmlElement, name: string): unknown {
+  const values: unknown[] = element._map.get(name)?.content.getContent() ?? [];
+  return values.at(-1);
+}
+
+export function lastAttributes(element: Y.XmlElement): Attributes {
+  const attributes: Attributes = {};
+  for (const name of element._map.keys()) {
+    const value = lastAttribute(element, name);
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      attributes[name] = value;
+    }
+  }
+  return attributes;
+}
+
+/** Yjs types attributes as strings, but stores numbers and booleans, and the binding does too. */
+export function setAttributes(element: Y.XmlElement<Attributes>, attributes: Attributes): void {
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+}
+
+/** The inline node an item holds, dead or alive. */
+export function inlineNodeIn(item: Y.Item): Y.XmlElement | null {
+  const type = item.content instanceof Y.ContentType ? item.content.type : null;
+  return type instanceof Y.XmlElement && isInlineNode(type.nodeName) ? type : null;
+}
