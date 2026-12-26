@@ -5,15 +5,12 @@ use axum::body::Body as Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use utoipa::openapi::RefOr;
-use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, Schema, SchemaFormat, Type};
-use utoipa::{PartialSchema, ToSchema};
 use zettel_api::{CopiedFile, CopyFiles, FileName, PageId, StoredFile, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams, Query};
+use crate::http::{Body, FileBytes, PathParams, Query};
 use crate::pages::PagePath;
 use crate::stub::not_built;
 use crate::{ApiError, AppState};
@@ -23,20 +20,6 @@ use crate::{ApiError, AppState};
 pub(crate) struct Named {
     name: FileName,
 }
-
-/// The body of an upload in the document.
-struct FileBytes;
-
-impl PartialSchema for FileBytes {
-    fn schema() -> RefOr<Schema> {
-        let bytes = ObjectBuilder::new()
-            .schema_type(Type::String)
-            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Binary)));
-        bytes.build().into()
-    }
-}
-
-impl ToSchema for FileBytes {}
 
 /// Uploads a file to a page.
 ///

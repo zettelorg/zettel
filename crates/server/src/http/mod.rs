@@ -4,6 +4,7 @@ pub(crate) mod buckets;
 mod client_ip;
 mod connections;
 mod extract;
+mod file_bytes;
 mod headers;
 mod layers;
 mod origin;
@@ -14,6 +15,7 @@ mod upgrade;
 
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{After, Before, Body, Client, PathParams, Query};
+pub(crate) use file_bytes::FileBytes;
 pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
 pub(crate) use upgrade::upgrade_required;

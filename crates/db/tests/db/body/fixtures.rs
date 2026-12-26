@@ -54,6 +54,9 @@ async fn the_pages_hold_what_they_say() -> Result<()> {
         let typed = load(&db, pages.child).await?;
         assert_eq!(typed.as_deref().map(contents), Ok(contents(&lines)));
         assert!(load(&db, bodies.damaged).await?.is_err());
+        let recovered = load(&db, pages.root).await?;
+        let expected = [paragraph("The plan")];
+        assert_eq!(recovered.as_deref().map(contents), Ok(contents(&expected)));
 
         for (page, point) in [
             (pages.extended, bodies.written_at),

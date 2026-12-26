@@ -1,7 +1,7 @@
 //! What is on pages, as the server stores it. The documents come from the engine, since nothing else can
 //! make one; how they are stored is written out in SQL here, like the rest of the fixtures.
 
-use anyhow::Context as _;
+use anyhow::{Context as _, ensure};
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -171,6 +171,56 @@ impl<'a> Bodies<'a> {
         self.project(page, blocks).await
     }
 
+    /// The same for a page that has started over since: the broken document is the first one, which is
+    /// kept, and the content is that of the second.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the page has content already, or the blocks cannot be written.
+    pub async fn recover(&self, page: PageId, blocks: &[Block]) -> anyhow::Result<BodyPoint> {
+        self.write(page, blocks).await?;
+        sqlx::query(
+            "WITH kept AS (
+               INSERT INTO page_doc_damaged (workspace_id, page_id, generation, snapshot, snapshot_seq,
+                                             damage)
+               VALUES ($1, $2, 1, 'no document', 1, 'snapshot')
+             ), projected AS (
+               UPDATE page_projection SET generation = 2 WHERE workspace_id = $1 AND page_id = $2
+             ) UPDATE page_doc SET generation = 2 WHERE workspace_id = $1 AND page_id = $2",
+        )
+        .bind(self.workspace.0)
+        .bind(page.0)
+        .execute(self.pool)
+        .await?;
+        Ok(BodyPoint::new(2, 1, self.epoch))
+    }
+
+    /// Notes on a page from [`Bodies::log`] that `text` was deleted there unseen, and has to go back.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the page has no content, or a note already.
+    pub async fn note(&self, page: PageId, text: &str) -> anyhow::Result<()> {
+        // Far behind what the page has of that client. No test can mean these characters by chance.
+        let first: i64 = 1_000;
+        let noted = sqlx::query(
+            "INSERT INTO page_doc_unseen (workspace_id, page_id, generation, client_id, clock, starts, ends,
+                                          text, element)
+             SELECT workspace_id, page_id, generation, $3, $4, ARRAY[$4], ARRAY[$4 + $5], $6, 'textBlock'
+               FROM page_doc WHERE workspace_id = $1 AND page_id = $2",
+        )
+        .bind(self.workspace.0)
+        .bind(page.0)
+        .bind(i64::try_from(CLIENT)?)
+        .bind(first)
+        .bind(i64::try_from(text.encode_utf16().count())?)
+        .bind(text.as_bytes())
+        .execute(self.pool)
+        .await?;
+        ensure!(noted.rows_affected() == 1, "the page has no content");
+        Ok(())
+    }
+
     /// Puts a file on a page.
     ///
     /// # Errors
@@ -243,9 +293,11 @@ pub fn paragraph(text: &str) -> Block {
 ///   damaged        cannot be read. "What was here", from before that
 /// child            two lines in the log, and nothing made from them. It links to `extended`
 /// restricted       empty, and links to `extended`
+/// root             a paragraph, in its second document. The first is kept, because it was damaged
+/// shared           a line in the log, and a note of text that has to go back
 /// ```
 ///
-/// All other pages were never edited.
+/// All other pages were never edited. No table of bodies and files is empty.
 #[derive(Debug, Clone)]
 pub struct BodyWorld {
     /// What is on `extended`.
@@ -284,6 +336,9 @@ impl BodyWorld {
             .await?;
         bodies.link(pages.child, &[pages.extended]).await?;
         bodies.link(pages.restricted, &[pages.extended]).await?;
+        bodies.recover(pages.root, &[paragraph("The plan")]).await?;
+        bodies.log(pages.shared, &["Present: all"]).await?;
+        bodies.note(pages.shared, "Absent: nobody").await?;
         let pdf = ("application/pdf", file_content);
         Ok(Self {
             written_at: bodies.write(pages.extended, &written).await?,
