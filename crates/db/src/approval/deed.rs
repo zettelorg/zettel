@@ -8,6 +8,9 @@ use zettel_api::{
     AccessLevel, DisplayName, EmailAddress, GroupName, PageTitle, SharingMode, SpaceName, TagName,
     Timestamp, WorkspaceName, WorkspaceRole,
 };
+use zettel_doc::blocks::Extent;
+
+use crate::body::Beginning;
 
 /// People who can read something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -197,6 +200,18 @@ pub enum Deed {
     /// Text goes to a page or the top of a space, or to its name.
     Write {
         to: Place,
+        readers: Readers,
+    },
+    /// This much of the text of a page is changed or goes.
+    Rewrite {
+        page: Place,
+        extent: Extent,
+        readers: Readers,
+    },
+    /// A page whose text cannot be read any more begins again.
+    Recover {
+        page: Place,
+        with: Beginning,
         readers: Readers,
     },
     /// So many files of a page go to another one as well.

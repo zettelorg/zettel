@@ -143,7 +143,9 @@ impl Scope {
         }
     }
 
-    pub(crate) fn needs_approval(&self) -> bool {
+    /// Whether somebody has to agree to what this caller changes.
+    #[must_use]
+    pub fn needs_approval(&self) -> bool {
         self.approver.is_some()
     }
 
