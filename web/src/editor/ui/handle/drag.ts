@@ -9,23 +9,13 @@ import type { Editor } from "@tiptap/core";
 import { blockWithId, canEdit } from "../steps";
 import { draggedWith, dropBlocks, landingOf } from "./dragged";
 import { beforeAt, type Row } from "./drop";
-import type { DropPlace, HandleState } from "./held";
+import { CARRIED, type DropPlace, type HandleState } from "./held";
 import { depthAt, isBeside } from "./place";
 import { edgeScroll } from "./scroll";
 
 /** Names what is dragged as blocks of one editor, so that nothing else is taken for them. */
 const OWNER = "zettel:blocks";
 const GRABBED = "zettel:block";
-
-/** What the browser is told is dragged. It holds nothing: the blocks never leave their editor. */
-const CARRIED = "application/x-zettel-blocks";
-
-/**
- * Whether what is dropped was taken by a grip. The drop itself says so, and nothing has to be
- * remembered for it: a drag whose end nobody heard must never keep later drops from the text.
- */
-export const isBlockDrag = (event: DragEvent): boolean =>
-  event.dataTransfer?.types.includes(CARRIED) === true;
 
 const rowsOf = (editor: Editor): Row[] =>
   [...editor.view.dom.children].map((block) => {
