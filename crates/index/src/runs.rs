@@ -45,6 +45,7 @@ pub(crate) fn runs(
         let mut found = None;
         segment.each_places(Part::Text, &word.text, WordEnd::Whole, has, |places| {
             found = Some(places);
+            Ok(())
         })?;
         places.push(found);
     }
@@ -53,7 +54,7 @@ pub(crate) fn runs(
     let mut reader = Reader::default();
     let mut unfinished = Unfinished::default();
     for doc in with_enough(segment, &with, last.is_some()).iter() {
-        found.push((doc, reader.read(doc, wording, &with, &mut places)));
+        found.push((doc, reader.read(doc, wording, &with, &mut places)?));
         if last.is_some() {
             unfinished.add(segment, (doc, &reader.before_last), words.len());
         }
@@ -105,7 +106,7 @@ impl Reader {
         wording: &Wording,
         with: &[Docs],
         places: &mut [Option<Places<'_>>],
-    ) -> Share {
+    ) -> tantivy::Result<Share> {
         let count = places.len();
         let mut best = Share::NONE;
         self.runs.clear();
@@ -113,7 +114,8 @@ impl Reader {
         for (at, (places, has)) in places.iter_mut().zip(with).enumerate() {
             let left = u32::try_from(count - 1 - at).unwrap_or(u32::MAX);
             let here = places.as_mut().filter(|_| has.has(doc));
-            self.go_on(at, left, here.map_or(&[], |places| places.on(doc)));
+            let here = here.map_or(Ok(&[][..]), |places| places.on(doc))?;
+            self.go_on(at, left, here);
             if left == 1 {
                 self.before_last.clone_from(&self.runs);
             }
@@ -127,7 +129,7 @@ impl Reader {
                 break;
             }
         }
-        best
+        Ok(best)
     }
 
     /// Takes the places of word number `at`, which has `left` words after it.
@@ -194,7 +196,7 @@ impl Unfinished {
                 if let Some((_, share)) = at.ok().and_then(|at| found.get_mut(at)) {
                     *share = share.max(best);
                 }
-            });
+            })
         })
     }
 }

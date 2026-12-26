@@ -29,7 +29,7 @@ mod tests {
 
     #[test]
     fn stems_and_parts_are_named_as_pages_have_them() {
-        let tokens = page_tokens("getUserNames", [], []);
+        let tokens = page_tokens("getUserNames", [], []).collect::<Vec<_>>();
         let has = |wanted: &str| tokens.iter().any(|token| token.lexeme == wanted);
         assert!(has(&part_token("names")) && has(&stem_token("name")));
         let words = tokens.iter().filter(|token| is_word_token(&token.lexeme));

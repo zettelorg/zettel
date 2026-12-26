@@ -1,23 +1,27 @@
 //! The words of all titles in one segment, kept in memory: a typed word can be inside any of them, and
 //! reading them from the index takes ten times as long.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
 use tantivy::index::SegmentId;
 use tantivy::{InvertedIndexReader, SegmentReader};
 use zettel_find::constants::SAME_LETTERS;
-use zettel_text::is_word_token;
 
+use crate::listed::{ListCode, split};
 use crate::schema::Fields;
 
-/// Whether a readable page has a word is not known here, so only [`crate::segment`] looks at them.
+/// Whether a page that is still there has a word is not known here, so only [`crate::segment`] looks at them.
 #[derive(Debug, Default)]
 pub(crate) struct TitleWords {
-    /// The words one after the other in the order of their letters, each with a [`GAP`] behind it.
+    /// The words one after the other, each with a [`GAP`] behind it: list by list, and in each in the order of
+    /// their letters.
     text: String,
     /// Where each begins and where the last gap ends.
     starts: Vec<usize>,
+    /// Which words each list has, in the order of the lists.
+    lists: Vec<(ListCode, Range<usize>)>,
 }
 
 /// No word has a control character.
@@ -26,20 +30,29 @@ const GAP: char = '\n';
 impl TitleWords {
     pub(crate) fn read(index: &InvertedIndexReader) -> tantivy::Result<Self> {
         let mut words = Self {
-            text: String::new(),
             starts: vec![0],
+            ..Self::default()
         };
-        let mut terms = index.terms().stream()?;
-        while terms.advance() {
-            if let Ok(word) = std::str::from_utf8(terms.key())
-                && is_word_token(word)
-            {
-                words.push(word);
+        let mut tokens = index.terms().stream()?;
+        while tokens.advance() {
+            if let Some((list, word)) = split(tokens.key()) {
+                words.add(list, word);
             }
         }
         words.text.shrink_to_fit();
         words.starts.shrink_to_fit();
+        words.lists.shrink_to_fit();
         Ok(words)
+    }
+
+    /// Adds the next word of a list.
+    fn add(&mut self, list: ListCode, word: &str) {
+        let at = self.starts.len() - 1;
+        self.push(word);
+        match self.lists.last_mut() {
+            Some((last, words)) if *last == list => words.end = at + 1,
+            Some(_) | None => self.lists.push((list, at..at + 1)),
+        }
     }
 
     fn push(&mut self, word: &str) {
@@ -53,42 +66,60 @@ impl TitleWords {
         self.text.get(range)?.strip_suffix(GAP)
     }
 
-    /// All words that can answer a typed one, and few others: [`zettel_find::quality`] needs the first
-    /// letters of a word to be the same, or the typed one to be inside it.
-    pub(crate) fn like(&self, typed: &str) -> impl Iterator<Item = &str> {
-        let first = typed.char_indices().nth(SAME_LETTERS);
-        let beginning = first.map_or(typed, |(end, _)| typed.get(..end).unwrap_or(typed));
-        let same = self.beginning_with(beginning);
-        let inside = self.containing(typed).filter({
-            let same = same.clone();
-            move |at| !same.contains(at)
-        });
-        same.chain(inside).filter_map(|at| self.word(at))
+    /// The words of each of these lists.
+    fn of<'l>(&'l self, lists: &'l [ListCode]) -> impl Iterator<Item = Range<usize>> + 'l {
+        let place = |list| {
+            self.lists
+                .binary_search_by_key(list, |(list, _)| *list)
+                .ok()
+        };
+        let of = move |list| Some(self.lists.get(place(list)?)?.1.clone());
+        lists.iter().filter_map(of)
     }
 
-    fn beginning_with(&self, start: &str) -> Range<usize> {
-        let words = 0..self.starts.len().saturating_sub(1);
+    /// All words in some lists that can answer a typed one, each once, and few others:
+    /// [`zettel_find::quality`] needs the first letters of a word to be the same, or the typed one to be
+    /// inside it.
+    pub(crate) fn like(&self, lists: &[ListCode], typed: &str) -> BTreeSet<&str> {
+        let first = typed.char_indices().nth(SAME_LETTERS);
+        let beginning = first.map_or(typed, |(end, _)| typed.get(..end).unwrap_or(typed));
+        let all = self.of(lists).flat_map(|words| {
+            let same = self.places_beginning_with(&words, beginning);
+            same.chain(self.containing(&words, typed))
+        });
+        all.filter_map(|at| self.word(at)).collect()
+    }
+
+    /// All words in some lists that begin with `start`, each once.
+    pub(crate) fn beginning_with(&self, lists: &[ListCode], start: &str) -> BTreeSet<&str> {
+        let all = self
+            .of(lists)
+            .flat_map(|words| self.places_beginning_with(&words, start));
+        all.filter_map(|at| self.word(at)).collect()
+    }
+
+    fn places_beginning_with(&self, words: &Range<usize>, start: &str) -> Range<usize> {
         let is_before = |at: &usize| self.word(*at).is_some_and(|word| word < start);
         let from = partition_point(words.clone(), is_before);
         let is_same = |at: &usize| self.word(*at).is_some_and(|word| word.starts_with(start));
         from..partition_point(from..words.end, is_same)
     }
 
-    /// Each word once that has `part` in it.
-    fn containing(&self, part: &str) -> impl Iterator<Item = usize> {
-        let mut last = None;
+    /// Where `part` is in one of `words`, some more than once.
+    fn containing<'w>(
+        &'w self,
+        words: &Range<usize>,
+        part: &'w str,
+    ) -> impl Iterator<Item = usize> + use<'w> {
+        let place = |at: usize| self.starts.get(at).copied().unwrap_or_default();
+        let from = place(words.start);
+        let text = self.text.get(from..place(words.end)).unwrap_or_default();
         // Everything contains nothing.
         let part = Some(part).filter(|part| !part.is_empty());
         let found = part
             .into_iter()
-            .flat_map(|part| self.text.match_indices(part));
-        found.filter_map(move |(place, _)| {
-            let at = self.starts.partition_point(|start| *start <= place) - 1;
-            (last != Some(at)).then(|| {
-                last = Some(at);
-                at
-            })
-        })
+            .flat_map(move |part| text.match_indices(part));
+        found.map(move |(place, _)| self.starts.partition_point(|start| *start <= from + place) - 1)
     }
 }
 
@@ -122,7 +153,7 @@ impl AllTitleWords {
             if let Some((_, words)) = self.0.iter().find(|(other, _)| *other == id) {
                 return Ok((id, Arc::clone(words)));
             }
-            let index = segment.inverted_index(fields.title)?;
+            let index = segment.inverted_index(fields.title_vocabulary)?;
             Ok((id, Arc::new(TitleWords::read(&index)?)))
         });
         let words: Vec<_> = words.collect::<tantivy::Result<_>>()?;
@@ -133,9 +164,9 @@ impl AllTitleWords {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use proptest::prelude::*;
+    use uuid::Uuid;
+    use zettel_api::AccessListId;
     use zettel_find::{Likeness, WordEnd, quality};
 
     use super::*;
@@ -143,21 +174,27 @@ mod tests {
     proptest! {
         #[test]
         fn no_word_that_answers_is_left_out(
-            words in prop::collection::btree_set("[ab東]{1,7}|[0-1]{1,4}", 0..40),
+            words in prop::collection::btree_set((0_u128..5, "[ab東]{1,7}|[0-1]{1,4}"), 0..60),
+            lists in prop::collection::btree_set(0_u128..6, 0..5),
             typed in "[ab東]{1,6}|[0-1]{1,3}",
         ) {
-            let mut all = TitleWords { text: String::new(), starts: vec![0] };
-            words.iter().for_each(|word| all.push(word));
-            let answers = |word: &str| {
+            let code = |list: &u128| ListCode::new(AccessListId(Uuid::from_u128(*list)));
+            let mut all = TitleWords { starts: vec![0], ..TitleWords::default() };
+            let in_order: BTreeSet<_> = words.iter().map(|(list, word)| (code(list), word)).collect();
+            in_order.iter().for_each(|(list, word)| all.add(*list, word));
+            let codes: Vec<ListCode> = lists.iter().map(code).collect::<BTreeSet<_>>().into_iter().collect();
+            let mine = || words.iter().filter(|(list, _)| lists.contains(list)).map(|(_, word)| word.as_str());
+
+            let answers = |word: &&str| {
                 let of = |end| quality(&typed, word, end, Likeness::Guessed);
                 of(WordEnd::Open).or(of(WordEnd::Whole)).is_some()
             };
-            let like: Vec<&str> = all.like(&typed).collect();
-            let expected: BTreeSet<&str> =
-                words.iter().map(String::as_str).filter(|word| answers(word)).collect();
-            let found: Vec<&str> = like.iter().copied().filter(|word| answers(word)).collect();
-            prop_assert_eq!(found.len(), expected.len());
-            prop_assert_eq!(BTreeSet::from_iter(found), expected);
+            let like = all.like(&codes, &typed);
+            prop_assert!(like.is_subset(&mine().collect()), "a word of another list");
+            let like: BTreeSet<&str> = like.into_iter().filter(answers).collect();
+            prop_assert_eq!(like, mine().filter(answers).collect());
+            let begin = mine().filter(|word| word.starts_with(&typed)).collect();
+            prop_assert_eq!(all.beginning_with(&codes, &typed), begin);
         }
     }
 }

@@ -132,7 +132,7 @@ impl Segment {
                             .is_none_or(|starts| starts.binary_search(at).is_ok())
                     };
                     found.extend(at.map(|start| (doc, start)).filter(is_start));
-                });
+                })
             })?;
             found.sort_unstable();
             found.dedup();
@@ -158,6 +158,7 @@ impl Segment {
         for word in words {
             self.each_places(part, &word.pattern.text, WordEnd::Whole, docs, |places| {
                 found.push((offset(word), places));
+                Ok(())
             })?;
         }
         if found.len() < words.len() {
@@ -172,7 +173,7 @@ impl Segment {
             here.clear();
             here.extend(
                 places
-                    .on(doc)
+                    .on(doc)?
                     .iter()
                     .filter_map(|place| place.checked_sub(*first)),
             );
@@ -180,7 +181,7 @@ impl Segment {
                 if here.is_empty() {
                     break;
                 }
-                let next = places.on(doc);
+                let next = places.on(doc)?;
                 here.retain(|start| next.binary_search(&start.saturating_add(*offset)).is_ok());
             }
             starts.extend(here.iter().map(|start| (doc, *start)));

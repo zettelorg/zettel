@@ -1,21 +1,25 @@
 //! What is written down for a page, field by field: words, numbers and ids. Titles and texts for display come
 //! from the database.
 
+use std::collections::BTreeSet;
+
 use tantivy::Term;
 use tantivy::schema::{
     BytesOptions, FAST, Field, IndexRecordOption, Schema, TantivyDocument, TextFieldIndexing,
     TextOptions,
 };
 use uuid::Uuid;
-use zettel_text::{PageToken, Place, TitleWord, page_tokens, title_words};
+use zettel_text::{Place, TitleWord, is_word_token, page_tokens, title_words};
 
+use crate::bounds::{Counted, Coverage, within};
+use crate::listed::ListCode;
 use crate::page::Page;
 use crate::starts::starts;
-use crate::tokens::{Encoder, NAME};
+use crate::tokens::{BY_LIST, Encoder, NAME, by_list};
 
 /// The version of what this module writes. Bump it with every change to that; all indexes are then built
 /// again. A new version of Tantivy or of the analyzer does the same by itself.
-pub const INDEX_FORMAT: u32 = 1;
+pub const INDEX_FORMAT: u32 = 2;
 
 /// The longest name that is stored in one piece, in bytes. It is far longer than a title can be.
 const LONGEST_NAME: usize = 4_096;
@@ -36,6 +40,10 @@ pub(crate) struct Fields {
     pub(crate) text: Field,
     /// The first letters of these words, see [`crate::starts`].
     pub(crate) starts: Field,
+    /// The words of the text, and those inside names, by list, see [`crate::listed`].
+    pub(crate) vocabulary: Field,
+    /// The words of the titles, likewise.
+    pub(crate) title_vocabulary: Field,
     numbers: Numbers<Field>,
 }
 
@@ -51,6 +59,8 @@ pub(crate) struct Numbers<T> {
     pub(crate) words: T,
     /// The length of the shortest of the page's names.
     pub(crate) named: T,
+    /// 1 if only a part of the page is indexed.
+    pub(crate) in_part: T,
 }
 
 /// What the numbers are called.
@@ -61,17 +71,19 @@ pub(crate) const NUMBERS: Numbers<&str> = Numbers {
     created: "created",
     words: "words",
     named: "named",
+    in_part: "in_part",
 };
 
 pub(crate) fn schema() -> (Schema, Fields) {
     let mut schema = Schema::builder();
-    let words = |option| {
+    let words_with = |tokenizer, option| {
         let indexing = TextFieldIndexing::default()
-            .set_tokenizer(NAME)
+            .set_tokenizer(tokenizer)
             .set_fieldnorms(false)
             .set_index_option(option);
         TextOptions::default().set_indexing_options(indexing)
     };
+    let words = |option| words_with(NAME, option);
     let placed = IndexRecordOption::WithFreqsAndPositions;
     let id = || BytesOptions::default().set_indexed();
     let fields = Fields {
@@ -84,6 +96,14 @@ pub(crate) fn schema() -> (Schema, Fields) {
         title: schema.add_text_field("title", words(placed)),
         text: schema.add_text_field("text", words(placed)),
         starts: schema.add_text_field("starts", words(IndexRecordOption::WithFreqs)),
+        vocabulary: schema.add_text_field(
+            "vocabulary",
+            words_with(BY_LIST, IndexRecordOption::WithFreqs),
+        ),
+        title_vocabulary: schema.add_text_field(
+            "title_vocabulary",
+            words_with(BY_LIST, IndexRecordOption::Basic),
+        ),
         numbers: Numbers {
             page: NUMBERS.page.map(|name| schema.add_u64_field(name, FAST)),
             version: NUMBERS.version.map(|name| schema.add_u64_field(name, FAST)),
@@ -91,6 +111,7 @@ pub(crate) fn schema() -> (Schema, Fields) {
             created: schema.add_i64_field(NUMBERS.created, FAST),
             words: schema.add_u64_field(NUMBERS.words, FAST),
             named: schema.add_u64_field(NUMBERS.named, FAST),
+            in_part: schema.add_u64_field(NUMBERS.in_part, FAST),
         },
     };
     (schema.build(), fields)
@@ -101,7 +122,8 @@ pub(crate) fn id_term(field: Field, id: Uuid) -> Term {
 }
 
 impl Fields {
-    pub(crate) fn document(&self, page: &Page<'_>) -> TantivyDocument {
+    /// What is stored of a page, and whether that is all of it.
+    pub(crate) fn document(&self, page: &Page<'_>) -> (TantivyDocument, Coverage) {
         let mut document = TantivyDocument::new();
         let mut ids = vec![
             (self.page, page.id.0),
@@ -113,30 +135,10 @@ impl Fields {
         for (field, id) in ids {
             document.add_bytes(field, id.as_bytes());
         }
-
-        let names = || page.names.iter().map(String::as_str);
-        let tokens = page_tokens(page.title, names(), page.body.iter().copied());
-        let is_name = |token: &&PageToken| match token.place {
-            Place::Title | Place::Name => true,
-            Place::Heading | Place::Text => false,
-        };
-        let mut title = Encoder::default();
-        tokens
-            .iter()
-            .take_while(is_name)
-            .for_each(|token| title.add(token));
-        let mut text = Encoder::default();
-        tokens.iter().for_each(|token| text.add(token));
-        document.add_text(self.title, title.text());
-        document.add_text(self.text, text.text());
-        let mut beginnings = Encoder::default();
-        for token in &tokens {
-            starts(&token.lexeme).for_each(|start| beginnings.add_anywhere(start));
-        }
-        document.add_text(self.starts, beginnings.text());
+        let (words, coverage) = self.add_words(page, &mut document);
 
         let mut shortest = u64::MAX;
-        for name in std::iter::once(page.title).chain(names()) {
+        for name in names(page) {
             let words = title_words(name).words;
             shortest = shortest.min(number(words.len()));
             if !words.is_empty() {
@@ -144,12 +146,6 @@ impl Fields {
             }
         }
 
-        let mut last = 0;
-        let mut words = 0;
-        for token in tokens.iter().skip_while(is_name) {
-            words += u64::from(token.position != last);
-            last = token.position;
-        }
         let numbers = &self.numbers;
         let halves = |id: Uuid| <[u64; 2]>::from(id.as_u64_pair());
         for (fields, id) in [(numbers.page, page.id.0), (numbers.version, page.version.0)] {
@@ -161,8 +157,55 @@ impl Fields {
         document.add_i64(numbers.created, page.created.0);
         document.add_u64(numbers.words, words);
         document.add_u64(numbers.named, shortest);
-        document
+        document.add_u64(numbers.in_part, u64::from(coverage == Coverage::InPart));
+        (document, coverage)
     }
+
+    /// Adds all words. Returns the length of the text, without the title.
+    fn add_words(&self, page: &Page<'_>, document: &mut TantivyDocument) -> (u64, Coverage) {
+        let (body, coverage) = within(page.body);
+        let mut counted = Counted::new(coverage);
+        let [mut title, mut text, mut beginnings] = [(); 3].map(|()| Encoder::default());
+        let mut in_title = BTreeSet::new();
+        let (mut last, mut words) = (0, 0);
+        let other_names = page.names.iter().map(String::as_str);
+        for token in page_tokens(page.title, other_names, body) {
+            if !counted.takes(&token) {
+                continue;
+            }
+            text.add(&token);
+            starts(&token.lexeme).for_each(|start| beginnings.add_anywhere(start));
+            match token.place {
+                Place::Title | Place::Name => {
+                    title.add(&token);
+                    if is_word_token(&token.lexeme) {
+                        in_title.insert(token.lexeme);
+                    }
+                }
+                Place::Heading | Place::Text => {
+                    words += u64::from(token.position != last);
+                    last = token.position;
+                }
+            }
+        }
+        document.add_text(self.title, title.text());
+        document.add_text(self.text, text.text());
+        document.add_text(self.starts, beginnings.text());
+        let list = ListCode::new(page.list);
+        // Nobody looks for a beginning of a stem.
+        let words_and_parts = counted
+            .times()
+            .filter(|(token, _)| starts(token).next().is_some());
+        document.add_text(self.vocabulary, by_list(list, words_and_parts));
+        let in_title = in_title.iter().map(|word| (word.as_str(), 1));
+        document.add_text(self.title_vocabulary, by_list(list, in_title));
+        (words, counted.coverage)
+    }
+}
+
+/// Everything a page is called.
+fn names<'a>(page: &Page<'a>) -> impl Iterator<Item = &'a str> {
+    std::iter::once(page.title).chain(page.names.iter().map(String::as_str))
 }
 
 fn number(count: usize) -> u64 {

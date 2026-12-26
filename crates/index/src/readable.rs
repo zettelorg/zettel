@@ -8,20 +8,21 @@ use tantivy::schema::IndexRecordOption;
 use tantivy::{Opstamp, Searcher, SegmentReader};
 
 use crate::docs::Docs;
+use crate::effort::{Effort, MOST};
 use crate::lists::ReadableLists;
+use crate::people::People;
 use crate::schema::{Fields, id_term};
 use crate::segment::{Segment, each_doc};
-use crate::title_words::AllTitleWords;
-
-/// For how many people at once an index remembers what they can read. Those who share all lists count once.
-const VIEWS: usize = 64;
+use crate::title_words::{AllTitleWords, TitleWords};
+use crate::view::ReadableView;
 
 /// What was found out for the sets of lists that searched last, the latest at the end.
 ///
 /// Finding the pages of all lists takes long in a large segment, and a segment never changes: pages are
 /// only marked as deleted. So after a commit only the new, small segments are read.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Views {
+    pub(crate) limits: Limits,
     known: Mutex<Vec<(ReadableLists, Known)>>,
     title_words: Mutex<AllTitleWords>,
 }
@@ -38,26 +39,74 @@ struct Part {
     deleted: Option<Opstamp>,
 }
 
+/// How much is remembered, and how much a search may do.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// For how many people at once an index remembers what they can read. Those who share all lists count
+    /// once.
+    pub(crate) people: usize,
+    /// How many pages of answers a view remembers, all words together. What does not fit is read again.
+    pub(crate) answers: usize,
+    /// How much work one search may be.
+    pub(crate) effort: u64,
+    /// How much text may wait for a writer, in bytes. It could be ten thousand pages of any length
+    /// otherwise.
+    pub(crate) waiting: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            people: 64,
+            // At most 64 MB.
+            answers: 4_000_000,
+            effort: MOST,
+            waiting: 32_000_000,
+        }
+    }
+}
+
 impl Views {
-    /// The segments that `searcher` has, as somebody may see them.
+    pub(crate) fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            known: Mutex::default(),
+            title_words: Mutex::default(),
+        }
+    }
+
+    /// Reads what every search of these segments needs, whoever searches. That is done when they are new, so
+    /// that nobody who searches waits for the words of others.
+    pub(crate) fn prepare(&self, searcher: &Searcher, fields: &Fields) -> tantivy::Result<()> {
+        self.title_words(searcher, fields).map(drop)
+    }
+
+    fn title_words(
+        &self,
+        searcher: &Searcher,
+        fields: &Fields,
+    ) -> tantivy::Result<Vec<Arc<TitleWords>>> {
+        let words = self.title_words.lock();
+        let mut words = words.unwrap_or_else(PoisonError::into_inner);
+        words.now(searcher.segment_readers(), fields)
+    }
+
+    /// What `searcher` has, as somebody may see it.
     pub(crate) fn get(
         &self,
         searcher: &Searcher,
         lists: &ReadableLists,
         fields: &Fields,
-    ) -> tantivy::Result<Vec<Segment>> {
+        people: People,
+    ) -> tantivy::Result<ReadableView> {
         let readers = searcher.segment_readers();
-        let title_words = {
-            let mut words = self
-                .title_words
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            words.now(readers, fields)?
-        };
+        let title_words = self.title_words(searcher, fields)?;
+        let codes = lists.codes();
+        let effort = Arc::new(Effort::new(self.limits.effort));
         let mut known = self.known(lists);
         let mut now = Known::new();
         let mut segments = Vec::new();
-        for (number, (reader, words)) in readers.iter().zip(title_words).enumerate() {
+        for (reader, words) in readers.iter().zip(title_words) {
             let id = reader.segment_id();
             let part = match known.remove(&id) {
                 Some(part) if part.deleted == reader.delete_opstamp() => part,
@@ -69,17 +118,22 @@ impl Views {
                 }
                 .now(reader),
             };
-            segments.push(Segment::open(
-                number,
-                reader,
-                fields,
-                Arc::clone(&part.alive),
-                words,
-            )?);
+            // A file that has no page for this person is none.
+            if !part.alive.is_empty() {
+                let number = segments.len();
+                let shared = (Arc::clone(&codes), Arc::clone(&effort));
+                let alive = Arc::clone(&part.alive);
+                segments.push(Segment::open(number, reader, fields, alive, words, shared)?);
+            }
             now.insert(id, part);
         }
         self.remember(lists.clone(), now);
-        Ok(segments)
+        Ok(ReadableView::new(
+            segments,
+            (*fields, people),
+            self.limits.answers,
+            effort,
+        ))
     }
 
     fn known(&self, lists: &ReadableLists) -> Known {
@@ -92,7 +146,7 @@ impl Views {
         let mut views = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         views.retain(|(others, _)| *others != lists);
         views.push((lists, known));
-        if views.len() > VIEWS {
+        if views.len() > self.limits.people {
             views.remove(0);
         }
     }
@@ -133,3 +187,7 @@ fn in_lists(
     }
     Ok(docs)
 }
+
+#[cfg(test)]
+#[path = "readable_tests.rs"]
+mod tests;

@@ -142,6 +142,8 @@ rust-stemmers = "=1.2.0"
 # Exact on purpose: a release can change the files of an index, and then every index is built again. Without
 # its tokenizers and stemmers, whose work crates/text does.
 crc32fast = "1.5.0"
+# The dictionaries of tantivy. It has to be the version that tantivy has.
+tantivy-fst = "=0.5.0"
 tantivy = { version = "=0.27.0", default-features = false, features = ["lz4-compression", "mmap"] }
 
 # --- document engine (Yjs) ---

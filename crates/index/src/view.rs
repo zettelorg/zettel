@@ -1,6 +1,6 @@
 //! The index as one person may see it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -13,14 +13,11 @@ use zettel_find::{
 use zettel_text::is_word_token;
 
 use crate::broken::{Broken, reading};
+use crate::effort::Effort;
 use crate::forms::{Inside, Shares, Stored, Times, both, count, stored};
 use crate::people::People;
 use crate::schema::Fields;
 use crate::segment::{Part, Segment};
-
-/// How many pages of answers a view remembers, all words together. That is at most 64 MB. What does not fit
-/// is read again.
-const REMEMBERED: usize = 4_000_000;
 
 /// The index as one person may see it at one moment.
 ///
@@ -34,17 +31,20 @@ pub struct ReadableView {
     pub(crate) fields: Fields,
     pub(crate) people: People,
     pages: u32,
+    effort: Arc<Effort>,
     memory: Mutex<Memory>,
     /// Why a count is wrong. A [`Vocabulary`] cannot say so itself.
     trouble: Mutex<Option<Broken>>,
 }
 
-#[derive(Default)]
 struct Memory {
     times: HashMap<Asked, Arc<Times>>,
     /// By the number of the segment.
     in_titles: HashMap<(usize, Pattern, Likeness), Arc<Shares>>,
+    /// The first words with a beginning. A query has few unfinished words, so there is always room.
+    beginnings: HashMap<String, Arc<[String]>>,
     size: usize,
+    most: usize,
 }
 
 impl Memory {
@@ -52,7 +52,7 @@ impl Memory {
     fn has_room(&mut self, pages: usize) -> bool {
         // One more for the words themselves.
         let size = self.size + pages + 1;
-        let has_room = size <= REMEMBERED;
+        let has_room = size <= self.most;
         if has_room {
             self.size = size;
         }
@@ -73,7 +73,12 @@ enum What {
 }
 
 impl ReadableView {
-    pub(crate) fn new(segments: Vec<Segment>, fields: Fields, people: People) -> Self {
+    pub(crate) fn new(
+        segments: Vec<Segment>,
+        (fields, people): (Fields, People),
+        most_answers: usize,
+        effort: Arc<Effort>,
+    ) -> Self {
         let pages = segments
             .iter()
             .map(|segment| segment.readable.count())
@@ -83,7 +88,14 @@ impl ReadableView {
             fields,
             people,
             pages,
-            memory: Mutex::default(),
+            effort,
+            memory: Mutex::new(Memory {
+                times: HashMap::new(),
+                in_titles: HashMap::new(),
+                beginnings: HashMap::new(),
+                size: 0,
+                most: most_answers,
+            }),
             trouble: Mutex::default(),
         }
     }
@@ -191,15 +203,32 @@ impl ReadableView {
 
     /// The first words with this beginning, over all segments together: which ones they are must not depend
     /// on how the pages are spread over the files.
-    pub(crate) fn beginning_with(&self, start: &str) -> tantivy::Result<Vec<String>> {
-        let mut words = Vec::new();
+    pub(crate) fn beginning_with(&self, start: &str) -> tantivy::Result<Arc<[String]>> {
+        if let Some(words) = self.memory().beginnings.get(start) {
+            return Ok(Arc::clone(words));
+        }
+        let mut words = BTreeSet::new();
         for segment in &self.segments {
             segment.beginning_with(start, WORDS_OF_A_BEGINNING, &mut words)?;
         }
-        words.sort_unstable();
-        words.dedup();
-        words.truncate(WORDS_OF_A_BEGINNING);
+        let words: Arc<[String]> = words.into_iter().collect();
+        let mut memory = self.memory();
+        memory
+            .beginnings
+            .insert(start.to_owned(), Arc::clone(&words));
         Ok(words)
+    }
+
+    /// How much work was done so far: entries of readable pages, and places of words on them. It is the same
+    /// whatever else is in the index.
+    #[must_use]
+    pub fn effort(&self) -> u64 {
+        self.effort.spent()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn answers_remembered(&self) -> usize {
+        self.memory().size
     }
 
     /// Fails if anything that was asked so far had no true answer.

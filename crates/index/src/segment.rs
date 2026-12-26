@@ -2,12 +2,13 @@
 //!
 //! **Security rule: nothing leaves this module in which a page has a part that this person cannot read.**
 //! Every page is looked up among the readable ones before anybody else hears of it, and a word is only
-//! named if a readable page has it.
+//! named if a readable page has it. For what it costs to look, see [`crate::listed`].
 //!
 //! Tantivy's own queries and scores are not used. They count all pages, and even with other counts they add
 //! up a score in an order that depends on how many pages have each word, so that hidden pages change its
 //! last digits.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
@@ -15,11 +16,14 @@ use tantivy::postings::{BlockSegmentPostings, TermInfo};
 use tantivy::query::DfaWrapper;
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::{DocId, InvertedIndexReader, SegmentReader, Term};
+use tantivy_fst::Automaton;
 use uuid::Uuid;
 use zettel_text::WordEnd;
 
 use crate::columns::Columns;
 use crate::docs::Docs;
+use crate::effort::Effort;
+use crate::listed::{Among, Beginning, ListCode, split};
 use crate::pages_with::PagesWith;
 use crate::places::Places;
 use crate::schema::{Fields, id_term};
@@ -33,11 +37,16 @@ pub(crate) struct Segment {
     /// The pages that this person can read.
     pub(crate) readable: Arc<Docs>,
     reader: SegmentReader,
+    /// The lists that this person can read, in order.
+    lists: Arc<[ListCode]>,
+    effort: Arc<Effort>,
     title: Words,
     title_words: Arc<TitleWords>,
     text: Words,
     /// Beginnings of words, as if they were words.
     starts: Words,
+    /// Words by list. No other field is searched for a beginning or for something similar.
+    vocabulary: Words,
 }
 
 /// Where words are.
@@ -47,13 +56,6 @@ pub(crate) enum Part {
     Title,
     /// Anywhere, titles included.
     Text,
-}
-
-/// Whether to go on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Next {
-    Go,
-    Stop,
 }
 
 struct Words {
@@ -68,6 +70,7 @@ impl Segment {
         fields: &Fields,
         readable: Arc<Docs>,
         title_words: Arc<TitleWords>,
+        (lists, effort): (Arc<[ListCode]>, Arc<Effort>),
     ) -> tantivy::Result<Self> {
         let words = |field| {
             let index = reader.inverted_index(field)?;
@@ -81,6 +84,9 @@ impl Segment {
             title_words,
             text: words(fields.text)?,
             starts: words(fields.starts)?,
+            vocabulary: words(fields.vocabulary)?,
+            lists,
+            effort,
             reader: reader.clone(),
         })
     }
@@ -111,16 +117,12 @@ impl Segment {
         let index = self.reader.inverted_index(term.field())?;
         if let Some(postings) = index.read_block_postings(term, IndexRecordOption::Basic)? {
             each_doc(postings, |doc| {
-                self.if_readable(doc, |doc| docs.insert(doc));
+                if self.readable.has(doc) {
+                    docs.insert(doc);
+                }
             });
         }
         Ok(())
-    }
-
-    fn if_readable(&self, doc: DocId, then: impl FnOnce(DocId)) {
-        if self.readable.has(doc) {
-            then(doc);
-        }
     }
 
     /// Passes on each readable page that has `token`, or for [`WordEnd::Open`] one that begins with it, and
@@ -132,18 +134,73 @@ impl Segment {
         end: WordEnd,
         mut visit: impl FnMut(DocId, u32),
     ) -> tantivy::Result<()> {
-        let (words, end) = match (part, end) {
+        match (part, end) {
+            (_, WordEnd::Whole) => self.each_with(self.words(part), token, &mut visit),
             // What begins with it is one token there.
-            (Part::Text, WordEnd::Open) if is_stored(token) => (&self.starts, WordEnd::Whole),
-            (Part::Text | Part::Title, _) => (self.words(part), end),
-        };
+            (Part::Text, WordEnd::Open) if is_stored(token) => {
+                self.each_with(&self.starts, token, &mut visit)
+            }
+            (Part::Text, WordEnd::Open) => self.each_word(Beginning(token), |_, info, pages| {
+                self.visit(info, pages, &mut visit)
+            }),
+            (Part::Title, WordEnd::Open) => {
+                let words = self.title_words.beginning_with(&self.lists, token);
+                let mut words = words.into_iter();
+                words.try_for_each(|word| self.each_with(&self.title, word, &mut visit))
+            }
+        }
+    }
+
+    /// Passes on each readable page that has one token.
+    fn each_with(
+        &self,
+        words: &Words,
+        token: &str,
+        visit: &mut impl FnMut(DocId, u32),
+    ) -> tantivy::Result<()> {
         let mut pages = PagesWith::new(&words.index);
-        words.each(token, end, |_, info| {
-            pages.each(info, |doc, times| {
-                self.if_readable(doc, |doc| visit(doc, times))
-            })?;
-            Ok(Next::Go)
-        })
+        let info = words.info(token)?;
+        info.map_or(Ok(()), |info| self.visit(&info, &mut pages, visit))
+    }
+
+    fn visit(
+        &self,
+        word: &TermInfo,
+        pages: &mut PagesWith<'_>,
+        visit: &mut impl FnMut(DocId, u32),
+    ) -> tantivy::Result<()> {
+        let mut count = 0;
+        pages.each(word, |doc, times| {
+            if self.readable.has(doc) {
+                count += 1;
+                visit(doc, times);
+            }
+        })?;
+        self.effort.spend(count)
+    }
+
+    /// Passes on each word of the text that is in one of the person's lists and that `automaton` accepts,
+    /// with a way to its pages. It comes once for each list, and may only be on pages that were deleted.
+    fn each_word(
+        &self,
+        automaton: impl Automaton<State: Clone>,
+        mut visit: impl FnMut(&str, &TermInfo, &mut PagesWith<'_>) -> tantivy::Result<()>,
+    ) -> tantivy::Result<()> {
+        let among = Among {
+            lists: &self.lists,
+            word: automaton,
+        };
+        let index = &self.vocabulary.index;
+        let mut pages = PagesWith::new(index);
+        let mut tokens = index.terms().search(among).into_stream()?;
+        while let Some((token, info)) = tokens.next() {
+            #[cfg(test)]
+            crate::testing::looked_at_a_word();
+            if let Some((_, word)) = split(token) {
+                visit(word, info, &mut pages)?;
+            }
+        }
+        Ok(())
     }
 
     /// Asks `wanted` about each word of the titles that is anything like `typed`. For those it says
@@ -154,56 +211,62 @@ impl Segment {
         mut wanted: impl FnMut(&str) -> Option<T>,
         mut visit: impl FnMut(DocId, T),
     ) -> tantivy::Result<()> {
-        for word in self.title_words.like(typed) {
+        for word in self.title_words.like(&self.lists, typed) {
             if let Some(found) = wanted(word) {
-                self.each(Part::Title, word, WordEnd::Whole, |doc, _| {
-                    visit(doc, found)
-                })?;
+                self.each_with(&self.title, word, &mut |doc, _| visit(doc, found))?;
             }
         }
         Ok(())
     }
 
-    /// Adds the first `most` tokens that begin with `start` and that a readable page has.
+    /// Adds the first `most` words that begin with `start` and that a readable page has.
     pub(crate) fn beginning_with(
         &self,
         start: &str,
         most: usize,
-        found: &mut Vec<String>,
+        found: &mut BTreeSet<String>,
     ) -> tantivy::Result<()> {
-        let mut left = most;
-        let mut pages = PagesWith::new(&self.text.index);
-        self.text.each(start, WordEnd::Open, |token, info| {
-            if left == 0 {
-                return Ok(Next::Stop);
+        self.each_word(Beginning(start), |word, info, pages| {
+            let is_late = found.last().is_some_and(|last| *word >= **last);
+            let is_readable = self.is_on_any(info, pages, |_| true)?;
+            if is_readable && (found.len() < most || !is_late) {
+                found.insert(word.to_owned());
+                if found.len() > most {
+                    found.pop_last();
+                }
             }
-            if pages.has_any(info, |doc| self.readable.has(doc))? {
-                found.push(token.to_owned());
-                left -= 1;
-            }
-            Ok(Next::Go)
+            Ok(())
         })
     }
 
-    /// Passes on the tokens that `automaton` accepts and that a readable page has, with the number of those
-    /// pages.
+    /// Whether a word is on a readable page that is wanted. All its pages are read, so that the work is the
+    /// same however they are spread over the files.
+    fn is_on_any(
+        &self,
+        word: &TermInfo,
+        pages: &mut PagesWith<'_>,
+        is_wanted: impl Fn(DocId) -> bool,
+    ) -> tantivy::Result<bool> {
+        let mut is_on_any = false;
+        self.visit(word, pages, &mut |doc, _| is_on_any |= is_wanted(doc))?;
+        Ok(is_on_any)
+    }
+
+    /// Passes on the words that `automaton` accepts and that a readable page has, with the number of those
+    /// pages. A word can come several times.
     pub(crate) fn each_like(
         &self,
         automaton: &DfaWrapper,
         mut visit: impl FnMut(&str, u32),
     ) -> tantivy::Result<()> {
-        let mut tokens = self.text.index.terms().search(automaton).into_stream()?;
-        let mut pages = PagesWith::new(&self.text.index);
-        while let Some((token, info)) = tokens.next() {
+        self.each_word(automaton, |word, info, pages| {
             let mut count = 0;
-            pages.each(info, |doc, _| self.if_readable(doc, |_| count += 1))?;
-            if count > 0
-                && let Ok(token) = std::str::from_utf8(token)
-            {
-                visit(token, count);
+            self.visit(info, pages, &mut |_, _| count += 1)?;
+            if count > 0 {
+                visit(word, count);
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Passes on where each token stands that is `token`, or for [`WordEnd::Open`] begins with it, if one of
@@ -214,53 +277,46 @@ impl Segment {
         token: &str,
         end: WordEnd,
         docs: &Docs,
-        mut visit: impl FnMut(Places<'s>),
+        mut visit: impl FnMut(Places<'s>) -> tantivy::Result<()>,
     ) -> tantivy::Result<()> {
+        let mut tokens = BTreeSet::new();
+        match (part, end) {
+            (_, WordEnd::Whole) => {
+                tokens.insert(token.to_owned());
+            }
+            (Part::Title, WordEnd::Open) => {
+                let words = self.title_words.beginning_with(&self.lists, token);
+                tokens.extend(words.into_iter().map(str::to_owned));
+            }
+            (Part::Text, WordEnd::Open) => {
+                self.each_word(Beginning(token), |word, info, pages| {
+                    if self.is_on_any(info, pages, |doc| docs.has(doc))? {
+                        tokens.insert(word.to_owned());
+                    }
+                    Ok(())
+                })?
+            }
+        }
         let words = self.words(part);
         let mut pages = PagesWith::new(&words.index);
-        words.each(token, end, |_, info| {
-            if !pages.has_any(info, |doc| docs.has(doc))? {
-                return Ok(Next::Go);
+        for token in tokens {
+            if let Some(info) = words.info(&token)?
+                && self.is_on_any(&info, &mut pages, |doc| docs.has(doc))?
+            {
+                let option = IndexRecordOption::WithFreqsAndPositions;
+                let postings = words.index.read_postings_from_terminfo(&info, option)?;
+                visit(Places::new(&self.readable, &self.effort, postings))?;
             }
-            let option = IndexRecordOption::WithFreqsAndPositions;
-            let postings = words.index.read_postings_from_terminfo(info, option)?;
-            visit(Places::new(&self.readable, postings));
-            Ok(Next::Go)
-        })
+        }
+        Ok(())
     }
 }
 
 impl Words {
-    /// Passes on each token that is `token`, or for [`WordEnd::Open`] begins with it, in order. Nobody has
-    /// checked yet whether a readable page has it, so it must not get out of this module.
-    fn each(
-        &self,
-        token: &str,
-        end: WordEnd,
-        mut visit: impl FnMut(&str, &TermInfo) -> tantivy::Result<Next>,
-    ) -> tantivy::Result<()> {
-        if end == WordEnd::Whole {
-            let info = self
-                .index
-                .get_term_info(&Term::from_field_text(self.field, token))?;
-            return match info {
-                Some(info) => visit(token, &info).map(drop),
-                None => Ok(()),
-            };
-        }
-        let mut tokens = self.index.terms().range().ge(token).into_stream()?;
-        while let Some((found, info)) = tokens.next() {
-            if !found.starts_with(token.as_bytes()) {
-                break;
-            }
-            let Ok(found) = std::str::from_utf8(found) else {
-                continue;
-            };
-            if visit(found, info)? == Next::Stop {
-                break;
-            }
-        }
-        Ok(())
+    fn info(&self, token: &str) -> tantivy::Result<Option<TermInfo>> {
+        Ok(self
+            .index
+            .get_term_info(&Term::from_field_text(self.field, token))?)
     }
 }
 

@@ -8,6 +8,7 @@ use zettel_find::constants::{CANDIDATES, ROUNDS};
 use zettel_find::{BodyMatch, Form, Outlook, Pattern, Score, Step, WordEnd, estimate};
 
 use crate::answers::Answers;
+use crate::bounds::Coverage;
 use crate::broken::{Broken, reading};
 use crate::columns::{Key, page_of};
 use crate::forms::Inside;
@@ -37,6 +38,8 @@ pub struct Candidate {
     pub page: PageId,
     /// `None` if only titles were asked.
     pub body: Option<BodyMatch>,
+    /// Whether all of the page is searched.
+    pub coverage: Coverage,
     /// The words on the page that were taken for a misspelled one.
     pub respelled: Vec<Respelling>,
 }
@@ -169,7 +172,10 @@ impl<'s> Matches<'s> {
                 verbatim: body.verbatim,
                 words: body.words,
             });
+        let segment = self.search.view.segments.get(expected.segment);
+        let coverage = segment.map(|segment| segment.columns.coverage(expected.doc));
         Ok(Candidate {
+            coverage: coverage.unwrap_or(Coverage::Whole),
             page: page_of(expected.key),
             body,
             respelled: self.respelled(expected)?,

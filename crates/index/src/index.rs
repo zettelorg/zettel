@@ -1,26 +1,26 @@
 //! The index of one workspace.
 
 use std::fmt;
+use std::sync::Arc;
 
 use tantivy::indexer::{IndexWriterOptions, LogMergePolicy};
 use tantivy::{IndexReader, IndexWriter, ReloadPolicy};
 use zettel_api::PageId;
 
+use crate::bounds::Coverage;
 use crate::broken::{Broken, reading, writing};
 use crate::columns::Columns;
 use crate::files::Files;
 use crate::lists::ReadableLists;
 use crate::page::{Page, Version};
 use crate::people::People;
-use crate::readable::Views;
+use crate::readable::{Limits, Views};
 use crate::schema::{Fields, id_term};
 use crate::stamp::Stamp;
 use crate::view::ReadableView;
 
 /// What a writer keeps in memory before it writes, in bytes. It needs as much once more while it writes.
 pub const WRITER_MEMORY: usize = 50_000_000;
-/// How much text may wait for a writer, in bytes. It could be ten thousand pages of any length otherwise.
-const WAITING_MOST: usize = 32_000_000;
 /// The share of a file's pages that may be deleted before it is written anew.
 const DELETED_MOST: f32 = 0.3;
 
@@ -30,7 +30,7 @@ pub struct Index {
     files: Files,
     reader: IndexReader,
     fields: Fields,
-    views: Views,
+    pub(crate) views: Arc<Views>,
 }
 
 /// Changes an index. There is one at a time for each.
@@ -43,6 +43,7 @@ pub struct Writer {
     tantivy: IndexWriter,
     files: Files,
     reader: IndexReader,
+    views: Arc<Views>,
     fields: Fields,
     waiting: usize,
 }
@@ -66,13 +67,21 @@ impl Index {
             .doc_store_cache_num_blocks(0)
             .reload_policy(ReloadPolicy::Manual)
             .try_into()?;
+        let views = Views::new(Limits::default());
+        views.prepare(&reader.searcher(), &fields)?;
         Ok(Self {
             tantivy,
             files,
             reader,
             fields,
-            views: Views::default(),
+            views: Arc::new(views),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_limits(self, limits: Limits) -> Self {
+        let views = Arc::new(Views::new(limits));
+        Self { views, ..self }
     }
 
     /// Fails with [`Broken::NotWritten`] while there is another one.
@@ -94,6 +103,7 @@ impl Index {
                 tantivy,
                 files: self.files.clone(),
                 reader: self.reader.clone(),
+                views: Arc::clone(&self.views),
                 fields: self.fields,
                 waiting: 0,
             })
@@ -107,10 +117,8 @@ impl Index {
     pub fn view(&self, lists: &ReadableLists, people: People) -> Result<ReadableView, Broken> {
         self.files.whole()?;
         reading(|| {
-            let segments = self
-                .views
-                .get(&self.reader.searcher(), lists, &self.fields)?;
-            Ok(ReadableView::new(segments, self.fields, people))
+            let searcher = self.reader.searcher();
+            self.views.get(&searcher, lists, &self.fields, people)
         })
     }
 
@@ -143,18 +151,20 @@ impl Index {
 
 impl Writer {
     /// Adds a page, or replaces what the index has of it.
-    pub fn put(&mut self, page: &Page<'_>) -> Result<(), Broken> {
+    /// Says whether all of the page can be found.
+    pub fn put(&mut self, page: &Page<'_>) -> Result<Coverage, Broken> {
         self.files.whole()?;
         let texts = page.body.iter().map(|block| block.text.len());
         self.waiting += page.title.len() + texts.sum::<usize>();
         writing(|| {
             self.tantivy
                 .delete_term(id_term(self.fields.page, page.id.0));
-            self.tantivy.add_document(self.fields.document(page))?;
-            if self.waiting > WAITING_MOST {
+            let (document, coverage) = self.fields.document(page);
+            self.tantivy.add_document(document)?;
+            if self.waiting > self.views.limits.waiting {
                 self.store()?;
             }
-            Ok(())
+            Ok(coverage)
         })
     }
 
@@ -173,7 +183,7 @@ impl Writer {
         let stored = writing(|| self.store());
         self.files.whole()?;
         stored?;
-        reading(|| self.reader.reload())
+        show(&self.reader, &self.views, &self.fields)
     }
 
     /// Waits until the files are in order. Without it, a writer that is dropped stops where it is, which
@@ -183,12 +193,14 @@ impl Writer {
             tantivy,
             files,
             reader,
+            views,
+            fields,
             ..
         } = self;
         let closed = writing(|| tantivy.wait_merging_threads());
         files.whole()?;
         closed?;
-        reading(|| reader.reload())
+        show(&reader, &views, &fields)
     }
 
     fn store(&mut self) -> tantivy::Result<()> {
@@ -198,6 +210,14 @@ impl Writer {
         self.waiting = 0;
         Ok(())
     }
+}
+
+/// Lets everybody who searches from now on see what is stored.
+fn show(reader: &IndexReader, views: &Views, fields: &Fields) -> Result<(), Broken> {
+    reading(|| {
+        reader.reload()?;
+        views.prepare(&reader.searcher(), fields)
+    })
 }
 
 impl fmt::Debug for Index {

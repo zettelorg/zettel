@@ -8,6 +8,7 @@ use tantivy::{DocId, SegmentReader};
 use uuid::Uuid;
 use zettel_api::PageId;
 
+use crate::bounds::Coverage;
 use crate::page::{Moment, Version};
 use crate::schema::NUMBERS;
 
@@ -22,6 +23,7 @@ pub(crate) struct Columns {
     created: Column<i64>,
     words: Column<u64>,
     named: Column<u64>,
+    in_part: Column<u64>,
 }
 
 /// A page's place in the order of ids.
@@ -40,6 +42,7 @@ impl Columns {
             created: time(NUMBERS.created)?,
             words: number(NUMBERS.words)?,
             named: number(NUMBERS.named)?,
+            in_part: number(NUMBERS.in_part)?,
         })
     }
 
@@ -67,6 +70,14 @@ impl Columns {
     /// The length of the text.
     pub(crate) fn words(&self, doc: DocId) -> u32 {
         u32::try_from(self.words.get_val(doc)).unwrap_or(u32::MAX)
+    }
+
+    pub(crate) fn coverage(&self, doc: DocId) -> Coverage {
+        if self.in_part.get_val(doc) == 0 {
+            Coverage::Whole
+        } else {
+            Coverage::InPart
+        }
     }
 
     /// The length of the shortest name.

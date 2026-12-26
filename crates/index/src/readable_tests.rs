@@ -1,0 +1,362 @@
+//! Several people ask one index.
+
+use std::collections::BTreeMap;
+
+use proptest::prelude::*;
+use time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{AccessListId, PageId, SpaceId, UserId};
+use zettel_find::{Stage, Typing};
+
+use super::*;
+use crate::testing::words_looked_at;
+use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Version};
+
+fn id(number: u32) -> Uuid {
+    Uuid::from_u128(number.into())
+}
+
+fn page<'a>(
+    number: u32,
+    list: u32,
+    title: &'a str,
+    body: &'a [zettel_text::Block<'a>],
+) -> Page<'a> {
+    let time = OffsetDateTime::UNIX_EPOCH.into();
+    Page {
+        id: PageId(id(number)),
+        version: Version(id(number)),
+        list: AccessListId(id(list)),
+        space: SpaceId(id(1)),
+        author: None,
+        tags: &[],
+        edited: time,
+        created: time,
+        title,
+        names: &[],
+        body,
+    }
+}
+
+fn text(text: &str) -> [zettel_text::Block<'_>; 1] {
+    [zettel_text::Block {
+        kind: zettel_text::BlockKind::Text,
+        text,
+    }]
+}
+
+fn lists(numbers: impl IntoIterator<Item = u32>) -> ReadableLists {
+    ReadableLists::new(numbers.into_iter().map(|number| AccessListId(id(number))))
+}
+
+fn asker() -> Asker {
+    Asker {
+        user: UserId(id(1)),
+        now: OffsetDateTime::UNIX_EPOCH.into(),
+        own: std::iter::empty().collect(),
+    }
+}
+
+/// Everything that a search gives, and how much work it was.
+fn everything(view: &ReadableView, text: &str) -> Result<String, Broken> {
+    let (filters, asker) = (Filters::default(), asker());
+    let mut search = view.search(text, Typing::InProgress, &filters, &asker)?;
+    let mut all = format!("{:?}", search.steps().terms());
+    while let Some(step) = search.next(0)? {
+        let candidates = search.find(&step)?.next_candidates()?;
+        all += &format!("{:?} {candidates:?}\n", step.stage);
+    }
+    let newest = view.by_date(&filters, &asker, Order::EditedNewest, None, 9)?;
+    Ok(format!("{all} {newest:?} {}", view.effort()))
+}
+
+/// Nothing is remembered, or next to nothing.
+const TIGHT: Limits = Limits {
+    people: 2,
+    answers: 3,
+    effort: MOST,
+    waiting: 100,
+};
+
+/// A change, and then somebody searches.
+#[derive(Debug, Clone)]
+enum Turn {
+    Put(u32, u32, usize),
+    Remove(u32),
+    Commit,
+    Search(usize, usize),
+}
+
+const TITLES: [&str; 6] = [
+    "Winter garden",
+    "Garden plan for winter",
+    "Marigold",
+    "Mary and the marigolds",
+    "Wintre",
+    "Gardener",
+];
+const TEXTS: [&str; 5] = [
+    "garden",
+    "win",
+    "marigolt ",
+    "the winter garden pl",
+    "\"garden plan\" -mary",
+];
+
+fn turns() -> impl Strategy<Value = Vec<Turn>> {
+    let turn = prop_oneof![
+        3 => (0..15_u32, 0..4_u32, 0..TITLES.len()).prop_map(|(page, list, title)| Turn::Put(page, list, title)),
+        1 => (0..15_u32).prop_map(Turn::Remove),
+        2 => Just(Turn::Commit),
+        4 => (0..8_usize, 0..TEXTS.len()).prop_map(|(person, text)| Turn::Search(person, text)),
+    ];
+    prop::collection::vec(turn, 1..60)
+}
+
+/// What each of eight people can read: any of three lists. Nobody reads the fourth.
+fn of_person(person: usize) -> impl Iterator<Item = u32> {
+    (0..3_u32).filter(move |list| person & (1 << list) != 0)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(60))]
+
+    /// Whoever asks, and whatever was asked before by others, the answer is that of an index with only
+    /// what this person can read.
+    #[test]
+    fn each_person_is_answered_as_if_alone(turns in turns(), is_tight in any::<bool>()) {
+        let limits = if is_tight { TIGHT } else { Limits::default() };
+        let index = Index::in_memory().unwrap().with_limits(limits);
+        let mut writer = index.writer().unwrap();
+        let mut pages: BTreeMap<u32, (u32, usize)> = BTreeMap::new();
+        let mut stored = BTreeMap::new();
+        for turn in turns {
+            match turn {
+                Turn::Put(number, list, title) => {
+                    writer.put(&page(number, list, TITLES[title], &text(TITLES[title]))).unwrap();
+                    pages.insert(number, (list, title));
+                }
+                Turn::Remove(number) => {
+                    writer.remove(PageId(id(number))).unwrap();
+                    pages.remove(&number);
+                }
+                Turn::Commit => {
+                    writer.commit().unwrap();
+                    stored.clone_from(&pages);
+                }
+                Turn::Search(person, asked) => {
+                    let own = Index::in_memory().unwrap();
+                    let mut other = own.writer().unwrap();
+                    let is_own = |list| of_person(person).any(|own| own == list);
+                    for (number, (list, title)) in stored.iter().filter(|(_, (list, _))| is_own(*list)) {
+                        other.put(&page(*number, *list, TITLES[*title], &text(TITLES[*title]))).unwrap();
+                    }
+                    other.commit().unwrap();
+                    let ask = |index: &Index| {
+                        let view = index.view(&lists(of_person(person)), People::default()).unwrap();
+                        let found = everything(&view, TEXTS[asked]).unwrap();
+                        // With little room words are read again, so only the work differs.
+                        let end = if is_tight { found.rfind(' ') } else { None };
+                        found[..end.unwrap_or(found.len())].to_owned()
+                    };
+                    let (found, alone) = (ask(&index), ask(&own));
+                    let same = found.bytes().zip(alone.bytes()).take_while(|(a, b)| a == b).count();
+                    let rest = |all: &str| all[same.saturating_sub(80)..].chars().take(300).collect::<String>();
+                    prop_assert!(found == alone, "{}\n{}", rest(&found), rest(&alone));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn no_more_is_remembered_than_there_is_room_for() {
+    let index = Index::in_memory().unwrap().with_limits(TIGHT);
+    let mut writer = index.writer().unwrap();
+    for number in 0..40 {
+        writer
+            .put(&page(number, number, "Winter garden", &[]))
+            .unwrap();
+    }
+    writer.commit().unwrap();
+    let views = Arc::clone(&index.views);
+    for person in 0..30 {
+        let view = index.view(&lists(0..person), People::default()).unwrap();
+        everything(&view, "winter gard").unwrap();
+        assert!(view.answers_remembered() <= TIGHT.answers);
+        assert!(views.known.lock().unwrap().len() <= TIGHT.people);
+    }
+    let of = |views: &Views| -> Vec<usize> {
+        views
+            .known
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(lists, _)| lists.iter().count())
+            .collect()
+    };
+    assert_eq!(of(&views), [28, 29]);
+    index.view(&lists(0..28), People::default()).unwrap();
+    index.view(&lists(0..5), People::default()).unwrap();
+    assert_eq!(of(&views), [28, 5]);
+}
+
+/// A writer that is given very much stores some of it before anybody says so. That is a whole index too.
+#[test]
+fn what_is_stored_in_between_can_be_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    let index = Index::create(folder.path()).unwrap().with_limits(TIGHT);
+    let mut writer = index.writer().unwrap();
+    for number in 0..60 {
+        writer.put(&page(number, 1, "Winter garden", &[])).unwrap();
+    }
+    drop(writer);
+    drop(index);
+    let Opened::Ready(index) = Index::open(folder.path()) else {
+        panic!("it is whole");
+    };
+    let stored = index.versions().unwrap().len();
+    assert!((50..60).contains(&stored), "{stored}");
+}
+
+/// Words that begin like "marigold", or are nearly that. There are `count` of them, all different.
+fn many_words(count: usize) -> String {
+    let letter = |number: usize| char::from(b'a' + u8::try_from(number % 26).unwrap());
+    let word = |number: usize| {
+        let end: String = [1, 26, 676, 17_576]
+            .map(|unit| letter(number / unit))
+            .iter()
+            .collect();
+        match number % 3 {
+            0 => format!("mar{end} "),
+            1 => format!("mar{}gold{} ", letter(number / 3), letter(number / 78)),
+            _ => format!("s{end} "),
+        }
+    };
+    (0..count).map(word).collect()
+}
+
+/// An index in one file with a few pages, and more that nobody reads who asks.
+fn with_hidden(hidden: usize, limits: Limits) -> Index {
+    let index = Index::in_memory().unwrap().with_limits(limits);
+    let mut writer = index.writer().unwrap();
+    for number in 0..30 {
+        let of_page = format!("marigolds and margins, number {number}, {}", many_words(40));
+        writer
+            .put(&page(
+                number,
+                number % 3,
+                "Market in March",
+                &text(&of_page),
+            ))
+            .unwrap();
+    }
+    let others = many_words(20_000);
+    for number in 0..u32::try_from(hidden).unwrap() {
+        let title = format!("Marble {number} {}", &others[..200]);
+        writer
+            .put(&page(1_000 + number, 7, &title, &text(&others)))
+            .unwrap();
+    }
+    writer.commit().unwrap();
+    index
+}
+
+const ASKED: [&str; 9] = [
+    "mar",
+    "m",
+    "marigolt ",
+    "margold",
+    "week mar",
+    "\"and mar",
+    "marigolds and mar",
+    "market mar",
+    "s maro mari mara ",
+];
+
+/// The time that a search takes must not tell of pages that the person cannot read, so it looks at the same
+/// words, and does the same work.
+#[test]
+fn a_search_does_not_look_at_the_words_of_others() {
+    let (alone, others) = (
+        with_hidden(0, Limits::default()),
+        with_hidden(8, Limits::default()),
+    );
+    for text in ASKED {
+        let ask = |index: &Index| {
+            let view = index.view(&lists([0, 1, 2, 9]), People::default()).unwrap();
+            words_looked_at();
+            (everything(&view, text).unwrap(), words_looked_at())
+        };
+        let (expected, found) = (ask(&alone), ask(&others));
+        assert!(expected == found, "{text}: {} and {}", expected.1, found.1);
+        assert!(expected.1 > 0 || text == "m", "{text}");
+    }
+}
+
+#[test]
+fn a_search_gives_up_only_because_of_what_the_person_can_read() {
+    let mut given_up = 0;
+    for effort in [10, 200, 2_000, 5_000, 20_000, 100_000] {
+        let limits = Limits {
+            effort,
+            ..Limits::default()
+        };
+        let (alone, others) = (with_hidden(0, limits), with_hidden(8, limits));
+        for text in ASKED {
+            let ask = |index: &Index, lists: &ReadableLists| {
+                let view = index.view(lists, People::default()).unwrap();
+                match everything(&view, text) {
+                    Ok(found) => Some(found),
+                    Err(Broken::TooMuch) => None,
+                    Err(other) => panic!("{other:?}"),
+                }
+            };
+            let of_this_person = lists([0, 1, 2]);
+            let expected = ask(&alone, &of_this_person);
+            assert_eq!(ask(&others, &of_this_person), expected, "{text} {effort}");
+            given_up += usize::from(expected.is_none());
+        }
+    }
+    assert!((9..45).contains(&given_up), "{given_up}");
+}
+
+/// Of a page that is far too long only the beginning is indexed, and a search says so.
+#[test]
+fn a_page_in_part_says_so() {
+    let index = Index::in_memory().unwrap();
+    let mut writer = index.writer().unwrap();
+    let numbers: String = (0..60_000).map(|number| format!("n{number} ")).collect();
+    let end = [&text(&numbers)[..], &text("zebra")].concat();
+    let put = [
+        writer.put(&page(1, 1, "Log", &end)).unwrap(),
+        writer
+            .put(&page(2, 1, "Log of Friday", &text("zebra")))
+            .unwrap(),
+    ];
+    assert_eq!(put, [Coverage::InPart, Coverage::Whole]);
+    writer.commit().unwrap();
+    let view = index.view(&lists([1]), People::default()).unwrap();
+    let (filters, asker) = (Filters::default(), asker());
+    let found = |text| {
+        let mut search = view
+            .search(text, Typing::Finished, &filters, &asker)
+            .unwrap();
+        let step =
+            std::iter::from_fn(|| search.next(0).unwrap()).find(|step| step.stage == Stage::Typed);
+        let candidates = search
+            .find(&step.unwrap())
+            .unwrap()
+            .next_candidates()
+            .unwrap();
+        let mut of: Vec<_> = candidates
+            .iter()
+            .map(|found| (found.page.0.as_u128(), found.coverage))
+            .collect();
+        of.sort_by_key(|found| found.0);
+        of
+    };
+    assert_eq!(found("log"), [(1, Coverage::InPart), (2, Coverage::Whole)]);
+    assert_eq!(found("zebra"), [(2, Coverage::Whole)]);
+    assert_eq!(found("n40000"), [(1, Coverage::InPart)]);
+}

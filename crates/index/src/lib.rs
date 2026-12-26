@@ -14,8 +14,11 @@
 //!
 //! A person's search depends on the pages that this person can read, and on no others: not a score, not an
 //! order, not a cut to the best so many, not another spelling that is offered. So whoever searches asks a
-//! [`ReadableView`], and there is no other way to count or to list a word. How long a search takes
-//! depends a little on all pages.
+//! [`ReadableView`], and there is no other way to count or to list a word.
+//!
+//! Nor does the time tell: whoever looks through words sees only those of their own lists, and a search
+//! gives up after so many entries of readable pages, never after so many seconds. What is left is one entry
+//! for each hidden page that has a whole word that was typed, a few nanoseconds.
 //!
 //! An index can be behind the database. It says what may be a result; whether a page may be shown, the
 //! database has to say at that moment.
@@ -36,14 +39,17 @@
 //! those for understanding, matching and ranking are those of `zettel-find`, as in the browser.
 
 mod answers;
+mod bounds;
 mod broken;
 mod cache;
 mod columns;
 mod dated;
 mod docs;
+mod effort;
 mod files;
 mod forms;
 mod index;
+mod listed;
 mod lists;
 mod matches;
 mod near;
@@ -70,6 +76,7 @@ mod wanted;
 #[cfg(test)]
 mod testing;
 
+pub use bounds::Coverage;
 pub use broken::{Broken, Cause};
 pub use dated::{Dated, Order};
 pub use index::{Index, Size, WRITER_MEMORY, Writer};

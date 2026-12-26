@@ -47,6 +47,8 @@ struct Everything {
     steps: Vec<(Step, Vec<Candidate>)>,
     /// The results with their scores.
     rows: Vec<Row>,
+    /// How much work the view has done so far.
+    effort: u64,
 }
 
 fn everything(view: &ReadableView, known: &Known, text: &str) -> Everything {
@@ -58,6 +60,7 @@ fn everything(view: &ReadableView, known: &Known, text: &str) -> Everything {
         understood: search.steps().terms().cloned(),
         steps: Vec::new(),
         rows: known.search(view, (&filters, &ana), text, 50).unwrap(),
+        effort: 0,
     };
     // All steps, whether they are needed or not.
     while let Some(step) = search.next(0).unwrap() {
@@ -68,6 +71,7 @@ fn everything(view: &ReadableView, known: &Known, text: &str) -> Everything {
         }
         everything.steps.push((step, candidates));
     }
+    everything.effort = view.effort();
     everything
 }
 

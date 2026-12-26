@@ -157,11 +157,8 @@ struct Scan(Vec<PageToken>);
 
 impl Scan {
     fn new(sheet: &Sheet) -> Self {
-        Self(page_tokens(
-            &sheet.title,
-            sheet.names.iter().map(String::as_str),
-            sheet.body(),
-        ))
+        let names = sheet.names.iter().map(String::as_str);
+        Self(page_tokens(&sheet.title, names, sheet.body()).collect())
     }
 
     /// Every place of a word. One place can have it twice, as two tokens.

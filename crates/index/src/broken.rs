@@ -5,6 +5,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use tantivy::TantivyError;
 
+use crate::effort::Spent;
+
 /// The index did not do what was asked.
 #[derive(Debug, thiserror::Error)]
 pub enum Broken {
@@ -16,6 +18,10 @@ pub enum Broken {
     /// can be tried again.
     #[error("the search index was not written")]
     NotWritten(#[source] Cause),
+    /// Nothing is wrong with the index, but this search is too much work. It is so for the same text and the
+    /// same readable pages every time, whatever else is in the index.
+    #[error("the search is too much work")]
+    TooMuch,
 }
 
 /// Why.
@@ -37,7 +43,19 @@ impl From<TantivyError> for Cause {
 
 /// Runs something that reads the index.
 pub(crate) fn reading<T>(read: impl FnOnce() -> tantivy::Result<T>) -> Result<T, Broken> {
-    caught(read).map_err(Broken::Damaged)
+    caught(read).map_err(|cause| match cause {
+        Cause::Error(error) if is_spent(&*error) => Broken::TooMuch,
+        Cause::Error(_) | Cause::Panic(_) | Cause::File => Broken::Damaged(cause),
+    })
+}
+
+fn is_spent(error: &(dyn std::error::Error + 'static)) -> bool {
+    match error.downcast_ref() {
+        Some(TantivyError::IoError(error)) => {
+            error.get_ref().is_some_and(|error| error.is::<Spent>())
+        }
+        Some(_) | None => false,
+    }
 }
 
 /// Runs something that writes to it. A panic leaves threads and files in an unknown state, so that one

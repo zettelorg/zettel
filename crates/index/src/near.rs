@@ -1,6 +1,7 @@
 //! How near the words stand to each other. That takes longer to find out, so it is done for a few pages.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use tantivy::DocId;
 use zettel_find::constants::PLACES;
@@ -90,21 +91,22 @@ impl<'d> Sight<'d> {
         end: WordEnd,
     ) -> tantivy::Result<()> {
         let tokens = match end {
-            WordEnd::Whole => vec![token.to_owned()],
+            WordEnd::Whole => Arc::from([token.to_owned()]),
             WordEnd::Open => view.beginning_with(token)?,
         };
-        for token in tokens {
+        for token in tokens.iter() {
             segment.each_places(
                 Part::Text,
-                &token,
+                token,
                 WordEnd::Whole,
                 self.docs,
                 |mut places| {
                     for doc in self.docs.iter() {
-                        for at in places.on(doc).iter().take(PLACES) {
+                        for at in places.on(doc)?.iter().take(PLACES) {
                             self.see(doc, *at, number);
                         }
                     }
+                    Ok(())
                 },
             )?;
         }

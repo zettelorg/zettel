@@ -50,22 +50,6 @@ impl<'i> PagesWith<'i> {
         }
         Ok(())
     }
-
-    /// Whether the word is on a page that is wanted.
-    pub(crate) fn has_any(
-        &mut self,
-        word: &TermInfo,
-        is_wanted: impl Fn(DocId) -> bool,
-    ) -> tantivy::Result<bool> {
-        let postings = self.open(word)?;
-        while !postings.docs().is_empty() {
-            if postings.docs().iter().any(|doc| is_wanted(*doc)) {
-                return Ok(true);
-            }
-            postings.advance();
-        }
-        Ok(false)
-    }
 }
 
 impl fmt::Debug for PagesWith<'_> {
