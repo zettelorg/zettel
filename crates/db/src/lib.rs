@@ -62,6 +62,10 @@ use crate::signal::Hub;
 /// How long [`Db::close`] waits for commits that are still running. More than one may take.
 const CLOSE_LIMIT: Duration = Duration::from_secs(15);
 
+/// How long it then waits for connections that are in use. One whose other end went silent while it was given
+/// back to the pool never comes back: sqlx asks it for a sign of life without a limit.
+const DISCONNECT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
 /// A handle to the database. Cheap to clone, and every clone announces to the same subscribers.
 #[derive(Debug, Clone)]
 pub struct Db {
@@ -117,7 +121,7 @@ impl Db {
         self.hub.subscribe()
     }
 
-    /// Waits for running commits, up to a limit, then closes every connection. Call it last.
+    /// Waits for running commits, up to a limit, then closes every connection. Call it last. It always ends.
     pub async fn close(&self) {
         self.commits.close();
         if tokio::time::timeout(CLOSE_LIMIT, self.commits.wait())
@@ -126,7 +130,12 @@ impl Db {
         {
             tracing::warn!("closing the database while something is still being written");
         }
-        self.body_pool.close().await;
-        self.pool.close().await;
+        let closed = async { tokio::join!(self.body_pool.close(), self.pool.close()) };
+        if tokio::time::timeout(DISCONNECT_LIMIT, closed)
+            .await
+            .is_err()
+        {
+            tracing::warn!("a connection to the database is still in use, and is given up");
+        }
     }
 }

@@ -1,11 +1,8 @@
 //! Several pages in one save, and each with an end of its own.
 
-use std::pin::pin;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::Result;
-use tokio::time::timeout;
 use uuid::Uuid;
 use zettel_api::PageId;
 use zettel_collab::{Batch, Output, SaveResult};
@@ -14,9 +11,6 @@ use zettel_db::body::{BodyRef, Damage, DamagedBody, SaveError, start};
 use zettel_test_support::open_page::OpenPage;
 
 use super::support::{FIRST, Server, batch, fresh_client};
-
-/// Long enough for a statement to reach a lock and wait for it.
-const A_MOMENT: Duration = Duration::from_millis(150);
 
 /// Pages of the fixtures that have a body or none, and that everybody can type on.
 async fn three(server: &Server) -> Result<[(OpenPage, Arc<Batch>); 3]> {
@@ -199,6 +193,30 @@ async fn other_bytes_under_the_same_numbers_are_a_conflict_and_leave_nothing() -
     server.close().await
 }
 
+/// As many rows, under the same numbers, and not the same: to call that "Saved" would lose the text. Neither
+/// is it if another start of the server has written them.
+#[tokio::test]
+async fn as_many_other_rows_are_not_taken_for_a_repeat() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let (mut first, mut ana) = server.typist(page, 11).await?;
+    let (mut second, mut bob) = server.typist(page, 12).await?;
+    first.type_line(&mut ana, "Of Ana")?;
+    second.type_line(&mut bob, "Of Bob")?;
+    let (theirs, ours) = (batch(&first)?, batch(&second)?);
+    assert_eq!(server.save(&[&theirs]).await?, [SaveResult::Saved]);
+    assert_eq!(server.save(&[&ours]).await?, [SaveResult::Conflict]);
+    assert_eq!(server.save(&[&theirs]).await?, [SaveResult::Saved]);
+    server
+        .run(
+            "UPDATE page_doc_update SET writer = uuidv7() WHERE page_id = $1 AND seq = 3",
+            page,
+        )
+        .await?;
+    assert_eq!(server.save(&[&theirs]).await?, [SaveResult::Conflict]);
+    server.close().await
+}
+
 /// A hole would make the page unreadable, and everything after it.
 #[tokio::test]
 async fn an_entry_whose_predecessor_is_missing_is_not_stored() -> Result<()> {
@@ -235,10 +253,13 @@ async fn rows_that_a_snapshot_has_by_now_are_still_found() -> Result<()> {
         .await?;
     assert_eq!(server.save(&[&batch]).await?, [SaveResult::Saved]);
     // And if they are not among the entries, nothing is written behind the snapshot.
-    server
-        .run("DELETE FROM page_doc_update WHERE page_id = $1", page)
-        .await?;
-    assert_eq!(server.save(&[&batch]).await?, [SaveResult::Conflict]);
+    for clean in [
+        "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 3",
+        "DELETE FROM page_doc_update WHERE page_id = $1",
+    ] {
+        server.run(clean, page).await?;
+        assert_eq!(server.save(&[&batch]).await?, [SaveResult::Conflict]);
+    }
     assert_eq!(server.log(page).await?, []);
     server.close().await
 }
@@ -320,26 +341,4 @@ async fn a_server_that_was_replaced_saves_nothing() -> Result<()> {
     assert_eq!(server.log(server.pages.restricted).await?, []);
     newer.db.close().await;
     server.close().await
-}
-
-/// What a server is storing at the moment another one takes over is stored, or it is not. It is not stored
-/// after the other one has begun.
-#[tokio::test]
-async fn a_new_server_waits_for_a_save_that_is_being_stored() -> Result<()> {
-    let server = Server::start().await?;
-    let mut saving = server.test_db.pool().begin().await?;
-    sqlx::query("SELECT 1 FROM server_writer FOR SHARE")
-        .execute(&mut *saving)
-        .await?;
-    let Server {
-        started, test_db, ..
-    } = server;
-    drop(started);
-    let url = test_db.url();
-    let mut newer = pin!(start(&url));
-    let early = timeout(A_MOMENT, &mut newer).await;
-    assert!(early.is_err(), "it did not wait");
-    saving.commit().await?;
-    newer.await?.db.close().await;
-    test_db.close().await
 }

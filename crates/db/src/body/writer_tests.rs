@@ -117,6 +117,29 @@ async fn the_old_server_is_shut_out_while_the_new_one_migrates() -> Result<()> {
     test_db.close().await
 }
 
+/// What a server is storing at the moment another one takes over is stored, or it is not. It is not stored
+/// after the other one has begun.
+#[tokio::test]
+async fn a_new_server_waits_for_a_save_that_is_being_stored() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let old = start(&test_db.url()).await?;
+    let mut saving = old.db.body_pool.begin().await?;
+    old.writer.hold(&mut saving).await?;
+    end_the_lock(&test_db).await?;
+    let url = test_db.url();
+    let mut new = pin!(start(&url));
+    assert!(
+        timeout(A_MOMENT, &mut new).await.is_err(),
+        "it did not wait"
+    );
+    saving.commit().await?;
+    let new = new.await?;
+    assert!(is_fenced(&may_write(&old, &old.writer).await));
+    old.db.close().await;
+    new.db.close().await;
+    test_db.close().await
+}
+
 /// Holds the right to write for a while, as a save does.
 async fn hold_for_a_while(db: &Db, writer: &Writer) -> Result<(), DbError> {
     let mut tx = db.body_pool.begin().await?;

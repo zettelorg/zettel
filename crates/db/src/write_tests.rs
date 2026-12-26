@@ -15,6 +15,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
 
 use super::*;
+use crate::connect::connect;
 use crate::{ClientInfo, SecretHash, SessionSecret};
 
 /// Long enough for a statement to reach a lock and wait for it.
@@ -387,6 +388,19 @@ async fn closing_waits_for_a_running_commit() -> Result<()> {
     closing.join_next().await.context("no task")??;
     assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
     assert!(db.pool.is_closed());
+    test_db.close().await
+}
+
+/// The server has to stop, also if something never lets go of its connection.
+#[tokio::test]
+async fn closing_does_not_wait_for_ever_for_a_connection() -> Result<()> {
+    let (test_db, _, _) = world().await?;
+    let options = test_db.pool().connect_options();
+    let db = Db::from_pool(connect((*options).clone(), 2).await?);
+    let held = db.pool.acquire().await?;
+    timeout(PATIENCE, db.close()).await?;
+    assert!(db.pool.is_closed());
+    drop(held);
     test_db.close().await
 }
 

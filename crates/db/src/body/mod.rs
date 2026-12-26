@@ -16,6 +16,11 @@
 //!
 //! It is written on connections of its own, so that requests cannot keep it waiting, and read on theirs: a
 //! hundred people who open pages must not keep others' text from being saved either.
+//!
+//! **Nobody here asks whether somebody may do this, or has agreed to it.** [`seed_body`] writes in a
+//! transaction of the workspace, which asks when it is committed. The others do not: whoever calls them has
+//! asked before. For an edit that is before it goes to the room. A batch has the text of several people in
+//! it, and none of it may be thrown away because of what one of them was not to do.
 
 mod behind;
 mod catch_up;

@@ -36,6 +36,9 @@ impl Db {
     /// Pages that are not settled, by their ids after `after`, up to `limit` of them. Not those that are
     /// damaged.
     ///
+    /// It looks at every page each time, 20,000 in 50 ms. So ask for some hundreds at once, however few are
+    /// settled at the same time.
+    ///
     /// # Errors
     ///
     /// Fails if the query fails.
