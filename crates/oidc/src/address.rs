@@ -26,25 +26,33 @@ impl Reach {
     /// Reads an address and refuses all but `https`, with the one exception above. A private
     /// address is fine, because that is where a home server's provider lives.
     pub(crate) fn allow(self, name: &str, address: &str) -> Result<Url, Error> {
-        let refused = |why: &str| Error::Invalid(format!("{name} {why}: {}", quote(address)));
+        let refused = |why: &str| Error::Invalid(format!("{name} {why}: {}", shown(address)));
         let url = Url::parse(address)
             .ok()
             .ok_or_else(|| refused("is not an address"))?;
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(refused("contains a user name"));
+        }
         let plain_is_fine = self == Self::ThisMachine && is_this_machine(&url);
         match url.scheme() {
             "https" => {}
             "http" if plain_is_fine => {}
             _ => return Err(refused("is not an https address")),
         }
-        if !url.username().is_empty() || url.password().is_some() {
-            // Not quoted: it holds a password.
-            return Err(Error::Invalid(format!("{name} contains a user name")));
-        }
         if url.fragment().is_some() {
             return Err(refused("has a fragment"));
         }
         Ok(url)
     }
+}
+
+/// An address of the provider for an error text. One that may hold a password, or that nobody can
+/// take apart to see whether it does, is not repeated.
+pub(crate) fn shown(address: &str) -> String {
+    if address.contains('@') || Url::parse(address).is_err() {
+        return "(not shown, it may contain a password)".to_owned();
+    }
+    quote(address)
 }
 
 fn is_this_machine(url: &Url) -> bool {
@@ -114,8 +122,25 @@ mod tests {
 
     #[test]
     fn a_password_in_an_address_is_not_repeated() {
-        let error = Reach::Network.allow("it", NEVER[12]).unwrap_err();
-        assert!(!error.to_string().contains("hunter2"), "{error}");
+        for address in [
+            "https://ana:hunter2@auth.example.test/",
+            "http://ana:hunter2@auth.example.test/",
+            "ftp://ana:hunter2@auth.example.test/",
+            "https://ana:hunter2@auth.example.test/#x",
+            "https://ana:hunter2@",
+            "https://ana:hunter2@[auth/",
+            "https://auth.example.test:hunter2/",
+            "ana:hunter2@auth.example.test",
+            "//ana:hunter2@auth.example.test",
+            "hunter2",
+        ] {
+            for reach in [Reach::Network, Reach::ThisMachine] {
+                let error = reach.allow("it", address).unwrap_err().to_string();
+                assert!(!error.contains("hunter2"), "{address}: {error}");
+            }
+        }
+        let error = Reach::Network.allow("it", NEVER[0]).unwrap_err();
+        assert!(error.to_string().contains(NEVER[0]), "others help: {error}");
     }
 
     #[test]

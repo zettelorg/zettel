@@ -126,11 +126,13 @@ impl<T: Send + Sync + 'static> Cache<T> {
     where
         F: Future<Output = Result<T, Error>> + Send + 'static,
     {
-        if let Some(answer) = self.with_known(|known| known.answer(need)) {
-            return answer;
-        }
-        let mut reading = self.reading.lock().await;
         loop {
+            if let Some(answer) = self.with_known(|known| known.answer(need)) {
+                return answer;
+            }
+            // Given back after each reading, so that nobody waits for a second one that only
+            // somebody else needs.
+            let mut reading = self.reading.lock().await;
             if let Some(answer) = self.with_known(|known| known.answer(need)) {
                 return answer;
             }
@@ -275,6 +277,26 @@ mod tests {
         }
         assert_eq!(source.get(&cache, Need::Renewed).await, Ok(2));
         assert_eq!(source.count(), 2);
+    }
+
+    /// Whoever needs two readings must not keep those waiting for whom the first is enough.
+    #[tokio::test(start_paused = true)]
+    async fn nobody_waits_longer_than_for_the_answer_they_need() {
+        let (cache, source) = (Arc::new(Cache::new()), Source::new());
+        let half = Duration::from_millis(500);
+        let _ = timeout(half, source.get(&cache, Need::Fresh)).await;
+        let began = Instant::now();
+        let mut demanding = JoinSet::new();
+        let (shared, other) = (Arc::clone(&cache), source.clone());
+        demanding.spawn(async move { other.get(&shared, Need::Since(began)).await });
+        tokio::task::yield_now().await;
+        assert_eq!(source.get(&cache, Need::Fresh).await, Ok(1));
+        assert!(
+            began.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(demanding.join_all().await, [Ok(2)]);
     }
 
     #[tokio::test(start_paused = true)]

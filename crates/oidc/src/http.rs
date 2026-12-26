@@ -24,6 +24,7 @@ pub(crate) struct Answer {
 }
 
 impl Http {
+    /// Reads the system's certificates from disk, so this must not run on a runtime thread.
     pub(crate) fn new(reach: Reach) -> Result<Self, Error> {
         use_ring();
         let builder = reqwest::Client::builder()
@@ -52,12 +53,14 @@ impl Http {
     }
 }
 
-/// Sends a request and reads the answer. Redirects and passing troubles are errors already; a
-/// refusal is for the caller to read.
-pub(crate) async fn send(request: RequestBuilder) -> Result<Answer, Error> {
+/// Sends a request and reads the answer, whose status `check` accepts.
+async fn read(
+    request: RequestBuilder,
+    check: fn(StatusCode) -> Result<(), Error>,
+) -> Result<Answer, Error> {
     let mut response = request.send().await?;
     let status = response.status();
-    check_status(status)?;
+    check(status)?;
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         if body.len() + chunk.len() > MAX_BODY {
@@ -68,27 +71,46 @@ pub(crate) async fn send(request: RequestBuilder) -> Result<Answer, Error> {
     Ok(Answer { status, body })
 }
 
-/// A document that must be there.
-pub(crate) async fn fetch(request: RequestBuilder) -> Result<Vec<u8>, Error> {
-    let answer = send(request).await?;
-    if answer.status != StatusCode::OK {
-        return Err(Error::Invalid(format!("it answered {}", answer.status)));
-    }
-    Ok(answer.body)
+/// Asks for something that the provider may refuse, which is for the caller to read. Redirects and
+/// passing troubles are errors already.
+pub(crate) async fn send(request: RequestBuilder) -> Result<Answer, Error> {
+    read(request, check_reply).await
 }
 
-fn check_status(status: StatusCode) -> Result<(), Error> {
+/// Reads a document that must be there. If it is not, that says nothing about the provider: while
+/// it restarts, a proxy in front of it answers 404 or something else of its own.
+pub(crate) async fn fetch(request: RequestBuilder) -> Result<Vec<u8>, Error> {
+    Ok(read(request, check_document).await?.body)
+}
+
+fn describe(status: StatusCode) -> String {
+    if status.is_redirection() {
+        return format!("it answered {status}, and redirects are not followed");
+    }
+    format!("it answered {status}")
+}
+
+fn check_document(status: StatusCode) -> Result<(), Error> {
+    if status == StatusCode::OK {
+        return Ok(());
+    }
+    Err(Error::Unavailable(describe(status)))
+}
+
+fn check_reply(status: StatusCode) -> Result<(), Error> {
     let passing = [StatusCode::REQUEST_TIMEOUT, StatusCode::TOO_MANY_REQUESTS];
     if status.is_server_error() || passing.contains(&status) {
-        return Err(Error::Unavailable(format!("it answered {status}")));
+        return Err(Error::Unavailable(describe(status)));
     }
     if status.is_redirection() {
-        return Err(Error::Invalid(format!(
-            "it answered {status}, and redirects are not followed"
-        )));
+        return Err(Error::Invalid(describe(status)));
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "http_tests.rs"]
+mod connections;
 
 #[cfg(test)]
 mod tests {
@@ -98,14 +120,19 @@ mod tests {
     fn a_status_says_whether_trying_again_helps() {
         for status in [408, 429, 500, 502, 503] {
             let status = StatusCode::from_u16(status).unwrap();
-            assert!(matches!(check_status(status), Err(Error::Unavailable(_))));
+            assert!(matches!(check_reply(status), Err(Error::Unavailable(_))));
         }
         for status in [301, 302, 303, 307, 308] {
             let status = StatusCode::from_u16(status).unwrap();
-            assert!(matches!(check_status(status), Err(Error::Invalid(_))));
+            assert!(matches!(check_reply(status), Err(Error::Invalid(_))));
         }
         for status in [200, 400, 401] {
-            assert!(check_status(StatusCode::from_u16(status).unwrap()).is_ok());
+            assert!(check_reply(StatusCode::from_u16(status).unwrap()).is_ok());
+        }
+        assert!(check_document(StatusCode::OK).is_ok());
+        for status in [201, 204, 302, 400, 403, 404, 500] {
+            let status = StatusCode::from_u16(status).unwrap();
+            assert!(matches!(check_document(status), Err(Error::Unavailable(_))));
         }
     }
 }

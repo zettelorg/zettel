@@ -11,7 +11,7 @@ use crate::rig::{Callback, FRESH, Rig, any, client};
 async fn somebody_signs_in() -> Result<()> {
     let mut rig = Rig::new().await?;
     rig.who.groups = vec!["staff".to_owned(), " staff".to_owned()];
-    for kind in [SignWith::Ed25519, SignWith::P256] {
+    for kind in SignWith::ALL {
         rig.provider.sign_with(kind);
         let sign_in = rig.sign_in().await??;
         let person = sign_in.person;
@@ -25,7 +25,7 @@ async fn somebody_signs_in() -> Result<()> {
         assert_eq!(person.profile.groups, Groups::Of(rig.who.groups.clone()));
     }
     let asked = rig.provider.requests();
-    assert_eq!((asked.discovery, asked.keys, asked.token), (1, 1, 2));
+    assert_eq!((asked.discovery, asked.keys, asked.token), (1, 1, 3));
     assert_eq!(asked.userinfo, 0, "the ID token said everything");
     Ok(())
 }

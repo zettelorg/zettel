@@ -35,8 +35,10 @@ async fn no_endpoint_can_redirect_or_flood_this_server() -> Result<()> {
         rig.forget()?;
         let before = rig.provider.requests().discovery;
         let error = rig.refusal(&at(endpoint, Trouble::Redirect)).await?;
-        assert!(matches!(error, Error::Invalid(_)), "{endpoint:?}: {error}");
-        assert!(error.to_string().contains("redirect"), "{error}");
+        assert!(
+            error.to_string().contains("redirect"),
+            "{endpoint:?}: {error}"
+        );
         assert_eq!(rig.provider.requests().discovery, before + 1, "followed");
 
         rig.forget()?;

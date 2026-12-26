@@ -29,6 +29,15 @@ impl Error {
         Self::Invalid(what.into())
     }
 
+    /// The same, but a reason to try again: for work that only this kept from being done.
+    pub(crate) fn for_now(self) -> Self {
+        match self {
+            Self::Unavailable(why) | Self::Refused(why) | Self::Invalid(why) => {
+                Self::Unavailable(why)
+            }
+        }
+    }
+
     /// A document that does not parse. serde's own message quotes the input, which here may be a
     /// token or an email address, so only the kind of mistake and its place are kept.
     pub(crate) fn malformed(what: &str, error: &serde_json::Error) -> Self {

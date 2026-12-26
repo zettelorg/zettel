@@ -58,10 +58,10 @@ pub(crate) fn request(
         ("code_verifier", verifier),
     ];
     let request = match secret_in {
-        // RFC 6749, 2.3.1: both parts are form-encoded first.
+        // RFC 6749, 2.3.1: both parts are encoded first.
         SecretIn::Header => post.basic_auth(
-            byte_serialize(settings.client_id.as_bytes()).collect::<String>(),
-            Some(byte_serialize(settings.client_secret.as_bytes()).collect::<String>()),
+            encoded(&settings.client_id),
+            Some(encoded(&settings.client_secret)),
         ),
         SecretIn::Body => {
             form.push(("client_id", &settings.client_id));
@@ -70,6 +70,13 @@ pub(crate) fn request(
         }
     };
     request.form(&form)
+}
+
+/// Percent-encoding, with `%20` for a space. The `+` of the form encoding means the same by the
+/// standard, but authentik takes it literally. A real `+` is `%2B` either way.
+fn encoded(text: &str) -> String {
+    let form: String = byte_serialize(text.as_bytes()).collect();
+    form.replace('+', "%20")
 }
 
 impl Tokens {
@@ -159,6 +166,11 @@ mod tests {
 
     fn tokens_error(answer: &Answer) -> Error {
         Tokens::read(answer).err().unwrap()
+    }
+
+    #[test]
+    fn a_space_and_a_plus_stay_apart() {
+        assert_eq!(encoded("a b+c%&é"), "a%20b%2Bc%25%26%C3%A9");
     }
 
     #[test]

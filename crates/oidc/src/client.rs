@@ -1,7 +1,9 @@
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use tokio::sync::OnceCell;
+use tokio::task::spawn_blocking;
 use tokio::time::{Instant, timeout};
 use url::Url;
 
@@ -37,7 +39,7 @@ struct Provider {
 /// starting. Share one client: it holds the provider's keys and limits how often they are read.
 pub struct Client {
     settings: Arc<Settings>,
-    http: OnceLock<Http>,
+    http: OnceCell<Http>,
     cache: Cache<Provider>,
 }
 
@@ -77,7 +79,7 @@ impl Client {
     pub fn new(settings: Settings) -> Self {
         Self {
             settings: Arc::new(settings),
-            http: OnceLock::new(),
+            http: OnceCell::new(),
             cache: Cache::new(),
         }
     }
@@ -145,7 +147,7 @@ impl Client {
         let provider = self.provider(Need::Fresh).await?.value;
         let metadata = &provider.metadata;
         check_callback_issuer(issuer, metadata.callback_issuer, &self.settings.issuer)?;
-        let post = self.http()?.post(&metadata.token_endpoint);
+        let post = self.http().await?.post(&metadata.token_endpoint);
         let proof = (code, &*returned.verifier());
         let request = request(post, &self.settings, metadata.secret_in, proof);
         let tokens = Tokens::read(&send(request).await?)?;
@@ -173,7 +175,7 @@ impl Client {
         let Some(bearer) = tokens.bearer()? else {
             return Ok(person);
         };
-        let body = fetch(self.http()?.get(url).bearer_auth(bearer)).await?;
+        let body = fetch(self.http().await?.get(url).bearer_auth(bearer)).await?;
         person.completed_by(&Object::read("its userinfo", &body)?)
     }
 
@@ -211,24 +213,17 @@ impl Client {
         read(&verified, kind, expected)
     }
 
-    /// Checks the signature. If it does not fit the known keys, the provider may have new ones, so
-    /// they are read again, at most every ten seconds whatever arrives.
+    /// Checks the signature. If it does not fit the known keys, the provider may have new ones,
+    /// perhaps under the old name. So they are read again, at most every ten seconds whatever arrives.
     async fn verified(&self, token: &Unverified<'_>) -> Result<Verified, Error> {
         let arrived = Instant::now();
-        let known = self.provider(Need::Fresh).await?;
-        match token.verify(&known.value.keys) {
-            Ok(verified) => return Ok(verified),
-            Err(NotSigned::UnknownKey) => {}
-            // Perhaps a new key under the old name. If nobody can say, the token is wrong.
-            Err(NotSigned::WrongSignature) => {
-                let renewed = self.provider(Need::Renewed).await.ok();
-                let verified = renewed.and_then(|it| token.verify(&it.value.keys).ok());
-                return verified.ok_or_else(wrong_signature);
-            }
+        let known = self.for_token(Need::Fresh).await?;
+        if let Ok(verified) = token.verify(&known.value.keys) {
+            return Ok(verified);
         }
-        let renewed = self.provider(Need::Renewed).await?;
+        let renewed = self.for_token(Need::Renewed).await?;
         token.verify(&renewed.value.keys).map_err(|why| match why {
-            NotSigned::WrongSignature => wrong_signature(),
+            NotSigned::WrongSignature => Error::invalid("a token has a wrong signature"),
             NotSigned::UnknownKey if renewed.began >= arrived => {
                 Error::invalid("a token is signed with an unknown key")
             }
@@ -238,25 +233,29 @@ impl Client {
         })
     }
 
+    /// The keys for judging a token. Without them nothing is known about it, whatever is wrong with
+    /// the provider, so it is never the token's fault.
+    async fn for_token(&self, need: Need) -> Result<Seen<Provider>, Error> {
+        self.provider(need).await.map_err(Error::for_now)
+    }
+
     async fn provider(&self, need: Need) -> Result<Seen<Provider>, Error> {
-        let http = self.http()?;
+        let http = self.http().await?;
         let read = || read_provider(http.clone(), Arc::clone(&self.settings));
         self.cache.get(need, read).await
     }
 
     /// Made at first use: it reads the system's certificates, and a server without any should still
     /// start.
-    fn http(&self) -> Result<&Http, Error> {
-        if let Some(http) = self.http.get() {
-            return Ok(http);
-        }
-        let made = Http::new(self.settings.reach)?;
-        Ok(self.http.get_or_init(|| made))
+    async fn http(&self) -> Result<&Http, Error> {
+        let reach = self.settings.reach;
+        let make = || async move {
+            let made = spawn_blocking(move || Http::new(reach)).await;
+            let interrupted = |_| Error::unavailable("reading the certificates was interrupted");
+            made.map_err(interrupted)?
+        };
+        self.http.get_or_try_init(make).await
     }
-}
-
-fn wrong_signature() -> Error {
-    Error::invalid("a token has a wrong signature")
 }
 
 async fn read_provider(http: Http, settings: Arc<Settings>) -> Result<Provider, Error> {
