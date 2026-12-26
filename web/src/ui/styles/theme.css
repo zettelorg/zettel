@@ -1,0 +1,116 @@
+/* The Tailwind theme. Tailwind's own palette, type scale, radii and shadows are removed, so a
+   class like `bg-zinc-200` or `rounded-xl` does not exist: components can only reach the tokens. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-*: initial;
+  --color-canvas: var(--canvas);
+  --color-sidebar: var(--sidebar);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-line-control: var(--line-control);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+  --color-selected: var(--selected);
+  --color-selected-ink: var(--selected-ink);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-mark: var(--mark);
+  --color-mark-ink: var(--mark-ink);
+  --color-comment: var(--comment);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-on-danger: var(--on-danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-cursor-1: var(--cursor-1);
+  --color-cursor-2: var(--cursor-2);
+  --color-on-cursor: var(--on-cursor);
+  --color-scrim: var(--scrim);
+  --color-tag-grey-bg: var(--tag-grey-bg);
+  --color-tag-grey-ink: var(--tag-grey-ink);
+  --color-tag-blue-bg: var(--tag-blue-bg);
+  --color-tag-blue-ink: var(--tag-blue-ink);
+  --color-tag-green-bg: var(--tag-green-bg);
+  --color-tag-green-ink: var(--tag-green-ink);
+  --color-tag-amber-bg: var(--tag-amber-bg);
+  --color-tag-amber-ink: var(--tag-amber-ink);
+  --color-tag-rose-bg: var(--tag-rose-bg);
+  --color-tag-rose-ink: var(--tag-rose-ink);
+  --color-tag-violet-bg: var(--tag-violet-bg);
+  --color-tag-violet-ink: var(--tag-violet-ink);
+
+  --font-*: initial;
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  --default-font-family: var(--font-ui);
+  --default-mono-font-family: var(--font-code);
+
+  --text-*: initial;
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-lg: 1.0625rem;
+  --text-body: 1rem;
+  --text-code: 0.8438rem;
+  --text-h3: 1.125rem;
+  --text-h2: 1.375rem;
+  --text-h1: 1.75rem;
+  --text-title: 2.375rem;
+
+  --leading-*: initial;
+  --leading-ui: 1.4;
+  --leading-body: 1.65;
+  --leading-tight: 1.2;
+
+  --tracking-*: initial;
+  --tracking-title: -0.018em;
+
+  --radius-*: initial;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-*: initial;
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+
+  /* `h-control`, `size-control`, `h-row`, `w-sidebar` and so on follow the responsive sizes. */
+  --spacing-control: var(--control-h);
+  --spacing-row: var(--row-h);
+  --spacing-topbar: var(--topbar-h);
+  --spacing-sidebar: var(--sidebar-w);
+  --spacing-panel: var(--panel-w);
+  --spacing-gutter: var(--page-gutter);
+  --container-measure: var(--measure);
+
+  /* `shell:` is the width from which the sidebar is a column and no longer a drawer, `wide:` the
+     one from which the panel is a column and no longer a sheet. In px: see tokens.css. */
+  --breakpoint-*: initial;
+  --breakpoint-shell: 760px;
+  --breakpoint-wide: 1000px;
+
+  --ease-*: initial;
+  --ease-out: var(--easing);
+  --default-transition-duration: var(--dur-fast);
+  --default-transition-timing-function: var(--easing);
+
+  --animate-*: initial;
+  --animate-spin: ui-spin 0.7s linear infinite;
+  --animate-skeleton: ui-appear 1ms 150ms both, ui-pulse 1.6s 150ms ease-in-out infinite;
+  --animate-rise: ui-rise var(--dur-base) var(--easing);
+}

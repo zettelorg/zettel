@@ -1,5 +1,7 @@
 //! Stemming, chosen by script.
 
+use std::panic::catch_unwind;
+
 use rust_stemmers::{Algorithm, Stemmer};
 
 /// Shorter words carry no inflection worth removing.
@@ -38,24 +40,28 @@ impl Script {
 
 /// The stem of a folded word, or `None` if such words are not stemmed. Words that mix scripts, or
 /// letters and digits, are codes and names, and are left alone.
+///
+/// The stemmer panics on a few Greek words, such as `ισαισα`. No text may bring down the caller, so
+/// a word it fails on counts as one without a stem. That is the same for pages and queries, which
+/// therefore still find each other.
 pub(super) fn stem(word: &str) -> Option<String> {
     let script = Script::of(word.chars().next()?)?;
     let is_long_enough = word.chars().nth(MIN_CHARS - 1).is_some();
     if !is_long_enough || word.chars().any(|c| Script::of(c) != Some(script)) {
         return None;
     }
-    let stem = script.stemmer().stem(word).into_owned();
+    let stem = catch_unwind(|| script.stemmer().stem(word).into_owned()).ok()?;
     (!stem.is_empty()).then_some(stem)
 }
 
-/// Whether the stem of `word` is `stem`.
-pub(super) fn has_stem(word: &str, stem: &str) -> bool {
-    // The English stemmer never changes the first letter, so most words need no stemming here.
-    let first = word.as_bytes().first();
-    if first.is_some_and(u8::is_ascii) && first != stem.as_bytes().first() {
-        return false;
+/// The first letter the stem of `word` will have, if that is certain: the English and Russian
+/// stemmers only change endings. Lets callers skip words that cannot have the stem they look for.
+pub(super) fn stem_initial(word: &str) -> Option<char> {
+    let first = word.chars().next()?;
+    match Script::of(first)? {
+        Script::Latin | Script::Cyrillic => Some(first),
+        Script::Greek | Script::Arabic => None,
     }
-    self::stem(word).as_deref() == Some(stem)
 }
 
 #[cfg(test)]
@@ -85,6 +91,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn words_the_stemmer_fails_on_have_no_stem() {
+        for word in ["ισαισα", "ισαισε", "αβραινετε"] {
+            assert_eq!(stem(word), None, "{word}");
+        }
+        assert_eq!(stem("παιρνετε").as_deref(), Some("παιρν"));
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(20_000))]
 
@@ -96,9 +110,8 @@ mod tests {
         }
 
         #[test]
-        fn english_stems_keep_the_first_letter(word in "[a-z]{3,16}") {
-            let stem = stem(&word).unwrap();
-            prop_assert!(has_stem(&word, &stem));
+        fn stems_begin_as_announced(word in "[a-z]{3,16}|[а-яіїєґ]{3,16}") {
+            prop_assert_eq!(stem(&word).unwrap().chars().next(), stem_initial(&word));
         }
     }
 }

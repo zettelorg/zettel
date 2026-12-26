@@ -5,28 +5,26 @@
 use std::collections::BTreeMap;
 
 use zettel_doc::search::{
-    Block, BlockKind, LastWord, ParsedQuery, SearchIn, SearchQuery, index_page, parse_query,
+    Block, BlockKind, Candidate, Confirmation, LastWord, ParsedQuery, SearchIn, SearchQuery,
+    SnippetWidth, parse_query,
 };
 
 /// A `tsvector`: lexemes with their positions.
 #[derive(Debug)]
 pub(crate) struct Vector(BTreeMap<String, Vec<u16>>);
 
-/// A `tsquery`: phrases that must all match, or not match.
+/// A `tsquery`.
 #[derive(Debug)]
-pub(crate) struct Query(Vec<Condition>);
-
-#[derive(Debug)]
-struct Condition {
-    is_excluded: bool,
-    first: Vec<Operand>,
-    rest: Vec<(u16, Vec<Operand>)>,
-}
-
-#[derive(Debug)]
-struct Operand {
-    lexeme: String,
-    is_prefix: bool,
+pub(crate) enum Query {
+    Word {
+        lexeme: String,
+        is_prefix: bool,
+    },
+    Not(Box<Query>),
+    And(Vec<Query>),
+    Or(Vec<Query>),
+    /// The first operand, then the others with their distance from the one before.
+    Sequence(Box<Query>, Vec<(u16, Query)>),
 }
 
 struct Reader<'a>(&'a str);
@@ -64,40 +62,57 @@ impl Reader<'_> {
         number
     }
 
-    fn operand(&mut self) -> Operand {
-        Operand {
-            lexeme: self.quoted(),
-            is_prefix: self.eat(":*"),
+    fn any(&mut self) -> Query {
+        self.list(" | ", Self::all, Query::Or)
+    }
+
+    fn all(&mut self) -> Query {
+        self.list(" & ", Self::sequence, Query::And)
+    }
+
+    fn list(
+        &mut self,
+        separator: &str,
+        item: fn(&mut Self) -> Query,
+        make: fn(Vec<Query>) -> Query,
+    ) -> Query {
+        let mut items = vec![item(self)];
+        while self.eat(separator) {
+            items.push(item(self));
+        }
+        if items.len() > 1 {
+            make(items)
+        } else {
+            items.remove(0)
         }
     }
 
-    fn step(&mut self) -> Vec<Operand> {
-        if !self.eat("(") {
-            return vec![self.operand()];
-        }
-        let mut operands = vec![self.operand()];
-        while self.eat(" | ") {
-            operands.push(self.operand());
-        }
-        self.expect(")");
-        operands
-    }
-
-    fn condition(&mut self) -> Condition {
-        let is_excluded = self.eat("!");
-        self.expect("(");
-        let first = self.step();
+    fn sequence(&mut self) -> Query {
+        let first = self.operand();
         let mut rest = Vec::new();
         while self.eat(" <") {
             let distance = self.number();
             self.expect("> ");
-            rest.push((distance, self.step()));
+            rest.push((distance, self.operand()));
         }
-        self.expect(")");
-        Condition {
-            is_excluded,
-            first,
-            rest,
+        if rest.is_empty() {
+            return first;
+        }
+        Query::Sequence(Box::new(first), rest)
+    }
+
+    fn operand(&mut self) -> Query {
+        if self.eat("!") {
+            return Query::Not(Box::new(self.operand()));
+        }
+        if self.eat("(") {
+            let query = self.any();
+            self.expect(")");
+            return query;
+        }
+        Query::Word {
+            lexeme: self.quoted(),
+            is_prefix: self.eat(":*"),
         }
     }
 }
@@ -135,56 +150,61 @@ impl Vector {
         Self(lexemes)
     }
 
-    fn positions(&self, operands: &[Operand]) -> Vec<u16> {
-        let found = |operand: &Operand| -> Vec<u16> {
-            self.0
-                .iter()
-                .filter(|(lexeme, _)| {
-                    **lexeme == operand.lexeme
-                        || (operand.is_prefix && lexeme.starts_with(&operand.lexeme))
-                })
-                .flat_map(|(_, positions)| positions.clone())
-                .collect()
-        };
-        operands.iter().flat_map(found).collect()
+    fn positions(&self, word: &str, is_prefix: bool) -> Vec<u16> {
+        self.0
+            .iter()
+            .filter(|(lexeme, _)| *lexeme == word || (is_prefix && lexeme.starts_with(word)))
+            .flat_map(|(_, positions)| positions.clone())
+            .collect()
     }
 }
 
 impl Query {
     pub(crate) fn parse(literal: &str) -> Self {
         let mut reader = Reader(literal);
-        let mut conditions = vec![reader.condition()];
-        while reader.eat(" & ") {
-            conditions.push(reader.condition());
-        }
+        let query = reader.any();
         assert_eq!(reader.0, "");
-        assert!(!conditions[0].is_excluded, "a query must require something");
-        Self(conditions)
+        query
     }
 
     pub(crate) fn matches(&self, vector: &Vector) -> bool {
-        self.0.iter().all(|condition| {
-            let mut ends = vector.positions(&condition.first);
-            for (distance, step) in &condition.rest {
-                let next = vector.positions(step);
-                ends = ends
-                    .into_iter()
-                    .map(|end| end + distance)
-                    .filter(|end| next.contains(end))
-                    .collect();
+        match self {
+            Self::Not(query) => !query.matches(vector),
+            Self::And(queries) => queries.iter().all(|query| query.matches(vector)),
+            Self::Or(queries) => queries.iter().any(|query| query.matches(vector)),
+            Self::Word { .. } | Self::Sequence(..) => !self.ends(vector).is_empty(),
+        }
+    }
+
+    /// The positions where a word or sequence ends.
+    fn ends(&self, vector: &Vector) -> Vec<u16> {
+        match self {
+            Self::Word { lexeme, is_prefix } => vector.positions(lexeme, *is_prefix),
+            Self::Or(queries) => queries
+                .iter()
+                .flat_map(|query| query.ends(vector))
+                .collect(),
+            Self::Sequence(first, rest) => {
+                let mut ends = first.ends(vector);
+                for (distance, step) in rest {
+                    let next = step.ends(vector);
+                    ends.retain_mut(|end| {
+                        *end += distance;
+                        next.contains(end)
+                    });
+                }
+                ends
             }
-            ends.is_empty() == condition.is_excluded
-        })
+            Self::Not(_) | Self::And(_) => panic!("not in a sequence"),
+        }
     }
 }
 
-/// The vector of a page titled "A title".
-pub(crate) fn vector(text: &str) -> Vector {
-    let block = Block {
+pub(crate) fn block(text: &str) -> Block<'_> {
+    Block {
         kind: BlockKind::Text,
         text,
-    };
-    Vector::parse(index_page("A title", [block]).tsvector.as_str())
+    }
 }
 
 pub(crate) fn search(input: &str, last_word: LastWord) -> Option<SearchQuery> {
@@ -194,8 +214,25 @@ pub(crate) fn search(input: &str, last_word: LastWord) -> Option<SearchQuery> {
     }
 }
 
-/// Whether searching for `input` finds a page with this text.
-pub(crate) fn finds(input: &str, last_word: LastWord, text: &str) -> bool {
-    let query = search(input, last_word).expect("a query");
-    Query::parse(query.to_tsquery(SearchIn::WholePage).as_str()).matches(&vector(text))
+pub(crate) fn strictly(query: &SearchQuery, page: &Vector) -> bool {
+    Query::parse(query.to_tsquery(SearchIn::WholePage).as_str()).matches(page)
+}
+
+/// Whether the page is a candidate, or found by a query that needs none.
+pub(crate) fn relaxedly(query: &SearchQuery, page: &Vector) -> bool {
+    match query.candidates() {
+        Some(search) => Query::parse(search.tsquery().as_str()).matches(page),
+        None => strictly(query, page),
+    }
+}
+
+/// Whether reading a page titled "A title" confirms it. `None` if the query needs no confirming.
+pub(crate) fn confirms(query: &SearchQuery, text: &str) -> Option<bool> {
+    let mut search = query.candidates()?;
+    let width = SnippetWidth::default();
+    match search.confirm(Candidate::new(()), "A title", &[block(text)], width) {
+        Confirmation::Confirmed(_) => Some(true),
+        Confirmation::Rejected => Some(false),
+        Confirmation::Unchecked(_) => panic!("a page beyond the limit"),
+    }
 }

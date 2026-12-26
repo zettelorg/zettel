@@ -1,10 +1,8 @@
+@import "./ui/styles/fonts.css";
 @import "tailwindcss";
+@import "./ui/styles/tokens.css";
+@import "./ui/styles/theme.css";
+@import "./ui/styles/base.css";
 
-@theme {
-  --font-sans: ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-}
-
-:root {
-  color-scheme: light dark;
-}
+/* Development only, with its own stylesheet: see gallery/gallery.css. */
+@source not "./gallery";

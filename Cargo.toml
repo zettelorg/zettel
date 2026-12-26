@@ -87,10 +87,10 @@ anyhow = "1.0.105"
 thiserror = "2.0.21"
 
 # --- text analysis (search) ---
-unicode-normalization = "0.1.26"
-unicode-segmentation = "1.14.0"
-# Exact on purpose: stems are stored in the search index, so a release that changes any stem must
+# Exact on purpose: their output is stored in the search index, so a release that changes any must
 # arrive together with a bump of `ANALYZER_VERSION` in crates/doc.
+unicode-normalization = "=0.1.26"
+unicode-segmentation = "=1.14.0"
 rust-stemmers = "=1.2.0"
 
 # --- database ---
