@@ -28,6 +28,7 @@ const account = () => import("@/features/account");
 const settings = () => import("@/features/settings");
 const admin = () => import("@/features/admin");
 const sso = () => import("@/features/sso");
+const tree = () => import("@/features/tree");
 const page = () => import("@/features/page");
 const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
@@ -45,7 +46,8 @@ const unseen = () => undefined;
  * reported by whoever needs it.
  *
  * - The code: the entrance for its own addresses and for a browser that belongs to nobody, which
- *   is about to be sent there; else the shell. The sign-in page never loads the shell.
+ *   is about to be sent there; else the shell, and with it the tree of pages for an address in a
+ *   workspace. The sign-in page loads neither.
  * - The ways to sign in, for a browser that belongs to nobody: whatever address it opens, the
  *   start page first of all, it nearly always ends at the sign-in page. Setting the server up and
  *   choosing a new password offer no sign-in.
@@ -56,6 +58,7 @@ function askEarly(pathname: string): void {
   const owner = diskOwner();
   const code = owner === null || entrance.includes(pathname) ? auth : shell;
   void code().catch(unseen);
+  if (code === shell && pathname.startsWith("/w/")) void tree().catch(unseen);
   if (owner === null && !withoutSignIn.includes(pathname)) {
     void queryClient.query(signInMethodsQuery).catch(unseen);
   }
@@ -217,26 +220,36 @@ const workspace = createRoute({
   component: WorkspaceLayout,
 });
 
-const home = createRoute({
+/**
+ * Around every screen of a workspace: its pages, kept current, and the tree of them in the
+ * sidebar. It has no path of its own.
+ */
+const pages = createRoute({
   getParentRoute: () => workspace,
+  id: "pages",
+  component: lazyRouteComponent(tree, "PagesLayout"),
+});
+
+const home = createRoute({
+  getParentRoute: () => pages,
   path: "/",
   component: lazyRouteComponent(shell, "WorkspaceHome"),
 });
 
 const pageScreen = createRoute({
-  getParentRoute: () => workspace,
+  getParentRoute: () => pages,
   path: "/p/$pageRef",
   component: lazyRouteComponent(page, "PageScreen"),
 });
 
 const trashed = createRoute({
-  getParentRoute: () => workspace,
+  getParentRoute: () => pages,
   path: "/trash",
   component: lazyRouteComponent(trash, "TrashPage"),
 });
 
 const settingsLayout = createRoute({
-  getParentRoute: () => workspace,
+  getParentRoute: () => pages,
   path: "/settings",
   component: lazyRouteComponent(settings, "SettingsLayout"),
 });
@@ -368,7 +381,9 @@ export const routeTree = root.addChildren([
   signedIn.addChildren([
     noWorkspace,
     framed.addChildren([
-      workspace.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+      workspace.addChildren([
+        pages.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+      ]),
       profile,
       security,
       instanceAdmin.addChildren([adminStart, users, adminAudit, adminSso]),

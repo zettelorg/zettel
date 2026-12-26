@@ -1,6 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { createLink } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
 
+import { signInMethodsQuery } from "@/api/sign-in-methods";
+import type { NewAccounts, SsoProvider } from "@/api/types";
 import { useSession } from "@/app/session";
 import { Button, cx } from "@/ui";
 import { buttonBase, buttonVariants } from "@/ui/Button";
@@ -68,10 +71,26 @@ export function WayOn() {
   );
 }
 
-/** Nobody makes an account by themselves, so the pages that could be mistaken for one say how. */
-export const howToGetAnAccount = (
-  <p>No account yet? Accounts are made from invite links. Ask someone who is here.</p>
-);
+/** How somebody without an account gets one, by what the server says about new accounts. */
+const waysToAnAccount = {
+  invited: () => "No account yet? Accounts are made from invite links. Ask someone who is here.",
+  // Signing in through the provider is what makes the account.
+  anyone: ([provider]) =>
+    provider === undefined
+      ? null
+      : `No account yet? Continue with ${provider.name}, and one is made for you.`,
+} as const satisfies Record<NewAccounts, (providers: readonly SsoProvider[]) => string | null>;
+
+/**
+ * For the pages that could be mistaken for a place to make an account: nobody makes one by
+ * filling in a form here, so they say how it is done on this server. Nothing is said until the
+ * server has said which way it is.
+ */
+export function HowToGetAnAccount() {
+  const { data } = useQuery(signInMethodsQuery);
+  const way = data === undefined ? null : waysToAnAccount[data.new_accounts](data.providers);
+  return way === null ? null : <p>{way}</p>;
+}
 
 /** One line to copy or to look for, such as a command or a line of the server's log. */
 export function CodeLine({ children }: { children: ReactNode }) {

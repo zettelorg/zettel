@@ -36,6 +36,13 @@ pub(crate) struct Seen<T> {
     ended: Instant,
 }
 
+impl<T> Seen<T> {
+    /// Whether it was read so short a time ago that asking again would tell nothing new.
+    pub(crate) fn is_recent(&self) -> bool {
+        self.ended.elapsed() < PAUSE
+    }
+}
+
 impl<T> Clone for Seen<T> {
     fn clone(&self) -> Self {
         Self {

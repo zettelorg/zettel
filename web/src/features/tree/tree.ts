@@ -1,14 +1,41 @@
-/**
- * The pages of the open workspace, as far as they are loaded. Until the tree is built there is
- * only the state before the first answer; `ready`, with the tree, comes with it.
- */
-export interface TreeState {
-  status: "loading";
+import { createContext, use, useSyncExternalStore } from "react";
+
+import type { Live } from "./live";
+import { TreeStore, type TreeState, type TreeView } from "./store";
+
+/** The tree of the workspace on screen. `PagesLayout` provides it to every screen below it. */
+export const LiveTree = createContext<Live | null>(null);
+
+/** What there is to show outside a workspace: a tree that never loads. */
+const idle = new TreeStore(
+  {
+    part: () => new Promise(() => undefined),
+    pages: () => Promise.resolve([]),
+    spaces: () => new Promise(() => undefined),
+  },
+  { gone: () => undefined, saved: () => undefined, spaces: () => undefined },
+  () => undefined,
+);
+
+/** The tree with everything the sidebar shows of it. */
+export function useTreeView(): TreeView {
+  const { subscribe, view } = use(LiveTree)?.store ?? idle;
+  return useSyncExternalStore(subscribe, view);
 }
 
-const loading: TreeState = { status: "loading" };
-
-/** The tree of the workspace in the address. */
+/**
+ * The pages of the workspace in the address: `loading` until the server's tree is there, or one
+ * that was saved in this browser. It is kept current from then on, and already shows the changes
+ * the person made that the server has not answered yet.
+ */
 export function useTree(): TreeState {
-  return loading;
+  return useTreeView().state;
+}
+
+/** The tree's connection, for the parts that change it. */
+export function useLive(): Live {
+  const live = use(LiveTree);
+  if (live === null)
+    throw new Error("This needs the pages of a workspace: render it below PagesLayout.");
+  return live;
 }

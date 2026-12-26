@@ -11,7 +11,6 @@ use crate::app_error::AppError;
 use crate::auth::{Scoped, WorkspaceAdminSession};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct OrphanPath {
@@ -35,10 +34,10 @@ pub(crate) struct OrphanPath {
     )
 )]
 pub(crate) async fn list_orphans(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdminSession>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdminSession>,
 ) -> Result<Json<Vec<OrphanedAccess>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().orphans(&scope).await?))
 }
 
 /// Gives the caller full access to a space or a page that nobody has full access to.
@@ -65,12 +64,12 @@ pub(crate) async fn list_orphans(
     )
 )]
 pub(crate) async fn take_over_orphan(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<WorkspaceAdminSession>,
-    PathParams(OrphanPath {
-        access_list_id: _access_list_id,
-    }): PathParams<OrphanPath>,
-    Body(_body): Body<Takeover>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<WorkspaceAdminSession>,
+    PathParams(OrphanPath { access_list_id }): PathParams<OrphanPath>,
+    Body(body): Body<Takeover>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    let db = state.db();
+    db.take_over(&scope, access_list_id, &body.reason).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

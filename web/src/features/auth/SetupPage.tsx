@@ -7,7 +7,7 @@ import { FormError, TextField } from "@/ui";
 import { AuthPage } from "@/lib/auth-page";
 
 import { AccountFields } from "./AccountFields";
-import { CodeLine, howToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
+import { CodeLine, HowToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
 import { linkKey, type LinkToken } from "./fragment-token";
 import { suggestSlug } from "./slug";
 import { setupLink, useSetup } from "./use-setup";
@@ -118,7 +118,7 @@ function AlreadySetUp() {
     <AuthPage
       title="Zettel is already set up"
       lead={<p>The setup link is no longer valid, because the first account exists.</p>}
-      footer={signedIn ? null : howToGetAnAccount}
+      footer={signedIn ? null : <HowToGetAnAccount />}
     >
       <WayOn />
     </AuthPage>

@@ -6,8 +6,7 @@
 //! Each operation has one [`Case`] with ids that exist and a body that is valid, so a refusal can only
 //! come from who is calling.
 //!
-//! A new route needs a case in the file of its area. While its handler is a stub, the case is also
-//! in that file's `NOT_BUILT`; take it out when the handler is written.
+//! A new route needs a case in the file of its area.
 
 mod cases_identity;
 mod cases_live;
@@ -50,15 +49,9 @@ struct Case {
     success: StatusCode,
 }
 
-/// The cases of one area, and which of them end in a stub.
-struct Area {
-    cases: Vec<Case>,
-    not_built: &'static [&'static str],
-}
-
-/// Their cases end in a refusal, because the world of the sweep has no provider and is claimed. They are
-/// compared with the document where they succeed: `identity/setup.rs` and `sso/`.
-const SUCCEEDS_ELSEWHERE: [&str; 5] = [
+/// Their cases end in a refusal, because the world of the sweep has no provider and is claimed. The test in
+/// `sso/elsewhere.rs` has each of them succeed, and so compares it with the document.
+pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 5] = [
     "POST /api/setup",
     "POST /api/auth/sso/{provider}/start",
     "GET /api/auth/connect",
@@ -72,19 +65,17 @@ const WORKSPACE: &str = "/api/workspaces/{workspace_id}";
 struct Sweep<'a> {
     case: &'a Case,
     promise: &'a Promise,
-    is_built: bool,
     world: World,
     db: TestDb,
     app: App,
 }
 
 impl<'a> Sweep<'a> {
-    async fn new(case: &'a Case, promise: &'a Promise, is_built: bool) -> Result<Self> {
+    async fn new(case: &'a Case, promise: &'a Promise) -> Result<Self> {
         let db = TestDb::new().await?;
         Ok(Self {
             case,
             promise,
-            is_built,
             world: World::create(&db).await?,
             app: App::new(&db),
             db,
@@ -168,9 +159,9 @@ impl Sweep<'_> {
         if self.method()? == Method::GET {
             self.the_whole_audience_gets_in().await?;
         }
-        let before = effects::Rows::read(&self.db, &self.world.a).await?;
+        let before = effects::Rows::read(&self.db).await?;
         self.the_caller_succeeds().await?;
-        let after = effects::Rows::read(&self.db, &self.world.a).await?;
+        let after = effects::Rows::read(&self.db).await?;
         effects::check(self.promise.effect(), &before, &after)
     }
 
@@ -283,10 +274,7 @@ impl Sweep<'_> {
             let answer = both.add_to(self.call(&params)?).send().await?;
             let unknown = answer.status == StatusCode::NOT_FOUND
                 || (self.method()? == Method::DELETE && answer.status == StatusCode::NO_CONTENT);
-            ensure!(
-                unknown || self.is_stub(&answer),
-                "{name} of another workspace: {answer:?}"
-            );
+            ensure!(unknown, "{name} of another workspace: {answer:?}");
         }
         self.what_is_sent_cannot_name_another_workspace(&other)
             .await?;
@@ -313,7 +301,7 @@ impl Sweep<'_> {
         );
         let is_empty = answer.status == StatusCode::OK && levels::is_empty_list(&answer.body);
         ensure!(
-            is_refused || is_empty || self.is_stub(&answer),
+            is_refused || is_empty,
             "what was sent names something in another workspace: {answer:?}"
         );
         Ok(())
@@ -383,7 +371,7 @@ impl Sweep<'_> {
         }
         for (who, credential) in callers {
             let answer = self.send_as(&credential).await?;
-            let got_in = answer.status == self.case.success || self.is_stub(&answer);
+            let got_in = answer.status == self.case.success;
             ensure!(got_in, "{who} belongs to the audience: {answer:?}");
         }
         Ok(())
@@ -400,55 +388,31 @@ impl Sweep<'_> {
             (Some(actor), _, _) => Credential::cookie(actor),
         };
         let answer = self.send_as(&caller).await?;
-        if self.is_built {
-            ensure!(answer.status == self.case.success, "it failed: {answer:?}");
-            if let Some(operation) = self
-                .promise
-                .operation
-                .filter(|_| answer.status.is_success())
-            {
-                let has_items = described::has_items(operation, &answer)?;
-                ensure!(
-                    has_items,
-                    "an empty list shows nothing of its type: {answer:?}"
-                );
-            }
-        } else {
+        ensure!(answer.status == self.case.success, "it failed: {answer:?}");
+        let operation = self.promise.operation;
+        if let Some(operation) = operation.filter(|_| answer.status.is_success()) {
+            let has_items = described::has_items(operation, &answer)?;
             ensure!(
-                self.is_stub(&answer),
-                "it does something now, so take it out of NOT_BUILT: {answer:?}"
+                has_items,
+                "an empty list shows nothing of its type: {answer:?}"
             );
         }
         Ok(())
     }
-
-    /// Whether the request got through to a handler that is not written yet.
-    fn is_stub(&self, answer: &Answer) -> bool {
-        !self.is_built && answer.is_stub
-    }
 }
 
 /// Runs every case of one area and reports all that fail.
-async fn sweep(area: Area) -> Result<()> {
+async fn sweep(cases: Vec<Case>) -> Result<()> {
     let promises = promises()?;
-    let unknown: Vec<_> = area
-        .not_built
-        .iter()
-        .filter(|op| !area.cases.iter().any(|case| case.op == **op))
-        .collect();
-    ensure!(unknown.is_empty(), "NOT_BUILT without a case: {unknown:?}");
     let mut problems = Vec::new();
-    for case in &area.cases {
+    for case in &cases {
         let promise = promises.get(case.op).with_context(|| case.op.to_owned())?;
-        let is_built = !area.not_built.contains(&case.op);
-        let sweep = Sweep::new(case, promise, is_built).await?;
-        let mut found = vec![sweep.run().await];
+        let sweep = Sweep::new(case, promise).await?;
+        let swept = sweep.run().await;
         sweep.db.close().await?;
-        if is_built {
-            found.push(levels::check(case, promise).await);
-        }
+        let mut found = vec![swept, levels::check(case, promise).await];
         if promise.in_space() {
-            found.push(confined::check(case, promise, is_built).await);
+            found.push(confined::check(case, promise).await);
         }
         for problem in found.into_iter().filter_map(Result::err) {
             problems.push(format!("{}: {problem:#}", case.op));
@@ -462,14 +426,14 @@ async fn sweep(area: Area) -> Result<()> {
 fn every_operation_has_a_case() -> Result<()> {
     let mut left: BTreeSet<String> = promises()?.into_keys().collect();
     let areas = [
-        cases_identity::area(),
-        cases_tenancy::area(),
-        cases_sso::area(),
-        cases_spaces::area(),
-        cases_pages::area(),
-        cases_live::area(),
+        cases_identity::cases(),
+        cases_tenancy::cases(),
+        cases_sso::cases(),
+        cases_spaces::cases(),
+        cases_pages::cases(),
+        cases_live::cases(),
     ];
-    for case in areas.iter().flat_map(|area| &area.cases) {
+    for case in areas.iter().flatten() {
         assert!(
             left.remove(case.op),
             "{} is not in the OpenAPI document, or has two cases",
@@ -482,32 +446,32 @@ fn every_operation_has_a_case() -> Result<()> {
 
 #[tokio::test]
 async fn sweep_identity() -> Result<()> {
-    sweep(cases_identity::area()).await
+    sweep(cases_identity::cases()).await
 }
 
 #[tokio::test]
 async fn sweep_tenancy() -> Result<()> {
-    sweep(cases_tenancy::area()).await
+    sweep(cases_tenancy::cases()).await
 }
 
 #[tokio::test]
 async fn sweep_sso() -> Result<()> {
-    sweep(cases_sso::area()).await
+    sweep(cases_sso::cases()).await
 }
 
 #[tokio::test]
 async fn sweep_spaces() -> Result<()> {
-    sweep(cases_spaces::area()).await
+    sweep(cases_spaces::cases()).await
 }
 
 #[tokio::test]
 async fn sweep_pages() -> Result<()> {
-    sweep(cases_pages::area()).await
+    sweep(cases_pages::cases()).await
 }
 
 #[tokio::test]
 async fn sweep_live() -> Result<()> {
-    sweep(cases_live::area()).await
+    sweep(cases_live::cases()).await
 }
 
 fn no_params(_: &World) -> Vec<(&'static str, String)> {

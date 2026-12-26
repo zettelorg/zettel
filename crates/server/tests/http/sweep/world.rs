@@ -1,5 +1,6 @@
 //! Who calls, and how they prove it.
 
+use std::collections::BTreeSet;
 use std::ops::Deref;
 
 use anyhow::{Result, ensure};
@@ -174,6 +175,23 @@ pub(super) fn swapped(world: &World) -> World {
         pages: world.pages_of_b.clone(),
         pages_of_b: world.pages.clone(),
     }
+}
+
+/// Every row there is, each with the name of its table. Without the times that a request may leave behind
+/// whatever it does.
+pub(super) async fn all_rows(db: &TestDb) -> Result<BTreeSet<String>> {
+    let rows = db
+        .texts(
+            "SELECT c.relname || ' ' || row::text
+               FROM pg_class c, unnest(xpath('//r/text()', query_to_xml(format(
+                      'SELECT to_jsonb(t) - ''last_used_at'' - ''last_seen_at'' AS r FROM %I t',
+                      c.relname), true, false, ''))) AS row
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'",
+            &[],
+        )
+        .await?;
+    ensure!(rows.len() > 50, "the world has too few rows: {rows:?}");
+    Ok(rows.into_iter().flatten().collect())
 }
 
 /// Every row of a workspace, to see whether something changed. The tables come from the catalog, so

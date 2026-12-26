@@ -1,28 +1,28 @@
-//! `x-effect`, by what happens. A route that only reads changes nothing in the workspace. A route after which people can see or do more or less than before has
-//! the effect `share`, or `destroy`. Whoever asks a person before such a route is called goes by that
-//! word, and a name or a body does not always tell.
+//! `x-effect`, by what happens. After `read` everything is as it was, and after `add` everything that was
+//! there is as it was. A route after which people can see or do more or less than before has the effect
+//! `share`, or `destroy`. Whoever asks a person before such a route is called goes by that word, and a
+//! name or a body does not always tell.
 
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_ops::Effect;
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::Fixture;
 
-use super::world::tenant_rows;
+use super::world::all_rows;
 
 /// What is stored, at one moment.
 pub(super) struct Rows {
     access: Access,
-    /// Everything in workspace A.
-    all: Vec<Option<String>>,
+    /// Every row of every table.
+    all: BTreeSet<String>,
 }
 
 impl Rows {
-    pub(super) async fn read(db: &TestDb, workspace: &Fixture) -> Result<Self> {
+    pub(super) async fn read(db: &TestDb) -> Result<Self> {
         Ok(Self {
             access: Access::read(db).await?,
-            all: tenant_rows(db, workspace).await?,
+            all: all_rows(db).await?,
         })
     }
 }
@@ -53,7 +53,21 @@ impl Access {
                         concat_ws(',', workspace_id, group_id, user_id) FROM group_members
                  UNION ALL
                  SELECT concat_ws(' ', 'page', id, 'uses', access_list_id) || '|' ||
-                        concat_ws(',', workspace_id, id) FROM pages",
+                        concat_ws(',', workspace_id, id) FROM pages
+                 UNION ALL
+                 SELECT concat_ws(' ', 'token', id, scope) || '|' ||
+                        concat_ws(',', workspace_id, user_id) FROM api_tokens
+                 UNION ALL
+                 SELECT concat_ws(' ', 'invite', id, md5(token_sha256), accepted_at) || '|' ||
+                        workspace_id FROM invites
+                 UNION ALL
+                 SELECT concat_ws(' ', 'account', id, instance_role, disabled_at) || '|' || id FROM users
+                 UNION ALL
+                 SELECT concat_ws(' ', 'connected', user_id, admin_group) || '|' || user_id
+                   FROM identities
+                 UNION ALL
+                 SELECT concat_ws(' ', 'reset link', user_id, md5(token_sha256)) || '|' || user_id
+                   FROM password_resets",
                 &[],
             )
             .await?;
@@ -87,11 +101,16 @@ impl Access {
 
 /// Fails if something changed between `before` and `after` that `effect` does not say.
 pub(super) fn check(effect: Option<Effect>, before: &Rows, after: &Rows) -> Result<()> {
+    let gone: Vec<_> = before.all.difference(&after.all).collect();
+    let new: Vec<_> = after.all.difference(&before.all).collect();
+    let is_kept = match effect {
+        Some(Effect::Read) => gone.is_empty() && new.is_empty(),
+        Some(Effect::Add) => gone.is_empty(),
+        Some(Effect::Change | Effect::Share | Effect::Destroy) | None => true,
+    };
     ensure!(
-        effect != Some(Effect::Read) || before.all == after.all,
-        "it reads, and something has changed: {:?} became {:?}",
-        before.all,
-        after.all
+        is_kept,
+        "the effect is {effect:?}, and {gone:?} became {new:?}"
     );
     let changed = before.access.changed(&after.access)?;
     ensure!(
@@ -109,7 +128,7 @@ fn a_route_that_does_not_say_that_it_shares_is_found() -> Result<()> {
             rows: set(rows),
             ids: set(ids),
         },
-        all: Vec::new(),
+        all: BTreeSet::new(),
     };
     let before = state(
         &["page p uses l|w,p", "member u guest|w,u"],
@@ -162,16 +181,23 @@ fn a_route_that_does_not_say_that_it_shares_is_found() -> Result<()> {
 }
 
 #[test]
-fn a_route_that_reads_and_changes_something_is_found() {
-    let state = |row: &str| Rows {
+fn a_route_that_does_more_than_read_or_add_is_found() {
+    let state = |rows: &[&str]| Rows {
         access: Access {
             rows: BTreeSet::new(),
             ids: BTreeSet::new(),
         },
-        all: vec![Some(row.to_owned())],
+        all: rows.iter().map(|row| (*row).to_owned()).collect(),
     };
-    let (before, after) = (state("a"), state("b"));
-    assert!(check(Some(Effect::Read), &before, &before).is_ok());
-    assert!(check(Some(Effect::Read), &before, &after).is_err());
-    assert!(check(Some(Effect::Change), &before, &after).is_ok());
+    let before = state(&["a", "b"]);
+    for (after, reads, adds) in [
+        (state(&["a", "b"]), true, true),
+        (state(&["a", "b", "c"]), false, true),
+        (state(&["a", "c"]), false, false),
+        (state(&["a"]), false, false),
+    ] {
+        let fits = |effect| check(Some(effect), &before, &after).is_ok();
+        assert_eq!((fits(Effect::Read), fits(Effect::Add)), (reads, adds));
+        assert!(fits(Effect::Change));
+    }
 }

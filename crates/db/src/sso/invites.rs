@@ -21,8 +21,8 @@ impl Db {
     /// Joins the workspace of an invite through the provider, with a new account for somebody who has
     /// none, and signs in. One transaction, so an invite makes at most one account.
     ///
-    /// Somebody who is in the workspace already is signed in, and the invite stays open. So it does
-    /// after every refusal.
+    /// Somebody who is in the workspace already is signed in, and the invite stays open, unless it is for
+    /// a page, which they get. It also stays open after every refusal.
     ///
     /// # Errors
     ///

@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_swagger_ui::SwaggerUi;
 use zettel_api::ApiErrorCode;
 
-use crate::openapi::describe;
+use crate::openapi::{describe, describe_layers};
 use crate::{
     ApiError, AppState, events, http, identity, meta, pages, personal, sharing, spa, spaces, sso,
     tenancy,
@@ -31,7 +31,7 @@ pub fn router(state: AppState) -> Router {
 /// the same `routes!(..)`, which reads the path and the method from each
 /// `#[utoipa::path]`, so a route cannot be served without being documented.
 pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
-    OpenApiRouter::with_openapi(describe())
+    let (routes, mut document) = OpenApiRouter::with_openapi(describe())
         .merge(meta::routes())
         .merge(identity::routes())
         .merge(tenancy::routes())
@@ -41,7 +41,9 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(sharing::routes())
         .merge(personal::routes())
         .merge(events::routes())
-        .split_for_parts()
+        .split_for_parts();
+    describe_layers(&mut document);
+    (routes, document)
 }
 
 /// Everything outside the API is the single-page app (or a hint that it was not

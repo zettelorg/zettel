@@ -27,12 +27,14 @@ pub(super) struct Pace {
     pub(super) check: Duration,
 }
 
-impl Pace {
-    pub(super) const DEFAULT: Self = Self {
-        ping: Duration::from_secs(20),
-        silence: Duration::from_secs(60),
-        check: Duration::from_secs(5 * 60),
-    };
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            ping: Duration::from_secs(20),
+            silence: Duration::from_secs(60),
+            check: Duration::from_secs(5 * 60),
+        }
+    }
 }
 
 /// Serves one client until it leaves, there is a reason to end it, or the server stops.
@@ -113,4 +115,4 @@ async fn close(
 
 #[cfg(test)]
 #[path = "socket_tests/mod.rs"]
-mod tests;
+pub(super) mod tests;

@@ -184,6 +184,16 @@ describe("a browser that somebody signed out of", () => {
     );
   });
 
+  it("says only what went wrong after a failure at the provider, which is the news then", async () => {
+    markSignedOut();
+    mockApi({ [METHODS]: () => methods() });
+    renderAt("/login?sso=provider_refused", options());
+
+    await providerButton();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText(/Somebody signed out of Zettel/)).not.toBeInTheDocument();
+  });
+
   it("leaves that to the page when the address says that they signed out just now, and to nobody in the dialog", async () => {
     markSignedOut();
     mockApi({ [METHODS]: () => methods() });

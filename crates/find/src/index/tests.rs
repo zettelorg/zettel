@@ -198,6 +198,55 @@ fn counts_are_of_pages() {
     assert_eq!((similar[0].word.as_str(), similar[0].pages), ("running", 1));
 }
 
+#[test]
+fn an_unfinished_compound_is_not_complete() {
+    let mut index = index(&[
+        "Release 2.4.1 notes",
+        "Host 10.0.0.1 and more",
+        "A follow-up call",
+    ]);
+    let newer = [
+        "2.4.10",
+        "2.4.11",
+        "2.4.12",
+        "2.4.13",
+        "10.0.0.12",
+        "10.0.0.13",
+        "follow-ups",
+    ];
+    let newer = (3..).zip(newer).map(|(number, title)| TitleRow {
+        age: Days::new(0.0),
+        ..row(number, title)
+    });
+    index.patch(newer, []);
+    assert_eq!(found(&index, "2.4.1"), [0, 3, 4, 5, 6]);
+    assert_eq!(found(&index, "10.0.0.1")[0], 1);
+    assert_eq!(found(&index, "follow-up")[0], 2);
+}
+
+#[test]
+fn a_title_that_lacks_a_common_word_is_not_fully_what_was_typed() {
+    let index = index(&[
+        "Budget",
+        "IT budget plan 2026",
+        "Paint",
+        "How to paint the garden fence",
+        "Tickets",
+        "The Who tickets for May",
+    ]);
+    assert_eq!(found(&index, "it budget"), [1, 0]);
+    assert_eq!(found(&index, "how to paint"), [3, 2]);
+    assert_eq!(found(&index, "the who tickets")[0], 5);
+}
+
+#[test]
+fn words_between_slashes_can_be_apart() {
+    let index = index(&["Liam and Emma", "Emma/Liam", "大阪と東京都", "1/2 finals"]);
+    assert_eq!(found(&index, "emma/liam"), [1, 0]);
+    assert_eq!(found(&index, "東京都/大阪"), [2]);
+    assert_eq!(found(&index, "2/1"), NONE);
+}
+
 /// `count` titles with the number at `*`.
 fn many(count: u32, title: &str) -> impl Iterator<Item = String> {
     (0..count).map(move |number| title.replace('*', &number.to_string()))

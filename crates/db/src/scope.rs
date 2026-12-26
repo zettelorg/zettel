@@ -37,7 +37,8 @@ enum EnteredWith {
         scope: TokenScope,
         reach: Reach,
     },
-    /// Nothing yet: the membership is made in this very transaction. Such a scope opens no other one.
+    /// Nothing: it is good in this very transaction, for which an invite is the reason. Such a scope opens no
+    /// other one.
     Joining,
 }
 
@@ -152,7 +153,8 @@ impl Scope {
         }
     }
 
-    /// Someone who becomes a member right now, at a browser. Only `LockedTx::join` may call this.
+    /// Someone who becomes a member right now, at a browser, or in whose name an invite is accepted. Only
+    /// `LockedTx::join` and `LockedTx::go_on_as` may call this.
     pub(crate) fn newcomer(
         workspace_id: WorkspaceId,
         user_id: UserId,

@@ -4,20 +4,13 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::{Caller, World};
-use super::{Area, Case, no_body, no_params, no_query};
-
-pub(super) fn area() -> Area {
-    Area {
-        cases: cases(),
-        not_built: &[],
-    }
-}
+use super::{Case, no_body, no_params, no_query};
 
 fn provider(_: &World) -> Vec<(&'static str, String)> {
     vec![("provider", "oidc".to_owned())]
 }
 
-fn cases() -> Vec<Case> {
+pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
             op: "GET /api/auth/methods",

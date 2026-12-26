@@ -4,15 +4,16 @@
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
-    ApiErrorCode, ApiTokenSecret, GroupId, GroupName, InviteId, InviteLabel, InviteLifetime,
-    InviteRole, NewApiToken, NewInvite, TokenLifetime, TokenName, TokenScope, UserId,
-    WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessListId, ApiErrorCode, ApiTokenSecret, GroupId, GroupName, InviteId, InviteLabel,
+    InviteLifetime, InviteRole, NewApiToken, NewInvite, TakeoverReason, TokenLifetime, TokenName,
+    TokenScope, UserId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 use zettel_db::{Db, Scope};
-use zettel_test_support::fixtures::World;
+use zettel_test_support::fixtures::{PageWorld, World};
 
 use super::invites::link;
 use super::{EVERYWHERE, code, tenant_rows, until_waiting};
+use crate::access::new_space;
 use crate::support::{scope, world};
 
 /// Everything in a workspace that takes a role above member.
@@ -31,9 +32,11 @@ enum Operation {
     RenewInvite,
     RevokeInvite,
     CreateAdminToken,
+    CreateSpace,
+    TakeOver,
 }
 
-const ALL: [Operation; 13] = [
+const ALL: [Operation; 15] = [
     Operation::Rename,
     Operation::Delete,
     Operation::ChangeRole,
@@ -47,6 +50,8 @@ const ALL: [Operation; 13] = [
     Operation::RenewInvite,
     Operation::RevokeInvite,
     Operation::CreateAdminToken,
+    Operation::CreateSpace,
+    Operation::TakeOver,
 ];
 
 /// What the operations are done to. Every id exists.
@@ -56,15 +61,17 @@ struct Targets {
     invite: InviteId,
     member: UserId,
     guest: UserId,
+    orphaned: AccessListId,
 }
 
 impl Targets {
-    fn of(world: &World) -> Self {
+    fn of(world: &World, pages: &PageWorld) -> Self {
         Self {
             group: world.a.group,
             invite: world.a.invite,
             member: world.a.member.id,
             guest: world.a.guest.id,
+            orphaned: pages.orphaned_list,
         }
     }
 }
@@ -85,7 +92,9 @@ impl Operation {
             | Self::CreateInvite
             | Self::RenewInvite
             | Self::RevokeInvite
-            | Self::CreateAdminToken => WorkspaceRole::Member,
+            | Self::CreateAdminToken
+            | Self::CreateSpace
+            | Self::TakeOver => WorkspaceRole::Member,
         }
     }
 
@@ -127,6 +136,14 @@ impl Operation {
                 let secret = ApiTokenSecret::from_bytes(&[1; 32]);
                 code(db.create_api_token(by, &new, &secret).await)
             }
+            Self::CreateSpace => {
+                let new = new_space("Other", None)?;
+                code(db.create_space(by, &new).await)
+            }
+            Self::TakeOver => {
+                let reason = TakeoverReason::try_from("Nobody is left".to_owned())?;
+                code(db.take_over(by, on.orphaned, &reason).await)
+            }
         })
     }
 }
@@ -134,7 +151,8 @@ impl Operation {
 #[tokio::test]
 async fn somebody_who_is_demoted_while_they_wait_is_refused() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let on = Targets::of(&world);
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let on = Targets::of(&world, &pages);
     let set_role = "UPDATE memberships SET role = $3 WHERE workspace_id = $1 AND user_id = $2";
     for operation in ALL {
         let by = scope(&db, &world.a.owner, world.a.id).await?;

@@ -6,8 +6,8 @@ use zettel_text::{Pattern, QueryTerm, Quoting, WordEnd};
 use crate::constants::{JOINED, PREFIX};
 use crate::quality::is_number;
 use crate::share::Share;
-use crate::terms::{Alternative, Form, Term};
-use crate::understand::offer_word;
+use crate::terms::{Alternative, Term};
+use crate::understand::{offer_phrase, offer_word};
 
 /// The digits between two separators. A fact, not a choice.
 const GROUP: usize = 3;
@@ -60,10 +60,7 @@ fn without_v(term: &mut Term, typed: &QueryTerm, first: &str) {
     if let Some(word) = words.first_mut() {
         first.clone_into(&mut word.pattern.text);
     }
-    term.offer(Alternative {
-        form: Form::Phrase(words),
-        credit: JOINED,
-    });
+    offer_phrase(term, &words, JOINED);
 }
 
 fn in_groups(number: &str, credit: Share) -> Alternative {

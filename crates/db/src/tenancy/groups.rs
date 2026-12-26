@@ -7,7 +7,7 @@ use zettel_api::{
 };
 
 use super::{commit_people, read_all};
-use crate::access::readers_of;
+use crate::access::{held, readers_of, stamp};
 use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit};
@@ -17,6 +17,8 @@ const MOST_GROUPS: i64 = 200;
 
 const TOO_MANY: Refusal =
     Refusal::new(ApiErrorCode::Conflict, "a workspace has at most 200 groups");
+
+pub(crate) const NO_GROUP: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such group");
 
 /// Groups of the workspace `$1`, with their members.
 macro_rules! groups {
@@ -61,8 +63,7 @@ async fn group(
         .bind(id.0)
         .fetch_optional(conn)
         .await?;
-    row.ok_or(Refusal::new(ApiErrorCode::NotFound, "no such group"))?
-        .try_into()
+    row.ok_or(NO_GROUP)?.try_into()
 }
 
 impl Db {
@@ -181,11 +182,13 @@ impl Db {
     async fn delete_group_once(&self, scope: &Scope, id: GroupId) -> Result<(), DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
         let members = readers_of(&mut tx, Grantee::Group { group_id: id }).await?;
+        let before = held(&mut tx).await?;
         sqlx::query("DELETE FROM groups WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
             .execute(tx.conn())
             .await?;
+        stamp(&mut tx, before, None).await?;
         let entry = WorkspaceAudit::GroupDeleted {
             group: id,
             name: &group.name,
@@ -255,6 +258,7 @@ impl Db {
         user: UserId,
     ) -> Result<(), DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
+        let before = held(&mut tx).await?;
         let removed = sqlx::query(
             "DELETE FROM group_members WHERE workspace_id = $1 AND group_id = $2 AND user_id = $3",
         )
@@ -266,6 +270,7 @@ impl Db {
         if removed.rows_affected() == 0 {
             return Ok(());
         }
+        stamp(&mut tx, before, Some(user)).await?;
         let entry = WorkspaceAudit::GroupMemberRemoved {
             user,
             group: &group.name,

@@ -5,6 +5,7 @@ mod connection;
 mod invites;
 mod links;
 mod logout;
+mod page_invites;
 mod races;
 mod roles;
 mod settle;

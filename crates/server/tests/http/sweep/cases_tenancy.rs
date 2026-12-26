@@ -4,20 +4,9 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::Caller;
-use super::{Area, Case, before_the_end, id_of, no_body, no_params, no_query};
+use super::{Case, before_the_end, id_of, no_body, no_params, no_query};
 
-/// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
-/// get shorter.
-const NOT_BUILT: &[&str] = &[];
-
-pub(super) fn area() -> Area {
-    Area {
-        cases: cases(),
-        not_built: NOT_BUILT,
-    }
-}
-
-fn cases() -> Vec<Case> {
+pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
             op: "POST /api/workspaces",
