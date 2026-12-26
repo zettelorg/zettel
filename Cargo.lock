@@ -610,6 +610,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clap_complete"
+version = "4.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a35200383f20018d41c14d1ab19c1727c697f544492143f7d93aa39f0187848"
+dependencies = [
+ "clap",
+]
+
+[[package]]
 name = "clap_derive"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3630,6 +3639,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "toml_edit"
+version = "0.25.22+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
+dependencies = [
+ "indexmap 2.15.0",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
 name = "toml_parser"
 version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3963,6 +3987,12 @@ name = "unicode-segmentation"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "untrusted"
@@ -4470,6 +4500,9 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "winx"
@@ -4678,6 +4711,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-cli"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "clap",
+ "clap_complete",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml_edit",
+ "unicode-width",
+ "utoipa",
+ "zettel-api",
+ "zettel-ops",
+ "zettel-server",
+ "zettel-test-support",
+ "zettel-tls",
+]
+
+[[package]]
 name = "zettel-db"
 version = "0.0.0"
 dependencies = [
@@ -4729,8 +4787,6 @@ dependencies = [
  "rcgen",
  "reqwest",
  "ring",
- "rustls",
- "rustls-webpki",
  "serde_json",
  "thiserror",
  "tokio",
@@ -4739,6 +4795,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "zettel-oidc-mock",
+ "zettel-tls",
 ]
 
 [[package]]
@@ -4810,6 +4867,7 @@ dependencies = [
  "zettel-oidc-mock",
  "zettel-ops",
  "zettel-test-support",
+ "zettel-tls",
 ]
 
 [[package]]
@@ -4833,6 +4891,17 @@ dependencies = [
  "rust-stemmers",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "zettel-tls"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "reqwest",
+ "ring",
+ "rustls",
+ "rustls-webpki",
 ]
 
 [[package]]
