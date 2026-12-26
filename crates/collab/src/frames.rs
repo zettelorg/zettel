@@ -71,6 +71,13 @@ impl Rescue {
     pub(crate) fn clocks(&self) -> &[Range<u64>] {
         &self.0
     }
+
+    /// By where they begin. Each is still a range of its own, whether it touches others or not.
+    pub(crate) fn sorted(&self) -> Vec<Range<u64>> {
+        let mut clocks = self.0.clone();
+        clocks.sort_unstable_by_key(|range| range.start);
+        clocks
+    }
 }
 
 /// What a browser sends.

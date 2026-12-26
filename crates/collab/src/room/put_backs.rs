@@ -4,43 +4,52 @@ use std::collections::VecDeque;
 
 use zettel_doc::engine::Erased;
 
-use crate::put_back::{Correction, Placed};
+use crate::put_back::{Placed, Withdrawal};
 
 /// The newest of them, for as long as the room is open. Without one of them a text stays on the page
 /// that its author has deleted, and is deleted once more.
 #[derive(Debug, Default)]
-pub(crate) struct PutBacks(VecDeque<Placed>);
+pub(crate) struct PutBacks {
+    placed: VecDeque<Placed>,
+    bytes: usize,
+}
 
 impl PutBacks {
     pub(crate) fn add(&mut self, placed: Vec<Placed>, most_bytes: usize) {
-        self.0.extend(placed);
-        let mut bytes: usize = self.0.iter().map(|placed| placed.text.text.len()).sum();
-        while bytes > most_bytes {
-            let oldest = self.0.pop_front();
-            bytes -= oldest.map_or(bytes, |placed| placed.text.text.len());
+        self.placed.extend(placed);
+        self.count();
+        while self.bytes > most_bytes {
+            let oldest = self.placed.pop_front();
+            self.bytes -= oldest.map_or(self.bytes, |placed| placed.bytes());
         }
     }
 
-    pub(crate) fn is_touched_by(&self, erased: &Erased) -> bool {
-        self.0.iter().any(|placed| erased.touches(&placed.text))
+    fn count(&mut self) {
+        self.bytes = self.placed.iter().map(Placed::bytes).sum();
     }
 
-    /// What has to change on the page.
-    pub(crate) fn corrections(&self, erased: &Erased) -> Vec<Correction> {
-        let touched = self.0.iter().filter(|placed| erased.touches(&placed.text));
-        let correction = |placed: &Placed| {
-            let mut left = placed.text.clone();
-            left.erase(erased);
-            Correction::new(placed, &left)
-        };
-        touched.map(correction).collect()
+    /// The memory that they take.
+    pub(crate) fn held(&self) -> usize {
+        self.bytes
     }
 
-    /// The page has been changed like that.
+    /// The letters on the page that have to go. These are the very ones that the server wrote, whatever
+    /// became of the blocks. So it costs nothing to find them, however large the page is.
+    pub(crate) fn withdrawals(&self, erased: &Erased) -> Vec<Withdrawal> {
+        let touched = self.placed.iter();
+        let touched = touched.filter(|placed| erased.touches(placed.text.original()));
+        touched
+            .filter_map(|placed| placed.withdrawal(erased))
+            .collect()
+    }
+
+    /// They have gone.
     pub(crate) fn erase(&mut self, erased: &Erased) {
-        self.0.retain_mut(|placed| {
-            placed.text.erase(erased);
-            !placed.text.text.is_empty()
+        self.placed.retain_mut(|placed| {
+            let clocks = erased.clocks(placed.text.original().client);
+            placed.text.take_out(clocks);
+            !placed.text.is_empty()
         });
+        self.count();
     }
 }

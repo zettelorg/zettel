@@ -44,10 +44,12 @@
 //!   throw people out during every longer outage.
 //! - Move the whole room to another thread for an input that [`Room::is_costly`].
 
+mod batch;
 mod catch_up;
 mod close;
 mod document;
 pub mod frames;
+mod note;
 mod policy;
 mod position;
 mod put_back;
@@ -56,9 +58,13 @@ mod room;
 mod slot;
 mod update;
 
+pub use batch::{
+    Batch, BatchOutcome, BodyId, ClientRow, EditTicket, PeerId, Row, SaveResult, Unsaved,
+};
 pub use catch_up::{CatchUp, History, LogView};
 pub use close::{AfterClose, CloseReason};
 pub use document::StoredBody;
+pub use note::{Note, NoteChange, NoteKey};
 pub use policy::Policy;
 pub use position::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 pub use room::{
@@ -66,8 +72,5 @@ pub use room::{
     ReloadReason, Reserve, Room, Settings, SettleNews, SettleWish, SettledSoFar, SnapshotNews,
     StartOverReason, StartOverResult, fresh_document,
 };
-pub use slot::{
-    Batch, BatchOutcome, BodyId, ClientRow, EditTicket, Note, NoteChange, NoteKey, PeerId, Row,
-    SaveResult, SaveSlot,
-};
+pub use slot::SaveSlot;
 pub use update::{Difference, OriginalUpdate, StateVector, StoredUpdate};

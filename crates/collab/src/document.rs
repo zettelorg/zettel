@@ -1,17 +1,15 @@
 //! The one place that talks to the document engine.
 
-use std::collections::HashSet;
-
 use bytes::Bytes;
 use zettel_doc::engine::lib0::Reader;
 use zettel_doc::engine::{
     AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
-    LoadError, Stored, Tree, WireError,
+    LoadError, Remains, Stored, Tree, WireError, written,
 };
 
-use crate::put_back::{self, Correction, Placed};
+use crate::note::Note;
+use crate::put_back::{self, Placed, Withdrawal};
 use crate::room::EditRefused;
-use crate::slot::{Note, NoteKey};
 use crate::update::{Difference, OriginalUpdate, StateVector, StoredUpdate};
 
 /// The body of a page as the database has it.
@@ -109,49 +107,80 @@ impl<E: DocEngine> Document<E> {
         &mut self,
         plan: impl FnOnce(&Tree) -> Result<Vec<Edit>, EditRefused>,
     ) -> Result<Vec<OriginalUpdate>, EditFailure> {
-        let refused = |why, is_dirty| EditFailure::Refused { why, is_dirty };
+        let refused = |why| EditFailure::Refused {
+            why,
+            is_dirty: false,
+        };
         let tree = self.engine.tree().map_err(EditFailure::Fault)?;
-        let planned = plan(&tree).map_err(|why| refused(why, false))?;
+        let planned = plan(&tree).map_err(refused)?;
+        let made = self.make(&tree, planned.iter())?;
+        Ok(made.into_iter().flatten().collect())
+    }
+
+    /// Makes edits that were planned from this tree. For each there is an update, if it changed
+    /// anything.
+    fn make<'a>(
+        &mut self,
+        tree: &Tree,
+        edits: impl Iterator<Item = &'a Edit>,
+    ) -> Result<Vec<Option<OriginalUpdate>>, EditFailure> {
         let mut revision = tree.revision();
-        let mut updates: Vec<OriginalUpdate> = Vec::new();
-        for edit in planned {
-            let made = self.engine.edit(revision, &edit);
+        let mut updates: Vec<Option<OriginalUpdate>> = Vec::new();
+        for edit in edits {
+            let made = self.engine.edit(revision, edit);
             let made = made.map_err(|error| match error {
-                EditError::Refused(why) => refused(EditRefused::Refused(why), !updates.is_empty()),
+                EditError::Refused(why) => EditFailure::Refused {
+                    why: EditRefused::Refused(why),
+                    is_dirty: updates.iter().any(Option::is_some),
+                },
                 EditError::Fault(fault) => EditFailure::Fault(fault),
             })?;
-            updates.extend(made.map(|update| OriginalUpdate::new(update.into())));
+            updates.push(made.map(|update| OriginalUpdate::new(update.into())));
             revision = self.engine.revision();
         }
         Ok(updates)
     }
 
-    /// Corrects what was put back earlier, and puts text back that was deleted unseen.
+    /// Puts text back that was deleted unseen.
     pub(crate) fn put_back(
         &mut self,
-        corrections: &[Correction],
-        notes: &[Note],
+        notes: Vec<Note>,
     ) -> Result<(Vec<OriginalUpdate>, Vec<Placed>), EditFailure> {
         // Nearly always. The page is not even read.
-        if corrections.is_empty() && notes.is_empty() {
+        if notes.is_empty() {
             return Ok((Vec::new(), Vec::new()));
         }
+        let tree = self.engine.tree().map_err(EditFailure::Fault)?;
+        let steps = put_back::plan(&tree, notes);
+        let made = self.make(&tree, steps.iter().map(|(edit, _)| edit))?;
         let mut placed = Vec::new();
-        let updates = self.edit(|tree| {
-            let (edits, blocks) = put_back::plan(tree, corrections, notes);
-            placed = blocks;
-            Ok(edits)
-        })?;
-        Ok((updates, placed))
+        for ((_, texts), update) in steps.into_iter().zip(&made) {
+            let bytes = update.as_ref().map(OriginalUpdate::as_bytes);
+            let written = written(bytes.unwrap_or_default());
+            placed.extend(
+                texts
+                    .into_iter()
+                    .zip(written)
+                    .map(|(text, written)| Placed {
+                        text: Remains::new(text),
+                        written,
+                    }),
+            );
+        }
+        Ok((made.into_iter().flatten().collect(), placed))
     }
 
-    /// Which of the texts are on the page, in a block that is named after them.
-    pub(crate) fn in_place(&self, notes: &[Note]) -> HashSet<NoteKey> {
-        if notes.is_empty() {
-            return HashSet::new();
+    /// Takes back letters that the server has written.
+    pub(crate) fn withdraw(
+        &mut self,
+        withdrawals: &[Withdrawal],
+    ) -> Result<Vec<OriginalUpdate>, Fault> {
+        let mut updates = Vec::new();
+        for Withdrawal { written, letters } in withdrawals {
+            let update = self.engine.withdraw(written, letters)?;
+            updates.extend(update.map(|update| OriginalUpdate::new(update.into())));
         }
-        let tree = self.engine.tree();
-        tree.map_or_else(|_| HashSet::new(), |tree| put_back::in_place(&tree, notes))
+        Ok(updates)
     }
 }
 

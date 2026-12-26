@@ -7,12 +7,13 @@ use zettel_api::{AccessLevel, BodyPoint, PresentPerson, StorageState, UserId};
 use zettel_doc::engine::{ClientId, Config, Edit, Fault, LoadError, MessageLimits, Tree};
 
 use super::settling::{SettleNews, SettleWish, SettledSoFar};
+use crate::batch::{BatchOutcome, BodyId, EditTicket, PeerId};
 use crate::catch_up::History;
 use crate::close::CloseReason;
 use crate::document::StoredBody;
+use crate::note::Note;
 use crate::policy::Policy;
 use crate::position::{LogEntry, LogSeq, WriterEpoch};
-use crate::slot::{BatchOutcome, BodyId, EditTicket, Note, PeerId};
 use crate::update::StateVector;
 
 /// What every room of a server runs with.

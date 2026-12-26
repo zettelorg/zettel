@@ -3,25 +3,60 @@
 //! While the page of whoever wrote it is open, the editor there puts it back, at the right place and
 //! with its formatting. If it does not do so in time, the server does.
 
-use std::collections::HashSet;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use zettel_api::UserId;
-use zettel_doc::engine::{ClientId, Erased};
+use zettel_doc::engine::{ClientId, Erased, Remains, UnseenText};
 
-use crate::slot::{Note, NoteChange, NoteKey};
+use crate::note::{Note, NoteBook, NoteKey, NoteStep};
+
+/// Whose update it was that the text was lost with. What the text costs counts against them, and
+/// against nobody else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Cause {
+    /// They deleted a block in which somebody had typed.
+    Deletion(UserId),
+    /// They typed in a block that somebody else had deleted.
+    LateText(UserId),
+}
+
+impl Cause {
+    pub(crate) fn account(self) -> UserId {
+        match self {
+            Self::Deletion(account) | Self::LateText(account) => account,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct OpenNote {
-    pub(crate) note: Note,
-    /// Who deleted it. Not known after a restart.
-    pub(crate) deleted_by: Option<UserId>,
+    pub(crate) key: NoteKey,
+    pub(crate) text: Remains,
+    /// Not known after a restart.
+    pub(crate) cause: Option<Cause>,
     /// When the server does it instead. The ten seconds begin when the edit is stored that deleted the
     /// text, because nobody hears of it before.
     due: Option<Instant>,
     /// The server could not either, because the page is full.
     is_stuck: bool,
+    /// It has become shorter since it was stored, so all of it is written again.
+    is_changed: bool,
+}
+
+/// What some accounts' notes come to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct NotesOf {
+    pub(crate) texts: usize,
+    pub(crate) bytes: usize,
+}
+
+/// What an update does to notes that are open.
+#[derive(Debug, Default)]
+pub(crate) struct Changed {
+    pub(crate) steps: Vec<NoteStep>,
+    /// Bytes that are written again because of it.
+    pub(crate) rewritten: usize,
 }
 
 #[derive(Debug, Default)]
@@ -29,35 +64,54 @@ pub(crate) struct Notes(Vec<OpenNote>);
 
 impl Notes {
     /// The notes that the database has. Their ten seconds begin again.
-    pub(crate) fn loaded(notes: &[Note], due: Instant) -> Self {
-        let mut loaded = Self::default();
-        for note in notes {
-            loaded.add(note.clone(), None);
-            loaded.start(note.key, due);
-        }
-        loaded
+    pub(crate) fn loaded(notes: NoteBook, due: Instant) -> Self {
+        let open = |(key, text)| OpenNote {
+            key,
+            text,
+            cause: None,
+            due: Some(due),
+            is_stuck: false,
+            is_changed: false,
+        };
+        Self(notes.into_notes().map(open).collect())
     }
 
     /// Its time does not run yet.
-    pub(crate) fn add(&mut self, note: Note, deleted_by: Option<UserId>) {
+    pub(crate) fn add(&mut self, text: UnseenText, cause: Cause) -> NoteStep {
+        let Note { key, text } = Note::from(text);
+        let text = Remains::new(text);
         self.0.push(OpenNote {
-            note,
-            deleted_by,
+            key,
+            text: text.clone(),
+            cause: Some(cause),
             due: None,
             is_stuck: false,
+            is_changed: false,
         });
+        NoteStep::New(key, text)
     }
 
     /// It is stored now, and the editor of its author hears of it.
     pub(crate) fn start(&mut self, key: NoteKey, due: Instant) {
-        let mut open = self.0.iter_mut().filter(|open| open.note.key == key);
+        let mut open = self.0.iter_mut().filter(|open| open.key == key);
         if let Some(open) = open.next() {
             open.due.get_or_insert(due);
+            open.is_changed = false;
         }
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
+    pub(crate) fn of_account(&self, account: UserId) -> NotesOf {
+        let theirs = self.0.iter();
+        let theirs = theirs.filter(|open| open.cause.map(Cause::account) == Some(account));
+        theirs.fold(NotesOf::default(), |sum, open| NotesOf {
+            texts: sum.texts + 1,
+            bytes: sum.bytes + open.held(),
+        })
+    }
+
+    /// The memory that all of them take.
+    pub(crate) fn held(&self) -> usize {
+        self.0.iter().map(OpenNote::held).sum()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -70,16 +124,9 @@ impl Notes {
         self.0.iter().any(|open| !open.is_stuck)
     }
 
-    pub(crate) fn has_client(&self, client: ClientId) -> bool {
-        self.0.iter().any(|open| open.note.key.client == client)
-    }
-
     /// The editor of this client can no longer do it.
     pub(crate) fn hand_over(&mut self, client: ClientId, now: Instant) {
-        let theirs = self
-            .0
-            .iter_mut()
-            .filter(|open| open.note.key.client == client);
+        let theirs = self.0.iter_mut().filter(|open| open.key.client == client);
         theirs.for_each(|open| open.due = Some(now));
     }
 
@@ -87,49 +134,51 @@ impl Notes {
         self.0.iter_mut().for_each(|open| open.due = Some(now));
     }
 
-    /// Takes out of the notes of this client the characters with these clocks, which are on the page
-    /// again. Nobody else's notes are looked at.
-    pub(crate) fn settle(&mut self, client: ClientId, arrived: &[Range<u64>]) -> Vec<NoteChange> {
-        self.change(|note| note.key.client == client && note.text.take_out(arrived))
-    }
-
     /// What this client has lost.
-    pub(crate) fn of(&self, client: ClientId) -> impl Iterator<Item = &Note> {
-        let notes = self.0.iter().map(|open| &open.note);
-        notes.filter(move |note| note.key.client == client)
+    pub(crate) fn of(&self, client: ClientId) -> impl Iterator<Item = &Remains> {
+        let theirs = self.0.iter().filter(move |open| open.key.client == client);
+        theirs.map(|open| &open.text)
     }
 
-    /// Changes notes, and gives up those without any text left. `change` says whether it did
-    /// something.
-    fn change(&mut self, change: impl Fn(&mut Note) -> bool) -> Vec<NoteChange> {
-        let mut changes = Vec::new();
-        self.0.retain_mut(|open| {
-            if !change(&mut open.note) {
-                return true;
-            }
-            let is_left = !open.note.text.text.is_empty();
-            changes.push(if is_left {
-                NoteChange::Keep(open.note.clone())
-            } else {
-                NoteChange::Forget(open.note.key)
-            });
-            is_left
-        });
-        changes
-    }
-
-    pub(crate) fn forget(&mut self, keys: &HashSet<NoteKey>) -> Vec<NoteChange> {
-        let gone = self.0.extract_if(.., |open| keys.contains(&open.note.key));
-        gone.map(|open| NoteChange::Forget(open.note.key)).collect()
+    /// Takes out of the notes of this client the characters with these clocks, which are on the page
+    /// again. Nobody else's notes are looked at. The clocks are sorted.
+    pub(crate) fn settle(&mut self, client: ClientId, arrived: &[Range<u64>]) -> Changed {
+        self.take_out(|key| if key.client == client { arrived } else { &[] })
     }
 
     pub(crate) fn is_touched_by(&self, erased: &Erased) -> bool {
-        self.0.iter().any(|open| erased.touches(&open.note.text))
+        let mut open = self.0.iter();
+        open.any(|open| {
+            let clocks = erased.clocks(open.key.client);
+            erased.touches(open.text.original()) && !open.text.among(clocks).is_empty()
+        })
     }
 
     /// Takes out what somebody has deleted by name although it was gone already.
-    pub(crate) fn erase(&mut self, erased: &Erased) -> Vec<NoteChange> {
-        self.change(|note| note.text.erase(erased))
+    pub(crate) fn erase(&mut self, erased: &Erased) -> Changed {
+        self.take_out(|key| erased.clocks(key.client))
+    }
+
+    /// Gives up those without any text left.
+    fn take_out<'a>(&mut self, clocks: impl Fn(NoteKey) -> &'a [Range<u64>]) -> Changed {
+        let mut changed = Changed::default();
+        self.0.retain_mut(|open| {
+            let clocks = open.text.among(clocks(open.key));
+            if clocks.is_empty() {
+                return true;
+            }
+            open.text.take_out(&clocks);
+            if open.text.is_empty() {
+                changed.steps.push(NoteStep::Gone(open.key));
+                return false;
+            }
+            if !std::mem::replace(&mut open.is_changed, true) {
+                changed.rewritten += open.text.bytes();
+            }
+            changed.steps.push(NoteStep::Less(open.key, clocks));
+            true
+        });
+        changed
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {
@@ -150,5 +199,13 @@ impl Notes {
             is_stuck: true,
             ..open
         }));
+    }
+}
+
+impl OpenNote {
+    /// The save slot and the batch that is out have parts of it too, but for what was taken out only.
+    /// The text that a batch writes out is a second one.
+    fn held(&self) -> usize {
+        size_of::<Self>() + self.text.bytes()
     }
 }

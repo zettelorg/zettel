@@ -21,6 +21,12 @@ impl OriginalUpdate {
         &self.0
     }
 
+    /// With bytes of its own. A frame can be a small part of the buffer that it was read into, which it
+    /// would keep for as long as the update is kept.
+    pub(crate) fn on_its_own(&self) -> Self {
+        Self(Bytes::copy_from_slice(&self.0))
+    }
+
     /// After the commit. Private to the crate: only a finished batch does this.
     pub(crate) fn stored(&self) -> StoredUpdate {
         StoredUpdate(self.0.clone())

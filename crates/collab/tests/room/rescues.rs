@@ -55,21 +55,19 @@ fn the_same_letters_typed_for_another_reason_are_no_rescue() {
     assert_eq!(texts(&rig).last().unwrap(), " UNSEEN");
 }
 
+/// Two blocks can have one name, and anybody can give one. So a name says nothing, not even with the
+/// text: only the browser that puts it back can say so.
 #[test]
-fn a_block_that_is_named_after_the_text_and_has_it_is_a_rescue() {
+fn a_block_that_is_named_after_the_text_and_has_it_is_no_rescue() {
     let (mut rig, ana, _) = with_note();
     let name = format!("r1-{}", unseen(&rig)[0].start);
-    // The name alone says nothing.
-    let update = ana.editor.add_block(0, &name, "something else");
+    let update = ana.editor.add_block(0, &name, " UNSEEN");
     rig.send(&ana, update);
     rig.save();
     assert_eq!(rig.db.notes.len(), 1);
-    let update = ana.editor.type_in(0, true, " UNSEEN");
-    rig.send(&ana, update);
-    rig.save();
-    assert!(rig.db.notes.is_empty());
     rig.wait(20 * SECOND);
-    assert_eq!(texts(&rig), ["something else UNSEEN", "second", "first"]);
+    rig.save_all();
+    assert_eq!(texts(&rig), [" UNSEEN", "second", "first", " UNSEEN"]);
 }
 
 #[test]

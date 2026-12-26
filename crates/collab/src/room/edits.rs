@@ -6,16 +6,15 @@ use zettel_doc::engine::DocEngine;
 use super::Room;
 use super::io::{EditRefused, Plan, ReloadReason};
 use super::log::{Along, NewRow};
+use crate::batch::{EditTicket, Origin};
 use crate::document::EditFailure;
 use crate::position::LogSeq;
-use crate::slot::{EditTicket, Origin};
 
 impl<E: DocEngine> Room<E> {
     /// Makes all edits of the plan. Nobody hears of any before all are stored in one transaction, so
     /// if one is refused, the document is loaded again and the change has never happened.
     pub(super) fn edit(&mut self, plan: Plan, author: UserId, ticket: EditTicket) {
-        let unsaved = self.log.slot().unsaved_of(author);
-        let is_full = unsaved.bytes >= self.settings.policy.share_bytes;
+        let is_full = !self.has_room_for(author, 0);
         let has_numbers = self.log.head() < LogSeq::LAST_FOR_EDITS;
         if is_full || !has_numbers || !self.starting_over.is_open() {
             return self.answer(ticket, Err(EditRefused::Busy));

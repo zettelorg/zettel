@@ -2,21 +2,31 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use uuid::Uuid;
+use zettel_api::{PageId, WorkspaceId};
+use zettel_doc::engine::{ClientId, Remains, UnseenText};
 
 use super::*;
+use crate::batch::{ClientRow, Origin};
+use crate::note::{NoteChange, NoteKey, NoteStep};
+use crate::position::Generation;
+use crate::update::OriginalUpdate;
 
 fn slot() -> SaveSlot {
+    with_batches_of(100)
+}
+
+fn with_batches_of(batch_bytes: usize) -> SaveSlot {
     let body = BodyId {
         workspace: WorkspaceId(Uuid::nil()),
         page: PageId(Uuid::nil()),
         generation: Generation::new(1),
     };
     let policy = Policy {
-        batch_bytes: 100,
+        batch_bytes,
         batch_rows: 5,
         ..Policy::default()
     };
-    SaveSlot::new(body, &policy)
+    SaveSlot::new(body, &[], &policy)
 }
 
 /// A group of rows with these numbers, of so many bytes each.
@@ -230,40 +240,100 @@ fn the_oldest_edit_counts_whether_it_is_out_or_not() {
     assert_eq!(slot.oldest(), Some(old + Duration::from_secs(1)));
 }
 
-#[test]
-fn a_batch_says_once_what_becomes_of_each_note() {
-    let slot = slot();
-    let note = |clock, text: &str| Note {
-        key: NoteKey {
-            client: ClientId::new(7).unwrap(),
-            clock,
-        },
+fn note(clock: u64, text: &str) -> Note {
+    let client = ClientId::new(7).unwrap();
+    Note {
+        key: NoteKey { client, clock },
         text: UnseenText {
-            client: ClientId::new(7).unwrap(),
-            clocks: std::iter::once(clock..clock + 4).collect(),
+            client,
+            clocks: std::iter::once(clock..clock + text.len() as u64).collect(),
             text: text.to_owned(),
             element: None,
             block: None,
             after: None,
         },
-    };
-    let with = |seq, notes| Group {
+    }
+}
+
+fn new(note: Note) -> NoteStep {
+    NoteStep::New(note.key, Remains::new(note.text))
+}
+
+fn less(note: &Note, clock: u64) -> NoteStep {
+    NoteStep::Less(note.key, std::iter::once(clock..clock + 1).collect())
+}
+
+fn with(seq: u32, notes: Vec<NoteStep>) -> Group {
+    Group {
         notes,
         ..group(seq..=seq, 10)
-    };
-    let (made, shorter, other) = (note(1, "text"), note(1, "te"), note(5, "x"));
-    let forgotten = NoteChange::Forget(other.key);
-    slot.push(with(
-        1,
-        vec![NoteChange::Keep(made), NoteChange::Keep(other)],
-    ));
-    slot.push(with(
-        2,
-        vec![forgotten.clone(), NoteChange::Keep(shorter.clone())],
-    ));
+    }
+}
+
+fn changes(slot: &SaveSlot) -> Vec<NoteChange> {
     let batch = slot.freeze(Instant::now()).unwrap();
-    let changes: Vec<_> = batch.notes().cloned().collect();
-    assert_eq!(changes, [NoteChange::Keep(shorter), forgotten]);
+    let changes = batch.notes().cloned().collect();
+    end(slot, &batch, SaveResult::Saved);
+    changes
+}
+
+#[test]
+fn a_batch_says_once_what_becomes_of_each_note() {
+    let slot = with_batches_of(10_000);
+    let (made, other) = (note(1, "text"), note(9, "x"));
+    slot.push(with(1, vec![new(made.clone()), new(other.clone())]));
+    slot.push(with(2, vec![NoteStep::Gone(other.key), less(&made, 4)]));
+    let shorter = NoteChange::Keep(note(1, "tex"));
+    assert_eq!(changes(&slot), [shorter, NoteChange::Forget(other.key)]);
+    // The note is stored, and this batch knows only what was taken out of it since.
+    slot.push(with(3, vec![less(&made, 3)]));
+    assert_eq!(changes(&slot), [NoteChange::Keep(note(1, "te"))]);
+}
+
+/// A batch has the notes as they are after its own groups. What a later group does is not stored yet.
+#[test]
+fn what_a_later_group_does_to_a_note_is_in_a_later_batch() {
+    let slot = slot();
+    let made = note(1, "text");
+    // The text alone is more than a batch has room for.
+    slot.push(with(1, vec![new(made.clone())]));
+    slot.push(with(2, vec![NoteStep::Gone(made.key)]));
+    assert_eq!(changes(&slot), [NoteChange::Keep(made.clone())]);
+    assert_eq!(changes(&slot), [NoteChange::Forget(made.key)]);
+}
+
+/// Nobody knows whether the batch that is out is stored, so the database may have the notes as they
+/// were before it or after it.
+#[test]
+fn notes_are_the_same_whether_the_batch_was_stored_or_not() {
+    let made = note(1, "text");
+    for stored in [vec![], vec![note(1, "tex")]] {
+        let slot = with_batches_of(10_000);
+        slot.push(with(1, vec![new(made.clone()), less(&made, 4)]));
+        let _batch = slot.freeze(Instant::now()).unwrap();
+        slot.push(with(2, vec![less(&made, 3)]));
+        let notes = slot.reload_notes(&stored).into_notes();
+        let notes: Vec<_> = notes.map(|(_, text)| text.text().text).collect();
+        assert_eq!(notes, ["te"]);
+    }
+}
+
+#[test]
+fn a_step_is_small_and_counts_with_the_memory_that_it_takes() {
+    let slot = slot();
+    let made = note(1, &"a".repeat(1_000_000));
+    slot.push(with(1, vec![new(made.clone())]));
+    assert!(slot.unsaved().bytes > 1_000_000);
+    let batch = slot.freeze(Instant::now()).unwrap();
+    end(&slot, &batch, SaveResult::Saved);
+    assert_eq!(slot.unsaved(), Unsaved::default());
+    for seq in 2..102 {
+        slot.push(with(seq, vec![less(&made, u64::from(seq) * 2)]));
+    }
+    assert!(slot.held() < 100_000);
+    // One of the texts is written out, however many letters went.
+    let _batch = slot.freeze(Instant::now()).unwrap();
+    assert!((1_000_000..1_200_000).contains(&slot.held()));
 }
 
 #[test]

@@ -1,7 +1,9 @@
 //! The room: one open page, and every decision about it.
 
 mod claims;
+mod deferred;
 mod edits;
+mod held;
 mod io;
 mod join;
 mod log;
@@ -17,8 +19,9 @@ mod start_over;
 mod timers;
 mod unseen;
 mod updates;
+mod work;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -33,21 +36,24 @@ pub use io::{
 pub use settling::{SettleNews, SettleWish, SettledSoFar, SnapshotNews};
 pub use start_over::{FreshDocumentError, fresh_document};
 
+use crate::batch::{EditTicket, PeerId};
 use crate::close::CloseReason;
 use crate::document::Document;
 use crate::frames::{ClientFrame, ServerFrame};
 use crate::policy::Policy;
 use crate::position::LogSeq;
-use crate::slot::{EditTicket, PeerId, SaveSlot};
+use crate::slot::SaveSlot;
 use crate::update::StateVector;
 use claims::Claims;
+use deferred::Deferred;
 use log::Log;
 use notes::Notes;
-use peers::Peers;
+use peers::{Peer, Peers};
 use presence::Presence;
 use put_backs::PutBacks;
 use settling::Settling;
 use start_over::StartingOver;
+use work::Work;
 
 /// An input over this size, or a document over that one, can keep a thread busy for more than a
 /// millisecond.
@@ -77,11 +83,13 @@ pub struct Room<E> {
     now: Instant,
     body: Body<E>,
     /// What came while the document was away.
-    deferred: VecDeque<Input>,
+    deferred: Deferred,
     log: Log,
     peers: Peers,
     claims: Claims,
     allowances: BTreeMap<UserId, Allowance>,
+    /// What accounts have made the server do lately.
+    work: Work,
     presence: Presence,
     notes: Notes,
     put_backs: PutBacks,
@@ -117,14 +125,17 @@ impl<E: DocEngine> Room<E> {
         now: Instant,
     ) -> Result<Self, LoadError> {
         let document = Document::load(&body.content, client, settings.document.clone())?;
-        let notes = Notes::loaded(&body.notes, now + settings.policy.rescue);
+        let log = Log::new(&body, &settings.policy);
+        let notes = log.slot().reload_notes(&body.notes);
+        let notes = Notes::loaded(notes, now + settings.policy.rescue);
         Ok(Self {
             now,
-            deferred: VecDeque::new(),
-            log: Log::new(body.body, body.writer, body.last, &settings.policy),
+            deferred: Deferred::default(),
+            log,
             peers: Peers::default(),
             claims: Claims::default(),
             allowances: BTreeMap::new(),
+            work: Work::default(),
             presence: Presence::default(),
             notes,
             put_backs: PutBacks::default(),
@@ -187,10 +198,12 @@ impl<E: DocEngine> Room<E> {
     }
 
     /// Six bytes can delete a table with thousands of cells, and each is looked into. What an update
-    /// deletes is written at its end, as a list. The number of nothing is a zero, and no other list ends
-    /// with one.
+    /// deletes is written at its end, as a list. The number of nothing is a zero. No other list ends with
+    /// one, unless a number is written longer than it has to be: then the byte before it says that it
+    /// goes on.
     fn can_delete_much(&self, frame: &Bytes) -> bool {
-        self.document_bytes > MUCH_TO_DELETE && frame.last() != Some(&0)
+        let is_nothing = matches!(frame[..], [.., before, 0] if before < 0x80);
+        self.document_bytes > MUCH_TO_DELETE && !is_nothing
     }
 
     /// How far the document is, if it is exactly at this entry. A settle job that loaded the same
@@ -210,14 +223,11 @@ impl<E: DocEngine> Room<E> {
         self.now = self.now.max(now);
         let is_awaited = self.awaits_batch && matches!(input, Input::Saved(_));
         if self.is_waiting() && !is_awaited && !input.needs_no_document() {
-            self.deferred.push_back(input);
+            self.defer(input);
         } else {
             self.dispatch(input);
         }
-        while !self.is_waiting() {
-            let Some(input) = self.deferred.pop_front() else {
-                break;
-            };
+        while let Some(input) = self.next_deferred() {
             self.dispatch(input);
         }
         self.tick();
@@ -307,6 +317,20 @@ impl<E: DocEngine> Room<E> {
                 self.allowances.insert(account, allowance)
             }
         };
+        // A socket takes nothing any more once an update was refused. If it could go on now, it has to
+        // join again, and its browser would not know.
+        let peers = self
+            .peers
+            .all_live()
+            .map(|(id, _, live)| (id, live.receipts.has_refused()));
+        let deaf = peers.filter(|(_, has_refused)| *has_refused);
+        let deaf: Vec<_> = deaf.map(|(id, _)| id).collect();
+        for id in deaf {
+            let is_theirs = self.peers.get(id).map(Peer::account) == Some(account);
+            if is_theirs && self.objection(id).is_none() {
+                self.close(id, CloseReason::Restarting);
+            }
+        }
     }
 
     fn settled(&mut self, wish: SettleWish, news: SettleNews) {
@@ -375,7 +399,7 @@ impl<E: DocEngine> Room<E> {
         for ticket in self.log.slot().clear().into_iter().chain(unchanged) {
             self.answer(ticket, Err(EditRefused::Ended(why)));
         }
-        for input in std::mem::take(&mut self.deferred) {
+        while let Some(input) = self.deferred.pop() {
             self.turn_away(input, why);
         }
         self.out.push(Output::Over(why));
