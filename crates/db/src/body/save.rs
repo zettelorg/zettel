@@ -18,7 +18,7 @@ use super::rows::{ClientColumns, RowColumns};
 use super::writer::Fenced;
 use super::{Damage, Writer};
 use crate::codec::decode;
-use crate::write::is_open;
+use crate::error::is_undone;
 use crate::{Db, DbError};
 
 /// How long a save may take before its `COMMIT`, and how long that may take to answer. Together shorter
@@ -147,14 +147,8 @@ impl Db {
 async fn commit(tx: Transaction<'static, Postgres>) -> Result<(), SaveError> {
     match tokio::time::timeout(COMMIT_LIMIT, tx.commit()).await {
         Ok(Ok(())) => Ok(()),
-        Ok(Err(error)) => {
-            let error = DbError::from(error);
-            Err(if is_open(&error) {
-                SaveError::Unclear(error)
-            } else {
-                SaveError::Failed(error)
-            })
-        }
+        Ok(Err(error)) if is_undone(&error) => Err(SaveError::Failed(error.into())),
+        Ok(Err(error)) => Err(SaveError::Unclear(error.into())),
         Err(late) => Err(SaveError::Unclear(DbError::OutcomeUnknown(late.into()))),
     }
 }

@@ -70,6 +70,7 @@ mod tests {
     use super::super::tests::{scope, world};
     use super::*;
     use crate::Db;
+    use crate::once::Unnamed;
 
     /// Fails as Postgres does when it undoes a transaction to resolve a deadlock.
     async fn deadlock(conn: &mut PgConnection) -> Result<(), DbError> {
@@ -95,7 +96,7 @@ mod tests {
         .await;
         assert!(gave_up.is_err_and(|error| error.is_retryable()));
         let elsewhere: Result<Instant, DbError> = retry(|| async {
-            let tx = db.write().await?;
+            let tx = db.write(Unnamed::Machine).await?;
             Ok(tx.open.began)
         })
         .await;
@@ -117,7 +118,7 @@ mod tests {
             let tries = AtomicU32::new(0);
             let gave_up: Result<(), DbError> = retry_within(limit, || async {
                 tries.fetch_add(1, Ordering::SeqCst);
-                deadlock(db.write().await?.conn()).await
+                deadlock(db.write(Unnamed::Machine).await?.conn()).await
             })
             .await;
             // What Postgres said, so that whoever asked may try it again.

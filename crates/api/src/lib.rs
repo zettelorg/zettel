@@ -69,6 +69,7 @@ mod limits;
 mod lists;
 mod member;
 mod newtypes;
+mod once;
 mod page;
 mod personal;
 mod search;
@@ -129,6 +130,7 @@ pub use invite::{
 pub use limits::{WIRE_LIMITS, WireLimits};
 pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
 pub use newtypes::{Branded, BytesError, NameError, SecretError, is_hex_secret, is_invisible};
+pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
     AccessChangeConsent, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovePage,
     NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy, TrashCursor,
@@ -215,6 +217,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     Info::export_all(&config)?;
     error::export(&config)?;
     ids::export(&config)?;
+    once::export(&config)?;
     text::export(&config)?;
     secret::export(&config)?;
     account::export(&config)?;

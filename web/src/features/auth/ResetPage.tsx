@@ -54,9 +54,13 @@ function ResetForm({ attach, submit, problem, pending, waiting }: Reset) {
 const alsoDone =
   "You were signed out everywhere, your API tokens were deleted too, and the invites you had made that were still open were cancelled. If the account was connected to a sign-in provider, it no longer is.";
 
-/** The password is set. Whether that is a way in depends on the account. */
-function Changed({ account }: { account: ResetAccount }) {
+/**
+ * The password is set. Whether that is a way in depends on the account, which the server says
+ * only once: `null` when that got lost on the way.
+ */
+function Changed({ account }: { account: ResetAccount | null }) {
   switch (account) {
+    case null:
     case "enabled":
       return (
         <AuthPage
@@ -65,6 +69,8 @@ function Changed({ account }: { account: ResetAccount }) {
             <p>
               {alsoDone} Sign in with the new password, then connect the provider again on the
               security page of your account, and make new tokens and invites where you need them.
+              {account === null &&
+                " If it does not let you in, your account is disabled: ask an admin of this server."}
             </p>
           }
         >
@@ -98,6 +104,7 @@ function Reset({ link }: { link: LinkToken<ResetToken> }) {
   const reset = useReset(link.status === "present" ? link.token : null);
 
   if (reset.answer !== undefined) return <Changed account={reset.answer.account} />;
+  if (reset.failure === "already_done") return <Changed account={null} />;
   if (reset.failure === "link_invalid") {
     return (
       <UnusableLink title="This reset link no longer works">

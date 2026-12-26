@@ -7,7 +7,7 @@ use reqwest::header::{COOKIE, SET_COOKIE};
 use reqwest::{Method, Response, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use zettel_api::{ApiErrorBody, ApiErrorCode, SessionId, WorkspaceId};
+use zettel_api::{ApiErrorBody, ApiErrorCode, CHANGE_KEY, ChangeKey, SessionId, WorkspaceId};
 use zettel_ops::{Catalog, Operation};
 use zettel_test_support::Cookies;
 use zettel_test_support::fixtures::Actor;
@@ -258,6 +258,12 @@ impl Call<'_> {
     pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
         self.headers.push((name, value.into()));
         self
+    }
+
+    /// Names the change that this asks for, as the web page does.
+    #[must_use]
+    pub fn key(self, key: ChangeKey) -> Self {
+        self.header(CHANGE_KEY, key.0.to_string())
     }
 
     /// Sends it, and reads the answer.

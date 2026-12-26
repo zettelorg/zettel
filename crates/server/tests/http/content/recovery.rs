@@ -144,6 +144,18 @@ async fn a_page_of_which_nothing_is_left_can_begin_empty() -> Result<()> {
     recover(&stage, page, Value::Null)
         .await?
         .json::<WrittenBody>()?;
+    // The same if there is something that this version does not know.
+    let other = stage.pages.extended;
+    let strange = "UPDATE page_projection SET blocks = '[{\"no\": 1}]' WHERE page_id = $1::uuid";
+    let broken =
+        "UPDATE page_doc SET snapshot = 'nonsense', damage = 'snapshot' WHERE page_id = $1::uuid";
+    for sql in [strange, broken] {
+        stage.db.run(sql, &[&other.0.to_string()]).await?;
+    }
+    recover(&stage, other, Value::Null)
+        .await?
+        .json::<WrittenBody>()?;
+    assert_eq!(stage.lines(other).await?, [""; 0]);
     stage.write(page, append("New")).await?.json::<Value>()?;
     assert_eq!(stage.lines(page).await?, ["New"]);
     stage.close().await

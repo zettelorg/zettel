@@ -7,10 +7,8 @@ use zettel_api::{
     WrittenBody,
 };
 use zettel_collab::StoredBody;
-use zettel_db::Refusal;
-use zettel_db::body::{
-    Beginning, NewBody, NewRevision, PageContent, Restart, RevisionCause, TextChange,
-};
+use zettel_db::body::{Beginning, NewBody, NewRevision, PageContent, Recovery, RevisionCause};
+use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{SeedError, read, seed_again};
 use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
@@ -103,7 +101,14 @@ pub(crate) async fn recover_page(
         Found::Damaged(damaged) => damaged,
     };
     let store = state.collab().store().ok_or_else(cannot_write)?;
-    let offered = state.db().last_good(&body).await?;
+    let offered = match (state.db().last_good(&body).await, from) {
+        // There is something that this version cannot read. Then beginning without it is the only way out.
+        (Err(DbError::Internal(error)), None) => {
+            tracing::warn!(?error, page = ?page_id.0, "nothing is kept of a page that begins empty");
+            None
+        }
+        (offered, _) => offered?,
+    };
     let kept = offered.as_ref().map(|good| NewRevision {
         at: good.version.on(page_id).into(),
         cause: RevisionCause::BeforeRestart,
@@ -127,18 +132,15 @@ pub(crate) async fn recover_page(
         let error = anyhow::Error::from(error);
         AppError::Internal(error.context("what was offered makes no page"))
     })?;
-    let change = TextChange::BeginAgain(beginning);
-    state.db().agree_to_text(&page, change).await?;
     // Nobody may have seen it before.
     store.mark_damaged(body, damaged).await?;
-    // Whoever begins without text may not know what others could still read.
-    if let Some(kept) = kept {
-        store.capture_revision(body, kept).await?;
-    }
-    let restart = Restart::Recovery {
+    let recovery = Recovery {
         damaged: damaged.generation,
+        with: beginning,
+        // Whoever begins without text may not know what others could still read.
+        kept,
     };
-    let begun = store.start_over(body, restart, new).await?;
+    let begun = store.recover_body(&scope, page_id, recovery, new).await?;
     let version = PageVersion::of(page_id, begun.ok_or(NOT_DAMAGED)?.into());
     Ok(Json(WrittenBody { version }))
 }

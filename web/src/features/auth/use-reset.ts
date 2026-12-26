@@ -19,13 +19,15 @@ const inputs = { password: "password" } as const;
 /** Sets a new password with a reset link. It signs nobody in. */
 export function useReset(token: ResetToken | null) {
   const client = useQueryClient();
+  // The reset ended every session of the account, perhaps the one in this browser.
+  const askAnew = () => client.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
   const form = useFormRequest({
     inputs,
     send: (body: ResetPassword) => request("POST /api/auth/password-reset", { body }),
-    done: async () => {
-      // The reset ended every session of the account, perhaps the one in this browser.
-      await client.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
-      // The token is used up and stays known: the page that says so is drawn for this link.
+    // The token is used up and stays known: the page that says so is drawn for this link.
+    done: askAnew,
+    failed: (code) => {
+      if (code === "already_done") void askAnew();
     },
   });
 

@@ -222,6 +222,8 @@ pub enum ReloadReason {
     Diverged,
     /// Other entries have the numbers of a batch.
     Conflict,
+    /// Somebody who joins has read entries that this room does not know of.
+    Passed,
     /// The batch that was out has ended, with an entry that did not fit before.
     Late,
     /// An entry that waited in the save slot no longer fits. It was left out.

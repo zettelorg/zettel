@@ -24,6 +24,7 @@ mod cookies;
 mod db_name;
 pub mod fixtures;
 pub mod open_page;
+mod own_postgres;
 pub mod page_client;
 mod proxy;
 #[cfg(unix)]
@@ -35,6 +36,7 @@ mod test_db;
 pub use browser::{Browser, lines};
 pub use cookies::Cookies;
 pub use db_name::DbName;
+pub use own_postgres::{OwnPostgres, docker};
 pub use page_client::PageClient;
 pub use proxy::Proxy;
 pub use template::{MIGRATOR, TEMPLATE_DB, build_template, migrations};

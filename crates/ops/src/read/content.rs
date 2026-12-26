@@ -170,7 +170,8 @@ fn sent<'a>(
     }
 }
 
-/// Those of the path in its order, then those of the query as documented.
+/// Those of the path in its order, then those of the query as documented. A header that may be left out is for
+/// whatever is around the routes, and no parameter of one.
 pub(super) fn parameters<'a>(
     path: &PathTemplate,
     documented: impl Iterator<Item = &'a RefOr<path::Parameter>>,
@@ -179,7 +180,7 @@ pub(super) fn parameters<'a>(
 ) -> Vec<Parameter> {
     let mut in_path = BTreeMap::new();
     let mut in_query = Vec::new();
-    for documented in documented {
+    for documented in documented.filter(|it| !is_optional_header(it)) {
         let read = parameter(documented, schemas);
         broken.extend(read.as_ref().ok().and_then(rules::id_type));
         match read {
@@ -209,6 +210,15 @@ pub(super) fn parameters<'a>(
     broken.extend(in_path.into_keys().map(Broken::NotInPath));
     found.extend(in_query);
     found
+}
+
+fn is_optional_header(parameter: &RefOr<path::Parameter>) -> bool {
+    match parameter {
+        RefOr::T(it) => {
+            matches!(it.parameter_in, ParameterIn::Header) && it.required != Required::True
+        }
+        RefOr::Ref(_) => false,
+    }
 }
 
 fn parameter(parameter: &RefOr<path::Parameter>, schemas: &Schemas) -> Result<Parameter, Broken> {

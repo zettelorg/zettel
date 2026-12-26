@@ -168,6 +168,17 @@ impl Log {
         self.head
     }
 
+    /// Has these steps saved with the entry `seq`, or soon after it.
+    pub(crate) fn add_notes(&mut self, seq: LogSeq, steps: Vec<NoteStep>, now: Instant) {
+        if let Some(steps) = self.slot.add_notes(seq, steps) {
+            let along = Along {
+                notes: steps,
+                ..Along::default()
+            };
+            self.append(Vec::new(), along, now);
+        }
+    }
+
     pub(crate) fn settle(&mut self, outcome: &BatchOutcome, policy: &Policy) -> Settled {
         let settled = self.slot.settle(outcome);
         if let Settled::Stored(batch) = &settled {
@@ -190,6 +201,12 @@ impl Log {
         self.stored = Stored(last.seq);
         self.tail = Tail::default();
         self.head = self.slot.renumber(last.seq);
+    }
+
+    /// Whether the table has entries that this room cannot know: they have numbers that it has not given yet.
+    pub(crate) fn is_passed_by(&self, point: BodyPoint) -> bool {
+        let has = Position::from(point);
+        has.generation == self.base.generation && has.seq > self.head
     }
 
     /// The entries for somebody who has everything up to `point`. `None` if some are missing here,

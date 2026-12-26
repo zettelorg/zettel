@@ -263,6 +263,12 @@ async fn a_link_to_a_page_that_is_being_deleted_is_left_for_later() -> Result<()
         matches!(refused, Err(DbError::Unavailable(_))),
         "{refused:?}"
     );
+    // It gave up at once, and not after a while in which the two could have waited for each other.
+    let why = format!(
+        "{:#}",
+        anyhow::Error::from(refused.err().context("refused")?)
+    );
+    assert!(why.contains("could not obtain lock"), "{why}");
     let body = server.body(page).await?;
     assert_eq!(
         server.db().projected_body(&body).await?,
@@ -279,6 +285,34 @@ async fn a_link_to_a_page_that_is_being_deleted_is_left_for_later() -> Result<()
         .await?;
     drop(deleting);
     assert_eq!(linked_from(&server, page).await?, [target.0]);
+    server.close().await
+}
+
+/// Another one is being stored that brings other words, and this one brings the old ones back. It compares with
+/// what is there when it is its turn, or the index would keep the words in between for ever.
+#[tokio::test]
+async fn projections_of_one_page_are_stored_one_after_the_other() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three"]).await?;
+    let last = end(&server.read(page).await?);
+    assert!(project(&server, page, at(last, 1), text(&["a"])).await?);
+    let mut other = server.test_db.pool().begin().await?;
+    for sql in [
+        "SELECT 1 FROM pages WHERE id = $1 FOR NO KEY UPDATE",
+        "UPDATE page_projection SET seq = 2, blocks = '[]', search_text = 'b' WHERE page_id = $1",
+    ] {
+        sqlx::query(sql).bind(page.0).execute(&mut *other).await?;
+    }
+    let before = marks(&server, page).await?;
+    let ended = async {
+        server.until_somebody_waits().await?;
+        anyhow::Ok(other.commit().await?)
+    };
+    let (projected, ended) = tokio::join!(project(&server, page, last, text(&["a"])), ended);
+    ended?;
+    assert!(projected?);
+    assert_ne!(marks(&server, page).await?.1, before.1, "the index has 'b'");
     server.close().await
 }
 

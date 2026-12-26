@@ -82,6 +82,29 @@ describe("request", () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/things?ids=1,2");
   });
 
+  it("names each change, and nothing that only reads", async () => {
+    const fetchMock = answer(new Response(null, { status: 204 }));
+    const drop = () => request("DELETE /api/things/{thing_id}", { path: { thing_id: "1" } });
+    await drop();
+    await drop();
+    await request("DELETE /api/things/{thing_id}", { path: { thing_id: "1" } }, undefined, {
+      endsWithPage: true,
+    });
+    const keys = fetchMock.mock.calls.map(([, init]) =>
+      new Headers(init.headers).get("Change-Key"),
+    );
+    expect(keys).toHaveLength(3);
+    for (const key of keys) {
+      expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    }
+    // Twice the same click is two changes.
+    expect(new Set(keys).size).toBe(3);
+
+    const read = answer(Response.json({}));
+    await request("GET /api/info", {});
+    expect(new Headers(read.mock.calls[0]?.[1].headers).has("Change-Key")).toBe(false);
+  });
+
   it("gives null for a 204", async () => {
     answer(new Response(null, { status: 204 }));
     const got = await request("DELETE /api/things/{thing_id}", { path: { thing_id: "1" } });
@@ -202,6 +225,7 @@ describe("request errors", () => {
       code: "not_found",
       message: "no such API route: /api/info",
       field: null,
+      made: null,
     };
     const error = await failure(Response.json(body, { status: 404 }));
     expect(error.status).toBe(404);
@@ -225,6 +249,28 @@ describe("request errors", () => {
     expect(error.body).toBeNull();
     expect(error.code).toBeNull();
     expect(error.message).toBe("GET /api/info failed: 502 Bad Gateway");
+  });
+
+  it("reads what a change has made, and nothing that this build does not know", async () => {
+    const page_id = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
+    for (const [made, read] of [
+      [
+        { kind: "page", page_id },
+        { kind: "page", page_id },
+      ],
+      [{ kind: "page", page_id: "../../admin" }, null],
+      [{ kind: "page" }, null],
+      [{ kind: "copy", page_id }, null],
+      [{ kind: "robot", robot_id: page_id }, null],
+      ["page", null],
+      [null, null],
+      // From a server that is older than this page.
+      [undefined, null],
+    ]) {
+      const body = { code: "already_done", message: "it is done", field: null, made };
+      const error = await failure(Response.json(body, { status: 409 }));
+      expect(error.body?.made).toEqual(read);
+    }
   });
 
   it("does not trust JSON that is not an ApiErrorBody", async () => {

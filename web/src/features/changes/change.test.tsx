@@ -15,7 +15,7 @@ import { Failures } from "./failures";
 import { refusals } from "./refusals";
 
 function refused(code: ApiErrorCode): ApiError {
-  const body = { code, message: `the server about ${code}`, field: null };
+  const body = { code, message: `the server about ${code}`, field: null, made: null };
   return new ApiError(errorStatuses[code], body.message, body);
 }
 

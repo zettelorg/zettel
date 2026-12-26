@@ -12,10 +12,10 @@ export interface Target {
 }
 
 interface ChangeTexts {
-  /** The menu item. One that asks first ends in "…". */
+  /** The menu item. It ends in "…", because each of them asks first. */
   item: string;
-  /** `null` for a change that loses nothing, which is made at once. */
-  ask: ((target: Target) => Question) | null;
+  /** What the change does and what it does not undo, before it is made. */
+  ask: (target: Target) => Question;
 }
 
 const giveUp: Question = {
@@ -59,7 +59,16 @@ export const changes: Record<UserChange, ChangeTexts> = {
       tone: "danger",
     }),
   },
-  enable: { item: "Enable account", ask: null },
+  enable: {
+    item: "Enable account…",
+    // Disabling ended every session of the account, and enabling brings none of them back.
+    ask: ({ name }) => ({
+      title: `Enable the account of ${name}?`,
+      description: `${name} was signed out everywhere when the account was disabled, and has to sign in again. The password they had works again at once, and so do their API tokens and the invites they made. If they should choose a new password first, cancel this and make a reset link: it works while the account is disabled, too.`,
+      confirmLabel: "Enable account",
+      tone: "default",
+    }),
+  },
   make_admin: {
     item: "Make server admin…",
     ask: ({ name }) => ({

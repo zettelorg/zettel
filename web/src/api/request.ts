@@ -1,4 +1,7 @@
 import { createRequest } from "./client";
+import { answerAgain, type Ask } from "./done-before";
+import { ApiError } from "./errors";
+import { AnswerLost } from "./outcome";
 import type { JsonRoutes, RouteInput } from "./route";
 import type { ApiRoutes } from "./types";
 
@@ -47,7 +50,27 @@ export function holdSignIns(around: AroundSignIn): void {
   aroundSignIn = around;
 }
 
+const ask: Ask = (route, input) => send(route, input);
+
+/**
+ * Sends a request once. If the server says that it has made the change before, for the same
+ * request, this answers as the first time: see `done-before.ts`.
+ */
+const sendOnce: typeof send = async (route, input, signal, options) => {
+  try {
+    return await send(route, input, signal, options);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
+    const answer = await answerAgain(ask, route, input, error).catch(
+      // The change is there, and nobody can say now what it looks like.
+      (why: unknown) => new AnswerLost(why),
+    );
+    if (answer instanceof ApiError) throw answer;
+    return answer;
+  }
+};
+
 export const request: typeof send = (route, input, signal) => {
-  const sending = () => send(route, input, signal, { endsWithPage: endWithPage.has(route) });
+  const sending = () => sendOnce(route, input, signal, { endsWithPage: endWithPage.has(route) });
   return signIns.has(route) ? aroundSignIn(sending) : sending();
 };

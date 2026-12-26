@@ -21,7 +21,9 @@ pub enum Damage {
     Gap,
     /// The engine cannot read the snapshot, or can make none.
     Snapshot,
-    /// The engine cannot read an entry of the log.
+    /// The engine cannot read an entry of the log. An entry has no checksum, unlike a snapshot: one that was changed
+    /// and can still be read opens without a word. Postgres checks its own pages, by default since version 18, so
+    /// that takes somebody who writes in the table, or a cluster that was made with `--no-data-checksums`.
     Log,
     /// It was written by a newer version of the server.
     Schema,
@@ -95,7 +97,8 @@ impl Db {
     }
 
     /// The newest content of a page that can still be read: the projection or the newest revision, whichever
-    /// is of the later generation and entry. `None` if there is neither.
+    /// is of the later generation and entry. Of a page whose body is damaged also what its log gives, if that
+    /// is there from the beginning and goes further. `None` if there is none of these.
     ///
     /// # Errors
     ///
@@ -120,11 +123,17 @@ impl Db {
             let mut unreadable = None;
             for row in found {
                 match row.decode(body).await {
-                    Ok(good) => return Ok(Some(good)),
+                    Ok(good) => {
+                        let newer = self.salvage(body, Some(&good)).await?;
+                        return Ok(newer.or(Some(good)));
+                    }
                     Err(error) => unreadable = unreadable.or(Some(error)),
                 }
             }
-            unreadable.map_or(Ok(None), Err)
+            match unreadable {
+                Some(error) => Err(error),
+                None => self.salvage(body, None).await,
+            }
         })
         .await
     }

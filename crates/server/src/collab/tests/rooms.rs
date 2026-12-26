@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use futures_util::future::join_all;
+use tokio::time::timeout;
 use zettel_api::{PageServerMessage, UserId};
 use zettel_collab::frames::ClientFrame;
 use zettel_collab::{CloseReason, EditRefused, Generation, Have, OriginalUpdate, Plan, Policy};
@@ -129,6 +130,38 @@ async fn a_fault_in_a_room_ends_this_room_and_no_other() -> Result<()> {
     ben.saved().await?;
     let again = rig.open(0, 3).await?;
     assert_eq!(again.lines(), ["saved"]);
+    Ok(())
+}
+
+/// The room has a fault while its last save is on its way to the database. Whoever opened the page with what
+/// was there before that would type into a document that nobody has.
+#[tokio::test]
+async fn a_page_is_opened_again_only_when_its_last_save_has_ended() -> Result<()> {
+    for fate in [
+        Fate::Slow(Duration::from_secs(9)),
+        // Nobody hears of these any more, but they end.
+        Fate::Hangs,
+        Fate::Panics,
+    ] {
+        let rig = Rig::new(2).await?;
+        let mut ana = rig.open(0, 1).await?;
+        rig.store.decide(move |_| fate);
+        ana.write("on its way").await?;
+        ana.listen(ms(50)).await?;
+        assert_eq!(rig.store.calls().len(), 1);
+        let plan = Plan::new(0, |_, _| panic!("a bug in a plan"));
+        let answer = rig.edit(rig.bodies[0], UserId::generate(), plan).await;
+        assert!(answer.is_err());
+        rig.store.decide(|_| Fate::Stored);
+        // Another page has nothing to do with it.
+        timeout(ms(500), rig.open(1, 2)).await??;
+        let again = timeout(Duration::from_secs(60), rig.open(0, 3)).await??;
+        let is_stored = matches!(fate, Fate::Slow(_));
+        let expected: &[&str] = if is_stored { &["on its way"] } else { &[] };
+        assert_eq!(again.lines(), expected, "{fate:?}");
+        // For the database of the next one.
+        tokio::time::resume();
+    }
     Ok(())
 }
 

@@ -1,5 +1,6 @@
 //! Versions of a page that are kept.
 
+use sqlx::PgConnection;
 use zettel_collab::Position;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
@@ -80,9 +81,21 @@ impl Db {
         if lock_page(&mut tx, body).await?.is_none() {
             return Ok(());
         }
-        // By generation and entry, and not by the id: the clock that makes ids may have been set back.
-        sqlx::query(
-            "WITH before AS (
+        store_revision(&mut tx, body, revision, columns).await?;
+        Ok(tx.commit().await?)
+    }
+}
+
+/// Stores a version of a page whose row is locked, unless there is one of the same entry already.
+pub(super) async fn store_revision(
+    conn: &mut PgConnection,
+    body: &BodyRef,
+    revision: &NewRevision,
+    columns: ContentColumns,
+) -> Result<(), DbError> {
+    // By generation and entry, and not by the id: the clock that makes ids may have been set back.
+    sqlx::query(
+        "WITH before AS (
                SELECT generation, seq FROM page_revision
                 WHERE workspace_id = $1 AND page_id = $2 AND (generation, seq) < ($3, $4)
                 ORDER BY generation DESC, seq DESC LIMIT 1
@@ -101,17 +114,16 @@ impl Db {
                 AND NOT EXISTS (SELECT 1 FROM page_revision r
                                  WHERE r.workspace_id = $1 AND r.page_id = $2
                                    AND r.generation = $3 AND r.seq = $4)",
-        )
-        .bind(body.workspace.0)
-        .bind(body.page.0)
-        .bind(generation_column(revision.at.generation)?)
-        .bind(seq_column(revision.at.seq))
-        .bind(revision.at.writer.0)
-        .bind(decode::<_, i32>(DOC_SCHEMA_VERSION)?)
-        .bind(revision.cause.as_str())
-        .bind(columns.blocks)
-        .execute(&mut *tx)
-        .await?;
-        Ok(tx.commit().await?)
-    }
+    )
+    .bind(body.workspace.0)
+    .bind(body.page.0)
+    .bind(generation_column(revision.at.generation)?)
+    .bind(seq_column(revision.at.seq))
+    .bind(revision.at.writer.0)
+    .bind(decode::<_, i32>(DOC_SCHEMA_VERSION)?)
+    .bind(revision.cause.as_str())
+    .bind(columns.blocks)
+    .execute(conn)
+    .await?;
+    Ok(())
 }

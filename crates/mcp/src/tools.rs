@@ -11,7 +11,7 @@ use zettel_ops::{Catalog, Effect, Exposure, Method, Operation, OperationId, Toke
 
 use crate::Caller;
 use crate::api::Api;
-use crate::approval::{self, Approval};
+use crate::approval::{self, Approval, Standing};
 use crate::check::check;
 use crate::consent::Consent;
 use crate::destination;
@@ -238,10 +238,27 @@ impl Tool {
     }
 
     /// Does what the model asked for, as `api` lets it.
-    pub(crate) async fn run(
+    pub(crate) async fn run(&self, arguments: JsonObject, api: &Api<'_>) -> Result<Value, Failure> {
+        self.run_as(arguments, api, Standing::Open).await
+    }
+
+    /// Asks the route for something that no call can do with the token of this caller, so that it is
+    /// written down where every refused attempt is. Nothing is done, and whatever comes back is not the
+    /// answer: who calls this knows it already.
+    pub(crate) async fn try_in_vain(&self, arguments: JsonObject, api: &Api<'_>) {
+        if self.run_as(arguments, api, Standing::InVain).await.is_ok() {
+            tracing::error!(
+                tool = self.name(),
+                "a route did what its caller may never do"
+            );
+        }
+    }
+
+    async fn run_as(
         &self,
         mut arguments: JsonObject,
         api: &Api<'_>,
+        standing: Standing,
     ) -> Result<Value, Failure> {
         let line = approval::argument(self.effect);
         if let Some(line) = line {
@@ -257,7 +274,7 @@ impl Tool {
         };
         let approval = line.map(|line| {
             let said = arguments.remove(line).unwrap_or_default();
-            Approval::new(self.name(), said.as_str().unwrap_or_default())
+            Approval::new(self.name(), said.as_str().unwrap_or_default(), standing)
         });
         let from = arguments.remove(CONTINUE).filter(|from| !from.is_null());
         let mut call = self.call(arguments, api.caller.workspace_id.0)?;

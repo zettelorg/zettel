@@ -44,7 +44,7 @@ const tooOften = (seconds: number | null): ApiError =>
   new ApiError(
     429,
     "POST failed",
-    { code: "rate_limited", message: "too many uploads", field: null },
+    { code: "rate_limited", message: "too many uploads", field: null, made: null },
     seconds,
   );
 

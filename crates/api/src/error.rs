@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::Made;
 use crate::words::words;
 
 /// The JSON body of every non-2xx API response.
@@ -17,6 +18,8 @@ pub struct ApiErrorBody {
     /// The part of the request the error is about, when it is about one: the name of a field, or a
     /// path such as `account.email`.
     pub field: Option<String>,
+    /// With `already_done`: what the change made, if it made something and you can still see it.
+    pub made: Option<Made>,
 }
 
 /// Machine-readable reason for a failed request. Each code maps to exactly one
@@ -47,6 +50,9 @@ pub enum ApiErrorCode {
     MethodNotAllowed,
     /// 409: it clashes with the current state.
     Conflict,
+    /// 409: this very change was made before. The request came twice with one `Change-Key`, and the second
+    /// time nothing was changed. What was asked for is done, and the first answer cannot be had again.
+    AlreadyDone,
     /// 409: another account has this email address.
     EmailTaken,
     /// 409: another workspace has this address.
@@ -110,6 +116,7 @@ words! {
         UnknownRoute = "unknown_route",
         MethodNotAllowed = "method_not_allowed",
         Conflict = "conflict",
+        AlreadyDone = "already_done",
         EmailTaken = "email_taken",
         SlugTaken = "slug_taken",
         LastOwner = "last_owner",

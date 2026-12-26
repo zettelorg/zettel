@@ -338,7 +338,7 @@ impl Run<'_> {
             content: PageContent::new(blocks),
         };
         let reason = StartOverReason::ManyClients;
-        let restart = Restart::Room { reason, from };
+        let restart = Restart { reason, from };
         let body = self.body().await?;
         let Started { db, writer, .. } = &*self.started;
         let started = db.start_over(writer, &body, restart, &new).await?;

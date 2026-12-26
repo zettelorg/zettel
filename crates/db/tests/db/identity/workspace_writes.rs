@@ -38,7 +38,7 @@ async fn end(
     new: PasswordHash,
 ) -> Result<(), DbError> {
     match ending {
-        Ending::Reset => db.reset_password(&link(), &new).await.map(drop),
+        Ending::Reset => db.reset_password(&link(), &new, None).await.map(drop),
         Ending::Disable => {
             let policy = PasswordSignIn::Everyone;
             let done = db.change_user(&admin, owner, UserChange::Disable, policy);
