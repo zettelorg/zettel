@@ -1,7 +1,8 @@
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError, errorCode, errorMessage } from "@/api/errors";
+import { behaviourOf, errorCode } from "@/api/errors";
+import { problemOf, type OwnWords } from "@/api/form-problem";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { ApiErrorCode, ProviderKey, ProviderName, StartSso } from "@/api/types";
@@ -46,52 +47,35 @@ type Outcome = "left" | "stayed" | "refused";
 export const inviteOver =
   "This invite no longer works: it was used, revoked or has expired. Ask for a new one.";
 
-function waitText(error: unknown): string {
-  const seconds = error instanceof ApiError ? error.retryAfter : null;
-  const wait = seconds === null ? "a moment" : `${seconds} seconds`;
-  return `Too many attempts. Wait ${wait}, then try again.`;
-}
-
-/** The refusals of a start that are explained next to its button, in words that name the provider. */
-const refusals = {
-  bad_request: (_name, error) => errorMessage(error),
-  not_found: (name) =>
-    `This server no longer signs people in through ${name}. Reload the page to see what it offers now.`,
-  conflict: (name) =>
-    `This account is already connected to ${name}. Use “Continue with ${name}” to sign in.`,
-  link_invalid: () => inviteOver,
-  rate_limited: (_name, error) => waitText(error),
-  invalid_credentials: () =>
+/**
+ * This feature's own words for what a start is refused with, which name the provider. Any other
+ * refusal is said in the server's words, and a 429 with how long to wait.
+ */
+const ownWords = (name: ProviderName): OwnWords => ({
+  not_found: `This server no longer signs people in through ${name}. Reload the page to see what it offers now.`,
+  conflict: `This account is already connected to ${name}. Use “Continue with ${name}” to sign in.`,
+  link_invalid: inviteOver,
+  invalid_credentials:
     "That email address and password no longer match. Type them again, then try once more.",
-  unavailable: (name) =>
-    `Right now ${name} does not answer. Try again in a moment, or sign in another way if you have one.`,
-} as const satisfies Partial<Record<ApiErrorCode, (name: ProviderName, error: unknown) => string>>;
-
-/** The same codes, for the mutation: no toast and no dialog comes on top of what is said here. */
-const explained = [
-  "bad_request",
-  "not_found",
-  "conflict",
-  "link_invalid",
-  "rate_limited",
-  "invalid_credentials",
-  "unavailable",
-] as const satisfies readonly (keyof typeof refusals)[];
+  unavailable: `Right now ${name} does not answer. Try again in a moment, or sign in another way if you have one.`,
+});
 
 const refusedAddress = (name: ProviderName) =>
   `The server named something that is not a safe address for ${name}, so nothing was opened. Tell an admin of this server.`;
 
-/** One sentence about a start the server refused, if it is one of those explained here. */
+/**
+ * One sentence about a start that failed, for next to its button. `null` for a session that has
+ * ended: that is the sign-in dialog's to say.
+ */
 function refusalText(error: unknown, name: ProviderName): string | null {
-  const code = errorCode(error);
-  const own = explained.find((one) => one === code);
-  return own === undefined ? null : refusals[own](name, error);
+  if (behaviourOf(error) === "sign_in") return null;
+  return problemOf(error, { inputs: {}, own: ownWords(name) })?.message ?? null;
 }
 
 /**
  * Where a trip stands. `over`: it ended without leaving. `failure` is the sentence for next to the
- * button, or `null` when the app says it as everywhere else: a session that ended, a server that
- * is down. `refusal` is the server's code, for a page that has more to say about it.
+ * button, or `null` when a session has ended, which the sign-in dialog says. `refusal` is the
+ * server's code, for a page that has more to say about it.
  */
 type Trip =
   | { state: "ready" }
@@ -146,7 +130,8 @@ export function useStartSso() {
       reset();
     },
     gcTime: 0,
-    meta: { handles: explained },
+    // Said next to the button, where the person is looking.
+    meta: { handles: "form" },
   });
 
   // Back can bring this page out of the browser's memory as it was when it left: still leaving.

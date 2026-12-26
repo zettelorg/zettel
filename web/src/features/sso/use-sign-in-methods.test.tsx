@@ -108,6 +108,26 @@ describe("starting a sign-in at the provider", () => {
     expect(result.current.failure).toBeNull();
   });
 
+  it("says a failure nobody foresaw next to the button as well, and leaves a session that ended to the dialog", async () => {
+    const api = mockApi({ [START]: () => apiFailure("internal") });
+    const { result } = startHook();
+    act(() => result.current.start({ ...link, how: "assign" }));
+    await waitFor(() =>
+      expect(result.current.failure).toBe("Something went wrong on the server. Try again."),
+    );
+
+    api.mock({ [START]: () => apiFailure("rate_limited", { retryAfter: 30 }) });
+    act(() => result.current.start({ ...link, how: "assign" }));
+    await waitFor(() =>
+      expect(result.current.failure).toBe("Too many attempts. Wait 30 seconds, then try again."),
+    );
+
+    api.mock({ [START]: () => apiFailure("reauthenticate") });
+    act(() => result.current.start({ ...link, how: "assign" }));
+    await waitFor(() => expect(result.current.refusal).toBe("reauthenticate"));
+    expect(result.current.failure).toBeNull();
+  });
+
   it("does not leave once the person has said to stay", async () => {
     const answer = deferred();
     const api = mockApi({
