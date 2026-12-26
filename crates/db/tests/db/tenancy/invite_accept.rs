@@ -1,7 +1,5 @@
 //! Using an invite link.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
@@ -15,12 +13,10 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
 use super::invites::{invite, link, made};
-use super::{DISABLE, ENABLE, announced, code, log, people_changed};
+use super::{DISABLE, ENABLE, announced, code, log, people_changed, until_waiting};
 use crate::support::{handle, run, scope, session, world};
 
 const INVALID: Option<ApiErrorCode> = Some(ApiErrorCode::LinkInvalid);
-/// Long enough for a statement to reach a lock and wait for it.
-const A_MOMENT: Duration = Duration::from_millis(150);
 
 /// Somebody who fills in the form of an invite.
 struct Newcomer {
@@ -270,13 +266,12 @@ async fn accept_while(
         None => None,
     };
     let mut accepting = JoinSet::new();
+    let ana = Newcomer::new("ana@example.org")?;
     accepting.spawn(async move {
-        let ana = Newcomer::new("ana@example.org")?;
         let invitee = current.as_ref().map_or(ana.invitee(), Invitee::Current);
         anyhow::Ok(code(db.accept_invite(&token, invitee).await))
     });
-    tokio::time::sleep(A_MOMENT).await;
-    assert!(accepting.try_join_next().is_none(), "it did not wait");
+    until_waiting(test_db, 1).await?;
     run(test_db.pool(), meanwhile, whom).await?;
     lock.commit().await?;
     accepting.join_next().await.context("no task")??
@@ -303,6 +298,32 @@ async fn somebody_whose_session_ends_while_they_wait_does_not_join() -> Result<(
         // For the second round.
         run(test_db.pool(), ENABLE, outsider).await?;
     }
+    test_db.close().await
+}
+
+/// The creator is found to be enabled, and then the acceptance waits for somebody who signs up with the
+/// same address. Disabling the creator meanwhile has to wait for its end.
+#[tokio::test]
+async fn a_creator_stays_enabled_until_the_acceptance_is_over() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let mut same_address = test_db.pool().begin().await?;
+    sqlx::query(
+        "INSERT INTO users (id, email, display_name) VALUES (uuidv7(), 'ana@example.org', 'Ana')",
+    )
+    .execute(&mut *same_address)
+    .await?;
+    let token = made(&world.a.invite_token)?;
+    let mut accepting = JoinSet::new();
+    let ana = Newcomer::new("ana@example.org")?;
+    accepting.spawn(async move { anyhow::Ok(db.accept_invite(&token, ana.invitee()).await?) });
+    until_waiting(&test_db, 1).await?;
+    let mut disabling = JoinSet::new();
+    let (pool, admin) = (test_db.pool().clone(), world.a.admin.clone());
+    disabling.spawn(async move { run(&pool, DISABLE, &admin).await });
+    until_waiting(&test_db, 2).await?;
+    same_address.rollback().await?;
+    accepting.join_next().await.context("no task")???;
+    disabling.join_next().await.context("no task")???;
     test_db.close().await
 }
 

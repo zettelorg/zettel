@@ -31,7 +31,7 @@ pub enum Invitee<'a> {
 /// The invite whose link holds the secret with the hash `$1`, while it works: it is neither used nor
 /// expired, and whoever made it could still make it now.
 macro_rules! usable_invite {
-    ($columns:literal, $joins:literal) => {
+    ($columns:literal, $joins:literal, $lock:literal) => {
         concat!(
             "SELECT ",
             $columns,
@@ -41,10 +41,19 @@ macro_rules! usable_invite {
                 JOIN memberships m ON m.workspace_id = i.workspace_id AND m.user_id = i.created_by
                  AND m.role IN ('owner', 'admin') ",
             $joins,
-            " WHERE i.token_sha256 = $1 AND i.accepted_at IS NULL AND i.expires_at > now()"
+            " WHERE i.token_sha256 = $1 AND i.accepted_at IS NULL AND i.expires_at > now() ",
+            $lock
         )
     };
 }
+
+/// Whether there is such an invite. Decides nothing, because nothing is locked.
+const LOOK: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "");
+
+/// The invite, for use. The lock of the workspace is held, and the account of whoever made the invite is
+/// locked here: it cannot be disabled before the transaction ends, however long that waits for something
+/// else. Nothing else that this reads can change without the lock of the workspace.
+const CLAIM: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "FOR SHARE OF c");
 
 /// An invite that was found to work while the lock of its workspace was held. Whoever has it also has
 /// that [`LockedTx`], and it is good for as long as that is open.
@@ -56,16 +65,16 @@ pub(crate) struct OpenInvite {
 }
 
 impl OpenInvite {
-    /// Finds the invite as it is now.
+    /// Runs [`LOOK`] or [`CLAIM`].
     async fn find(
         conn: &mut PgConnection,
+        statement: &'static str,
         token: &SecretHash<InviteToken>,
     ) -> Result<Self, DbError> {
-        let row: Option<(Uuid, Uuid, String)> =
-            sqlx::query_as(usable_invite!("i.workspace_id, i.id, i.role", ""))
-                .bind(token.as_bytes())
-                .fetch_optional(conn)
-                .await?;
+        let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(statement)
+            .bind(token.as_bytes())
+            .fetch_optional(conn)
+            .await?;
         let (workspace, id, role) = row.ok_or(Refusal::LINK_INVALID)?;
         Ok(Self {
             workspace: WorkspaceId(workspace),
@@ -147,7 +156,8 @@ impl Db {
              c.display_name AS invited_by, v.display_name AS viewer_name,
              vm.user_id IS NOT NULL AS is_member",
             "LEFT JOIN users v ON v.id = $2
-             LEFT JOIN memberships vm ON vm.workspace_id = i.workspace_id AND vm.user_id = v.id"
+             LEFT JOIN memberships vm ON vm.workspace_id = i.workspace_id AND vm.user_id = v.id",
+            ""
         ))
         .bind(token.as_bytes())
         .bind(viewer.map(|viewer| viewer.user_id().0))
@@ -168,7 +178,7 @@ impl Db {
         // back at once: waiting for the lock must not take one.
         let seen = {
             let mut conn = self.pool.acquire().await?;
-            OpenInvite::find(&mut conn, token).await?
+            OpenInvite::find(&mut conn, LOOK, token).await?
         };
         let mut tx = match self.write_as_invitee(seen.workspace).await {
             // Deleted just now, and its invites with it.
@@ -177,7 +187,7 @@ impl Db {
             }
             tx => tx?,
         };
-        let invite = OpenInvite::find(tx.conn(), token).await?;
+        let invite = OpenInvite::find(tx.conn(), CLAIM, token).await?;
         Ok((tx, invite))
     }
 
