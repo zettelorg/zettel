@@ -4,7 +4,7 @@ import type { AuditAction, AuditEntry } from "@/api/types";
 import { testId } from "@/test/ids";
 
 import { anEntry } from "../test-data";
-import { sentence, sentences, type AuditNames } from "./audit-sentences";
+import { sentence, sentences, through, type AuditNames } from "./audit-sentences";
 
 const cy = testId("UserId", 3);
 
@@ -119,5 +119,20 @@ describe("what the audit log says", () => {
 
   it("stays a sentence when a detail is missing", () => {
     expect(told("group_created", { detail: null })).toBe("Ana created the group (no name).");
+  });
+});
+
+describe("through what something was done", () => {
+  it("is not said of a person in a browser", () => {
+    expect(through({ kind: "session" })).toBeNull();
+  });
+
+  it("names the API token, which is called after its program, and how it came", () => {
+    expect(through({ kind: "mcp", token: "Claude Code on the laptop" })).toBe(
+      "Through the API token “Claude Code on the laptop”, as an AI client.",
+    );
+    expect(through({ kind: "rest", token: "Backup script" })).toBe(
+      "Through the API token “Backup script”, over the API or the command line.",
+    );
   });
 });

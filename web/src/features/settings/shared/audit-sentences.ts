@@ -1,4 +1,4 @@
-import type { AuditAction, AuditEntry } from "@/api/types";
+import type { AuditAction, AuditEntry, AuditVia, TokenVia } from "@/api/types";
 
 /** How a log calls the people its entries cannot name. */
 export interface AuditNames {
@@ -102,4 +102,27 @@ export function sentence(entry: AuditEntry, names: AuditNames): string {
   });
   // Some sentences start with whom they are about, who may be "someone who has left".
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * How a program reached the server, as it reads after the name of its token. An AI client asks
+ * the person before a change; a script or the command line asks nobody.
+ */
+export const viaWords: Record<TokenVia, string> = {
+  mcp: "as an AI client",
+  rest: "over the API or the command line",
+};
+
+/**
+ * Through what somebody did it, when that was a program with one of their API tokens: the token
+ * is named after the program. `null` for a person in a browser.
+ */
+export function through(via: AuditVia): string | null {
+  switch (via.kind) {
+    case "session":
+      return null;
+    case "rest":
+    case "mcp":
+      return `Through the API token “${via.token}”, ${viaWords[via.kind]}.`;
+  }
 }
