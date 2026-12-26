@@ -33,3 +33,16 @@ export const SHARED_WITH_ME = "Shared with me";
 export function spaceLabel(space: Space, me: UserId): string {
   return isOwnSpace(space, me) ? "Private" : space.name;
 }
+
+/**
+ * What a copy of a page left out, in words, or `null` when it left out nothing: the pages inside
+ * it that have an access list of their own are not copied.
+ */
+export function leftOutOfCopy(skipped: number): string | null {
+  if (skipped === 0) return null;
+  const pages =
+    skipped === 1
+      ? "1 restricted page inside it was"
+      : `${skipped} restricted pages inside it were`;
+  return `${pages} left out of the copy.`;
+}

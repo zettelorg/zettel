@@ -5,6 +5,7 @@ use zettel_api::{
     ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
 };
 
+use crate::approval::Named;
 use crate::codec::decode;
 use crate::principal::still_admin;
 use crate::write::retry;
@@ -101,6 +102,13 @@ impl Db {
     ) -> Result<WorkspaceSummary, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Admin)?;
+        if tx.needs_approval() {
+            let name = "SELECT name FROM workspaces WHERE id = $1";
+            let name = sqlx::query_scalar::<_, String>(name).bind(scope.workspace_id().0);
+            let name = decode(name.fetch_one(tx.conn()).await?)?;
+            tx.tell_name(Named::Workspace(name)).await?;
+        }
+        tx.tell_made(scope.workspace_id().0);
         let slug: String =
             sqlx::query_scalar("UPDATE workspaces SET name = $2 WHERE id = $1 RETURNING slug")
                 .bind(scope.workspace_id().0)

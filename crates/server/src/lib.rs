@@ -1,6 +1,7 @@
 //! The HTTP server as a library, so integration tests and the `gen` binary can
 //! build the exact router and OpenAPI document the `zettel` binary serves.
 
+mod activity;
 mod app_error;
 mod audience;
 pub mod auth;
@@ -14,6 +15,7 @@ mod events;
 mod files;
 mod http;
 mod identity;
+mod mcp;
 mod meta;
 mod openapi;
 mod pages;
@@ -28,8 +30,9 @@ mod state;
 mod stub;
 mod tenancy;
 
+pub use activity::keep_token_reads;
 pub use collab::Collab;
-pub use config::{Config, PublicUrl, log_filter_from_env};
+pub use config::{Config, Mcp, PublicUrl, log_filter_from_env};
 pub use cpu::{Cpu, CpuPanic, Lane};
 pub use error::ApiError;
 pub use files::Files;

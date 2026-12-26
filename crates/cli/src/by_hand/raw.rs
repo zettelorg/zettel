@@ -114,9 +114,9 @@ pub(super) async fn run(
     let reply = reply.map_err(|error| after.unanswered(error))?;
     // `--session` says what is sent, and not what the route does with it.
     let kind = known.map_or(wanted, Wanted::by);
-    leftover::settle(&client, &target, kind, &reply.headers).await?;
+    let settled = leftover::settle(&client, &target, kind, &reply.headers).await;
     if reply.body.is_empty() {
-        return Ok(());
+        return settled;
     }
     let written = match client.json(&reply) {
         Ok(json) => form.answer(&json),
@@ -127,7 +127,8 @@ pub(super) async fn run(
             output::file(file)
         }
     };
-    written.map_err(|problem| after.unwritten(problem))
+    written.map_err(|problem| after.unwritten(problem))?;
+    settled
 }
 
 /// What the body says, as far as the document knows it.

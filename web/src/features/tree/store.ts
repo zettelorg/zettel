@@ -1,7 +1,8 @@
-import { behaviourOf } from "@/api/errors";
+import { PATIENCE } from "@/lib/patience";
 import type { PageId, PageNode, Space } from "@/api/types";
 
 import { readTree, type TreeSource } from "./load";
+import { allOf, asError, isWorthAnotherTry, type Loading } from "./reading";
 import { buildTree, patchTree, type Tree } from "./model";
 import { Held } from "./held";
 import { applyPending, type PendingOp } from "./pending";
@@ -22,16 +23,6 @@ export type { Retry, StoreHooks, TreeSnapshot, TreeState, TreeView } from "./tre
  * being made, or show it, when it was asked for by the making itself.
  */
 type Unknown = "hold" | "show";
-
-interface Loading {
-  ticket: Ticket;
-  /**
-   * Set when something changed that only another reading of the whole tree is sure to include:
-   * what that reading is to wait for alongside.
-   */
-  again: (Promise<unknown> | null)[] | null;
-  stop: AbortController;
-}
 
 /**
  * The pages of one workspace in this browser. Two things only ever change it: what the server
@@ -123,8 +114,14 @@ export class TreeStore {
     this.#tickets.touchAll(null);
     this.#spaces.forgetQuestions();
     this.#held.clear();
-    this.#loading?.stop.abort();
+    this.#giveUp();
     this.#loading = null;
+  }
+
+  /** Gives a reading up that is on its way: its answer is not waited for any more. */
+  #giveUp(): void {
+    clearTimeout(this.#loading?.deadline);
+    this.#loading?.stop.abort();
   }
 
   /**
@@ -135,7 +132,7 @@ export class TreeStore {
    */
   reload = (alongside: Promise<unknown> | null = null): void => {
     this.#halted = false;
-    this.#loading?.stop.abort();
+    this.#giveUp();
     this.#tickets.touchAll(null);
     void this.#load(alongside);
   };
@@ -155,6 +152,12 @@ export class TreeStore {
     }
     this.#tickets.touchAll(loading.ticket);
     loading.again = [...(loading.again ?? []), alongside];
+    // A reading may take as long as the line needs, but not once what is on screen may show
+    // what was taken away: from now it has `PATIENCE` to finish, and is then given up for a
+    // new one.
+    loading.deadline ??= setTimeout(() => {
+      if (this.#loading === loading) this.reload(allOf(loading.again ?? []));
+    }, PATIENCE);
   }
 
   /** The spaces changed, and nothing else: asks for them. */
@@ -311,6 +314,7 @@ export class TreeStore {
       failure = error;
     }
     this.#tickets.close(loading.ticket);
+    clearTimeout(loading.deadline);
     // Given up for a newer reading, or halted: the newer one, or the next `ready`, has the word.
     if (loading.stop.signal.aborted) return;
     this.#loading = null;
@@ -375,18 +379,3 @@ export class TreeStore {
     this.#retry(this.reload, this.#failures);
   }
 }
-
-/**
- * Not when the session or the workspace is gone: that ends the socket too, and `ready` follows
- * the next sign-in.
- */
-function isWorthAnotherTry(error: unknown): boolean {
-  const behaviour = behaviourOf(error);
-  return behaviour !== "sign_in" && behaviour !== "page";
-}
-
-/** Done when every one of `promises` is. */
-const allOf = (promises: readonly (Promise<unknown> | null)[]) =>
-  Promise.all(promises.map((promise) => promise ?? Promise.resolve()));
-
-const asError = (error: unknown) => (error instanceof Error ? error : new Error("request failed"));

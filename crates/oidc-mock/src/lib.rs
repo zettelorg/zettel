@@ -48,6 +48,8 @@ struct State {
     grants: Grants,
     misbehaviour: Vec<Misbehaviour>,
     counts: Counts,
+    /// Whoever can log in over HTTP.
+    people: Vec<Persona>,
     /// Everything confidential that passed through here.
     secrets: Vec<String>,
 }
@@ -92,6 +94,32 @@ impl Shared {
         }
         document
     }
+
+    /// See [`MockProvider::authorize`].
+    fn authorize(&self, url: &str, who: &Persona) -> Result<String> {
+        let endpoint = self.discovery()["authorization_endpoint"].clone();
+        if !endpoint
+            .as_str()
+            .is_some_and(|start| url.starts_with(start))
+        {
+            bail!("this is not the address of the authorization endpoint");
+        }
+        let mut guard = self.state();
+        let state = &mut *guard;
+        let request = grants::Request::read(url, &state.redirect_uris)?;
+        let code = signer::random_text()?;
+        state.secrets.extend(request.secrets());
+        state.secrets.push(code.clone());
+        let mut back = request.callback(&code)?;
+        for how in &state.misbehaviour {
+            if let Misbehaviour::CallbackIssuer(issuer) = how {
+                back.query_pairs_mut().append_pair("iss", issuer);
+            }
+        }
+        state.secrets.push(back.to_string());
+        state.grants.add(code, request, who.clone());
+        Ok(back.to_string())
+    }
 }
 
 impl MockProvider {
@@ -115,6 +143,7 @@ impl MockProvider {
                 grants: Grants::default(),
                 misbehaviour: Vec::new(),
                 counts: Counts::default(),
+                people: Vec::new(),
                 secrets: vec![client_secret.clone()],
             }),
             client_secret,
@@ -146,6 +175,12 @@ impl MockProvider {
         self.shared.state().redirect_uris.push(uri.to_owned());
     }
 
+    /// Gives somebody an account. They can log in at the address of a sign-in over HTTP, by adding
+    /// `login_hint` with their user name to it. Nobody is asked for a password.
+    pub fn welcome(&self, who: Persona) {
+        self.shared.state().people.push(who);
+    }
+
     /// Does what a browser does with the address of a sign-in: logs in as `who`, and returns the
     /// address the provider sends the browser back to.
     ///
@@ -153,28 +188,7 @@ impl MockProvider {
     ///
     /// Fails if a real provider would show its own error page instead.
     pub fn authorize(&self, url: &str, who: &Persona) -> Result<String> {
-        let endpoint = self.shared.discovery()["authorization_endpoint"].clone();
-        if !endpoint
-            .as_str()
-            .is_some_and(|start| url.starts_with(start))
-        {
-            bail!("this is not the address of the authorization endpoint");
-        }
-        let mut guard = self.shared.state();
-        let state = &mut *guard;
-        let request = grants::Request::read(url, &state.redirect_uris)?;
-        let code = signer::random_text()?;
-        state.secrets.extend(request.secrets());
-        state.secrets.push(code.clone());
-        let mut back = request.callback(&code)?;
-        for how in &state.misbehaviour {
-            if let Misbehaviour::CallbackIssuer(issuer) = how {
-                back.query_pairs_mut().append_pair("iss", issuer);
-            }
-        }
-        state.secrets.push(back.to_string());
-        state.grants.add(code, request, who.clone());
-        Ok(back.to_string())
+        self.shared.authorize(url, who)
     }
 
     /// The token this provider sends to the client's logout address when a session ends.

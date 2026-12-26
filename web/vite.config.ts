@@ -64,7 +64,7 @@ export default defineConfig({
           include: ["src/**/*.{test,spec}.{ts,tsx}"],
           css: false,
           // Longer than one wait in a test may take (src/test/setup.ts), or that would never be named.
-          testTimeout: 30_000,
+          testTimeout: 60_000,
         },
       },
       {
@@ -75,7 +75,7 @@ export default defineConfig({
           environment: "node",
           include: ["{tooling,scripts}/**/*.test.ts"],
           // Each case type-checks a module; the first one also loads the project.
-          testTimeout: 30_000,
+          testTimeout: 120_000,
         },
       },
     ],

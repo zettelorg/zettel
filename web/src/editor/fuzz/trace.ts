@@ -1,4 +1,4 @@
-import { type MixName, type Operation, OPERATION_MIXES } from "./operations";
+import { type MixName, type Operation, OPERATION_MIXES, type OperationName } from "./operations";
 import { Rng } from "./rng";
 import type { SeedBlock } from "./seed";
 
@@ -63,15 +63,49 @@ function* randomSteps(rng: Rng, clients: number, mix: MixName, length: number): 
   }
 }
 
+/**
+ * Three people who undo and redo several steps at a time, with many interruptions, so that their pages
+ * and the server put the same text back.
+ */
+function* burstSteps(rng: Rng, length: number): Generator<Step> {
+  const delivery = rng.pick([0.1, 0.3, 0.6]);
+  let left = length;
+  function* operate(client: number, name: OperationName): Generator<Step> {
+    left -= 1;
+    const operation = { name, line: rng.next(), offset: rng.next(), extra: rng.next() };
+    yield { type: "operation", client, operation };
+    while (rng.chance(delivery)) yield { type: "deliver", pick: rng.next() };
+    if (rng.chance(0.1)) yield { type: "connection", client: rng.int(3) };
+    if (rng.chance(0.04)) yield { type: "settle", seed: rng.int(1 << 30) };
+  }
+  while (left > 0) {
+    const client = rng.int(3);
+    if (!rng.chance(0.16)) {
+      yield* operate(client, rng.weighted(OPERATION_MIXES.bursts));
+      continue;
+    }
+    const undone = 1 + rng.int(5);
+    const redone = rng.int(undone + 1);
+    const again = rng.int(3);
+    for (let i = 0; i < undone; i++) yield* operate(client, "undo");
+    for (let i = 0; i < redone; i++) yield* operate(client, "redo");
+    for (let i = 0; i < again; i++) yield* operate(client, "undo");
+  }
+}
+
 /** Two or three people, `length` operations. */
 export function generateTrace(seed: number, mix: MixName, length: number): Trace {
-  const rng = new Rng(seed);
-  const clients = 2 + (seed % 2);
-  return {
-    seed,
-    mix,
-    clientIds: Array.from({ length: clients }, (_, index) => 1000 + index + 10 * rng.int(1000)),
-    blocks: randomBlocks(rng, mix),
-    steps: [...randomSteps(rng, clients, mix, length)],
-  };
+  const isBurst = mix === "bursts";
+  const start = isBurst ? seed * 2 + 1 : seed;
+  const rng = new Rng(start);
+  const clients = 2 + (start % 2);
+  const clientIds = Array.from(
+    { length: clients },
+    (_, index) => 1000 + index + 10 * rng.int(1000),
+  );
+  const blocks = randomBlocks(rng, mix);
+  const steps = isBurst
+    ? burstSteps(new Rng(seed ^ 0x5bd1e995), length)
+    : randomSteps(rng, clients, mix, length);
+  return { seed: start, mix, clientIds, blocks, steps: [...steps] };
 }

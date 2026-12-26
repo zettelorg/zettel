@@ -1,0 +1,189 @@
+//! Everybody who asks: at a browser, and with a program.
+
+use anyhow::{Context as _, Result};
+use axum::http::{Method, header};
+use serde_json::Value;
+use uuid::Uuid;
+use zettel_api::{SpaceId, TokenScope, WorkspaceRole};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, Fixture, World};
+
+use super::truth::{EDIT, FULL, VIEW};
+use crate::support::{Answer, App, Call};
+
+#[derive(Debug, Clone)]
+enum Credential {
+    /// The `Cookie` header of a session.
+    Cookie(String),
+    /// An API token and its secret.
+    Token(Uuid, String),
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Caller {
+    /// For what a failed test says.
+    pub(super) name: String,
+    pub(super) user: Uuid,
+    credential: Credential,
+    /// The most that may be done with a page: less than everything with a token.
+    pub(super) ceiling: i16,
+    /// The workspace of a token, whose owner may be in others.
+    pub(super) only_with: Option<Uuid>,
+    /// The space of a token that may go nowhere else.
+    pub(super) only_in: Option<Uuid>,
+    pub(super) runs_the_server: bool,
+}
+
+impl Caller {
+    fn at_a_browser(name: &str, actor: &Actor) -> Self {
+        Self {
+            name: name.to_owned(),
+            user: actor.id.0,
+            credential: Credential::Cookie(actor.cookie()),
+            ceiling: FULL,
+            only_with: None,
+            only_in: None,
+            runs_the_server: false,
+        }
+    }
+
+    /// The API token of a program. It ends when its owner leaves the workspace, also if they come back.
+    pub(super) fn token(&self) -> Option<Uuid> {
+        match self.credential {
+            Credential::Cookie(_) => None,
+            Credential::Token(id, _) => Some(id),
+        }
+    }
+
+    fn sign(&self, call: Call) -> Call {
+        match &self.credential {
+            Credential::Cookie(cookie) => call.header(header::COOKIE, cookie),
+            Credential::Token(_, secret) => {
+                call.header(header::AUTHORIZATION, format!("Bearer {secret}"))
+            }
+        }
+    }
+
+    pub(super) async fn send(
+        &self,
+        app: &App,
+        method: Method,
+        uri: &str,
+        body: &Value,
+    ) -> Result<Answer> {
+        let call = self.sign(app.call(method, uri));
+        let call = if body.is_null() {
+            call
+        } else {
+            call.json(body.to_string())
+        };
+        let sent = call.send().await;
+        sent.with_context(|| format!("{} asks for {uri}", self.name))
+    }
+
+    pub(super) async fn get(&self, app: &App, uri: &str) -> Result<Answer> {
+        self.send(app, Method::GET, uri, &Value::Null).await
+    }
+}
+
+/// Two workspaces, everybody who asks about them, and the groups of the first.
+pub(super) struct Stage {
+    pub(super) db: TestDb,
+    pub(super) app: App,
+    pub(super) world: World,
+    pub(super) callers: Vec<Caller>,
+}
+
+impl Stage {
+    /// Everybody at a browser. Programs follow with [`Stage::add_programs`], once there are spaces.
+    pub(super) async fn new() -> Result<Self> {
+        let db = TestDb::new().await?;
+        let world = World::create(&db).await?;
+        let a = &world.a;
+        let mia = a.person(&db, "Mia", WorkspaceRole::Member).await?;
+        let gil = a.person(&db, "Gil", WorkspaceRole::Guest).await?;
+        let ada = a.person(&db, "Ada", WorkspaceRole::Admin).await?;
+        a.group_of(&db, "Mixed", &[&a.member, &a.guest, &gil])
+            .await?;
+        let mut callers = Vec::new();
+        for (name, actor) in [
+            ("the owner", &a.owner),
+            ("the admin", &a.admin),
+            ("another admin", &ada),
+            ("the member", &a.member),
+            ("another member", &mia),
+            ("the guest", &a.guest),
+            ("another guest", &gil),
+            ("the owner of both", &world.both),
+            ("an outsider", &world.outsider),
+            ("the admin of the server", &world.instance_admin),
+            ("the member of B", &world.b.member),
+        ] {
+            callers.push(Caller::at_a_browser(name, actor));
+        }
+        for caller in &mut callers {
+            caller.runs_the_server = caller.user == world.instance_admin.id.0;
+        }
+        Ok(Self {
+            app: App::new(&db),
+            db,
+            world,
+            callers,
+        })
+    }
+
+    /// Tokens of people in A: for all of it with every scope, and for `space` alone.
+    pub(super) async fn add_programs(&mut self, space: SpaceId) -> Result<()> {
+        let a = self.world.a.clone();
+        for (actor, scope, only_in) in [
+            (&a.owner, TokenScope::Admin, None),
+            (&a.owner, TokenScope::Full, None),
+            (&a.member, TokenScope::Read, None),
+            (&a.member, TokenScope::Write, None),
+            (&self.world.both.clone(), TokenScope::Read, None),
+            (&a.owner, TokenScope::Read, Some(space)),
+            (&a.member, TokenScope::Write, Some(space)),
+        ] {
+            self.add_program(&a, actor, scope, only_in).await?;
+        }
+        Ok(())
+    }
+
+    async fn add_program(
+        &mut self,
+        workspace: &Fixture,
+        actor: &Actor,
+        scope: TokenScope,
+        only_in: Option<SpaceId>,
+    ) -> Result<()> {
+        let secret = match only_in {
+            Some(space) => workspace.space_token(&self.db, actor, scope, space).await?,
+            None => workspace.api_token(&self.db, actor, scope).await?,
+        };
+        let newest = "SELECT max(id::text) FROM api_tokens";
+        let id = self.db.texts(newest, &[]).await?;
+        let id = id.into_iter().flatten().next().context("no token")?;
+        let mut callers = self.callers.iter();
+        let owner = callers.find(|caller| caller.user == actor.id.0);
+        let owner = owner.context("they are not on the stage")?;
+        let where_to = if only_in.is_some() { "one space" } else { "A" };
+        let program = Caller {
+            name: format!(
+                "a {} token for {where_to} of {}",
+                scope.as_str(),
+                owner.name
+            ),
+            credential: Credential::Token(id.parse()?, secret),
+            ceiling: match scope {
+                TokenScope::Read => VIEW,
+                TokenScope::Write => EDIT,
+                TokenScope::Full | TokenScope::Admin => FULL,
+            },
+            only_with: Some(workspace.id.0),
+            only_in: only_in.map(|space| space.0),
+            ..owner.clone()
+        };
+        self.callers.push(program);
+        Ok(())
+    }
+}

@@ -247,6 +247,38 @@ fn words_between_slashes_can_be_apart() {
     assert_eq!(found(&index, "2/1"), NONE);
 }
 
+#[test]
+fn capitals_and_yo_are_found_on_the_wrong_layout() {
+    let index = index(&[
+        "Библиотека",
+        "Ёлка",
+        "Объём работ",
+        "Экономика",
+        "Юг",
+        "Хобби",
+        "Журнал",
+        "Annual report",
+        "Report annual",
+    ]);
+    for (typed, number) in [
+        ("<b,kbjntrf", 0),
+        (",b,kbjntrf", 0),
+        ("~krf", 1),
+        ("`krf", 1),
+        ("J,]`v hf,jn", 2),
+        ("\"rjyjvbrf", 3),
+        (">u", 4),
+        ("{j,,b", 5),
+        (":ehyfk", 6),
+        // Quotes keep their meaning in both directions.
+        ("Эфттгфд кузщкеЭ", 7),
+        ("@Библиотека", 0),
+        ("@,b,kbjntrf@", 0),
+    ] {
+        assert_eq!(found(&index, typed), [number], "{typed}");
+    }
+}
+
 /// `count` titles with the number at `*`.
 fn many(count: u32, title: &str) -> impl Iterator<Item = String> {
     (0..count).map(move |number| title.replace('*', &number.to_string()))
