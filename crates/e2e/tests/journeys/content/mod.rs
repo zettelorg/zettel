@@ -26,12 +26,13 @@ fn at(stage: &Stage, page: PageId) -> Address {
     }
 }
 
-/// A server that gives memory back as the one in the container image does.
+/// A server that gives memory back as the one in the container image does, and thinks that it has 1 GiB.
 async fn as_in_the_image() -> Result<Stage> {
     let db = TestDb::new().await?;
     let settings = Settings::new(&db.url())?
         .set("MALLOC_MMAP_THRESHOLD_", "131072")
-        .set("MALLOC_ARENA_MAX", "2");
+        .set("MALLOC_ARENA_MAX", "2")
+        .set("ZETTEL_MEMORY", "1GiB");
     Stage::with(db, &settings).await
 }
 
