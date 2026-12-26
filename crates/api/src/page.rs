@@ -1,6 +1,7 @@
 //! Pages, and what can be done with one.
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 use time::OffsetDateTime;
 use ts_rs::TS;
 use utoipa::ToSchema;
@@ -41,12 +42,45 @@ pub struct NewPage {
 }
 
 /// One change to a page.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, TS)]
 #[serde(tag = "edit", rename_all = "snake_case")]
 pub enum PageEdit {
     SetTitle { title: PageTitle },
     SetIcon { icon: Icon },
     ClearIcon,
+}
+
+/// Written out for the same reason as that of [`SpaceEdit`](crate::SpaceEdit): so that a value that is wrong
+/// is named.
+impl<'de> Deserialize<'de> for PageEdit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Edit {
+            SetTitle,
+            SetIcon,
+            ClearIcon,
+        }
+
+        #[derive(Deserialize)]
+        struct Fields {
+            edit: Edit,
+            title: Option<PageTitle>,
+            icon: Option<Icon>,
+        }
+
+        let fields = Fields::deserialize(deserializer)?;
+        let missing = D::Error::missing_field;
+        Ok(match fields.edit {
+            Edit::SetTitle => Self::SetTitle {
+                title: fields.title.ok_or_else(|| missing("title"))?,
+            },
+            Edit::SetIcon => Self::SetIcon {
+                icon: fields.icon.ok_or_else(|| missing("icon"))?,
+            },
+            Edit::ClearIcon => Self::ClearIcon,
+        })
+    }
 }
 
 /// Whether the caller agrees that a move changes who can see the page. `ask` refuses such a move with
@@ -205,6 +239,32 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn every_edit_is_read_as_it_is_written_and_needs_what_belongs_to_it() {
+        let title = PageTitle::try_from("Fish".to_owned()).unwrap();
+        let icon = Icon::try_from("\u{1f41f}".to_owned()).unwrap();
+        for (edit, belongs) in [
+            (PageEdit::SetTitle { title }, Some("title")),
+            (PageEdit::SetIcon { icon }, Some("icon")),
+            (PageEdit::ClearIcon, None),
+        ] {
+            let mut written = serde_json::to_value(&edit).unwrap();
+            let read: PageEdit = serde_json::from_value(written.clone()).unwrap();
+            assert_eq!(read, edit);
+            let fields = written.as_object_mut().unwrap();
+            assert_eq!(fields.len(), 1 + usize::from(belongs.is_some()));
+            let Some(field) = belongs else {
+                continue;
+            };
+            fields.remove(field).unwrap();
+            let missing = serde_json::from_value::<PageEdit>(written).unwrap_err();
+            assert_eq!(missing.to_string(), format!("missing field `{field}`"));
+        }
+        for not_an_edit in [json!({}), json!({ "edit": "delete" }), json!("clear_icon")] {
+            assert!(serde_json::from_value::<PageEdit>(not_an_edit).is_err());
+        }
+    }
 
     #[test]
     fn a_place_in_the_trash_is_read_as_it_is_written() {
