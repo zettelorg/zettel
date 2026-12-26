@@ -2,7 +2,21 @@ import { vi } from "vitest";
 
 import { request } from "../api/request";
 import type { Group, Member, Page, Space, WorkspaceRole } from "../api/types";
+import type { MockHandlers } from "./api-mock";
 import { testId, testTime } from "./ids";
+
+const W = "/api/workspaces/{workspace_id}";
+
+/**
+ * What the spaces, the trash and the pages without an owner ask for when they open, answered with
+ * nothing. For a test that is about something else and only passes through one of them. The trash
+ * also listens to the workspace: call `mockSockets()` in a test that opens it.
+ */
+export const emptySharing: MockHandlers = {
+  [`GET ${W}/spaces`]: () => [],
+  [`GET ${W}/trash`]: () => [],
+  [`GET ${W}/orphans`]: () => [],
+};
 
 /** The workspace Family, as `aWorkspace()` makes it. */
 export const workspace_id = testId("WorkspaceId", 1);
