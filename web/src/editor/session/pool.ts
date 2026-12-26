@@ -3,6 +3,7 @@ import type { PageId, WorkspaceId } from "@/api/types";
 import { onWake } from "@/lib/backoff";
 import { sessionHasEnded } from "@/lib/session-end";
 
+import { uploadsOf } from "../ui/files/uploads";
 import { askPage } from "./ask";
 import { board, KeptOpen, type UnsentPage } from "./board";
 import type { PageAnswer } from "./machine";
@@ -17,12 +18,12 @@ export const SETTLE_MS = 2000;
 
 /**
  * Whether a page has work of the person that would be gone with it: it is then never closed to make
- * room, and the browser asks before the tab is closed. Changes that the server has not stored are
- * such work. Whatever else belongs to a page and goes on after it was left, such as a file on its
- * way to the server, is to be added here and nowhere else.
+ * room, and the browser asks before the tab is closed. This is the one place that says what such work
+ * is: changes that the server has not stored, and files on their way to the page. A file goes on
+ * when its page is left, and its answer is written into the document, which has to be there then.
  */
 function hasWork(session: Session): boolean {
-  return session.hasUnsent;
+  return session.hasUnsent || uploadsOf(session.document).pending() > 0;
 }
 
 /**

@@ -123,6 +123,11 @@ export class Session {
     return unsentIn(bodyOf(this.body.doc), this.outbox.list.updates());
   }
 
+  /** The document that the socket fills, for whatever else belongs to it. */
+  get document(): Y.Doc {
+    return this.body.doc;
+  }
+
   /** Somebody looks at the page. Call the result when they do no more. */
   attach(): () => void {
     return this.bodies.attach();

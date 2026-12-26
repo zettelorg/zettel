@@ -1,42 +1,8 @@
-import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { testId } from "@/test/ids";
-import { whenTestEnds } from "@/test/rest";
-
-import { pageBodyOptions } from "../collab/body";
-import { select } from "../fuzz/client";
 import { board, KeptOpen } from "./board";
-import { Pool, PREFETCH_MS, SETTLE_MS, WARM_PAGES } from "./pool";
-import type { Session } from "./session";
-import { FakeSite } from "./testing/fake-site";
-
-const W = testId("WorkspaceId", 1);
-const page = (n: number) => testId("PageId", n);
-
-function open() {
-  const site = new FakeSite();
-  const pool = new Pool({ connect: site.connect, ask: () => Promise.resolve("there") });
-  whenTestEnds(() => {
-    pool.destroy();
-    board.erase();
-  });
-  return { site, pool };
-}
-
-/** Types into the first line of a page that is open, as its editor would. */
-function typeInto(session: Session, text: string): void {
-  const { body } = session.view;
-  if (body === null) throw new Error("The page has no text");
-  const editor = new Editor({
-    ...pageBodyOptions,
-    element: document.createElement("div"),
-    extensions: body.extensions,
-  });
-  select({ editor }, 0, 5);
-  editor.view.dispatch(editor.state.tr.insertText(text));
-  editor.destroy();
-}
+import { PREFETCH_MS, SETTLE_MS, WARM_PAGES } from "./pool";
+import { openPool as open, page, typeInto, W } from "./testing/pool";
 
 afterEach(() => vi.useRealTimers());
 
@@ -100,42 +66,6 @@ describe("the pages that are kept open", () => {
     held.release();
     pool.drop();
     expect(board.news(page(1)).save).toEqual({ is: "opening" });
-  });
-});
-
-describe("a page that has stopped", () => {
-  it("gets a new start when it is opened again, and not its old end", async () => {
-    const { site, pool } = open();
-    const first = pool.hold(W, page(1));
-    await site.quiet();
-    site.server(page(1)).closeAll(4404);
-    await site.quiet();
-    expect(first.session.view.phase).toEqual({ is: "stopped", why: "gone" });
-    // While somebody looks at it, it is the page they see.
-    const second = pool.hold(W, page(1));
-    expect(second.session).toBe(first.session);
-    first.release();
-    expect(pool.has(page(1))).toBe(true);
-    second.release();
-    expect(pool.has(page(1))).toBe(false);
-    const again = pool.hold(W, page(1));
-    await site.quiet();
-    expect(again.session).not.toBe(first.session);
-    expect(again.session.view.save).toEqual({ is: "saved" });
-  });
-
-  it("stays as it is while it has changes that were not saved", async () => {
-    const { site, pool } = open();
-    site.options = { autosave: false };
-    const held = pool.hold(W, page(1));
-    await site.quiet();
-    typeInto(held.session, " unsent");
-    await site.quiet();
-    site.server(page(1)).closeAll(4400);
-    await site.quiet();
-    held.release();
-    expect(pool.hold(W, page(1)).session).toBe(held.session);
-    expect(held.session.unsent).toEqual({ text: " unsent", others: 0 });
   });
 });
 
