@@ -1,8 +1,9 @@
 import { errorCode, errorMessage } from "@/api/errors";
 import type { InviteToken, WorkspaceSummary } from "@/api/types";
 import { Button, FormError, Skeleton } from "@/ui";
+import { AuthPage } from "@/lib/auth-page";
 
-import { ActionLink, AuthPage, WayOn } from "./AuthPage";
+import { ActionLink, WayOn } from "./AuthPage";
 import { linkKey } from "./fragment-token";
 import { InviteOffer } from "./InviteOffer";
 import { inviteLink, useAcceptInvite, useInvitePreview } from "./use-invite";

@@ -69,7 +69,9 @@ describe("changing the password", () => {
     await fillPassword(user, " old secret ", "a much longer one");
 
     expect(
-      await screen.findByText("Password changed. Your other devices were signed out."),
+      await screen.findByText(
+        "Password changed. Other sessions are signed out. API tokens and connected sign-ins stay: check the sign-ins below, and the tokens in each workspace's settings.",
+      ),
     ).toBeInTheDocument();
     expect(api.calls("PUT /api/me/password")).toEqual([
       { path: null, query: {}, body: { current: " old secret ", new: "a much longer one" } },
@@ -207,6 +209,24 @@ describe("the devices", () => {
     expect(await row("An unknown browser")).toBeInTheDocument();
   });
 
+  // Only the list is drawn again when a device goes, not the page around it.
+  it("gives the focus to the page's heading when the device that had it is gone", async () => {
+    const user = userEvent.setup();
+    const { change } = serve({
+      "DELETE /api/me/sessions/{session_id}": () => {
+        change([here, unknown]);
+        return null;
+      },
+    });
+    renderApp(path);
+
+    const button = within(await row("Firefox on macOS")).getByRole("button");
+    await user.click(button);
+
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Security" })).toHaveFocus());
+  });
+
   it("signs all the others out at once", async () => {
     const user = userEvent.setup();
     const { api, change } = serve({
@@ -293,7 +313,7 @@ describe("the devices", () => {
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Nothing was signed out. Something went wrong on the server. Try again.",
+      "Firefox on macOS was not signed out. Something went wrong on the server. Try again.",
     );
     const toast = { name: "Something went wrong on the server. Try again.", hidden: true };
     expect(screen.queryByRole("heading", toast)).not.toBeInTheDocument();

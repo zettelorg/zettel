@@ -1,4 +1,4 @@
-//! Finding a query in a text, by the same rules as Postgres finds it in the index.
+//! Finding a query in a text, by the same rules as the index finds pages.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::{ControlFlow, Range};

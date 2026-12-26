@@ -9,7 +9,7 @@ import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 
-import { aGroup, anaAs, family, queryToast } from "../test-data";
+import { aGroup, anaAs, family, findToast, queryToast } from "../test-data";
 import { ana, cy, design, path, serve, W, workspace_id } from "./groups-setup";
 
 describe("who is in a group", () => {
@@ -162,6 +162,46 @@ describe("who is in a group", () => {
       "Ben was not added to Design. The group or the person is gone: someone has removed one of them in the meantime.",
     );
     expect(queryToast("Mocked not_found")).not.toBeInTheDocument();
+  });
+
+  // The dialog goes with its group, and would take what it had to say with it.
+  it("says in a toast what failed when the group was deleted under the open dialog", async () => {
+    const { user, dialog, change } = await openMembers("admin", {
+      [`PUT ${W}/groups/{group_id}/members/{user_id}`]: () => {
+        change([]);
+        return apiFailure("not_found");
+      },
+    });
+
+    await user.click(within(dialog).getByRole("checkbox", { name: "Ben" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(
+      await findToast(
+        "Ben was not added to Design. The group or the person is gone: someone has removed one of them in the meantime.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says in a toast what failed after the dialog was closed with Done", async () => {
+    const answer = deferred();
+    const { user, dialog } = await openMembers("admin", {
+      [`DELETE ${W}/groups/{group_id}/members/{user_id}`]: async () => {
+        await answer.promise;
+        return apiFailure("unavailable");
+      },
+    });
+
+    await user.click(within(dialog).getByRole("checkbox", { name: "Cy" }));
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    answer.resolve();
+
+    expect(
+      await findToast(
+        "Cy was not removed from Design. Something went wrong on the server. Try again.",
+      ),
+    ).toBeInTheDocument();
   });
 
   // Without the members there is nobody to tick. That is a failure, not an empty list.

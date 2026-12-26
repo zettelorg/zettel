@@ -1,0 +1,234 @@
+//! The order of results.
+
+use std::cmp::Ordering;
+
+use crate::constants::{
+    AUTHOR, BODY, DEPTH, DEPTH_MOST, FAVOURITE, LENGTH, MISSING_POWER, PROXIMITY, RECENCY,
+    RECENCY_HALF_LIFE, TITLE, TITLE_COVERAGE, TITLE_ORDER, USUAL_WORDS, VISITS, VISITS_FULL,
+    VISITS_HALF_LIFE, WHOLE, WHOLE_RESPELLED,
+};
+use crate::share::Share;
+use crate::terms::Terms;
+use crate::title::TitleMatch;
+
+/// Everything that decides where a page stands among the results of one person.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Signals {
+    pub title: TitleMatch,
+    /// `None` where only titles are searched, as in the browser.
+    pub body: Option<BodyMatch>,
+    pub standing: Standing,
+    pub whole: Whole,
+}
+
+/// How well the text of a page answers a query.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BodyMatch {
+    /// The strength of each term, in the order of [`Terms::terms`].
+    pub per_term: Vec<Share>,
+    /// The number of terms over the length of the shortest stretch that has them all.
+    pub nearness: Share,
+    /// The length of the text.
+    pub words: u32,
+}
+
+/// What a page has going for it whatever is searched for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Standing {
+    /// Since the last edit of the title or the text.
+    pub age: Days,
+    /// Of the person who searches. Nobody else's are ever read.
+    pub visits: Option<Visits>,
+    pub favourite: Favourite,
+    pub author: Authorship,
+    /// Levels between the page and the top of its space.
+    pub depth: u8,
+}
+
+/// A length of time, never negative.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
+pub struct Days(f64);
+
+/// How often and how lately somebody opened a page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Visits {
+    /// The number of visits, each halved for every 30 days between it and the last one.
+    score: f64,
+    since: Days,
+}
+
+/// Whether the person who searches marked the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Favourite {
+    Yes,
+    No,
+}
+
+/// Who made the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Authorship {
+    /// The person who searches.
+    Own,
+    Other,
+    /// The browser does not know it.
+    Unknown,
+}
+
+/// How much of a query the page was found by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Whole {
+    /// Every word as typed.
+    AsTyped,
+    /// Every word, but some in another spelling, or read on another keyboard layout.
+    Respelled,
+    /// Not every word.
+    WordMissing,
+}
+
+/// Where a page stands. A higher score comes first.
+///
+/// It is rounded far below any difference that matters, because logarithms differ in their last
+/// digits between a browser and a server.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Score(f64);
+
+impl Days {
+    /// Anything below nothing counts as nothing: the clock of a browser may be behind.
+    #[must_use]
+    pub const fn new(days: f64) -> Self {
+        Self(if days > 0.0 { days } else { 0.0 })
+    }
+
+    /// What is left of something that is halved every `half_life` days.
+    fn left(self, half_life: f64) -> f64 {
+        (-self.0 / half_life).exp2()
+    }
+}
+
+impl Visits {
+    /// `score` as it was at the last visit.
+    #[must_use]
+    pub const fn new(score: f64, since: Days) -> Self {
+        Self { score, since }
+    }
+
+    /// The score as it is now, after it was halved for the time since the last visit too, in
+    /// thousandths. That is how the server tells the browser.
+    #[must_use]
+    pub fn as_of_now(thousandths: u32, since: Days) -> Self {
+        let left = since.left(VISITS_HALF_LIFE).max(f64::MIN_POSITIVE);
+        Self::new(f64::from(thousandths) / f64::from(1_000_u32) / left, since)
+    }
+
+    fn weight(self) -> f64 {
+        let often = self.score.max(0.0).ln_1p() / VISITS_FULL.ln_1p();
+        often.min(1.0) * self.since.left(VISITS_HALF_LIFE)
+    }
+}
+
+impl Standing {
+    /// What it adds to the score of the page.
+    pub(crate) fn worth(self) -> f64 {
+        let visits = self.visits.map_or(0.0, Visits::weight);
+        let favourite = match self.favourite {
+            Favourite::Yes => FAVOURITE,
+            Favourite::No => 0.0,
+        };
+        let author = match self.author {
+            Authorship::Own => AUTHOR,
+            Authorship::Other | Authorship::Unknown => 0.0,
+        };
+        RECENCY * self.age.left(RECENCY_HALF_LIFE) + VISITS * visits + favourite + author
+            - DEPTH * f64::from(self.depth.min(DEPTH_MOST))
+    }
+}
+
+impl Score {
+    const DIGITS: f64 = 1e9;
+
+    fn new(value: f64) -> Self {
+        Self((value * Self::DIGITS).round() / Self::DIGITS)
+    }
+
+    #[must_use]
+    pub const fn get(self) -> f64 {
+        self.0
+    }
+}
+
+impl Eq for Score {}
+
+impl PartialOrd for Score {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Score {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+/// The only scoring function, for the browser and the server.
+#[must_use]
+pub fn score(signals: &Signals, terms: &Terms) -> Score {
+    let whole = match signals.whole {
+        Whole::AsTyped => WHOLE,
+        Whole::Respelled => WHOLE_RESPELLED,
+        Whole::WordMissing => 0.0,
+    };
+    Score::new(whole + relevance(signals, terms) + signals.standing.worth())
+}
+
+/// How well the page answers the query, whoever asks.
+fn relevance(signals: &Signals, terms: &Terms) -> f64 {
+    let (title, body) = (&signals.title, signals.body.as_ref());
+    let has = |shares: &[Share], at: usize| shares.get(at).is_some_and(|share| !share.is_none());
+    let present: Vec<Share> = (0..terms.terms.len())
+        .map(|at| {
+            let in_body = body.is_some_and(|body| has(&body.per_term, at));
+            if in_body || has(&title.per_term, at) {
+                Share::ALL
+            } else {
+                Share::NONE
+            }
+        })
+        .collect();
+    let in_title = title_points(
+        by_rarity(&title.per_term, terms),
+        title.coverage,
+        title.order,
+    );
+    let in_body = body.map_or(0.0, |body| {
+        let length = 1.0 + LENGTH * (f64::from(body.words) / USUAL_WORDS).ln_1p();
+        BODY * by_rarity(&body.per_term, terms) / length + PROXIMITY * body.nearness.get()
+    });
+    (in_title + in_body) * by_rarity(&present, terms).powf(MISSING_POWER)
+}
+
+fn title_points(answered: f64, coverage: Share, order: Share) -> f64 {
+    answered * (TITLE + TITLE_COVERAGE * coverage.get() + TITLE_ORDER * order.get())
+}
+
+/// About the score of a title that was not read yet, to tell which ones to read. `worth` is that of
+/// its [`Standing`].
+pub(crate) fn estimate(answered: Share, coverage: Share, worth: f64) -> Score {
+    Score::new(title_points(answered.get(), coverage, Share::NONE) + worth)
+}
+
+/// The average over the terms, in which a rare one counts for more.
+fn by_rarity(shares: &[Share], terms: &Terms) -> f64 {
+    let rarities = terms.terms.iter().map(|term| term.rarity.get());
+    let all: f64 = rarities.clone().sum();
+    let sum: f64 = shares
+        .iter()
+        .zip(rarities)
+        .map(|(share, rarity)| share.get() * rarity)
+        .sum();
+    if all > 0.0 { sum / all } else { 0.0 }
+}
+
+#[cfg(test)]
+#[path = "score_tests.rs"]
+mod tests;

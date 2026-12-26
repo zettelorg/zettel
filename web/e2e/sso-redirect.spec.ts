@@ -3,8 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { claim } from "./support/app.ts";
 import {
   atProvider,
-  beginConnection,
   NAME,
+  providerPagesShown,
   signInAtProvider,
   startProvider,
   type Provider,
@@ -42,7 +42,8 @@ test("Ana connects her account, signs out, and is not signed in again by any tab
   page,
 }) => {
   await claim(page, ana, "Family");
-  await beginConnection(page);
+  await page.goto("/account/security");
+  await page.getByRole("button", { name: `Connect ${NAME}` }).click();
   await signInAtProvider(page, "ana");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page).toHaveURL(/\/account\/security$/);
@@ -70,10 +71,19 @@ test("the sign-in page goes to the provider by itself, on the way to the page th
   page,
 }) => {
   await page.goto("/w/family/settings/general");
-  // Nobody presses anything.
+  // Nobody presses anything on the way there. The provider does not know this browser, and asks.
   await signInAtProvider(page, "ana");
   await expect(page).toHaveURL(/\/w\/family\/settings\/general$/);
   await expect(page.getByRole("button", { name: `Account: ${ana.name}` })).toBeVisible();
+
+  // Her session here runs out, as it does after some days. The provider still knows her: the next
+  // page signs her in again without a click, and without a page of the provider.
+  await page.context().clearCookies({ name: "zettel_session" });
+  const shown = providerPagesShown(page);
+  await page.goto("/w/family/settings/members");
+  await expect(page).toHaveURL(/\/w\/family\/settings\/members$/);
+  await expect(page.getByRole("button", { name: `Account: ${ana.name}` })).toBeVisible();
+  expect(shown).toEqual([]);
 });
 
 test("/login?password stays, for a day without the provider", async ({ page }) => {

@@ -4,11 +4,10 @@ import { call, claim, newPerson, ORIGIN, pathOf, read, workspaceId } from "./sup
 import { expectAccessible } from "./support/axe.ts";
 import {
   atProvider,
-  beginConnection,
-  connectionOf,
   ISSUER,
   known,
   NAME,
+  providerPagesShown,
   signInAtProvider,
   startProvider,
   type Provider,
@@ -32,6 +31,8 @@ test.afterAll(async () => {
 const signInHeading = (page: Page) => page.getByRole("heading", { level: 1, name: "Sign in" });
 const providerButton = (page: Page) =>
   page.getByRole("button", { name: `Continue with ${NAME}`, exact: true });
+const methods = (page: Page) => page.getByRole("region", { name: "Sign-in methods" });
+const connection = (page: Page) => methods(page).getByRole("listitem", { name: NAME });
 
 /** The provider, started by the first test. After a failure the tests go on in a new process. */
 async function withProvider(): Promise<Provider> {
@@ -96,9 +97,13 @@ test("Ana connects her account after seeing both addresses, and signs in with th
 }) => {
   await withProvider();
   await signInWithPassword(page);
-  expect(await connectionOf(page)).toEqual({ state: "not_linked" });
+  await page.goto("/account/security");
+  await expect(connection(page)).toContainText("Not connected");
+  await expectAccessible(page);
 
-  await beginConnection(page);
+  await connection(page)
+    .getByRole("button", { name: `Connect ${NAME}` })
+    .click();
   await signInAtProvider(page, "ana");
 
   // Nothing is connected yet: first the question, with whose account it is on both sides.
@@ -106,12 +111,13 @@ test("Ana connects her account after seeing both addresses, and signs in with th
   const question = page.getByRole("main");
   await expect(question).toContainText(known.ana.email);
   await expect(question).toContainText(ana.email);
-  expect(await connectionOf(page)).toEqual({ state: "not_linked" });
   await expectAccessible(page);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
 
   await expect(page).toHaveURL(/\/account\/security$/);
-  expect(await connectionOf(page)).toMatchObject({ state: "linked", email: known.ana.email });
+  await expect(connection(page)).toContainText("Connected");
+  await expect(connection(page)).toContainText(known.ana.email);
+  await expectAccessible(page);
 
   // A second tab of the same browser, open while she signs out in the first.
   const second = await page.context().newPage();
@@ -129,11 +135,13 @@ test("Ana connects her account after seeing both addresses, and signs in with th
   await expect(second).toHaveURL(/\/login/);
   await second.close();
 
-  // The provider still knows her, so its button signs her in without a password.
+  // The provider still knows her in this browser, so its button signs her in without asking:
+  // no page of the provider is shown on the way.
+  const shown = providerPagesShown(page);
   await providerButton(page).click();
-  await signInAtProvider(page, "ana");
   await expect(page).toHaveURL(/\/w\/family$/);
   await expect(page.getByRole("button", { name: `Account: ${ana.name}` })).toBeVisible();
+  expect(shown).toEqual([]);
 });
 
 test("Cy joins by an invite through the provider, and a stranger is told to ask for one", async ({
@@ -214,7 +222,7 @@ test("a sign-out at the provider ends Ana's session here, and the next person se
   await page.goto("/login");
   await expect(signInHeading(page)).toBeVisible();
 
-  // Cy sits down at the same browser.
+  // Cy sits down at the same browser. The provider has forgotten Ana, so it asks who this is.
   await providerButton(page).click();
   await signInAtProvider(page, "cy");
   await expect(page).toHaveURL(/\/w\/family$/);
