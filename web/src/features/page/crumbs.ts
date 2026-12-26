@@ -1,4 +1,5 @@
 import type { PageNode, Space, UserId } from "@/api/types";
+import { spaceLabel } from "@/features/tree";
 
 import { shownName } from "./names";
 
@@ -16,8 +17,7 @@ function spaceCrumb(top: PageNode, spaces: readonly Space[], me: UserId): Crumb 
   if (top.placement.at !== "root") return null;
   const space = spaces.find(({ id }) => id === top.space_id);
   if (space === undefined) return null;
-  const own = space.kind.kind === "private" && space.kind.owner === me;
-  return { key: space.id, name: own ? "Private" : space.name, page: null };
+  return { key: space.id, name: spaceLabel(space, me), page: null };
 }
 
 /**

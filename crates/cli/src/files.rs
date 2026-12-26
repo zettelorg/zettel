@@ -8,6 +8,7 @@ use std::time::SystemTime;
 
 use rustix::process::geteuid;
 
+use crate::lock::Lock;
 use crate::problem::Problem;
 
 /// An environment variable. An empty one counts as unset.
@@ -73,47 +74,39 @@ pub(crate) fn read(path: &Path, guard: Guard) -> Result<Option<String>, Problem>
     Ok(Some(text))
 }
 
-/// Whoever has this is the only `ztl` that changes the files of a folder, until it is dropped. What is read
-/// after getting it is what will be replaced, so nobody's change is lost.
-#[derive(Debug)]
-pub(crate) struct Lock {
-    /// The system takes the lock away when this is closed, however the program ends.
-    _held: File,
-}
-
-/// Waits until no other `ztl` changes files in `folder`, which is made if it is not there.
-pub(crate) fn lock(folder: &Path) -> Result<Lock, Problem> {
-    let path = folder.join(".lock");
-    let failed = || Problem::here(format!("cannot write {}", path.display()));
-    make(folder).map_err(failed())?;
-    let mut options = OpenOptions::new();
-    let options = options.write(true).create(true).truncate(false).mode(0o600);
-    let file = options.open(&path).map_err(failed())?;
-    file.lock().map_err(failed())?;
-    Ok(Lock { _held: file })
-}
-
 /// Makes a folder that only its owner can look into.
-fn make(folder: &Path) -> io::Result<()> {
+pub(crate) fn make(folder: &Path) -> io::Result<()> {
     let mut builder = DirBuilder::new();
     builder.recursive(true).mode(0o700).create(folder)
 }
 
 /// Replaces a file as a whole, or leaves it as it was. Only its owner can read it, from the first moment.
 pub(crate) fn replace(_lock: &Lock, path: &Path, text: &str) -> Result<(), Problem> {
-    let failed = || Problem::here(format!("cannot write {}", path.display()));
-    // Somebody may keep it elsewhere and only link to it from here.
-    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let folder = path.parent().unwrap_or(Path::new("/"));
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    let unique = now.map_or(0, |now| now.as_nanos());
-    let new = folder.join(format!(".new-{}-{unique}", std::process::id()));
-    let written = write_new(&new, text).and_then(|()| fs::rename(&new, path));
+    let (path, new) = new_beside(path);
+    let written = write_new(&new, text).and_then(|()| fs::rename(&new, &path));
     if written.is_err() {
         // It may not be there. The first error is the one to tell.
         let _ = fs::remove_file(&new);
     }
-    written.map_err(failed())
+    written.map_err(Problem::here(format!("cannot write {}", path.display())))
+}
+
+/// Fails if [`replace`] would.
+pub(crate) fn try_writing(_lock: &Lock, path: &Path) -> Result<(), Problem> {
+    let (path, new) = new_beside(path);
+    let tried = write_new(&new, "").and_then(|()| fs::remove_file(&new));
+    tried.map_err(Problem::here(format!("cannot write {}", path.display())))
+}
+
+/// Where a file really is, since somebody may keep it elsewhere and only link to it from here, and a name for
+/// a new one next to it.
+fn new_beside(path: &Path) -> (PathBuf, PathBuf) {
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let unique = now.map_or(0, |now| now.as_nanos());
+    let new = folder.join(format!(".new-{}-{unique}", std::process::id()));
+    (path, new)
 }
 
 fn write_new(path: &Path, text: &str) -> io::Result<()> {

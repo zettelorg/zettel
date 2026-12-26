@@ -3,10 +3,8 @@ import { ChevronRight, MailPlus, UserRound, Users, type LucideIcon } from "lucid
 import type { ComponentProps } from "react";
 
 import type { WorkspaceRole } from "@/api/types";
-import { PageHeading } from "@/lib/page-heading";
+import { useWorkspace } from "@/app/session";
 import { Icon } from "@/ui";
-
-import { useWorkspace } from "../session";
 
 const roles = {
   owner: "You are an owner of this workspace.",
@@ -44,33 +42,29 @@ function WayAnchor({ icon, title, children, ...props }: WayAnchorProps) {
 
 const Way = createLink(WayAnchor);
 
-/** What `/w/$slug` itself shows: where the person is, and the ways on that exist. */
-export function WorkspaceHome() {
-  const { name, slug, role } = useWorkspace();
+/** The person's role in the workspace on screen, as a sentence. */
+export function RoleLine() {
+  return <p className="mt-2 text-base text-ink-muted">{roles[useWorkspace().role]}</p>;
+}
+
+/** The ways on from the home of a workspace that its lists do not offer. */
+export function Ways() {
+  const { slug, role } = useWorkspace();
   return (
-    <div className="mx-auto max-w-measure px-gutter py-10 shell:py-14">
-      <PageHeading title={name} className="wrap-anywhere" />
-      <p className="mt-2 text-base text-ink-muted">{roles[role]}</p>
-      <nav aria-label="In this workspace" className="mt-8 grid gap-2">
-        {mayInvite.includes(role) && (
-          <Way
-            to="/w/$slug/settings/invites"
-            params={{ slug }}
-            icon={MailPlus}
-            title="Invite people"
-          >
-            Make a link that lets somebody join this workspace.
-          </Way>
-        )}
-        {maySeeMembers.includes(role) && (
-          <Way to="/w/$slug/settings/members" params={{ slug }} icon={Users} title="Members">
-            See who is here, and in which role.
-          </Way>
-        )}
-        <Way to="/account/profile" icon={UserRound} title="Your account">
-          Your name, your password and where you are signed in.
+    <nav aria-label="In this workspace" className="mt-10 grid gap-2">
+      {mayInvite.includes(role) && (
+        <Way to="/w/$slug/settings/invites" params={{ slug }} icon={MailPlus} title="Invite people">
+          Make a link that lets somebody join this workspace.
         </Way>
-      </nav>
-    </div>
+      )}
+      {maySeeMembers.includes(role) && (
+        <Way to="/w/$slug/settings/members" params={{ slug }} icon={Users} title="Members">
+          See who is here, and in which role.
+        </Way>
+      )}
+      <Way to="/account/profile" icon={UserRound} title="Your account">
+        Your name, your password and where you are signed in.
+      </Way>
+    </nav>
   );
 }

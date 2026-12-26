@@ -9,11 +9,11 @@ import { called } from "./names";
 import type { PageMenuState } from "./use-page-menu";
 
 function FavoriteItem({ favorite }: Pick<PageMenuState, "favorite">) {
-  const { is, change } = favorite;
+  const { is, toggle } = favorite;
   // Until the list is there, nobody knows which of the two to offer.
   if (is === undefined) return null;
   return (
-    <MenuItem icon={is ? StarOff : Star} onClick={() => change.mutate(!is)}>
+    <MenuItem icon={is ? StarOff : Star} onClick={toggle}>
       {is ? "Remove from favourites" : "Add to favourites"}
     </MenuItem>
   );
