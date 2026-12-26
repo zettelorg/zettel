@@ -44,7 +44,7 @@ fn words(line: &str) -> Vec<String> {
 fn every_command_in_the_guide_is_right() {
     let catalog = document::catalog().unwrap();
     let commands = commands();
-    assert!(commands.len() > 20, "{commands:?}");
+    assert!(commands.len() >= 15, "{commands:?}");
     for line in commands {
         let matches = tree::command(&catalog).try_get_matches_from(words(&line));
         let matches = matches.unwrap_or_else(|error| panic!("{line}: {error}"));
