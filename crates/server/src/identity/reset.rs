@@ -13,8 +13,9 @@ use crate::{ApiError, AppState};
 /// Sets a new password with the token from a reset link.
 ///
 /// Signs the account out everywhere, deletes its API tokens and the open invites
-/// it made, and disconnects it from its sign-in provider. `link_invalid`: the token is unknown, used or
-/// expired, or the account is disabled.
+/// it made, and disconnects it from its sign-in provider. Signs nobody in, and a
+/// disabled account stays disabled. `link_invalid`: the token is unknown, used or
+/// expired, or whoever made it is no admin any more.
 #[utoipa::path(
     post,
     path = "/api/auth/password-reset",
