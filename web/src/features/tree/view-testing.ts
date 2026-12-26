@@ -45,9 +45,9 @@ export interface Opening {
 
 /**
  * Opens the workspace "Family" as Ana, on a server with these pages, and says `ready` on its
- * socket. Resolves when the tree is drawn.
+ * socket. The sidebar may not be drawn yet: on a narrow screen it is a drawer.
  */
-export async function openTree({ pages, spaces = [engineering, mine], at, me, more }: Opening) {
+export async function openApp({ pages, spaces = [engineering, mine], at, me, more }: Opening) {
   const sockets = mockSockets();
   const api = mockApi({
     "GET /api/session": () => signedIn(me),
@@ -68,8 +68,13 @@ export async function openTree({ pages, spaces = [engineering, mine], at, me, mo
     socket.deliver(event);
   };
   say({ type: "ready" });
-  const tree = await screen.findByRole("tree", { name: "Pages" });
-  return { ...app, api, socket, say, tree, user: userEvent.setup() };
+  return { ...app, api, socket, say, user: userEvent.setup() };
+}
+
+/** The same, and waits until the tree is drawn in the sidebar. */
+export async function openTree(opening: Opening) {
+  const app = await openApp(opening);
+  return { ...app, tree: await screen.findByRole("tree", { name: "Pages" }) };
 }
 
 /** The row of a page or a space, by its name. */
