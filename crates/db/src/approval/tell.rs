@@ -425,9 +425,9 @@ impl WorkspaceTx {
     /// Before it is deleted.
     pub(crate) async fn tell_tag_gone(&mut self, tag: TagId) -> Result<(), DbError> {
         if self.needs_approval() {
-            let (pages, hidden) = pages_with(self, tag).await?;
+            let pages = pages_with(self, tag).await?;
             let tag = label_of_tag(self, tag).await?;
-            self.tell(Deed::DeleteTag { tag, pages, hidden });
+            self.tell(Deed::DeleteTag { tag, pages });
         }
         Ok(())
     }

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result};
 use serde::Deserialize;
 use uuid::Uuid;
+use zettel_api::AuditAction;
 use zettel_test_support::TestDb;
 
 use super::people::Caller;
@@ -49,7 +50,8 @@ const STATE: &str = "SELECT json_build_object(
       ORDER BY id), '[]') FROM api_tokens),
   'sessions', (SELECT coalesce(json_agg(json_build_array(id, user_id) ORDER BY id), '[]') FROM sessions),
   'log', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
-      'actor', actor_id, 'subject', subject_id, 'detail', detail) ORDER BY id), '[]') FROM audit_log),
+      'actor', actor_id, 'action', action, 'subject', subject_id, 'detail', detail) ORDER BY id), '[]')
+    FROM audit_log),
   'programs_did', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'user', user_id, 'token', token_id, 'subject', subject_id) ORDER BY id), '[]') FROM token_activity),
   'server_log', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM instance_audit_log),
@@ -111,7 +113,7 @@ pub(super) struct File {
 pub(super) struct Tag {
     pub(super) workspace: Uuid,
     pub(super) id: Uuid,
-    name: String,
+    pub(super) name: String,
     /// Those that have it.
     pub(super) pages: Vec<Uuid>,
 }
@@ -154,6 +156,7 @@ struct LogLine {
     workspace: Uuid,
     id: Uuid,
     actor: Option<Uuid>,
+    action: AuditAction,
     subject: Option<Uuid>,
     detail: Option<String>,
 }
@@ -494,13 +497,15 @@ impl Truth {
         for line in self.log.iter().filter(|it| it.workspace == workspace) {
             known.ids.insert(line.id);
             let detail = line.detail.as_deref().unwrap_or_default();
-            if line.actor == Some(caller.user) {
+            // They knew of every tag.
+            let was_known = line.action == AuditAction::TagDeleted;
+            if line.actor == Some(caller.user) || was_known {
                 known.marks.extend(marks(detail));
             }
             // Neither a page nor a space, so somebody who was there, or a thing without a title.
             let is_plain = marks(detail).is_empty()
                 && (line.subject).is_some_and(|id| !self.hides(workspace, caller, id));
-            if is_plain || line.actor == Some(caller.user) {
+            if is_plain || line.actor == Some(caller.user) || was_known {
                 known.ids.extend(line.subject);
             }
         }

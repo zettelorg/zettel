@@ -36,6 +36,12 @@ const idle = (state: TitleState): TitleState => ({
   title: { status: "idle" },
 });
 
+/**
+ * What a draft is as a title. The server composes every title (Unicode's NFC): without that here, an "é" that
+ * was typed or pasted as an "e" and an accent would come back as what looks like somebody else's title.
+ */
+const asTitle = (draft: string) => draft.trim().normalize("NFC");
+
 /** When to send a draft that was typed at `now`. */
 const dueAfter = (state: TitleState, now: number) => (state.composing ? null : now + SAVE_AFTER_MS);
 
@@ -55,7 +61,7 @@ function owning(state: TitleState, title: string): TitleState {
 /** Sends `draft` as the next save. `over` is somebody else's title that it replaces for certain. */
 function send(state: TitleState, draft: string, base: string, over: string | null): Step {
   const id = state.sends + 1;
-  const sent = draft.trim();
+  const sent = asTitle(draft);
   const title: Saving = { status: "saving", draft, sent, id, base, over, theirs: null };
   return {
     ...only({ ...state, sends: id, due: null, title }),
@@ -83,7 +89,7 @@ function sendOrRest(
   rest: Rest,
   seen: string | null = null,
 ): Step {
-  const title = draft.trim();
+  const title = asTitle(draft);
   const { server } = state;
   if (title !== base && title !== server) {
     const over = seen ?? theirsNow(state, base);
@@ -135,7 +141,7 @@ function typed(state: TitleState, raw: string, now: number): Step {
 function composing(state: TitleState, on: boolean, now: number): Step {
   const { title } = state;
   if (title.status !== "editing") return only({ ...state, composing: on });
-  const due = !on && title.draft.trim() !== title.base ? now + SAVE_AFTER_MS : null;
+  const due = !on && asTitle(title.draft) !== title.base ? now + SAVE_AFTER_MS : null;
   return only({ ...state, composing: on, due });
 }
 
@@ -147,7 +153,7 @@ function composing(state: TitleState, on: boolean, now: number): Step {
 function notSaved(state: TitleState, title: Saving, lost: boolean, why: string): Step {
   const known = lost ? owning(state, title.sent) : state;
   const { draft, base } = title;
-  const newer = draft.trim() !== title.sent;
+  const newer = asTitle(draft) !== title.sent;
   if (newer && (!state.composing || state.left)) {
     const rest = state.left ? "ends" : "stays";
     return sendOrRest(known, draft, base, rest, title.theirs ?? title.over);
@@ -207,7 +213,7 @@ function hide(state: TitleState): Step {
     case "failed":
       return sendOrRest(state, title.draft, title.base, "stays");
     case "saving":
-      if (title.draft.trim() === title.sent) return only(state);
+      if (asTitle(title.draft) === title.sent) return only(state);
       return send(owning(state, title.sent), title.draft, title.base, title.theirs ?? title.over);
   }
 }
@@ -234,7 +240,7 @@ function leave(state: TitleState): Step {
     case "failed": {
       const { draft, lost, why } = title;
       // It may have gone through after all.
-      if (draft.trim() === state.server) return only(idle(gone));
+      if (asTitle(draft) === state.server) return only(idle(gone));
       return handBack(gone, { title: draft, lost, why, theirs: null });
     }
     case "taken":
@@ -249,21 +255,21 @@ function serverChanged(state: TitleState, server: string): Step {
     case "idle":
       return only(known);
     case "editing": {
-      const changed = state.composing || title.draft.trim() !== title.base;
+      const changed = state.composing || asTitle(title.draft) !== title.base;
       if (changed) return only(known);
       return only({ ...known, title: { ...title, draft: server, base: server } });
     }
     case "saving": {
       // The echo of this browser's own titles is nobody else's.
-      const own = [title.sent, title.base, title.draft.trim(), ...state.own];
+      const own = [title.sent, title.base, asTitle(title.draft), ...state.own];
       return only(own.includes(server) ? known : { ...known, title: { ...title, theirs: server } });
     }
     case "failed":
       // It went through after all.
-      return only(title.draft.trim() === server ? idle(known) : known);
+      return only(asTitle(title.draft) === server ? idle(known) : known);
     case "taken":
       // Somebody gave it the typed title after all, or yet another one.
-      if (title.draft.trim() === server) return only(idle(known));
+      if (asTitle(title.draft) === server) return only(idle(known));
       return only({ ...known, title: { ...title, theirs: server } });
   }
 }
@@ -273,9 +279,11 @@ function saved(state: TitleState, id: number, answer: string): Step {
   if (title.status !== "saving" || title.id !== id) return only(state);
   const known = { ...state, server: answer };
   const replaced = title.over === answer ? null : title.over;
-  const { draft } = title;
+  // The server may know how to compose letters that are new to this browser: then its spelling stands, and
+  // nothing is sent again because of it.
+  const draft = answer !== title.sent && asTitle(title.draft) === title.sent ? answer : title.draft;
   // A text that is still being composed is not sent: the end of the composition sends it.
-  if (state.composing && !state.left && draft.trim() !== title.sent) {
+  if (state.composing && !state.left && asTitle(draft) !== title.sent) {
     const editing: TitleDraft = { status: "editing", draft, base: answer, over: null };
     return { ...only({ ...known, due: null, title: editing }), replaced };
   }

@@ -3,7 +3,7 @@
 
 use ts_rs::TS as _;
 
-use crate::newtypes::{branded, is_forbidden, is_invisible, redacted_debug, wire_name};
+use crate::newtypes::{branded, composed, is_forbidden, is_invisible, redacted_debug, wire_name};
 
 wire_name! {
     /// What a person is called: a single line. White space around it is removed.
@@ -157,7 +157,7 @@ wire_text! {
         rule: "characters on one line",
         format: "single-line",
         chars: 0..=500,
-        normalize: trimmed,
+        normalize: |raw| composed(&raw),
         accept: is_single_line,
         read: as_str,
         typescript: (type = "string"),

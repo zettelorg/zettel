@@ -5,6 +5,7 @@
 
 use serde::de::{Deserialize as _, Deserializer, Error as _};
 use ts_rs::TS;
+use unicode_normalization::UnicodeNormalization as _;
 use uuid::Uuid;
 use uuid::fmt::Hyphenated;
 
@@ -56,20 +57,27 @@ pub fn is_invisible(c: char) -> bool {
         )
 }
 
-/// Trims `raw` and checks it: 1 to `max` characters (Unicode scalar values), at least one of them
+/// `raw` without the white space around it, and as Unicode composes it (NFC): an "é" is one character, and never
+/// an "e" with an accent behind it, which looks the same and would be another name. What is stored is compared as
+/// it is, so a type that begins or ceases to do this needs a migration.
+pub(crate) fn composed(raw: &str) -> String {
+    raw.trim().nfc().collect()
+}
+
+/// Composes `raw` and checks it: 1 to `max` characters (Unicode scalar values), at least one of them
 /// visible and none of them forbidden. The `pattern` in `wire_name!` says the same.
 pub(crate) fn parse_name(what: &'static str, max: usize, raw: &str) -> Result<String, NameError> {
-    let trimmed = raw.trim();
-    if trimmed.chars().any(is_forbidden) {
+    let name = composed(raw);
+    if name.chars().any(is_forbidden) {
         return Err(NameError::ControlCharacter { what });
     }
-    if trimmed.chars().all(is_invisible) {
+    if name.chars().all(is_invisible) {
         return Err(NameError::Empty { what });
     }
-    if trimmed.chars().count() > max {
+    if name.chars().count() > max {
         return Err(NameError::TooLong { what, max });
     }
-    Ok(trimmed.to_owned())
+    Ok(name)
 }
 
 /// Reads an id: a UUID with hyphens, in either case. The `uuid` crate alone would also take the
@@ -440,6 +448,22 @@ mod tests {
         for blank in ["", " \t "] {
             assert_eq!(name(blank), Err(NameError::Empty { what: WHAT }));
         }
+    }
+
+    /// They look the same, so nobody could tell which is which.
+    #[test]
+    fn two_spellings_are_one_name() {
+        let max = SpaceName::MAX_CHARS;
+        assert_eq!(name("Cafe\u{301}").as_deref(), Ok("Caf\u{e9}"));
+        assert_eq!(name(&"e\u{301}".repeat(max)), Ok("\u{e9}".repeat(max)));
+        // This letter gets longer.
+        let two = "\u{915}\u{93c}";
+        assert_eq!(name("\u{958}").as_deref(), Ok(two));
+        assert_eq!(name(&"\u{958}".repeat(max / 2)), Ok(two.repeat(max / 2)));
+        let too_long = NameError::TooLong { what: WHAT, max };
+        assert_eq!(name(&"\u{958}".repeat(max / 2 + 1)), Err(too_long));
+        // Nor does it make two letters one that only look alike.
+        assert_eq!(name("\u{ff21}").as_deref(), Ok("\u{ff21}"));
     }
 
     #[test]

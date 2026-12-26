@@ -1,19 +1,19 @@
 //! Who gets to see which tags, and which pages with them.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, PageId, PageNode, TagId};
+use zettel_api::{ApiErrorCode, BlockColor, PageId, PageNode, SearchText, TagId};
 use zettel_db::{DbError, Scope};
+use zettel_test_support::fixtures::Tags;
 
-use super::tagged;
+use super::{ids, tagged};
 use crate::support::refused_as;
 use crate::tree::support::{Stage, VIEW, refusal};
 
 async fn known(stage: &Stage, who: &Scope) -> Result<Vec<TagId>, DbError> {
-    let tags = stage.db.tags(who).await?;
-    Ok(tags.into_iter().map(|tag| tag.id).collect())
+    Ok(ids(&stage.db.tags(who).await?))
 }
 
-fn ids(pages: &[PageNode]) -> Vec<PageId> {
+fn page_ids(pages: &[PageNode]) -> Vec<PageId> {
     pages.iter().map(|page| page.id).collect()
 }
 
@@ -45,10 +45,33 @@ async fn a_guest_knows_the_tags_of_the_pages_they_can_read() -> Result<()> {
         .db
         .page_access(&stage.guest, stage.pages.extended, VIEW);
     let page = page.await?;
-    assert_eq!(stage.db.tags_on_page(&page).await?, [tags.read_me]);
+    let shown = stage.db.tags_on_page(&page).await?;
+    assert_eq!(shown, stage.db.tags(&stage.guest).await?);
+    assert_eq!(ids(&shown), [tags.read_me]);
     stage.test_db.run(lose, &[&list]).await?;
     assert_eq!(known(&stage, &stage.guest).await?, []);
     assert_eq!(stage.db.tags_on_page(&page).await?, []);
+    stage.close().await
+}
+
+#[tokio::test]
+async fn a_tag_is_found_by_a_part_of_its_name() -> Result<()> {
+    let (stage, tags) = tagged().await?;
+    let cafe = Tags::new(&stage.test_db, &stage.world.a).await?;
+    let cafe = cafe.tag("Café Meier", BlockColor::Rose, &[]).await?;
+    for (who, part, expected) in [
+        (&stage.member, "ME", vec![cafe, tags.read_me, tags.unused]),
+        (&stage.member, "cafe\u{301}  mei", vec![cafe]),
+        (&stage.member, "cafe", vec![cafe]),
+        (&stage.member, "", known(&stage, &stage.member).await?),
+        (&stage.member, "soup", vec![]),
+        // They know of no other one.
+        (&stage.guest, "me", vec![tags.read_me]),
+    ] {
+        let part = SearchText::try_from(part.to_owned())?;
+        let found = stage.db.tags_named(who, &part).await?;
+        assert_eq!(ids(&found), expected, "{part:?}");
+    }
     stage.close().await
 }
 
@@ -71,7 +94,7 @@ async fn the_pages_with_a_tag_are_those_that_the_reader_can_see() -> Result<()> 
         (&stage.owner, tags.unused, vec![]),
     ] {
         let found = stage.db.tagged_pages(who, tag, None).await?;
-        assert_eq!((ids(&found.pages), found.next), (expected, None));
+        assert_eq!((page_ids(&found.pages), found.next), (expected, None));
     }
     // As the tree shows them.
     let found = stage.db.tagged_pages(&stage.guest, tags.read_me, None);
@@ -113,7 +136,7 @@ async fn many_pages_with_a_tag_come_in_parts_without_gaps() -> Result<()> {
         assert_eq!(part.pages.len(), size);
         assert_eq!(part.next.is_some(), size == 100);
         after = part.next;
-        all.extend(ids(&part.pages));
+        all.extend(page_ids(&part.pages));
     }
     assert!(all.is_sorted());
     all.dedup();

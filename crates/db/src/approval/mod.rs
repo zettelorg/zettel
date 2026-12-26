@@ -19,7 +19,7 @@ use zettel_api::ApiErrorCode;
 
 pub use deed::{
     Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned, Shift,
-    Thing, Who,
+    Tagged, Thing, Who,
 };
 pub(crate) use tell::{Doomed, Turn, hides_some_below};
 

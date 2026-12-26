@@ -630,6 +630,7 @@
           "space_deleted",
           "space_access_changed",
           "private_space_returned",
+          "tag_deleted",
           "access_taken_over"
         ],
         "type": "string"
@@ -3514,15 +3515,15 @@
       "NewTag": {
         "properties": {
           "color": {
-            "$ref": "#/components/schemas/BlockColor"
+            "$ref": "#/components/schemas/BlockColor",
+            "description": "Left out, it goes by the name: the same name always gets the same one."
           },
           "name": {
             "$ref": "#/components/schemas/TagName"
           }
         },
         "required": [
-          "name",
-          "color"
+          "name"
         ],
         "type": "object"
       },
@@ -6501,7 +6502,7 @@
             "type": "object"
           },
           {
-            "description": "What the reader may see changed: fetch the tree and the open pages again.",
+            "description": "What the reader may see changed: fetch the tree, the tags and the open pages again.",
             "properties": {
               "type": {
                 "enum": [
@@ -6572,7 +6573,7 @@
             "type": "object"
           },
           {
-            "description": "A tag that the reader knows of was made, changed or deleted. A page that gets or loses one is in `pages_changed`.",
+            "description": "A tag that the reader knows of was made, changed or deleted. A deleted one is on no page any more, and no\npage is named for that. A page that somebody puts a tag on or takes it off is in `pages_changed`.",
             "properties": {
               "type": {
                 "enum": [
@@ -12604,7 +12605,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/TagId"
+                    "$ref": "#/components/schemas/Tag"
                   },
                   "type": "array"
                 }
@@ -12637,7 +12638,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the ids of the tags on a page, by the names of the tags.",
+        "summary": "Lists the tags on a page, by name.",
         "tags": [
           "tags"
         ],
@@ -12720,7 +12721,7 @@
         "x-token": "write"
       },
       "put": {
-        "description": "A page that has it already stays as it is. `page_trashed`: the page is in the trash.",
+        "description": "A page that has it already stays as it is. `page_trashed`: the page is in the trash. `conflict`: it has\n100 tags, which is the most.",
         "operationId": "tag_page",
         "parameters": [
           {
@@ -13673,6 +13674,15 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "Only the tags that have this in their name, whatever its case and accents",
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SearchText"
+            }
           }
         ],
         "responses": {
@@ -13723,7 +13733,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "Everybody in the workspace but guests can see its name. `conflict`: there is one with this name, whatever\nits case (`field` is `name`).",
+        "description": "Everybody in the workspace but guests can see its name. `conflict`: there is one with this name, whatever\nits case (`field` is `name`), or the workspace has 5,000 tags, which is the most.",
         "operationId": "create_tag",
         "parameters": [
           {

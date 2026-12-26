@@ -189,9 +189,9 @@ pub(super) fn tell(
             }
             WorkspaceSignal::TagsChanged(lists) => {
                 let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
-                let mut lists = lists.iter();
-                others.tags |= (!is_guest && !is_confined)
-                    || lists.any(|list| before.reads(*list) || after.reads(*list));
+                // Whoever has lost a page with it since is told that access changed, and fetches the tags too.
+                others.tags |=
+                    (!is_guest && !is_confined) || lists.iter().any(|list| after.reads(*list));
             }
             // `hear` has seen to these.
             WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}

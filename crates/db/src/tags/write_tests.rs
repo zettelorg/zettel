@@ -67,6 +67,29 @@ async fn tags_that_are_there_are_found_and_the_others_made() -> Result<()> {
     test_db.close().await
 }
 
+/// Nothing is left of those that would still have had a place.
+#[tokio::test]
+async fn as_many_tags_are_made_at_once_as_there_is_room_for() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let wanted: Vec<String> = (0..5_001).map(|number| format!("Tag {number}")).collect();
+    let wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
+    let wanted = names(&wanted)?;
+    let mut tx = db.write_in(&member).await?;
+    assert_eq!(ensure_tags(&mut tx, &wanted[..5_000]).await?.len(), 5_000);
+    tx.commit().await?;
+    let mut tx = db.write_in(&member).await?;
+    let refused = ensure_tags(&mut tx, &wanted).await.unwrap_err();
+    assert_eq!(code(&refused), Some(ApiErrorCode::Conflict));
+    drop(tx);
+    // They are all there already.
+    let mut tx = db.write_in(&member).await?;
+    assert_eq!(ensure_tags(&mut tx, &wanted[1..5_000]).await?.len(), 4_999);
+    tx.commit().await?;
+    assert_eq!(db.tags(&member).await?.len(), 5_000);
+    test_db.close().await
+}
+
 #[test]
 fn the_colour_of_a_name_stays_the_same() -> Result<()> {
     let color = |text: &str| anyhow::Ok(color_of(&TagName::try_from(text.to_owned())?));

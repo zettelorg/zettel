@@ -9,8 +9,8 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessListId, ApiTokenId, AuditAction, AuditEntry, AuditEntryId, AuditPage, AuditVia, GroupId,
-    GroupName, InviteId, InviteRole, SpaceId, SpaceName, TakeoverReason, TokenScope, UserId,
-    WorkspaceId, WorkspaceName, WorkspaceRole,
+    GroupName, InviteId, InviteRole, SpaceId, SpaceName, TagId, TagName, TakeoverReason,
+    TokenScope, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 
 use crate::access::{as_reader, readable_cte};
@@ -111,6 +111,11 @@ pub enum WorkspaceAudit<'a> {
     },
     PrivateSpaceReturned {
         owner: UserId,
+    },
+    /// It cannot be brought back.
+    TagDeleted {
+        tag: TagId,
+        name: &'a TagName,
     },
     AccessTakenOver {
         list: AccessListId,
@@ -254,6 +259,7 @@ impl WorkspaceAudit<'_> {
             Self::SpaceDeleted { space, name } => detailed(A::SpaceDeleted, space.0, name.as_str()),
             Self::SpaceAccessChanged { space } => line(A::SpaceAccessChanged, space.0),
             Self::PrivateSpaceReturned { owner } => line(A::PrivateSpaceReturned, owner.0),
+            Self::TagDeleted { tag, name } => detailed(A::TagDeleted, tag.0, name.as_str()),
             Self::AccessTakenOver { list, reason } => {
                 detailed(A::AccessTakenOver, list.0, reason.as_str())
             }
@@ -449,7 +455,9 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::InviteRevoked
         | A::TokenCreated
         | A::TokenRevoked
-        | A::PrivateSpaceReturned => Secret::Nothing,
+        | A::PrivateSpaceReturned
+        // An admin knows of all tags.
+        | A::TagDeleted => Secret::Nothing,
     }
 }
 

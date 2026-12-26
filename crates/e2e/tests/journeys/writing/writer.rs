@@ -256,7 +256,7 @@ impl Writer {
             TagChange::Make => {
                 let new = NewTag {
                     name: typed(&title)?,
-                    color: BlockColor::Blue,
+                    color: Some(BlockColor::Blue),
                 };
                 let tag = self.member.call("create_tag", &[]).body(&new);
                 let tag: Tag = tag.get().await?;

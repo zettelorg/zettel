@@ -61,6 +61,8 @@ pub enum AuditAction {
     /// Somebody who was a guest is a member again, and an admin had taken over their private space
     /// meanwhile. It is theirs alone now.
     PrivateSpaceReturned,
+    /// Off every page that had it. The other changes of tags are not logged.
+    TagDeleted,
     /// An admin took over content that nobody had full access to.
     AccessTakenOver,
 }
@@ -106,6 +108,7 @@ words! {
         SpaceDeleted = "space_deleted",
         SpaceAccessChanged = "space_access_changed",
         PrivateSpaceReturned = "private_space_returned",
+        TagDeleted = "tag_deleted",
         AccessTakenOver = "access_taken_over",
     }
 }

@@ -135,6 +135,16 @@ pub enum Hidden {
     FromTheProgram,
 }
 
+/// The pages that have a tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tagged {
+    /// How many of them the caller can see, in the trash or not.
+    pub seen: u32,
+    /// How many of those are in the trash.
+    pub trashed: u32,
+    pub hidden: Hidden,
+}
+
 /// Somebody that something is shared with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Who {
@@ -298,9 +308,7 @@ pub enum Deed {
     /// Off every page that has it.
     DeleteTag {
         tag: Label<TagName>,
-        /// How many of those the caller can see.
-        pages: u32,
-        hidden: Hidden,
+        pages: Tagged,
     },
     TagPage {
         tag: Label<TagName>,
