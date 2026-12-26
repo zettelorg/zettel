@@ -1,0 +1,44 @@
+import { Extension } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import type * as Y from "yjs";
+
+/** Writes the page to Yjs as the binding does it, in the transaction that is open. */
+type Write = () => void;
+
+/**
+ * An extension that does something before or after the binding writes an editor change to Yjs, in
+ * the same transaction, so that nobody ever sees one without the other.
+ *
+ * `_prosemirrorChanged` is the one place that writes. It is not part of the public interface of
+ * y-tiptap, which is why that is pinned exactly.
+ */
+export const aroundWrites = (
+  name: string,
+  around: (write: Write, page: Node, transaction: Y.Transaction, body: Y.XmlFragment) => void,
+): Extension =>
+  Extension.create({
+    name,
+    addProseMirrorPlugins: () => [
+      new Plugin({
+        view: (view) => {
+          const binding = ySyncPluginKey.getState(view.state)?.binding;
+          if (!binding) throw new Error(`${name} needs the collaboration extension`);
+          const write = binding._prosemirrorChanged.bind(binding);
+          binding._prosemirrorChanged = (page, changes) => {
+            binding.doc.transact((transaction) => {
+              around(() => write(page, changes), page, transaction, binding.type);
+            }, ySyncPluginKey);
+          };
+          return {
+            // A new plugin makes ProseMirror end the views of all others and begin them again. What is
+            // left without these is the method of the class.
+            destroy: () => {
+              Reflect.deleteProperty(binding, "_prosemirrorChanged");
+            },
+          };
+        },
+      }),
+    ],
+  });

@@ -1,0 +1,78 @@
+{
+  "blocks": [
+    {
+      "id": "x",
+      "indent": 0,
+      "content": {
+        "type": "heading",
+        "level": "two",
+        "text": [
+          {
+            "type": "text",
+            "text": "Plan",
+            "marks": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "z",
+      "indent": 0,
+      "content": {
+        "type": "todo",
+        "state": "open",
+        "text": [
+          {
+            "type": "text",
+            "text": "three!",
+            "marks": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "y",
+      "indent": 1,
+      "content": {
+        "type": "paragraph",
+        "text": [
+          {
+            "type": "text",
+            "text": "t",
+            "marks": [
+              {
+                "type": "comment",
+                "thread_id": "t-1"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "w",
+            "marks": [
+              {
+                "type": "comment",
+                "thread_id": "t-1"
+              },
+              {
+                "type": "comment",
+                "thread_id": "t-2"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "o",
+            "marks": [
+              {
+                "type": "comment",
+                "thread_id": "t-2"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "update": "AwXIAQDEAQMBBAFhhAEWASGoZAQBfQHGZAdkCBFjb21tZW50LS1iR3RNWVJmZRJ7InRocmVhZElkIjoidC0yIn2GZAkRY29tbWVudC0tYkd0TVlSZmUEbnVsbA1kAKgBBwF3B2hlYWRpbmcoAAEABWxldmVsAX0ChwEQAwl0ZXh0QmxvY2soAGQCAmlkAXcBeSEAZAIGaW5kZW50ASgAZAIEa2luZAF3CXBhcmFncmFwaAcAZAIGBABkBgF0hGQHAXeEZAgBb6gBGQF3BHRvZG9GZAcRY29tbWVudC0taktqaHhTbFMSeyJ0aHJlYWRJZCI6InQtMSJ9xmQIZAkRY29tbWVudC0taktqaHhTbFMEbnVsbBMBAAcBB2RlZmF1bHQDCXRleHRCbG9jawcAAQAGBAABAQJQbIQBAwFuKAABAAJpZAF3AXgoAAEABmluZGVudAF9ACgAAQAEa2luZAF3CXBhcmFncmFwaIcBAAMJdGV4dEJsb2NrBwABCAYEAAEJA3R3bygAAQgCaWQBdwF5KAABCAZpbmRlbnQBfQAoAAEIBGtpbmQBdwlwYXJhZ3JhcGiHAQgDCXRleHRCbG9jawcAARAGBAABEQV0aHJlZSgAARACaWQBdwF6KAABEAZpbmRlbnQBfQAoAAEQBGtpbmQBdwlwYXJhZ3JhcGgCZAEEAQECBwkZAQ=="
+}

@@ -5,9 +5,19 @@ import { broken } from "./lint";
 const LIB = "src/lib/useMediaQuery.ts";
 const PRIMITIVE = "src/ui/Icon.tsx";
 const API = "src/api/keys.ts";
+const EDITOR = "src/editor/schema/nodes.ts";
 const FEATURE = "src/features/account/index.ts";
 const APP = "src/app/router.tsx";
-const everywhere = [LIB, PRIMITIVE, API, "src/api/client.ts", "src/api/boundary.ts", FEATURE, APP];
+const everywhere = [
+  LIB,
+  PRIMITIVE,
+  API,
+  "src/api/client.ts",
+  "src/api/boundary.ts",
+  EDITOR,
+  FEATURE,
+  APP,
+];
 
 /** The same import, in each way it can be written. */
 const spellings = (from: string) =>
@@ -31,9 +41,10 @@ async function expectAllowed(path: string, from: string) {
 
 describe("layers", () => {
   it.each([
-    [LIB, ["@/api/keys", "../api/keys", "@/ui", "@/features/auth", "@/app/session"]],
-    [PRIMITIVE, ["@/api/keys", "../api/keys", "@/features/auth", "../app/session"]],
-    [API, ["@/ui", "../ui/Icon", "@/features/auth", "@/app/session", "../app/session"]],
+    [LIB, ["@/api/keys", "../api/keys", "@/ui", "@/editor", "@/features/auth", "@/app/session"]],
+    [PRIMITIVE, ["@/api/keys", "../api/keys", "@/editor", "@/features/auth", "../app/session"]],
+    [API, ["@/ui", "../ui/Icon", "@/editor", "@/features/auth", "@/app/session", "../app/session"]],
+    [EDITOR, ["@/features/auth", "@/app/session", "../../app/session"]],
     ["src/api/client.ts", ["@/ui", "@/app/session"]],
     ["src/api/boundary.ts", ["@/ui", "@/app/session"]],
     ["src/api/types.ts", ["@/ui", "@/app/session"]],
@@ -44,10 +55,27 @@ describe("layers", () => {
   it.each([
     [PRIMITIVE, ["@/lib/useMediaQuery", "../lib/useMediaQuery"]],
     [API, ["@/lib/storage", "./types"]],
-    [FEATURE, ["@/lib/storage", "@/ui", "@/api/keys", "./pages"]],
-    [APP, ["@/lib/storage", "@/ui", "@/api/keys", "@/features/auth", "./session"]],
+    [EDITOR, ["@/lib/storage", "@/ui", "@/api/keys", "../flat/model"]],
+    [FEATURE, ["@/lib/storage", "@/ui", "@/api/keys", "@/editor", "./pages"]],
+    [APP, ["@/lib/storage", "@/ui", "@/api/keys", "@/editor", "@/features/auth", "./session"]],
   ])("%s may import the layers below it", async (path, imports) => {
     for (const from of imports) await expectAllowed(path, from);
+  });
+});
+
+describe("the editor", () => {
+  const libraries = ["@tiptap/core", "@tiptap/pm/state", "prosemirror-model", "yjs", "y-protocols"];
+
+  it("alone may use the libraries that write to shared documents", async () => {
+    for (const from of [...libraries, "y-protocols/awareness", "lib0/encoding"]) {
+      await expectAllowed(EDITOR, from);
+      for (const path of [LIB, FEATURE, APP]) await expectRefused(path, from);
+    }
+  });
+
+  it("has one door", async () => {
+    for (const path of [FEATURE, APP]) await expectRefused(path, "@/editor/collab/body");
+    await expectRefused("src/App.tsx", "./editor/collab/body");
   });
 });
 

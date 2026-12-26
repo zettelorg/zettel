@@ -1,0 +1,187 @@
+import * as Y from "yjs";
+
+import type { CreateId } from "../schema/ids";
+import { blockId, blocksOf, insertBelow, originalId } from "./blocks";
+import { holdsInlineContent, insertInline, placeIn, splitAt, units } from "./inlineContent";
+import { setAttributes } from "./inlinePieces";
+import type { LostPiece, LostRun, LostText } from "./lostContent";
+import { type Insertion, placesBesideServer } from "./serverPart";
+
+/** Text that waits for its place, as plain data: it can be stored, and put into another document. */
+export interface HeldText extends LostText {
+  /** Id of the block above the place where it was. `null` is the start of the page. */
+  after: string | null;
+}
+
+export function toHeldText({ container: _container, above, ...text }: LostRun): HeldText {
+  const block = above();
+  return { ...text, after: block && blockId(block) };
+}
+
+export function fromHeldText({ after, ...text }: HeldText, fragment: Y.XmlFragment): LostRun {
+  const above = () => {
+    if (after === null) return null;
+    const blocks = blocksOf(fragment);
+    // At the end of the page if that block is gone, rather than in front of the title of a page.
+    return blocks.find((block) => blockId(block) === after) ?? blocks.at(-1) ?? null;
+  };
+  return { ...text, container: null, above };
+}
+
+function findCopy(fragment: Y.XmlFragment, id: string | null): Y.XmlElement | undefined {
+  if (id === null) return undefined;
+  const candidates = blocksOf(fragment).filter(holdsInlineContent);
+  return (
+    candidates.find((block) => blockId(block) === id) ??
+    candidates.find((block) => blockId(block) === originalId(id))
+  );
+}
+
+/** The first character of a run names the block that is made for it, whoever makes it. */
+export function rescueId({ client, pieces }: LostText): string | null {
+  const first = pieces.find(({ piece }) => piece.type === "text") ?? pieces[0];
+  return client === null || !first ? null : `r${client}-${first.clock}`;
+}
+
+function insertBlock(
+  body: Y.XmlFragment,
+  run: LostRun,
+  block: Y.XmlElement,
+  createId: CreateId,
+): void {
+  insertBelow(body, run.above(), block);
+  setAttributes(block, {
+    id: rescueId(run) ?? createId(),
+    kind: "paragraph",
+    indent: run.indent,
+  });
+}
+
+interface Place {
+  home: Y.XmlElement;
+  insertions: Insertion[];
+}
+
+/** Where the text goes: beside what the server put back, or into its block or the live copy of it. */
+function placesFor(body: Y.XmlFragment, run: LostRun): Place[] {
+  const beside = placesBesideServer(blocksOf(body), run);
+  if (beside.length > 0) return beside;
+  const isAlive = run.container?._item?.deleted === false;
+  const home = isAlive ? run.container : findCopy(body, run.blockId);
+  if (!home) return [];
+  return [{ home, insertions: [{ at: placeIn(home, run.context).at, pieces: run.pieces }] }];
+}
+
+/** Characters by the Yjs clocks they were typed under: the first one, and how many UTF-16 units. */
+export type ClockRange = readonly [clock: number, length: number];
+
+/**
+ * The clocks of the text among the pieces, in the order in which it reads. The server looks for the
+ * characters of each range next to each other, so what was typed in between begins another one.
+ */
+function clocksOf(pieces: readonly LostPiece[]): ClockRange[] {
+  const ranges: [number, number][] = [];
+  for (const { clock, piece } of pieces) {
+    if (piece.type !== "text") continue;
+    const last = ranges.at(-1);
+    if (last && last[0] + last[1] === clock) last[1] += piece.text.length;
+    else ranges.push([clock, piece.text.length]);
+  }
+  return ranges;
+}
+
+/** What was typed at one place and is written at another one, by the Yjs clocks of this client. */
+export interface Copy {
+  /** Each character of a text has its own clock. A page link, or a block, has the first one. */
+  original: ClockRange;
+  written: ClockRange;
+}
+
+/** Lost text that is back. */
+export interface PutBack {
+  /**
+   * The characters that are back, as they were first typed. Not those that the server had put back
+   * already, nor those their author had deleted. Page links and the like are not among them. In the
+   * order in which they read.
+   */
+  clocks: ClockRange[];
+  /** The same with everything else that was written for them. */
+  copies: Copy[];
+}
+
+/** Does something, and returns the clocks that the document's own client used for it. */
+function recordClocks({ doc }: Y.XmlFragment, act: () => void): ClockRange {
+  const clock = () => (doc ? Y.getState(doc.store, doc.clientID) : 0);
+  const before = clock();
+  act();
+  return [before, clock() - before];
+}
+
+/** Where the text itself is in what was written: marks and the node around it have clocks too. */
+function textIn({ doc }: Y.XmlFragment, [start, length]: ClockRange): ClockRange[] {
+  const structs = doc?.store.clients.get(doc.clientID) ?? [];
+  return structs.slice(structs.findLastIndex(({ id }) => id.clock <= start)).flatMap((struct) => {
+    if (!(struct instanceof Y.Item) || !(struct.content instanceof Y.ContentString)) return [];
+    const from = Math.max(struct.id.clock, start);
+    const end = Math.min(struct.id.clock + struct.length, start + length);
+    return from < end ? [[from, end - from] as const] : [];
+  });
+}
+
+/** Writes one piece, and returns what became of it. */
+function insertPiece(home: Y.XmlElement, at: number, { clock, piece }: LostPiece): Copy[] {
+  const written = recordClocks(home, () => insertInline(home, at, [piece]));
+  if (piece.type === "node") return [{ original: [clock, 1], written }];
+  let from = clock;
+  return textIn(home, written).map((part) => {
+    const original = [from, part[1]] as const;
+    from += part[1];
+    return { original, written: part };
+  });
+}
+
+type Planned = Insertion & { made: Copy[] };
+
+/**
+ * Inserts in the order the text reads, each part at once: the server looks for it like that in what
+ * the update adds.
+ */
+function insertAll(home: Y.XmlElement, planned: readonly Planned[]): PutBack[] {
+  const size = () => units(home).length;
+  const before = size();
+  return planned
+    .toSorted((a, b) => a.at - b.at)
+    .map(({ at, pieces, made }) => {
+      const hasNodes = pieces.some(({ piece }) => piece.type === "node");
+      // Before anything is recorded: what others typed there does not belong to this text.
+      if (hasNodes && home.nodeName !== "codeBlock") splitAt(home, at + size() - before);
+      const copies = pieces.flatMap((piece) => insertPiece(home, at + size() - before, piece));
+      return { clocks: clocksOf(pieces), copies: [...made, ...copies] };
+    });
+}
+
+/** Puts back all of the text, in new blocks where nothing is left of the old ones. */
+export function placeRuns(
+  body: Y.XmlFragment,
+  runs: readonly LostRun[],
+  createId: CreateId,
+): PutBack[] {
+  const planned = new Map<Y.XmlElement, Planned[]>();
+  const plan = ({ home, insertions }: Place, made: Copy[]) => {
+    const all = insertions.map((insertion) => ({ ...insertion, made }));
+    planned.set(home, [...(planned.get(home) ?? []), ...all]);
+  };
+  for (const run of runs) {
+    const places = placesFor(body, run);
+    for (const place of places) plan(place, []);
+    if (places.length > 0) continue;
+    const home = new Y.XmlElement("textBlock");
+    const written = recordClocks(body, () => insertBlock(body, run, home, createId));
+    // It goes with what was typed first, which an undo reverts last.
+    const first = Math.min(...run.pieces.map(({ clock }) => clock));
+    plan({ home, insertions: [{ at: 0, pieces: run.pieces }] }, [
+      { original: [first, 1], written },
+    ]);
+  }
+  return Array.from(planned).flatMap(([home, insertions]) => insertAll(home, insertions));
+}

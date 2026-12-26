@@ -93,6 +93,19 @@ const featureInternals = {
   regex: "^(?:@/|(?:\\.{1,2}/)+)features/[^/]+/.",
   message: "Import a feature through its index.ts: `@/features/<name>`.",
 };
+/**
+ * The editor's libraries write to shared documents, where a mistake reaches everybody on the page.
+ * @type {ImportBan}
+ */
+const editorLibraries = {
+  regex: "^(?:@tiptap/|prosemirror-|yjs$|y-|lib0(?:/|$))",
+  message: "Only src/editor/ may use Tiptap, ProseMirror and Yjs.",
+};
+/** @type {ImportBan} */
+const editorInternals = {
+  regex: "^(?:@/|(?:\\.{1,2}/)+)editor/.",
+  message: "Import the editor through its index.ts: `@/editor`.",
+};
 const everywhere = [
   httpClientImports,
   generatedImports,
@@ -100,17 +113,19 @@ const everywhere = [
   networkImports,
   detours,
   featureInternals,
+  editorLibraries,
+  editorInternals,
 ];
 
 /**
- * The layers under src/: `lib` <- `ui`, `api` <- `features` <- `app`. Each may import what is to
- * its left. This is the ban on the folders a layer may not reach, through `@/` or `../`.
+ * The layers under src/: `lib` <- `ui`, `api` <- `editor` <- `features` <- `app`. Each may import
+ * what is to its left. This is the ban on the folders a layer may not reach, through `@/` or `../`.
  * @param {string[]} folders
  * @returns {ImportBan}
  */
 const noImportsOf = (...folders) => ({
   regex: `^(?:@/|(?:\\.{1,2}/)*\\.\\./)(?:${folders.join("|")})(?:/|$)`,
-  message: `This layer may not import from ${folders.join(", ")}: lib <- ui, api <- features <- app.`,
+  message: `This layer may not import from ${folders.join(", ")}: lib <- ui, api <- editor <- features <- app.`,
 });
 /**
  * What a feature needs of the app: who is signed in, and where to draw in the shell.
@@ -173,7 +188,7 @@ const restrict = (imports, syntax) => ({
 const everywhereBut = (...exceptions) => everywhere.filter((ban) => !exceptions.includes(ban));
 
 const claims = [typePredicates, brands];
-const aboveApi = noImportsOf("ui", "features", "app");
+const aboveApi = noImportsOf("ui", "editor", "features", "app");
 /**
  * On any object, so that `const w = window` changes nothing.
  * @param {string[]} names
@@ -274,15 +289,22 @@ export default defineConfig(
   },
   {
     files: ["src/lib/**"],
-    rules: restrict([...everywhere, noImportsOf("ui", "api", "features", "app")], claims),
+    rules: restrict([...everywhere, noImportsOf("ui", "api", "editor", "features", "app")], claims),
   },
   {
     files: ["src/ui/**"],
-    rules: restrict([...everywhere, noImportsOf("api", "features", "app")], claims),
+    rules: restrict([...everywhere, noImportsOf("api", "editor", "features", "app")], claims),
   },
   {
     files: ["src/api/**"],
     rules: restrict([...everywhereBut(networkImports), aboveApi], claims),
+  },
+  {
+    files: ["src/editor/**"],
+    rules: restrict(
+      [...everywhereBut(editorLibraries, editorInternals), noImportsOf("features", "app")],
+      claims,
+    ),
   },
   ...[1, 2, 3, 4].map((depth) => ({
     files: [`src/features/${"*/".repeat(depth)}${depth === 4 ? "**/*" : "*"}`],

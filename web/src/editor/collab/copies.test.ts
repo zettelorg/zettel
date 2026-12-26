@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+
+import { setAttributes } from "./inlinePieces";
+import { bodyOf } from "./body";
+import { MergeGuard } from "./mergeGuard";
+
+const textOf = (block: Y.XmlElement): string =>
+  block
+    .toArray()
+    .map((child) => (child instanceof Y.XmlText ? child.toJSON() : ""))
+    .join("");
+
+/** A person without an editor, whose changes go nowhere by themselves. */
+class Person {
+  readonly doc = new Y.Doc();
+  readonly guard = new MergeGuard(bodyOf(this.doc));
+  readonly sent: Uint8Array[] = [];
+
+  constructor(clientId: number) {
+    this.doc.clientID = clientId;
+    this.doc.on(
+      "update",
+      (update: Uint8Array, _origin: unknown, _doc: Y.Doc, tr: Y.Transaction) => {
+        if (tr.local) this.sent.push(update);
+      },
+    );
+  }
+
+  /** Writes a block, as a move does after it deleted the original. */
+  add(id: string, text: string, name = "textBlock"): Uint8Array {
+    const block = new Y.XmlElement(name);
+    this.doc.transact(() => {
+      bodyOf(this.doc).insert(0, [block]);
+      setAttributes(block, { id });
+      if (text !== "") block.insert(0, [new Y.XmlText(text)]);
+    });
+    return this.last();
+  }
+
+  delete(index: number): Uint8Array {
+    bodyOf(this.doc).delete(index, 1);
+    return this.last();
+  }
+
+  last(): Uint8Array {
+    const update = this.sent.at(-1);
+    if (!update) throw new Error("Nothing was changed");
+    return update;
+  }
+
+  get blocks(): string[] {
+    return bodyOf(this.doc)
+      .toArray()
+      .map((block) =>
+        block instanceof Y.XmlElement ? `${block.getAttribute("id") ?? ""}:${textOf(block)}` : "",
+      );
+  }
+}
+
+describe("a copy that was deleted because of another one", () => {
+  /** Ana and Bob each have a copy. Ana's page deletes hers, and Bob's goes away as well. */
+  function bothGone({ isStored }: { isStored: boolean }) {
+    const [ana, bob] = [new Person(20), new Person(10)];
+    const [hers, his] = [ana.add("x", "text"), bob.add("x", "text")];
+    ana.guard.applyUpdate(his, "remote");
+    expect(ana.blocks).toEqual(["x:text"]);
+    if (isStored) ana.guard.allStored();
+    ana.guard.applyUpdate(bob.delete(0), "remote");
+    return { ana, bob, hers };
+  }
+
+  it("comes back when the other one goes before the deletion is stored", () => {
+    const { ana, bob, hers } = bothGone({ isStored: false });
+    expect(ana.blocks).toEqual(["x:text"]);
+    bob.guard.applyBatch([hers, ...ana.sent.slice(1)], "remote");
+    expect(bob.blocks).toEqual(["x:text"]);
+  });
+
+  it("stays away when somebody deletes the other one knowing that it is the last", () => {
+    expect(bothGone({ isStored: true }).ana.blocks).toEqual([]);
+  });
+});
+
+it("of several copies everybody keeps the same one, and those that add something", () => {
+  const people = [new Person(30), new Person(10), new Person(20)];
+  const copies = people.map((person, index) =>
+    person.add("x", ["one", "one", "one two"][index] ?? ""),
+  );
+  for (const [index, person] of people.entries()) {
+    person.guard.applyBatch(copies.toSpliced(index, 1), "remote");
+    expect(person.blocks.toSorted()).toEqual(["x.20-0:one two", "x:one"]);
+  }
+});
+
+describe("two people moving one block, of whom one", () => {
+  /** What becomes of the block when only one of the two copies was changed. */
+  function merged(change: (block: Y.XmlElement) => void, name = "textBlock") {
+    const people = [new Person(10), new Person(20)];
+    const [first, second] = people.map((person, index) => {
+      person.add("x", name === "textBlock" ? "one two" : "", name);
+      const block = bodyOf(person.doc).get(0);
+      if (index === 1 && block instanceof Y.XmlElement) change(block);
+      return person.sent.splice(0);
+    });
+    const [ana, bob] = people;
+    ana?.guard.applyBatch(second ?? [], "remote");
+    bob?.guard.applyBatch(first ?? [], "remote");
+    const pages = people.map(({ doc }) => bodyOf(doc).toJSON());
+    expect(pages[0]).toBe(pages[1]);
+    return pages[0]?.replace(/ id="x[^"]*"/g, "");
+  }
+
+  it.each<[string, Parameters<typeof merged>, string]>([
+    [
+      "describes the image",
+      [(image) => image.setAttribute("alt", "A cat"), "image"],
+      '<image alt="A cat"></image>',
+    ],
+    [
+      "makes it a to-do",
+      [(block) => block.setAttribute("kind", "todo")],
+      '<textblock kind="todo">one two</textblock>',
+    ],
+    [
+      "makes a word bold",
+      [
+        (block) => {
+          const text = block.get(0);
+          if (text instanceof Y.XmlText) text.format(0, 3, { bold: {} });
+        },
+      ],
+      "<textblock>one two</textblock><textblock><bold>one</bold> two</textblock>",
+    ],
+  ])("%s", (_name, change, expected) => {
+    expect(merged(...change)).toBe(expected);
+  });
+
+  it("describes the image and the other does too: both stay", () => {
+    const [ana, bob] = [new Person(10), new Person(20)];
+    const copies = [ana, bob].map((person, index) => {
+      person.add("x", "", "image");
+      const image = bodyOf(person.doc).get(0);
+      if (image instanceof Y.XmlElement) image.setAttribute("alt", `Text ${index}`);
+      return person.sent.splice(0);
+    });
+    ana.guard.applyBatch(copies[1] ?? [], "remote");
+    expect(
+      bodyOf(ana.doc)
+        .toJSON()
+        .match(/Text \d/g)
+        ?.toSorted(),
+    ).toEqual(["Text 0", "Text 1"]);
+  });
+});
