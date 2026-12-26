@@ -73,7 +73,11 @@ export function RowTitle({ title }: { title: string }) {
   return (
     <span
       dir="auto"
-      className={cx("min-w-0 flex-1 truncate text-left", title === "" && "text-ink-faint")}
+      // On the row of the open page it takes that row's ink: the faint one is too pale on its fill.
+      className={cx(
+        "min-w-0 flex-1 truncate text-left",
+        title === "" && "text-ink-faint in-aria-[current=page]:text-current",
+      )}
     >
       {title === "" ? UNTITLED : title}
     </span>
