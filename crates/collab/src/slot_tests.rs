@@ -35,8 +35,7 @@ fn group(seqs: std::ops::RangeInclusive<u32>, bytes: usize) -> Group {
         first: LogSeq::new(*seqs.start()),
         rows: rows.collect(),
         client: None,
-        notes_made: Vec::new(),
-        notes_settled: Vec::new(),
+        notes: Vec::new(),
         ticket: None,
         taken_at: Instant::now(),
     }
@@ -221,4 +220,40 @@ fn the_oldest_edit_counts_whether_it_is_out_or_not() {
         Settled::Stored(_)
     ));
     assert_eq!(slot.oldest(), Some(old + Duration::from_secs(1)));
+}
+
+#[test]
+fn a_batch_says_once_what_becomes_of_each_note() {
+    let slot = slot();
+    let note = |clock, text: &str| Note {
+        key: NoteKey {
+            client: ClientId::new(7).unwrap(),
+            clock,
+        },
+        text: UnseenText {
+            client: ClientId::new(7).unwrap(),
+            clock,
+            text: text.to_owned(),
+            element: None,
+            block: None,
+            after: None,
+        },
+    };
+    let with = |seq, notes| Group {
+        notes,
+        ..group(seq..=seq, 10)
+    };
+    let (made, shorter, other) = (note(1, "text"), note(1, "te"), note(5, "x"));
+    let forgotten = NoteChange::Forget(other.key);
+    slot.push(with(
+        1,
+        vec![NoteChange::Keep(made), NoteChange::Keep(other)],
+    ));
+    slot.push(with(
+        2,
+        vec![forgotten.clone(), NoteChange::Keep(shorter.clone())],
+    ));
+    let batch = slot.freeze().unwrap();
+    let changes: Vec<_> = batch.notes().cloned().collect();
+    assert_eq!(changes, [NoteChange::Keep(shorter), forgotten]);
 }

@@ -110,8 +110,8 @@ impl<E: DocEngine> Room<E> {
     ) -> Result<Self, LoadError> {
         let document = Document::load(&body.content, client, settings.document.clone())?;
         let mut notes = Notes::default();
-        for text in body.notes.iter().cloned() {
-            notes.add(text, None, now + settings.policy.rescue);
+        for note in body.notes.iter().cloned() {
+            notes.add(note, None, now + settings.policy.rescue);
         }
         Ok(Self {
             now,

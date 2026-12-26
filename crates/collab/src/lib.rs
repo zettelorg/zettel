@@ -63,6 +63,7 @@ pub use room::{
     StartOverReason, StartOverResult, fresh_document,
 };
 pub use slot::{
-    Batch, BatchOutcome, BodyId, ClientRow, EditTicket, NoteKey, PeerId, Row, SaveResult, SaveSlot,
+    Batch, BatchOutcome, BodyId, ClientRow, EditTicket, Note, NoteChange, NoteKey, PeerId, Row,
+    SaveResult, SaveSlot,
 };
 pub use update::{Difference, OriginalUpdate, StateVector, StoredUpdate};

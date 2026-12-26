@@ -4,7 +4,7 @@
 //! the only place that turns taken updates into stored ones, and it does so only for the very batch
 //! that was handed out.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -59,10 +59,37 @@ pub struct NoteKey {
     pub clock: u64,
 }
 
-impl From<&UnseenText> for NoteKey {
-    fn from(text: &UnseenText) -> Self {
-        let UnseenText { client, clock, .. } = *text;
-        Self { client, clock }
+/// Text that was deleted unseen and is not on the page again yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    /// It stays the same when the text gets shorter, because its author has deleted a part of it.
+    pub key: NoteKey,
+    pub text: UnseenText,
+}
+
+impl From<UnseenText> for Note {
+    fn from(text: UnseenText) -> Self {
+        let UnseenText { client, clock, .. } = text;
+        let key = NoteKey { client, clock };
+        Self { key, text }
+    }
+}
+
+/// What a batch does to a note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteChange {
+    /// Remember this text, in place of what was remembered under its key.
+    Keep(Note),
+    /// It is on the page again.
+    Forget(NoteKey),
+}
+
+impl NoteChange {
+    fn key(&self) -> NoteKey {
+        match self {
+            Self::Keep(note) => note.key,
+            Self::Forget(key) => *key,
+        }
     }
 }
 
@@ -81,8 +108,7 @@ pub(crate) struct Group {
     pub(crate) first: LogSeq,
     pub(crate) rows: Vec<Row>,
     pub(crate) client: Option<ClientRow>,
-    pub(crate) notes_made: Vec<UnseenText>,
-    pub(crate) notes_settled: Vec<NoteKey>,
+    pub(crate) notes: Vec<NoteChange>,
     pub(crate) ticket: Option<EditTicket>,
     pub(crate) taken_at: Instant,
 }
@@ -126,15 +152,12 @@ impl Batch {
         self.groups.iter().filter_map(|group| group.client)
     }
 
-    /// Text to remember until it is on the page again. Store these before removing the settled ones,
-    /// because one note can be among both.
-    pub fn notes_made(&self) -> impl Iterator<Item = &UnseenText> {
-        self.groups.iter().flat_map(|group| &group.notes_made)
-    }
-
-    pub fn notes_settled(&self) -> impl Iterator<Item = NoteKey> {
-        let settled = self.groups.iter().flat_map(|group| &group.notes_settled);
-        settled.copied()
+    /// What becomes of each note that this batch changes, once and in the end, whatever happened to it
+    /// on the way.
+    pub fn notes(&self) -> impl Iterator<Item = &NoteChange> {
+        let changes = self.groups.iter().flat_map(|group| &group.notes);
+        let last: BTreeMap<_, _> = changes.map(|change| (change.key(), change)).collect();
+        last.into_values()
     }
 
     #[must_use]

@@ -7,10 +7,10 @@ use bytes::Bytes;
 use uuid::Uuid;
 use zettel_api::{BodyPoint, PageId, UserId, WorkspaceId};
 use zettel_collab::{
-    Batch, BodyId, Generation, LogEntry, LogSeq, LogView, NoteKey, OpenBody, Position, SaveResult,
-    SettledSoFar, StoredBody, StoredUpdate, WriterEpoch,
+    Batch, BodyId, Generation, LogEntry, LogSeq, LogView, Note, NoteChange, NoteKey, OpenBody,
+    Position, SaveResult, SettledSoFar, StoredBody, StoredUpdate, WriterEpoch,
 };
-use zettel_doc::engine::{ClientId, DocEngine, OctoEngine, Snapshot, UnseenText};
+use zettel_doc::engine::{ClientId, DocEngine, OctoEngine, Snapshot};
 
 use super::load;
 
@@ -33,7 +33,7 @@ pub(crate) struct Db {
     /// Entries that were stored and then cleaned away. No query finds them.
     cleaned: BTreeMap<u32, Row>,
     pub(crate) owners: BTreeMap<ClientId, UserId>,
-    pub(crate) notes: BTreeMap<NoteKey, UnseenText>,
+    pub(crate) notes: BTreeMap<NoteKey, Note>,
     pub(crate) projected: u32,
     pub(crate) revised: Option<u32>,
 }
@@ -164,11 +164,11 @@ impl Db {
             let owner = *self.owners.entry(client.client).or_insert(client.account);
             assert_eq!(owner, client.account, "one id, two accounts");
         }
-        let notes = batch.notes_made().cloned();
-        self.notes
-            .extend(notes.map(|text| (NoteKey::from(&text), text)));
-        for key in batch.notes_settled() {
-            self.notes.remove(&key);
+        for change in batch.notes() {
+            match change {
+                NoteChange::Keep(note) => self.notes.insert(note.key, note.clone()),
+                NoteChange::Forget(key) => self.notes.remove(key),
+            };
         }
         self.rows.extend(rows);
         SaveResult::Saved

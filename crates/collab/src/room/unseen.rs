@@ -6,11 +6,11 @@ use zettel_doc::engine::{ClientId, DocEngine, Fault, UnseenRanges, UnseenText};
 
 use super::io::{Output, ReloadReason};
 use super::log::{Along, NewRow};
-use super::notes::Note;
+use super::notes::OpenNote;
 use super::reload::Trust;
 use super::{Body, Room};
 use crate::document::{EditFailure, UnseenQuestion};
-use crate::slot::{NoteKey, Origin, PeerId};
+use crate::slot::{Note, NoteChange, Origin, PeerId};
 use crate::update::OriginalUpdate;
 
 /// An update that is in the document and not in the save slot yet.
@@ -63,7 +63,8 @@ impl<E: DocEngine> Room<E> {
         }
         let (theirs, ours): (Vec<_>, Vec<_>) = texts
             .into_iter()
-            .partition(|text| self.can_rescue(text.client));
+            .map(Note::from)
+            .partition(|note| self.can_rescue(note.key.client));
         match document.put_back(&ours) {
             Ok(put_back) => {
                 self.body = Body::Open(document);
@@ -78,12 +79,7 @@ impl<E: DocEngine> Room<E> {
     }
 
     /// Leaves an update for the next save, together with everything that follows from it.
-    pub(super) fn store(
-        &mut self,
-        taken: Taken,
-        put_back: Vec<OriginalUpdate>,
-        notes: Vec<UnseenText>,
-    ) {
+    pub(super) fn store(&mut self, taken: Taken, put_back: Vec<OriginalUpdate>, notes: Vec<Note>) {
         let Some(server) = self.document().map(|document| document.client()) else {
             return;
         };
@@ -114,15 +110,17 @@ impl<E: DocEngine> Room<E> {
             self.out.push(Output::NewClient(taken.account));
         }
         // Before the new notes are there: an update cannot settle what it makes a note of itself.
-        let notes_settled = self.notes.settle(taken.client, taken.new_text);
+        let settled = self.notes.settle(taken.client, taken.new_text);
         let due = self.now + self.settings.policy.rescue;
-        for text in &notes {
-            self.notes.add(text.clone(), Some(taken.account), due);
+        for note in &notes {
+            self.notes.add(note.clone(), Some(taken.account), due);
         }
+        let settled = settled.into_iter().map(NoteChange::Forget);
         let along = Along {
             client,
-            notes_settled,
-            notes_made: notes,
+            notes: settled
+                .chain(notes.into_iter().map(NoteChange::Keep))
+                .collect(),
             ticket: None,
         };
         let last = self.append(rows, along);
@@ -141,8 +139,8 @@ impl<E: DocEngine> Room<E> {
         if due.is_empty() {
             return;
         }
-        let texts: Vec<_> = due.iter().map(|note| note.text.clone()).collect();
-        let Some(made) = self.document().map(|document| document.put_back(&texts)) else {
+        let notes: Vec<_> = due.iter().map(|open| open.note.clone()).collect();
+        let Some(made) = self.document().map(|document| document.put_back(&notes)) else {
             return;
         };
         match made {
@@ -161,10 +159,10 @@ impl<E: DocEngine> Room<E> {
         }
     }
 
-    fn store_put_back(&mut self, due: &[Note], updates: Vec<OriginalUpdate>, server: ClientId) {
-        for note in due {
-            if let Some(account) = note.deleted_by {
-                let bytes = note.text.text.len();
+    fn store_put_back(&mut self, due: &[OpenNote], updates: Vec<OriginalUpdate>, server: ClientId) {
+        for open in due {
+            if let Some(account) = open.deleted_by {
+                let bytes = open.note.text.text.len();
                 self.out.push(Output::PutBack { account, bytes });
             }
         }
@@ -178,7 +176,10 @@ impl<E: DocEngine> Room<E> {
             origin,
         };
         let along = Along {
-            notes_settled: due.iter().map(|note| NoteKey::from(&note.text)).collect(),
+            notes: due
+                .iter()
+                .map(|open| NoteChange::Forget(open.note.key))
+                .collect(),
             ..Along::default()
         };
         self.append(updates.into_iter().map(row).collect(), along);

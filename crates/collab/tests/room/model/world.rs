@@ -139,7 +139,7 @@ impl World {
     /// Everything that the database keeps, on the page or in a note.
     pub(super) fn stored_text(&self) -> String {
         let page = lines(&self.db.document().tree().unwrap()).join("\n");
-        let notes = self.db.notes.values().map(|note| note.text.as_str());
+        let notes = self.db.notes.values().map(|note| note.text.text.as_str());
         [page.as_str()]
             .into_iter()
             .chain(notes)

@@ -14,7 +14,7 @@ use crate::close::CloseReason;
 use crate::document::{StoredBody, UnseenQuestion};
 use crate::policy::Policy;
 use crate::position::{LogEntry, LogSeq, WriterEpoch};
-use crate::slot::{BatchOutcome, BodyId, EditTicket, PeerId};
+use crate::slot::{BatchOutcome, BodyId, EditTicket, Note, PeerId};
 use crate::update::StateVector;
 
 /// What every room of a server runs with.
@@ -36,7 +36,7 @@ pub struct OpenBody {
     pub writer: WriterEpoch,
     pub settled: SettledSoFar,
     /// Text that was deleted unseen and not put back before the server stopped.
-    pub notes: Vec<UnseenText>,
+    pub notes: Vec<Note>,
 }
 
 /// Somebody has the page open and wants to join.

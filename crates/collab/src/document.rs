@@ -9,6 +9,7 @@ use zettel_doc::engine::{
 
 use crate::put_back;
 use crate::room::EditRefused;
+use crate::slot::Note;
 use crate::update::{Difference, OriginalUpdate, StateVector, StoredUpdate};
 
 /// The body of a page as the database has it.
@@ -152,11 +153,8 @@ impl<E: DocEngine> Document<E> {
     }
 
     /// Puts text back that was deleted unseen.
-    pub(crate) fn put_back(
-        &mut self,
-        texts: &[UnseenText],
-    ) -> Result<Vec<OriginalUpdate>, EditFailure> {
-        self.edit(|tree| Ok(put_back::plan(tree, texts)))
+    pub(crate) fn put_back(&mut self, notes: &[Note]) -> Result<Vec<OriginalUpdate>, EditFailure> {
+        self.edit(|tree| Ok(put_back::plan(tree, notes)))
     }
 }
 

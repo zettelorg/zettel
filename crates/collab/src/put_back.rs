@@ -2,7 +2,7 @@
 
 use zettel_doc::engine::{AttrValue, Edit, Element, Node, NodePath, TextRun, Tree, UnseenText};
 
-use crate::slot::NoteKey;
+use crate::slot::{Note, NoteKey};
 
 const PARAGRAPH: &str = "textBlock";
 const CODE: &str = "codeBlock";
@@ -44,17 +44,17 @@ impl Block {
     }
 }
 
-/// The edits that put `texts` back, to be made one after the other. A text that is on the page
+/// The edits that put these texts back, to be made one after the other. A text that is on the page
 /// already, in the block of its name, needs none.
 ///
 /// Each goes into a block of its own: after the block that it was in, of which there may be a copy;
 /// else after the one before that; at the start, if there was none before it; and at the end of the
 /// page when nothing is known of its place.
-pub(crate) fn plan(tree: &Tree, texts: &[UnseenText]) -> Vec<Edit> {
+pub(crate) fn plan(tree: &Tree, notes: &[Note]) -> Vec<Edit> {
     let mut page: Vec<_> = tree.children.iter().map(Block::read).collect();
     let mut edits = Vec::new();
-    for text in texts {
-        let id = NoteKey::from(text).block_id();
+    for Note { key, text } in notes {
+        let id = key.block_id();
         if find(&page, &id).is_some() {
             continue;
         }
@@ -112,15 +112,15 @@ mod tests {
 
     use super::*;
 
-    fn unseen(clock: u64, block: Option<&str>, after: Option<&str>) -> UnseenText {
-        UnseenText {
+    fn unseen(clock: u64, block: Option<&str>, after: Option<&str>) -> Note {
+        Note::from(UnseenText {
             client: ClientId::new(7).unwrap(),
             clock,
             text: format!("text {clock}"),
             element: Some(PARAGRAPH.to_owned()),
             block: block.map(str::to_owned),
             after: after.map(str::to_owned),
-        }
+        })
     }
 
     fn page(ids: &[&str]) -> OctoEngine {
@@ -136,8 +136,8 @@ mod tests {
     }
 
     /// The ids on the page after the texts were put back.
-    fn after(engine: &mut OctoEngine, texts: &[UnseenText]) -> Vec<String> {
-        for edit in plan(&engine.tree().unwrap(), texts) {
+    fn after(engine: &mut OctoEngine, notes: &[Note]) -> Vec<String> {
+        for edit in plan(&engine.tree().unwrap(), notes) {
             engine.edit(engine.revision(), &edit).unwrap();
         }
         let tree = engine.tree().unwrap();
@@ -189,7 +189,7 @@ mod tests {
             let element = element.map(str::to_owned);
             let text = UnseenText {
                 element,
-                ..unseen(1, None, None)
+                ..unseen(1, None, None).text
             };
             assert_eq!(block(&text, "x", None).name, name);
         }

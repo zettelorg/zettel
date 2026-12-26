@@ -5,12 +5,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use zettel_api::{BodyPoint, UserId};
-use zettel_doc::engine::UnseenText;
 
 use crate::policy::Policy;
 use crate::position::{LogEntry, LogSeq, Position, WriterEpoch};
 use crate::slot::{
-    BatchOutcome, BodyId, ClientRow, EditTicket, Group, NoteKey, Origin, Row, SaveSlot, Settled,
+    BatchOutcome, BodyId, ClientRow, EditTicket, Group, NoteChange, Origin, Row, SaveSlot, Settled,
     StoredBatch, StoredRow,
 };
 use crate::update::OriginalUpdate;
@@ -46,8 +45,7 @@ pub(crate) struct NewRow {
 #[derive(Default)]
 pub(crate) struct Along {
     pub(crate) client: Option<ClientRow>,
-    pub(crate) notes_made: Vec<UnseenText>,
-    pub(crate) notes_settled: Vec<NoteKey>,
+    pub(crate) notes: Vec<NoteChange>,
     pub(crate) ticket: Option<EditTicket>,
 }
 
@@ -151,8 +149,7 @@ impl Log {
             first,
             rows,
             client: along.client,
-            notes_made: along.notes_made,
-            notes_settled: along.notes_settled,
+            notes: along.notes,
             ticket: along.ticket,
             taken_at: now,
         });
