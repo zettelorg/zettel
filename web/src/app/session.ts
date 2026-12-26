@@ -15,7 +15,6 @@ import {
   eraseLocalData,
   eraseMemory,
   eraseSavedData,
-  rememberSignOut,
 } from "./erase";
 import { queryClient } from "./query-client";
 import { signInPrompt } from "./sign-in-prompt";
@@ -78,11 +77,9 @@ async function startAgain(at: Destination): Promise<void> {
   try {
     await Promise.race([keepDisk ? eraseMemory() : eraseLocalData(), timeout]);
   } finally {
-    if (at === signedOut) {
-      rememberSignOut();
-      // After the erasing, which would take the note with it. Every tab of the browser reads it.
-      markSignedOut();
-    }
+    // After the erasing, which would take the note with it. Every tab of the browser reads it,
+    // those that are opened later included, until somebody signs in.
+    if (at === signedOut) markSignedOut();
     leaveFor(at);
   }
 }
