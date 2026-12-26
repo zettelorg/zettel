@@ -24,20 +24,17 @@ struct Newcomer {
     email: EmailAddress,
     display_name: DisplayName,
     password_hash: PasswordHash,
-    secret: SessionSecret,
     session: SecretHash<SessionSecret>,
 }
 
 impl Newcomer {
     fn new(email: &str) -> Result<Self> {
         let password = NewPassword::try_from("correct horse".to_owned())?;
-        let secret = SessionSecret::from_bytes(&[9; 32]);
         Ok(Self {
             email: EmailAddress::try_from(email.to_owned())?,
             display_name: DisplayName::try_from("Ana".to_owned())?,
             password_hash: PasswordHash::of(&password),
-            session: SecretHash::of(&secret),
-            secret,
+            session: SecretHash::of(&SessionSecret::from_bytes(&[9; 32])),
         })
     }
 
@@ -118,12 +115,12 @@ async fn a_new_account_joins_and_is_signed_in() -> Result<()> {
     );
     assert_eq!(log(&test_db, world.a.id).await?, ["member_joined member"]);
 
-    // The link is used up, also for whoever used it.
+    // The link is used up, also for whoever used it. Bob's session is not the one that Ana has: nothing
+    // but the invite can be what keeps him out.
     let bob = Newcomer {
-        secret: SessionSecret::from_bytes(&[8; 32]),
+        session: SecretHash::of(&SessionSecret::from_bytes(&[8; 32])),
         ..Newcomer::new("bob@example.org")?
     };
-    assert_ne!(bob.secret.expose(), ana.secret.expose());
     let before = count(&test_db, PEOPLE).await?;
     assert_eq!(code(db.accept_invite(&token, bob.invitee()).await), INVALID);
     let again = db.accept_invite(&token, Invitee::Current(&session)).await;
