@@ -25,6 +25,8 @@
 //! and wants the invites. Postgres then undoes one of the two, and [`retry`] runs it again: both
 //! `reset_password` and `delete_workspace` need it.
 
+mod retry;
+
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -45,11 +47,11 @@ use crate::{
     WorkspaceAudit, WorkspaceSignal,
 };
 
+use retry::began;
+pub(crate) use retry::retry;
+
 /// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
 const LIMIT_BEFORE_COMMIT: Duration = Duration::from_secs(12);
-/// How much of that has to be left for another attempt. With less it would most likely do its work only to be
-/// undone.
-const LEAST_FOR_ANOTHER: Duration = Duration::from_secs(2);
 /// How long the connection may take to say that nothing has failed so far.
 const PROBE_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 3 });
 /// How long a `COMMIT` may take before its outcome counts as unknown. Tests do not wait that long.
@@ -551,53 +553,6 @@ impl Db {
             scope,
         })
     }
-}
-
-tokio::task_local! {
-    /// When the first attempt of a [`retry`] began. A transaction that is opened outside of one has no
-    /// attempts before it, and neither has one that a task of its own opens.
-    static FIRST_ATTEMPT: Instant;
-}
-
-/// When the wait for a transaction that is opened now began.
-fn began() -> Instant {
-    FIRST_ATTEMPT
-        .try_with(|began| *began)
-        .unwrap_or_else(|_outside| Instant::now())
-}
-
-/// Runs `attempt`, a whole transaction, again when Postgres undid it to resolve a deadlock.
-///
-/// All attempts together have the time of one, so [`WRITE_LIMIT`] holds for the whole. When too little of it
-/// is left for another, the last failure is the answer: it is known then that nothing was stored.
-pub(crate) async fn retry<T, F, Fut>(attempt: F) -> Result<T, DbError>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Result<T, DbError>>,
-{
-    retry_within(LIMIT_BEFORE_COMMIT, attempt).await
-}
-
-/// `limit` is how long after the first attempt began the last one has to come to its `COMMIT`.
-async fn retry_within<T, F, Fut>(limit: Duration, mut attempt: F) -> Result<T, DbError>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Result<T, DbError>>,
-{
-    let began = began();
-    let last_start = limit.saturating_sub(LEAST_FOR_ANOTHER);
-    let attempts = async {
-        for _ in 0..2 {
-            match attempt().await {
-                Err(error) if error.is_retryable() && began.elapsed() < last_start => {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                outcome => return outcome,
-            }
-        }
-        attempt().await
-    };
-    FIRST_ATTEMPT.scope(began, attempts).await
 }
 
 #[cfg(test)]
