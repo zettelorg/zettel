@@ -22,6 +22,7 @@ describe("where a path leads", () => {
     ["/login", "Sign in"],
     ["/reset", "Choose a new password"],
     ["/invite", "Join a workspace"],
+    ["/connect", "Connect your account"],
   ])("%s is open to anyone", async (path, text) => {
     mockApi({ "GET /api/session": anonymous });
     const { router } = renderApp(path);
@@ -40,6 +41,7 @@ describe("where a path leads", () => {
     ["/account/security", "Security"],
     ["/admin/users", "Users"],
     ["/admin/audit", "Server audit log"],
+    ["/admin/sso", "Single sign-on"],
   ])("%s is a screen of its own", async (path, text) => {
     mockApi({ "GET /api/session": () => signedIn({ instance_role: "admin" }) });
     renderApp(path);

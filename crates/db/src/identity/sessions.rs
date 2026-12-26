@@ -4,11 +4,14 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use sqlx::PgConnection;
+use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, Me, SessionId, UserId};
+use zettel_api::{ApiErrorCode, Me, PasswordSignIn, SessionId, UserId};
 
+use crate::sso::accounts::password_counts;
 use crate::{
-    AccountSignal, ClientInfo, Db, DbError, Refusal, SecretHash, SessionSecret, VerifiedPassword,
+    AccountSignal, ClientInfo, Db, DbError, PasswordHash, Refusal, SecretHash, SessionSecret,
+    VerifiedPassword,
 };
 
 /// How long a session lasts at most, however often it is used. Its cookie lasts as long.
@@ -33,26 +36,27 @@ impl Db {
     /// reset meanwhile, and a session made then would outlive that. So the account's row is locked
     /// here, which waits for such a change, and the hash compared once more.
     ///
+    /// Whether `policy` lets a password sign this person in is decided under the same lock, for the
+    /// same reason: somebody may take their admin role away meanwhile.
+    ///
     /// # Errors
     ///
     /// `invalid_credentials` if the account is gone or disabled, or has another password by now.
-    /// Otherwise fails if a query fails.
+    /// [`Refusal::PASSWORD_SIGN_IN_OFF`] if the account has to use the provider. Otherwise fails if a
+    /// query fails.
     pub async fn start_session(
         &self,
         user: UserId,
         password: &VerifiedPassword,
         session: NewSession<'_>,
+        policy: PasswordSignIn,
     ) -> Result<Me, DbError> {
         let mut tx = self.write().await?;
-        let current: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT password_hash FROM users WHERE id = $1 AND disabled_at IS NULL
-                FOR NO KEY UPDATE",
-        )
-        .bind(user.0)
-        .fetch_optional(tx.conn())
-        .await?;
-        if current.flatten().as_deref() != Some(password.hash().as_str()) {
+        if !lock_if_unchanged(tx.conn(), user, &password.hash().fingerprint()).await? {
             return Err(WRONG_CREDENTIALS.into());
+        }
+        if !password_counts(tx.conn(), user, policy).await? {
+            return Err(Refusal::PASSWORD_SIGN_IN_OFF.into());
         }
         insert_session(tx.conn(), user, session).await?;
         tx.commit().await?;
@@ -76,6 +80,29 @@ impl Db {
         }
         tx.commit().await
     }
+}
+
+/// Locks the account's row, and says whether the account is enabled and the password that was checked
+/// is still the one it has. `checked` is its [`PasswordHash::fingerprint`].
+///
+/// Whoever acts on a password that was checked a while ago asks this first, in the same transaction.
+/// The lock waits for a reset that is under way, and keeps the next one waiting.
+pub(crate) async fn lock_if_unchanged(
+    conn: &mut PgConnection,
+    user: UserId,
+    checked: &[u8; 32],
+) -> Result<bool, DbError> {
+    let current: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT password_hash FROM users WHERE id = $1 AND disabled_at IS NULL
+            FOR NO KEY UPDATE",
+    )
+    .bind(user.0)
+    .fetch_optional(conn)
+    .await?;
+    let current = current.flatten().map(PasswordHash::try_from);
+    Ok(current.is_some_and(|current| {
+        current.is_ok_and(|current| current.fingerprint().as_slice().ct_eq(checked).into())
+    }))
 }
 
 /// Stores a session. The caller has made sure, in the same transaction, that `user` may sign in.

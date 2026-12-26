@@ -142,12 +142,8 @@ impl FromRequestParts<AppState> for AsInstanceAdmin {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let CurrentSession(person) = CurrentSession::from_request_parts(parts, state).await?;
-        person.instance_admin().map(Self).ok_or_else(|| {
-            AppError::refused(
-                ApiErrorCode::Forbidden,
-                "only an admin of this server may do this",
-            )
-        })
+        let admin = person.instance_admin().map(Self);
+        admin.ok_or_else(|| Refusal::NOT_AN_ADMIN.into())
     }
 }
 
