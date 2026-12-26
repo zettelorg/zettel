@@ -11,6 +11,10 @@
 # published on a host port and nothing is mounted, so it also works against a remote
 # (Docker-in-Docker) daemon, as CI runners provide.
 #
+# A spec with a web/e2e/<spec>.seed gets a server that Ana has claimed, with that many pages in it.
+# `perf` compares times with budgets: ZETTEL_E2E_FACTOR=1 allows no more than the budget itself, where a
+# run without it allows three times as much.
+#
 # When a spec fails, this prints the logs of its server and of Postgres, and leaves its screenshots
 # and traces in web/test-results/<spec>/. The other specs still run.
 set -euo pipefail
@@ -83,6 +87,29 @@ settings() {
   done
 }
 
+# fill SPEC SETUP_TOKEN: if there is a web/e2e/SPEC.seed, claims the server as Ana, who has the workspace
+# Family, and puts the pages into it that this file asks scripts/dev/seed.sql for (its `-v` settings, one a
+# line). ZETTEL_E2E_PAGES asks for another number of pages.
+fill() {
+  local account setting
+  local -a sets=(--set slug=family)
+  account="\"email\":\"${seeded_email}\",\"password\":\"${seeded_password}\",\"display_name\":\"Ana\""
+  docker exec "${run}-pg" wget --quiet --output-document /dev/null \
+    --header 'Content-Type: application/json' --header 'Origin: http://localhost:8080' \
+    --post-data "{\"token\":\"$2\",${account},\"workspace_name\":\"Family\"}" \
+    "http://${server}:8080/api/setup" || return 1
+  while read -r setting; do
+    sets+=(--set "$setting")
+  done <"web/e2e/$1.seed"
+  if [[ -n "${ZETTEL_E2E_PAGES:-}" ]]; then
+    sets+=(--set "pages=${ZETTEL_E2E_PAGES}")
+  fi
+  docker exec -i "${run}-pg" psql --quiet --username zettel --dbname "$1" "${sets[@]}" <scripts/dev/seed.sql
+}
+# The account that `fill` makes. The browser's container gets it too.
+seeded_email=ana@example.org
+seeded_password="only for the browser tests"
+
 # Runs one spec file on a new server and database.
 run_spec() {
   local spec=$1 browser="${run}-browser-$1" setup_token
@@ -101,8 +128,14 @@ run_spec() {
 
   # The link a new server prints for its first visitor: `Set up Zettel: <url>/setup#<token>`.
   setup_token=$(docker logs "$server" 2>&1 | sed -n 's|^Set up Zettel: .*/setup#\([^[:space:]]*\).*$|\1|p' | tail -n 1)
+  if [[ -f "web/e2e/${spec}.seed" ]] && ! fill "$spec" "$setup_token"; then
+    report "the database for ${spec} could not be filled"
+    return 1
+  fi
   if docker run --init --name "$browser" --network "container:${server}" \
-    -e "SETUP_TOKEN=${setup_token}" "${wanted[@]}" "$browser_image" "e2e/${spec}.spec.ts"; then
+    -e "SETUP_TOKEN=${setup_token}" -e "SEEDED_EMAIL=${seeded_email}" \
+    -e "SEEDED_PASSWORD=${seeded_password}" -e "BUDGET_FACTOR=${ZETTEL_E2E_FACTOR:-3}" \
+    "${wanted[@]}" "$browser_image" "e2e/${spec}.spec.ts"; then
     return 0
   fi
   report "${spec} failed"

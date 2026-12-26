@@ -67,7 +67,8 @@ test-group = "e2e"
 filter = "rdeps(zettel-test-support) - package(zettel-test-support) - package(zettel-cli)"
 test-group = "postgres"
 
-# For `mise run test:rust:e2e`, where ZETTEL_E2E_ROUNDS may make a test take as long as somebody wants.
+# For `mise run test:rust:e2e` and `mise run test:leaks`, where ZETTEL_E2E_ROUNDS and ZETTEL_LEAK_WORLDS may make a
+# test take as long as somebody wants.
 [profile.journeys]
 slow-timeout = { period = "60s" }
 status-level = "pass"

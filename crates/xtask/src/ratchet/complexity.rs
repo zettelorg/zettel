@@ -78,7 +78,7 @@ const RUST: Gate = Gate {
             fix: FILE_FIX,
         },
     },
-    min_scanned: 47,
+    min_scanned: 320,
 };
 
 const SCRIPT: Gate = Gate {
@@ -108,7 +108,7 @@ const SCRIPT: Gate = Gate {
             fix: FILE_FIX,
         },
     },
-    min_scanned: 17,
+    min_scanned: 445,
 };
 
 /// A Rust function, a TypeScript function, a Rust file, a TypeScript file.

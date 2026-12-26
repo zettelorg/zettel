@@ -46,7 +46,7 @@ const SCRIPT_PATTERNS: &[&str] = &[
 ];
 
 /// Vacuous-pass guard, same meaning as in `lines.rs`. Raise as the repo grows.
-const MIN_SCANNED: usize = 73;
+const MIN_SCANNED: usize = 900;
 
 /// Files permitted to carry suppressions, frozen at their exact current count.
 ///
