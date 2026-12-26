@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use reqwest::{RequestBuilder, StatusCode, redirect};
+use reqwest::{RequestBuilder, StatusCode, redirect, retry};
 use url::Url;
 use zettel_tls::use_ring;
 
@@ -30,6 +30,10 @@ impl Http {
             .user_agent("zettel")
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(TIMEOUT)
+            // A code is good for one request, and a second one can end what the first began. The library sends
+            // some requests again by itself: see the client of `ztl`.
+            .retry(retry::never())
+            .pool_max_idle_per_host(0)
             // A redirect could carry the client secret, or this server's trust, somewhere else.
             .redirect(redirect::Policy::none())
             // Another crate of the workspace turns these on. Nothing here needs them.

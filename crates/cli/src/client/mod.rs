@@ -8,7 +8,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use reqwest::header::{self, HeaderMap, HeaderValue};
-use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect};
+use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect, retry};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use zettel_api::ApiErrorCode;
@@ -294,6 +294,11 @@ fn builder(server: &Server) -> ClientBuilder {
         .user_agent(format!("ztl/{}", crate::VERSION))
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
+        // Only `Patience` repeats a request, and never one that changes something. The library repeats what it
+        // could not begin to send on a connection that was kept, and what the server refused in HTTP/2. That
+        // is safe as long as it is right about both. Without connections that are kept there is no such case.
+        .retry(retry::never())
+        .pool_max_idle_per_host(0)
         // A token must not follow to wherever somebody points.
         .redirect(redirect::Policy::none())
         .referer(false);
