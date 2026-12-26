@@ -20,6 +20,7 @@
 6 parent_trashed
 6 slug_taken
 7 rate_limited
+8 outcome_unknown
 8 unavailable
 9 method_not_allowed
 9 unknown_route
