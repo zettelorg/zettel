@@ -1,0 +1,171 @@
+//! What an index is filled with. This is for the server itself and says nothing about who may read a page.
+
+use std::collections::HashSet;
+
+use sqlx::FromRow;
+use sqlx::types::time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{AccessListId, PageId, SpaceId, TagId, UserId, WorkspaceId};
+use zettel_doc::blocks::SearchText;
+
+use super::uuids;
+use crate::{Db, DbError};
+
+/// How many versions one question gets.
+const VERSIONS: i64 = if cfg!(test) { 3 } else { 20_000 };
+
+/// How much text is read at once, in bytes. A page that has more is read alone.
+const TEXT: i64 = 16 << 20;
+
+/// `pages.search_version`: which state of a page something was made from. It has no order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SearchVersion(pub Uuid);
+
+/// All that an index has to know about a live page, at one moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageToIndex {
+    pub id: PageId,
+    pub version: SearchVersion,
+    pub list: AccessListId,
+    pub space: SpaceId,
+    pub author: Option<UserId>,
+    pub tags: Vec<TagId>,
+    pub edited: OffsetDateTime,
+    pub created: OffsetDateTime,
+    pub title: String,
+    pub names: Vec<String>,
+    pub text: SearchText,
+}
+
+/// What came of asking for some pages.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PagesToIndex {
+    pub pages: Vec<PageToIndex>,
+    /// They are in the trash, or gone.
+    pub gone: Vec<PageId>,
+    /// There was too much text to read these as well. Ask for them again.
+    pub left: Vec<PageId>,
+}
+
+#[derive(FromRow)]
+struct Row {
+    id: Uuid,
+    search_version: Uuid,
+    access_list_id: Uuid,
+    space_id: Uuid,
+    created_by: Option<Uuid>,
+    tags: Vec<Uuid>,
+    updated_at: OffsetDateTime,
+    created_at: OffsetDateTime,
+    title: String,
+    other_names: Vec<String>,
+    /// `None` if there was too much.
+    search_text: Option<String>,
+}
+
+impl Row {
+    fn into_page(self, text: String) -> PageToIndex {
+        PageToIndex {
+            id: PageId(self.id),
+            version: SearchVersion(self.search_version),
+            list: AccessListId(self.access_list_id),
+            space: SpaceId(self.space_id),
+            author: self.created_by.map(UserId),
+            tags: self.tags.into_iter().map(TagId).collect(),
+            edited: self.updated_at,
+            created: self.created_at,
+            title: self.title,
+            names: self.other_names,
+            text: SearchText::from_stored(text),
+        }
+    }
+}
+
+impl Db {
+    /// Every workspace that there is.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn all_workspaces(&self) -> Result<Vec<WorkspaceId>, DbError> {
+        let ids = sqlx::query_scalar("SELECT id FROM workspaces ORDER BY id");
+        let ids: Vec<Uuid> = ids.fetch_all(&self.pool).await?;
+        Ok(ids.into_iter().map(WorkspaceId).collect())
+    }
+
+    /// The version of every live page of a workspace, by id: a part of them, after `after`. Empty after the
+    /// last one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn search_versions(
+        &self,
+        workspace: WorkspaceId,
+        after: Option<PageId>,
+    ) -> Result<Vec<(PageId, SearchVersion)>, DbError> {
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, search_version FROM pages
+              WHERE workspace_id = $1 AND id > $2 AND trashed_at IS NULL ORDER BY id LIMIT $3",
+        )
+        .bind(workspace.0)
+        .bind(after.map_or(Uuid::nil(), |page| page.0))
+        .bind(VERSIONS)
+        .fetch_all(&self.pool)
+        .await?;
+        let rows = rows.into_iter();
+        Ok(rows
+            .map(|(id, version)| (PageId(id), SearchVersion(version)))
+            .collect())
+    }
+
+    /// Reads pages for an index, each as it is now.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn pages_to_index(
+        &self,
+        workspace: WorkspaceId,
+        pages: &[PageId],
+    ) -> Result<PagesToIndex, DbError> {
+        // The length of a text is known without reading it.
+        let rows: Vec<Row> = sqlx::query_as(
+            "WITH sized AS (
+               SELECT p.id, coalesce(octet_length(t.search_text), 0)::bigint AS bytes
+                 FROM pages p
+                 LEFT JOIN page_projection t ON t.workspace_id = $1 AND t.page_id = p.id
+                WHERE p.workspace_id = $1 AND p.id = ANY($2) AND p.trashed_at IS NULL
+             ), chosen AS MATERIALIZED (
+               SELECT id, sum(bytes) OVER (ORDER BY id) - bytes < $3 AS has_room FROM sized
+             )
+             SELECT p.id, p.search_version, p.access_list_id, p.space_id, p.created_by, p.updated_at,
+                    p.created_at, p.title, p.other_names,
+                    ARRAY(SELECT v.option_id FROM property_values v
+                            JOIN properties r
+                              ON r.workspace_id = $1 AND r.id = v.property_id AND r.role = 'tags'
+                           WHERE v.workspace_id = $1 AND v.page_id = p.id AND v.option_id IS NOT NULL
+                           ORDER BY v.option_id) AS tags,
+                    CASE WHEN chosen.has_room THEN coalesce(t.search_text, '') END AS search_text
+               FROM chosen
+               JOIN pages p ON p.workspace_id = $1 AND p.id = chosen.id
+               LEFT JOIN page_projection t ON t.workspace_id = $1 AND t.page_id = p.id",
+        )
+        .bind(workspace.0)
+        .bind(uuids(pages))
+        .bind(TEXT)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut found = PagesToIndex::default();
+        let mut gone: HashSet<PageId> = pages.iter().copied().collect();
+        for mut row in rows {
+            gone.remove(&PageId(row.id));
+            match row.search_text.take() {
+                Some(text) => found.pages.push(row.into_page(text)),
+                None => found.left.push(PageId(row.id)),
+            }
+        }
+        found.gone = gone.into_iter().collect();
+        Ok(found)
+    }
+}

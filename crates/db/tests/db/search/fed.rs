@@ -1,0 +1,85 @@
+//! What the server reads for its index.
+
+use anyhow::Result;
+use zettel_api::PageId;
+use zettel_db::search::PageToIndex;
+
+use super::{Library, sorted};
+
+#[tokio::test]
+async fn an_index_gets_everything_about_a_live_page_and_the_ids_of_the_others() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, p) = (&library.stage, &library.stage.pages);
+    let (db, workspace) = (&stage.db, stage.world.a.id);
+    library.write(p.child, &["First line", "second"]).await?;
+    let elsewhere = PageId::generate();
+    let asked = [p.child, p.trashed, elsewhere, p.diary];
+    let read = db.pages_to_index(workspace, &asked).await?;
+    assert_eq!(sorted(read.gone.clone()), sorted([p.trashed, elsewhere]));
+    assert_eq!(read.left, []);
+    let ids = read.pages.iter().map(|page| page.id);
+    assert_eq!(sorted(ids), sorted([p.child, p.diary]));
+    let child = read.pages.iter().find(|page| page.id == p.child);
+    let PageToIndex {
+        list,
+        space,
+        author,
+        tags,
+        title,
+        names,
+        text,
+        version,
+        ..
+    } = child.unwrap().clone();
+    assert_eq!((list, space), (p.team.list, p.team.id));
+    assert_eq!(author, Some(stage.world.a.owner.id));
+    let mut expected = [library.tags.read_me, library.tags.internal];
+    expected.sort_unstable();
+    assert_eq!(tags, expected);
+    assert_eq!((title.as_str(), names.len()), ("Budget", 0));
+    let lines: Vec<_> = text.lines().map(|line| line.text).collect();
+    assert_eq!(lines, ["First line", "second"]);
+
+    let versions = db.search_versions(workspace, None).await?;
+    assert!(versions.contains(&(p.child, version)));
+    let live = library.all().into_iter();
+    let live = live.filter(|page| ![p.trashed, p.trashed_child].contains(page));
+    let ids: Vec<PageId> = versions.iter().map(|(page, _)| *page).collect();
+    assert_eq!(ids, sorted(live), "in the order of their ids");
+    let last = ids.last().copied();
+    assert_eq!(db.search_versions(workspace, last).await?, []);
+    assert!(db.all_workspaces().await?.contains(&workspace));
+    // In another workspace there is no such page.
+    let other = db.pages_to_index(stage.world.b.id, &asked).await?;
+    assert_eq!((other.pages.len(), other.gone.len()), (0, asked.len()));
+    library.stage.close().await
+}
+
+/// Two texts of 10 MB do not come at once, and one that is alone does whatever its length.
+#[tokio::test]
+async fn as_much_text_is_read_at_once_as_has_room() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, p) = (&library.stage, &library.stage.pages);
+    let long = "UPDATE page_projection SET search_text = repeat('0123456789abcde ', $2::int / 16)
+                 WHERE page_id = $1::uuid";
+    let pages = [p.root, p.child, p.diary];
+    for (page, bytes) in pages.iter().zip(["10000000", "10000000", "20000000"]) {
+        library.write(*page, &["x"]).await?;
+        stage
+            .test_db
+            .run(long, &[&page.0.to_string(), bytes])
+            .await?;
+    }
+    let mut left = sorted(pages);
+    let mut turns = Vec::new();
+    while !left.is_empty() {
+        let read = stage.db.pages_to_index(stage.world.a.id, &left).await?;
+        assert_eq!(read.gone, []);
+        turns.push(read.pages.len());
+        left = read.left;
+        assert!(turns.len() <= 3, "it does not end: {turns:?}");
+    }
+    assert_eq!(turns.iter().sum::<usize>(), 3);
+    assert!(turns.len() > 1, "{turns:?}");
+    library.stage.close().await
+}

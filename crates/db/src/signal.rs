@@ -5,6 +5,8 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use zettel_api::{AccessListId, ApiTokenId, PageId, SessionId, UserId, WorkspaceId};
 
+use crate::search::Moves;
+
 /// What one transaction changed. Ids only: whoever acts on it reads the rest with the rights of the
 /// person it is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,12 +130,14 @@ const CAPACITY: usize = 1024;
 #[derive(Debug, Clone)]
 pub(crate) struct Hub {
     sender: broadcast::Sender<Arc<Committed>>,
+    pub(crate) moves: Moves,
 }
 
 impl Hub {
     pub(crate) fn new() -> Self {
         Self {
             sender: broadcast::Sender::new(CAPACITY),
+            moves: Moves::default(),
         }
     }
 
@@ -143,6 +147,7 @@ impl Hub {
 
     pub(crate) fn announce(&self, committed: Committed) {
         if !committed.is_silent() {
+            self.moves.note(&committed);
             // An error only means that nobody listens.
             let _ = self.sender.send(Arc::new(committed));
         }

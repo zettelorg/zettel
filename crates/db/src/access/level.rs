@@ -165,6 +165,11 @@ impl ReadableLists {
     pub fn level(&self, list: AccessListId) -> Option<AccessLevel> {
         self.0.get(&list).copied()
     }
+
+    /// All of them, in no order.
+    pub fn iter(&self) -> impl Iterator<Item = AccessListId> {
+        self.0.keys().copied()
+    }
 }
 
 impl Db {
