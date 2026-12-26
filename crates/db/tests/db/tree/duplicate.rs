@@ -2,7 +2,9 @@
 
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, DuplicatedPage, Grantee, PageId, PageOrder, SubpageCopy};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, DuplicatedPage, Grantee, PageId, PageOrder, SubpageCopy,
+};
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
 
@@ -104,6 +106,11 @@ async fn subpages_come_along_but_for_restricted_ones() -> Result<()> {
     let list = tree.restrict(deeper).await?;
     let user_id = member.user_id();
     tree.grant(list, Grantee::User { user_id }, VIEW).await?;
+    // It has the list of the restricted page, and goes with it.
+    let salaries = below(pages.restricted);
+    stage
+        .create(member, salaries, PageOrder::Last, "Inner")
+        .await?;
     let notes = below(pages.extended);
     stage.create(member, notes, PageOrder::Last, "Deep").await?;
     let old = stage.create(member, below(pages.child), PageOrder::Last, "Old");
@@ -131,6 +138,7 @@ async fn subpages_come_along_but_for_restricted_ones() -> Result<()> {
         ("Deep", 2),
         ("Salaries", 1),
         ("Bonuses", 1),
+        ("Inner", 1),
         ("Old", 1),
     ] {
         assert_eq!(with_title(&stage, title).await?.len(), copies, "{title}");
@@ -220,7 +228,13 @@ async fn a_guest_does_not_copy_a_restricted_page() -> Result<()> {
 async fn it_takes_a_page_to_read_and_a_place_to_edit() -> Result<()> {
     let stage = Stage::new().await?;
     let (db, pages) = (&stage.db, &stage.pages);
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    let library = tree.team_space("Library").await?;
+    let comment = AccessLevel::Comment;
+    tree.grant(library.list, Grantee::Everyone, comment).await?;
+    let book = tree.page(library.top(), "Book").await?;
     for (who, page, code) in [
+        (&stage.member, book, ApiErrorCode::Forbidden),
         (&stage.owner, pages.restricted, ApiErrorCode::NotFound),
         (&stage.owner, PageId::generate(), ApiErrorCode::NotFound),
         (&stage.member, pages.trashed, ApiErrorCode::PageTrashed),

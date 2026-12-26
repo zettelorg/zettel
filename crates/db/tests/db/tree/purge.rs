@@ -7,7 +7,7 @@ use zettel_api::{
 };
 use zettel_test_support::fixtures::Tree;
 
-use super::support::{FULL, Stage, VIEW, announced, below, gone, refusal, same_list};
+use super::support::{EDIT, FULL, Stage, VIEW, announced, below, gone, refusal, same_list};
 use crate::support::refused_as;
 
 #[tokio::test]
@@ -77,6 +77,9 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     let list = tree.restrict(mine).await?;
     let user_id = stage.admin.user_id();
     tree.grant(list, Grantee::User { user_id }, FULL).await?;
+    // To edit a page of somebody else's is not enough to delete it.
+    let user_id = owner.user_id();
+    tree.grant(list, Grantee::User { user_id }, EDIT).await?;
     let salaries = below(pages.restricted);
     let early = stage
         .create(member, salaries, PageOrder::Last, "Early")
@@ -120,13 +123,12 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     let mut kept = kept.to_vec();
     kept.sort();
     assert_eq!(kept, ["Mine", "Salaries"]);
-    // The owner is told of nothing that is left.
+    // The owner sees what they may edit, and is told of nothing else that is left.
     assert_eq!(stage.read(owner, pages.restricted).await, None);
     let trash = db.trash(owner).await?;
-    assert_eq!(
-        trash.iter().map(|page| page.id).collect::<Vec<_>>(),
-        [pages.trashed]
-    );
+    let mut shown: Vec<_> = trash.iter().map(|page| page.title.as_str()).collect();
+    shown.sort_unstable();
+    assert_eq!(shown, ["Mine", "Old plan"]);
 
     let restored = db.restore_page(member, pages.restricted, &RestorePage::Original);
     let restored = restored.await?;

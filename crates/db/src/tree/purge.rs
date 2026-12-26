@@ -88,7 +88,7 @@ impl PageInTrash {
              )
              UPDATE pages p SET trash_root_id = sub.top FROM sub
               WHERE p.workspace_id = $1 AND p.id = sub.id
-                AND NOT EXISTS (SELECT 1 FROM sub own WHERE own.top = sub.top AND own.id = p.trash_root_id)",
+                AND NOT EXISTS (SELECT 1 FROM sub own WHERE own.id = p.trash_root_id)",
         )
         .bind(workspace.0)
         .bind(&kept)

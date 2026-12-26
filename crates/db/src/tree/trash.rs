@@ -26,13 +26,13 @@ impl Refusal {
     );
 }
 
-/// `can_go_back`: it is what was put in the trash, and what it was in is still there. The partial index
-/// on `trash_root_id` serves this, and a page has a root exactly if it is in the trash.
+/// `can_go_back`: what it was in is not in the trash. The partial index on `trash_root_id` serves this, and
+/// a page has a root exactly if it is in the trash.
 const TRASH: &str = concat!(
     readable_cte!(),
     "SELECT p.id, p.title, p.icon, r.level, p.trashed_at, p.trashed_by,
             trasher.display_name AS trasher_name,
-            p.trash_root_id = p.id AND (p.parent_id IS NULL OR above.trashed_at IS NULL) AS can_go_back
+            above.trashed_at IS NULL AS can_go_back
        FROM pages p JOIN readable r ON r.id = p.access_list_id
        LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
        LEFT JOIN users trasher ON trasher.id = p.trashed_by
@@ -140,11 +140,9 @@ impl PageInTrash {
         })
     }
 
-    /// Whether the page can go back to where it was: nothing above it is in the trash.
+    /// Whether the page can go back to where it was: what it was in is not in the trash. For a page that
+    /// went there together with the one above it, it always is.
     async fn can_go_back(&self, tx: &mut WorkspaceTx) -> Result<bool, DbError> {
-        if self.root() != self.page_id() {
-            return Ok(false);
-        }
         let Some(parent) = self.parent_id() else {
             return Ok(true);
         };
