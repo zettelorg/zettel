@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { SignInMethods, SsoProvider } from "@/api/types";
-import { readStored, writeStored } from "@/lib/storage";
+import { rememberStay } from "@/lib/signed-out";
 
 import type { Place, SignInAddress } from "./address";
 
@@ -39,20 +39,6 @@ export function automaticProvider(arrival: Arrival): SsoProvider | null {
   if (waits || formCameFirst || address.failure !== null) return null;
   const key = address.with ?? methods.redirect_to;
   return methods.providers.find((provider) => provider.key === key) ?? null;
-}
-
-const stay = "sso-stay";
-
-/**
- * Notes for this tab that its person chose to stay on the sign-in page. Like every note of the
- * browser it is erased when somebody signs in.
- */
-export function rememberStay(): void {
-  writeStored(stay, "yes", "sessionStorage");
-}
-
-export function choseToStay(): boolean {
-  return readStored(stay, "sessionStorage") !== null;
 }
 
 /** `going`: the provider this visit goes to by itself, or `null` when it waits for the person. */

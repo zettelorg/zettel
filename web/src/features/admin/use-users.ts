@@ -75,7 +75,7 @@ export function useResetLink(show: (secret: Secret) => void) {
       });
       show({ kind: "reset_link", value: link.url, expiresAt: link.expires_at });
     },
-    notDone: "said_by_dialog",
+    notDone: () => "No reset link was made.",
     settled: (_nothing, error) =>
       settle(client, error, ...(error === null ? [] : [keys.adminUsers])),
   });

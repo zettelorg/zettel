@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use zettel_api::{InviteRole, UserId, WorkspaceId, WorkspaceSlug};
 
-use super::proof::lock_enabled;
+use crate::identity::locks::lock_enabled;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal};
 
@@ -66,7 +66,7 @@ impl Db {
         if !lock_enabled(tx.conn(), user).await? {
             return Ok(());
         }
-        match tx.join(user, role.into()).await {
+        match tx.join_by_group(user, role.into()).await {
             Err(DbError::Refused(Refusal::ALREADY_A_MEMBER)) => Ok(()),
             tx => tx?.commit().await,
         }

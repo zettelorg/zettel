@@ -50,7 +50,7 @@ describe("what an AI assistant may do with a new token", () => {
 
     await user.click(within(form).getByRole("checkbox", box));
     expect(within(form).getAllByRole("note")[1]).toHaveTextContent(
-      "An AI assistant with this token can copy anything you can read into any page you can write, also one that guests read, and move pages or put them in the trash. A page it reads can talk it into that. Leave this off unless you need it.",
+      "An AI assistant with this token can copy anything you can read into any page you can write, also one that guests read and move pages or put them in the trash. A page it reads can talk it into that. Leave this off unless you need it.",
     );
   });
 
@@ -66,9 +66,16 @@ describe("what an AI assistant may do with a new token", () => {
     );
   });
 
+  // Each scope includes the ones before it, and so does what is warned about.
   it.each([
-    ["Read, write, share and delete", "share pages with other people, and delete pages for good"],
-    ["Everything, and administer", "delete pages for good, and add or remove members"],
+    [
+      "Read, write, share and delete",
+      "move pages or put them in the trash, share pages and spaces with other people and delete pages and spaces for good.",
+    ],
+    [
+      "Everything, and administer",
+      "share pages and spaces with other people, delete pages and spaces for good and change people's roles and who is in which group.",
+    ],
   ])("warns about all that a token with %s lets an assistant do", async (scope, harm) => {
     const user = userEvent.setup();
     serve("admin", made);
@@ -76,7 +83,11 @@ describe("what an AI assistant may do with a new token", () => {
 
     const form = await fill(user, scope);
     await user.click(within(form).getByRole("checkbox", box));
-    expect(within(form).getAllByRole("note")[1]).toHaveTextContent(harm);
+    const warning = within(form).getAllByRole("note")[1];
+    expect(warning).toHaveTextContent(harm);
+    expect(warning).toHaveTextContent("copy anything you can read into any page you can write");
+    // No token can do this, so nothing says it can.
+    expect(warning).not.toHaveTextContent(/add or remove members/);
   });
 
   it("sends the consent only when the box is ticked", async () => {

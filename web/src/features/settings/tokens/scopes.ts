@@ -14,7 +14,12 @@ const labels: Record<TokenScope, string> = {
 const andAlso = (before: TokenScope, more: string) =>
   `Everything “${labels[before]}” does. ${more}`;
 
-/** What a token with each scope may do, as a whole and not only what is new in it. */
+/**
+ * What a token with each scope may do, as a whole and not only what is new in it. Written from
+ * the routes that need each scope: `tooling/token-scopes.test.ts` lists them and fails when the
+ * API document gives one another scope, so that these words are read again. A token cannot add
+ * or remove members, or make invites, with any scope.
+ */
 const means: Record<TokenScope, (workspace: string) => string> = {
   read: (workspace) => `Reads what you can read in ${workspace}. Changes nothing.`,
   write: (workspace) =>
@@ -27,8 +32,22 @@ const means: Record<TokenScope, (workspace: string) => string> = {
   admin: () =>
     andAlso(
       "full",
-      "Also does what only admins may: members, groups, the workspace's name and the audit log.",
+      "Also changes people's roles and who is in which group, makes spaces, renames the workspace, and reads the invites and the audit log.",
     ),
+};
+
+/**
+ * What each scope lets whoever holds the token do beyond the scope before it, for the warning
+ * about AI assistants. Nothing for a token that only reads.
+ */
+export const adds: Record<TokenScope, readonly string[]> = {
+  read: [],
+  write: [
+    "copy anything you can read into any page you can write, also one that guests read",
+    "move pages or put them in the trash",
+  ],
+  full: ["share pages and spaces with other people", "delete pages and spaces for good"],
+  admin: ["change people's roles and who is in which group"],
 };
 
 export const scopes: Record<TokenScope, { label: string; means: (workspace: string) => string }> = {

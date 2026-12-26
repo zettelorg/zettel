@@ -31,6 +31,7 @@ export type { AuditPage } from "./generated/AuditPage";
 export type { ChangePassword } from "./generated/ChangePassword";
 export type { ClaimInstance } from "./generated/ClaimInstance";
 export type { ConfirmConnection } from "./generated/ConfirmConnection";
+export type { ConnectionId } from "./generated/ConnectionId";
 export type { ConnectionKind } from "./generated/ConnectionKind";
 export type { CopyableLink } from "./generated/CopyableLink";
 export type { CreatedApiToken } from "./generated/CreatedApiToken";
