@@ -4153,6 +4153,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-oidc-mock"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "ring",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "zettel-server"
 version = "0.0.0"
 dependencies = [

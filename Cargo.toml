@@ -83,6 +83,11 @@ serde_json = "1.0.157"
 anyhow = "1.0.105"
 thiserror = "2.0.21"
 
+# --- sign-in with a provider ---
+base64 = "0.23.1"
+ring = "0.17.14"
+url = "2.5.9"
+
 # --- text analysis (search) ---
 # Exact on purpose: their output is stored in the search index, so a release that changes any must
 # arrive together with a bump of `ANALYZER_VERSION` in crates/doc.
