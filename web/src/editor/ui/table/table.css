@@ -1,0 +1,55 @@
+/* Tables in the design "Still": hairlines, a tinted header, round outer corners. */
+@layer components {
+  /* The table's own element is its box, which scrolls sideways: on a phone a table is wider than
+     the page, and the page itself must never scroll sideways. */
+  .ProseMirror > .blk-table {
+    display: block;
+    overflow-x: auto;
+    margin-inline-start: calc(var(--indent, var(--own-indent, 0)) * var(--indent-step));
+    padding-inline-start: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+
+  .blk-table table {
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+
+  .blk-table th,
+  .blk-table td {
+    position: relative;
+    min-width: 6rem;
+    padding: 0.4rem 0.625rem;
+    border-block-end: 1px solid var(--line);
+    border-inline-end: 1px solid var(--line);
+    text-align: start;
+    vertical-align: top;
+    white-space: pre-wrap;
+  }
+
+  .blk-table th {
+    background: var(--sunken);
+    font-weight: 600;
+  }
+
+  .blk-table tr:last-child > * {
+    border-block-end: 0;
+  }
+
+  .blk-table tr > *:last-child {
+    border-inline-end: 0;
+  }
+
+  /* Cells chosen as cells, by dragging over them or with Shift and the arrows. */
+  .blk-table .selectedCell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    pointer-events: none;
+  }
+}

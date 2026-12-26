@@ -35,19 +35,23 @@ Object.assign(Range.prototype, {
   getBoundingClientRect: () => nowhere,
 });
 Object.assign(Element.prototype, { scrollIntoView: () => undefined });
+Object.assign(document, { elementFromPoint: () => null });
 
 const open: OpenPage[] = [];
 
 /** Closes the pages of each test of the file that calls it. */
 export function closePagesAfterEach(): void {
-  afterEach(() => {
-    act(() => {
+  afterEach(async () => {
+    // What the pages drew outside their text goes a moment after them, and before the window is emptied.
+    await act(async () => {
       for (const { editor, doc } of open.splice(0)) {
         editor.destroy();
         doc.destroy();
       }
+      await Promise.resolve();
     });
     document.body.replaceChildren();
+    Object.assign(document, { elementFromPoint: () => null });
   });
 }
 

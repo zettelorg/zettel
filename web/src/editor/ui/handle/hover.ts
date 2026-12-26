@@ -1,6 +1,7 @@
 import { type Editor, Extension } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 
+import { isTouch } from "../floating";
 import { BlockSelection } from "../select/blockSelection";
 import { blockIndexOf, type HandleState } from "./held";
 
@@ -47,8 +48,6 @@ function follow(editor: Editor, { held }: HandleState) {
     },
   };
 }
-
-const isTouch = (): boolean => window.matchMedia("(pointer: coarse)").matches;
 
 /**
  * Says which block the handle stands at: the one on the line of the pointer. Writing takes the

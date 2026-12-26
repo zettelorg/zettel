@@ -3,24 +3,9 @@ import { useLayoutEffect, useRef } from "react";
 
 import { cx, Icon, Kbd } from "@/ui";
 
+import { boxOf, floatAt } from "../floating";
 import { useEditorValue } from "../useEditorValue";
 import { type Entry, MENU_ID, openMenu, optionId, pick, pointAt, type Source } from "./suggest";
-
-const GAP = 6;
-const EDGE = 12;
-
-/**
- * Below the place the sign was typed at, above it where there is no room, and never outside the
- * window: on a phone the menu is nearly as wide as the screen.
- */
-function place(editor: Editor, from: number, menu: HTMLElement): void {
-  const caret = editor.view.coordsAtPos(from);
-  const { width, height } = menu.getBoundingClientRect();
-  const fitsBelow = caret.bottom + GAP + height + EDGE <= window.innerHeight;
-  const top = fitsBelow ? caret.bottom + GAP : Math.max(EDGE, caret.top - GAP - height);
-  const left = Math.max(EDGE, Math.min(caret.left, window.innerWidth - width - EDGE));
-  Object.assign(menu.style, { top: `${top}px`, left: `${left}px` });
-}
 
 function Glyph({ icon }: { icon: Entry["icon"] }) {
   return (
@@ -88,7 +73,7 @@ export function SuggestMenu({ editor, sources }: { editor: Editor; sources: read
   const count = open?.entries.length ?? 0;
   // Before the browser paints: the menu is never seen anywhere else.
   useLayoutEffect(() => {
-    if (from !== null && menu.current) place(editor, from, menu.current);
+    if (from !== null && menu.current) floatAt(menu.current, boxOf(editor, from));
   }, [editor, from, count]);
   if (!open) return null;
   const label = sources.find(({ name }) => name === open.source)?.label ?? "";

@@ -7,6 +7,7 @@ import { MenuItem, MenuSeparator, MenuSub, tagColors } from "@/ui";
 import { deleteBlocks, duplicateBlocks, moveDown, moveUp } from "../../flat/moving";
 import { turnInto } from "../../flat/turnInto";
 import { TEXT_CHOICES } from "../slash/catalogue";
+import { TableMenuItems } from "../table/TableMenu";
 import { useEditorValue } from "../useEditorValue";
 import { onBlock, paint } from "./actions";
 
@@ -20,16 +21,21 @@ const COLOUR_NAMES: Record<BlockColor, string> = {
 };
 
 /** What the kind of block at `index` is, to know which entries make sense for it. */
-function useBlockKind(editor: Editor, index: number): { isText: boolean; isCallout: boolean } {
+function useBlockKind(editor: Editor, index: number) {
   const node = useEditorValue(editor, (state) => state.doc.maybeChild(index));
-  return { isText: node?.isTextblock === true, isCallout: node?.attrs["kind"] === "callout" };
+  return {
+    isText: node?.isTextblock === true,
+    isCallout: node?.attrs["kind"] === "callout",
+    isTable: node?.type.name === "table",
+  };
 }
 
 /** What can be done with a block as a whole. Every entry is also a key, or a drag of the handle. */
 export function BlockMenuItems({ editor, index }: { editor: Editor; index: number }) {
-  const { isText, isCallout } = useBlockKind(editor, index);
+  const { isText, isCallout, isTable } = useBlockKind(editor, index);
   return (
     <>
+      {isTable && <TableMenuItems editor={editor} index={index} />}
       {isText && (
         <MenuSub label="Turn into" icon={Repeat2}>
           {TEXT_CHOICES.map(({ id, label, icon, make }) => (
