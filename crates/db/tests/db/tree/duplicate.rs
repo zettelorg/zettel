@@ -3,7 +3,8 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, DuplicatedPage, Grantee, PageId, PageOrder, SubpageCopy,
+    AccessLevel, ApiErrorCode, DuplicatedPage, Grantee, Icon, PageEdit, PageId, PageOrder,
+    SubpageCopy,
 };
 use zettel_db::{PageSet, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
@@ -297,5 +298,26 @@ async fn a_program_for_one_space_copies_what_it_sees() -> Result<()> {
         let copied = db.duplicate_page(&program, page, SubpageCopy::None).await;
         assert_eq!(refused_as(copied), Some(ApiErrorCode::NotFound));
     }
+    stage.close().await
+}
+
+/// The owner made `Budget` and gave it an icon, and the member copies it with `Plan`.
+#[tokio::test]
+async fn a_copied_subpage_has_its_icon_and_belongs_to_whoever_copied_it() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, member) = (&stage.db, &stage.pages, &stage.member);
+    let icon = Icon::try_from("\u{1f41f}".to_owned())?;
+    let edit = PageEdit::SetIcon { icon: icon.clone() };
+    db.edit_page(&stage.owner, pages.child, &edit).await?;
+    db.duplicate_page(member, pages.root, SubpageCopy::All)
+        .await?;
+    let copies = with_title(&stage, "Budget").await?;
+    let copy = copies.into_iter().find(|page| *page != pages.child);
+    let copy = stage.read(member, copy.context("it is copied")?).await;
+    let copy = copy.context("the member reads it")?;
+    assert_eq!(copy.node.icon, Some(icon));
+    let creator = copy.created_by.map(|person| person.user_id);
+    assert_eq!(creator, Some(member.user_id()));
+    assert_eq!(copy.node.updated_at, copy.created_at);
     stage.close().await
 }

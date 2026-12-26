@@ -1,6 +1,7 @@
 //! The order and the structure of pages.
 
 mod create;
+mod deadlock;
 mod duplicate;
 mod edit;
 mod fixtures;
