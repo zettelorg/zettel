@@ -35,10 +35,15 @@ impl Slow {
         Self::ask(who, "POST", &rest, &format!("content-length: {size}\r\n")).await
     }
 
-    /// Asks for a file, and reads nothing of it yet.
+    /// Asks for a file, and reads nothing of it yet. As with a proxy, the connection is for this file alone.
     pub(super) async fn download(who: &Member, page: PageId, file: FileId) -> Result<Self> {
         let rest = format!("{}/files/{}", page.0, file.0);
-        Self::ask(who, "GET", &rest, "").await
+        Self::ask(who, "GET", &rest, "connection: close\r\n").await
+    }
+
+    /// Reads all that is left of the answer. How many bytes that were.
+    pub(super) async fn rest(&mut self) -> Result<usize> {
+        Ok(self.stream.read_to_end(&mut Vec::new()).await?)
     }
 
     pub(super) async fn send(&mut self, bytes: &[u8]) -> Result<()> {

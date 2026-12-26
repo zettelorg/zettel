@@ -1,9 +1,8 @@
 //! Waiting in line when somebody may ask for a lot at once, and all others must not suffer from it. A line is
 //! fair by key, such as an account, and not first come, first served:
 //!
-//! - a place goes to whoever has the fewest;
 //! - nobody gets more places than are left for others, so that however many somebody takes and keeps, the next
-//!   one finds some;
+//!   one finds some, and those who have many get no more until others have as many;
 //! - when too many wait, whoever has most waiting is refused, and not whoever comes next;
 //! - a crowd may be larger than that for as long as everybody in it gets on. Then only those are refused whose
 //!   places have not become free for a while: they wait for themselves.
@@ -136,7 +135,7 @@ impl<K: Eq + Hash + Copy> FairLine<K> {
 }
 
 impl<K: Eq + Hash + Copy> People<K> {
-    /// Gives away the places that are free.
+    /// Gives away the places that are free, to whoever has waited longest of those who may have one more.
     fn let_in(&mut self, size: &Size) {
         loop {
             let running: usize = self.by_key.values().map(|it| it.running.len()).sum();
@@ -144,10 +143,9 @@ impl<K: Eq + Hash + Copy> People<K> {
             let most = size.for_each.running.min(free);
             let may_run = self.by_key.values_mut().filter_map(|person| {
                 let first = person.waiting.front()?.0;
-                let count = person.running.len();
-                (count < most).then_some(((count, first), person))
+                (person.running.len() < most).then_some((first, person))
             });
-            let Some((_, next)) = may_run.min_by_key(|(rank, _)| *rank) else {
+            let Some((_, next)) = may_run.min_by_key(|(first, _)| *first) else {
                 return;
             };
             if let Some((id, tell)) = next.waiting.pop_front() {

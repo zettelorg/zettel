@@ -1,5 +1,6 @@
 //! One account that sends or reads far more at a time than anybody needs to. All others go on as before.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
@@ -171,7 +172,8 @@ async fn people(stage: &Stage, first: &Actor, more: usize) -> Result<Vec<Member>
     Ok(people)
 }
 
-/// Asks for a picture as often as a page has it, all at once as with HTTP/2. Fails unless all of them come.
+/// Asks for a picture as often as a page has it, all at once as with HTTP/2, and is slow to read them. Fails
+/// unless all of them come.
 async fn sixty_pictures(who: &Member, page: PageId, picture: FileId) -> Result<()> {
     let mut asked = Vec::new();
     for _ in 0..60 {
@@ -210,14 +212,22 @@ async fn hundreds_of_downloads_that_nobody_reads_hold_up_nothing() -> Result<()>
 async fn everybody_who_opens_a_page_together_gets_all_of_its_pictures() -> Result<()> {
     let stage = behind_a_proxy().await?;
     let page = stage.pages.root;
-    let group = people(&stage, &stage.world.a.member, 13).await?;
-    let picture = upload(&group[0], page, content(200_000)).await?.id;
-    let mut opening = tokio::task::JoinSet::new();
-    for person in group {
-        opening.spawn(async move { sixty_pictures(&person, page, picture).await });
+    let group = people(&stage, &stage.world.a.member, 19).await?;
+    let size = 200_000;
+    let picture = upload(&group[0], page, content(size)).await?.id;
+    let mut pictures = tokio::task::JoinSet::new();
+    for person in group.into_iter().map(Arc::new) {
+        for _ in 0..60 {
+            let person = Arc::clone(&person);
+            pictures.spawn(async move {
+                let mut picture = Slow::download(&person, page, picture).await?;
+                anyhow::Ok((picture.status().await?, picture.rest().await?))
+            });
+        }
     }
-    while let Some(opened) = opening.join_next().await {
-        opened??;
+    while let Some(answer) = pictures.join_next().await {
+        let (status, bytes) = answer??;
+        ensure!(status == 200 && bytes > size, "{bytes} bytes with {status}");
     }
     stage.end().await
 }

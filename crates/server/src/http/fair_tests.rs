@@ -100,7 +100,7 @@ async fn whoever_has_most_waiting_is_refused_and_not_whoever_comes_next() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_place_goes_to_whoever_has_the_fewest() {
+async fn whoever_has_many_gets_no_more_until_others_have_as_many() {
     let mut crowd = Crowd::new(line((6, 6), (100, 50)));
     let running = |crowd: &Crowd| [1, 2, 3].map(|key| crowd.running(key));
     crowd.come(1, 20).await;
@@ -163,6 +163,23 @@ async fn a_crowd_may_wait_while_it_gets_on_and_those_who_are_stuck_may_not() {
         crowd.come(key, 10).await;
     }
     assert!(crowd.waiting.len() <= 30, "{}", crowd.waiting.len());
+}
+
+/// They wait for somebody else, however long that takes.
+#[tokio::test(start_paused = true)]
+async fn whoever_has_no_place_yet_is_not_stuck() {
+    let mut line = line((1, 1), (4, 9));
+    line.size.crowd = 10;
+    let mut crowd = Crowd::new(line);
+    crowd.come(1, 1).await;
+    crowd.come(2, 5).await;
+    crowd.come(3, 5).await;
+    for _ in 0..3 {
+        tokio::time::advance(STUCK).await;
+        crowd.look().await;
+        crowd.look().await;
+    }
+    assert_eq!((crowd.waiting(2), crowd.waiting(3)), (5, 5));
 }
 
 #[tokio::test(start_paused = true)]
