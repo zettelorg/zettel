@@ -142,7 +142,7 @@ const toastTones = {
 /** What the provider is called, from what the page asked the server before any screen. */
 async function providerName(client: QueryClient): Promise<ProviderName> {
   try {
-    const { providers } = await client.ensureQueryData(signInMethodsQuery);
+    const { providers } = await client.query(signInMethodsQuery);
     return providers[0]?.name ?? "the sign-in provider";
   } catch {
     // The sentence is worth saying without the name.
