@@ -84,10 +84,17 @@ async fn settled(stage: &Stage, page: PageId) -> Result<()> {
     .await
 }
 
+/// A server that gives memory back as the one in the container image does.
+async fn as_in_the_image() -> Result<Stage> {
+    let db = TestDb::new().await?;
+    let settings = Settings::new(&db.url())?.set("MALLOC_MMAP_THRESHOLD_", "131072");
+    Stage::with(db, &settings).await
+}
+
 #[tokio::test]
 #[ignore = "takes a while, and says something only with a release build"]
 async fn reading_and_changing_a_page_of_2000_blocks() -> Result<()> {
-    let stage = Stage::new().await?;
+    let stage = as_in_the_image().await?;
     let (a, page) = (&stage.world.a, stage.pages.root);
     let member = stage.member(&a.member)?;
     write(&member, page, text(2_000)).await?;
@@ -175,10 +182,7 @@ async fn reading_and_changing_a_page_of_2000_blocks() -> Result<()> {
 #[tokio::test]
 #[ignore = "takes a while, and says something only with a release build"]
 async fn a_large_page_that_six_people_read() -> Result<()> {
-    let db = TestDb::new().await?;
-    // As the image has it.
-    let settings = Settings::new(&db.url())?.set("MALLOC_MMAP_THRESHOLD_", "131072");
-    let stage = Stage::with(db, &settings).await?;
+    let stage = as_in_the_image().await?;
     let (a, page) = (&stage.world.a, stage.pages.root);
     let member = stage.member(&a.member)?;
     // 6 MiB in all.
@@ -211,7 +215,7 @@ async fn a_large_page_that_six_people_read() -> Result<()> {
 #[tokio::test]
 #[ignore = "takes a while, and says something only with a release build"]
 async fn a_copy_of_a_thousand_pages() -> Result<()> {
-    let stage = Stage::new().await?;
+    let stage = as_in_the_image().await?;
     let a = &stage.world.a;
     let tree = Tree::new(&stage.db, a);
     let bodies = Bodies::new(&stage.db, a).await?;
