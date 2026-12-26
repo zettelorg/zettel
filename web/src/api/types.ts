@@ -70,6 +70,7 @@ export type { LinkState } from "./generated/LinkState";
 export type { LoginRequest } from "./generated/LoginRequest";
 export type { Me } from "./generated/Me";
 export type { Member } from "./generated/Member";
+export type { MemberAccount } from "./generated/MemberAccount";
 export type { MovePage } from "./generated/MovePage";
 export type { NewAccounts } from "./generated/NewAccounts";
 export type { NewApiToken } from "./generated/NewApiToken";

@@ -272,20 +272,31 @@ async fn two_admins_who_remove_each_other_at_once_leave_one() -> Result<()> {
     for what in [UserChange::RemoveAdmin, UserChange::Disable] {
         let people = People::new().await?;
         let db = handle(&people.db);
-        for _ in 0..10 {
+        for _ in 0..3 {
             let again = "UPDATE users SET instance_role = 'admin', disabled_at = NULL
                           WHERE display_name <> 'Ana'";
             people.db.run(again, &[]).await?;
             let (root, ben) = (people.root.elsewhere(people.db.pool()).await?, &people.ben);
             let ben = ben.elsewhere(people.db.pool()).await?;
+            // Both requests are let in, and then both changes come to the same lock.
+            let mut lock = people.db.pool().begin().await?;
+            sqlx::query("SELECT 1 FROM instance_settings FOR UPDATE")
+                .execute(&mut *lock)
+                .await?;
+            let changes = [
+                (admin(&db, &root).await?, ben.id),
+                (admin(&db, &ben).await?, root.id),
+            ];
             let mut both = JoinSet::new();
-            for (by, whom) in [(&root, ben.id), (&ben, root.id)] {
-                let (db, by) = (db.clone(), admin(&db, by).await?);
+            for (by, whom) in changes {
+                let db = db.clone();
                 both.spawn(async move {
                     let done = db.change_user(&by, whom, what, PasswordSignIn::Everyone);
                     done.await.map(drop)
                 });
             }
+            still_waits(&people.db, &mut both, 2).await?;
+            lock.commit().await?;
             let mut refused = Vec::new();
             while let Some(done) = both.join_next().await {
                 refused.extend(refused_as(done?));
