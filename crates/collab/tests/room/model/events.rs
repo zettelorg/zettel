@@ -3,14 +3,18 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use zettel_api::{AccessLevel, BodyPoint};
-use zettel_collab::frames::ClientFrame;
-use zettel_collab::{EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, Plan, Room};
+use bytes::Bytes;
+use zettel_api::{AccessLevel, BodyPoint, PageServerMessage};
+use zettel_collab::frames::{ClientFrame, ServerFrame};
+use zettel_collab::{
+    EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
+};
 use zettel_doc::engine::{DocEngine, Edit, Element, MessageLimits, NodePath, TextRun};
 
-use super::browser::{Browser, Link};
+use super::browser::{Browser, Down, Link};
 use super::steps::Commit;
 use super::world::{Checked, MALLORY, World};
+use crate::support::editor::Editor;
 use crate::support::{account, client, lines};
 
 impl World {
@@ -87,17 +91,43 @@ impl World {
         let Some(peer) = self.browsers[who].peer() else {
             return Ok(());
         };
+        if !self.can_send(who) {
+            return Ok(());
+        }
         let Some(frame) = self.browsers[who].up.pop_front() else {
             return Ok(());
         };
-        let claims = matches!(
-            ClientFrame::decode(&frame, &MessageLimits::default()),
-            Ok(ClientFrame::Rescue(_))
-        );
-        if claims {
-            self.count("claims");
+        match ClientFrame::decode(&frame, &MessageLimits::default()) {
+            Ok(ClientFrame::Rescue(_)) => self.count("claims"),
+            Ok(ClientFrame::Update(_)) => return self.update_arrives(who, peer, frame),
+            Ok(ClientFrame::Join(_) | ClientFrame::Awareness(_)) | Err(_) => {}
         }
         self.input(Input::Frame { peer, frame })
+    }
+
+    /// Whether the server reads from this browser, which has something to send.
+    pub(super) fn can_send(&self, who: usize) -> bool {
+        let browser = &self.browsers[who];
+        !browser.up.is_empty() && !self.not_read.contains(&account(browser.who))
+    }
+
+    fn update_arrives(&mut self, who: usize, peer: PeerId, frame: Bytes) -> Checked {
+        let (number, words) = self.browsers[who].arrives();
+        self.input(Input::Frame { peer, frame })?;
+        let is_no = |down: &Down| match down {
+            Down::Close(_) => true,
+            Down::Frame(frame) => match ServerFrame::decode(frame) {
+                Ok(ServerFrame::Message(PageServerMessage::Refused { first, .. })) => {
+                    first <= number
+                }
+                Ok(_) | Err(_) => false,
+            },
+        };
+        let is_waiting = self.room.as_ref().is_none_or(Room::is_waiting);
+        if !is_waiting && !self.browsers[who].down.iter().any(is_no) {
+            self.in_room.extend(words);
+        }
+        Ok(())
     }
 
     pub(crate) fn down(&mut self, who: usize) -> Checked {
@@ -154,7 +184,12 @@ impl World {
         self.disconnect(who);
         let client = self.fresh_client();
         let old = &self.browsers[who];
-        let abandoned: Vec<_> = old.unsaved_words().cloned().collect();
+        // What the server has taken is not lost with the page.
+        let text = self.stored_text();
+        let is_there =
+            |word: &&String| self.in_room.contains(*word) || text.contains(word.as_str());
+        let abandoned = old.unsaved_words().filter(|word| !is_there(word));
+        let abandoned: Vec<_> = abandoned.cloned().collect();
         self.oracle.given_up.extend(abandoned);
         self.browsers[who] = Browser::new(old.who, client);
     }
@@ -163,7 +198,7 @@ impl World {
     fn bury(&mut self, who: usize) -> Checked {
         if self.browsers[who].is_dead {
             self.count("died after a claim");
-            while !self.browsers[who].up.is_empty() {
+            while self.can_send(who) {
                 self.up(who)?;
             }
             self.reload(who);
@@ -187,7 +222,7 @@ impl World {
     pub(crate) fn sync(&mut self, who: usize) -> Checked {
         self.browsers[who].flush();
         self.bury(who)?;
-        while !self.browsers[who].up.is_empty() {
+        while self.can_send(who) {
             self.up(who)?;
         }
         self.save()?;
@@ -195,6 +230,64 @@ impl World {
             self.down(who)?;
         }
         Ok(())
+    }
+
+    /// Everybody has heard and answered everything, and then a commit takes this long.
+    pub(crate) fn slow_save(&mut self, time: Duration) -> Checked {
+        for _ in 0..3 {
+            for who in 0..self.browsers.len() {
+                while !self.browsers[who].down.is_empty() {
+                    self.down(who)?;
+                }
+                self.browsers[who].flush();
+                self.bury(who)?;
+                while self.can_send(who) {
+                    self.up(who)?;
+                }
+            }
+        }
+        self.take();
+        self.wait(time)?;
+        self.commit(Commit::Stored)?;
+        self.hear()
+    }
+
+    /// Somebody sends as fast as they can, and goes. A little more arrives after the server has stopped
+    /// reading.
+    pub(crate) fn flood(&mut self, updates: usize) -> Checked {
+        if !self.open() || self.is_down {
+            return Ok(());
+        }
+        let id = self.fresh_client();
+        let mut editor = Editor::new(id);
+        editor.receive(&self.db.document().diff(&[0]).unwrap());
+        let peer = self.enter_as_mallory(id)?;
+        let mut more = 10;
+        let mut update = editor.add_block(0, "f", "f");
+        for _ in 0..updates {
+            if self.not_read.contains(&account(MALLORY)) {
+                more -= 1;
+            }
+            if more == 0 {
+                break;
+            }
+            let next = editor.type_in(0, true, "f");
+            let frame = OriginalUpdate::new(std::mem::replace(&mut update, next).into());
+            let frame = ClientFrame::Update(frame).encode();
+            self.input(Input::Frame { peer, frame })?;
+        }
+        self.broken.push_back(peer);
+        Ok(())
+    }
+
+    /// A socket of the attacker, who has the right to edit.
+    fn enter_as_mallory(&mut self, id: u64) -> Result<PeerId, String> {
+        let peer = self.fresh_peer();
+        self.reserve_as(peer, client(id), MALLORY)?;
+        let have = Have::Through(self.db.point(self.db.last()));
+        let level = AccessLevel::Edit;
+        self.input(Input::Enter(Entering { peer, level, have }))?;
+        Ok(peer)
     }
 
     pub(crate) fn notice(&mut self) -> Checked {
@@ -266,11 +359,7 @@ impl World {
         if !self.open() || self.is_down {
             return Ok(());
         }
-        let peer = self.fresh_peer();
-        self.reserve_as(peer, client(id), MALLORY)?;
-        let have = Have::Through(self.db.point(self.db.last()));
-        let level = AccessLevel::Edit;
-        self.input(Input::Enter(Entering { peer, level, have }))?;
+        let peer = self.enter_as_mallory(id)?;
         let update = OriginalUpdate::new(update.into());
         let frame = ClientFrame::Update(update).encode();
         self.input(Input::Frame { peer, frame })?;
@@ -289,8 +378,19 @@ impl World {
         self.browsers.iter().all(is_settled)
             && self.work.is_empty()
             && self.broken.is_empty()
-            && self.db.notes.is_empty()
+            && (self.db.notes.is_empty() || !self.has_room())
             && room.is_some_and(|room| room.slot().is_empty() && !room.is_waiting())
+    }
+
+    /// Whether the page can take what waits to be put back. If not, that stays in the database.
+    fn has_room(&self) -> bool {
+        let bytes = self.db.document().diff(&[0]).unwrap().len();
+        let notes = self
+            .db
+            .notes
+            .values()
+            .map(|note| note.text.text.len() + 500);
+        bytes + notes.sum::<usize>() < self.document_bytes
     }
 
     /// Everything works again, and everybody stays until nothing is left to do.
@@ -312,7 +412,22 @@ impl World {
             }
             self.wait(Duration::from_secs(1))?;
         }
-        Err("it never comes to rest".to_owned())
+        let browsers = self.browsers.iter().map(|browser| {
+            let (up, down) = (browser.up.len(), browser.down.len());
+            let (link, unsent) = (browser.link, browser.has_unsent());
+            format!(
+                "{link:?}, unsent {unsent}, refused {}, up {up}, down {down}",
+                browser.is_refused
+            )
+        });
+        let browsers: Vec<_> = browsers.collect();
+        let (notes, work, broken) = (self.db.notes.len(), &self.work, &self.broken);
+        let bytes = self.db.document().diff(&[0]).unwrap().len();
+        Err(format!(
+            "it never comes to rest: {browsers:#?}, notes {notes}, work {work:?}, broken {broken:?}, \
+             {bytes} bytes, not read {:?}",
+            self.not_read
+        ))
     }
 
     pub(super) fn check_end(&self) -> Checked {
@@ -324,6 +439,6 @@ impl World {
                 return Err(format!("shown {shown:?}, stored {stored:?}"));
             }
         }
-        self.oracle.check_all(&stored)
+        self.oracle.check_all(&self.stored_text())
     }
 }

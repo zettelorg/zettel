@@ -123,6 +123,7 @@ impl World {
     }
 
     pub(super) fn start_over(&mut self, from: BodyPoint) -> Checked {
+        self.forget_the_room();
         let tree = self.db.document().tree().unwrap();
         let fresh = fresh_document::<OctoEngine>(&tree, ClientId::random(), config());
         let is_done = self

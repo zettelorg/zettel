@@ -32,6 +32,7 @@ impl World {
         browser.link = Link::Joining(peer);
         let (id, account) = (client(browser.client), browser.who);
         self.joining.insert(peer, Joining::Reserved);
+        self.checked.insert(peer, self.level_of(account));
         self.reserve_as(peer, id, account)
     }
 
@@ -51,12 +52,14 @@ impl World {
         }
         match self.joining.get(&peer) {
             Some(Joining::Reserved) => self.start_catch_up(who, peer),
+            // One page after the other, and in between everything else goes on.
+            Some(Joining::Reading(at)) if Position::from(*at).seq.get() < self.db.last() => {
+                self.read_log(peer)
+            }
             Some(Joining::Reading(at)) => {
-                let (at, level) = (*at, self.level_of(self.browsers[who].who));
+                let have = Have::Through(*at);
                 self.joining.remove(&peer);
-                // It stays known, in case that the room sends it back to the table.
-                let have = Have::Through(at);
-                self.input(Input::Enter(Entering { peer, level, have }))
+                self.enter(who, peer, have)
             }
             None => Ok(()),
         }
@@ -93,13 +96,24 @@ impl World {
         history: History,
     ) -> Checked {
         self.joining.remove(&peer);
-        let level = self.level_of(self.browsers[who].who);
         let state_vector = StateVector::new(self.browsers[who].editor.state_vector().into());
         let have = Have::Document {
             state_vector,
             history,
         };
-        self.input(Input::Enter(Entering { peer, level, have }))
+        self.enter(who, peer, have)
+    }
+
+    /// Enters with what the check has found, and says so if that is not true any more.
+    fn enter(&mut self, who: usize, peer: PeerId, have: Have) -> Checked {
+        let now = self.level_of(self.browsers[who].who);
+        let level = self.checked.get(&peer).copied().unwrap_or(now);
+        self.input(Input::Enter(Entering { peer, level, have }))?;
+        if level == now {
+            return Ok(());
+        }
+        self.checked.insert(peer, now);
+        self.input(Input::Level { peer, level: now })
     }
 
     /// Sends a page of the log straight from the table.

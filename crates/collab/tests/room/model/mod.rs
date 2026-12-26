@@ -65,6 +65,8 @@ fn step(world: &mut World, step: Step) -> Checked {
         Step::Commit(commit) => return world.commit(commit),
         Step::Hear => return world.hear(),
         Step::Save => return world.save(),
+        Step::SlowSave { ms } => return world.slow_save(Duration::from_millis(ms)),
+        Step::Flood { updates } => return world.flood(updates),
         Step::Work => return world.work().map(|_| ()),
         Step::Api { at, is_possible } => return world.api(at, is_possible),
         Step::Wait { ms } => return world.wait(Duration::from_millis(ms)),
@@ -83,7 +85,8 @@ fn step(world: &mut World, step: Step) -> Checked {
 /// once can go on while offline.
 fn blocks(world: &World, who: usize) -> Option<usize> {
     let browser = &world.browsers[who];
-    let can_edit = browser.level >= AccessLevel::Edit && browser.point.is_some();
+    let can_edit =
+        browser.level >= AccessLevel::Edit && !browser.is_refused && browser.point.is_some();
     let is_joining = matches!(browser.link, browser::Link::Joining(_));
     (can_edit && !is_joining).then(|| browser.editor.blocks().len())
 }
@@ -227,7 +230,8 @@ fn run(world: &mut World, steps: &[Step]) -> Checked {
     world.begin()?;
     for (index, next) in steps.iter().enumerate() {
         world.trace.push(format!("{next:?}"));
-        step(world, *next).map_err(|error| format!("step {index}: {error}"))?;
+        let done = step(world, *next).and_then(|()| world.check_rights());
+        done.map_err(|error| format!("step {index}: {error}"))?;
     }
     world.trace.push("The end".to_owned());
     world
@@ -293,6 +297,15 @@ fn check(a_step: impl Strategy<Value = Step>, run: impl Fn(&mut World, &[Step]) 
 #[test]
 fn whatever_happens_saved_text_is_stored_and_no_text_is_lost() {
     check(a_step(), run);
+}
+
+/// The same on pages that have room for a few words more at most.
+#[test]
+fn nothing_is_lost_on_a_page_that_is_nearly_full() {
+    check(a_step(), |world, steps| {
+        world.document_bytes = 900;
+        run(world, steps)
+    });
 }
 
 /// When everybody is there, their own pages put back what others have deleted unseen, and say so in

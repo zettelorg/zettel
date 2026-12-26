@@ -82,6 +82,10 @@ pub(crate) struct Browser {
     buffer: Vec<Own>,
     pub(crate) unsettled: VecDeque<Own>,
     sent: u32,
+    /// Updates that have arrived at the server, of those it has sent on this socket.
+    pub(crate) arrived: u32,
+    /// It was told that its edits are not taken. It goes on reading.
+    pub(crate) is_refused: bool,
     pub(crate) up: VecDeque<Bytes>,
     pub(crate) down: VecDeque<Down>,
     /// What its guard has put back last.
@@ -103,6 +107,8 @@ impl Browser {
             buffer: Vec::new(),
             unsettled: VecDeque::new(),
             sent: 0,
+            arrived: 0,
+            is_refused: false,
             up: VecDeque::new(),
             down: VecDeque::new(),
             rescued: None,
@@ -168,9 +174,20 @@ impl Browser {
             words: parts.into_iter().flat_map(|own| own.words).collect(),
             number: None,
         });
-        if matches!(self.link, Link::Live(_)) {
+        if matches!(self.link, Link::Live(_)) && !self.is_refused {
             self.send_from(self.unsettled.len() - 1);
         }
+    }
+
+    /// The words of the update that arrives at the server now.
+    pub(crate) fn arrives(&mut self) -> (u32, Vec<String>) {
+        self.arrived += 1;
+        let number = Some(self.arrived);
+        let own = self.unsettled.iter().find(|own| own.number == number);
+        (
+            self.arrived,
+            own.map(|own| own.words.clone()).unwrap_or_default(),
+        )
     }
 
     fn send_from(&mut self, first: usize) {
@@ -194,6 +211,8 @@ impl Browser {
     pub(crate) fn disconnect(&mut self) {
         self.link = Link::Down;
         self.sent = 0;
+        self.arrived = 0;
+        self.is_refused = false;
         self.up.clear();
         self.down.clear();
         self.unsettled.iter_mut().for_each(|own| own.number = None);
@@ -223,7 +242,8 @@ impl Browser {
         while let Some(own) = self.unsettled.pop_front_if(is_stored) {
             effects.confirmed.extend(own.words);
         }
-        if self.guard != Guard::Sleeps && self.level >= AccessLevel::Edit {
+        let can_edit = self.level >= AccessLevel::Edit && !self.is_refused;
+        if self.guard != Guard::Sleeps && can_edit {
             lost.iter().for_each(|text| self.put_back(text));
         }
         effects
@@ -325,12 +345,15 @@ impl Browser {
                 }
             }
             PageServerMessage::Level { level } => self.level = level,
-            PageServerMessage::Refused { reason, .. } => {
-                if reason != EditRefusal::NotAllowed {
+            PageServerMessage::Refused { reason, .. } => match reason {
+                // The panel shows them, and they are sent again if this changes.
+                EditRefusal::NotAllowed => self.is_refused = true,
+                // The socket is closed next. The page keeps nothing that it cannot send.
+                EditRefusal::DocumentFull => return Ok(self.start_fresh(fresh)),
+                EditRefusal::UpdateTooLarge | EditRefusal::Invalid | EditRefusal::Paused => {
                     return Err(format!("an honest edit was refused: {reason:?}"));
                 }
-                return Ok(self.start_fresh(fresh));
-            }
+            },
             PageServerMessage::Storage { .. } => {}
         }
         Ok(Effects::default())
@@ -341,6 +364,9 @@ impl Browser {
         if why == CloseReason::ClientIdTaken {
             // Only the older of two sockets gets this, and its browser has left it.
             return Err("an honest browser lost its client id".to_owned());
+        }
+        if why == CloseReason::Busy {
+            return Err("an honest browser was turned away because of others".to_owned());
         }
         match why.after() {
             AfterClose::Reconnect => Ok(Effects::default()),

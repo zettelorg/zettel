@@ -124,6 +124,8 @@ pub enum Input {
         peer: PeerId,
         frame: Bytes,
     },
+    /// What somebody may do has changed. While they join, this only takes away: a right that was given
+    /// meanwhile has to be said again after [`Input::Enter`].
     Level {
         peer: PeerId,
         level: AccessLevel,

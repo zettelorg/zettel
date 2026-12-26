@@ -121,6 +121,14 @@ pub(crate) enum Step {
         late: bool,
     },
     LateCommit,
+    /// The three together, and the commit takes this long.
+    SlowSave {
+        ms: u64,
+    },
+    /// An account sends far more than anybody types.
+    Flood {
+        updates: usize,
+    },
     /// The three together.
     Save,
     /// The server does one thing that the room asked for.
@@ -208,13 +216,15 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         1 => Just(Step::EverybodyLeaves),
         2 => who().prop_map(|who| Step::Reload { who }),
         2 => (who(), guard).prop_map(|(who, guard)| Step::Guards { who, guard }),
-        1 => (who(), any::<bool>()).prop_map(|(who, edit)| Step::Level { who, edit }),
+        3 => (who(), any::<bool>()).prop_map(|(who, edit)| Step::Level { who, edit }),
     ];
     let storing = prop_oneof![
         3 => Just(Step::Take),
         3 => commit.prop_map(Step::Commit),
         3 => Just(Step::Hear),
         4 => Just(Step::Save),
+        1 => (100..30_000_u64).prop_map(|ms| Step::SlowSave { ms }),
+        1 => (5..60_usize).prop_map(|updates| Step::Flood { updates }),
         2 => prop::bool::weighted(0.8).prop_map(|late| Step::LoseBatch { late }),
         2 => Just(Step::LateCommit),
         4 => Just(Step::Work),
@@ -238,6 +248,7 @@ pub(crate) fn a_step_of_honest_people() -> impl Strategy<Value = Step> {
         5 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Up { who, frames }),
         5 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Down { who, frames }),
         5 => Just(Step::Save),
+        1 => (5_000..60_000_u64).prop_map(|ms| Step::SlowSave { ms }),
         1 => at().prop_map(|at| Step::Attack { attack: Attack::Kill, at }),
     ]
 }

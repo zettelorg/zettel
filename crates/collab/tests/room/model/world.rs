@@ -1,11 +1,11 @@
 //! A server that is made of the real room, a made-up database and a made-up network.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::Bytes;
-use zettel_api::{AccessLevel, BodyPoint};
+use zettel_api::{AccessLevel, BodyPoint, EditRefusal, PageServerMessage, UserId};
 use zettel_collab::frames::{ClientFrame, LogFrame, ServerFrame};
 use zettel_collab::{
     Batch, EditTicket, Input, Output, PeerId, Policy, Position, Room, SaveResult, SettleWish,
@@ -18,7 +18,7 @@ use super::oracle::Oracle;
 use crate::support::db::Db;
 use crate::support::editor::Editor;
 use crate::support::fragile::Fragile;
-use crate::support::{account, client, lines, settings};
+use crate::support::{account, client, config, lines, settings};
 
 /// Whoever attacks. The browsers belong to accounts 0 and 1, two each.
 pub(crate) const MALLORY: u128 = 66;
@@ -74,6 +74,14 @@ pub(crate) struct World {
     pub(crate) oracle: Oracle,
     pub(super) next_peer: u64,
     pub(super) next_client: u64,
+    /// What the check of a socket that joins has found. It may have changed since.
+    pub(super) checked: BTreeMap<PeerId, AccessLevel>,
+    /// How large the page can get.
+    pub(crate) document_bytes: usize,
+    /// Accounts whose sockets are not read.
+    pub(super) not_read: BTreeSet<UserId>,
+    /// Words that the room has taken and nobody has called saved.
+    pub(super) in_room: BTreeSet<String>,
     /// From how many on the page starts over.
     pub(crate) many_clients: usize,
     /// How often what happened. A test that never gets anywhere finds nothing.
@@ -104,6 +112,10 @@ impl World {
             oracle: Oracle::default(),
             next_peer: 0,
             next_client: 1_000,
+            checked: BTreeMap::new(),
+            document_bytes: config().limits.document_bytes,
+            not_read: BTreeSet::new(),
+            in_room: BTreeSet::new(),
             many_clients: 3,
             counts: BTreeMap::new(),
             trace: Vec::new(),
@@ -161,11 +173,14 @@ impl World {
                 tail_rows: 4,
                 snapshot_log_rows: 6,
                 batch_rows: 5,
+                share_rows_read: 20,
                 ..Policy::default()
             };
             let id = ClientId::random();
             let body = self.db.open_body();
-            let room = Room::open(body, id, settings(policy), self.now);
+            let mut settings = settings(policy);
+            settings.document.limits.document_bytes = self.document_bytes;
+            let room = Room::open(body, id, settings, self.now);
             self.room = Some(room.expect("a page that was stored can be loaded"));
         }
         self.room.is_some()
@@ -180,6 +195,29 @@ impl World {
             self.trace
                 .push(format!("    out: {}", read_output(&output)));
             self.output(output)?;
+        }
+        Ok(())
+    }
+
+    /// The last thing that anybody hears about what they may do is not more than that. While the page
+    /// is loaded, changes wait.
+    pub(crate) fn check_rights(&self) -> Checked {
+        if self.room.as_ref().is_none_or(Room::is_waiting) {
+            return Ok(());
+        }
+        for browser in &self.browsers {
+            let told = browser.down.iter().rev().find_map(|down| match down {
+                Down::Close(_) => None,
+                Down::Frame(frame) => match ServerFrame::decode(frame) {
+                    Ok(ServerFrame::Message(
+                        PageServerMessage::Ready { level } | PageServerMessage::Level { level },
+                    )) => Some(level),
+                    Ok(_) | Err(_) => None,
+                },
+            });
+            if told.is_some_and(|level| level > self.level_of(browser.who)) {
+                return Err("somebody was given a right that they do not have".to_owned());
+            }
         }
         Ok(())
     }
@@ -231,6 +269,14 @@ impl World {
                 Ok(())
             }
             Output::Evict => self.evict(),
+            Output::StopReading(account) => {
+                self.not_read.insert(account);
+                Ok(())
+            }
+            Output::ReadAgain(account) => {
+                self.not_read.remove(&account);
+                Ok(())
+            }
             Output::Over(_) => {
                 self.leave_room();
                 Ok(())
@@ -240,10 +286,19 @@ impl World {
             | Output::Strike(_)
             | Output::NewClient(_)
             | Output::PutBack { .. }
-            | Output::StopReading(_)
-            | Output::ReadAgain(_)
             | Output::Repeated { .. } => Ok(()),
         }
+    }
+
+    /// What only the room had is gone with it. If its author's page has it, it comes again. If not,
+    /// they closed that page although it told them that something was not saved.
+    pub(super) fn forget_the_room(&mut self) {
+        let text = self.stored_text();
+        let browsers = self.browsers.iter();
+        let kept: BTreeSet<_> = browsers.flat_map(Browser::unsaved_words).cloned().collect();
+        let gone = std::mem::take(&mut self.in_room).into_iter();
+        let gone = gone.filter(|word| !text.contains(word.as_str()) && !kept.contains(word));
+        self.oracle.given_up.extend(gone);
     }
 
     pub(super) fn evict(&mut self) -> Checked {
@@ -273,6 +328,8 @@ impl World {
         self.late = None;
         self.joining.clear();
         self.broken.clear();
+        self.not_read.clear();
+        self.forget_the_room();
         self.api.clear();
     }
 
@@ -291,10 +348,39 @@ impl World {
                     return Err("a document was sent that is not stored".to_owned());
                 }
             }
-            ServerFrame::Message(_) | ServerFrame::Awareness(_) => {}
+            ServerFrame::Message(message) => self.check_message(to, *message)?,
+            ServerFrame::Awareness(_) => {}
         }
         for peer in to {
             self.push(*peer, Down::Frame(bytes.clone()));
+        }
+        Ok(())
+    }
+
+    fn check_message(&self, to: &[PeerId], message: PageServerMessage) -> Checked {
+        let theirs = |browser: &&Browser| browser.peer().is_some_and(|peer| to.contains(&peer));
+        for browser in self.browsers.iter().filter(theirs) {
+            match message {
+                // Whoever may not edit is refused whatever they send.
+                PageServerMessage::Refused { first, reason }
+                    if reason != EditRefusal::NotAllowed =>
+                {
+                    let mut own = browser.unsettled.iter();
+                    let refused = own.find(|own| own.number == Some(first));
+                    let has_it = refused.is_some_and(|own| {
+                        let mut document = self.db.document();
+                        let again = document.apply_update(&own.bytes, client(browser.client));
+                        matches!(again, Ok(Applied::Unchanged { .. }))
+                    });
+                    if has_it {
+                        return Err("a stored edit was refused".to_owned());
+                    }
+                }
+                PageServerMessage::Ready { .. }
+                | PageServerMessage::Refused { .. }
+                | PageServerMessage::Level { .. }
+                | PageServerMessage::Storage { .. } => {}
+            }
         }
         Ok(())
     }
