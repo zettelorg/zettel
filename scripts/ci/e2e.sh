@@ -15,6 +15,8 @@
 # and traces in web/test-results/<spec>/. The other specs still run.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# shellcheck source=scripts/ci/lib.sh
+source scripts/ci/lib.sh
 
 image=${ZETTEL_IMAGE:-zettel:dev}
 # The id, so that every spec runs against the same image even if the name moves to another meanwhile.
@@ -36,14 +38,7 @@ for spec in "${specs[@]}"; do
   fi
 done
 
-# The Postgres the tests run against: one copy of the tag, in the test harness.
-tag_source=crates/test-support/src/container.rs
-pg_tag=$(sed -n 's/^pub const POSTGRES_TAG: &str = "\(.*\)";$/\1/p' "$tag_source")
-if [[ -z "$pg_tag" ]]; then
-  echo "e2e: no POSTGRES_TAG in ${tag_source}" >&2
-  exit 2
-fi
-
+pg_tag=$(postgres_tag)
 run="zettel-e2e-$$"
 containers=("${run}-pg")
 cleanup() {
@@ -55,25 +50,10 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Runs a command up to 60 times, a second apart, until it succeeds.
-retry() {
-  local _
-  for _ in $(seq 1 60); do
-    if "$@" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
-}
-
-# Says why a spec failed, with the logs of the server and of Postgres.
+# Says why a spec failed, with the logs of its server and of Postgres.
 report() {
   echo "e2e: $1" >&2
-  echo "--- server" >&2
-  docker logs "$server" >&2 || true
-  echo "--- postgres" >&2
-  docker logs "${run}-pg" >&2 || true
+  container_logs "${run}-pg" "$server"
 }
 
 # The builder of the daemon itself: any other one has to send it the whole image, browsers included.
@@ -82,14 +62,9 @@ browser_image=$(docker buildx build --builder "$(docker context show)" --load --
   --tag zettel-e2e:dev --file web/e2e/Dockerfile .)
 
 docker network create "$run" >/dev/null
-docker run --detach --name "${run}-pg" --network "$run" \
-  -e POSTGRES_USER=zettel -e POSTGRES_PASSWORD=zettel -e POSTGRES_DB=zettel \
-  "postgres:${pg_tag}" >/dev/null
-# Over TCP: the server the image's init scripts run on listens on the socket alone, so this
-# succeeds only once the real one is up.
-if ! retry docker exec "${run}-pg" pg_isready --host 127.0.0.1 --username zettel --dbname zettel; then
+if ! start_postgres "$run" "$pg_tag"; then
   echo "e2e: Postgres did not become ready" >&2
-  docker logs "${run}-pg" >&2 || true
+  container_logs "${run}-pg"
   exit 1
 fi
 
@@ -101,13 +76,7 @@ run_spec() {
 
   # `set -e` does nothing in here, because the caller checks what this returns.
   if ! docker exec "${run}-pg" createdb --username zettel "$spec" ||
-    ! docker run --detach --name "$server" --network "$run" \
-      -e "DATABASE_URL=postgres://zettel:zettel@${run}-pg:5432/${spec}" \
-      -e ZETTEL_PUBLIC_URL=http://localhost:8080 "$image_id" >/dev/null; then
-    report "the server for ${spec} did not start"
-    return 1
-  fi
-  if ! retry docker exec "${run}-pg" wget --quiet --output-document - "http://${server}:8080/api/health"; then
+    ! start_server "$run" "$server" "$spec" "$image_id" -e ZETTEL_PUBLIC_URL=http://localhost:8080; then
     report "the server for ${spec} did not answer /api/health"
     return 1
   fi
