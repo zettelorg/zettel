@@ -222,6 +222,10 @@ async fn more_than_100_pages_are_a_changed_tree() -> Result<()> {
         vec![changed(List::BeforeOnly, 60)],
     ];
     assert_eq!(rig.told(in_parts), tree);
+    // Those were gone before the reader could see the list, which must not show in any way.
+    let left = rig.moved(Some(List::AfterOnly), Some(List::Never), pages(101));
+    let told = rig.told_after(vec![vec![left], vec![touching(&rig)]]);
+    assert_eq!(told, [WorkspaceEvent::AccessChanged]);
     // Nobody hears of what they cannot see, however much it is.
     assert_eq!(rig.told(vec![vec![changed(List::Never, 101)]]), []);
     rig.test_db.close().await
@@ -238,8 +242,18 @@ async fn a_page_that_was_never_readable_is_not_named_later() -> Result<()> {
         step(List::AfterOnly, List::Never),
         vec![touching(&rig)],
     ]);
-    let expected = [WorkspaceEvent::TreeChanged, WorkspaceEvent::AccessChanged];
-    assert_eq!(told, expected);
+    // Fetching the tree is all that is left to do, and this says so.
+    assert_eq!(told, [WorkspaceEvent::AccessChanged]);
+
+    // The same when the reader's own access is as it was: it might have changed in between.
+    let step = |from, to| vec![rig.moved(Some(from), Some(to), vec![page])];
+    let backlog = rig.heard(vec![
+        step(List::Never, List::Always),
+        step(List::Always, List::Never),
+        vec![WorkspaceSignal::AccessChanged(Readers::People(vec![]))],
+    ]);
+    let told = tell(&rig.before, Some(&rig.before), &backlog);
+    assert_eq!(told, [WorkspaceEvent::TreeChanged]);
     rig.test_db.close().await
 }
 
@@ -287,6 +301,27 @@ async fn a_change_of_access_is_told_to_those_it_concerns() -> Result<()> {
     for list in [List::BeforeOnly, List::AfterOnly] {
         assert!(rig.before.is_among(&of(list)) || rig.after.is_among(&of(list)));
     }
+    rig.test_db.close().await
+}
+
+/// The lists stay as they were: an admin can read what a member can.
+#[tokio::test]
+async fn a_new_role_is_told_to_the_person_and_not_to_a_program_for_one_space() -> Result<()> {
+    let rig = Rig::new().await?;
+    let db = Db::from_pool(rig.test_db.pool().clone());
+    let member = &rig.world.a.member;
+    let program_before = program(&rig, &db, member).await?;
+    let promote = "UPDATE memberships SET role = 'admin' WHERE user_id = $1::uuid";
+    let id = member.id.0.to_string();
+    assert_eq!(rig.test_db.run(promote, &[&id]).await?, 1);
+    let person_after = access(&db, &rig.listener).await?;
+    assert_eq!(person_after.lists, rig.after.lists);
+    let once = rig.heard(vec![vec![touching(&rig)]]);
+    let told = tell(&rig.after, Some(&person_after), &once);
+    assert_eq!(told, [WorkspaceEvent::AccessChanged]);
+    let program_after = program(&rig, &db, member).await?;
+    assert_eq!(program_after.scope.shown_role(), WorkspaceRole::Admin);
+    assert_eq!(tell(&program_before, Some(&program_after), &once), []);
     rig.test_db.close().await
 }
 

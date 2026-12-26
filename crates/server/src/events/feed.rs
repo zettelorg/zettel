@@ -42,8 +42,10 @@ impl Access {
         }
     }
 
+    /// A program for one space is not told what its maker is in the workspace.
     fn is_the_same_as(&self, other: &Self) -> bool {
-        self.lists == other.lists && self.scope.shown_role() == other.scope.shown_role()
+        let has_the_same_role = self.scope.shown_role() == other.scope.shown_role();
+        self.lists == other.lists && (has_the_same_role || self.scope.is_confined())
     }
 }
 
@@ -56,9 +58,24 @@ pub(super) struct Backlog {
     /// How many of those were there already when the caller's access was loaded last.
     loaded: usize,
     missed_some: bool,
+    /// Whether something was missed before this one began.
+    comes_after_a_gap: bool,
 }
 
 impl Backlog {
+    /// An empty one. `comes_after_a_gap`: something was missed before.
+    pub(super) fn new(comes_after_a_gap: bool) -> Self {
+        Self {
+            comes_after_a_gap,
+            ..Self::default()
+        }
+    }
+
+    /// Whether what is missing here may have been announced, and missed.
+    pub(super) fn has_a_gap(&self) -> bool {
+        self.missed_some || self.comes_after_a_gap
+    }
+
     /// Something was announced that nobody knows here.
     pub(super) fn miss(&mut self) {
         self.missed_some = true;
@@ -150,6 +167,10 @@ impl Listener {
         }
     }
 
+    pub(super) fn is_program(&self) -> bool {
+        self.session().is_none()
+    }
+
     fn has_token(&self, token: ApiTokenId) -> bool {
         match self.caller.credential() {
             Credential::Session { .. } => false,
@@ -207,6 +228,11 @@ pub(super) fn tell(
     let may_be_stale = is_touched && backlog.access_changes > 1;
     others.access = !after.is_the_same_as(before) || may_be_stale;
     let mut events = pages.events();
+    if others.access {
+        // The client fetches the tree anyway. This would only tell that there were many pages, which may
+        // have been gone before the reader could see the list they were on.
+        events.retain(|event| *event != WorkspaceEvent::TreeChanged);
+    }
     events.extend(others.events());
     events
 }

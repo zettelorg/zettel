@@ -5160,7 +5160,7 @@
     },
     "/api/workspaces/{workspace_id}/events": {
       "get": {
-        "description": "Each text frame is one `WorkspaceEvent`; load data after `ready`. The client sends nothing.\nThe server closes with 4401 when the session or token ended, 4403 when the caller is no longer\na member, 4404 when the workspace is deleted, and 1001, 1011 or 1013 when it is worth\nconnecting again.",
+        "description": "Each text frame is one `WorkspaceEvent`; load data after `ready`. The client sends nothing.\nThe server closes with 4401 when the session or token ended, 4403 when the caller is no longer\na member, 4404 when the workspace is deleted, and 1001, 1011, 1012 or 1013 when it is worth\nconnecting again.",
         "operationId": "watch_events",
         "parameters": [
           {

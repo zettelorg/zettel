@@ -137,3 +137,25 @@ async fn many_rows_go_at_once_and_one_in_use_is_not_waited_for() -> Result<()> {
     assert_eq!(left(&test_db, over).await?.len(), 0);
     test_db.close().await
 }
+
+#[tokio::test]
+async fn one_kind_of_row_that_cannot_go_does_not_keep_the_others() -> Result<()> {
+    let (test_db, _world, db) = world().await?;
+    sqlx::raw_sql(
+        "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'no'; END $$;
+         CREATE TRIGGER refuse BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse();
+         UPDATE sessions SET expires_at = now();
+         UPDATE password_resets SET expires_at = now()",
+    )
+    .execute(test_db.pool())
+    .await?;
+    db.clean_up().await;
+    assert!(
+        !left(&test_db, "SELECT id::text FROM sessions")
+            .await?
+            .is_empty()
+    );
+    let links = left(&test_db, "SELECT user_id::text FROM password_resets").await?;
+    assert!(links.is_empty(), "{links:?}");
+    test_db.close().await
+}
