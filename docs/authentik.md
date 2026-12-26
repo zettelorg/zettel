@@ -41,6 +41,9 @@ ZETTEL_OIDC_NAME=authentik
 
 **Zettel must be served over HTTPS.** With an issuer set and a plain `http://` public URL it does not start, except on `localhost`.
 
+**A server on the open internet belongs behind a proxy or a firewall** that limits connections: a few addresses that keep reconnecting
+can otherwise use up all that Zettel accepts.
+
 Zettel must reach `auth.example.org` from inside its container, and authentik must reach
 `notes.example.org`. For a private certificate authority, point `SSL_CERT_FILE` at a file with its certificate.
 
@@ -86,7 +89,24 @@ locked out: they type their password once more and are led to connect. Password 
   the one before. Use the link to sign out there as well, which Zettel shows after signing out.
 - **While authentik is down,** open sessions and passwords go on working. The button may lead to an error page of the browser.
 
-## 6. When something changes or goes wrong
+## 6. When an account was broken into
+
+An intruder who was signed in may have connected **their own** authentik account. That connection survives a new password, the end of the
+admin role and disabling the account: once the account is enabled, they sign in with it again. Only a **password reset** removes
+it, or _Disconnect_ under Account → Security. So:
+
+1. **Disable** the account. That ends every session and stops its API tokens at once.
+2. Make a **reset link** (Instance admin → Users) and give it to the person. They choose a new password. This removes every
+   connection, API token, open invite and reset link that was made with the account. It stays disabled.
+3. **Enable** it. In this order there is no moment in which the old password works.
+4. If it was an instance admin, read **Instance admin → Log** from that time on: admins, accounts and members that the intruder let in
+   stay until you remove them.
+
+A reset link that an admin made for somebody else stops working when the admin's role is taken away or their account is disabled in Zettel.
+For somebody who is an admin only through an authentik group, signing out there, being deactivated there or leaving the group does not
+stop it at once: it ends with their next sign-in, or after 24 hours.
+
+## 7. When something changes or goes wrong
 
 - **After a password reset** the account has to be connected to authentik again.
 - **You are locked out:** open `https://notes.example.org/login?password` as an instance admin, or run
