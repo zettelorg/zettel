@@ -19,17 +19,17 @@ use super::*;
 use crate::Version;
 
 /// The numbers of the pages with their versions.
-fn versions(index: &Index) -> Result<BTreeSet<(u128, u128)>, Broken> {
+pub(super) fn versions(index: &Index) -> Result<BTreeSet<(u128, u128)>, Broken> {
     let versions = index.versions()?.into_iter();
     Ok(versions
         .map(|(PageId(page), Version(version))| (page.as_u128(), version.as_u128()))
         .collect())
 }
 
-fn open(folder: &Path) -> Option<Index> {
+pub(super) fn open(folder: &Path) -> Option<Index> {
     match Index::open(folder) {
         Opened::Ready(index) => Some(*index),
-        Opened::Rebuild(_) => None,
+        Opened::Rebuild(_) | Opened::Unavailable(_) => None,
     }
 }
 
@@ -123,6 +123,15 @@ struct Faulty {
     inner: MmapDirectory,
     left: Arc<AtomicUsize>,
     then: Then,
+    joining: Joining,
+}
+
+/// How long the thread that joins files takes for a step.
+#[derive(Debug, Clone)]
+enum Joining {
+    AtOnce,
+    /// Very long, and no step of it ever fails. They are counted.
+    Slowly(Arc<AtomicUsize>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +144,15 @@ enum Then {
 
 impl Faulty {
     fn step(&self) -> io::Result<()> {
+        let thread = std::thread::current();
+        let is_joining = || thread.name().is_some_and(|name| name.starts_with("merge"));
+        if let Joining::Slowly(steps) = &self.joining
+            && is_joining()
+        {
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            steps.fetch_add(1, Ordering::SeqCst);
+            return Ok(());
+        }
         // Files are joined in another thread, which takes its steps from the same number.
         let then = self.then;
         let next = |left: usize| match (left, then) {
@@ -221,7 +239,7 @@ impl Directory for Faulty {
 }
 
 /// One change: a page is replaced, one is removed, and one is new.
-fn change(index: &Index) -> Result<(), Broken> {
+pub(super) fn change(index: &Index) -> Result<(), Broken> {
     let mut writer = index.writer()?;
     for number in [7, 25, 40] {
         let version = Version(id(900));
@@ -264,6 +282,7 @@ fn fail_at_each_step(then: Then) {
             inner: MmapDirectory::open(folder.path()).unwrap(),
             left: Arc::new(AtomicUsize::new(steps)),
             then,
+            joining: Joining::AtOnce,
         };
         let left = Arc::clone(&faulty.left);
         let files = Files::open(folder.path())
@@ -389,5 +408,42 @@ fn a_file_that_is_cut_off_while_the_index_is_open_is_noticed() {
         });
         assert!(writer.is_err() || commit.is_err(), "{length}");
         assert!(open(folder.path()).is_none());
+    }
+}
+
+/// Whatever became of its own changes, nothing of a writer goes on once it is dropped.
+#[test]
+fn a_writer_that_is_dropped_has_ended() {
+    for fails in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path());
+        let steps = Arc::new(AtomicUsize::new(0));
+        let faulty = Faulty {
+            inner: MmapDirectory::open(folder.path()).unwrap(),
+            left: Arc::new(AtomicUsize::new(usize::MAX)),
+            then: Then::WorksAgain,
+            joining: Joining::Slowly(Arc::clone(&steps)),
+        };
+        let left = Arc::clone(&faulty.left);
+        let files = Files::open(folder.path()).unwrap();
+        let index = from_files(files.written_by(Box::new(faulty))).unwrap();
+        let mut writer = index.writer().unwrap();
+        for number in 100..108 {
+            writer.put(&page(number, "Garden")).unwrap();
+            writer.commit().unwrap();
+        }
+        let stored = versions(&index).unwrap();
+        if fails {
+            left.store(0, Ordering::SeqCst);
+            writer.put(&page(200, "Never stored")).unwrap();
+        }
+        drop(writer);
+        assert!(!fails || left.load(Ordering::SeqCst) > 0, "nothing failed");
+        let ended = steps.load(Ordering::SeqCst);
+        assert!(ended > 0, "no files were joined");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(steps.load(Ordering::SeqCst), ended, "{fails}");
+        drop(index);
+        assert_eq!(versions(&open(folder.path()).unwrap()).unwrap(), stored);
     }
 }

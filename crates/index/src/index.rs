@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use tantivy::indexer::{IndexWriterOptions, LogMergePolicy};
-use tantivy::{DocId, IndexReader, IndexWriter, ReloadPolicy};
+use tantivy::{DocId, IndexReader, IndexWriter, ReloadPolicy, TantivyError};
 use zettel_api::PageId;
 
 use crate::bounds::Coverage;
@@ -40,8 +40,13 @@ pub struct Index {
 /// before that can leave some of them, but no page in part: compare [`Index::versions`].
 ///
 /// After an error drop it and make another one.
+///
+/// **Drop it where blocking is allowed.** Dropping it waits, like [`Writer::close`], until the thread that joins
+/// files has finished, which can take a minute for a large index. That thread writes the lists of the index, so
+/// if it went on, it would spoil what the next writer does.
 pub struct Writer {
-    tantivy: IndexWriter,
+    /// `None` only once it has ended.
+    tantivy: Option<IndexWriter>,
     files: Files,
     reader: IndexReader,
     views: Arc<Views>,
@@ -101,9 +106,10 @@ impl Index {
             tantivy.set_merge_policy(Box::new(policy));
             // A commit that was interrupted leaves files whose names the same commit needs again.
             tantivy.garbage_collect_files().wait()?;
-            self.files.tidy()?;
+            let managed = tantivy.index().directory().list_managed_files();
+            self.files.tidy(&managed)?;
             Ok(Writer {
-                tantivy,
+                tantivy: Some(tantivy),
                 files: self.files.clone(),
                 reader: self.reader.clone(),
                 views: Arc::clone(&self.views),
@@ -180,10 +186,11 @@ impl Writer {
         let texts = page.body.iter().map(|block| block.text.len());
         self.waiting += page.title.len() + texts.sum::<usize>();
         writing(|| {
-            self.tantivy
-                .delete_term(id_term(self.fields.page, page.id.0));
             let (document, coverage) = self.fields.document(page);
-            self.tantivy.add_document(document)?;
+            let replaced = id_term(self.fields.page, page.id.0);
+            let tantivy = self.tantivy()?;
+            tantivy.delete_term(replaced);
+            tantivy.add_document(document)?;
             if self.waiting > self.views.limits.waiting {
                 self.store()?;
             }
@@ -193,7 +200,8 @@ impl Writer {
 
     pub fn remove(&mut self, page: PageId) -> Result<(), Broken> {
         writing(|| {
-            self.tantivy.delete_term(id_term(self.fields.page, page.0));
+            let removed = id_term(self.fields.page, page.0);
+            self.tantivy()?.delete_term(removed);
             Ok(())
         })
     }
@@ -209,29 +217,45 @@ impl Writer {
         show(&self.reader, &self.views, &self.fields)
     }
 
-    /// Waits until the files are in order. Without it, a writer that is dropped stops where it is, which
-    /// does no harm.
-    pub fn close(self) -> Result<(), Broken> {
-        let Self {
-            tantivy,
-            files,
-            reader,
-            views,
-            fields,
-            ..
-        } = self;
-        let closed = writing(|| tantivy.wait_merging_threads());
-        files.whole()?;
-        closed?;
-        show(&reader, &views, &fields)
+    /// Waits until the files are in order, and says whether they are. Dropping a writer waits as well, but
+    /// nobody hears of an error, and searches go on with the files as they were before they were joined.
+    pub fn close(mut self) -> Result<(), Broken> {
+        let ended = writing(|| self.end());
+        self.files.whole()?;
+        ended?;
+        show(&self.reader, &self.views, &self.fields)
+    }
+
+    fn tantivy(&mut self) -> tantivy::Result<&mut IndexWriter> {
+        let ended = || TantivyError::SystemError("the writer has ended".to_owned());
+        self.tantivy.as_mut().ok_or_else(ended)
+    }
+
+    /// Waits for every thread of this writer.
+    fn end(&mut self) -> tantivy::Result<()> {
+        let Some(mut tantivy) = self.tantivy.take() else {
+            return Ok(());
+        };
+        // This waits for the thread that writes pages. If that one has failed, the next line would tell so at
+        // once, without waiting for the one that joins files.
+        let written = tantivy.prepare_commit().map(drop);
+        let joined = tantivy.wait_merging_threads();
+        written.and(joined)
     }
 
     fn store(&mut self) -> tantivy::Result<()> {
-        let mut commit = self.tantivy.prepare_commit()?;
+        let mut commit = self.tantivy()?.prepare_commit()?;
         commit.set_payload(&Stamp::OURS.written()?);
         commit.commit()?;
         self.waiting = 0;
         Ok(())
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        // There is nobody to tell. What is damaged is found by whoever reads it next.
+        let _ended: Result<(), Broken> = writing(|| self.end());
     }
 }
 

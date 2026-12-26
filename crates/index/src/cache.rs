@@ -50,6 +50,13 @@ impl Cache {
         self.places.get((file + first) % PLACES).unwrap_or(place)
     }
 
+    #[cfg(test)]
+    pub(crate) fn clear(&self) {
+        for place in &self.places {
+            *place.lock().unwrap() = Place::default();
+        }
+    }
+
     pub(crate) fn get(&self, key: Key) -> Option<Arc<[u8]>> {
         let mut place = self
             .place(key)

@@ -5624,6 +5624,7 @@ dependencies = [
  "anyhow",
  "crc32fast",
  "proptest",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.3",

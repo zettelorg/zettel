@@ -55,6 +55,7 @@ fn reason(folder: &Path) -> Option<RebuildReason> {
             None
         }
         Opened::Rebuild(reason) => Some(reason),
+        Opened::Unavailable(cause) => panic!("{cause:?}"),
     }
 }
 

@@ -42,6 +42,8 @@ pub(crate) enum NotWhole {
     OtherFile,
     #[error("a part of the file is damaged")]
     Part,
+    #[error("the file is not there any more")]
+    Gone,
 }
 
 impl From<NotWhole> for io::Error {
