@@ -4,7 +4,7 @@ use std::any::Any;
 use std::time::Duration;
 
 use axum::extract::Request;
-use axum::http::{HeaderName, HeaderValue};
+use axum::http::{HeaderName, HeaderValue, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use tracing::Span;
@@ -16,7 +16,7 @@ use crate::ApiError;
 /// How long a request may take until its answer begins. Whatever it holds is given back then: a
 /// database connection, a turn in a workspace. An open WebSocket has been answered long ago.
 const TIME_LIMIT: Duration = Duration::from_secs(30);
-// Whoever gives up on a write before its outcome is known would call a change refused that is stored.
+// So that a write that begins with the request has its own answer, which knows more than `limit_time` does.
 const _: () = assert!(TIME_LIMIT.as_secs() > zettel_db::WRITE_LIMIT.as_secs());
 
 /// Names the request in the answer, as the log does.
@@ -47,13 +47,21 @@ pub(crate) fn span(request: &Request) -> Span {
     tracing::info_span!("request", %id, method = %request.method(), path = request.uri().path())
 }
 
+/// Gives up on a request that takes too long. If it was to change something, that may be stored all the same:
+/// a `COMMIT` goes on by itself, and one that began late, because the body came late, has no answer yet.
 pub(crate) async fn limit_time(request: Request, next: Next) -> Response {
+    let only_reads = matches!(*request.method(), Method::GET | Method::HEAD);
     tokio::time::timeout(TIME_LIMIT, next.run(request))
         .await
         .unwrap_or_else(|_elapsed| {
             tracing::error!("the request took too long and was given up");
-            let message = "this took too long, try again later";
-            ApiError::new(ApiErrorCode::Unavailable, message).into_response()
+            let error = if only_reads {
+                let message = "this took too long, try again later";
+                ApiError::new(ApiErrorCode::Unavailable, message)
+            } else {
+                ApiError::outcome_unknown()
+            };
+            error.into_response()
         })
 }
 
@@ -70,7 +78,7 @@ mod tests {
 
     use axum::Router;
     use axum::body::{Body, to_bytes};
-    use axum::http::{HeaderMap, Method, StatusCode, header};
+    use axum::http::{HeaderMap, StatusCode, header};
     use axum::routing::{get, post};
     use tower::ServiceExt as _;
     use zettel_api::ApiErrorBody;
@@ -98,7 +106,7 @@ mod tests {
         let db = Db::from_pool(unreachable_pool().unwrap());
         let routes = Router::new()
             .route("/api/panic", get(panic))
-            .route("/api/never", get(never))
+            .route("/api/never", get(never).post(never))
             .route("/api/fail", get(fail))
             .route("/api/docs/x", get(|| async {}))
             .route("/api/setup", post(|| async {}))
@@ -107,13 +115,24 @@ mod tests {
     }
 
     async fn call(uri: &str) -> Response {
-        let request = Request::get(uri).header(REQUEST_ID, "mine");
-        let request = request.body(Body::empty()).unwrap();
+        call_with(Method::GET, uri).await
+    }
+
+    async fn call_with(method: Method, uri: &str) -> Response {
+        let request = Request::builder().method(method).uri(uri);
+        let request = request
+            .header(REQUEST_ID, "mine")
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::empty())
+            .unwrap();
         app().oneshot(request).await.unwrap()
     }
 
     async fn failure(uri: &str) -> (StatusCode, HeaderMap, ApiErrorCode) {
-        let response = call(uri).await;
+        failure_of(call(uri).await).await
+    }
+
+    async fn failure_of(response: Response) -> (StatusCode, HeaderMap, ApiErrorCode) {
         let (parts, body) = response.into_parts();
         let body = to_bytes(body, usize::MAX).await.unwrap();
         let body: ApiErrorBody = serde_json::from_slice(&body).unwrap();
@@ -134,6 +153,17 @@ mod tests {
         assert_eq!((status.as_u16(), code), (503, ApiErrorCode::Unavailable));
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(before.elapsed().as_secs(), 30);
+    }
+
+    /// Its handler may have sent a `COMMIT`, which goes on without it.
+    #[tokio::test(start_paused = true)]
+    async fn nobody_knows_what_became_of_a_change_that_takes_too_long() {
+        let response = call_with(Method::POST, "/api/never").await;
+        let (status, _, code) = failure_of(response).await;
+        assert_eq!((status.as_u16(), code), (504, ApiErrorCode::OutcomeUnknown));
+        // Reading changes nothing, whether or not there is a body.
+        let head = call_with(Method::HEAD, "/api/never").await;
+        assert_eq!(head.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]

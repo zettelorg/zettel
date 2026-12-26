@@ -61,6 +61,14 @@ impl ApiError {
         Self::new(ApiErrorCode::NotFound, message)
     }
 
+    /// For a change that nobody can say of whether it was stored.
+    pub(crate) fn outcome_unknown() -> Self {
+        Self::new(
+            ApiErrorCode::OutcomeUnknown,
+            "this took too long, and may be saved or not: look before you try again",
+        )
+    }
+
     /// 500 with a fixed message. Log the cause before returning this; it is
     /// deliberately not sent to the client.
     pub fn internal() -> Self {
