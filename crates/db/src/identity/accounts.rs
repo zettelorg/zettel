@@ -6,7 +6,7 @@ use zettel_api::{
     DisplayName, EmailAddress, InstanceRole, Me, UserId, WorkspaceId, WorkspaceSummary,
 };
 
-use super::own_sessions::lock_own_account;
+use super::locks::lock_own_account;
 use crate::codec::decode;
 use crate::{Db, DbError, PasswordHash, Refusal, SessionPrincipal};
 

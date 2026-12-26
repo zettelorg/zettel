@@ -49,7 +49,8 @@ function RevokeDialog({ token, onClose }: { token: ApiToken; onClose: () => void
       title={`Revoke “${token.name}”?`}
       description="Programs that use it stop working at once. This cannot be undone: they need a new token to go on."
       confirmLabel="Revoke token"
-      onConfirm={() => revoke.mutateAsync(token.id)}
+      notDone={`“${token.name}” was not revoked.`}
+      onConfirm={() => revoke.mutateAsync(token)}
       refusals={revokeRefusals}
       onClose={onClose}
     />

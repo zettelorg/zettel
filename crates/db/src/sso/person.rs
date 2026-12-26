@@ -6,7 +6,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{DisplayName, EmailAddress, UserId};
 
-use super::proof::lock_enabled;
+use crate::identity::locks::lock_enabled;
 use crate::{Actor, DbError, InstanceAudit};
 
 /// Who signed in, as the provider's verified token says.

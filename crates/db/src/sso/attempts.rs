@@ -11,8 +11,9 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{InviteToken, ReturnPath, UserId};
 
-use super::proof::{Connecting, Proof, hold_own_session, is_recent};
+use super::proof::{Connecting, Proof, is_recent};
 use crate::codec::decode;
+use crate::identity::locks::lock_own_account;
 use crate::identity::sessions::lock_if_unchanged;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, Secret, SecretHash, SessionPrincipal, VerifiedPassword};
@@ -206,9 +207,7 @@ async fn by_session(
     conn: &mut PgConnection,
     principal: &SessionPrincipal,
 ) -> Result<Connecting, DbError> {
-    if !hold_own_session(conn, principal).await? {
-        return Err(Refusal::SIGN_IN_FIRST.into());
-    }
+    lock_own_account(conn, principal).await?;
     if !is_recent(conn, principal).await? {
         return Err(Refusal::REAUTHENTICATE.into());
     }

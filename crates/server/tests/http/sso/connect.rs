@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, InstanceRole, PasswordSignIn};
+use zettel_api::{ApiErrorCode, ConnectionId, InstanceRole, PasswordSignIn, PendingConnection};
 use zettel_oidc_mock::Persona;
 use zettel_server::Config;
 use zettel_test_support::fixtures::{Actor, PASSWORD};
@@ -11,10 +11,6 @@ use zettel_test_support::fixtures::{Actor, PASSWORD};
 use super::rig::{Browser, CONNECT, Rig, START, landed, link, sign_in};
 
 const IDENTITIES: &str = "SELECT subject FROM identities";
-
-fn yes() -> Value {
-    json!({ "provider_email": "ana@example.test" })
-}
 
 fn admins_only(config: &mut Config) {
     config.password_sign_in = PasswordSignIn::Admins;
@@ -31,17 +27,20 @@ async fn an_account_is_connected_after_a_yes_to_both_addresses() -> Result<()> {
     let answer = rig.go(&mut browser, link(), &rig.who).await?;
     assert_eq!(landed(&answer)?, "/connect");
     assert_eq!(rig.count(IDENTITIES).await?, 0);
-    let question: Value = browser.get(&rig.app, CONNECT).await?.json()?;
+    let mut question: Value = browser.get(&rig.app, CONNECT).await?.json()?;
+    let id = question["id"].take();
+    assert!(id.is_string(), "{id}");
     assert_eq!(
         question,
         json!({
+            "id": null,
             "kind": "link",
             "provider": "authentik",
             "provider_email": "ana@example.test",
             "account_email": "ana@example.org",
         })
     );
-    let answer = browser.post(&rig.app, CONNECT, yes()).await?;
+    let answer = rig.say_yes(&mut browser).await?;
     assert_eq!(answer.status, StatusCode::NO_CONTENT);
     assert!(!browser.cookies.contains_key("zettel_sso_connect"));
     assert_eq!(rig.count(IDENTITIES).await?, 1);
@@ -72,8 +71,8 @@ async fn a_yes_from_somewhere_else_or_to_something_else_connects_nothing() -> Re
     let mut signed_out = with(&rig.ana);
     signed_out.cookies.remove("zettel_session");
     let elsewhere = rig.ana.elsewhere(rig.db.pool()).await?;
-    let another = json!({ "provider_email": "eve@example.test" });
-    let none = json!({ "provider_email": null });
+    let question: PendingConnection = browser.get(&rig.app, CONNECT).await?.json()?;
+    let yes = || super::rig::yes(question.id);
     for (case, browser, body, expected) in [
         (
             "no cookie",
@@ -100,16 +99,10 @@ async fn a_yes_from_somewhere_else_or_to_something_else_connects_nothing() -> Re
             (401, ApiErrorCode::Unauthenticated),
         ),
         (
-            "another address",
+            "another question",
             &mut with(&rig.ana),
-            another,
-            (409, ApiErrorCode::Conflict),
-        ),
-        (
-            "no address",
-            &mut with(&rig.ana),
-            none,
-            (409, ApiErrorCode::Conflict),
+            super::rig::yes(ConnectionId::generate()),
+            (404, ApiErrorCode::NotFound),
         ),
     ] {
         let answer = browser.post(&rig.app, CONNECT, body).await?;
@@ -170,7 +163,7 @@ async fn a_password_that_no_longer_signs_in_connects_the_account() -> Result<()>
     assert!(rig.me(&mut browser).await?.is_none(), "not before the yes");
     let question: Value = browser.get(&rig.app, CONNECT).await?.json()?;
     assert_eq!(question["kind"], "sign_in");
-    let answer = browser.post(&rig.app, CONNECT, yes()).await?;
+    let answer = rig.say_yes(&mut browser).await?;
     assert_eq!(answer.status, StatusCode::NO_CONTENT);
     let me = rig.me(&mut browser).await?.context("signed in")?;
     assert_eq!(me.user_id, rig.ana.id);
@@ -225,5 +218,38 @@ async fn a_new_question_replaces_the_old_one_in_the_browser() -> Result<()> {
     rig.go(&mut browser, link(), &rig.who).await?;
     let question: Value = browser.get(&rig.app, CONNECT).await?.json()?;
     assert_eq!(question["provider_email"], "ana@example.test");
+    rig.db.close().await
+}
+
+/// One tab asks about Ana's account, and later another one about the family's, with the same person at the
+/// provider. The browser holds the secret of the second question only. A yes in the first tab must not
+/// answer that one.
+#[tokio::test]
+async fn a_yes_in_an_older_tab_does_not_answer_the_newer_question() -> Result<()> {
+    let rig = Rig::with(admins_only).await?;
+    Actor::create(rig.db.pool(), "Family", InstanceRole::User).await?;
+    let family = json!({
+        "purpose": "password_link", "email": "family@example.org", "password": PASSWORD,
+    });
+    let mut browser = Browser::default();
+    rig.go(&mut browser, password_link(PASSWORD), &rig.who)
+        .await?;
+    let first: PendingConnection = browser.get(&rig.app, CONNECT).await?.json()?;
+    rig.go(&mut browser, family, &rig.who).await?;
+    let second: PendingConnection = browser.get(&rig.app, CONNECT).await?.json()?;
+    assert_eq!(first.provider_email, second.provider_email);
+    assert_ne!(first.id, second.id);
+
+    let answer = browser
+        .post(&rig.app, CONNECT, super::rig::yes(first.id))
+        .await?;
+    assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound));
+    assert_eq!(rig.count(IDENTITIES).await?, 0);
+    assert!(rig.me(&mut browser).await?.is_none());
+
+    let answer = rig.say_yes(&mut browser).await?;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT);
+    let me = rig.me(&mut browser).await?.context("signed in")?;
+    assert_eq!(me.email.as_str(), "family@example.org");
     rig.db.close().await
 }

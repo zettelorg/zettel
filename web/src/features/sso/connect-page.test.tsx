@@ -7,6 +7,7 @@ import type { PendingConnection } from "@/api/types";
 import { leaveFor } from "@/lib/leave";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { testId } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { emptySettings } from "@/test/settings";
@@ -22,6 +23,7 @@ beforeEach(() => {
 
 function waiting(changes: Partial<PendingConnection> = {}): PendingConnection {
   return {
+    id: testId("ConnectionId", 1),
     kind: "link",
     provider: "authentik",
     provider_email: "ana@example.org",
@@ -82,7 +84,7 @@ describe("the question before an account is connected", () => {
 });
 
 describe("answering yes", () => {
-  it("sends back exactly the address that was shown", async () => {
+  it("names the question that was shown", async () => {
     const { api, user } = open({ [`POST ${CONNECT}`]: () => null });
 
     await question();
@@ -90,22 +92,8 @@ describe("answering yes", () => {
 
     await waitFor(() =>
       expect(api.calls(`POST ${CONNECT}`)).toEqual([
-        { path: null, query: {}, body: { provider_email: "ana@example.org" } },
+        { path: null, query: {}, body: { id: testId("ConnectionId", 1) } },
       ]),
-    );
-  });
-
-  it("sends back that no address was shown, when none was", async () => {
-    const { api, user } = open({
-      [`GET ${CONNECT}`]: () => waiting({ provider_email: null }),
-      [`POST ${CONNECT}`]: () => null,
-    });
-
-    await question();
-    await user.click(screen.getByRole("button", { name: "Connect" }));
-
-    await waitFor(() =>
-      expect(api.calls(`POST ${CONNECT}`)[0]?.body).toEqual({ provider_email: null }),
     );
   });
 

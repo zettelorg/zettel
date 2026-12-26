@@ -6,7 +6,8 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, Disconnect, LinkState, PasswordSignIn, PasswordState, SessionId};
 
 use super::accounts::password_counts;
-use super::proof::{hold_own_session, is_recent};
+use super::proof::is_recent;
+use crate::identity::locks::lock_own_account;
 use crate::write::retry;
 use crate::{AccountSignal, Actor, Db, DbError, InstanceAudit, Refusal, SessionPrincipal};
 
@@ -121,9 +122,7 @@ async fn require_leave(
     issuer: &str,
     policy: PasswordSignIn,
 ) -> Result<(), DbError> {
-    if !hold_own_session(conn, principal).await? {
-        return Err(Refusal::SIGN_IN_FIRST.into());
-    }
+    lock_own_account(conn, principal).await?;
     if !is_recent(conn, principal).await? {
         return Err(Refusal::REAUTHENTICATE.into());
     }

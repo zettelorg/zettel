@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -9,7 +9,7 @@ import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 import { passwordOnly } from "@/test/sign-in";
 
-import { aMember, anaAs, family, queryToast } from "../test-data";
+import { aMember, anaAs, family, findToast, queryToast } from "../test-data";
 import { ben, path, pick, roleOf, row, serve, W, workspace_id } from "./members-setup";
 
 describe("changing a role", () => {
@@ -68,10 +68,16 @@ describe("changing a role", () => {
   it("shows each person's change on its way, and each refusal, when two overlap", async () => {
     const user = userEvent.setup();
     const answers = { cy: deferred(), gus: deferred() };
-    serve("owner", {
+    const { change } = serve("owner", {
       [`PATCH ${W}/members/{user_id}`]: async ({ path: { user_id } }) => {
-        await (user_id === testId("UserId", 3) ? answers.cy : answers.gus).promise;
-        return apiFailure(user_id === testId("UserId", 3) ? "forbidden" : "not_found");
+        if (user_id === testId("UserId", 3)) {
+          await answers.cy.promise;
+          return apiFailure("forbidden");
+        }
+        await answers.gus.promise;
+        // Somebody removed Gus in the meantime: the list that comes next is without him.
+        change(family.filter((member) => member.display_name !== "Gus"));
+        return apiFailure("not_found");
       },
     });
     renderApp(path);
@@ -91,9 +97,84 @@ describe("changing a role", () => {
     expect(await screen.findByText(/^Gus's role was not changed\./)).toHaveTextContent(
       "Gus is no longer a member: someone has removed them in the meantime.",
     );
+    // His row goes with the list that was asked for again. What is said about him stays.
+    await waitFor(() =>
+      expect(screen.queryByRole("row", { name: /^Gus/ })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText(/^Gus's role was not changed\./)).toBeInTheDocument();
     expect(screen.getByText(/^Cy's role was not changed\./)).toBeInTheDocument();
     expect(queryToast("Mocked forbidden")).not.toBeInTheDocument();
     expect(queryToast("Mocked not_found")).not.toBeInTheDocument();
+  });
+
+  it("takes no second change for somebody whose first one is still on its way", async () => {
+    const user = userEvent.setup();
+    const answer = deferred();
+    const { api, give } = serve("owner", {
+      [`PATCH ${W}/members/{user_id}`]: async ({ path: { user_id }, body }) => {
+        await answer.promise;
+        return give(user_id, body.role);
+      },
+    });
+    renderApp(path);
+
+    await pick(user, "Cy", "Admin");
+    await within(await row("Cy")).findByRole("status");
+    await pick(user, "Cy", "Guest");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    answer.resolve();
+
+    await waitFor(() => expect(roleOf("Cy")).resolves.toHaveTextContent("Admin"));
+    expect(api.calls(`PATCH ${W}/members/{user_id}`)).toHaveLength(1);
+  });
+
+  // The refusal is about the viewer, not about what they tried: they were made a member since.
+  it("says that the viewer's own role has changed when that is why they may not", async () => {
+    const user = userEvent.setup();
+    let role: WorkspaceRole = "admin";
+    mockApi({
+      "GET /api/session": () => anaAs(role),
+      "GET /api/auth/methods": passwordOnly,
+      [`GET ${W}/members`]: () => [aMember({ role }), ...family.slice(1)],
+      [`PATCH ${W}/members/{user_id}`]: () => {
+        role = "member";
+        return apiFailure("forbidden");
+      },
+    });
+    renderApp(path);
+
+    await pick(user, "Cy", "Guest");
+
+    expect(await screen.findByText(/^Cy's role was not changed\./)).toHaveTextContent(
+      "Your own role in Family has changed: you are member now, and only admins and owners do this.",
+    );
+    expect(screen.queryByText(/Only an owner can/)).not.toBeInTheDocument();
+    // And the page is the one a member gets.
+    await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
+  });
+
+  it("says it in a toast when the page was left before the server answered", async () => {
+    const user = userEvent.setup();
+    const answer = deferred();
+    serve("owner", {
+      [`PATCH ${W}/members/{user_id}`]: async () => {
+        await answer.promise;
+        return apiFailure("last_owner");
+      },
+    });
+    const { router } = renderApp(path);
+
+    await pick(user, "Cy", "Guest");
+    await within(await row("Cy")).findByRole("status");
+    await act(() => router.navigate({ to: "/account/profile" }));
+    await screen.findByRole("heading", { name: "Profile" });
+    answer.resolve();
+
+    expect(
+      await findToast(
+        "Cy's role was not changed. Family needs at least one owner. Make someone else an owner first.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("explains last_owner with what to do, and reloads the list that was out of date", async () => {

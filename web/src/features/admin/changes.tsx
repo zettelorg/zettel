@@ -21,18 +21,21 @@ interface ChangeTexts {
 const giveUp: Question = {
   title: "Give up your server admin role?",
   description:
-    "You lose these pages at once. You cannot undo this yourself: another server admin has to make you one again.",
+    "You lose these pages at once, and reset links you made for others stop working. You cannot undo this yourself: another server admin has to make you one again.",
   confirmLabel: "Remove admin role",
   tone: "danger",
 };
 
+/** What goes with the role, however somebody came by it. */
+const withTheRole =
+  "Reset links they made for others stop working. Accounts and admins they made stay. If somebody else used the account, disable it and reset its password instead.";
+
 /** What taking the admin role away means for each way of having it. */
 const takeAway: Record<AccountRole, (name: string) => string> = {
   user: (name) => `${name} is not a server admin.`,
-  admin: (name) =>
-    `${name} can no longer open these pages. Their workspaces and their roles in them stay as they are.`,
+  admin: (name) => `${name} can no longer open these pages. ${withTheRole}`,
   admin_by_provider: (name) =>
-    `${name} is an admin through a group at the sign-in provider, so this lasts only until they next sign in. To end it for good, take them out of that group at the provider.`,
+    `${name} is an admin through a group at the sign-in provider, so this lasts only until they next sign in. To end it for good, take them out of that group at the provider. ${withTheRole}`,
 };
 
 /** Every change an admin can make to an account. */
@@ -41,7 +44,17 @@ export const changes: Record<UserChange, ChangeTexts> = {
     item: "Disable account…",
     ask: ({ name }) => ({
       title: `Disable the account of ${name}?`,
-      description: `${name} is signed out everywhere at once and cannot sign in. Their workspaces, roles and pages stay as they are, and invite links they made are refused meanwhile. You can enable the account again.`,
+      description: (
+        <>
+          Signs {name} out everywhere and stops their API tokens. Their workspaces, roles and pages
+          stay, and you can enable the account again.{" "}
+          <strong className="font-semibold text-ink">
+            If the account was broken into, also make a reset link before you enable it again.
+          </strong>{" "}
+          An intruder may have connected a sign-in of their own, and only a password reset removes
+          that.
+        </>
+      ),
       confirmLabel: "Disable account",
       tone: "danger",
     }),
@@ -86,16 +99,11 @@ export const roles: Record<AccountRole, { badge: string | null; changes: readonl
     },
   };
 
-interface StatusTexts {
-  badge: string | null;
-  change: UserChange;
-  /** Whether a reset link could be used: the server refuses one for a disabled account. */
-  canReset: boolean;
-}
+type Status = AccountStatus["status"];
 
-export const statuses: Record<AccountStatus["status"], StatusTexts> = {
-  enabled: { badge: null, change: "disable", canReset: true },
-  disabled: { badge: "Disabled", change: "enable", canReset: false },
+export const statuses: Record<Status, { badge: string | null; change: UserChange }> = {
+  enabled: { badge: null, change: "disable" },
+  disabled: { badge: "Disabled", change: "enable" },
 };
 
 /** What the server refuses when it is done to one's own account. */
@@ -107,10 +115,17 @@ export function changesFor(user: AdminUser, whose: Whose): readonly UserChange[]
   return whose === "own" ? all.filter((change) => !notToOneself.includes(change)) : all;
 }
 
-export function resetQuestion(name: string): Question {
+/** What a reset link does not do by itself, for an account that can sign in and one that cannot. */
+const untilUsed: Record<Status, string> = {
+  enabled:
+    "The old password works until the link is used. If the account was broken into, disable it first.",
+  disabled: "The account stays disabled when the link is used. Enable it afterwards.",
+};
+
+export function resetQuestion(name: string, status: Status): Question {
   return {
     title: `Make a reset link for ${name}?`,
-    description: `Whoever opens the link can choose a new password for this account, so give it to ${name} only. It works for 24 hours and replaces an older link. Using it signs ${name} out everywhere, deletes their API tokens, cancels the invites they made that are still open, and disconnects single sign-on.`,
+    description: `Whoever opens the link can choose a new password for this account, so give it to ${name} only. It works for 24 hours and replaces an older link. ${untilUsed[status]} Using the link signs ${name} out everywhere, deletes their API tokens, cancels the invites they made that are still open, and disconnects single sign-on.`,
     confirmLabel: "Make reset link",
     tone: "default",
   };
