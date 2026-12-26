@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { setClientHeight } from "../test/dom";
+import { emulateScrolling, setClientHeight } from "../test/dom";
 import {
   computeRowRange,
   DEFAULT_MAX_ROWS,
@@ -208,6 +208,26 @@ describe("useRowWindow", () => {
     expect(screen.getByTestId("scroller").scrollTop).toBe(4000);
     expect(screen.getByText("Row 100")).toHaveStyle({ top: "4000px" });
     expect(rowIndexes()[0]).toBe(94);
+  });
+
+  it("lands on the same row near the end, where a shorter list pulls the position back", () => {
+    // What Chrome does: 100 rows of 40px in a 300px viewport, scrolled to 3000, is row 75. At
+    // 30px the list is 3000px tall and the browser moves the position to 2700 before any code
+    // runs. Row 75 is at 2250.
+    const { rerender } = render(<List count={100} rowHeight={40} />);
+    const scroller = screen.getByTestId("scroller");
+    emulateScrolling(scroller);
+    measure(300);
+    scrollList(3000);
+    expect(scroller.scrollTop).toBe(3000);
+
+    rerender(<List count={100} rowHeight={30} />);
+
+    expect(scroller.scrollTop).toBe(2250);
+    expect(screen.getByText("Row 75")).toHaveStyle({ top: "2250px" });
+
+    rerender(<List count={100} rowHeight={40} />);
+    expect(scroller.scrollTop).toBe(3000);
   });
 
   it("shows the last rows when the list shrinks under the scroll position", () => {

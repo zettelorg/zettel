@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { clamp } from "./clamp";
+
 /**
  * Row windowing for long lists and trees whose rows all have one height. Only the rows near the
  * viewport are in the DOM, so a 10,000-row tree costs the same as a 50-row one.
@@ -26,10 +28,6 @@ export interface RowRangeInput {
 export interface RowRange {
   start: number;
   end: number;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
 }
 
 /** Which rows to render. Pure, so the arithmetic is tested without a DOM. */
@@ -148,8 +146,8 @@ function withPinned(range: RowRange, pinned: number | null, count: number): numb
  * The component re-renders when the first visible row or the number of rows in view changes, not
  * on every scrolled pixel.
  *
- * When `rowHeight` changes (rows are taller on a touch screen), the scroll position is rescaled,
- * so the same row stays at the top.
+ * When `rowHeight` changes (rows are taller on a touch screen), the row that was at the top is
+ * scrolled back to the top, wherever in the list it is.
  *
  * When the list shrinks, the range is clamped to what is left: a list scrolled past its new end
  * shows its last rows, and a `pinnedIndex` beyond the end is ignored. The focused row may be one
@@ -188,13 +186,19 @@ export function useRowWindow(options: RowWindowOptions): RowWindow {
     }));
   }, [count, firstVisible, visibleRows, overscan, maxRows, pinnedIndex, rowHeight]);
 
-  const lastRowHeight = useRef(rowHeight);
+  // The row at the top, as last seen at the current row height. When the height changes, the
+  // scroll position is no guide to it: a shorter list has already made the browser pull the
+  // position back, so the row is remembered and scrolled to again.
+  const anchor = useRef({ rowHeight, topRow: 0 });
   useEffect(() => {
-    const previous = lastRowHeight.current;
-    lastRowHeight.current = rowHeight;
-    if (element === null || previous === rowHeight || previous <= 0) return;
-    element.scrollTo({ top: (element.scrollTop / previous) * rowHeight });
-  }, [element, rowHeight]);
+    const last = anchor.current;
+    if (last.rowHeight === rowHeight) {
+      anchor.current = { rowHeight, topRow: firstVisible };
+      return;
+    }
+    anchor.current = { rowHeight, topRow: last.topRow };
+    element?.scrollTo({ top: last.topRow * rowHeight });
+  }, [element, rowHeight, firstVisible]);
 
   const scrollToIndex = useCallback(
     (index: number, align: RowAlign = "nearest") => {

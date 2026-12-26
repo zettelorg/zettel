@@ -118,6 +118,36 @@ describe("TextArea, like TextField", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a caller's description beside its own description and error", () => {
+    render(
+      <>
+        <p id="limit">500 characters at most.</p>
+        <TextArea
+          label="Reply"
+          aria-describedby="limit"
+          description="Markdown works."
+          error="Too long."
+        />
+        <TextField label="Slug" aria-describedby="limit" description="Lower case." />
+      </>,
+    );
+    expect(screen.getByRole("textbox", { name: "Reply" })).toHaveAccessibleDescription(
+      "500 characters at most. Markdown works. Too long.",
+    );
+    expect(screen.getByRole("textbox", { name: "Slug" })).toHaveAccessibleDescription(
+      "500 characters at most. Lower case.",
+    );
+  });
+
+  it("takes the textarea's own attributes", () => {
+    render(<TextArea label="Reply" rows={6} placeholder="Say something" name="reply" required />);
+    const area = screen.getByRole("textbox", { name: "Reply" });
+    expect(area).toHaveAttribute("rows", "6");
+    expect(area).toHaveAttribute("placeholder", "Say something");
+    expect(area).toHaveAttribute("name", "reply");
+    expect(area).toBeRequired();
+  });
+
   it("announces an error that appears later", () => {
     const { container, rerender } = render(<TextArea label="Reply" />);
     rerender(<TextArea label="Reply" error="Could not be sent." />);

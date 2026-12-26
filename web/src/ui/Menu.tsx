@@ -5,6 +5,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { cx } from "./cx";
 import { Icon } from "./Icon";
+import { rootOpenProps, type OpenState } from "./open";
 import {
   menuLabel,
   menuRow,
@@ -23,17 +24,14 @@ export const menuPopup = cx(
   "max-h-(--available-height) max-w-[min(24rem,var(--available-width))] min-w-44 overflow-y-auto p-1",
 );
 
-export interface MenuProps {
+export type MenuProps = OpenState & {
   /** The element that opens the menu, usually a `Button` or an `IconButton`. */
   trigger: ReactElement;
   /** `MenuItem`, `MenuSub`, `MenuGroup`, `MenuSeparator`, `MenuCheckboxItem`. */
   children: ReactNode;
   side?: PopupSide;
   align?: PopupAlign;
-  open?: boolean;
-  defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}
+};
 
 /**
  * A list of actions behind a button. Arrow keys move, typing a letter jumps to an item, Enter
@@ -49,11 +47,7 @@ export function Menu({
   onOpenChange,
 }: MenuProps) {
   return (
-    <BaseMenu.Root
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={(next) => onOpenChange?.(next)}
-    >
+    <BaseMenu.Root {...rootOpenProps({ open, defaultOpen, onOpenChange })}>
       <BaseMenu.Trigger render={trigger} />
       <BaseMenu.Portal>
         <BaseMenu.Positioner

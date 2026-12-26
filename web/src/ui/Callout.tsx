@@ -1,17 +1,10 @@
-import { CircleAlert, CircleCheck, Info, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { cx } from "./cx";
 import { Icon } from "./Icon";
+import { statusTones, type StatusTone } from "./tones";
 
-export type CalloutTone = "neutral" | "ok" | "warn" | "danger";
-
-const tones: Record<CalloutTone, { icon: LucideIcon; fill: string; ink: string }> = {
-  neutral: { icon: Info, fill: "bg-sunken", ink: "text-ink-muted" },
-  ok: { icon: CircleCheck, fill: "bg-ok-soft", ink: "text-ok" },
-  warn: { icon: TriangleAlert, fill: "bg-warn-soft", ink: "text-warn" },
-  danger: { icon: CircleAlert, fill: "bg-danger-soft", ink: "text-danger" },
-};
+export type CalloutTone = StatusTone;
 
 export interface CalloutProps {
   tone?: CalloutTone;
@@ -28,7 +21,7 @@ export interface CalloutProps {
  */
 export function Callout({ tone = "neutral", title, children, action, className }: CalloutProps) {
   const titleId = useId();
-  const { icon, fill, ink } = tones[tone];
+  const { icon, fill, ink } = statusTones[tone];
   return (
     <div
       role="note"

@@ -14,15 +14,27 @@ const lists: Record<TabsVariant, string> = {
 
 const tabs: Record<TabsVariant, string> = {
   underline:
-    "-mb-px h-[calc(var(--control-h)+6px)] border-b-2 border-transparent px-2.5 text-sm hover:text-ink data-active:border-accent-text data-active:font-semibold data-active:text-ink",
-  pill: "h-[calc(var(--control-h)-4px)] rounded-sm px-2 text-xs hover:bg-hover hover:text-ink data-active:bg-hover data-active:font-semibold data-active:text-ink",
+    "-mb-px h-control-lg border-b-2 border-transparent px-2.5 text-sm hover:text-ink data-active:border-accent-text data-active:font-semibold data-active:text-ink",
+  pill: "h-control-sm rounded-sm px-2 text-xs hover:bg-hover hover:text-ink data-active:bg-hover data-active:font-semibold data-active:text-ink",
 };
 
-export interface TabsProps extends Omit<BaseTabs.Root.Props, "className"> {
-  /** `underline` for the views of a page, `pill` for a small switch inside a panel. */
-  variant?: TabsVariant;
-  className?: string | undefined;
-}
+type TabValue = NonNullable<BaseTabs.Root.Props["value"]>;
+type TabChange = NonNullable<BaseTabs.Root.Props["onValueChange"]>;
+
+/** Its owner holds the selected tab, and then must take the changes, or it holds its own. */
+type TabsState =
+  | { value: TabValue; onValueChange: TabChange; defaultValue?: undefined }
+  | { value?: undefined; defaultValue?: TabValue; onValueChange?: TabChange };
+
+export type TabsProps = Omit<
+  BaseTabs.Root.Props,
+  "className" | "value" | "defaultValue" | "onValueChange"
+> &
+  TabsState & {
+    /** `underline` for the views of a page, `pill` for a small switch inside a panel. */
+    variant?: TabsVariant;
+    className?: string | undefined;
+  };
 
 /** `Tabs` > `TabList` > `Tab`, then one `TabPanel` per tab, matched by `value`. */
 export function Tabs({ variant = "underline", className, ...props }: TabsProps) {

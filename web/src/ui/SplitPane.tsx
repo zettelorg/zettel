@@ -1,12 +1,7 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-} from "react";
+import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
+import { clamp } from "../lib/clamp";
+import { readStored, writeStored } from "../lib/storage";
 import { cx } from "./cx";
 
 const KEY_STEP = 16;
@@ -18,7 +13,7 @@ interface Limits {
 }
 
 function clampSize(size: number, limits: Limits): number {
-  return Math.round(Math.min(Math.max(size, limits.min), limits.max));
+  return Math.round(clamp(size, limits.min, limits.max));
 }
 
 /**
@@ -35,51 +30,53 @@ const keySizes: Record<string, (size: number, limits: Limits) => number> = {
   Enter: (_size, limits) => limits.initial,
 };
 
-function readSize(storageKey: string | undefined, limits: Limits): number {
+/** The width saved under `storageKey`, or the default. Anything unreadable is the default. */
+function savedSize(storageKey: string | undefined, limits: Limits): number {
   if (storageKey === undefined) return limits.initial;
-  try {
-    const saved = Number(window.localStorage.getItem(storageKey) ?? Number.NaN);
-    return Number.isFinite(saved) ? clampSize(saved, limits) : limits.initial;
-  } catch {
-    return limits.initial;
-  }
+  const saved = Number(readStored(storageKey) ?? Number.NaN);
+  return Number.isFinite(saved) ? clampSize(saved, limits) : limits.initial;
 }
 
-function writeSize(storageKey: string | undefined, size: number): void {
-  if (storageKey === undefined) return;
-  try {
-    window.localStorage.setItem(storageKey, String(size));
-  } catch {
-    // Storage is blocked: the width lasts until the page is reloaded.
-  }
+interface ResizeOptions {
+  limits: Limits;
+  storageKey: string | undefined;
+  collapsed: boolean;
 }
 
-function useResize(limits: Limits, storageKey: string | undefined) {
-  const [size, setSize] = useState(() => readSize(storageKey, limits));
-  const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ x: number; size: number } | null>(null);
+function useResize({ limits, storageKey, collapsed }: ResizeOptions) {
+  // The width belongs to its key: under another key the saved width of that key is read.
+  const [sized, setSized] = useState(() => ({
+    key: storageKey,
+    size: savedSize(storageKey, limits),
+  }));
+  const [drag, setDrag] = useState<{ x: number; from: number } | null>(null);
+  if (sized.key !== storageKey) setSized({ key: storageKey, size: savedSize(storageKey, limits) });
+  // The handle is gone while collapsed, and with it the pointerup that would end the drag.
+  if (collapsed && drag !== null) setDrag(null);
+  const { size } = sized;
 
-  useEffect(() => {
-    if (!dragging) writeSize(storageKey, size);
-  }, [dragging, size, storageKey]);
-
+  /** Only what the user did is saved: nothing is written on mount or when the key changes. */
+  const resize = (next: number, save: boolean) => {
+    const clamped = clampSize(next, limits);
+    setSized({ key: storageKey, size: clamped });
+    if (save && storageKey !== undefined) writeStored(storageKey, String(clamped));
+  };
   const endDrag = () => {
-    drag.current = null;
-    setDragging(false);
+    if (drag === null) return;
+    setDrag(null);
+    resize(size, true);
   };
 
   return {
     size,
-    dragging,
+    dragging: drag !== null,
     onPointerDown(event: PointerEvent<HTMLDivElement>) {
       if (event.button !== 0) return;
       event.currentTarget.setPointerCapture(event.pointerId);
-      drag.current = { x: event.clientX, size };
-      setDragging(true);
+      setDrag({ x: event.clientX, from: size });
     },
     onPointerMove(event: PointerEvent<HTMLDivElement>) {
-      const start = drag.current;
-      if (start !== null) setSize(clampSize(start.size + event.clientX - start.x, limits));
+      if (drag !== null) resize(drag.from + event.clientX - drag.x, false);
     },
     onPointerUp: endDrag,
     // The browser took the gesture over, as when a touch turns into a scroll.
@@ -88,10 +85,10 @@ function useResize(limits: Limits, storageKey: string | undefined) {
       const next = keySizes[event.key];
       if (next === undefined) return;
       event.preventDefault();
-      setSize(clampSize(next(size, limits), limits));
+      resize(next(size, limits), true);
     },
     onDoubleClick() {
-      setSize(limits.initial);
+      resize(limits.initial, true);
     },
   };
 }
@@ -107,7 +104,10 @@ export interface SplitPaneProps {
   defaultSize?: number;
   minSize?: number;
   maxSize?: number;
-  /** Remembers the width in this browser under this key. */
+  /**
+   * Remembers the width in this browser under this key, until sign-out (`lib/storage.ts`). It is
+   * saved when the user lets go of the handle or moves it with a key, never by itself.
+   */
   storageKey?: string;
   /** Hides the pane and its handle. `children` stay mounted, so nothing in them is reset. */
   collapsed?: boolean;
@@ -138,7 +138,7 @@ export function SplitPane({
   className,
 }: SplitPaneProps) {
   const limits: Limits = { min: minSize, max: maxSize, initial: defaultSize };
-  const { size, dragging, ...handlers } = useResize(limits, storageKey);
+  const { size, dragging, ...handlers } = useResize({ limits, storageKey, collapsed });
   return (
     <div className={cx("flex h-full min-h-0 min-w-0", dragging && "select-none", className)}>
       {!collapsed && (

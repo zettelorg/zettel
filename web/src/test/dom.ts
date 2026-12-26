@@ -95,6 +95,27 @@ export function setClientHeight(element: Element, height: number): void {
   for (const notify of resizeCallbacks) notify();
 }
 
+/**
+ * Makes an element scroll as a browser does: `scrollTop` cannot pass the end of its content,
+ * which is as tall as its first child's `style.height` says. jsdom keeps any number it is given,
+ * and so hides what happens when the content gets shorter under the scroll position.
+ */
+export function emulateScrolling(element: HTMLElement): void {
+  let wanted = 0;
+  const end = () => {
+    const content = element.firstElementChild;
+    const height = content instanceof HTMLElement ? Number.parseFloat(content.style.height) : 0;
+    return Math.max(0, (Number.isFinite(height) ? height : 0) - element.clientHeight);
+  };
+  Object.defineProperty(element, "scrollTop", {
+    configurable: true,
+    get: () => Math.min(wanted, end()),
+    set: (top: number) => {
+      wanted = Math.max(0, top);
+    },
+  });
+}
+
 function scrollTo(this: Element, options: ScrollToOptions): void {
   this.scrollTop = options.top ?? this.scrollTop;
   this.dispatchEvent(new Event("scroll"));

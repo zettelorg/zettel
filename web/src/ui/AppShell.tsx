@@ -3,14 +3,15 @@ import { PanelLeft } from "lucide-react";
 import {
   createContext,
   use,
-  useCallback,
   useEffect,
   useId,
   useMemo,
-  useState,
+  useRef,
+  type FocusEvent,
   type ReactNode,
 } from "react";
 
+import { useControllable } from "../lib/useControllable";
 import { NARROW_QUERY, useMediaQuery } from "../lib/useMediaQuery";
 import { cx } from "./cx";
 import { IconButton } from "./IconButton";
@@ -34,7 +35,15 @@ export function useAppShell(): AppShellState {
   return use(AppShellContext);
 }
 
-export interface AppShellProps {
+/**
+ * The drawer's state on a narrow screen. The shell keeps it, or its owner does, and then also
+ * takes the requests to change it: a drawer nothing can close would cover the page for good.
+ */
+type SidebarState =
+  | { sidebarOpen: boolean; onSidebarOpenChange: (open: boolean) => void }
+  | { sidebarOpen?: undefined; onSidebarOpenChange?: (open: boolean) => void };
+
+export type AppShellProps = SidebarState & {
   /** The sidebar's content. It is remounted when the window crosses the narrow width. */
   sidebar: ReactNode;
   /** The top bar's content, after the button that opens the drawer on a narrow screen. */
@@ -48,11 +57,40 @@ export interface AppShellProps {
   panel?: ReactNode;
   sidebarLabel?: string;
   panelLabel?: string;
-  /** The drawer's state on a narrow screen. Leave both out to let the shell keep it. */
-  sidebarOpen?: boolean;
-  onSidebarOpenChange?: (open: boolean) => void;
   /** Remembers the sidebar's width in this browser under this key. */
   sidebarStorageKey?: string;
+};
+
+/**
+ * A panel that closes with focus inside it would leave focus on nothing. Focus then goes back to
+ * where it was before it entered the panel, usually the button that opened it, or to the main
+ * area when that is gone.
+ */
+function usePanelFocusReturn(hasPanel: boolean, main: { current: HTMLElement | null }) {
+  const held = useRef(false);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (hasPanel || !held.current) return;
+    held.current = false;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (!lost) return;
+    const back = cameFrom.current?.isConnected === true ? cameFrom.current : main.current;
+    back?.focus();
+  }, [hasPanel, main]);
+  return {
+    onFocus(event: FocusEvent<HTMLElement>) {
+      const from = event.relatedTarget;
+      if (from instanceof HTMLElement && !event.currentTarget.contains(from)) {
+        cameFrom.current = from;
+      }
+      held.current = true;
+    },
+    onBlur(event: FocusEvent<HTMLElement>) {
+      // Focus moved on to something outside the panel. With no target it may be the panel going.
+      const to = event.relatedTarget;
+      if (to instanceof Node && !event.currentTarget.contains(to)) held.current = false;
+    },
+  };
 }
 
 const sidebarSurface = "flex h-full min-h-0 flex-col overflow-y-auto bg-sidebar p-2 text-sm";
@@ -74,18 +112,12 @@ export function AppShell({
 }: AppShellProps) {
   const narrow = useMediaQuery(NARROW_QUERY);
   const mainId = useId();
-  const [ownOpen, setOwnOpen] = useState(false);
-  const open = narrow && (sidebarOpen ?? ownOpen);
-  const setOpen = useCallback(
-    (next: boolean) => {
-      setOwnOpen(next);
-      onSidebarOpenChange?.(next);
-    },
-    [onSidebarOpenChange],
-  );
-  // Widening the window puts the sidebar back in its column. The drawer is then closed for good,
-  // so that narrowing the window again does not open it by itself.
+  const [wanted, setOpen] = useControllable(sidebarOpen, false, onSidebarOpenChange);
+  const open = narrow && wanted;
+  // Widening the window puts the sidebar back in its column. An open drawer is then closed for
+  // good, so that narrowing the window again does not open it by itself.
   useEffect(() => {
+    if (!wanted) return;
     const narrowList = window.matchMedia(NARROW_QUERY);
     const closeWhenWide = () => {
       if (!narrowList.matches) setOpen(false);
@@ -94,7 +126,9 @@ export function AppShell({
     return () => {
       narrowList.removeEventListener("change", closeWhenWide);
     };
-  }, [setOpen]);
+  }, [wanted, setOpen]);
+  const mainRef = useRef<HTMLElement>(null);
+  const panelFocus = usePanelFocusReturn(panel != null, mainRef);
   const state = useMemo(
     () => ({ sidebarIsDrawer: narrow, closeSidebar: () => setOpen(false) }),
     [narrow, setOpen],
@@ -132,6 +166,7 @@ export function AppShell({
             </header>
             <div className="flex min-h-0 min-w-0 flex-col wide:flex-row">
               <main
+                ref={mainRef}
                 id={mainId}
                 tabIndex={-1}
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
@@ -140,6 +175,7 @@ export function AppShell({
               </main>
               {panel != null && (
                 <aside
+                  {...panelFocus}
                   aria-label={panelLabel}
                   className="flex h-[58%] min-h-0 shrink-0 flex-col overflow-hidden rounded-t-lg border-t border-line-strong bg-canvas text-sm wide:h-auto wide:w-panel wide:rounded-none wide:border-t-0 wide:border-l wide:border-line"
                 >

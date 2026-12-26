@@ -1,18 +1,13 @@
 import { Button as BaseButton } from "@base-ui/react/button";
 import type { LucideIcon } from "lucide-react";
 
-import { buttonBase } from "./Button";
+import { buttonBase, buttonVariants, type ButtonVariant } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 
-export type IconButtonVariant = "ghost" | "outline" | "soft";
+/** The quiet button variants. An icon alone is never the primary or the dangerous action. */
+export type IconButtonVariant = Extract<ButtonVariant, "ghost" | "outline" | "soft">;
 export type IconButtonSize = "sm" | "md";
-
-const variants: Record<IconButtonVariant, string> = {
-  ghost: "text-ink-muted hover:bg-hover hover:text-ink active:bg-pressed",
-  outline: "border border-line-strong text-ink hover:bg-hover active:bg-pressed",
-  soft: "bg-hover text-ink hover:bg-pressed active:bg-pressed",
-};
 
 /** The small size keeps a 30px (40px on touch) target through an invisible margin. */
 const sizes: Record<IconButtonSize, string> = {
@@ -52,7 +47,7 @@ export function IconButton({
       className={cx(
         buttonBase,
         "relative aria-pressed:bg-selected aria-pressed:text-selected-ink",
-        variants[variant],
+        buttonVariants[variant],
         sizes[size],
         className,
       )}

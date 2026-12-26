@@ -13,7 +13,6 @@ import { useState } from "react";
 import {
   AlertDialog,
   Button,
-  ConfirmDialog,
   ContextMenu,
   Dialog,
   DialogClose,
@@ -127,15 +126,30 @@ export function Overlays() {
         />
       </Specimen>
       <Specimen
-        title="ConfirmDialog"
-        note="For an action that takes a moment: busy while it runs, open again if it fails."
+        title="AlertDialog with an action that takes time"
+        note="Busy while the promise is pending. A failure is shown in the dialog; after eight seconds the user may leave."
       >
-        <ConfirmDialog
+        <AlertDialog
           title="Leave Fernhill?"
           description="You lose access to its pages until someone invites you again."
           confirmLabel="Leave workspace"
           onConfirm={() => new Promise((resolve) => setTimeout(resolve, 1500))}
-          trigger={<Button>Leave, slowly</Button>}
+          trigger={<Button>Succeeds after a moment</Button>}
+        />
+        <AlertDialog
+          title="Leave Fernhill?"
+          description="You lose access to its pages until someone invites you again."
+          confirmLabel="Leave workspace"
+          failureMessage={() => "You are the last owner. Make someone else an owner first."}
+          onConfirm={() => new Promise((_resolve, reject) => setTimeout(reject, 800))}
+          trigger={<Button>Fails</Button>}
+        />
+        <AlertDialog
+          title="Leave Fernhill?"
+          description="You lose access to its pages until someone invites you again."
+          confirmLabel="Leave workspace"
+          onConfirm={() => new Promise(() => undefined)}
+          trigger={<Button>Never answers</Button>}
         />
       </Specimen>
       <Specimen title="Popover">

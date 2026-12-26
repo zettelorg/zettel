@@ -16,6 +16,33 @@ function PageLink() {
   );
 }
 
+/** A shell whose panel is opened from the top bar and closed from inside, as comments are. */
+function ShellWithComments({ keepOpener = true }: { keepOpener?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <AppShell
+      sidebar={<p>Pages</p>}
+      topBar={
+        (keepOpener || !open) && (
+          <button type="button" onClick={() => setOpen(true)}>
+            Comments
+          </button>
+        )
+      }
+      panel={
+        open ? (
+          <button type="button" onClick={() => setOpen(false)}>
+            Close comments
+          </button>
+        ) : undefined
+      }
+      panelLabel="Comments"
+    >
+      <input aria-label="Title" />
+    </AppShell>
+  );
+}
+
 function Shell({ panel = false }: { panel?: boolean }) {
   return (
     <AppShell
@@ -47,6 +74,53 @@ describe("AppShell", () => {
   it("has no panel landmark without a panel", () => {
     render(<Shell />);
     expect(screen.queryByRole("complementary", { name: "Comments" })).not.toBeInTheDocument();
+  });
+
+  it("returns focus to the opener when the panel is closed from inside", async () => {
+    const user = userEvent.setup();
+    render(<ShellWithComments />);
+    await user.click(screen.getByRole("button", { name: "Comments" }));
+
+    await user.click(screen.getByRole("button", { name: "Close comments" }));
+
+    expect(screen.queryByRole("complementary", { name: "Comments" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Comments" })).toHaveFocus();
+  });
+
+  it("returns focus to the main area when the opener is gone", async () => {
+    const user = userEvent.setup();
+    render(<ShellWithComments keepOpener={false} />);
+    await user.click(screen.getByRole("button", { name: "Comments" }));
+
+    await user.click(screen.getByRole("button", { name: "Close comments" }));
+
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+
+  it("leaves focus alone when the panel closes while focus is elsewhere", async () => {
+    const user = userEvent.setup();
+    function Shell2() {
+      const [open, setOpen] = useState(true);
+      return (
+        <AppShell
+          sidebar={<p>Pages</p>}
+          topBar={
+            <button type="button" onClick={() => setOpen(false)}>
+              Hide comments
+            </button>
+          }
+          panel={open ? <button type="button">Reply</button> : undefined}
+        >
+          <input aria-label="Title" />
+        </AppShell>
+      );
+    }
+    render(<Shell2 />);
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+
+    await user.click(screen.getByRole("button", { name: "Hide comments" }));
+
+    expect(screen.getByRole("button", { name: "Hide comments" })).toHaveFocus();
   });
 
   it("offers a skip link to the main area as the first stop", async () => {
@@ -128,6 +202,25 @@ describe("AppShell", () => {
 
     expect(screen.getByRole("button", { name: "Open sidebar" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("reports nothing on widening when the drawer was never open", () => {
+    setMediaQuery(NARROW_QUERY, true);
+    const onChange = vi.fn<(open: boolean) => void>();
+    render(
+      <AppShell sidebar={<p>Pages</p>} topBar={null} onSidebarOpenChange={onChange}>
+        Page
+      </AppShell>,
+    );
+
+    act(() => {
+      setMediaQuery(NARROW_QUERY, false);
+    });
+    act(() => {
+      setMediaQuery(NARROW_QUERY, true);
+    });
+
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("tells the owner of a controlled drawer to close it on widening", async () => {

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -168,17 +168,54 @@ describe("Tooltip", () => {
       </DialogClose>,
     ],
   ])("works %s a button that closes a dialog", async (_where, footer) => {
+    const onOpenChange = vi.fn<(open: boolean) => void>();
     const user = userEvent.setup();
-    render(<Dialog title="New page" defaultOpen footer={footer} />);
+    render(<Dialog title="New page" open onOpenChange={onOpenChange} footer={footer} />);
     const discard = await screen.findByRole("button", { name: "Discard" });
 
     await user.hover(discard);
     expect(await screen.findByText("Discard the draft")).toBeInTheDocument();
 
     await user.click(discard);
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it.each([
+    [
+      "a menu",
+      <Tooltip key="menu" content="More actions">
+        <Menu trigger={<Button>More</Button>}>
+          <MenuItem>Rename</MenuItem>
+        </Menu>
+      </Tooltip>,
+      "menuitem",
+    ],
+    [
+      "a dialog",
+      <Tooltip key="dialog" content="More actions">
+        <Dialog title="Rename workspace" trigger={<Button>More</Button>} />
+      </Tooltip>,
+      "dialog",
+    ],
+    [
+      "a popover",
+      <Tooltip key="popover" content="More actions">
+        <Popover title="Public link" trigger={<Button>More</Button>}>
+          Anyone with the link.
+        </Popover>
+      </Tooltip>,
+      "dialog",
+    ],
+  ])("put around %s goes on its trigger, which still opens it", async (_what, ui, opened) => {
+    const user = userEvent.setup();
+    render(ui);
+    const button = screen.getByRole("button", { name: "More" });
+
+    await user.hover(button);
+    expect(await screen.findByText("More actions")).toBeInTheDocument();
+
+    await user.click(button);
+    expect(await screen.findByRole(opened)).toBeInTheDocument();
   });
 
   it("leaves the trigger's own name alone", () => {
@@ -219,6 +256,25 @@ describe("Toast", () => {
     });
 
     await user.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(onUndo).toHaveBeenCalledOnce();
+  });
+
+  it("runs its action once when it is clicked twice before the toast has gone", async () => {
+    const onUndo = vi.fn();
+    render(<Toaster />);
+    act(() => {
+      showToast({
+        title: "Page moved to Trash",
+        timeout: 0,
+        action: { label: "Undo", onClick: onUndo },
+      });
+    });
+    const undo = await screen.findByRole("button", { name: "Undo" });
+
+    // Two clicks with nothing in between: the toast is still in the page for the second.
+    fireEvent.click(undo);
+    fireEvent.click(undo);
 
     expect(onUndo).toHaveBeenCalledOnce();
   });

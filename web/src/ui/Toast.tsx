@@ -1,10 +1,10 @@
 import { Toast as BaseToast } from "@base-ui/react/toast";
-import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { X } from "lucide-react";
 
 import { buttonBase } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
+import { statusTones, type StatusTone } from "./tones";
 
 export type ToastTone = "neutral" | "success" | "danger";
 
@@ -13,22 +13,17 @@ export interface ToastOptions {
   title: string;
   description?: string;
   tone?: ToastTone;
-  /** One action, such as Undo. Its label must make sense without the title. Running it closes the toast. */
+  /** One action, such as Undo. Its label must make sense without the title. It runs once, then the toast closes. */
   action?: { label: string; onClick: () => void };
   /** Milliseconds before it leaves by itself. `0` keeps it until dismissed. Default 5000. */
   timeout?: number;
 }
 
-const toneIcons: Record<ToastTone, LucideIcon> = {
-  neutral: Info,
-  success: CircleCheck,
-  danger: CircleAlert,
-};
-
-const toneInk: Record<ToastTone, string> = {
-  neutral: "text-ink-muted",
-  success: "text-ok",
-  danger: "text-danger",
+/** A toast is drawn like any other state; "success" is its word for `ok`. */
+const statusOf: Record<ToastTone, StatusTone> = {
+  neutral: "neutral",
+  success: "ok",
+  danger: "danger",
 };
 
 function toTone(type: string | undefined): ToastTone {
@@ -40,8 +35,12 @@ const manager = BaseToast.createToastManager();
 
 /** Shows a toast and returns its id. A `danger` toast interrupts screen readers; others wait. */
 export function showToast({ title, description, tone = "neutral", action, timeout }: ToastOptions) {
-  // The action is the answer to the toast, so running it also closes the toast.
+  // The action is the answer to the toast: it runs once, and the toast closes. The toast takes
+  // a moment to leave, and a second click in that moment must not undo twice.
+  let answered = false;
   const runAction = () => {
+    if (answered) return;
+    answered = true;
     action?.onClick();
     manager.close(id);
   };
@@ -64,7 +63,7 @@ export function dismissToast(id?: string): void {
 function ToastList() {
   const { toasts } = BaseToast.useToastManager();
   return toasts.map((toast) => {
-    const tone = toTone(toast.type);
+    const { icon, ink } = statusTones[statusOf[toTone(toast.type)]];
     return (
       <BaseToast.Root
         key={toast.id}
@@ -73,7 +72,7 @@ function ToastList() {
         className="pointer-events-auto w-full translate-x-(--toast-swipe-movement-x) translate-y-(--toast-swipe-movement-y) rounded-md border border-line bg-surface text-sm text-ink shadow-md transition-[opacity,translate] duration-(--dur-base) data-starting-style:translate-y-3 data-starting-style:opacity-0 data-ending-style:opacity-0 data-limited:hidden"
       >
         <BaseToast.Content className="flex items-start gap-2.5 py-2.5 pr-2 pl-3">
-          <Icon icon={toneIcons[tone]} className={cx("mt-0.5", toneInk[tone])} />
+          <Icon icon={icon} className={cx("mt-0.5", ink)} />
           <div className="min-w-0 flex-1 py-px">
             <BaseToast.Title className="font-medium" />
             <BaseToast.Description className="mt-0.5 text-ink-muted" />
