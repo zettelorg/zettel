@@ -123,9 +123,6 @@ pub const ONE_ERROR: usize = 4;
 pub const TWO_ERRORS_IF_NEEDED: usize = 5;
 /// The shortest word with two errors from the start.
 pub const TWO_ERRORS: usize = 8;
-/// The longest word that is respelled or split. Comparing takes more work the longer a word is, and nobody
-/// makes a typing error in one that is longer than this.
-pub const LONGEST_RESPELLED: usize = 64;
 /// The shortest word that is split in two.
 pub const SPLIT_WORD: usize = 6;
 /// The fewest letters of each half.

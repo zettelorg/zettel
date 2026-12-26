@@ -380,6 +380,7 @@ fn no_text_is_too_much() {
     let words: String = (0..20_000).map(|number| format!("wrod{number} ")).collect();
     for text in [
         word.clone(),
+        word[..255].to_owned(),
         format!("notes {word}"),
         format!("\"{word} notes\" -{word}"),
         words.clone(),

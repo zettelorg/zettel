@@ -139,20 +139,6 @@ fn a_respelled_word_always_weighs_something() {
 }
 
 #[test]
-fn very_long_words_are_not_respelled() {
-    const WORD: &str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
-    assert_eq!(WORD.len(), LONGEST_RESPELLED);
-    let words = Words::new(10_000, &[(WORD, 900)]);
-    for (typed, is_changed) in [
-        (WORD.replacen('x', "y", 1), true),
-        (WORD.replacen('x', "yx", 1), false),
-    ] {
-        let respelled = respell(typing(&format!("{typed} "), &words), &words);
-        assert_eq!(matches!(respelled, Respelled::Changed(_)), is_changed);
-    }
-}
-
-#[test]
 fn optional_words_are_not_respelled() {
     let words = Words::new(10_000, &[("form", 900), ("dad", 50)]);
     let terms = typing("from dad ", &words);
