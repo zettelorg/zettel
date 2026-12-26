@@ -4,6 +4,7 @@
 
 mod limits;
 mod memory;
+mod page;
 mod rig;
 mod rooms;
 mod saving;
