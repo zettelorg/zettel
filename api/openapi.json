@@ -1217,13 +1217,6 @@
         "minLength": 1,
         "type": "string"
       },
-      "BodyPoint": {
-        "description": "One **stored** state of the body of a page: its generation, the number of its last log entry,\nand which start of the server wrote that entry. 48 hex digits in JSON, and the same 24 bytes in\nthe frames of the page's socket.\n\nThe start of the server is part of it because an entry number can come up twice after a backup\nwas restored. So two points are equal or they are not: there is no order, and comparing the\nnumbers alone says nothing.",
-        "maxLength": 48,
-        "minLength": 48,
-        "pattern": "^[0-9a-f]{48}$",
-        "type": "string"
-      },
       "CellKind": {
         "enum": [
           "data",
@@ -2981,7 +2974,7 @@
             "type": "array"
           },
           "version": {
-            "$ref": "#/components/schemas/BodyPoint"
+            "$ref": "#/components/schemas/PageVersion"
           }
         },
         "required": [
@@ -3888,7 +3881,7 @@
             "type": "array"
           },
           "version": {
-            "$ref": "#/components/schemas/BodyPoint"
+            "$ref": "#/components/schemas/PageVersion"
           }
         },
         "required": [
@@ -4314,6 +4307,13 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "PageVersion": {
+        "description": "Which content of which page somebody has read. The page is a part of it: two pages that were written\nequally often have the same [`BodyPoint`], and what was read of one must not replace what is on the\nother.",
+        "maxLength": 48,
+        "minLength": 48,
+        "pattern": "^[0-9a-f]{48}$",
+        "type": "string"
+      },
       "ParentRef": {
         "description": "What a page is put in: the top of a space, or another page.",
         "oneOf": [
@@ -4692,7 +4692,7 @@
           "from": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/BodyPoint",
+                "$ref": "#/components/schemas/PageVersion",
                 "description": "The version that was offered, or `null` to start with an empty page, which has to be said."
               },
               {
@@ -6908,7 +6908,7 @@
               "expected": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/BodyPoint"
+                    "$ref": "#/components/schemas/PageVersion"
                   },
                   {
                     "type": "null"
@@ -7014,7 +7014,7 @@
       "WrittenBody": {
         "properties": {
           "version": {
-            "$ref": "#/components/schemas/BodyPoint",
+            "$ref": "#/components/schemas/PageVersion",
             "description": "The version with the change. After `append` it does not do as `expected`: somebody else may have\nwritten something that the caller has not read. Read the page to replace it."
           }
         },
@@ -11771,7 +11771,7 @@
             }
           },
           {
-            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
             "in": "header",
             "name": "Change-Key",
             "required": false,
@@ -11845,7 +11845,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/body/recover": {
       "post": {
-        "description": "What could not be read is kept in the database. `conflict`: the page is not damaged, or another version\nis offered by now. `page_trashed`: the page is in the trash.",
+        "description": "What could not be read is kept in the database, and what could is a version of the page, also if it begins empty. `conflict`: the page is not damaged, or another version\nis offered by now. `page_trashed`: the page is in the trash.",
         "operationId": "recover_page",
         "parameters": [
           {
@@ -11865,7 +11865,7 @@
             }
           },
           {
-            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
             "in": "header",
             "name": "Change-Key",
             "required": false,
@@ -12977,7 +12977,7 @@
             }
           },
           {
-            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
             "in": "header",
             "name": "Change-Key",
             "required": false,
@@ -13311,7 +13311,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/socket": {
       "get": {
-        "description": "Every frame is binary. The browser joins with the version of its document schema, its client id\nand what it has already, and then sends the updates of its editor. The server sends every update once\nit is stored, and what a `PageServerMessage` says. A page in the trash can be read and not\nedited. The server closes with 4401 when the session or token ended, 4403 when the page cannot be\nread any more, 4404 when it is gone, 4400 and 4413 for a frame that it does not take, 4409 for a\nclient id that is somebody else's, 4410 when the page cannot be read, 4412 when it has a new document,\n4426 for another version of the schema, and 1001, 1012 or 1013 when it is worth connecting again.",
+        "description": "Every frame is binary. The browser joins with the version of its document schema, its client id\nand what it has already, and then sends the updates of its editor. The server sends every update once\nit is stored, and what a `PageServerMessage` says. A page in the trash can be read and not\nedited. The server closes with 4401 when the session or token ended, 4403 when the page cannot be\nread any more, 4404 when it is gone, 4400 and 4413 for a frame that it does not take, 4409 for a\nclient id that is somebody else's, 4410 when the page cannot be read, 4412 when it has a new document,\n4426 for another version of the schema, 4429 when the account has so much open that there is no memory\nfor more, and 1001, 1012 or 1013 when it is worth connecting again.",
         "operationId": "open_page_socket",
         "parameters": [
           {

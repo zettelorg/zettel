@@ -62,7 +62,7 @@ impl Rig {
 /// What became of a socket: whether it looks again, or why it ends.
 fn heard(watch: &Watch) -> (bool, Option<CloseReason>) {
     let news = watch.watched.news.borrow();
-    (news.changes > 0, news.ended)
+    (news.changes > 1, news.ended)
 }
 
 const NOTHING: (bool, Option<CloseReason>) = (false, None);
@@ -217,10 +217,12 @@ async fn nothing_is_missed_between_the_request_and_the_list() -> Result<()> {
     }
     let watch = rig.watchers.add(2, rig.session.clone(), since);
     assert_eq!(heard(&watch), LOOK);
-    assert_eq!(watch.why_signed_out().await, CloseReason::Restarting);
+    watch.watched.looked(1, Standing::SignedOut);
+    assert_eq!(watch.ended().await, CloseReason::Restarting);
     drop(watch);
     let watch = rig.watch(3, &rig.session);
-    assert_eq!(watch.why_signed_out().await, CloseReason::SignedOut);
+    watch.watched.looked(1, Standing::SignedOut);
+    assert_eq!(watch.ended().await, CloseReason::SignedOut);
     drop(watch);
     assert!(
         rig.watchers.lock().is_empty(),
@@ -233,17 +235,74 @@ async fn nothing_is_missed_between_the_request_and_the_list() -> Result<()> {
 async fn a_look_answers_for_what_came_before_it_and_not_for_more() -> Result<()> {
     let rig = Rig::new().await?;
     let watch = rig.watch(1, &rig.session);
+    assert!(!watch.is_certain(), "nobody has looked");
+    let may = |level, place| Standing::May { level, place };
+    let edit = may(AccessLevel::Edit, PagePlace::Live);
+    watch.watched.looked(1, edit);
     assert!(watch.is_certain());
+    assert_eq!(watch.level(), AccessLevel::Edit);
     rig.watchers.hear(&Committed::Resync);
-    watch.uncertain().await;
-    let changes = watch.changes();
+    assert!(!watch.is_certain());
     // It changes again while somebody looks.
     rig.watchers.hear(&Committed::Resync);
-    watch.looked(changes);
+    watch.watched.looked(2, edit);
     assert!(!watch.is_certain());
-    watch.looked(watch.changes());
+    watch
+        .watched
+        .looked(3, may(AccessLevel::Full, PagePlace::InTrash));
     assert!(watch.is_certain());
-    watch.certain().await;
-    watch.hurried().await;
+    assert_eq!(watch.level(), AccessLevel::View, "in the trash");
+    rig.watchers.hear(&Committed::Resync);
+    watch.watched.looked(4, Standing::NoPage);
+    assert!(!watch.is_certain());
+    assert_eq!(watch.ended().await, CloseReason::Forbidden);
+    rig.test_db.close().await
+}
+
+/// Whoever joins does not wait for a database that is away, and whoever is on the page does.
+#[tokio::test]
+async fn a_look_without_an_answer_sends_away_only_who_is_not_there_yet() -> Result<()> {
+    let rig = Rig::new().await?;
+    let watch = rig.watch(1, &rig.session);
+    let (away, ()) = tokio::join!(watch.look(), async { watch.watched.has_no_answer() });
+    assert_eq!(away, Err(CloseReason::Restarting));
+    let edit = Standing::May {
+        level: AccessLevel::Edit,
+        place: PagePlace::Live,
+    };
+    let (there, ()) = tokio::join!(watch.look(), async { watch.watched.looked(3, edit) });
+    assert_eq!(there, Ok(()));
+    rig.watchers.hear(&Committed::Resync);
+    watch.watched.has_no_answer();
+    let waits = timeout(Duration::from_millis(20), watch.certain()).await;
+    assert!(waits.is_err());
+    rig.test_db.close().await
+}
+
+/// Nobody hears of a session that expires but by looking at everybody, so that has to be made up for when the database
+/// did not answer.
+#[tokio::test]
+async fn a_look_at_everybody_without_an_answer_is_made_again() -> Result<()> {
+    let rig = Rig::new().await?;
+    let watch = rig.watch(1, &rig.session);
+    let edit = Standing::May {
+        level: AccessLevel::Edit,
+        place: PagePlace::Live,
+    };
+    watch.watched.looked(1, edit);
+    let next = async || {
+        loop {
+            match rig.watchers.next_round() {
+                // It ends here without an answer.
+                Ok(round) => break Some(round.people()),
+                Err(Some(_later)) => tokio::time::sleep(Duration::from_millis(5)).await,
+                Err(None) => break None,
+            }
+        }
+    };
+    assert_eq!(next().await, None, "nobody has to be looked at");
+    rig.watchers.look_at_everybody();
+    assert_eq!(next().await, Some(1));
+    assert_eq!(next().await, Some(1), "it was given up");
     rig.test_db.close().await
 }

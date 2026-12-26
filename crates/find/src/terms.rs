@@ -3,6 +3,7 @@
 use zettel_text::{Need, Pattern, PhraseWord, WordEnd};
 
 use crate::constants::{RARE_ONE_IN, RARE_PAGES};
+use crate::quality::Likeness;
 use crate::share::Share;
 
 /// A query, understood.
@@ -13,6 +14,8 @@ pub struct Terms {
     /// A page with one of these is no result.
     pub excluded: Vec<Form>,
     pub reading: Reading,
+    /// Which other forms of a typed word count in a title.
+    pub likeness: Likeness,
 }
 
 /// How the text was read.
@@ -44,7 +47,7 @@ pub struct Alternative {
 }
 
 /// Something that a page can have.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Form {
     Word(Pattern),
     /// Any word with this stem.
@@ -100,17 +103,9 @@ impl Alternative {
 }
 
 impl Term {
-    pub(crate) fn is_required(&self) -> bool {
+    #[must_use]
+    pub fn is_required(&self) -> bool {
         self.need == Need::Required
-    }
-
-    /// How much the term counts among the others. A page is no worse without an optional one, and
-    /// better with it only because it covers the page and stands in its order.
-    pub(crate) fn weight(&self) -> f64 {
-        match self.need {
-            Need::Required => self.rarity.get(),
-            Need::Optional => 0.0,
-        }
     }
 
     pub(crate) fn offer(&mut self, alternative: Alternative) {

@@ -16,8 +16,8 @@ use super::inline::{Alone, Piece, ReadLine, State, is_break, read_line, take_ico
 use super::{Losses, Names, SEPARATOR, toggle};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
-/// The most blocks in one text. Table cells count too.
-pub(super) const MAX_BLOCKS: usize = 100_000;
+/// The most blocks in one text, which are all that a page may have. Table cells count too.
+pub(super) const MAX_BLOCKS: usize = WIRE_LIMITS.page_blocks;
 
 /// Markdown as blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub enum ParseError {
 ///
 /// # Errors
 ///
-/// When it is longer than 8 MiB or has more than 100,000 blocks.
+/// When it is longer than 8 MiB or has more than 20,000 blocks.
 pub fn parse(markdown: &str, names: &Names) -> Result<Parsed, ParseError> {
     check_length(markdown)?;
     parse_within(markdown, names, MAX_BLOCKS)

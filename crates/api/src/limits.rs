@@ -16,6 +16,8 @@ pub struct WireLimits {
     pub update_bytes: usize,
     /// Bytes of a whole document as Yjs encodes it.
     pub document_bytes: usize,
+    /// Blocks of a page. In memory a short one takes some fifty times as much as in the document.
+    pub page_blocks: usize,
     /// Bytes of a request that writes the body of a page, and of the Markdown in one.
     pub body_request_bytes: usize,
     /// Of the name of an uploaded file. In the block of a file the name is a text of the page like any
@@ -39,6 +41,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     max_indent: Indent::MAX.get(),
     update_bytes: 8 * MIB,
     document_bytes: 16 * MIB,
+    page_blocks: 20_000,
     body_request_bytes: 8 * MIB,
     file_name_chars: FileName::MAX_CHARS,
     link_chars: LinkHref::MAX_CHARS,
@@ -60,6 +63,7 @@ mod tests {
             "max_indent": 32,
             "update_bytes": 8_388_608,
             "document_bytes": 16_777_216,
+            "page_blocks": 20_000,
             "body_request_bytes": 8_388_608,
             "file_name_chars": 255,
             "link_chars": 2048,

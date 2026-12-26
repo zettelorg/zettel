@@ -173,8 +173,8 @@ async fn project(server: &Server, body: BodyRef, pause: Duration) -> Result<&'st
     };
     // Whatever is said to be the newest version has the text of that.
     let now = whole(db.read_body(&body).await?)?;
-    if plain.version == end(&now).into() {
-        let text = PageContent::new(plain.blocks);
+    if plain.at == end(&now).into() {
+        let text = PageContent::new(plain.blocks().await?);
         let text: Vec<_> = text.text().to_stored().lines().collect();
         ensure!(text == lines(&now.content)?, "{WRONG} {text:?}");
     }

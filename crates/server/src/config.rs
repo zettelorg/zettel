@@ -9,6 +9,7 @@ use tracing_subscriber::EnvFilter;
 use url::Url;
 use zettel_api::PasswordSignIn;
 
+use crate::memory::Memory;
 use crate::redacted::Redacted;
 use crate::sso::{SsoConfig, read_config};
 
@@ -32,6 +33,8 @@ pub struct Config {
     pub password_sign_in: PasswordSignIn,
     /// Whether AI clients can connect (`ZETTEL_MCP`).
     pub mcp: Mcp,
+    /// What the process may use (`ZETTEL_MEMORY`). By default, what its container or the machine has.
+    pub memory: Memory,
 }
 
 /// The endpoint for AI clients, `/api/mcp`.
@@ -105,6 +108,10 @@ impl Config {
                 .map(|word| Mcp::parse(&word))
                 .transpose()?
                 .unwrap_or_default(),
+            memory: match var("ZETTEL_MEMORY")? {
+                Some(memory) => Memory::parse(&memory)?,
+                None => Memory::of_this_process(),
+            },
         })
     }
 
@@ -122,6 +129,7 @@ impl Config {
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
             mcp: Mcp::On,
+            memory: Memory::from_mib(1024),
         }
     }
 }

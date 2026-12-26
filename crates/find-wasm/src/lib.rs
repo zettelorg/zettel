@@ -5,7 +5,7 @@
 //! console, and JavaScript gets a `RuntimeError`; load the module again then.
 
 use wasm_bindgen::prelude::wasm_bindgen;
-use zettel_find::{Days, FoundBy, Visits};
+use zettel_find::{Certainty, Days, FoundBy, Visits};
 
 #[wasm_bindgen]
 extern "C" {
@@ -47,6 +47,10 @@ pub struct TitleHit {
     /// the string.
     #[wasm_bindgen(readonly)]
     pub marks: Vec<u32>,
+    /// Whether a word is missing in it, or was taken for another one. If the server has pages with all that
+    /// was typed, those are meant and not this.
+    #[wasm_bindgen(readonly)]
+    pub guessed: bool,
 }
 
 #[wasm_bindgen]
@@ -122,6 +126,10 @@ impl TitleIndex {
 impl From<zettel_find::TitleHit> for TitleHit {
     fn from(hit: zettel_find::TitleHit) -> Self {
         Self {
+            guessed: match hit.certainty {
+                Certainty::Complete => false,
+                Certainty::Guessed => true,
+            },
             number: hit.number,
             name: match hit.by {
                 FoundBy::Title => None,

@@ -5,4 +5,5 @@ pub mod data;
 pub mod judge;
 pub mod random;
 pub mod score;
+pub mod texts;
 pub mod titles;

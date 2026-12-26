@@ -122,7 +122,7 @@ async fn a_page_starts_over_from_exactly_the_state_that_was_read() -> Result<()>
         .projected_body(&body)
         .await?
         .context("projected")?;
-    assert_eq!(projected.version, new.into());
+    assert_eq!(projected.at, new.into());
     let told = signals.try_recv()?;
     let Committed::Workspace { signals, .. } = &*told else {
         anyhow::bail!("{told:?}");
@@ -277,7 +277,7 @@ async fn what_could_still_be_read_stays_as_a_version() -> Result<()> {
     }
     let good = db.last_good(&body).await?.context("nothing is left")?;
     let kept = NewRevision {
-        at: Position::from(good.version),
+        at: Position::from(good.version.on(page)),
         cause: RevisionCause::BeforeRestart,
         content: PageContent::new(good.blocks),
     };

@@ -1,7 +1,7 @@
 //! Pages that begin with content.
 
 use uuid::Uuid;
-use zettel_api::PageId;
+use zettel_api::{ApiErrorCode, PageId, WIRE_LIMITS};
 use zettel_collab::LogSeq;
 use zettel_doc::engine::Snapshot;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
@@ -11,13 +11,21 @@ use super::json::ContentColumns;
 use super::open::FIRST;
 use super::projection::PROJECTOR_VERSION;
 use super::{NewBody, PageContent, Writer};
-use crate::DbError;
 use crate::codec::decode;
 use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
+use crate::{DbError, Refusal};
 
 /// How much one statement sends to the database at most, unless a single page is larger.
 const MOST_AT_ONCE: usize = 8 << 20;
+
+impl Refusal {
+    /// For a page that is made with all of its text, also as a copy of one from before there was a limit.
+    pub(crate) const TOO_MANY_BLOCKS: Self = Self::new(
+        ApiErrorCode::PayloadTooLarge,
+        "a page has at most 20,000 blocks, and one of these has more",
+    );
+}
 
 /// The first content of a page, as it is stored.
 #[derive(Debug)]
@@ -32,8 +40,12 @@ impl FirstBody {
     ///
     /// # Errors
     ///
-    /// Fails if the content cannot be written as JSON, which would be a bug.
+    /// `payload_too_large` if there are more blocks than a page may have. Otherwise fails if the content cannot be
+    /// written as JSON, which would be a bug.
     pub fn new(snapshot: Snapshot, content: &PageContent) -> Result<Self, DbError> {
+        if content.blocks().len() > WIRE_LIMITS.page_blocks {
+            return Err(Refusal::TOO_MANY_BLOCKS.into());
+        }
         Ok(Self {
             snapshot,
             columns: ContentColumns::now(content)?,
@@ -183,6 +195,21 @@ mod tests {
     use crate::body::{Opened, PageContent, start};
     use crate::write::tests::scope;
 
+    /// Whoever makes a page with all of its text goes past the room, which would say so.
+    #[test]
+    fn a_page_does_not_begin_with_more_blocks_than_it_may_have() {
+        let first = |count| {
+            let snapshot = seed(&[]).unwrap();
+            let blocks = vec![Block::new(BlockContent::Divider); count];
+            FirstBody::new(snapshot, &PageContent::new(blocks))
+        };
+        assert!(first(WIRE_LIMITS.page_blocks).is_ok());
+        let refused = first(WIRE_LIMITS.page_blocks + 1);
+        let is_said =
+            matches!(refused, Err(DbError::Refused(why)) if why == Refusal::TOO_MANY_BLOCKS);
+        assert!(is_said);
+    }
+
     #[tokio::test]
     async fn a_page_begins_with_content_and_is_settled() -> Result<()> {
         let test_db = TestDb::new().await?;
@@ -224,7 +251,7 @@ mod tests {
         assert_eq!(open_page::lines(&read.content)?, ["Imported"]);
         assert_eq!(read.last.writer, writer.epoch());
         let projected = db.projected_body(&body).await?.context("projected")?;
-        assert_eq!(projected.blocks, new.content.blocks());
+        assert_eq!(projected.blocks().await?, new.content.blocks());
         assert!(db.bodies_behind(None, 10).await?.is_empty());
         let links = "SELECT target_page_id::text FROM page_link";
         let links = test_db.texts(links, &[]).await?;

@@ -24,7 +24,14 @@ pub trait Vocabulary {
     /// The words that `word` may be a misspelling of, in any order: those within `most` errors, but
     /// not the word itself. For [`WordEnd::Open`] it is compared with the best beginning of each,
     /// and those that do begin with it are left out.
-    fn similar(&self, word: &str, most: Errors, end: WordEnd) -> Vec<Similar>;
+    fn similar(&self, word: &str, most: Errors, end: WordEnd, first: FirstLetter) -> Vec<Similar>;
+
+    /// The words of at least [`COMPOUND_WORD`](crate::constants::COMPOUND_WORD) letters that end with `part`,
+    /// in any order, each with the number of its pages.
+    fn ending_with(&self, part: &str) -> Vec<(String, u32)>;
+
+    /// The same for a misspelling of `word`, within `most` errors.
+    fn ending_like(&self, word: &str, most: Errors) -> Vec<Similar>;
 }
 
 /// The number of typing errors between two words: letters left out, added or replaced, and
@@ -33,6 +40,14 @@ pub trait Vocabulary {
 pub enum Errors {
     One,
     Two,
+}
+
+/// Which first letters a similar word may have. There are twenty times as many words with any as with the same,
+/// and hardly anybody gets the first letter wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FirstLetter {
+    Same,
+    Any,
 }
 
 /// A word that is spelled almost like another.

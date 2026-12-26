@@ -68,10 +68,12 @@ zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
 zettel-find = { path = "crates/find" }
+zettel-index = { path = "crates/index" }
 zettel-mcp = { path = "crates/mcp" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-ops = { path = "crates/ops" }
+zettel-search-eval = { path = "crates/search-eval" }
 zettel-test-support = { path = "crates/test-support" }
 zettel-text = { path = "crates/text" }
 zettel-tls = { path = "crates/tls" }
@@ -136,6 +138,14 @@ unicode-normalization = "=0.1.26"
 unicode-segmentation = "=1.14.0"
 rust-stemmers = "=1.2.0"
 
+# --- search index (crates/index) ---
+# Exact on purpose: a release can change the files of an index, and then every index is built again. Without
+# its tokenizers and stemmers, whose work crates/text does.
+crc32fast = "1.5.0"
+# The dictionaries of tantivy. It has to be the version that tantivy has.
+tantivy-fst = "=0.5.0"
+tantivy = { version = "=0.27.0", default-features = false, features = ["lz4-compression", "mmap"] }
+
 # --- document engine (Yjs) ---
 # Exact on purpose: a release can change how stored pages load or merge, and `zettel_doc::engine`
 # works around known faults of this one (its tests pin each). `serde_json` stays off: that feature
@@ -171,6 +181,7 @@ time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
 
 # --- secrets ---
 sha2 = "0.11.3"
+socket2 = "0.6.7"
 hex = "0.4.3"
 getrandom = "0.4.4"
 # argon2id with the crate's default parameters.
@@ -197,6 +208,8 @@ testcontainers-modules = { version = "0.16.0", default-features = false, feature
 rcgen = { version = "0.14.12", default-features = false, features = ["pem", "ring"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# Folders for the index of one test.
+tempfile = "3.27.0"
 # How much memory something really takes, in tests.
 allocation-counter = "0.8.1"
 # The client of a WebSocket. The version that axum has, so that there is one copy.
@@ -228,6 +241,20 @@ toml_edit = { version = "0.25.22", features = ["serde"] }
 rustix = { version = "1.1.6", features = ["termios"] }
 # How wide a title is in a terminal: an emoji takes two columns.
 unicode-width = "0.2.3"
+
+# The tests search thousands of times in an index, which takes ten times as long without this.
+[profile.dev.package]
+levenshtein_automata = { opt-level = 2 }
+ownedbytes = { opt-level = 2 }
+tantivy = { opt-level = 2 }
+tantivy-bitpacker = { opt-level = 2 }
+tantivy-columnar = { opt-level = 2 }
+tantivy-common = { opt-level = 2 }
+tantivy-fst = { opt-level = 2 }
+tantivy-stacker = { opt-level = 2 }
+zettel-find = { opt-level = 1 }
+zettel-index = { opt-level = 1 }
+zettel-text = { opt-level = 1 }
 
 [profile.release]
 lto = "thin"

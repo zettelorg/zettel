@@ -245,7 +245,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/me/password": asked,
   "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": nothing,
-  // The server takes no notice of the name yet when the text of a page is changed.
+  // The text of a page is written by its editor, over a socket. These are for programs.
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown": never,

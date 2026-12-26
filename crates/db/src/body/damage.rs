@@ -4,7 +4,7 @@ use anyhow::anyhow;
 use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::LastGoodBody;
+use zettel_api::{LastGoodBody, PageVersion};
 use zettel_collab::Generation;
 
 use super::column::{generation_column, in_time, point};
@@ -122,7 +122,7 @@ impl Db {
             .await?;
             let mut unreadable = None;
             for row in found {
-                match row.decode().await {
+                match row.decode(body).await {
                     Ok(good) => {
                         let newer = self.salvage(body, Some(&good)).await?;
                         return Ok(newer.or(Some(good)));
@@ -149,9 +149,10 @@ struct GoodRow {
 }
 
 impl GoodRow {
-    async fn decode(self) -> Result<LastGoodBody, DbError> {
+    async fn decode(self, body: &BodyRef) -> Result<LastGoodBody, DbError> {
+        let point = point(self.generation, self.seq, self.writer)?;
         Ok(LastGoodBody {
-            version: point(self.generation, self.seq, self.writer)?,
+            version: PageVersion::of(body.page, point),
             at: self.at.into(),
             blocks: read_blocks(self.blocks).await?,
         })

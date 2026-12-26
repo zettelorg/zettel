@@ -12,6 +12,9 @@ use zettel_test_support::{Browser, PageClient};
 use super::programs::{AtAShell, Helper};
 use super::{at, lines, think};
 
+/// So many lines everybody types at least, however fast the programs are.
+const LINES: usize = 5;
+
 /// Types a line and waits, until everybody else is done.
 async fn type_until(
     mut open: PageClient,
@@ -19,7 +22,7 @@ async fn type_until(
     is_over: watch::Receiver<bool>,
 ) -> Result<(PageClient, Vec<String>)> {
     let mut typed = Vec::new();
-    while !*is_over.borrow() {
+    while typed.len() < LINES || !*is_over.borrow() {
         let line = format!("{name} {}.", typed.len());
         open.write(&line).await?;
         typed.push(line);
@@ -86,7 +89,6 @@ async fn three_people_type_while_a_script_and_an_assistant_write() -> Result<()>
     expected.extend((0..3).map(|number| format!("Saved {number}.")));
     let mut tabs = Vec::new();
     for (tab, lines) in typed {
-        ensure!(lines.len() > 3, "somebody has hardly typed: {lines:?}");
         expected.extend(lines);
         tabs.push(tab);
     }

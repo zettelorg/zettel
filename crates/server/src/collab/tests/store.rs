@@ -2,19 +2,18 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anyhow::anyhow;
-use axum::body::Bytes;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use uuid::Uuid;
 use zettel_api::{BodyPoint, PageId, UserId};
 use zettel_collab::{
-    Batch, BatchOutcome, Generation, LogEntry, LogSeq, LogView, Note, NoteChange, NoteKey,
-    OpenBody, Position, SaveResult, SettledSoFar, StoredBody, StoredUpdate, WriterEpoch,
+    Batch, BatchOutcome, Generation, LogEntry, LogSeq, LogView, OpenBody, Position, SettledSoFar,
+    StoredUpdate, WriterEpoch,
 };
 use zettel_db::body::{
     Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
@@ -23,6 +22,7 @@ use zettel_db::body::{
 use zettel_db::{DbError, Scope};
 use zettel_doc::engine::ClientId;
 
+use super::page::Page;
 use crate::collab::{BodyStore, Stored};
 
 /// What becomes of one save.
@@ -31,6 +31,8 @@ pub(in crate::collab) enum Fate {
     Stored,
     /// The same, after a while.
     Slow(Duration),
+    /// The same, when [`FakeStore::let_go`] is called.
+    Held,
     /// It is not stored, and nobody ever hears of it.
     Hangs,
     /// Nothing is stored, and the database says so.
@@ -43,136 +45,6 @@ pub(in crate::collab) enum Fate {
     Fenced,
     /// A bug.
     Panics,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::collab) struct Row {
-    pub(in crate::collab) data: Bytes,
-    pub(in crate::collab) author: Option<UserId>,
-    pub(in crate::collab) writer: WriterEpoch,
-}
-
-/// What is stored of one page.
-#[derive(Debug, Clone)]
-pub(in crate::collab) struct Page {
-    pub(in crate::collab) generation: Generation,
-    pub(in crate::collab) snapshot: Option<Bytes>,
-    pub(in crate::collab) snapshot_at: LogEntry,
-    pub(in crate::collab) rows: BTreeMap<u32, Row>,
-    pub(in crate::collab) owners: BTreeMap<ClientId, UserId>,
-    pub(in crate::collab) notes: BTreeMap<NoteKey, Note>,
-    pub(in crate::collab) damage: Option<DamagedBody>,
-    pub(in crate::collab) projections: Vec<Projection>,
-    pub(in crate::collab) revisions: Vec<NewRevision>,
-    /// Another transaction has it.
-    pub(in crate::collab) is_locked: bool,
-    pub(in crate::collab) is_gone: bool,
-    /// Whoever reads the log finds nothing after this entry, though it was there a moment ago.
-    pub(in crate::collab) cleaned_after: Option<u32>,
-    /// How often it was read for a room.
-    pub(in crate::collab) opened: usize,
-}
-
-impl Page {
-    fn new() -> Self {
-        Self {
-            generation: Generation::new(1),
-            snapshot: None,
-            snapshot_at: LogEntry {
-                seq: LogSeq::START,
-                writer: WriterEpoch(Uuid::from_u128(99)),
-            },
-            rows: BTreeMap::new(),
-            owners: BTreeMap::new(),
-            notes: BTreeMap::new(),
-            damage: None,
-            projections: Vec::new(),
-            revisions: Vec::new(),
-            is_locked: false,
-            is_gone: false,
-            cleaned_after: None,
-            opened: 0,
-        }
-    }
-
-    pub(in crate::collab) fn last(&self) -> LogEntry {
-        let last = self.rows.last_key_value();
-        let last = last.map(|(seq, row)| LogEntry {
-            seq: LogSeq::new(*seq),
-            writer: row.writer,
-        });
-        last.filter(|last| last.seq > self.snapshot_at.seq)
-            .unwrap_or(self.snapshot_at)
-    }
-
-    pub(in crate::collab) fn content(&self) -> StoredBody {
-        let log = self.rows.range(self.snapshot_at.seq.get() + 1..);
-        let log = log.map(|(_, row)| StoredUpdate::from_log(row.data.clone()));
-        StoredBody {
-            snapshot: self.snapshot.clone(),
-            log: log.collect(),
-        }
-    }
-
-    /// Why nothing can be saved here now, if so.
-    fn objection(&self, batch: &Batch) -> Option<SaveResult> {
-        if self.is_gone {
-            Some(SaveResult::Gone)
-        } else if self.is_locked {
-            Some(SaveResult::Locked)
-        } else if batch.body().generation != self.generation {
-            Some(SaveResult::Replaced)
-        } else {
-            self.damage.map(|_| SaveResult::Damaged)
-        }
-    }
-
-    fn save(&mut self, batch: &Batch, writer: WriterEpoch) -> SaveResult {
-        if let Some(objection) = self.objection(batch) {
-            return objection;
-        }
-        let rows = batch.rows().map(|row| {
-            let data = Bytes::copy_from_slice(row.update.as_bytes());
-            let author = row.author;
-            let new = Row {
-                data,
-                author,
-                writer,
-            };
-            (row.seq.get(), new)
-        });
-        let rows: BTreeMap<_, _> = rows.collect();
-        let there = rows.keys().filter_map(|seq| self.rows.get(seq));
-        if there.count() > 0 {
-            // From an attempt whose answer was lost, or by somebody else.
-            let is_repeated = rows
-                .iter()
-                .all(|(seq, new)| self.rows.get(seq) == Some(new));
-            return if is_repeated {
-                SaveResult::Saved
-            } else {
-                SaveResult::Conflict
-            };
-        }
-        if !rows.is_empty() && batch.first().get() != self.last().seq.get() + 1 {
-            return SaveResult::Conflict;
-        }
-        self.write(batch, rows);
-        SaveResult::Saved
-    }
-
-    fn write(&mut self, batch: &Batch, rows: BTreeMap<u32, Row>) {
-        self.rows.extend(rows);
-        for client in batch.clients() {
-            self.owners.entry(client.client).or_insert(client.account);
-        }
-        for change in batch.notes() {
-            match change {
-                NoteChange::Keep(note) => drop(self.notes.insert(note.key, note.clone())),
-                NoteChange::Forget(key) => drop(self.notes.remove(key)),
-            }
-        }
-    }
 }
 
 type Decide = Box<dyn FnMut(&Call) -> Fate + Send>;
@@ -207,6 +79,20 @@ pub(in crate::collab) struct FakeStore {
     log_lag: Arc<Mutex<Duration>>,
     /// Reading waits while this is held back.
     reads: Arc<watch::Sender<bool>>,
+    takes: Arc<Mutex<Duration>>,
+    /// Whether saves that are held may go on.
+    goes_on: Arc<watch::Sender<bool>>,
+    /// How many read something at the moment.
+    readers: Arc<AtomicUsize>,
+}
+
+/// Somebody reads, until this is dropped.
+struct Reading<'a>(&'a AtomicUsize);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl fmt::Debug for FakeStore {
@@ -230,6 +116,9 @@ impl FakeStore {
             loses_restarts: Arc::default(),
             log_lag: Arc::default(),
             reads: Arc::new(watch::Sender::new(true)),
+            takes: Arc::default(),
+            goes_on: Arc::new(watch::Sender::new(false)),
+            readers: Arc::default(),
         }
     }
 
@@ -267,6 +156,21 @@ impl FakeStore {
         self.reads.send_replace(!is_held);
     }
 
+    /// Everything but saving takes so long from now on.
+    pub(in crate::collab) fn slow_down(&self, takes: Duration) {
+        *self.takes.lock().unwrap() = takes;
+    }
+
+    /// Everything that was held is stored now.
+    pub(in crate::collab) fn let_go(&self) {
+        self.goes_on.send_replace(true);
+    }
+
+    /// How many connections reading takes at the moment.
+    pub(in crate::collab) fn readers(&self) -> usize {
+        self.readers.load(Ordering::Relaxed)
+    }
+
     pub(in crate::collab) fn calls(&self) -> Vec<Call> {
         self.lock().calls.clone()
     }
@@ -297,8 +201,14 @@ impl FakeStore {
         body: BodyRef,
         look: impl FnOnce(&mut Page) -> T,
     ) -> Result<T, DbError> {
+        self.readers.fetch_add(1, Ordering::Relaxed);
+        let _reading = Reading(&self.readers);
         // An error would mean that the store is gone.
         let _ = self.reads.subscribe().wait_for(|may| *may).await;
+        let takes = *self.takes.lock().unwrap();
+        if !takes.is_zero() {
+            tokio::time::sleep(takes).await;
+        }
         self.reachable()?;
         Ok(self.page(body.page_id(), look))
     }
@@ -333,6 +243,11 @@ impl FakeStore {
                 Ok(self.store(&batches))
             }
             Fate::Hangs => std::future::pending().await,
+            Fate::Held => {
+                // An error would mean that the store is gone.
+                let _ = self.goes_on.subscribe().wait_for(|goes_on| *goes_on).await;
+                Ok(self.store(&batches))
+            }
             Fate::Fails => Err(SaveError::Failed(DbError::Internal(anyhow!("it failed")))),
             Fate::AnswerLost => {
                 self.store(&batches);
@@ -357,6 +272,10 @@ fn opened<T>(page: &Page, body: impl FnOnce() -> T) -> Opened<T> {
 impl BodyStore for FakeStore {
     fn epoch(&self) -> WriterEpoch {
         self.epoch
+    }
+
+    fn body_bytes(&self, body: BodyRef) -> Stored<'_, usize> {
+        Box::pin(self.read(body, |page| crate::collab::stored_bytes(&page.content())))
     }
 
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>> {

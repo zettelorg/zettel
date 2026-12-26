@@ -338,7 +338,7 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
         .last_good(&body)
         .await?
         .context("two revisions")?;
-    assert_eq!(good.version, last.into());
+    assert_eq!(good.version.on(page), last.into());
     server.close().await
 }
 
@@ -351,7 +351,7 @@ async fn the_newest_content_that_can_be_read_is_offered() -> Result<()> {
     };
     let damaged = server.bodies.damaged;
     let good = last_good(damaged).await?.context("both are there")?;
-    assert_eq!(good.version, server.bodies.last_good);
+    assert_eq!(good.version.on(damaged), server.bodies.last_good);
     assert_eq!(good.blocks[0].content, paragraph("What was here").content);
     assert_eq!(last_good(server.pages.restricted).await?, None);
 
@@ -385,6 +385,7 @@ async fn the_newest_content_that_can_be_read_is_offered() -> Result<()> {
             .await?
             .context("one is there")?
             .version
+            .on(damaged)
             .parts();
         assert_eq!((g, s), (generation, seq), "{sql}");
     }

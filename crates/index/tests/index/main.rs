@@ -1,0 +1,13 @@
+//! The search index from outside, over invented pages.
+
+// `cfg(test)` tells clippy that all of it is test code.
+#[cfg(test)]
+mod finding;
+#[cfg(test)]
+mod hidden;
+#[cfg(test)]
+mod scan;
+#[cfg(test)]
+mod support;
+#[cfg(test)]
+mod writing;

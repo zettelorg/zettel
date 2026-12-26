@@ -1,17 +1,21 @@
 //! Access that ends, or goes down or up, at every moment of a visit. The changes are real ones, over HTTP.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use futures_util::StreamExt as _;
 use reqwest::Method;
 use serde_json::{Value, json};
-use zettel_api::{AccessLevel, EditRefusal};
+use zettel_api::{AccessLevel, EditRefusal, WorkspaceRole};
 use zettel_db::Committed;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
 
-use super::{Rig, ms};
+use super::{Rig, ms, patient};
+use crate::collab::Setup;
+use crate::collab::socket::PagePace;
 use crate::collab::tests::store::Fate;
+use crate::http::Pace;
 use zettel_test_support::Browser;
 use zettel_test_support::page_client::{Gone, PageClient, ROOMY, connect};
 
@@ -263,7 +267,7 @@ const HOLD_MEMBERS: &str = "DO $$ BEGIN LOCK TABLE memberships; FOR waited IN 1.
     END LOOP; END $$";
 
 /// The database cannot say whether somebody may still be here. So they stay, and get nothing of the page
-/// until it can. Those who type hear all the while that it is saved.
+/// until it can, and nothing that they type is taken. When it can, whoever still may goes on as if nothing had been.
 #[tokio::test]
 async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
     let rig = Rig::new().await?;
@@ -281,41 +285,55 @@ async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
         }
         let rooms = rig.state.collab().rooms.as_ref();
         let watchers = &rooms.context("no rooms")?.watchers;
+        // This is taken in time, and is saved only after that.
+        rig.store.decide(|_| Fate::Slow(ms(300)));
+        ana.write("on its way").await?;
+        while rig.store.calls().is_empty() {
+            tokio::time::sleep(ms(5)).await;
+        }
         watchers.hear(&Committed::Resync);
-        ana.write("secret").await?;
+        // She hears that it is, for that tells nothing of the page.
         ana.saved().await?;
+        rig.store.decide(|_| Fate::Stored);
+        ana.write("secret").await?;
+        ben.write("too late").await?;
         // Longer than a look waits for the table.
         ben.listen(Duration::from_secs(7)).await?;
         assert_eq!((ben.gone, ben.browser.entries), (None, 0));
+        assert_eq!(rig.stored(page, |page| page.rows.len()), 1);
         let done = "UPDATE groups SET name = 'done'";
         rig.test_db.run(done, &[]).await?;
         assert_eq!(ben.end().await?, FORBIDDEN);
         assert_eq!(ben.browser.entries, 0);
         ana.write("she may go on").await?;
-        ana.saved().await
+        ana.saved().await?;
+        assert_eq!(rig.stored(page, |page| page.rows.len()), 3);
+        Ok(())
     };
     let (_, ()) = tokio::try_join!(holding, story)?;
     rig.stop().await
 }
 
-/// Nobody announces that a session expires. Every five minutes, each socket looks by itself.
+/// Nobody announces that a session expires. So everybody is looked at from time to time, here more often than by a
+/// server.
 #[tokio::test]
-async fn a_session_that_expires_is_noticed_within_five_minutes() -> Result<()> {
-    let rig = Rig::new().await?;
+async fn a_session_that_expires_is_noticed() -> Result<()> {
+    let setup = patient();
+    assert_eq!(setup.pace.open.check, Duration::from_secs(5 * 60));
+    let open = Pace {
+        check: ms(100),
+        ..setup.pace.open
+    };
+    let pace = PagePace { open, ..setup.pace };
+    let rig = Rig::with(Setup { pace, ..setup }).await?;
     let mut ben = rig.open(rig.pages.root, &rig.world.a.member, 1).await?;
+    ben.write("still signed in").await?;
+    ben.saved().await?;
+    ben.listen(ms(300)).await?;
+    assert_eq!(ben.gone, None);
     let expired = "UPDATE sessions SET expires_at = now()";
     rig.test_db.run(expired, &[]).await?;
-    let mut minutes = 0.0;
-    while ben.gone.is_none() {
-        tokio::time::pause();
-        tokio::time::advance(Duration::from_secs(15)).await;
-        tokio::time::resume();
-        ben.listen(ms(30)).await?;
-        minutes += 0.25;
-        assert!(minutes < 6.0, "it goes on");
-    }
-    assert_eq!(ben.gone, Some(Gone::Closed(4401)));
-    assert!(minutes >= 4.75, "after {minutes} minutes");
+    assert_eq!(ben.end().await?, Gone::Closed(4401));
     rig.stop().await
 }
 
@@ -365,5 +383,59 @@ async fn everybody_is_looked_up_again_without_a_break_for_anybody() -> Result<()
     }
     println!("{lowered} of 50 were lowered within {:?}", before.elapsed());
     assert!(lowered >= 17);
+    rig.stop().await
+}
+
+/// He types without a pause, and there are many others to be looked up. From the moment at which the owner is told
+/// that he may not edit any more, nothing that he types is stored.
+#[tokio::test]
+async fn nothing_that_comes_in_after_the_answer_is_stored() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut crowd = Vec::new();
+    for number in 0..40 {
+        let name = format!("Person {number}");
+        let person = a.person(&rig.test_db, &name, WorkspaceRole::Member).await?;
+        for tab in 0..5 {
+            let client = 1_000 + number * 5 + tab;
+            crowd.push(rig.open(rig.pages.child, &person, client).await?);
+        }
+    }
+    for round in 0..6_u32 {
+        let mut ben = rig.open(page, &a.member, round + 1).await?;
+        let before = rig.stored(page, |page| page.rows.len());
+        let answered = AtomicBool::new(false);
+        let typing = async {
+            let mut in_time = 0;
+            // On after the answer, for longer than anybody needs to look.
+            let mut late = 0;
+            while late < 60 {
+                if answered.load(Ordering::Relaxed) {
+                    late += 1;
+                } else {
+                    in_time += 1;
+                }
+                ben.browser.type_line("on and on")?;
+                // He may have been told already.
+                let _ = ben.send_all().await;
+                tokio::time::sleep(ms(2)).await;
+            }
+            anyhow::Ok(in_time)
+        };
+        let changing = async {
+            tokio::time::sleep(ms(40)).await;
+            let (method, rest, body) = everybody_may(&rig, "view");
+            rig.send(&a.owner, method, &rest, body).await?;
+            answered.store(true, Ordering::Relaxed);
+            Ok(())
+        };
+        let (in_time, ()) = tokio::try_join!(typing, changing)?;
+        ben.listen(ms(100)).await?;
+        let stored = rig.stored(page, |page| page.rows.len()) - before;
+        assert!(stored > 0 && stored <= in_time, "{stored} of {in_time}");
+        let (method, rest, body) = everybody_may(&rig, "edit");
+        rig.send(&a.owner, method, &rest, body).await?;
+    }
+    drop(crowd);
     rig.stop().await
 }

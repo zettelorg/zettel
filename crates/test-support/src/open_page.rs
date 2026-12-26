@@ -11,8 +11,8 @@ use anyhow::{Context as _, ensure};
 use zettel_api::{AccessLevel, DisplayName, PresentPerson, UserId};
 use zettel_collab::frames::ClientFrame;
 use zettel_collab::{
-    Batch, BatchOutcome, Entering, Have, History, Input, OpenBody, OriginalUpdate, Output, PeerId,
-    Policy, Reserve, Room, Settings, StateVector, StoredBody, StoredUpdate,
+    Batch, BatchOutcome, EditTicket, Entering, Have, History, Input, OpenBody, OriginalUpdate,
+    Output, PeerId, Plan, Policy, Reserve, Room, Settings, StateVector, StoredBody, StoredUpdate,
 };
 use zettel_doc::blocks::{read, write};
 use zettel_doc::engine::{
@@ -117,6 +117,16 @@ impl OpenPage {
             client,
             document,
         })
+    }
+
+    /// The server changes the page for a request of this account.
+    pub fn edit_as_server(&mut self, author: UserId, plan: Plan) {
+        let ticket = EditTicket(1);
+        self.input(Input::Edit {
+            plan,
+            author,
+            ticket,
+        });
     }
 
     /// Closes the page of one of them.

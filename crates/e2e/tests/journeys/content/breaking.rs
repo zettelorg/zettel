@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, MarkdownBody, PageId, TextExchange, WriteMarkdown, WrittenMarkdown,
+    ApiErrorCode, CHANGE_KEY, ChangeKey, MarkdownBody, PageId, TextExchange, WriteMarkdown,
+    WrittenMarkdown,
 };
 use zettel_e2e::{CallError, Member, Stage, rounds};
 
@@ -15,7 +16,8 @@ use crate::typing::typist::{Typist, expect_once};
 #[derive(Debug, Default)]
 struct Book {
     answered: Vec<String>,
-    unanswered: Vec<String>,
+    /// With the names that they were sent with, to send them again.
+    unanswered: Vec<(String, ChangeKey)>,
     /// How far it has counted, and whether the next number may be there as well.
     counted: u32,
     is_open: bool,
@@ -32,6 +34,9 @@ const NOT_DONE: [ApiErrorCode; 3] = [
 fn goes_on<T>(answer: Result<T, CallError>) -> Result<Outcome> {
     match answer {
         Ok(_) => Ok(Outcome::Done),
+        Err(CallError::Refused(body)) if body.code == ApiErrorCode::AlreadyDone => {
+            Ok(Outcome::Done)
+        }
         Err(CallError::Refused(body)) if NOT_DONE.contains(&body.code) => Ok(Outcome::NotDone),
         Err(CallError::Refused(body)) => {
             ensure!(body.code == ApiErrorCode::OutcomeUnknown, "{body:?}");
@@ -52,19 +57,26 @@ enum Outcome {
     Unknown,
 }
 
+/// Asks for one line at the end of the page.
+async fn add_line(member: &Member, page: PageId, line: &str, key: ChangeKey) -> Result<Outcome> {
+    let markdown = line.to_owned();
+    let write = member.call("write_page", &[&page]);
+    let write = write.header(CHANGE_KEY, key.0.to_string());
+    let write = write.body(&WriteMarkdown::Append { markdown });
+    goes_on(write.get::<WrittenMarkdown>().await)
+}
+
 /// Adds lines until the server has gone.
 async fn add(member: &Member, page: PageId, book: &mut Book, round: u32) -> Result<()> {
     for number in 0_u32.. {
         let line = format!("program {round}/{number}.");
-        let markdown = line.clone();
-        let write = member.call("write_page", &[&page]);
-        let write = write.body(&WriteMarkdown::Append { markdown });
-        match goes_on(write.get::<WrittenMarkdown>().await)? {
+        let key = ChangeKey::generate();
+        match add_line(member, page, &line, key).await? {
             Outcome::Done => book.answered.push(line),
             Outcome::NotDone => {}
             Outcome::Gone => return Ok(()),
             Outcome::Unknown => {
-                book.unanswered.push(line);
+                book.unanswered.push((line, key));
                 return Ok(());
             }
         }
@@ -105,6 +117,16 @@ async fn count(member: &Member, page: PageId, book: &mut Book) -> Result<()> {
             }
         }
     }
+}
+
+/// Sends everything again of which nobody knows. Then it is there, and not two times.
+async fn send_again(member: &Member, page: PageId, book: &mut Book) -> Result<()> {
+    for (line, key) in std::mem::take(&mut book.unanswered) {
+        let told = add_line(member, page, &line, key).await?;
+        ensure!(told == Outcome::Done, "{line}: {told:?}");
+        book.answered.push(line);
+    }
+    Ok(())
 }
 
 async fn check(member: &Member, page: PageId, book: &mut Book) -> Result<Vec<String>> {
@@ -174,6 +196,7 @@ async fn what_a_program_was_told_is_written_is_there_after_a_crash() -> Result<(
 
             let reader = stage.member(&a.owner)?;
             let checked = async {
+                send_again(&stage.member(&a.admin)?, page, &mut book).await?;
                 let read = check(&reader, page, &mut book).await?;
                 for typist in &typists {
                     expect_once(&read, typist.confirmed()).context("confirmed")?;

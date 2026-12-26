@@ -4,93 +4,77 @@ use std::cmp::Reverse;
 
 use zettel_text::Pattern;
 
-use super::found::Ranked;
 use super::lexicon::Slot;
 use super::{TitleIndex, place};
 use crate::constants::TITLES_SCORED;
-use crate::quality::quality;
-use crate::score::estimate;
+use crate::quality::{Likeness, quality};
+use crate::score::{Score, estimate};
 use crate::share::Share;
-use crate::stage::Stage;
+use crate::tally::Tally;
 use crate::terms::{Alternative, Form, Term, Terms};
 use crate::title::has_form;
 
 /// What is known of a row before its title is read.
 #[derive(Debug, Clone, Copy, Default)]
-struct Tally {
+struct Expected {
     /// How many required terms it has.
     terms: usize,
-    /// How well it has them, times their weight.
-    sum: f64,
-    /// How many of its words answer a term.
-    words: usize,
-    /// The latest term it has, counted from 1, and its part in the two numbers above.
-    latest: (usize, f64, usize),
+    tally: Tally,
     is_excluded: bool,
 }
 
-/// Something in a title that answers a term.
-#[derive(Debug, Clone, Copy)]
-struct Answer {
-    share: Share,
-    /// How many words it is made of.
-    words: usize,
-}
-
 impl TitleIndex {
-    /// The rows that have enough of the required terms and nothing that is excluded. Of too many,
-    /// those that are likely to score best.
+    /// The rows that have at least `least` of the required terms and nothing that is excluded. Of too
+    /// many, those that are likely to score best.
     ///
     /// Whatever can rule a row out is looked at before that cut. Otherwise rows that are ruled out
     /// later could take the places of the ones that are meant.
-    pub(super) fn candidates(&self, terms: &Terms, stage: Stage) -> Vec<Slot> {
-        let mut tallies = Tallies(vec![Tally::default(); self.rows.len()]);
+    pub(super) fn candidates(&self, terms: &Terms, least: usize) -> Vec<Slot> {
+        let mut all = AllExpected(vec![Expected::default(); self.rows.len()]);
         let mut touched = Vec::new();
         let required = terms.terms.iter().filter(|term| term.is_required());
         for (number, term) in (1..).zip(required) {
-            self.answers(term, |slot, answer| {
-                tallies.change(slot, |tally| {
-                    if tally.terms == 0 {
+            self.answers(term, terms.likeness, |slot, answer| {
+                all.change(slot, |row| {
+                    if row.terms == 0 {
                         touched.push(slot);
                     }
-                    tally.terms += usize::from(tally.latest.0 != number);
-                    tally.add(number, answer, term.weight());
+                    row.terms += usize::from(row.tally.latest() != number);
+                    row.tally.add(number, term, answer);
                 });
             });
         }
         for form in &terms.excluded {
             self.rows_with(form, |slot| {
-                tallies.change(slot, |tally| tally.is_excluded = true);
+                all.change(slot, |row| row.is_excluded = true);
             });
         }
-        let least = terms.required().count().saturating_sub(stage.missing());
         touched.retain(|slot| {
-            let tally = tallies.get(*slot);
-            tally.terms >= least && !tally.is_excluded
+            let row = all.get(*slot);
+            row.terms >= least && !row.is_excluded
         });
         if touched.len() > TITLES_SCORED {
-            self.likeliest(terms, tallies, touched)
+            self.likeliest(terms, all, touched)
         } else {
             touched
         }
     }
 
     /// The rows that are likely to score best, as far as can be told without reading them.
-    fn likeliest(&self, terms: &Terms, mut tallies: Tallies, rows: Vec<Slot>) -> Vec<Slot> {
+    fn likeliest(&self, terms: &Terms, mut all: AllExpected, rows: Vec<Slot>) -> Vec<Slot> {
         // Optional terms find nothing, and only tell which rows are better.
         let optional = terms.terms.iter().filter(|term| !term.is_required());
         for (number, term) in (terms.terms.len() + 1..).zip(optional) {
-            self.answers(term, |slot, answer| {
-                tallies.change(slot, |tally| tally.add(number, answer, term.weight()));
+            self.answers(term, terms.likeness, |slot, answer| {
+                all.change(slot, |row| row.tally.add(number, term, answer));
             });
         }
-        let all: f64 = terms.terms.iter().map(Term::weight).sum();
         let ranked = rows.into_iter().filter_map(|slot| {
-            let (row, tally) = (self.row(slot)?, tallies.get(slot));
+            let (row, expected) = (self.row(slot)?, all.get(slot));
             let words = row.called().map(|(_, named)| named.len()).min();
-            let words = words.unwrap_or_default().max(terms.terms.len());
-            let coverage = Share::of(tally.words, words);
-            let score = estimate(Share::new(tally.sum / all), coverage, row.worth);
+            let words = words.unwrap_or_default();
+            let outlook = expected.tally.outlook(terms, words, None, Share::ALL);
+            let score = estimate(&outlook, row.worth);
             Some(Ranked {
                 score: Reverse(score),
                 number: row.number,
@@ -105,13 +89,19 @@ impl TitleIndex {
         ranked.into_iter().map(|ranked| ranked.slot).collect()
     }
 
-    /// Passes on every row that answers the term, some more than once, with how well it does.
-    fn answers(&self, term: &Term, mut offer: impl FnMut(Slot, Answer)) {
+    /// Passes on every row that answers the term, some more than once, with how well it does and by
+    /// how many of its words.
+    fn answers(
+        &self,
+        term: &Term,
+        likeness: Likeness,
+        mut offer: impl FnMut(Slot, (Share, usize)),
+    ) {
         if let Some(typed) = &term.typed {
             for (id, word) in self.lexicon.words() {
-                if let Some(share) = quality(&typed.text, word, typed.end) {
+                if let Some(share) = quality(&typed.text, word, typed.end, likeness) {
                     for slot in self.lexicon.rows(id) {
-                        offer(*slot, Answer { share, words: 1 });
+                        offer(*slot, (share, 1));
                     }
                 }
             }
@@ -122,11 +112,7 @@ impl TitleIndex {
                 Form::Phrase(phrase) => phrase.len(),
                 Form::All(parts) => parts.len(),
             };
-            let answer = Answer {
-                share: *credit,
-                words,
-            };
-            self.rows_with(form, |slot| offer(slot, answer));
+            self.rows_with(form, |slot| offer(slot, (*credit, words)));
         }
     }
 
@@ -157,34 +143,26 @@ impl TitleIndex {
     }
 }
 
-/// A tally for each row.
-struct Tallies(Vec<Tally>);
-
-impl Tallies {
-    fn get(&self, slot: Slot) -> Tally {
-        let tally = place(slot).and_then(|at| self.0.get(at));
-        tally.copied().unwrap_or_default()
-    }
-
-    fn change(&mut self, slot: Slot, change: impl FnOnce(&mut Tally)) {
-        if let Some(tally) = place(slot).and_then(|at| self.0.get_mut(at)) {
-            change(tally);
-        }
-    }
+/// A row by what is expected of it: the better comes first, and of equal ones the lower number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Ranked {
+    score: Reverse<Score>,
+    number: u32,
+    slot: Slot,
 }
 
-impl Tally {
-    /// Counts an answer to the term `number`. Only the best to each counts. All answers to one term
-    /// come before those to the next.
-    fn add(&mut self, number: usize, answer: Answer, weight: f64) {
-        if self.latest.0 != number {
-            self.latest = (number, 0.0, 0);
-        }
-        let (_, share, words) = self.latest;
-        if answer.share.get() > share {
-            self.sum += (answer.share.get() - share) * weight;
-            self.words = self.words + answer.words - words;
-            self.latest = (number, answer.share.get(), answer.words);
+/// One for each row.
+struct AllExpected(Vec<Expected>);
+
+impl AllExpected {
+    fn get(&self, slot: Slot) -> Expected {
+        let row = place(slot).and_then(|at| self.0.get(at));
+        row.copied().unwrap_or_default()
+    }
+
+    fn change(&mut self, slot: Slot, change: impl FnOnce(&mut Expected)) {
+        if let Some(row) = place(slot).and_then(|at| self.0.get_mut(at)) {
+            change(row);
         }
     }
 }

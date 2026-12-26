@@ -216,7 +216,12 @@ proptest! {
             let first = &term.alternatives[0];
             prop_assert_eq!(first.credit, Share::ALL);
             match asked.single() {
-                Some(word) => prop_assert_eq!(&first.form, &Form::Word(Pattern { end: WordEnd::Whole, ..word.clone() })),
+                Some(word) => {
+                    let is_known = words().count(&word.text, WordEnd::Open) > 0;
+                    let read = umlauts::read(&word.text).filter(|_| !is_known && asked.quoting == Quoting::Plain);
+                    let text = read.unwrap_or_else(|| word.text.clone());
+                    prop_assert_eq!(&first.form, &Form::Word(Pattern { end: WordEnd::Whole, text }));
+                }
                 None => {
                     let mut words = asked.words.clone();
                     words.last_mut().unwrap().pattern.end = WordEnd::Whole;

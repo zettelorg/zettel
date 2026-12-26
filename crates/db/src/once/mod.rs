@@ -14,14 +14,19 @@
 //! A transaction that comes before the change, to take room for a file or to ask somebody, must not store the
 //! name: what comes after it can fail. It is opened with `Scope::beforehand`.
 //!
+//! The text of a page is changed by its room, and stored a moment later together with what other people type. The
+//! name goes there with the edit (`edits.rs`), and is stored in that transaction.
+//!
 //! What has no transaction has no name either, and need not: remembering a visit and dropping a question
 //! about a connection leave the same behind when they are done twice.
 
 mod answer;
+mod edits;
 #[cfg(test)]
 mod tests;
 
 pub use answer::DoneAlready;
+pub(crate) use edits::store_receipts;
 
 use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;

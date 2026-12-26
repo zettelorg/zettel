@@ -1,9 +1,10 @@
 //! What is saved in one transaction, and how that ended.
 
+use std::fmt::Debug;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use zettel_api::{PageId, UserId, WorkspaceId};
+use zettel_api::{PageId, TokenActivityId, UserId, WorkspaceId};
 use zettel_doc::engine::ClientId;
 
 use crate::close::CloseReason;
@@ -53,6 +54,26 @@ pub struct ClientRow {
     pub account: UserId,
 }
 
+/// How whoever asks for an edit has named it, so that it is made once however often it is asked for. The key and the
+/// request are hashes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EditName {
+    pub key: [u8; 32],
+    pub account: UserId,
+    pub request: [u8; 32],
+}
+
+/// What is written down about an edit in the very transaction that stores it. So it is there exactly if the edit is,
+/// whatever becomes of the server or of whoever asked.
+#[derive(Debug, Default)]
+pub struct Receipt {
+    pub name: Option<EditName>,
+    /// The line in what programs have done. It says "done" then.
+    pub line: Option<TokenActivityId>,
+    /// Whoever asks for the same once more waits until this is dropped: then the edit is stored, or never will be.
+    pub turn: Option<Box<dyn Debug + Send + Sync>>,
+}
+
 /// What has to be saved together: an update with everything that follows from it, or all the edits
 /// of one change by the server.
 #[derive(Debug, Clone)]
@@ -63,6 +84,7 @@ pub(crate) struct Group {
     pub(crate) client: Option<ClientRow>,
     pub(crate) notes: Vec<NoteStep>,
     pub(crate) ticket: Option<EditTicket>,
+    pub(crate) receipt: Option<Arc<Receipt>>,
     /// Whose share of the slot it takes. `None` is the server.
     pub(crate) account: Option<UserId>,
     pub(crate) taken_at: Instant,
@@ -147,6 +169,13 @@ impl Batch {
     /// The client ids that write for the first time.
     pub fn clients(&self) -> impl Iterator<Item = ClientRow> {
         self.groups.iter().filter_map(|group| group.client)
+    }
+
+    /// What else is stored with the edits of the server, only if the rows of this batch are new.
+    pub fn receipts(&self) -> impl Iterator<Item = &Receipt> {
+        self.groups
+            .iter()
+            .filter_map(|group| group.receipt.as_deref())
     }
 
     /// What becomes of each note that this batch changes, once and in the end, whatever happened to it

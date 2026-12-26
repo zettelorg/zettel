@@ -90,10 +90,15 @@ pub(crate) fn refusal<T: std::fmt::Debug>(result: Result<T, DbError>) -> Result<
 }
 
 /// Whoever holds the API token with this secret.
-pub(crate) async fn program(db: &Db, workspace: &Fixture, secret: String) -> Result<Scope> {
+pub(crate) async fn token_holder(db: &Db, secret: String) -> Result<Principal> {
     let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
     let token = db.principal_by_token(&secret, Channel::Rest).await?;
-    let token = token.context("not a valid token")?;
+    token.context("not a valid token")
+}
+
+/// The same in a workspace.
+pub(crate) async fn program(db: &Db, workspace: &Fixture, secret: String) -> Result<Scope> {
+    let token = token_holder(db, secret).await?;
     Ok(db.enter(&token, workspace.id).await?)
 }
 

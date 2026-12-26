@@ -154,10 +154,26 @@ impl Browser {
 
     /// Types a new paragraph at the top. It is one update.
     pub fn type_line(&mut self, line: &str) -> Result<()> {
+        self.paste(&[line])
+    }
+
+    /// Puts so many paragraphs at the top, in one update.
+    pub fn paste(&mut self, lines: &[&str]) -> Result<()> {
+        let paragraphs: Vec<_> = lines.iter().map(|line| paragraph(line)).collect();
         self.edit(&Edit::Insert {
             parent: NodePath::ROOT,
             index: 0,
-            nodes: write(&[paragraph(line)])?,
+            nodes: write(&paragraphs)?,
+        })
+    }
+
+    /// Deletes everything there is.
+    pub fn clear(&mut self) -> Result<()> {
+        let range = 0..self.lines()?.len();
+        self.edit(&Edit::Replace {
+            parent: NodePath::ROOT,
+            range,
+            nodes: Vec::new(),
         })
     }
 

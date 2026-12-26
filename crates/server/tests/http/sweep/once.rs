@@ -23,30 +23,11 @@ enum Second {
     ASession,
     /// When it was.
     ATime,
-    TheSameAgain,
 }
 
 /// Routes that take no notice of a key, with the status of the second answer. Setting the server up has its test
 /// in `http_rules/once.rs`.
-const NOT_TOLD: [(&str, StatusCode, Second); 7] = [
-    // The text of a page is stored by its room, and the key does not go there yet: see `TAKE_NO_NOTICE` in
-    // `http/once.rs`. These two add to the end, and do it twice.
-    (
-        "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body",
-        StatusCode::OK,
-        Second::TheSameAgain,
-    ),
-    (
-        "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown",
-        StatusCode::OK,
-        Second::TheSameAgain,
-    ),
-    // It is not damaged any more.
-    (
-        "POST /api/workspaces/{workspace_id}/pages/{page_id}/body/recover",
-        StatusCode::CONFLICT,
-        Second::Nothing,
-    ),
+const NOT_TOLD: [(&str, StatusCode, Second); 4] = [
     // Whoever signs in is known only afterwards. The one before is a session that nobody holds.
     ("POST /api/auth/login", StatusCode::OK, Second::ASession),
     // Signed out is signed out.

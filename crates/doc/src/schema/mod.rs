@@ -65,5 +65,9 @@ mod tests {
             zettel_api::WIRE_LIMITS.document_bytes,
             limits.document_bytes
         );
+        assert_eq!(
+            zettel_api::WIRE_LIMITS.page_blocks,
+            limits.document_children
+        );
     }
 }

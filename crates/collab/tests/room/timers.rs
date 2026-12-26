@@ -325,3 +325,17 @@ fn late_news_of_a_job_that_was_given_up_are_not_about_the_next() {
         "nothing has settled the second edit"
     );
 }
+
+/// Somebody else needs the memory. It does not wait for the minute, nor for what is made in the background.
+#[test]
+fn a_room_may_go_as_soon_as_nobody_is_there_and_everything_is_saved() {
+    let mut rig = Rig::new();
+    assert!(rig.room.may_go() && rig.room.is_settled());
+    let ana = rig.join(1, 1);
+    assert!(!rig.room.may_go());
+    rig.send(&ana, ana.editor.add_block(0, "a", "x"));
+    rig.input(Input::Leave(ana.peer));
+    assert!(!rig.room.may_go(), "it is not saved");
+    rig.save_all();
+    assert!(rig.room.may_go() && !rig.room.is_settled());
+}
