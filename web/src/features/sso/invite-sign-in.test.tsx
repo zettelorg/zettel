@@ -58,7 +58,9 @@ describe("an invite, opened by somebody who is not signed in", () => {
     await joinButton();
     expect(accountForm()).not.toBeInTheDocument();
     expect(screen.queryByText("or")).not.toBeInTheDocument();
-    expect(screen.getByText(/People sign in to this server through authentik/)).toBeInTheDocument();
+    expect(screen.getByText(/People sign in to this server through authentik/)).toHaveTextContent(
+      /This server does not accept a new account with a password\./,
+    );
   });
 
   it("sends the invite's token in the body of the request, and puts it into no address", async () => {
@@ -159,9 +161,14 @@ describe("an invite, opened by somebody who is not signed in", () => {
     answer.resolve();
     expect(await joinButton()).toBeEnabled();
     vi.useRealTimers();
-    // The form came first, so it stays, also where the server would not have offered it.
+    // The form came first, so it stays, also where the server would not have offered it. The
+    // page says what the server will do with it, and offers no choice between the two.
     expect(typed()).toHaveValue("Cy");
     expect(accountForm()).toBeVisible();
+    expect(screen.getByText(/People sign in to this server through authentik/)).toHaveTextContent(
+      /This server does not accept a new account with a password\./,
+    );
+    expect(screen.queryByText("or")).not.toBeInTheDocument();
   });
 
   it("keeps the button and what was typed when asking the server again fails", async () => {
