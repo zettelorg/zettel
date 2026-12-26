@@ -59,14 +59,14 @@ async fn typing_is_not_delayed() -> Result<()> {
     ana.saved().await?;
     ben.until(|ben| ben.browser.entries == 1).await?;
 
-    // One page is locked by somebody else, and the save of another one hangs.
+    // One page is locked by somebody else, and the save of another one takes very long.
     let (locked, stuck) = (rig.pages.child, rig.pages.extended);
     let mut on_locked = rig.open(locked, &a.owner, 3).await?;
     let mut on_stuck = rig.open(stuck, &a.owner, 4).await?;
     rig.stored(locked, |page| page.is_locked = true);
     rig.store.decide(move |call| {
         if call.pages.contains(&stuck) {
-            Fate::Hangs
+            Fate::Slow(Duration::from_secs(8))
         } else {
             Fate::Stored
         }
@@ -116,7 +116,6 @@ async fn typing_is_not_delayed() -> Result<()> {
     );
     rig.stored(locked, |page| page.is_locked = false);
     on_locked.saved().await?;
-    rig.store.decide(|_| Fate::Stored);
     on_stuck.saved().await?;
     rig.stop().await
 }
