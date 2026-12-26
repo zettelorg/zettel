@@ -8,7 +8,7 @@ export {
   type TitleAnswer,
   type Titled,
 } from "./client";
-export type { IndexPort, TitleHit, VisitInput } from "./protocol";
+export type { FromWorker, IndexPort, TitleHit, ToWorker, VisitInput } from "./protocol";
 
 /** A worker of this browser with the compiled matcher. It throws where there are no workers. */
 function workerPort<Id>(): IndexPort<Id> {

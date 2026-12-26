@@ -22,16 +22,25 @@ const notStarted: IndexState<PageId> = { status: "loading", answer: null, titles
  * The titles of the workspace on screen, kept in step with its tree. It exists from the first
  * drawing, and loads nothing until `start`: the worker, the compiled matcher and the index all
  * come after the first paint.
+ *
+ * A worker that breaks, or does not start, is replaced once, and gets the titles and the last
+ * question again: after a failure the matcher's memory cannot be used, but a new worker has its
+ * own. If that one fails too, titles cannot be searched until the page is loaded anew.
  */
 export class Titles {
   readonly #open: () => TitleSearch<PageId>;
   readonly #listeners = new Set<() => void>();
   #search: TitleSearch<PageId> | null = null;
+  /** Ends the worker that is running, and listening to it. */
+  #end: (() => void) | null = null;
+  /** A second worker was started already. */
+  #replaced = false;
   #tree: Tree | null = null;
   /** The tree whose titles the index has. */
   #sent: Tree | null = null;
   #recent: readonly RecentPage[] = [];
   #favourites: readonly Favorite[] = [];
+  #asked = "";
 
   constructor(open: () => TitleSearch<PageId>) {
     this.#open = open;
@@ -39,20 +48,44 @@ export class Titles {
 
   /** Opens the index and fills it. Call the result to end it. */
   start = (): (() => void) => {
-    const search = this.#open();
-    this.#search = search;
-    const stop = search.subscribe(this.#changed);
-    this.#sendPersonal();
-    this.#sendTree();
+    this.#begin();
     this.#changed();
     return () => {
-      stop();
-      search.close();
-      if (this.#search !== search) return;
+      this.#end?.();
+      this.#end = null;
       this.#search = null;
-      this.#sent = null;
       this.#changed();
     };
+  };
+
+  /** Starts a worker and gives it everything there is to know. */
+  #begin(): void {
+    const search = this.#open();
+    const stop = search.subscribe(this.#heard);
+    this.#search = search;
+    this.#sent = null;
+    this.#end = () => {
+      stop();
+      search.close();
+    };
+    if (this.#replaceIfBroken()) return;
+    this.#sendPersonal();
+    this.#sendTree();
+    search.ask(this.#asked);
+  }
+
+  /** Whether the worker was broken, and another one took its place. */
+  #replaceIfBroken(): boolean {
+    if (this.#search?.state().status !== "unavailable" || this.#replaced) return false;
+    this.#replaced = true;
+    this.#end?.();
+    this.#begin();
+    return true;
+  }
+
+  readonly #heard = (): void => {
+    this.#replaceIfBroken();
+    this.#changed();
   };
 
   readonly #changed = (): void => {
@@ -104,6 +137,7 @@ export class Titles {
   }
 
   ask(text: string): void {
+    this.#asked = text;
     this.#search?.ask(text);
   }
 }
