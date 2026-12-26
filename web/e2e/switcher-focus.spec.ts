@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { claim, newPerson, signIn } from "./support/app.ts";
 import { heading, makePage, ownSpace, row, titleField, tree } from "./support/pages.ts";
+import { comeToRest } from "./support/rest.ts";
 
 /**
  * Where the focus is while the quick switcher is used and after it: nothing a test without a
@@ -263,6 +264,7 @@ test("on a phone, Close is large enough for a finger", async ({ browser }) => {
   await signIn(phone, ana);
   await phone.getByRole("button", { name: "Search" }).tap();
   await expect(box(phone)).toBeVisible();
+  await comeToRest(phone);
   const size = await phone.getByRole("button", { name: "Close", exact: true }).boundingBox();
   expect(size?.width).toBeGreaterThanOrEqual(44);
   expect(size?.height).toBeGreaterThanOrEqual(44);
