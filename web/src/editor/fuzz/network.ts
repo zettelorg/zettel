@@ -33,6 +33,8 @@ export class Shuffle implements Network {
   deliver(pick: number): boolean {
     const [next] = this.queue.splice(Math.floor(pick * this.queue.length), 1);
     next?.to.receive([next.update]);
+    // Everybody has everything, which is as good as stored.
+    if (this.queue.length === 0) for (const { guard } of this.clients) guard.allStored();
     return next !== undefined;
   }
 

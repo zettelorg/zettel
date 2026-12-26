@@ -12,7 +12,8 @@ closeClientsAfterEach();
 /**
  * Two people, three lines, and everything that they can do in so many steps. After each step the page
  * has to show the letters that are there by what the two have done, and the same with other letters if
- * two of the lines say the same. A few steps guard every run of the tests. For all of them, in `web/`, one of eight processes:
+ * two of the lines say the same. A few steps guard every run of the tests. For all of them, in `web/`,
+ * one of eight processes:
  *
  *   VITE_MODEL_STEPS=6 VITE_MODEL_PARTS=8 VITE_MODEL_PART=0 pnpm vitest run src/editor/fuzz/model \
  *     --silent=false

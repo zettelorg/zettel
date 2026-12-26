@@ -72,6 +72,8 @@ export class Oracle {
   private readonly deleted = new Map<string, Set<number>>();
   /** Who deleted a character once, or one of two copies. Says nothing of whether it is lost. */
   private readonly cut = new Map<string, Set<number>>();
+  /** Who has taken one of several copies away, whatever with. */
+  private readonly halved = new Map<string, Set<number>>();
   private readonly entries = new Entries();
   private readonly tally = new Tally();
   private readonly typedIn = new Map<string, string>();
@@ -171,10 +173,12 @@ export class Oracle {
     const wrong: string[] = [];
     for (const [char, places] of before) {
       const left = after.get(char)?.length ?? 0;
-      if (mayTake(char)) {
-        if (left < places.length) this.noteCut(char, person, places);
-        if (left === 0) this.noteDeleted(char, person);
-      } else if (left === 0 && !this.goesAlong(char)) wrong.push(`took ${char}`);
+      if (left >= places.length) continue;
+      if (left > 0) this.noteHalved(char, person);
+      if (mayTake(char)) this.noteCut(char, person, places);
+      if (left > 0) continue;
+      if (mayTake(char)) this.noteDeleted(char, person);
+      else if (!this.goesAlong(char)) wrong.push(`took ${char}`);
     }
     return wrong;
   }
@@ -188,6 +192,10 @@ export class Oracle {
   private noteCut(char: string, person: number, places: readonly Sighting[]): void {
     this.cut.set(char, (this.cut.get(char) ?? new Set()).add(person));
     if (this.links.has(char) && !places.some(({ isLink }) => isLink)) this.tornLinks.add(char);
+  }
+
+  private noteHalved(char: string, person: number): void {
+    this.halved.set(char, (this.halved.get(char) ?? new Set()).add(person));
   }
 
   private noteDeleted(char: string, person: number): void {
@@ -207,7 +215,8 @@ export class Oracle {
     }
     const back = [...after.keys()].filter((char) => !before.has(char));
     for (const char of back) if (brings.has(char)) this.deleted.get(char)?.delete(person);
-    const wrong = back.filter((char) => !brings.has(char));
+    // A picture comes back with what it said then, next to the one that somebody has described since.
+    const wrong = back.filter((char) => !brings.has(char) && !this.alts.has(char));
     return wrong.filter((char) => !this.tornLinks.has(char)).map((char) => `brought back ${char}`);
   }
 
@@ -283,12 +292,12 @@ export class Oracle {
   }
 
   /**
-   * Two people who see a text twice can each delete one at once. The guard leaves one of them, if it
-   * knows that they are the same. A page that was opened since does not.
+   * Two people who see a text twice can each take one away at once, one of them with an undo. The guard
+   * leaves one, if it knows that they are the same. A page that was opened since does not.
    */
   private whyLost(char: string): string {
-    const people = this.cut.get(char)?.size ?? 0;
-    return people > 1 ? "two people each deleted a copy" : this.history.whyLost(char);
+    const people = new Set([...(this.cut.get(char) ?? []), ...(this.halved.get(char) ?? [])]);
+    return people.size > 1 ? "two people each took a copy away" : this.history.whyLost(char);
   }
 
   judge(client: Client, known: Excused): Verdict {
