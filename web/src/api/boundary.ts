@@ -13,6 +13,7 @@ import type {
   SessionId,
   SetupToken,
   SpaceId,
+  Timestamp,
   UserId,
   WorkspaceEvent,
   WorkspaceId,
@@ -84,6 +85,14 @@ export function parseText<Brand extends keyof WireTexts>(
   raw: string | undefined,
 ): WireTexts[Brand] | null {
   return raw !== undefined && shapes[brand].test(raw) ? (raw as WireTexts[Brand]) : null;
+}
+
+/**
+ * A moment of this browser's clock in the server's form, with its six digits after the second, so
+ * that it compares as text with the times in a response: `invite.expires_at < timestamp(new Date())`.
+ */
+export function timestamp(at: Date): Timestamp {
+  return at.toISOString().replace(/Z$/, "000Z") as Timestamp;
 }
 
 /**

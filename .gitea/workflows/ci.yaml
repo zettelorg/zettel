@@ -188,6 +188,8 @@ jobs:
       - if: always()
         run: mise run ci:cache:stats
 
+  # It compiles the title search to WebAssembly (`build:find`, which the gates here depend on). Without
+  # sccache: that needs the bucket credentials in the whole job, and code from npm runs in this one.
   web:
     name: Web UI
     runs-on: duck-runner-big
@@ -204,10 +206,20 @@ jobs:
           install: false
           cache: false
           github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - run: mise run ci:cargo-mirror
+        env:
+          CARGO_MIRROR_INDEX: ${{ vars.CARGO_MIRROR_INDEX }}
+          KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
       - run: mise run ci:tools
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
           MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+          ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - run: mise run ci:crates
+        env:
           ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}

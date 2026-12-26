@@ -103,6 +103,12 @@ export interface SplitPaneProps {
   pane: ReactNode;
   /** The rest, which takes the remaining width. */
   children: ReactNode;
+  /**
+   * Names the pane and makes it a landmark (an `aside`), which then holds the handle as well, so
+   * that the handle is not the one thing on the page outside every landmark. Without it the pane
+   * is a plain box, and whatever is put into it brings its own meaning.
+   */
+  paneLabel?: string;
   /** Names the handle for screen readers. */
   label?: string;
   /** Widths in pixels. */
@@ -134,6 +140,7 @@ export interface SplitPaneProps {
 export function SplitPane({
   pane,
   children,
+  paneLabel,
   label = "Resize sidebar",
   defaultSize = 264,
   minSize = 200,
@@ -144,14 +151,15 @@ export function SplitPane({
 }: SplitPaneProps) {
   const limits: Limits = { min: minSize, max: maxSize, initial: defaultSize };
   const { size, dragging, ...handlers } = useResize({ limits, storageKey, collapsed });
+  const Side = paneLabel === undefined ? "div" : "aside";
   return (
     <div className={cx("flex h-full min-h-0 min-w-0", dragging && "select-none", className)}>
       {!collapsed && (
-        <>
-          <div
-            style={{ width: size }}
-            className="h-full max-w-[calc(100%-var(--split-min-content,320px))] min-h-0 shrink-0"
-          >
+        <Side
+          aria-label={paneLabel}
+          className="flex h-full max-w-[calc(100%-var(--split-min-content,320px))] min-h-0 shrink-0"
+        >
+          <div style={{ width: size }} className="h-full min-h-0 min-w-0">
             {pane}
           </div>
           {/* 8px wide for a mouse; on a touch screen the invisible margin makes it 32px. */}
@@ -170,7 +178,7 @@ export function SplitPane({
           >
             <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors group-hover:bg-line-strong group-focus-visible:bg-accent-text group-data-dragging:bg-accent-text" />
           </div>
-        </>
+        </Side>
       )}
       <div className="h-full min-h-0 min-w-0 flex-1">{children}</div>
     </div>

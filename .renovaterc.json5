@@ -177,6 +177,14 @@
       automerge: false,
     },
     {
+      // The library and the generator of its JavaScript. Both want one exact version of
+      // `wasm-bindgen-shared`, so cargo cannot resolve a bump of one alone.
+      description: "wasm-bindgen: the library and its generator together",
+      matchManagers: ["cargo"],
+      matchPackageNames: ["wasm-bindgen", "wasm-bindgen-cli-support"],
+      groupName: "wasm-bindgen",
+    },
+    {
       // web/package.json (npm) and the tag of the browser image in web/e2e/Dockerfile (customManager
       // below), which holds the browsers of exactly one Playwright version.
       description: "Playwright: npm package and browser image together",
@@ -209,7 +217,7 @@
     },
     {
       // Stems are stored in the search index, so a release that changes one must arrive together
-      // with a bump of `ANALYZER_VERSION` in crates/doc.
+      // with a bump of `ANALYZER_VERSION` in crates/text.
       description: "Search stemmer: always reviewed by a human",
       matchPackageNames: ["rust-stemmers"],
       automerge: false,

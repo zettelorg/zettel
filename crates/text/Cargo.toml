@@ -1,0 +1,19 @@
+[package]
+name = "zettel-text"
+description = "The text analyzer behind search: words, queries and snippets. Pure code, no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rust-stemmers = { workspace = true }
+unicode-normalization = { workspace = true }
+unicode-segmentation = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
