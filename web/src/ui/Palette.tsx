@@ -4,7 +4,6 @@ import {
   useEffect,
   useId,
   useRef,
-  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -13,6 +12,7 @@ import {
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 import { Kbd } from "./Kbd";
+import { keepFocus, stayInBox, usePaletteFocus } from "./palette-focus";
 import { menuLabel, overlayPopup, scrim } from "./recipes";
 
 /** Rows under one heading. */
@@ -64,8 +64,13 @@ export interface PaletteProps<Row> {
   footer?: ReactNode;
 }
 
-/** A key this soon after a composition ended is the one that ended it. */
-const JUST_COMPOSED_MS = 20;
+/**
+ * A key this soon after a composition ended is the one that ended it. Nobody presses a key twice
+ * in so short a time.
+ */
+const JUST_COMPOSED_MS = 100;
+/** What a browser calls a key that an input method has taken for itself. */
+const BY_INPUT_METHOD = "Process";
 /** How many rows a page key moves by. */
 const PAGE = 8;
 const steps: Partial<Record<string, number>> = {
@@ -80,27 +85,14 @@ const viewport =
 const option =
   "grid min-h-9 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-sm px-2 py-1.5 text-base text-ink outline-none select-none aria-selected:bg-hover pointer-coarse:min-h-11";
 
-const takeFocus = (box: HTMLInputElement | null) => {
-  box?.focus();
-};
-
-/**
- * Gives the focus back to what lost it, unless it went to another dialog, which is above this
- * one. The screen behind may ask for the focus while the palette is open, as the heading of a
- * screen does when a navigation ends there, and the keys typed next would be nobody's.
- */
-function keepFocus({ target, relatedTarget, currentTarget }: FocusEvent<HTMLElement>): void {
-  if (relatedTarget === null || currentTarget.contains(relatedTarget)) return;
-  if (relatedTarget.closest('[role="dialog"], [role="alertdialog"]') === null) target.focus();
-}
-
 /** A click that asks the browser for a tab or a window of its own. */
 const opensElsewhere = (event: MouseEvent) =>
   event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0;
 
 /** Moves the list just far enough for the selected row to be in view, its heading included. */
 function showRow(list: HTMLElement, row: HTMLElement, first: boolean): void {
-  const top = row.offsetTop - list.offsetTop;
+  // The list is what the row's place is counted from.
+  const top = row.offsetTop;
   if (first || top < list.scrollTop) list.scrollTop = first ? 0 : top - 4;
   const bottom = top + row.offsetHeight;
   if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 4;
@@ -138,6 +130,7 @@ export function Palette<Row>({
   footer,
 }: PaletteProps<Row>) {
   const id = useId();
+  const [takeFocus, giveFocusBack] = usePaletteFocus(open);
   const list = useRef<HTMLDivElement>(null);
   /** When the last composition of an input method ended. */
   const composedAt = useRef(-Infinity);
@@ -153,10 +146,10 @@ export function Palette<Row>({
   }, [active, isFirst]);
 
   const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    // A key that ends a composition belongs to the input method. Safari sends that key after the
-    // composition has ended, in the same moment.
+    // A key that an input method takes belongs to it, and so does the one that ends a
+    // composition. Safari sends that one after the composition has ended, a moment later.
     const justComposed = event.timeStamp - composedAt.current < JUST_COMPOSED_MS;
-    if (event.nativeEvent.isComposing || justComposed) return;
+    if (event.nativeEvent.isComposing || event.key === BY_INPUT_METHOD || justComposed) return;
     const step = steps[event.key];
     if (step !== undefined) {
       event.preventDefault();
@@ -190,7 +183,9 @@ export function Palette<Row>({
         <BaseDialog.Viewport className={viewport}>
           <BaseDialog.Popup
             aria-label={label}
+            finalFocus={giveFocusBack}
             onBlur={open ? keepFocus : undefined}
+            onMouseDown={stayInBox}
             className={cx(
               overlayPopup,
               "h-full max-w-[40rem] rounded-none border-0 shell:h-auto shell:max-h-full shell:rounded-lg shell:border",
@@ -199,8 +194,6 @@ export function Palette<Row>({
             <div className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-3.5">
               <Icon icon={Search} size="lg" className="text-ink-faint" />
               <input
-                // Focus at once, in the same step in which the box is drawn: a key that follows
-                // the one that opened the palette must not fall between.
                 ref={takeFocus}
                 role="combobox"
                 aria-label={label}
@@ -224,10 +217,10 @@ export function Palette<Row>({
                 className="h-full min-w-0 flex-1 bg-transparent text-lg text-ink outline-none placeholder:text-ink-faint"
               />
               {/* Named by what it shows, so that saying its key presses it. */}
-              <BaseDialog.Close className="shrink-0 rounded-xs text-sm font-medium text-ink-muted focus-visible:outline-2 focus-visible:outline-accent-text">
+              <BaseDialog.Close className="shrink-0 rounded-xs text-sm font-medium text-ink-muted focus-visible:outline-2 focus-visible:outline-accent-text pointer-coarse:grid pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:place-items-center pointer-coarse:px-1">
                 <Kbd className="pointer-coarse:hidden">Esc</Kbd>
                 <span className="sr-only pointer-coarse:hidden"> to close</span>
-                <span className="hidden px-1 py-2 pointer-coarse:inline">Close</span>
+                <span className="hidden pointer-coarse:inline">Close</span>
               </BaseDialog.Close>
             </div>
             <div role="status" aria-live="polite" className="sr-only">
@@ -235,6 +228,8 @@ export function Palette<Row>({
             </div>
             <div
               ref={list}
+              // Not a stop of its own on the way through: the arrow keys work from the box.
+              tabIndex={-1}
               className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 shell:max-h-[min(27rem,56vh)] shell:flex-none"
             >
               <div
